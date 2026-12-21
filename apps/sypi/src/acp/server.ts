@@ -144,7 +144,7 @@ export async function runAcp(
   ): Promise<void> {
     client.flush();
     const approval = client.get().entities.approvals[event.approvalId];
-    const callId = approval?.toolCallId ?? event.approvalId;
+    const callId = event.toolCallId ?? approval?.toolCallId ?? event.approvalId;
     if (syncsWrites()) writer.before(callId, event.scope);
     tools.describe(id, callId, true);
     awaiting.add(event.approvalId);

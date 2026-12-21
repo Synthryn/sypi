@@ -30,6 +30,8 @@ export type HeadlessEvent =
   | {
       readonly type: "approval_request";
       readonly approvalId: string;
+      /** The model's id for the call, as `tool_started` names it; absent for a prompt that is not a tool call. */
+      readonly toolCallId?: string;
       readonly tool: string;
       readonly arguments: string;
       readonly scope: string;
@@ -180,6 +182,7 @@ export function watchRun(
       emit({
         type: "approval_request",
         approvalId: approval.id,
+        ...(approval.toolCallId === undefined ? {} : { toolCallId: approval.toolCallId }),
         tool: approval.detail.tool,
         arguments: approval.detail.arguments,
         scope: approval.detail.scope,

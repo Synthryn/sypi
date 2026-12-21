@@ -110,6 +110,13 @@ const planModeSendObjective = boolSetting({
     "Send what follows /plan (for example `/plan fix the login bug`) to the agent as your message.",
   ui: { tab: "Plugins", group: "Plan mode", label: "Send the /plan task" },
 });
+const planModeStartOn = boolSetting({
+  id: "planMode.startOn",
+  default: false,
+  description:
+    "Start SyPi in plan mode: when it opens, plan mode is turned on once, as /plan does. Off by default; `--plan` does the same for one run.",
+  ui: { tab: "Plugins", group: "Plan mode", label: "Start in plan mode" },
+});
 const planUseModelRole = boolSetting({
   id: "plan.useModelRole",
   default: false,
@@ -152,6 +159,7 @@ export const PLAN_MODE_SETTINGS = [
   ...labels.list,
   planModeEnabled,
   planModeSendObjective,
+  planModeStartOn,
   planUseModelRole,
   planFreshSession,
   planExecuteModel,
@@ -183,6 +191,7 @@ export interface PlanModeConfig {
   readonly freshNo: string;
   readonly enabled: boolean;
   readonly sendObjective: boolean;
+  readonly startOn: boolean;
   readonly useModelRole: boolean;
   readonly freshSession: (typeof FRESH_SESSION)[number];
   readonly executeModel: string;
@@ -195,6 +204,7 @@ export function planModeConfig(get: <T>(definition: SettingDefinition<T>) => T):
     ...labels.read(get),
     enabled: get(planModeEnabled),
     sendObjective: get(planModeSendObjective),
+    startOn: get(planModeStartOn),
     useModelRole: get(planUseModelRole),
     freshSession: get(planFreshSession),
     executeModel: get(planExecuteModel).trim(),

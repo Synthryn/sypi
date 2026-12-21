@@ -142,9 +142,16 @@ export function contextMethods(
         observed: result["observed"] === true,
       };
     },
-    async askSide(sessionId, askId, question) {
+    async askSide(sessionId, askId, question, context) {
       return parseSideAnswer(
-        resultObject(await call("client.side.ask", { sessionId, askId, question })),
+        resultObject(
+          await call("client.side.ask", {
+            sessionId,
+            askId,
+            question,
+            ...(context === undefined ? {} : { context }),
+          }),
+        ),
       );
     },
     async summarizeHandoff(sessionId, askId, request) {

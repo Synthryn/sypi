@@ -48,6 +48,8 @@ export const sameQueue = (a: ApprovalQueue, b: ApprovalQueue): boolean =>
 
 /** The user's in-flight and failed answers, keyed by the approval they were about. */
 export interface ApprovalUi {
+  /** The approval being denied with a note, and the words typed so far. */
+  readonly note: { readonly approvalId: string; readonly text: string } | undefined;
   readonly sending: string | undefined;
   readonly failure: { readonly approvalId: string; readonly reason: string } | undefined;
 }
@@ -59,7 +61,19 @@ export interface Approvals {
   /** The change-by-change review of the waiting edit; an allow-once then carries only the changes kept. */
   readonly review: Review;
   /** Answer `approvalId`; refused when it is no longer pending, so a stale click cannot hit another approval. */
-  decide(approvalId: string, choice: ApprovalChoice, pattern?: string): ReturnType<ActionHandler>;
+  decide(
+    approvalId: string,
+    choice: ApprovalChoice,
+    pattern?: string,
+    /** With `deny` of a command: what to do instead, returned to the model as the reason. */
+    note?: string,
+  ): ReturnType<ActionHandler>;
+  /** Opens the field for denying `approvalId` with a note; empty text is sent as a plain deny. */
+  startNote(approvalId: string): void;
+  setNote(text: string): void;
+  cancelNote(): void;
+  /** Denies the approval whose note is open, with the typed words as the reason the model reads. */
+  sendNote(): ReturnType<ActionHandler>;
   /** One action per answer: each answers the approval the dock shows now. */
   readonly handlers: Readonly<Record<ApprovalChoice, ActionHandler>>;
   /**
@@ -78,11 +92,20 @@ export function createApprovals(deps: {
   readonly control: RuntimeControl;
 }): Approvals {
   const { client, control } = deps;
-  const ui = createStore<ApprovalUi>({ sending: undefined, failure: undefined });
+  const ui = createStore<ApprovalUi>({
+    note: undefined,
+    sending: undefined,
+    failure: undefined,
+  });
   const whole = createStore<string | undefined>(undefined);
   const review = createReview();
 
-  async function decide(approvalId: string, choice: ApprovalChoice, pattern?: string) {
+  async function decide(
+    approvalId: string,
+    choice: ApprovalChoice,
+    pattern?: string,
+    note?: string,
+  ) {
     const approval = client.get().entities.approvals[approvalId];
     if (approval === undefined || approval.status !== "pending") {
       return { ok: false, reason: "that approval is no longer waiting" } as const;
@@ -105,12 +128,13 @@ export function createApprovals(deps: {
             ? "keep at least one change, or deny"
             : undefined;
     if (refusal !== undefined) {
-      ui.set({ sending: undefined, failure: { approvalId, reason: refusal } });
+      ui.set({ ...ui.get(), sending: undefined, failure: { approvalId, reason: refusal } });
       return { ok: false, reason: refusal } as const;
     }
-    ui.set({ sending: approvalId, failure: undefined });
-    const result = await control.approve(approvalId, choice, pattern, selection);
+    ui.set({ ...ui.get(), sending: approvalId, failure: undefined });
+    const result = await control.approve(approvalId, choice, pattern, selection, note);
     ui.set({
+      note: result.ok ? undefined : ui.get().note,
       sending: undefined,
       failure: result.ok ? undefined : { approvalId, reason: result.reason },
     });
@@ -138,8 +162,21 @@ export function createApprovals(deps: {
     return { ok: true };
   };
 
+  const sendNote: Approvals["sendNote"] = async () => {
+    const open = ui.get().note;
+    if (open === undefined) return { ok: false, reason: "no denial note is open" };
+    return decide(open.approvalId, "deny", undefined, open.text);
+  };
+
   return {
     ui,
+    startNote: (approvalId) => ui.set({ ...ui.get(), note: { approvalId, text: "" } }),
+    setNote: (text) => {
+      const open = ui.get().note;
+      if (open !== undefined) ui.set({ ...ui.get(), note: { ...open, text } });
+    },
+    cancelNote: () => ui.set({ ...ui.get(), note: undefined }),
+    sendNote,
     whole,
     review,
     decide,

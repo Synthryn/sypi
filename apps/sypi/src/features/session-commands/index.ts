@@ -33,6 +33,7 @@ const BUTTONS: ReadonlySet<SessionActionId> = new Set([
   SESSION_ACTIONS.compactDecline,
   SESSION_ACTIONS.sideStop,
   SESSION_ACTIONS.sideDismiss,
+  SESSION_ACTIONS.sideSteer,
 ]);
 
 /** Titles of the actions defaults.ts does not declare (`/cd`, `/clear`, `/compact` and `/side` it does). */
@@ -45,6 +46,7 @@ const TITLES: Readonly<Partial<Record<SessionActionId, string>>> = {
   [SESSION_ACTIONS.compactAllow]: "Allow compaction",
   [SESSION_ACTIONS.compactDecline]: "Decline compaction",
   [SESSION_ACTIONS.sideStop]: "Stop side question",
+  [SESSION_ACTIONS.sideSteer]: "Steer the running turn with the side answer",
   [SESSION_ACTIONS.sideDismiss]: "Dismiss side panel",
 };
 

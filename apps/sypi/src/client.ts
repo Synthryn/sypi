@@ -30,6 +30,8 @@ import { exitFatal } from "./describe-fatal.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import { openLaunchSession } from "./features/session-commands/launch.ts";
 import { exitResumeHint } from "./features/quit/resume-hint.ts";
+import { relaunch, restartAction, type RestartRequest } from "./features/quit/restart.ts";
+import { signal } from "./runtime/signal.ts";
 import { privateSessions } from "./features/private/session.ts";
 import { systemEntryText } from "./features/session-commands/marker.ts";
 import { FIRST_SCREEN, installFeatures } from "./features/index.ts";
@@ -132,14 +134,8 @@ async function main(): Promise<void> {
   // The screen is drawn at once on a stand-in session; the runtime's attach finishes behind it.
   // The connection (its code, the handshake, the first snapshot) starts once the first frame is
   // painted: its work would otherwise compete with drawing the screen.
-  let startConnecting!: () => void;
-  const drawn = new Promise<void>((begin) => {
-    startConnecting = begin;
-  });
-  let firstCommit!: () => void;
-  const committed = new Promise<void>((begin) => {
-    firstCommit = begin;
-  });
+  const [drawn, startConnecting] = signal();
+  const [committed, firstCommit] = signal();
   setTimeout(startConnecting, 1000).unref(); // never wait on a frame that does not come
   let ready: Promise<RuntimeSession> | undefined;
   let early: PendingSession | undefined;
@@ -162,6 +158,7 @@ async function main(): Promise<void> {
       onError: (error) => diagnostics.report(`fixture failed: ${String(error)}`),
     });
   }
+  const restart: RestartRequest = {};
   try {
     const store = createAppStore({
       themeId: config.theme.id,
@@ -316,6 +313,7 @@ async function main(): Promise<void> {
     let mounted = mountKey(config);
     let rebinding = false;
     actions.provide({ id: "app.redraw", run: redraw });
+    actions.provide(restartAction(args, workspace, client, restart, handle.exit));
     const stopRebinding = configStore.subscribe(() => {
       const next = configStore.get();
       const keys = keysKey(next);
@@ -379,7 +377,7 @@ async function main(): Promise<void> {
     unbind();
     if (attachFailure !== undefined) throw attachFailure.error;
     if (receipt.error !== null) throw receipt.error; // SyTUI reports a failed run in the receipt
-    if (printed !== undefined) process.stdout.write(printed);
+    if (printed !== undefined && restart.argv === undefined) process.stdout.write(printed);
     if (kept !== undefined) process.stderr.write(`${kept}\n`);
   } finally {
     diagnostics.release();
@@ -387,6 +385,7 @@ async function main(): Promise<void> {
     // A frozen runtime must not hold the exit: closing only detaches this client, and the process exits next.
     await Promise.race([session.close(), new Promise((done) => setTimeout(done, CLOSE_GRACE_MS))]);
   }
+  if (restart.argv !== undefined) process.exitCode = await relaunch(restart.argv);
 }
 
 // SyTUI's stylesheet worker keeps a port referenced: a settled client must exit itself.

@@ -87,8 +87,18 @@ describe("wrapper programs with options", () => {
   });
 });
 
+describe("a deny entry's reason", () => {
+  it("is returned with the matched pattern", () => {
+    const pieces = commandPieces("/usr/bin/git", ["push"]);
+    expect(matchedDenyPattern(pieces, ["git push => ask Jarod to push"])).toEqual({
+      pattern: "git push",
+      reason: "ask Jarod to push",
+    });
+  });
+});
+
 const denied = (executable: string, argv: string[], ...patterns: string[]) =>
-  matchedDenyPattern(commandPieces(executable, argv), patterns);
+  matchedDenyPattern(commandPieces(executable, argv), patterns)?.pattern;
 
 describe("standing deny patterns", () => {
   it("match an argv prefix and nothing looser", () => {

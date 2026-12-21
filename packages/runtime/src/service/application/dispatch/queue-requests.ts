@@ -26,7 +26,8 @@ import { providerBindingIdentity, providerBindingFor } from "../provider-binding
 import type { RuntimeContext } from "../context.ts";
 import { admittedFolder, ownersToResume } from "../folder-owners.ts";
 import { sessionFolder } from "../queue-folders.ts";
-import { MAX_MESSAGE_BYTES } from "../../../addresses/kinds-session.ts";
+import { MAX_MESSAGE_BYTES, sessionMailbox } from "../../../addresses/kinds-session.ts";
+import { personPoster } from "../../../sessions/child-steer.ts";
 import { windowChild } from "../child-scope.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
@@ -109,6 +110,27 @@ export async function handleQueueRequest(
           error instanceof EffectRefusal ? error.message : "that subagent could not be revived",
         );
       }
+    }
+    case "client.session.steer": {
+      const params = objectParams(call.params, ["sessionId", "text"]);
+      const sessionId = params?.["sessionId"];
+      const text = params?.["text"];
+      if (!identifier(sessionId) || typeof text !== "string")
+        return rpcError(call, -32602, "invalid parameters");
+      if (text.trim() === "") return rpcError(call, -32602, "the message is empty");
+      if (Buffer.byteLength(text) > MAX_MESSAGE_BYTES)
+        return rpcError(call, -32602, `the message is longer than ${MAX_MESSAGE_BYTES} bytes`);
+      if (sessionFolder(ctx, sessionId) !== ctx.workspaceOf(connectionId).identity)
+        return rpcError(call, -32008, "that session is unknown");
+      if (![...activeTurns.values()].some((active) => active.identity.sessionId === sessionId))
+        return rpcError(call, -32006, "no turn is running to steer");
+      // The running turn's next model step reads its session mailbox, so this lands between steps.
+      const refused = personPoster(ctx.runTools.addresses.inbox)(
+        sessionId,
+        sessionMailbox(sessionId),
+        text,
+      );
+      return refused === true ? response(call, { status: "ok" }) : rpcError(call, -32008, refused);
     }
     case "client.child.steer": {
       const params = objectParams(call.params, ["childRunId", "text"]);

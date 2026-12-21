@@ -435,7 +435,12 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
    * One question to the open session's profile model on a thread of its own: nothing is read from or
    * written to the conversation. Resolves once answered, refused or cancelled with `cancelSide`.
    */
-  askSide(sessionId: string, askId: string, question: string): Promise<SideAnswer>;
+  askSide(
+    sessionId: string,
+    askId: string,
+    question: string,
+    context?: string,
+  ): Promise<SideAnswer>;
   cancelSide(askId: string): Promise<boolean>;
   setAppearanceSettings(
     profileId: string,
@@ -613,6 +618,8 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
     decision: GrantDecision,
     choice?: DisplayedGrantChoice,
   ): Promise<void>;
+  /** Tells the model, with the denial of the waiting command `approvalId`, what to do instead. */
+  noteCommandDenial(approvalId: string, note: string): Promise<void>;
   /** Allows the exact waiting command, and the same command again, for the rest of the session. */
   allowCommandForSession(target: PrivateRuntimeCommandApprovalTarget): Promise<void>;
   listProfileGrants(profileId: string): Promise<ProfileGrants>;

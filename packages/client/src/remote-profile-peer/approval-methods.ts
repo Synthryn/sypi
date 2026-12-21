@@ -31,6 +31,7 @@ export function approvalMethods(
   | "reviewApproval"
   | "decideApproval"
   | "decideCommandApproval"
+  | "noteCommandDenial"
   | "allowCommandForSession"
   | "listProfileGrants"
   | "revokeProfileGrant"
@@ -201,6 +202,9 @@ export function approvalMethods(
         decision,
         choice,
       );
+    },
+    async noteCommandDenial(approvalId, note): Promise<void> {
+      await call("client.approval.note", { approvalId, note });
     },
     async allowCommandForSession(target): Promise<void> {
       const displayed = parseApprovalOffers(

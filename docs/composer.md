@@ -189,3 +189,7 @@ expanded. Shift+Esc stops the task and continues with the queue.
 `queue.sendMode` decides what Enter does with a message typed while the model is answering:
 `queue` (default) adds it to the queue; `interrupt` stops the answer first and then sends the message
 as the next turn. If the answer cannot be stopped the message stays in the composer.
+
+`steer` hands the message to the answer that is running, without stopping or queueing it: the model
+reads it at its next step (between tool calls or model steps) as a message from you. If no turn is
+running, or the runtime cannot steer, Enter behaves as usual.

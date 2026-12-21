@@ -154,20 +154,15 @@ export async function runNdjson(
   });
   const rpc = {
     ...hostTools.handlers,
-    ...createRpc(
-      session,
-      client,
-      {
-        busy,
-        emit: send,
-        switched: (id) => {
-          sessionId = id;
-          guard.rebase();
-          arm();
-        },
+    ...createRpc(session, client, {
+      busy,
+      emit: send,
+      switched: (id) => {
+        sessionId = id;
+        guard.rebase();
+        arm();
       },
-      session.handoff,
-    ),
+    }),
   };
   const commands = [...RUN_COMMANDS, ...Object.keys(rpc)];
   send({
@@ -270,7 +265,13 @@ export async function runNdjson(
         hostAnswer !== undefined
           ? await hostAnswer
           : offered.has(message["approvalId"])
-            ? await control.approve(message["approvalId"], message["choice"] as ApprovalChoice)
+            ? await control.approve(
+                message["approvalId"],
+                message["choice"] as ApprovalChoice,
+                undefined,
+                undefined,
+                typeof message["note"] === "string" ? message["note"] : undefined,
+              )
             : { ok: false, reason: "that approval is not waiting on this run" },
       );
     } else if (type === "ask_answer" && typeof message["askId"] === "string") {

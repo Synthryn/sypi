@@ -200,6 +200,16 @@ export function createRunControl(deps: {
             .some((w) => w.trim().toLowerCase() === word && word !== "");
         const draft = resume ? config.get().runtime.continueText : typed;
         if (draft.trim() !== "") {
+          // Steer: the running turn reads the message at its next step; nothing stops or queues.
+          if (
+            config.get().queue.sendMode === "steer" &&
+            view().phase === "running" &&
+            control.steer !== undefined
+          ) {
+            const steered = await control.steer(draft);
+            if (steered.ok) client.setDraft(sessionId, "");
+            return steered;
+          }
           // Interrupt: the answer in progress stops first, then this message goes as the next turn.
           if (config.get().queue.sendMode === "interrupt" && view().phase === "running") {
             const stopped = await stop();

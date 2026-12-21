@@ -445,6 +445,8 @@ export interface RuntimeContext {
   commandConsentActions: Map<string, CommandAction>;
   /** The session whose run asked for each waiting command approval. */
   commandConsentSessions: Map<string, string>;
+  /** What the person said when denying a pending command approval, by approval id; the model reads it as the reason. */
+  commandDenialNotes: Map<string, string>;
   sessionCommandGrants: Set<string>;
   /** MCP approvals waiting on a person, with the folder whose grants a reusable answer goes to. */
   pendingMcpApprovals: Map<

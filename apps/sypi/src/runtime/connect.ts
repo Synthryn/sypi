@@ -268,10 +268,17 @@ export async function connectRuntime(
           return failure(error);
         }
       },
-      approve: (approvalId, choice, pattern, review) =>
+      approve: (approvalId, choice, pattern, review, note) =>
         consent.owns(approvalId)
           ? consent.answer(approvalId, choice)
-          : answerApproval({ peer, read, resync, exclusive }, approvalId, choice, pattern, review),
+          : answerApproval(
+              { peer, read, resync, exclusive },
+              approvalId,
+              choice,
+              pattern,
+              review,
+              note,
+            ),
       ...agentControls(call, request),
       hostTools: hostTools.control,
       async context(): Promise<ContextView | undefined> {
@@ -324,12 +331,14 @@ export async function connectRuntime(
           return failure(error);
         }
       },
+      steer: (text) =>
+        call("client.session.steer", { sessionId: session.snapshot?.session.id, text }),
       side: sideControl(
-        (askId, question) => {
+        (askId, question, context) => {
           const sessionId = session.snapshot?.session.id;
           return sessionId === undefined
             ? Promise.reject(new Error("no session is open"))
-            : peer.askSide(sessionId, askId, question);
+            : peer.askSide(sessionId, askId, question, context);
         },
         (askId) => peer.cancelSide(askId),
       ),

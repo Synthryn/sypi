@@ -25,7 +25,6 @@ import {
 } from "../commands/process-runner.ts";
 import type { JobManager } from "../commands/jobs.ts";
 import { sandboxed } from "../commands/sandbox.ts";
-import { idleOption, prefixed } from "../commands/command-wrap.ts";
 import { createHandover } from "./command-handover.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { AGENT_REQUEST_ID } from "../acp/frames.ts";
@@ -53,7 +52,7 @@ import {
 } from "./command-policy.ts";
 import {
   actionForCall,
-  commandOperation,
+  operationFor,
   copyExecution,
   decisionForTool,
   makeReviewContext,
@@ -74,19 +73,6 @@ import {
 } from "./command-execution.ts";
 
 export type { CommandOwnerState };
-
-function operationFor(
-  callId: string,
-  currentExecution: AdmittedSubmission["execution"],
-  authorization: Authorization,
-) {
-  return commandOperation({
-    callId,
-    execution: currentExecution,
-    grant: authorization.grant,
-    action: authorization.action,
-  });
-}
 
 export function createCommandTurnExecutor(
   ownerState: CommandOwnerState,
@@ -458,7 +444,7 @@ export function createCommandTurnExecutor(
         ? createHandover(input.jobs?.manager, controller.signal, inputCommand.signal)
         : undefined;
       const runnerInput: OwnedCommandInput = {
-        ...prefixed(sandboxed(atSpawn.authorization.action, owner.workspaceRoot)),
+        ...sandboxed(atSpawn.authorization.action, owner.workspaceRoot),
         cwd: atSpawn.authorization.action.cwd,
         env: {
           ...(await agentCommandEnvironment(
@@ -472,7 +458,6 @@ export function createCommandTurnExecutor(
           ...secrets.get(inputCommand.callId),
         },
         signal: handover?.signal ?? signal,
-        ...idleOption(auto || backgroundCalls.has(inputCommand.callId) || !!input.session),
         deadlineMs:
           auto && input.jobs
             ? Math.max(deadlineMs, input.jobs.manager.limits.deadlineMs)
@@ -649,7 +634,6 @@ export function createCommandTurnExecutor(
           stdoutTruncated: processResult.stdoutTruncated || stdout.truncated,
           stderrTruncated: processResult.stderrTruncated || stderr.truncated,
           cleanup: processResult.cleanup,
-          ...(processResult.reason === undefined ? {} : { note: processResult.reason }),
         },
       },
     };
@@ -868,6 +852,7 @@ export function createCommandTurnExecutor(
             }),
         }
       : selectedBackends;
+    let denialNote: string | undefined;
     const boundary = createCommandApprovalBoundary<ExecutionOutcome>({
       hasPersistentConsent: (current) =>
         claims.get(current.callId)?.remembered === true &&
@@ -909,6 +894,11 @@ export function createCommandTurnExecutor(
           },
           initialAuthorization.authorization.action,
         );
+        if (isRecord(response) && typeof response["note"] === "string") {
+          denialNote = response["note"];
+          // The boundary accepts only the status and binding; the note travels in the denial.
+          if (!consent) return { status: response["status"], binding: response["binding"] };
+        }
         if (!consent) return response;
         if (
           !isRecord(response) ||
@@ -980,7 +970,13 @@ export function createCommandTurnExecutor(
         } catch {
           return { status: "reconcile", operation: "command", reason: "result-unavailable" };
         }
-        return { status: "denied", reason: "approval" };
+        return {
+          status: "denied",
+          reason: "approval",
+          ...(denialNote === undefined
+            ? {}
+            : { detail: `You denied this and said: ${denialNote}` }),
+        };
       case "review-denied":
       case "stale-decision":
         return { status: "denied", reason: "policy" };

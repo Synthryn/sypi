@@ -1,0 +1,60 @@
+import { spawn } from "node:child_process";
+import { CONNECTING_SESSION } from "../../runtime/pending.ts";
+import type { ClientStore } from "../../state/client-store.ts";
+import type { LaunchArguments } from "../../runtime/launch-args.ts";
+
+/** The arguments that reopen `sessionId` in the same workspace with the same state, config and overrides. */
+export function restartArguments(
+  args: Pick<LaunchArguments, "stateDirectory" | "config" | "overrides">,
+  workspace: string,
+  sessionId: string,
+): readonly string[] {
+  return [
+    ...(args.stateDirectory === undefined ? [] : ["--state-directory", args.stateDirectory]),
+    ...(args.config === undefined ? [] : ["--config-file", args.config]),
+    ...args.overrides.flatMap((override) => ["--set", `${override.id}=${override.raw}`]),
+    "--workspace",
+    workspace,
+    `--continue=${sessionId}`,
+  ];
+}
+
+/** Runs SyPi again with `argv` and resolves with its exit code. */
+export function relaunch(argv: readonly string[]): Promise<number> {
+  const next = spawn(process.execPath, [...process.execArgv, process.argv[1] ?? "", ...argv], {
+    stdio: "inherit",
+  });
+  return new Promise((done) => next.on("exit", (code) => done(code ?? 1)));
+}
+
+/** Set when `/restart` closed the app: the arguments to start again with. */
+export interface RestartRequest {
+  argv?: readonly string[];
+}
+
+/** `/restart`: SyPi closes, then starts again on the same session in the same workspace. */
+export function restartAction(
+  args: Pick<LaunchArguments, "stateDirectory" | "config" | "overrides">,
+  workspace: string,
+  client: ClientStore,
+  request: RestartRequest,
+  exit: () => void,
+) {
+  return {
+    id: "app.restart",
+    title: "Restart SyPi",
+    slash: ["restart"],
+    hidden: true,
+    run() {
+      const id = client.get().activeSessionId;
+      if (id === undefined || id === CONNECTING_SESSION)
+        return {
+          ok: false as const,
+          reason: "There is no session to resume yet.",
+        };
+      request.argv = restartArguments(args, workspace, id);
+      exit();
+      return { ok: true as const };
+    },
+  };
+}

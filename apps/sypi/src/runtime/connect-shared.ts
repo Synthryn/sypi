@@ -283,6 +283,7 @@ export async function answerApproval(
   choice: ApprovalChoice,
   pattern?: string,
   review?: ApprovalReview,
+  note?: string,
 ): Promise<ControlResult> {
   try {
     // Always against a fresh read: only the approval that is pending right now can be answered. Another
@@ -326,8 +327,11 @@ export async function answerApproval(
           // Choosing a wide pattern is the confirmation: the dock showed its scope and warning.
           highRiskConfirmed: pattern !== undefined && offer.highRisk,
         });
-      } else
+      } else {
+        if (choice === "deny" && note !== undefined && note.trim() !== "")
+          await peer.noteCommandDenial(approvalId, note.trim());
         await peer.decideCommandApproval(commandTarget, choice === "once" ? "allow-once" : "deny");
+      }
       void resync();
       return { ok: true };
     }

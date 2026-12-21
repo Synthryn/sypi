@@ -80,6 +80,7 @@ const DECIDES = new Set([
   "client.approval.review",
   "client.command.approval.decide",
   "client.command.approval.session",
+  "client.approval.note",
   "client.mcp.approval.decide",
   "client.plugin.approval.decide",
   "client.context.consent.decide",
@@ -137,6 +138,7 @@ async function route(
     call.method !== "client.approval.decide" &&
     call.method !== "client.command.approval.decide" &&
     call.method !== "client.command.approval.session" &&
+    call.method !== "client.approval.note" &&
     call.method !== "client.context.consent.decide" &&
     call.method !== "client.session.stop"
   )
@@ -276,6 +278,7 @@ async function route(
     "client.child.stop",
     "client.child.revive",
     "client.child.steer",
+    "client.session.steer",
     "client.child.entries",
     "client.runtime.policy.set",
     "client.session.shell",
@@ -323,6 +326,7 @@ async function route(
     "client.approval.review",
     "client.command.approval.decide",
     "client.command.approval.session",
+    "client.approval.note",
     "client.command.approval.mode.set",
     "client.command.grant.revoke",
     "client.file.grant.revoke",

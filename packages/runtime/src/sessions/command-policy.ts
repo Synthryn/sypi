@@ -94,7 +94,7 @@ export function passedCommandEnvironment(
   return passed;
 }
 export interface CommandSafetySettings {
-  /** Standing argv-prefix deny patterns, program first; checked before any grant or mode. */
+  /** Standing argv-prefix deny entries, program first, each optionally `prefix => reason`; checked before any grant or mode. */
   readonly deny: readonly string[];
   /** Argv-prefix patterns whose commands always go to a human, whatever a grant or mode says. */
   readonly ask: readonly string[];
@@ -184,9 +184,11 @@ export function commandSafety(action: {
   if (unsandboxed !== undefined) return { refusal: unsandboxed };
   const pieces = commandPieces(action.executable, action.argv);
   if (isDeniedPath(action.cwd)) return { refusal: `The working directory ${DENIED_PATH_REASON}.` };
-  const pattern = matchedDenyPattern(pieces, commandSafetySettings.deny);
-  if (pattern !== undefined)
-    return { refusal: `The command matches the standing deny pattern "${pattern}".` };
+  const denied = matchedDenyPattern(pieces, commandSafetySettings.deny);
+  if (denied !== undefined)
+    return {
+      refusal: `The command matches the standing deny pattern "${denied.pattern}".${denied.reason === undefined ? "" : ` ${denied.reason}`}`,
+    };
   const refusal = gitGuardRefusal(pieces, action.cwd, commandSafetySettings.gitGuard);
   if (refusal !== undefined) return { refusal };
   const critical = criticalCommandReason(pieces);

@@ -11,11 +11,11 @@ export async function sideOutcome(run: () => Promise<SideOutcome>): Promise<Side
 
 /** The `/side` control over the runtime's side-question calls: failures come back as outcomes, never throws. */
 export function sideControl(
-  ask: (askId: string, question: string) => Promise<SideOutcome>,
+  ask: (askId: string, question: string, context?: string) => Promise<SideOutcome>,
   cancel: (askId: string) => Promise<unknown>,
 ): NonNullable<RuntimeControl["side"]> {
   return {
-    ask: (askId, question) => sideOutcome(() => ask(askId, question)),
+    ask: (askId, question, context) => sideOutcome(() => ask(askId, question, context)),
     async cancel(askId): Promise<ControlResult> {
       try {
         await cancel(askId);

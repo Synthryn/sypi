@@ -25,6 +25,21 @@ export async function handleApprovalRequest(
     approvalReviews,
   } = ctx;
 
+  if (call.method === "client.approval.note") {
+    if (principal !== "user") return rpcError(call, -32001, "user principal required");
+    const params = objectParams(call.params, ["approvalId", "note"]);
+    const id = params?.["approvalId"];
+    const note = params?.["note"];
+    if (
+      typeof id !== "string" ||
+      typeof note !== "string" ||
+      note.length > 2000 ||
+      !pendingCommandApprovals.has(id)
+    )
+      return rpcError(call, -32602, "that command approval is not waiting");
+    ctx.commandDenialNotes.set(id, note.trim());
+    return response(call, { approvalId: id });
+  }
   if (call.method === "client.command.approval.session") {
     if (principal !== "user") return rpcError(call, -32001, "user principal required");
     return serializeQueue(async () => {

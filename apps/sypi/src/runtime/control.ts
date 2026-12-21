@@ -85,6 +85,8 @@ export interface RuntimeControl
    * active run. Resolves once the request was acknowledged, not when the work ended.
    */
   stop(): Promise<ControlResult>;
+  /** Hand `text` to the running turn, read at its next safe boundary instead of queued. */
+  steer?(text: string): Promise<ControlResult>;
   /**
    * Answer the approval `approvalId` and no other. Refuses, without answering anything, when the
    * runtime no longer has that approval pending (it was resolved elsewhere or the run ended).
@@ -96,6 +98,8 @@ export interface RuntimeControl
     choice: ApprovalChoice,
     pattern?: string,
     review?: ApprovalReview,
+    /** With `deny` of a command: what to do instead; the model reads it as the reason. */
+    note?: string,
   ): Promise<ControlResult>;
   /**
    * Answer the question `askId` the model asked, with the options ticked and any words, or `null` to
@@ -124,7 +128,8 @@ export interface RuntimeControl
   decideCompaction?(choice: "once" | "decline"): Promise<ControlResult>;
   /** One question on a thread of its own that reads and writes nothing of the conversation. */
   side?: {
-    ask(askId: string, question: string): Promise<SideOutcome>;
+    /** `context` is the conversation so far; the side thread reads it and can change nothing. */
+    ask(askId: string, question: string, context?: string): Promise<SideOutcome>;
     cancel(askId: string): Promise<ControlResult>;
   };
   /** Move the session to another directory: the runtime restarts there and a session of its own opens. */

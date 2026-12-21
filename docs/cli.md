@@ -55,7 +55,6 @@ for this run only; nothing is written to a file.
 | `--model <model>`              | model           |                       | A model's key, id or name, a role (`fast`, `slow`, `plan`, `vision`, `task`, `memory`, `commit`), or search words. Several matches are refused with the candidates listed. |
 | `--effort <level>`             | `none` to `max` |                       | Reasoning effort of the model in use (or of `--model`): any level that model lists. Refused for a model without an effort control.                                         |
 | `--append-instructions <text>` | text            | `instructions.append` | Adds text after the agent's base instructions, which stay. Default: empty.                                                                                                 |
-| `--system-prompt <text\|file>` | text or file    | `context.basePrompt`  | Replaces the base instructions for this run: the value is a file path if that file exists, otherwise the text itself. Profile instructions and tool sections stay.         |
 
 ### Safety and approvals
 
@@ -71,20 +70,25 @@ for this run only; nothing is written to a file.
 | `--private`, `--no-private` | `session.private` | Sessions this run starts are erased when SyPi closes. Default off. See [Private and offline runs](configuration.md#private-and-offline-runs). |
 | `--offline`, `--no-offline` | `privacy.offline` | No plugin network access or plugin model calls, and no version check. The conversation's model still works. Default off.                      |
 
+### Plan mode
+
+| Flag                    | Setting           | Does                                                                         |
+| ----------------------- | ----------------- | ---------------------------------------------------------------------------- |
+| `--plan`, `--no-plan`   | `planMode.startOn` | Start in plan mode, as if `/plan` were the first thing you did. Default off. |
+
 ### Output and headless
 
-| Flag                                       | Value    | Does                                                                                                                                                                         |
-| ------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--print`                                  |          | Runs once without the screen. The prompt words, then piped input, are the prompt.                                                                                            |
-| `--mode ndjson`                            | `ndjson` | The machine protocol on stdin and stdout.                                                                                                                                    |
-| `--json`                                   |          | Headless: prints one JSON object instead of the text.                                                                                                                        |
-| `--color`                                  |          | Headless: colours the error line.                                                                                                                                            |
-| `--print-thoughts`                         |          | Headless: shows the model's reasoning (stderr, or `thinking` events).                                                                                                        |
-| `--wait-async`                             |          | Headless: stays until background jobs and the runs they start are over.                                                                                                      |
-| `--max-time <seconds>`                     | seconds  | Headless: stops a run that lasts longer.                                                                                                                                     |
-| `--max-cost <usd>`                         | usd      | Headless: stops once the session has spent this much.                                                                                                                        |
-| `--warn-cost <usd>`                        | usd      | Headless: warns once when the session has spent this much.                                                                                                                   |
-| `--output-schema <file[:strict\|lenient]>` | file     | Headless: checks the final answer (parsed as JSON) against a JSON Schema file. Strict (default, or `:strict`) exits 1 on a mismatch; `:lenient` warns on stderr and exits 0. |
+| Flag                   | Value    | Does                                                                              |
+| ---------------------- | -------- | --------------------------------------------------------------------------------- |
+| `--print`              |          | Runs once without the screen. The prompt words, then piped input, are the prompt. |
+| `--mode ndjson`        | `ndjson` | The machine protocol on stdin and stdout.                                         |
+| `--json`               |          | Headless: prints one JSON object instead of the text.                             |
+| `--color`              |          | Headless: colours the error line.                                                 |
+| `--print-thoughts`     |          | Headless: shows the model's reasoning (stderr, or `thinking` events).             |
+| `--wait-async`         |          | Headless: stays until background jobs and the runs they start are over.           |
+| `--max-time <seconds>` | seconds  | Headless: stops a run that lasts longer.                                          |
+| `--max-cost <usd>`     | usd      | Headless: stops once the session has spent this much.                             |
+| `--warn-cost <usd>`    | usd      | Headless: warns once when the session has spent this much.                        |
 
 See [headless](headless.md).
 
@@ -116,7 +120,6 @@ Each mode flag takes the rest of the command line as its own arguments; see [Mod
 | `--models [search]`  | Lists the models you can use, one per line.                                                         |
 | `--update [--check]` | Looks for a newer SyPi and shows the upgrade command; runs it only if you answer yes at the prompt. |
 | `--pack`             | Writes one session to a pack file.                                                                  |
-| `--plugin`           | `install <source>`, `list` or `remove <id>`: manages plugins with the app's own installer.          |
 | `--unpack`           | Imports a session from a pack file.                                                                 |
 
 ### Editor (ACP)
@@ -170,7 +173,6 @@ screen go before it, and prompt words cannot be combined with a mode. All modes 
 | `sypi --gc [--apply]`                                                     | Lists stored files and old sessions past their keep time. Nothing is deleted until you add `--apply`.                  |
 | `sypi --credentials prune [--apply [--include-unlabeled]]`                | Lists keychain credentials whose SyPi home is gone. Nothing is deleted until you add `--apply`. See below.             |
 | `sypi --uninstall [--apply [--confirm uninstall]] [--include-workspaces]` | Lists everything SyPi stored on this machine. Nothing is deleted until you add `--apply`. See below.                   |
-| `sypi --plugin install <source>`, `list`, `remove <id>`                   | Installs (folder, archive or catalog id), lists or removes plugins; the same installer as the Plugins page.            |
 | `sypi --pack <session-id> <file>`                                         | Writes a session, and the files it read or edited, to a tar file.                                                      |
 | `sypi --unpack <file> [--yes]`                                            | Shows what a pack holds, asks, then imports it as a new session.                                                       |
 | `sypi --login [provider] [--account <name>] [--model <id>]`               | Signs in to a provider from the terminal, as the sign-in sheet does.                                                   |

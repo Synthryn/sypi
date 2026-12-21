@@ -225,6 +225,7 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
 function SidePanel({ commands, actions }: Props): ReactElement | null {
   const { theme, config } = useEnvironment();
   const side = useStore(commands.ui, (state) => state.side);
+  const running = useStore(commands.ui, (state) => state.running);
   const run = useRun(actions);
   const settings = config.session.side;
   const { gap } = theme.spacing[config.density];
@@ -256,6 +257,14 @@ function SidePanel({ commands, actions }: Props): ReactElement | null {
             label={settings.stop}
             tone={SECONDARY}
             onClick={() => run(SESSION_ACTIONS.sideStop)}
+          />
+        )}
+        {side.phase === "answered" && running && (
+          <Button
+            testId="session-side-steer"
+            label={settings.steer}
+            tone={SECONDARY}
+            onClick={() => run(SESSION_ACTIONS.sideSteer)}
           />
         )}
         <Button

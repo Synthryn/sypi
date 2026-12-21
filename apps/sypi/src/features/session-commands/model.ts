@@ -10,6 +10,7 @@ import { createIdleCompaction, reachedThreshold } from "./idle-compact.ts";
 import { resolveDirectory } from "./directory.ts";
 import { markCompaction } from "./marker.ts";
 import { createClear, type ClearUi } from "./clear.ts";
+import { sideAnswer, sideContext } from "./side-result.ts";
 
 /** The side thread's panel: one question at a time, never part of the conversation. */
 export interface SideUi {
@@ -41,6 +42,8 @@ export interface SessionUi {
   readonly side: SideUi | undefined;
   readonly compact: CompactUi;
   readonly move: MoveUi;
+  /** Whether a turn is running now, for what only makes sense then (steering with a side answer). */
+  readonly running: boolean;
 }
 
 export const SESSION_ACTIONS = {
@@ -57,6 +60,7 @@ export const SESSION_ACTIONS = {
   side: "session.side",
   sideStop: "session.side.stop",
   sideDismiss: "session.side.dismiss",
+  sideSteer: "session.side.steer",
 } as const;
 
 export type SessionActionId = (typeof SESSION_ACTIONS)[keyof typeof SESSION_ACTIONS];
@@ -89,6 +93,7 @@ export function createSessionCommands(deps: {
     compact: { phase: "idle" },
     move: { phase: "idle" },
     clear: { phase: "idle" },
+    running: false,
   });
   const patch = (change: Partial<SessionUi>): void => ui.set((state) => ({ ...state, ...change }));
 
@@ -203,6 +208,7 @@ export function createSessionCommands(deps: {
       const marker = `${runId ?? ""}:${status ?? ""}`;
       if (marker === lastRun) return;
       lastRun = marker;
+      patch({ running: status === "running" });
       idle.arm();
       if (status !== undefined && status !== "running") refreshQuietly();
     });
@@ -357,28 +363,11 @@ export function createSessionCommands(deps: {
       patch({ side: { id, question, phase: "asking", text: "" } });
       const asking = control.side;
       void (async () => {
-        const outcome = await asking.ask(id, question);
+        const context = sideContext(client.get(), config.get().session.side.contextChars);
+        const outcome = await asking.ask(id, question, context);
         // A dismissed or replaced question has nothing left to show.
         if (ui.get().side?.id !== id) return;
-        patch({
-          side: {
-            id,
-            question,
-            phase:
-              outcome.status === "answered"
-                ? "answered"
-                : outcome.status === "cancelled"
-                  ? "cancelled"
-                  : "failed",
-            text:
-              outcome.status === "answered"
-                ? outcome.text
-                : outcome.status === "failed"
-                  ? outcome.reason
-                  : "",
-            ...(outcome.status !== "cancelled" && outcome.usage ? { usage: outcome.usage } : {}),
-          },
-        });
+        patch({ side: sideAnswer(id, question, outcome) });
       })();
       return { ok: true };
     },
@@ -386,6 +375,15 @@ export function createSessionCommands(deps: {
       const side = ui.get().side;
       if (side?.phase !== "asking") return { ok: false, reason: "no side question is running" };
       return (await control.side?.cancel(side.id)) ?? unsupported("answer side questions");
+    },
+    async [SESSION_ACTIONS.sideSteer]() {
+      const side = ui.get().side;
+      if (side?.phase !== "answered") return { ok: false, reason: "no side answer to steer with" };
+      if (control.steer === undefined) return unsupported("steer a running turn");
+      if (!runningNow()) return { ok: false, reason: "no turn is running to steer" };
+      const result = await control.steer(side.text);
+      if (result.ok) dismissSide();
+      return result;
     },
     [SESSION_ACTIONS.sideDismiss]() {
       dismissSide();

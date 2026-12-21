@@ -218,6 +218,18 @@ const approvalsWaiting = text(
   "Shown on the tool card of a call that waits for an answer in the approval panel.",
   "Waiting label",
 );
+const approvalsDenyNote = text(
+  "denyNote",
+  "Deny and say what to do instead",
+  "Menu answer that refuses a command and sends the agent your words as the reason.",
+  "Deny with a note label",
+);
+const approvalsDenyNotePlaceholder = text(
+  "denyNotePlaceholder",
+  "What should it do instead? Enter sends, Esc cancels",
+  "Hint in the field that opens for a denial with a note.",
+  "Denial note hint",
+);
 const approvalsDiffCut = text(
   "diffCut",
   "The change is longer than this preview",
@@ -282,6 +294,8 @@ export const APPROVALS_SETTINGS = [
   approvalsAlwaysPositions,
   approvalsAlwaysProgram,
   approvalsWaiting,
+  approvalsDenyNote,
+  approvalsDenyNotePlaceholder,
   approvalsDiffCut,
   approvalsCreatesFolder,
   approvalsRunsTool,
@@ -316,6 +330,8 @@ export interface ApprovalsConfig extends ApprovalReviewConfig {
   readonly collapse: string;
   readonly sending: string;
   readonly moreLabel: string;
+  readonly denyNote: string;
+  readonly denyNotePlaceholder: string;
   readonly failed: string;
   readonly alwaysPositions: string;
   readonly alwaysProgram: string;
@@ -355,6 +371,8 @@ export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T)
     collapse: get(approvalsCollapse),
     sending: get(approvalsSending),
     moreLabel: get(approvalsMore),
+    denyNote: get(approvalsDenyNote),
+    denyNotePlaceholder: get(approvalsDenyNotePlaceholder),
     failed: get(approvalsFailed),
     alwaysPositions: get(approvalsAlwaysPositions),
     alwaysProgram: get(approvalsAlwaysProgram),

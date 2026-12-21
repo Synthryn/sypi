@@ -287,6 +287,16 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
       }
     },
     execute: async (admitted, role, signal, serviceTier) => {
+      // Observers hear a helper is about to start; they cannot change or stop it.
+      for (const parent of ctx.pluginOwners.values()) {
+        if (
+          parent.execution.runId !==
+          admitted.admission.receipt.queue?.enqueue.child?.snapshot.parent.execution.runId
+        )
+          continue;
+        ctx.pluginEvent(parent, "child.starting", "pending", admitted.execution.runId);
+        break;
+      }
       const childSession = initialSession(
         ctx.stateDirectory,
         {

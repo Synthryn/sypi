@@ -40,9 +40,9 @@ const queueTextMax = intSetting({
 const queueSendMode = choiceSetting({
   id: "queue.sendMode",
   default: "queue",
-  options: ["queue", "interrupt"] as const,
+  options: ["queue", "interrupt", "steer"] as const,
   description:
-    "What Enter does with a message typed while the model is still answering: queue it to go after the answer, or interrupt, which stops the answer and sends it now.",
+    "What Enter does with a message typed while the model is still answering: queue it to go after the answer, interrupt, which stops the answer and sends it now, or steer, which hands it to the running answer at its next step without stopping it.",
   ui: { tab: "Appearance", group: "Message queue", label: "Send while running" },
 });
 const queueTitle = text(
@@ -157,7 +157,7 @@ export interface QueueConfig {
   readonly enabled: boolean;
   readonly collapseBelowColumns: number;
   readonly textMaxChars: number;
-  readonly sendMode: "queue" | "interrupt";
+  readonly sendMode: "queue" | "interrupt" | "steer";
   readonly title: string;
   readonly pausedTitle: string;
   readonly row: string;

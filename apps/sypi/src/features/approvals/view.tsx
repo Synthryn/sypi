@@ -19,6 +19,7 @@ import {
 import { maskForDisplay, maskPatchForDisplay } from "../../redaction.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Button } from "../../ui/button.tsx";
+import { DenyNote } from "./deny-note.tsx";
 import {
   ApprovalNotes,
   ArgumentLines,
@@ -185,6 +186,15 @@ export function ApprovalDock({
             run: () => approvals.whole.set(undefined),
           },
         ]),
+    ...(asCommand
+      ? [
+          {
+            id: "deny-note",
+            text: settings.denyNote,
+            run: () => approvals.startNote(current.id),
+          },
+        ]
+      : []),
     ...patterns.map((pattern) => ({
       id: `pattern:${pattern.id}`,
       testKey: `pattern-${pattern.mode}`,
@@ -193,7 +203,15 @@ export function ApprovalDock({
       run: () => void approvals.decide(current.id, "always", pattern.id),
     })),
   ];
-  const status = <ApprovalStatus hidden={hidden} sending={sending} failure={failure} />;
+  const noting = ui.note?.approvalId === current.id ? ui.note : undefined;
+  const status = (
+    <>
+      <ApprovalStatus hidden={hidden} sending={sending} failure={failure} />
+      {noting !== undefined && (
+        <DenyNote settings={settings} text={noting.text} approvals={approvals} />
+      )}
+    </>
+  );
   const argLines = (
     <ArgumentLines lines={shown} command={asCommand} clipped={clipped} indent={minimal} />
   );

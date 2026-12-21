@@ -15,15 +15,30 @@ export function matchesArgvPrefix(piece: readonly string[], pattern: string): bo
   return sameProgram && rest.length <= args.length && rest.every((word, i) => args[i] === word);
 }
 
+/** Separates a deny entry's argv prefix from the reason the model is shown when it denies a command. */
+const REASON_SEPARATOR = "=>";
+
+/** One deny entry: `git push` alone, or `git push => use the review branch instead`. */
+export function parseDenyEntry(entry: string): { pattern: string; reason?: string } {
+  const at = entry.indexOf(REASON_SEPARATOR);
+  if (at === -1) return { pattern: entry.trim() };
+  const reason = entry.slice(at + REASON_SEPARATOR.length).trim();
+  return reason === ""
+    ? { pattern: entry.slice(0, at).trim() }
+    : { pattern: entry.slice(0, at).trim(), reason };
+}
+
 /**
- * The standing deny pattern a command, or any command a shell script inside it starts, matches.
+ * The standing deny entry a command, or any command a shell script inside it starts, matches.
  * Evaluated before any allow grant or approval mode; `pieces` come from `commandPieces`.
  */
 export function matchedDenyPattern(
   pieces: readonly (readonly string[])[],
-  patterns: readonly string[],
-): string | undefined {
-  return patterns.find((pattern) =>
-    pieces.some((piece) => matchesArgvPrefix(withoutGitGlobals(piece), pattern)),
-  );
+  entries: readonly string[],
+): { pattern: string; reason?: string } | undefined {
+  return entries
+    .map(parseDenyEntry)
+    .find((entry) =>
+      pieces.some((piece) => matchesArgvPrefix(withoutGitGlobals(piece), entry.pattern)),
+    );
 }

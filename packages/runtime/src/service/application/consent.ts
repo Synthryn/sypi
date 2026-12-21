@@ -86,6 +86,8 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
   ctx.commandConsentActions = commandConsentActions;
   const commandConsentSessions = new Map<string, string>();
   ctx.commandConsentSessions = commandConsentSessions;
+  const commandDenialNotes = new Map<string, string>();
+  ctx.commandDenialNotes = commandDenialNotes;
   /** Commands the user allowed for the rest of the open session: exact action only, memory only. */
   const sessionCommandGrants = new Set<string>();
   ctx.sessionCommandGrants = sessionCommandGrants;
@@ -572,6 +574,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
     readonly status: "approved" | "denied";
     readonly binding: string;
     readonly approvalId?: string;
+    readonly note?: string;
   }> =>
     new Promise((resolveDecision) => {
       const channel = commandApprovalChannels.get(prompt.execution.runId);
@@ -630,6 +633,8 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
           pendingCommandApprovals.delete(request.approvalId);
           commandConsentActions.delete(request.approvalId);
           commandConsentSessions.delete(request.approvalId);
+          const note = commandDenialNotes.get(request.approvalId);
+          commandDenialNotes.delete(request.approvalId);
           notify(ctx.fanout, "runtime.command.approval.resolved", {
             approval: {
               approvalId: request.approvalId,
@@ -643,6 +648,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
             status: decision === "approved" ? "approved" : "denied",
             binding: prompt.bindings.decision,
             approvalId: request.approvalId,
+            ...(decision !== "approved" && note !== undefined ? { note } : {}),
           });
         },
       });

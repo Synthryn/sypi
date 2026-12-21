@@ -1,7 +1,13 @@
 import { isModelRole } from "../../../profiles/model-roles.ts";
 import { askRoleChain } from "../role-fallback.ts";
 import { askSide } from "../../side-question.ts";
-import { objectParams, identifier, rpcError, response } from "../rpc-frames.ts";
+import {
+  objectParams,
+  objectParamsWithOptional,
+  identifier,
+  rpcError,
+  response,
+} from "../rpc-frames.ts";
 import { selectionFor } from "../provider-binding.ts";
 import { openSessionProfile } from "../session-home.ts";
 import type { RuntimeContext } from "../context.ts";
@@ -22,7 +28,7 @@ export async function handleSideRequest(
     const handoff = call.method === "client.handoff.summarize";
     const params = handoff
       ? objectParams(call.params, ["sessionId", "askId", "instructions", "material", "role"])
-      : objectParams(call.params, ["sessionId", "askId", "question"]);
+      : objectParamsWithOptional(call.params, ["sessionId", "askId", "question"], ["context"]);
     const question = params?.[handoff ? "material" : "question"];
     const instructions = params?.["instructions"];
     if (
@@ -32,6 +38,10 @@ export async function handleSideRequest(
       typeof question !== "string" ||
       question.trim() === "" ||
       Buffer.byteLength(question) > (handoff ? MAX_HANDOFF_BYTES : 16_384) ||
+      (!handoff &&
+        params["context"] !== undefined &&
+        (typeof params["context"] !== "string" ||
+          Buffer.byteLength(params["context"]) > MAX_HANDOFF_BYTES)) ||
       (handoff &&
         (typeof instructions !== "string" ||
           instructions.trim() === "" ||
@@ -75,7 +85,9 @@ export async function handleSideRequest(
             question,
             ...(handoff
               ? { system: instructions as string, outputTokens: HANDOFF_OUTPUT_TOKENS }
-              : {}),
+              : typeof params["context"] === "string" && params["context"].trim() !== ""
+                ? { context: params["context"] }
+                : {}),
             fetcher: selected.fetcher,
             signal: controller.signal,
             ...("maxOutputTokens" in rest ? { maxOutputTokens: rest.maxOutputTokens } : {}),

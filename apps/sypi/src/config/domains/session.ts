@@ -211,6 +211,21 @@ const sessionSideMaxLines = intSetting({
   description: "Longest answer drawn in the side panel, in lines; the rest is cut.",
   ui: { tab: "Appearance", group: "Session commands", label: "Side answer lines" },
 });
+const sessionSideContextChars = intSetting({
+  id: "session.sideContextChars",
+  default: 12000,
+  min: 0,
+  max: 60000,
+  description:
+    "How much of the conversation (newest first, in characters) a side question can read. The side thread only reads it and changes nothing. 0 asks without any conversation.",
+  ui: { tab: "Appearance", group: "Session commands", label: "Side question context" },
+});
+const sessionSideSteer = text(
+  "sideSteer",
+  "Steer with this",
+  "Button on a side answer that sends the answer into the turn that is running, to steer it.",
+  "Steer with answer",
+);
 
 const sessionSideReceipt = text(
   "sideReceipt",
@@ -263,6 +278,8 @@ export const SESSION_SETTINGS = [
   sessionSideFailed,
   sessionSideCancelled,
   sessionSideMaxLines,
+  sessionSideContextChars,
+  sessionSideSteer,
   sessionSideReceipt,
   sessionSideReceiptCost,
   sessionSideReceiptUnknown,
@@ -309,6 +326,8 @@ export interface SessionConfig {
     readonly receipt: string;
     readonly receiptCost: string;
     readonly receiptUnknown: string;
+    readonly contextChars: number;
+    readonly steer: string;
   };
 }
 
@@ -353,6 +372,8 @@ export function sessionConfig(get: <T>(definition: SettingDefinition<T>) => T): 
       receipt: get(sessionSideReceipt),
       receiptCost: get(sessionSideReceiptCost),
       receiptUnknown: get(sessionSideReceiptUnknown),
+      contextChars: get(sessionSideContextChars),
+      steer: get(sessionSideSteer),
     },
   };
 }

@@ -32,6 +32,7 @@ export type PluginObserverPhase =
   | "approval.waiting"
   | "approval.resolved"
   | "compaction.waiting"
+  | "child.starting"
   | "child.finished"
   | "child.failed"
   | "run.blocked"
@@ -66,6 +67,7 @@ const observerPhases: ReadonlySet<string> = new Set([
   "approval.waiting",
   "approval.resolved",
   "compaction.waiting",
+  "child.starting",
   "child.finished",
   "child.failed",
   "run.blocked",

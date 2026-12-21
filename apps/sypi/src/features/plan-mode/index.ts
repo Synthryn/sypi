@@ -55,7 +55,19 @@ export function planModeFeature(deps: {
       // What the client has already handled: the panel when its session opened, then each one acted on.
       let handled = newest();
       let asks = 0;
+      let startApplied = false;
       const sync = (): void => {
+        // `--plan` or planMode.startOn: plan mode goes on once, when the plan package and a session are there.
+        const toggle = actions.get(commandActionId("plan", "plan"));
+        if (
+          !startApplied &&
+          config.get().planMode.startOn &&
+          toggle !== undefined &&
+          client.get().activeSessionId !== undefined
+        ) {
+          startApplied = true;
+          if (app.get().planMode === undefined) void actions.run(toggle.id);
+        }
         const latest = newest();
         // Another session's panel is not this session's: until the client shows that session, no panel.
         const panel = latest?.session === client.get().activeSessionId ? latest : undefined;
