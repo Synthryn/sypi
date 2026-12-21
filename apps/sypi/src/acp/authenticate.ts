@@ -5,6 +5,7 @@ import {
 } from "../../../../packages/runtime/src/acp/rpc.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { startLogin } from "../runtime/login-core.ts";
+import { TERMINAL_LOGIN_ID } from "./session-state.ts";
 
 /** Sign in by device code: the code goes to the client as `authenticate/challenge`, the reply waits for approval. */
 export async function authenticate(
@@ -14,6 +15,8 @@ export async function authenticate(
 ): Promise<unknown> {
   const methodId = params["methodId"];
   if (typeof methodId !== "string") throw new RpcError(INVALID_PARAMS, "methodId is required");
+  // The editor ran `sypi --login` itself; the sign-in is already stored by the time it asks.
+  if (methodId === TERMINAL_LOGIN_ID) return {};
   const started = await startLogin(session.models, { provider: methodId });
   if (!started.ok) throw new RpcError(INTERNAL_ERROR, started.reason);
   if (started.signedIn) return {};

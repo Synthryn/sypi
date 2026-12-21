@@ -40,7 +40,8 @@ let baseOverride: string | undefined;
 
 /**
  * Reads `context.basePrompt` once at start, so every request of the run sees the same text:
- * `builtin` keeps the built-in base, `off` drops it, anything else is a markdown file that
+ * `builtin` keeps the built-in base, `off` drops it, `text:` followed by words is that text itself
+ * (what `--system-prompt` gives for words that are not a file), anything else is a markdown file that
  * replaces it. A missing, unreadable or empty file keeps the built-in base and warns.
  */
 export function configureBasePrompt(
@@ -52,6 +53,13 @@ export function configureBasePrompt(
   if (setting === "builtin") return;
   if (setting === "off") {
     baseOverride = "";
+    return;
+  }
+  if (setting.startsWith("text:")) {
+    baseOverride = setting.slice(5).trim();
+    if (baseOverride !== "") return;
+    baseOverride = undefined;
+    warn("context.basePrompt text: is empty; the built-in base prompt stays");
     return;
   }
   try {

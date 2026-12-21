@@ -38,7 +38,7 @@ export function resolveWorkspace(args: Arguments, env: NodeJS.ProcessEnv): strin
 
 /** Opens the runtime the way the TUI does (an existing one is attached, else one starts). */
 export async function openRuntime(
-  options: Pick<HeadlessOptions, "runtime">,
+  options: Pick<HeadlessOptions, "runtime"> & { readonly basePrompt?: string | undefined },
   env: NodeJS.ProcessEnv,
   client: ClientStore,
 ): Promise<RuntimeSession & HostToolsGate> {
@@ -53,9 +53,12 @@ export async function openRuntime(
     home,
     workspace,
     ...(args.config === undefined ? {} : { globalFile: resolve(args.config) }),
+    ...(options.basePrompt === undefined
+      ? {}
+      : { overrides: new Map([["context.basePrompt", options.basePrompt]]) }),
   });
   settings.useProfile(settings.get(profilesActive) || undefined);
-  const { runtime, extensions } = configFrom(settings, home);
+  const { runtime, extensions, handoff } = configFrom(settings, home);
   const hostToolsEnabled = settings.get(headlessHostTools);
   settings.close();
   const state = stateDirectoryFor(args);
@@ -82,7 +85,7 @@ export async function openRuntime(
     { policy: () => ({ enableScope, settleMode, purgeOnRemove }) },
     () => "",
   );
-  return Object.assign(session, { hostToolsEnabled });
+  return Object.assign(session, { hostToolsEnabled, handoff });
 }
 
 /** Runs `sypi --print` or `sypi --mode ndjson` and returns the process exit code. */

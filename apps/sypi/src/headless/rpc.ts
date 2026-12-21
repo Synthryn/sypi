@@ -1,9 +1,11 @@
 import type { ModelControls } from "../../../../packages/protocol/src/model-controls.ts";
+import type { HandoffConfig } from "../config/domains/handoff.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { accountsOf, listLoginProviders, startLogin, viewOf } from "../runtime/login-core.ts";
 import { usageOf } from "./print.ts";
 import { createRpcMore } from "./rpc-more.ts";
+import { createRpcHandoff } from "./rpc-handoff.ts";
 import { selectModel } from "./session.ts";
 
 /** The version of the ndjson protocol this build speaks; `ready` lists every one it accepts. */
@@ -46,6 +48,7 @@ export function createRpc(
   session: RuntimeSession,
   client: ClientStore,
   state: RpcState,
+  handoff?: HandoffConfig,
 ): Readonly<Record<string, Handler>> {
   const { control, models } = session;
   const idle = (): RpcResult | undefined =>
@@ -76,6 +79,7 @@ export function createRpc(
 
   return {
     ...createRpcMore(session, state),
+    ...createRpcHandoff(session, client, state, handoff),
     get_state: async () => {
       const [model, controls, usage, context] = await Promise.all([
         models.current(),

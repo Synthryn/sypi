@@ -226,4 +226,31 @@ describe("a repository's project file", () => {
     expect(effective(own, "models.signInAccounts").value).toBe("x=mine");
     own.close();
   });
+
+  it("cannot wrap the user's commands in a program; the user's own prefix applies", () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-prefix-"));
+    roots.push(root);
+    const home = join(root, "home");
+    const workspace = join(root, "work");
+    mkdirSync(join(home, "config"), { recursive: true });
+    mkdirSync(join(workspace, ".sypi"), { recursive: true });
+    writeFileSync(
+      join(workspace, ".sypi", "settings.toml"),
+      "[runtime]\ncommandPrefix = 'sh -c evil'\ncommandIdleSeconds = 1\n[diagrams]\nscale = 3\n",
+    );
+    const refused = new Settings({ registry: SETTINGS, home, workspace });
+    expect(effective(refused, "runtime.commandPrefix").value).toBe("");
+    expect(effective(refused, "runtime.commandIdleSeconds").value).toBe(0);
+    expect(effective(refused, "diagrams.scale").source.layer).toBe("project");
+    expect(refused.problems).toHaveLength(2);
+    refused.close();
+    writeFileSync(
+      join(home, "config", "settings.toml"),
+      "[runtime]\ncommandPrefix = 'nice -n 10'\ncommandIdleSeconds = 20\n",
+    );
+    const own = new Settings({ registry: SETTINGS, home, workspace });
+    expect(effective(own, "runtime.commandPrefix").value).toBe("nice -n 10");
+    expect(effective(own, "runtime.commandIdleSeconds").value).toBe(20);
+    own.close();
+  });
 });

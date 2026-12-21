@@ -40,6 +40,7 @@ import {
   type SandboxMode,
   type SandboxNetwork,
 } from "./commands/sandbox.ts";
+import { setCommandWrap } from "./commands/command-wrap.ts";
 import { setMaxLineChars } from "./tools/line-cap.ts";
 import type { RuntimeCommandLimits } from "./sessions/command-execution.ts";
 import { setMaxFileReadBytes } from "./tools/file-read.ts";
@@ -57,6 +58,10 @@ export interface RuntimeTuning {
   readonly outputInlineLines?: number;
   readonly outputMaxBytes?: number;
   readonly commandTimeoutSeconds?: number;
+  /** Seconds without output after which a foreground command is stopped; 0 is off. */
+  readonly commandIdleSeconds?: number;
+  /** Program and arguments placed in front of every agent command (personal settings only). */
+  readonly commandPrefix?: readonly string[];
   readonly commandEnvPass?: readonly string[];
   readonly commandDeny?: readonly string[];
   readonly commandAsk?: readonly string[];
@@ -129,6 +134,7 @@ const INTEGER_RANGES = {
   outputInlineLines: [10, 100_000],
   outputMaxBytes: [64 * 1024, 64 * 1024 * 1024],
   commandTimeoutSeconds: [1, 300],
+  commandIdleSeconds: [0, 300],
   maxRunningJobs: [1, 64],
   jobOutputBytes: [4096, 8 * 1024 * 1024],
   jobDeadlineMinutes: [1, 1440],
@@ -174,6 +180,7 @@ const BOOLEANS = [
 const SANDBOX_MODES = ["off", "workspace", "readonly", "auto"] as const;
 const LISTS = [
   "commandEnvPass",
+  "commandPrefix",
   "allowTools",
   "commandDeny",
   "commandAsk",
@@ -292,6 +299,10 @@ export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cw
     direnv: tuning.commandDirenv ?? false,
   });
   setSandbox(tuning.sandboxMode ?? "off", systemHost, tuning.sandboxNetwork ?? "allow");
+  setCommandWrap({
+    idleSeconds: tuning.commandIdleSeconds ?? 0,
+    prefix: tuning.commandPrefix ?? [],
+  });
   setCommandSafety({
     deny: tuning.commandDeny ?? [],
     ask: tuning.commandAsk ?? [],

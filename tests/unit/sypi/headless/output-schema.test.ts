@@ -1,0 +1,45 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { UsageError } from "../../../../apps/sypi/src/cli/usage.ts";
+import { checkAnswer, loadOutputSchema } from "../../../../apps/sypi/src/headless/output-schema.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "sypi-schema-"));
+const schema = {
+  type: "object",
+  required: ["name", "count"],
+  properties: {
+    name: { type: "string", minLength: 1 },
+    count: { type: "integer", minimum: 0 },
+    tags: { type: "array", items: { enum: ["a", "b"] } },
+  },
+  additionalProperties: false,
+};
+writeFileSync(join(dir, "s.json"), JSON.stringify(schema));
+const strict = loadOutputSchema("s.json", dir);
+
+it("accepts a matching answer, bare or in a json fence", () => {
+  expect(checkAnswer(strict, '{"name":"x","count":2,"tags":["a"]}')).toEqual([]);
+  expect(checkAnswer(strict, '```json\n{"name":"x","count":2}\n```')).toEqual([]);
+});
+
+it("names each way the answer breaks the schema", () => {
+  expect(checkAnswer(strict, "not json")).toEqual(["the final answer is not JSON"]);
+  expect(checkAnswer(strict, '{"name":"","count":1.5,"tags":["z"],"extra":1}')).toEqual([
+    "$.name: shorter than 1",
+    "$.count: expected integer, got number",
+    '$.tags[0]: must be one of ["a","b"]',
+    "$: unexpected extra",
+  ]);
+  expect(checkAnswer(strict, "{}")).toEqual(["$: missing name", "$: missing count"]);
+});
+
+it("reads strict (default) or lenient after the file name, and refuses what it cannot check", () => {
+  expect(strict.strict).toBe(true);
+  expect(loadOutputSchema("s.json:lenient", dir).strict).toBe(false);
+  expect(loadOutputSchema("s.json:strict", dir).strict).toBe(true);
+  writeFileSync(join(dir, "ref.json"), '{"$ref":"#/x"}');
+  expect(() => loadOutputSchema("ref.json", dir)).toThrow(UsageError);
+  expect(() => loadOutputSchema("missing.json", dir)).toThrow(UsageError);
+});

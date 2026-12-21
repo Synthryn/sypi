@@ -3,6 +3,7 @@ import { resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
 import { sypiHome } from "../config/home.ts";
 import type { Settings } from "../config/settings.ts";
+import type { ExtensionsSource } from "../runtime/extensions.ts";
 import type { ModelsSource } from "../runtime/models.ts";
 import type { PackControl } from "../runtime/pack-control.ts";
 import { openSettings as openRunSettings } from "./overrides.ts";
@@ -40,6 +41,11 @@ export interface Io {
     stateDirectory: string | undefined,
     where: Where,
   ): Promise<{ control: PackControl | undefined; close(): Promise<void> }>;
+  /** The runtime's plugin installer (starting the runtime when none runs) and the way to release it. */
+  extensions?(
+    stateDirectory: string | undefined,
+    where: Where,
+  ): Promise<{ source: ExtensionsSource; close(): Promise<void> }>;
 }
 
 let piped: AsyncIterator<string> | undefined;
@@ -157,6 +163,11 @@ export function processIo(): Io {
     packs: (stateDirectory, where) =>
       connectFor(stateDirectory, where).then(({ session, close }) => ({
         control: session.control.library?.pack,
+        close,
+      })),
+    extensions: (stateDirectory, where) =>
+      connectFor(stateDirectory, where).then(({ session, close }) => ({
+        source: session.extensions,
         close,
       })),
   };

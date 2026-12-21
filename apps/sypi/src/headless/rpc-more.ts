@@ -122,6 +122,13 @@ export function createRpcMore(
         ? refuse("no such subagent; see get_subagents")
         : outcome(await subagents.stop(id));
     },
+    steer_subagent: async (message) => {
+      const id = child(message);
+      const note = text(message["message"]);
+      if (id === undefined) return refuse("no such subagent; see get_subagents");
+      if (note === undefined) return refuse("steer_subagent needs a message");
+      return outcome(await subagents.steer(id, note));
+    },
     revive_subagent: async (message) => {
       const id = child(message);
       return id === undefined

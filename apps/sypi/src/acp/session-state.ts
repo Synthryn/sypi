@@ -120,14 +120,30 @@ export async function listPage(
   };
 }
 
-/** One ACP auth method per provider that signs in by device code (a browser round trip needs a pasted code ACP cannot carry); the id is the provider key. */
+/**
+ * One ACP auth method per provider that signs in by device code (a browser round trip needs a pasted
+ * code ACP cannot carry); the id is the provider key. The last choice runs `sypi --login` in the
+ * editor's terminal, which can take any provider.
+ */
 async function authMethodsOf(session: RuntimeSession): Promise<Record<string, unknown>[]> {
   const listed = await listLoginProviders(session.models);
-  if (!listed.ok) return [];
-  return listed.providers
-    .filter((p) => p.refusal === undefined && p.flow === "device-code")
-    .map((p) => ({ id: providerKey(p), name: `Sign in to ${p.label}` }));
+  const providers = listed.ok
+    ? listed.providers
+        .filter((p) => p.refusal === undefined && p.flow === "device-code")
+        .map((p) => ({ id: providerKey(p), name: `Sign in to ${p.label}` }))
+    : [];
+  return [...providers, TERMINAL_LOGIN];
 }
+
+/** The terminal auth method: the editor runs the agent with `--login` in its own terminal. */
+export const TERMINAL_LOGIN_ID = "terminal-login";
+const TERMINAL_LOGIN = {
+  id: TERMINAL_LOGIN_ID,
+  name: "Sign in with the terminal",
+  description: "Opens `sypi --login` in the editor's terminal.",
+  type: "terminal",
+  args: ["--login"],
+};
 
 /** The `initialize` answer: protocol version 1, what SyPi takes in prompts and which session methods it has. */
 export async function initializeResult(

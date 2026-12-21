@@ -23,8 +23,10 @@ Add `--model <model>` or `--profile <name>` to the arguments to pick the model o
 `--workspace <dir>` to name the project folder when the editor does not start the command in it.
 
 Nothing else may write to stdout while the server runs, so a shell profile that prints text can
-break the start. Signing in is done once with `sypi --login`; the server has no sign-in step of its
-own (`authMethods` is empty).
+break the start. Signing in is done once with `sypi --login`. A client that shows sign-in choices gets one per
+device-code provider plus "Sign in with the terminal", a `terminal` auth method that runs
+`sypi --login` in the editor's own terminal (any provider); choose it, finish there, then the
+client's `authenticate` call succeeds.
 
 ## What the editor gets
 

@@ -234,6 +234,13 @@ export const FLAGS: readonly FlagSpec[] = [
     setting: "instructions.append",
     summary: "Add text after the agent's base instructions.",
   },
+  {
+    flag: "--system-prompt",
+    section: "model",
+    value: "text|file",
+    setting: "context.basePrompt",
+    summary: "Replace the agent's base instructions with this text, or with the file of that name.",
+  },
   // Safety and approvals
   {
     flag: "--command-approval",
@@ -324,6 +331,15 @@ export const FLAGS: readonly FlagSpec[] = [
     value: "usd",
     headless: true,
     summary: "Warn once when the session has spent this much.",
+  },
+  {
+    flag: "--output-schema",
+    section: "output",
+    value: "file[:strict|lenient]",
+    headless: true,
+    detail:
+      "A JSON Schema file the final answer must match; the answer is parsed as JSON first. :lenient warns on stderr and still exits 0; strict (the default, or :strict) exits 1.",
+    summary: "Check the final answer against a JSON Schema.",
   },
   // Tools and plugins
   {

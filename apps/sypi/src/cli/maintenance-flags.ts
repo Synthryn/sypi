@@ -79,6 +79,13 @@ export const MAINTENANCE_FLAGS: readonly FlagSpec[] = [
     mode: MODES["models"],
   },
   {
+    flag: "--plugin",
+    section: "maintenance",
+    detail: "install takes a folder, an archive or a catalog id; running it is the approval.",
+    summary: "Install, list or remove plugins: install <source>, list, remove <id>.",
+    mode: MODES["plugin"],
+  },
+  {
     flag: "--update",
     section: "maintenance",
     detail: "Nothing is downloaded or run unless you answer yes at the prompt.",

@@ -311,5 +311,6 @@ export async function agentCommandEnvironment(
     ports === undefined || !settings.direnv
       ? {}
       : await ports.environment.load(cwd, { ...ports, ...(signal ? { signal } : {}) });
-  return { ...nonInteractiveEnvironment(nonInteractive), ...direnv };
+  // SYPI lets scripts tell they run under SyPi; direnv may still override it.
+  return { SYPI: "1", ...nonInteractiveEnvironment(nonInteractive), ...direnv };
 }

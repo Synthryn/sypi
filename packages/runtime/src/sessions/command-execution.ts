@@ -107,6 +107,8 @@ export interface RuntimeCommandResultProjection {
   readonly status: "completed" | "failed" | "denied" | "reconcile";
   readonly action: Readonly<Record<string, unknown>>;
   readonly reason?: string;
+  /** Why a stopped command was stopped, when the runner said (for example "stopped: no output for 20 s"). */
+  readonly note?: string;
   readonly stdout?: {
     readonly text: string;
     readonly redacted: boolean;
@@ -242,6 +244,7 @@ export function projectRuntimeCommandResult(input: {
             truncated: result.partial.stderrTruncated,
           }),
           cleanup: result.partial.cleanup,
+          ...(result.partial.note === undefined ? {} : { note: result.partial.note }),
         }),
   });
 }

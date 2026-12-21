@@ -74,7 +74,7 @@ export const contextBasePrompt = sensitive(
     id: "context.basePrompt",
     default: "builtin",
     empty: false,
-    description: `The agent's built-in base instructions: builtin keeps them, off drops them, or a path to a markdown file (relative to the workspace) replaces them. Profile instructions and the sections for the tools on offer are unaffected. A missing, unreadable or empty file keeps the built-in base and prints a warning.${RESTART}`,
+    description: `The agent's built-in base instructions: builtin keeps them, off drops them, a path to a markdown file (relative to the workspace) replaces them, or text: followed by words is the replacement itself. Profile instructions and the sections for the tools on offer are unaffected. A missing, unreadable or empty file keeps the built-in base and prints a warning. Also set by --system-prompt.${RESTART}`,
     ui: { tab: "Runtime", group: "Instructions", label: "Base prompt" },
     ...base,
   }),

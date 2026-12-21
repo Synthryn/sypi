@@ -4,6 +4,7 @@ import type { ClientStore } from "../state/client-store.ts";
 import type { HeadlessOptions } from "./args.ts";
 import { prepareSession } from "./session.ts";
 import { createGuard } from "./limits.ts";
+import { checkAnswer } from "./output-schema.ts";
 import { decideMcp, mcpPrompts, mcpRefusal, type McpPrompt } from "./mcp-consent.ts";
 import { quiesce, watchRun, type HeadlessEvent } from "./watch.ts";
 
@@ -223,8 +224,15 @@ export async function runPrint(
   });
   if (!sent.ok) settle({ ok: false, error: guard.breach() ?? sent.reason });
   const settledOutcome = await settled;
-  const outcome =
+  let outcome =
     settledOutcome.ok && refusal !== undefined ? { ok: false, error: refusal } : settledOutcome;
+  const mismatch =
+    outcome.ok && options.outputSchema !== undefined ? checkAnswer(options.outputSchema, text) : [];
+  if (mismatch.length > 0) {
+    const reason = `the final answer does not match the output schema: ${mismatch.join("; ")}`;
+    if (options.outputSchema?.strict === true) outcome = { ok: false, error: reason };
+    else out.stderr(`sypi: warning: ${reason}\n`);
+  }
   guard.end();
   watch.stop();
   stopMcp();

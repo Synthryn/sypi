@@ -154,15 +154,20 @@ export async function runNdjson(
   });
   const rpc = {
     ...hostTools.handlers,
-    ...createRpc(session, client, {
-      busy,
-      emit: send,
-      switched: (id) => {
-        sessionId = id;
-        guard.rebase();
-        arm();
+    ...createRpc(
+      session,
+      client,
+      {
+        busy,
+        emit: send,
+        switched: (id) => {
+          sessionId = id;
+          guard.rebase();
+          arm();
+        },
       },
-    }),
+      session.handoff,
+    ),
   };
   const commands = [...RUN_COMMANDS, ...Object.keys(rpc)];
   send({

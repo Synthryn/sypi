@@ -342,17 +342,21 @@ export function runResultValue(
   output: OwnedCommandResult,
   decision: CommandDecisionReceipt,
 ): Extract<CommandToolResult, { status: "completed" }> | undefined {
-  if (output.status !== "exited" || output.cleanup.status !== "complete" || output.signal !== null)
-    return undefined;
+  if (output.status !== "exited" || output.cleanup.status !== "complete") return undefined;
   const stdout = sanitizeCommandOutput(output.stdout.toString("utf8"));
   const stderr = sanitizeCommandOutput(output.stderr.toString("utf8"));
+  // A command that died on a signal has no exit code; say so where the model reads the output.
+  const killed =
+    output.signal === null
+      ? ""
+      : `${stderr.text === "" ? "" : "\n"}[command terminated by signal ${output.signal}]`;
   return Object.freeze({
     status: "completed",
     operation: "command",
     exitCode: output.exitCode,
     signal: output.signal,
     stdout: stdout.text,
-    stderr: stderr.text,
+    stderr: stderr.text + killed,
     stdoutRedacted: stdout.redacted,
     stderrRedacted: stderr.redacted,
     stdoutTransformed: stdout.transformed,

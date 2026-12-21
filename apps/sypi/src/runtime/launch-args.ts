@@ -40,6 +40,12 @@ export interface LaunchArguments extends Arguments {
   readonly prompt: string | undefined;
 }
 
+/** `--system-prompt`'s value as `context.basePrompt` reads it: the file's path when one exists, else the text itself. */
+export function basePromptOf(value: string, directory: string = process.cwd()): string {
+  const path = resolve(directory, value);
+  return value.trim() !== "" && existsSync(path) ? path : `text:${value}`;
+}
+
 /** Throws a `UsageError` naming the first thing wrong with the command line. */
 export function parseArguments(
   args: readonly string[],
@@ -61,6 +67,8 @@ export function parseArguments(
       overrides.push({ id: value.slice(0, at), raw: value.slice(at + 1) });
     } else if (spec.flag === "--plugin-dir") {
       bundleFolders.push(resolve(String(value)));
+    } else if (spec.flag === "--system-prompt") {
+      overrides.push({ id: "context.basePrompt", raw: basePromptOf(String(value)) });
     } else if (spec.setting !== undefined) {
       overrides.push({ id: spec.setting, raw: String(value) });
     }

@@ -1,6 +1,7 @@
 import { allOf, has, parse, textOf, valueOf } from "../cli/parse.ts";
 import { UsageError } from "../cli/usage.ts";
-import type { Arguments } from "../runtime/launch-args.ts";
+import { basePromptOf, type Arguments } from "../runtime/launch-args.ts";
+import { loadOutputSchema, type OutputSchema } from "./output-schema.ts";
 
 export interface HeadlessOptions {
   readonly mode: "print" | "ndjson";
@@ -26,6 +27,10 @@ export interface HeadlessOptions {
   readonly maxCost: number | undefined;
   /** US dollars after which a warning is given once. */
   readonly warnCost: number | undefined;
+  /** `--output-schema`: the JSON Schema the final answer of a `--print` run must match. */
+  readonly outputSchema: OutputSchema | undefined;
+  /** `--system-prompt` as `context.basePrompt` reads it, for this run only. */
+  readonly basePrompt: string | undefined;
   /** Show the model's reasoning (stderr in `--print`, `thinking` events in ndjson). */
   readonly printThoughts: boolean;
   /** Stay until background jobs have finished and the runs their results start are over. */
@@ -46,6 +51,7 @@ const SHARED = new Set([
   "--continue",
   "--fork",
   "--add-dir",
+  "--system-prompt",
   "--state-directory",
   "--workspace",
   "--config-file",
@@ -84,6 +90,12 @@ export function parseHeadless(
   if (mode !== undefined && prompt !== "") {
     throw new UsageError("--mode ndjson reads its input from stdin and takes no prompt words");
   }
+  const schemaFlag = textOf(parsed, "--output-schema");
+  if (schemaFlag !== undefined && mode !== undefined) {
+    throw new UsageError("--output-schema applies to --print only");
+  }
+  const launchDirectory = textOf(parsed, "--workspace") ?? env["INIT_CWD"] ?? process.cwd();
+  const systemPrompt = textOf(parsed, "--system-prompt");
   if (mode !== undefined && (has(parsed, "--json") || has(parsed, "--color"))) {
     throw new UsageError("--json and --color apply to --print only");
   }
@@ -127,11 +139,15 @@ export function parseHeadless(
     continue: continued === undefined ? undefined : continued === true ? "last" : String(continued),
     fork,
     addDirs: allOf(parsed, "--add-dir"),
-    launchDirectory: textOf(parsed, "--workspace") ?? env["INIT_CWD"] ?? process.cwd(),
+    launchDirectory,
     allow: allOf(parsed, "--allow"),
     maxTime: limits.get("--max-time"),
     maxCost: limits.get("--max-cost"),
     warnCost: limits.get("--warn-cost"),
+    outputSchema:
+      schemaFlag === undefined ? undefined : loadOutputSchema(schemaFlag, launchDirectory),
+    basePrompt:
+      systemPrompt === undefined ? undefined : basePromptOf(systemPrompt, launchDirectory),
     printThoughts: has(parsed, "--print-thoughts"),
     waitAsync: has(parsed, "--wait-async"),
     runtime: {

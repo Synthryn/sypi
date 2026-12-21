@@ -182,6 +182,7 @@ export type CommandToolResult =
         readonly stdoutTruncated: boolean;
         readonly stderrTruncated: boolean;
         readonly cleanup: OwnedCommandCleanup;
+        readonly note?: string;
       };
     };
 

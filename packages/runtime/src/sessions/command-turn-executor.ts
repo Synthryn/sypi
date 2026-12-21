@@ -25,6 +25,7 @@ import {
 } from "../commands/process-runner.ts";
 import type { JobManager } from "../commands/jobs.ts";
 import { sandboxed } from "../commands/sandbox.ts";
+import { idleOption, prefixed } from "../commands/command-wrap.ts";
 import { createHandover } from "./command-handover.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { AGENT_REQUEST_ID } from "../acp/frames.ts";
@@ -457,7 +458,7 @@ export function createCommandTurnExecutor(
         ? createHandover(input.jobs?.manager, controller.signal, inputCommand.signal)
         : undefined;
       const runnerInput: OwnedCommandInput = {
-        ...sandboxed(atSpawn.authorization.action, owner.workspaceRoot),
+        ...prefixed(sandboxed(atSpawn.authorization.action, owner.workspaceRoot)),
         cwd: atSpawn.authorization.action.cwd,
         env: {
           ...(await agentCommandEnvironment(
@@ -471,6 +472,7 @@ export function createCommandTurnExecutor(
           ...secrets.get(inputCommand.callId),
         },
         signal: handover?.signal ?? signal,
+        ...idleOption(auto || backgroundCalls.has(inputCommand.callId) || !!input.session),
         deadlineMs:
           auto && input.jobs
             ? Math.max(deadlineMs, input.jobs.manager.limits.deadlineMs)
@@ -647,6 +649,7 @@ export function createCommandTurnExecutor(
           stdoutTruncated: processResult.stdoutTruncated || stdout.truncated,
           stderrTruncated: processResult.stderrTruncated || stderr.truncated,
           cleanup: processResult.cleanup,
+          ...(processResult.reason === undefined ? {} : { note: processResult.reason }),
         },
       },
     };

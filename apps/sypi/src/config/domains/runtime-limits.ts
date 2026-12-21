@@ -85,6 +85,26 @@ const commandTimeoutSeconds = sensitive(
     "Seconds a command may run before it is stopped.",
   ),
 );
+const commandIdleSeconds = sensitive(
+  limit(
+    "commandIdleSeconds",
+    0,
+    [0, 300],
+    "Commands",
+    "Command idle limit (s)",
+    'Seconds a foreground command may write nothing before it is stopped with "stopped: no output for N s". 0 turns the limit off. Background commands are not stopped for silence.',
+  ),
+);
+// Global scope only (see `knob`): a project file must never choose what wraps the user's commands.
+const commandPrefix = list(
+  "commandPrefix",
+  "",
+  /^\S+(?: \S+)*$/u,
+  "a program followed by arguments, separated by single spaces",
+  "Commands",
+  "Command prefix",
+  "A program, with any arguments, that every command the agent runs is started behind, for example `nice -n 10`. Found on the PATH when the runtime starts; there is no quoting. Personal settings only: a project file cannot set it.",
+);
 const NAMES = "[A-Za-z_][A-Za-z0-9_]*";
 const commandEnvPass = list(
   "commandEnvPass",
@@ -288,6 +308,8 @@ const reviewerMaximumRisk = sensitive(
 
 export const RUNTIME_LIMIT_SETTINGS = [
   commandTimeoutSeconds,
+  commandIdleSeconds,
+  commandPrefix,
   commandEnvPass,
   backgroundCommands,
   maxRunningJobs,
@@ -315,6 +337,10 @@ export function runtimeTuning(
 ): Record<string, unknown> {
   return {
     commandTimeoutSeconds: get(commandTimeoutSeconds),
+    commandIdleSeconds: get(commandIdleSeconds),
+    commandPrefix: get(commandPrefix)
+      .split(" ")
+      .filter((entry) => entry !== ""),
     commandEnvPass: names(get(commandEnvPass)),
     backgroundCommands: get(backgroundCommands),
     maxRunningJobs: get(maxRunningJobs),

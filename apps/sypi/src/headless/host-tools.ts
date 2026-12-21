@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { hostToolsIdentity } from "../../../../packages/protocol/src/host-tools-contract.ts";
+import type { HandoffConfig } from "../config/domains/handoff.ts";
 import type {
   ControlObject,
   ControlValue,
@@ -10,6 +11,8 @@ import type { RpcResult } from "./rpc.ts";
 /** What `openRuntime` adds to the session: whether `headless.hostTools` is on. */
 export interface HostToolsGate {
   readonly hostToolsEnabled?: boolean;
+  /** The handoff wording and limits for the `handoff` command. */
+  readonly handoff?: HandoffConfig;
 }
 
 const CLOSED = "the program that provided this tool closed its input";

@@ -136,6 +136,14 @@ export const MODES = {
     globals: STATE_FLAGS,
     load: () => import("./models.ts"),
   },
+  plugin: {
+    usage: [
+      "sypi --plugin install <source> | list | remove <id>",
+      `Also: ${WHERE}, --state-directory <dir>`,
+    ],
+    globals: STATE_FLAGS,
+    load: () => import("./plugin.ts"),
+  },
   update: {
     usage: ["sypi --update [--check]"],
     flags: [{ flag: "--check", summary: "Only look; never offer to run the upgrade." }],

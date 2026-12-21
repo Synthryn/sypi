@@ -51,6 +51,8 @@ export interface OwnedCommandInput {
   readonly signal?: AbortSignal;
   // Whole invocation ceiling; cleanupBudgetMs is reserved within this deadline.
   readonly deadlineMs: number;
+  /** Stop a command that writes nothing to stdout or stderr for this long; absent means no limit. */
+  readonly idleMs?: number;
   readonly maxStdoutBytes: number;
   readonly maxStderrBytes: number;
   // Trusted runtime tuning only; defaults to at most 150ms.
@@ -243,6 +245,11 @@ function validate(input: OwnedCommandInput): ValidatedInput | { readonly error: 
   ) {
     return { error: "stdout and stderr caps must be nonnegative representable byte counts" };
   }
+  if (
+    input.idleMs !== undefined &&
+    (!Number.isSafeInteger(input.idleMs) || input.idleMs < 1 || input.idleMs > MAX_TIMER_DELAY_MS)
+  )
+    return { error: `idleMs must be an integer from 1 to ${MAX_TIMER_DELAY_MS}` };
   const cleanupBudgetMs =
     input.cleanupBudgetMs ?? Math.min(DEFAULT_CLEANUP_BUDGET_MS, Math.floor(input.deadlineMs / 4));
   const terminationGraceMs =
@@ -638,14 +645,29 @@ async function runProcess(
     }
   };
 
+  const idleMs = input.idleMs;
+  let idleStopped = false;
+  let idleTimer: NodeJS.Timeout | undefined;
+  const armIdle = (): void => {
+    if (idleMs === undefined) return;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (stopCause !== undefined) return;
+      idleStopped = true;
+      requestStop("timed_out");
+    }, idleMs);
+  };
   child.stdout?.on("data", (chunk: Buffer) => {
+    armIdle();
     stdoutCapture.push(chunk);
     observe(onStdout, chunk);
   });
   child.stderr?.on("data", (chunk: Buffer) => {
+    armIdle();
     stderrCapture.push(chunk);
     observe(onStderr, chunk);
   });
+  armIdle();
   child.once("error", (error) => {
     spawnError = error;
   });
@@ -688,6 +710,7 @@ async function runProcess(
     closeAt < executionDeadlineAt;
   if (first.kind === "closed" && closedBeforeStop) {
     clearTimeout(deadlineTimer);
+    clearTimeout(idleTimer);
     abortSignal?.removeEventListener("abort", onAbort);
     if (child.pid === undefined && spawnError)
       return notStartedResult("spawn_error", { error: errorMessage(spawnError) });
@@ -732,6 +755,7 @@ async function runProcess(
   }
 
   clearTimeout(deadlineTimer);
+  clearTimeout(idleTimer);
   abortSignal?.removeEventListener("abort", onAbort);
   stdioClosed = exitAfterStop !== undefined;
   const cleanup = cleanupResult(group, stdioClosed, signalSent);
@@ -752,7 +776,13 @@ async function runProcess(
   if (stoppedBy === "cancelled")
     return result("cancelled", output(), exitAfterStop ?? exit, cleanup);
   if (stoppedBy === "timed_out")
-    return result("timed_out", output(), exitAfterStop ?? exit, cleanup);
+    return result(
+      "timed_out",
+      output(),
+      exitAfterStop ?? exit,
+      cleanup,
+      idleStopped ? { reason: `stopped: no output for ${Math.round((idleMs ?? 0) / 1000)} s` } : {},
+    );
   return result("observer_error", output(), exitAfterStop ?? exit, cleanup, {
     error: observerError ?? "output observer failed",
   });
