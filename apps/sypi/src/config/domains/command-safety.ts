@@ -24,6 +24,18 @@ const commandDeny = sensitive(
     ...knob,
   }),
 );
+const commandAsk = sensitive(
+  textSetting({
+    id: "grants.commandAsk",
+    default: "",
+    empty: true,
+    pattern: LIST,
+    expect: EXPECT,
+    description: `Commands that always go to a person, even where a remembered permission or Approve all would allow them (a critical command, shown as such). Each entry is the start of a command: a program and its first arguments, such as "git push" or "kubectl apply"; there are no wildcards or regular expressions. A bare program name matches it from any folder. A script run with sh, bash or zsh -c is checked piece by piece. A command that also matches Commands always refused is refused.${RESTART}`,
+    ui: { tab: "Permissions", group: "Command rules", label: "Commands always asked" },
+    ...knob,
+  }),
+);
 const gitGuard = sensitive(
   boolSetting({
     id: "runtime.gitGuard",
@@ -89,16 +101,29 @@ export const sandboxMode = sensitive(
   choiceSetting({
     id: "runtime.sandbox",
     default: "off",
-    options: ["off", "workspace"] as const,
-    description: `Run commands in an operating-system sandbox. "workspace" lets commands read broadly but write only in the workspace (the copy, for an isolated subagent), temp folders and cache folders (~/.cache, ~/.npm, ~/Library/Caches); it uses sandbox-exec on macOS and bubblewrap (bwrap) on Linux. When the tool is missing, commands are refused rather than run unsandboxed. Git can commit there, but .git/hooks and .git/config stay read-only. Plain folder and file entries of permissions.deniedPaths are hidden from commands; globs are not. Reads are not restricted, nor is the network, and services reachable by socket or Mach lookup can still act for a command. Background jobs are sandboxed too.${RESTART}`,
+    options: ["off", "workspace", "readonly", "auto"] as const,
+    description: `Run commands in an operating-system sandbox; it uses sandbox-exec on macOS and bubblewrap (bwrap) on Linux. "workspace" lets commands read broadly but write only in the workspace (the copy, for an isolated subagent), temp folders and cache folders (~/.cache, ~/.npm, ~/Library/Caches); when the tool is missing, commands are refused rather than run unsandboxed. "readonly" lets commands read broadly but write only in temp and cache folders: not in the workspace and not in git directories (so git cannot commit); a missing tool refuses commands too. "auto" is "workspace" where the tool exists and runs commands unsandboxed where it does not (or on another platform). With "workspace", git can commit, but .git/hooks and .git/config stay read-only. Plain folder and file entries of permissions.deniedPaths are hidden from commands; globs are not. Reads are not restricted, nor is the network unless runtime.sandboxNetwork says so, and services reachable by socket or Mach lookup can still act for a command. Background jobs are sandboxed too.${RESTART}`,
     ui: { tab: "Runtime", group: "Commands", label: "Command sandbox" },
+    ...knob,
+  }),
+);
+
+export const sandboxNetwork = sensitive(
+  choiceSetting({
+    id: "runtime.sandboxNetwork",
+    default: "allow",
+    options: ["allow", "block"] as const,
+    description: `Whether sandboxed commands may use the network. "block" gives them none: sandbox-exec denies network access, bubblewrap unshares the network namespace. On macOS, Unix sockets to local services may still work. It has no effect when runtime.sandbox is off, or is "auto" and the sandbox tool is missing, since those commands are not sandboxed.${RESTART}`,
+    ui: { tab: "Runtime", group: "Commands", label: "Command network" },
     ...knob,
   }),
 );
 
 export const COMMAND_SAFETY_SETTINGS = [
   sandboxMode,
+  sandboxNetwork,
   commandDeny,
+  commandAsk,
   gitGuard,
   gitGuardAllow,
   gitGuardDeny,
@@ -119,10 +144,12 @@ export function commandSafetyTuning(
 ): Record<string, unknown> {
   return {
     commandDeny: names(get(commandDeny)),
+    commandAsk: names(get(commandAsk)),
     commandSplitAnd: get(commandSplitAnd),
     commandNonInteractive: get(commandNonInteractive),
     commandDirenv: get(commandDirenv),
     sandboxMode: get(sandboxMode),
+    sandboxNetwork: get(sandboxNetwork),
     gitGuard: get(gitGuard),
     gitGuardAllow: names(get(gitGuardAllow)),
     gitGuardDeny: names(get(gitGuardDeny)),

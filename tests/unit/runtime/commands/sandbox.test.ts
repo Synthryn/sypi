@@ -8,6 +8,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { setDeniedPaths } from "../../../../packages/runtime/src/tools/denied-paths.ts";
@@ -102,6 +104,42 @@ it("wraps a command in bwrap with the workspace writable and the rest read-only"
   expect(wrapped.argv).toContain("--die-with-parent");
   expect(wrapped.argv).toContain("--new-session");
   expect(sandboxed(command, "/ws", "off", host("linux", {}))).toBe(command);
+});
+
+it("auto sandboxes like workspace where the tool exists and runs unsandboxed where it does not", () => {
+  const command = { executable: "/bin/ls", argv: [], cwd: "/ws" };
+  const linux = host("linux", { bwrap: "/usr/bin/bwrap" });
+  expect(sandboxRefusal("auto", host("linux", {}))).toBeUndefined();
+  expect(sandboxRefusal("auto", host("win32", {}))).toBeUndefined();
+  expect(sandboxed(command, "/ws", "auto", host("linux", {}))).toBe(command);
+  expect(sandboxed(command, "/ws", "auto", host("win32", {}))).toBe(command);
+  expect(sandboxed(command, "/ws", "auto", linux)).toEqual(
+    sandboxed(command, "/ws", "workspace", linux),
+  );
+  expect(sandboxRefusal("readonly", host("linux", {}))).toContain('runtime.sandbox "readonly"');
+});
+
+it("readonly leaves the workspace and git directories out of the writable folders", () => {
+  const command = { executable: "/bin/ls", argv: [], cwd: "/ws" };
+  const linux = host("linux", { bwrap: "/usr/bin/bwrap" });
+  const wrapped = sandboxed(command, "/ws", "readonly", linux);
+  expect(wrapped.argv).toEqual([
+    ...bwrapArguments(["/tmp", "/var/tmp", "/home/u/.cache", "/home/u/.npm"], "/ws"),
+    "/bin/ls",
+  ]);
+  expect(wrapped.argv.filter((arg) => arg === "--bind")).toHaveLength(4);
+});
+
+it("blocks the network only when asked, in both tools", () => {
+  const command = { executable: "/bin/ls", argv: [], cwd: "/ws" };
+  const linux = host("linux", { bwrap: "/usr/bin/bwrap" });
+  expect(sandboxed(command, "/ws", "workspace", linux, "block").argv).toContain("--unshare-net");
+  expect(sandboxed(command, "/ws", "workspace", linux, "allow").argv).not.toContain(
+    "--unshare-net",
+  );
+  expect(seatbeltProfile(["/ws"], { blockNetwork: true })).toContain("(deny network*)");
+  expect(seatbeltProfile(["/ws"])).not.toContain("network");
+  expect(sandboxed(command, "/ws", "off", linux, "block")).toBe(command);
 });
 
 it("escapes folder names in the Seatbelt profile", () => {
@@ -381,3 +419,52 @@ it.runIf(systemHost.platform === "darwin")(
     }
   },
 );
+
+async function run(root: string, executable: string, argv: string[]) {
+  return runOwnedCommand({
+    ...sandboxed({ executable, argv, cwd: root }, root),
+    cwd: root,
+    env: {},
+    deadlineMs: 20_000,
+    maxStdoutBytes: 1000,
+    maxStderrBytes: 1000,
+  });
+}
+
+it.runIf(available)(
+  "readonly mode refuses a write in the workspace but allows temp files",
+  async () => {
+    const workspace = fresh();
+    const temp = mkdtempSync(join(tmpdir(), "sandbox-ro-"));
+    try {
+      setSandbox("readonly");
+      expect((await write(workspace, join(workspace, "in.txt"))).exitCode).not.toBe(0);
+      expect(existsSync(join(workspace, "in.txt"))).toBe(false);
+      expect((await write(workspace, join(temp, "out.txt"))).exitCode).toBe(0);
+      expect(existsSync(join(temp, "out.txt"))).toBe(true);
+    } finally {
+      rmSync(workspace, { recursive: true, force: true });
+      rmSync(temp, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)("block refuses a network connection that allow lets through", async () => {
+  const root = fresh();
+  const server = createServer((socket) => socket.end());
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const port = (server.address() as AddressInfo).port;
+  const connect = [
+    "-e",
+    `require("net").connect(${port}, "127.0.0.1").on("connect", () => process.exit(0)).on("error", () => process.exit(7))`,
+  ];
+  try {
+    setSandbox("workspace", systemHost, "allow");
+    expect((await run(root, process.execPath, connect)).exitCode).toBe(0);
+    setSandbox("workspace", systemHost, "block");
+    expect((await run(root, process.execPath, connect)).exitCode).toBe(7);
+  } finally {
+    server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

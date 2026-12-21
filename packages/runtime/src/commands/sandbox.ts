@@ -4,8 +4,15 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { deniedFolders } from "../tools/denied-paths.ts";
 
-/** `workspace`: commands read broadly but write only in the workspace, temp dirs and cache dirs. */
-export type SandboxMode = "off" | "workspace";
+/**
+ * `workspace`: commands read broadly but write only in the workspace, temp dirs and cache dirs.
+ * `readonly`: the same without the workspace and git directories. `auto`: `workspace` where the
+ * platform tool exists, otherwise commands run unsandboxed.
+ */
+export type SandboxMode = "off" | "workspace" | "readonly" | "auto";
+
+/** `block`: sandboxed commands get no network. */
+export type SandboxNetwork = "allow" | "block";
 
 export interface SandboxHost {
   readonly platform: NodeJS.Platform;
@@ -47,33 +54,39 @@ export const systemHost: SandboxHost = {
 };
 
 let mode: SandboxMode = "off";
+let network: SandboxNetwork = "allow";
 let host: SandboxHost = systemHost;
 
-/** Installs the process-wide sandbox mode; `via` replaces the platform lookup (tests). */
-export function setSandbox(next: SandboxMode, via: SandboxHost = systemHost): void {
+/** Installs the process-wide sandbox mode and network policy; `via` replaces the platform lookup (tests). */
+export function setSandbox(
+  next: SandboxMode,
+  via: SandboxHost = systemHost,
+  net: SandboxNetwork = "allow",
+): void {
   mode = next;
   host = via;
+  network = net;
 }
 
 function toolName(on: SandboxHost): "sandbox-exec" | "bwrap" | undefined {
   return on.platform === "darwin" ? "sandbox-exec" : on.platform === "linux" ? "bwrap" : undefined;
 }
 
-/** Why commands cannot run while the sandbox is on; undefined when they can. */
+/** Why commands cannot run while the sandbox is on; undefined when they can (and for `auto`, which runs unsandboxed instead). */
 export function sandboxRefusal(
   current: SandboxMode = mode,
   on: SandboxHost = host,
 ): string | undefined {
-  if (current === "off") return undefined;
+  if (current === "off" || current === "auto") return undefined;
   const name = toolName(on);
   if (name === undefined)
-    return `The command sandbox (runtime.sandbox "workspace") is not supported on ${on.platform}, so commands are refused. Set runtime.sandbox to "off" to run them unsandboxed.`;
+    return `The command sandbox (runtime.sandbox "${current}") is not supported on ${on.platform}, so commands are refused. Set runtime.sandbox to "off" or "auto" to run them unsandboxed.`;
   if (on.tool(name) === undefined)
-    return `The command sandbox (runtime.sandbox "workspace") needs ${name}, which is not installed, so commands are refused. ${
+    return `The command sandbox (runtime.sandbox "${current}") needs ${name}, which is not installed, so commands are refused. ${
       name === "bwrap"
         ? "Install bubblewrap (for example `apt install bubblewrap`)"
         : "Restore /usr/bin/sandbox-exec"
-    }, or set runtime.sandbox to "off" to run them unsandboxed.`;
+    }, or set runtime.sandbox to "off" or "auto" to run them unsandboxed.`;
   return undefined;
 }
 
@@ -81,9 +94,13 @@ export function sandboxRefusal(
  * Folders a sandboxed command may write besides the workspace: temp dirs and the caches package
  * managers and compilers keep in the home folder. Only existing ones are returned.
  */
-export function writableFolders(root: string, on: SandboxHost = host): string[] {
+export function writableFolders(
+  root: string,
+  on: SandboxHost = host,
+  withRoot: boolean = true,
+): string[] {
   const wanted = [
-    root,
+    ...(withRoot ? [root] : []),
     on.tmp,
     "/tmp",
     "/var/tmp",
@@ -273,6 +290,8 @@ export interface SandboxRules {
   readonly pinned?: readonly string[];
   /** Paths that can be neither read nor written. */
   readonly hidden?: readonly string[];
+  /** No network for the command. */
+  readonly blockNetwork?: boolean;
 }
 
 const quoted = (path: string) => `"${path.replace(/[\\"]/gu, "\\$&")}"`;
@@ -289,11 +308,12 @@ export function seatbeltProfile(
   folders: readonly string[],
   rules: Omit<SandboxRules, "folders"> = {},
 ): string {
-  const { readOnly = [], pinned = [], hidden = [] } = rules;
+  const { readOnly = [], pinned = [], hidden = [], blockNetwork = false } = rules;
   return [
     "(version 1)",
     "(allow default)",
     "(deny appleevent-send)",
+    ...(blockNetwork ? ["(deny network*)"] : []),
     "(deny file-write*)",
     `(allow file-write* ${subpaths(folders)}` +
       ` (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper")` +
@@ -316,7 +336,7 @@ export function bwrapArguments(
   cwd: string,
   rules: Omit<SandboxRules, "folders"> & { readonly isFolder?: (path: string) => boolean } = {},
 ): string[] {
-  const { readOnly = [], hidden = [], isFolder = () => true } = rules;
+  const { readOnly = [], hidden = [], isFolder = () => true, blockNetwork = false } = rules;
   return [
     "--ro-bind",
     "/",
@@ -333,6 +353,7 @@ export function bwrapArguments(
         ? ["--perms", "0000", "--tmpfs", path, "--remount-ro", path]
         : ["--ro-bind", "/dev/null", path],
     ),
+    ...(blockNetwork ? ["--unshare-net"] : []),
     "--new-session",
     "--die-with-parent",
     "--chdir",
@@ -355,23 +376,36 @@ export function sandboxed(
   root: string,
   current: SandboxMode = mode,
   on: SandboxHost = host,
+  net: SandboxNetwork = network,
 ): SandboxedCommand {
   const name = toolName(on);
   const tool = current === "off" || name === undefined ? undefined : on.tool(name);
   if (tool === undefined) {
-    if (current === "off") return command;
+    if (current === "off" || current === "auto") return command;
     throw new Error(sandboxRefusal(current, on));
   }
-  const git = gitAccess(root, on);
-  const folders = [...new Set([...writableFolders(root, on), ...git.writable])];
+  const readonly = current === "readonly";
+  const git = readonly ? undefined : gitAccess(root, on);
+  const folders = [...new Set([...writableFolders(root, on, !readonly), ...(git?.writable ?? [])])];
   const hidden = hiddenPaths(on);
-  if (name === "bwrap") for (const hooks of git.ensure) if (!on.exists(hooks)) on.mkdir(hooks);
+  const blockNetwork = net === "block";
+  if (name === "bwrap")
+    for (const hooks of git?.ensure ?? []) if (!on.exists(hooks)) on.mkdir(hooks);
   const prefix =
     name === "sandbox-exec"
-      ? ["-p", seatbeltProfile(folders, { readOnly: git.readOnly, pinned: git.pinned, hidden })]
+      ? [
+          "-p",
+          seatbeltProfile(folders, {
+            readOnly: git?.readOnly ?? [],
+            pinned: git?.pinned ?? [],
+            hidden,
+            blockNetwork,
+          }),
+        ]
       : bwrapArguments(folders, command.cwd, {
-          readOnly: git.readOnly.filter((path) => on.exists(path)),
+          readOnly: (git?.readOnly ?? []).filter((path) => on.exists(path)),
           hidden,
+          blockNetwork,
           isFolder: (path) => statSync(path).isDirectory(),
         });
   return { executable: tool, argv: [...prefix, command.executable, ...command.argv] };

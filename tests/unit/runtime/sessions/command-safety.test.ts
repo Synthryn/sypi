@@ -66,6 +66,7 @@ function catalog(): ProfileDraftCatalog {
 const reset = () =>
   setCommandSafety({
     deny: [],
+    ask: [],
     splitAnd: false,
     gitGuard: { enabled: false, allow: [], deny: [] },
   });
@@ -189,6 +190,26 @@ it("a standing deny prefix is refused even in Approve all, and a similar command
     // A script that starts the denied command is refused too.
     const nested = await h.run({ executable: shell, argv: ["-c", `${basename(node)} -e 1`] });
     expect(nested.status === "denied" ? nested.detail : "").toContain("deny pattern");
+  } finally {
+    await h.close();
+  }
+});
+
+it("an always-ask prefix asks even in Approve all, also inside a script, and a deny match still refuses", async () => {
+  const h = await harness({ mode: "approve-all", consent: false, configured: [node, shell] });
+  try {
+    setCommandSafety({ ask: [`${basename(node)} -e`] });
+    expect((await h.run({ executable: node, argv: ["-e", "1"] })).status).toBe("completed");
+    expect(h.prompts).toHaveLength(1);
+    expect(h.prompts[0]?.rationale).toContain(`always-ask pattern "${basename(node)} -e"`);
+    expect((await h.run({ executable: node, argv: ["-p", "1"] })).status).toBe("completed");
+    expect(h.prompts).toHaveLength(1);
+    await h.run({ executable: shell, argv: ["-c", `${basename(node)} -e 1`] });
+    expect(h.prompts).toHaveLength(2);
+    setCommandSafety({ ask: [`${basename(node)} -e`], deny: [`${basename(node)} -e`] });
+    const refused = await h.run({ executable: node, argv: ["-e", "1"] });
+    expect(refused.status === "denied" ? refused.detail : "").toContain("deny pattern");
+    expect(h.prompts).toHaveLength(2);
   } finally {
     await h.close();
   }

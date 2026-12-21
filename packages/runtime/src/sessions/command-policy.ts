@@ -96,6 +96,8 @@ export function passedCommandEnvironment(
 export interface CommandSafetySettings {
   /** Standing argv-prefix deny patterns, program first; checked before any grant or mode. */
   readonly deny: readonly string[];
+  /** Argv-prefix patterns whose commands always go to a human, whatever a grant or mode says. */
+  readonly ask: readonly string[];
   readonly gitGuard: GitGuardConfig;
   /** Check `sh|bash|zsh -c 'a && b'` piece by piece against grants. */
   readonly splitAnd: boolean;
@@ -103,6 +105,7 @@ export interface CommandSafetySettings {
 
 let commandSafetySettings: CommandSafetySettings = Object.freeze({
   deny: [],
+  ask: [],
   gitGuard: Object.freeze({ enabled: false, allow: [], deny: [] }),
   splitAnd: false,
 });
@@ -187,7 +190,9 @@ export function commandSafety(action: {
   const refusal = gitGuardRefusal(pieces, action.cwd, commandSafetySettings.gitGuard);
   if (refusal !== undefined) return { refusal };
   const critical = criticalCommandReason(pieces);
-  return critical === undefined ? {} : { critical };
+  if (critical !== undefined) return { critical };
+  const ask = matchedDenyPattern(pieces, commandSafetySettings.ask);
+  return ask === undefined ? {} : { critical: `matches the always-ask pattern "${ask}"` };
 }
 
 /**

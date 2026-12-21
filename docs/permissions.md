@@ -374,6 +374,12 @@ global options (`git -C dir push`) are looked through.
   folder; a name with a slash must be that exact path. A matching command is refused outright, with
   the pattern named, before any allow grant, remembered grant or approval mode, including Approve
   all (danger). A similar command that does not start with the prefix is not affected.
+- **Always-ask list** (`grants.commandAsk`): the same argv-prefix syntax and matching as the deny
+  list, including scripts run with `sh -c`. A matching command always goes to a person, in Always
+  ask, Auto-approve and Approve all (danger) alike, and no remembered or persistent grant skips the
+  question. It is treated like a critical command: the approval says it matches the always-ask
+  pattern, offers no session or lasting answer, and an unattended run refuses it. A command that
+  also matches the deny list is refused.
 - **Critical commands** (always on, not a setting): the runtime always asks a person before it
   runs a command whose argv has a dangerous shape, in Always ask, Auto-approve and Approve all
   (danger) alike; no remembered or persistent grant skips the question, and the approval says why
@@ -405,13 +411,20 @@ global options (`git -C dir push`) are looked through.
   commands (such as `rebase`) refused in a main checkout even when it is clean. The deny list
   wins over the allow list. Both lists are argv prefixes like the deny list above.
 - **Command sandbox** (`runtime.sandbox`, `off` by default): `workspace` wraps every command the
-  `command` tool starts in an operating-system sandbox. Commands can read the whole filesystem but
+  `command` tool starts in an operating-system sandbox. `readonly` is the same but with no write
+  access to the workspace or any git directory (so `git commit` fails); commands write only in the
+  temp and cache folders below. `auto` behaves as `workspace` where the platform tool exists and
+  runs commands unsandboxed where it is missing or the platform is unsupported; `workspace` and
+  `readonly` refuse commands there instead. Commands can read the whole filesystem but
   write only in the workspace (for an isolated subagent, its copy), the temp folders (the system
   temp folder, `/tmp`, `/var/tmp`, and on macOS `/private/var/folders`) and the cache folders
   `~/.cache`, `~/.npm` and, on macOS, `~/Library/Caches`. A write anywhere else fails inside the
   command. macOS uses `/usr/bin/sandbox-exec` with a generated profile; Linux uses `bwrap`
   (bubblewrap) from `PATH`. Background jobs and commands that move to the background are wrapped
-  the same way. Network access is not restricted. Git works inside the sandbox: the repository's git
+  the same way. Network access is not restricted unless `runtime.sandboxNetwork` is `block`: then
+  sandboxed commands get no network (macOS denies `network*` in the profile, so Unix sockets to
+  local services may still work; Linux gives the command its own empty network namespace). It does
+  nothing for commands that are not sandboxed. Git works inside the `workspace` sandbox: the repository's git
   directory and common directory (found from the workspace, so an isolated worktree copy or a
   subfolder workspace works too) are writable. Git later runs some of what is in them outside the
   sandbox, so these stay read-only: `hooks`, `config`, `config.worktree`, and for a linked worktree
