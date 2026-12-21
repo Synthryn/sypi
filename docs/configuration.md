@@ -243,6 +243,13 @@ table names. Counts of keys vary as features grow, so only the shape is listed.
 Most groups also hold the text the surface shows: titles, button labels, notices. Texts that take
 values name them in braces, for example `session.contextLabel = "ctx {percent}%"`.
 
+### Reply footnote
+
+`transcript.replyFootnote = true` puts a line under each finished reply. `transcript.replyFootnoteItems`
+chooses what it says, comma-separated and in order: `time`, `tokens`, `cost`, `ttft` (time to first
+word), `tps` (output tokens per second) and `cacheMiss`. The default is `time,tokens,cacheMiss`. An
+item the provider reported nothing for is left out.
+
 ### Keys by feature
 
 Some features are configured under a group named for where the check runs rather than for the

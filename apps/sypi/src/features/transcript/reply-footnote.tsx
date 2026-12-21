@@ -7,18 +7,31 @@ import { formatElapsed } from "../intent/model.ts";
 import { tokenText } from "./turn-header.tsx";
 import type { TurnMeta, TurnMetas } from "./turn-meta.ts";
 
+/** The seconds a speed or delay is written in, `0.4s`. */
+const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
+
 /**
  * What the footnote says of a finished reply: that it was stopped, then (with
- * `transcript.replyFootnote` on) its time, its tokens, and a cache miss when the provider read none
- * of the input from cache. A stopped reply always says so, whatever the setting.
+ * `transcript.replyFootnote` on) the items `transcript.replyFootnoteItems` names, in that order,
+ * each left out when its facts are unknown. A stopped reply always says so, whatever the setting.
  */
 export function footnoteParts(meta: TurnMeta, config: SypiConfig): string[] {
   const parts: string[] = meta.stopped === true ? [config.runControl.stopped] : [];
   if (!config.turns.replyFootnote) return parts;
   if (meta.startedAt === undefined || meta.endedAt === undefined) return parts;
-  parts.push(formatElapsed(Math.max(0, meta.endedAt - meta.startedAt), config.intent));
-  if (meta.tokens !== undefined) parts.push(tokenText(meta.tokens, config.turns));
-  if (meta.cacheRead === 0 && (meta.input ?? 0) > 0) parts.push(config.turns.cacheMissLabel);
+  for (const item of config.turns.replyFootnoteItems.split(",").map((name) => name.trim())) {
+    if (item === "time")
+      parts.push(formatElapsed(Math.max(0, meta.endedAt - meta.startedAt), config.intent));
+    else if (item === "tokens" && meta.tokens !== undefined)
+      parts.push(tokenText(meta.tokens, config.turns));
+    else if (item === "cost" && meta.cost !== undefined) parts.push(`$${meta.cost.toFixed(4)}`);
+    else if (item === "ttft" && meta.ttftMs !== undefined)
+      parts.push(`first word ${seconds(meta.ttftMs)}`);
+    else if (item === "tps" && meta.tokensPerSecond !== undefined)
+      parts.push(`${meta.tokensPerSecond.toFixed(meta.tokensPerSecond >= 100 ? 0 : 1)} tok/s`);
+    else if (item === "cacheMiss" && meta.cacheRead === 0 && (meta.input ?? 0) > 0)
+      parts.push(config.turns.cacheMissLabel);
+  }
   return parts;
 }
 

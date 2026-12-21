@@ -3,7 +3,11 @@ import type { Receipt } from "../../../../../apps/sypi/src/runtime/saved-request
 import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { createTranscriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
-import { cacheOf, tokensOf } from "../../../../../apps/sypi/src/features/transcript/turn-meta.ts";
+import {
+  cacheOf,
+  speedOf,
+  tokensOf,
+} from "../../../../../apps/sypi/src/features/transcript/turn-meta.ts";
 import { timeText } from "../../../../../apps/sypi/src/features/transcript/turn-header.tsx";
 
 const S = "s1";
@@ -178,6 +182,41 @@ describe("turn headers", () => {
       cacheRead: 60,
     });
     expect(cacheOf(receipt({ inputTokens: 100 }))).toEqual({});
+  });
+});
+
+describe("reply footnote items", () => {
+  const timed = (): Receipt => {
+    const base = receipt({ outputTokens: 100, totalTokens: 150 });
+    const [call] = base.calls;
+    return {
+      ...base,
+      calls:
+        call === undefined
+          ? []
+          : [{ ...call, costUsd: 0.0123, startedAt: 1000, firstTokenAt: 1400, finishedAt: 3400 }],
+    };
+  };
+
+  it("reads cost, time to first word and output speed from a timed receipt", () => {
+    expect(speedOf(timed())).toEqual({ cost: 0.0123, ttftMs: 400, tokensPerSecond: 50 });
+    expect(speedOf(receipt({ outputTokens: 100 }))).toEqual({});
+  });
+
+  it("shows the items the setting names, in its order, and skips unknown ones", async () => {
+    const config = configWith({
+      transcript: { replyFootnote: true, replyFootnoteItems: "tps, cost,ttft,nonsense,time" },
+    });
+    const { footnoteParts } =
+      await import("../../../../../apps/sypi/src/features/transcript/reply-footnote.tsx");
+    const meta = { startedAt: 0, endedAt: 7000, cost: 0.0123, ttftMs: 400, tokensPerSecond: 50 };
+    expect(footnoteParts(meta, config)).toEqual([
+      "50.0 tok/s",
+      "$0.0123",
+      "first word 0.4s",
+      "7.0s",
+    ]);
+    expect(footnoteParts({ startedAt: 0, endedAt: 7000 }, config)).toEqual(["7.0s"]);
   });
 });
 

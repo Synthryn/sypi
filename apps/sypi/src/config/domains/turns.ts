@@ -110,6 +110,14 @@ const replyFootnote = boolSetting({
     "A line under each finished reply with the turn's time, its tokens and a marker when the provider read nothing from its cache.",
   ui: ui("Reply footnote"),
 });
+const replyFootnoteItems = textSetting({
+  id: "transcript.replyFootnoteItems",
+  default: "time,tokens,cacheMiss",
+  empty: true,
+  description:
+    "What the reply footnote shows, comma-separated and in this order: time, tokens, cost, ttft (time to first word), tps (output tokens per second), cacheMiss. An item the provider reported nothing for is left out.",
+  ui: ui("Footnote items"),
+});
 const cacheMissLabel = text(
   "cacheMissLabel",
   "cache miss",
@@ -138,6 +146,7 @@ export const TURNS_SETTINGS = [
   daysAgo,
   tokensLabel,
   replyFootnote,
+  replyFootnoteItems,
   cacheMissLabel,
 ] as const;
 
@@ -162,6 +171,7 @@ export interface TurnsConfig {
   readonly daysAgo: string;
   readonly tokensLabel: string;
   readonly replyFootnote: boolean;
+  readonly replyFootnoteItems: string;
   readonly cacheMissLabel: string;
 }
 
@@ -187,6 +197,7 @@ export function turnsConfig(get: <T>(definition: SettingDefinition<T>) => T): Tu
     daysAgo: get(daysAgo),
     tokensLabel: get(tokensLabel),
     replyFootnote: get(replyFootnote),
+    replyFootnoteItems: get(replyFootnoteItems),
     cacheMissLabel: get(cacheMissLabel),
   };
 }

@@ -1,6 +1,7 @@
 import type { Receipt, SavedRequestPage } from "../../runtime/saved-requests.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
+import { tokensPerSecond } from "../ledger/rollups.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 
 /** What the client saw happen to one message: when, under which model, how long the reply took. */
@@ -17,6 +18,12 @@ export interface TurnMeta {
   /** Input tokens, and those the provider read from its cache; absent where the provider reports no cache reads. */
   readonly input?: number;
   readonly cacheRead?: number;
+  /** What the provider billed for the reply, in USD; absent where it reports no cost. */
+  readonly cost?: number;
+  /** Milliseconds from sending the request to its first answer text. */
+  readonly ttftMs?: number;
+  /** Output tokens per second over the generation window. */
+  readonly tokensPerSecond?: number;
   /** The run behind this reply was stopped before it finished. */
   readonly stopped?: boolean;
 }
@@ -71,6 +78,38 @@ export function cacheOf(receipt: Receipt): { input?: number; cacheRead?: number 
   return {
     ...(input === undefined ? {} : { input }),
     ...(cacheRead === undefined ? {} : { cacheRead }),
+  };
+}
+
+/** Cost, time to first word and generation speed of a reply, each only where the receipt carries what it needs. */
+export function speedOf(receipt: Receipt): {
+  readonly cost?: number;
+  readonly ttftMs?: number;
+  readonly tokensPerSecond?: number;
+} {
+  const calls = receipt.calls.filter((call) => call.reviewer === undefined);
+  const costs = calls.flatMap((call) => (call.costUsd === null ? [] : [call.costUsd]));
+  const first = calls.find((call) => call.startedAt !== null && call.firstTokenAt !== null);
+  let output = 0;
+  let generating = 0;
+  for (const call of calls) {
+    if (call.firstTokenAt === null || call.finishedAt === null) continue;
+    const tokens = call.counts.find(
+      (entry) =>
+        ["outputTokens", "completionTokens", "candidateTokens"].includes(entry.field) &&
+        entry.value !== null,
+    )?.value;
+    if (tokens === undefined || tokens === null) continue;
+    output += tokens;
+    generating += call.finishedAt - call.firstTokenAt;
+  }
+  const rate = tokensPerSecond(output, generating);
+  return {
+    ...(costs.length === 0 ? {} : { cost: costs.reduce((a, b) => a + b, 0) }),
+    ...(first === undefined
+      ? {}
+      : { ttftMs: Math.max(0, (first.firstTokenAt ?? 0) - (first.startedAt ?? 0)) }),
+    ...(rate === null ? {} : { tokensPerSecond: rate }),
   };
 }
 
@@ -158,7 +197,7 @@ export function createTurnMeta(deps: {
     const read = deps.receipt();
     if (read === undefined) return;
     void read(runId)
-      .then((receipt) => ({ tokens: tokensOf(receipt), ...cacheOf(receipt) }))
+      .then((receipt) => ({ tokens: tokensOf(receipt), ...cacheOf(receipt), ...speedOf(receipt) }))
       .then(({ tokens, ...cache }) =>
         patch(leader, { ...(tokens === undefined ? {} : { tokens }), ...cache }),
       )
@@ -229,6 +268,7 @@ export function createTurnMeta(deps: {
             endedAt: finished,
             ...(tokens === undefined ? {} : { tokens }),
             ...cacheOf(own),
+            ...speedOf(own),
           };
         });
       }),
