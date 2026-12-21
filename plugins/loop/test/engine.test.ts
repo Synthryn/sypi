@@ -32,6 +32,8 @@ function app(b: Behaviour = {}) {
   const checked: string[][] = [];
   /** How many runs had been made when each compaction was requested. */
   const compactions: number[] = [];
+  /** Seconds the timer waited before each next run. */
+  const waits: number[] = [];
   const answers = [...(b.answers ?? [])];
   const verdicts = [...(b.checks ?? [])];
   let now = 1_000_000;
@@ -75,6 +77,10 @@ function app(b: Behaviour = {}) {
     check,
     dir,
     () => now,
+    async (ms) => {
+      waits.push(ms / 1000);
+      now += ms;
+    },
   );
   const signal = new AbortController();
   return {
@@ -83,6 +89,7 @@ function app(b: Behaviour = {}) {
     cancelled,
     checked,
     compactions,
+    waits,
     signal,
     tick: (ms: number) => void (now += ms),
     run: (text: string, s = new AbortController().signal) => loop.invoke("occ", scope, text, s),
@@ -203,4 +210,49 @@ it("compacts between runs only when asked, never after the last one", async () =
   const off = app({ settings: { maxRuns: 3 } });
   await off.run("poll");
   expect(off.compactions).toEqual([]);
+});
+
+it("an interval argument waits that long between runs and none after the last", async () => {
+  const t = app({ settings: { maxRuns: 3 }, answers: ["a", "b", "c"] });
+  expect(await t.run("5m watch the deploy")).toMatch(/after 3 runs: reached the limit of 3/);
+  expect(t.waits).toEqual([300, 300]);
+  expect(t.prompts[0]).toContain("] watch the deploy");
+});
+
+it("the slowdown doubles the wait while the answer does not change, up to the cap, and a change resets it", async () => {
+  const t = app({
+    settings: { maxRuns: 6, maxIntervalMinutes: 4 },
+    answers: ["same", "same", "same", "same", "new", "x"],
+  });
+  await t.run("1m poll");
+  // Run 1 is new to the loop, runs 2-4 repeat it (2m, 4m, capped 4m), run 5 changed (1m).
+  expect(t.waits).toEqual([60, 120, 240, 240, 60]);
+});
+
+it("with the slowdown off the interval stays the same", async () => {
+  const t = app({ settings: { maxRuns: 3, slowdown: false }, answers: ["same", "same", "same"] });
+  await t.run("30s poll");
+  expect(t.waits).toEqual([30, 30]);
+});
+
+it("an out-of-range interval is refused with the range and starts nothing", async () => {
+  const t = app();
+  expect(await t.run("5s poll")).toMatch(/from 10s to 24h/);
+  expect(await t.run("30h poll")).toMatch(/from 10s to 24h/);
+  expect(t.prompts).toHaveLength(0);
+});
+
+it("a word like 5mins is part of the prompt, not an interval", async () => {
+  const t = app({ settings: { maxRuns: 1 } });
+  await t.run("5mins of logs");
+  expect(t.waits).toEqual([]);
+  expect(t.prompts[0]).toContain("5mins of logs");
+});
+
+it("an interrupt during the wait ends the loop", async () => {
+  const controller = new AbortController();
+  const t = app({ settings: { maxRuns: 5 } });
+  const done = t.run("1m poll", controller.signal);
+  controller.abort();
+  expect(await done).toMatch(/interrupted/);
 });

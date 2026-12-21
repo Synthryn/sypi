@@ -5,7 +5,31 @@ import { settingsOf, type Settings } from "./settings.ts";
 import type { Paused, Store } from "./state.ts";
 
 export const DONE = "LOOP_DONE";
-export const USAGE = "Use /loop <prompt>, /loop continue, /loop stop or /loop";
+export const USAGE = "Use /loop [interval] <prompt>, /loop continue, /loop stop or /loop";
+/** The interval argument: a number with s, m or h, e.g. `30s`, `5m`, `1h`. */
+const INTERVAL = /^(\d{1,5})([smh])\s+(\S[\s\S]*)$/u;
+const MIN_INTERVAL = 10;
+const MAX_INTERVAL = 86_400;
+const UNIT = { s: 1, m: 60, h: 3600 } as const;
+
+/** Splits a leading interval off the prompt; `interval` is in seconds, or undefined without one. */
+export function parseInterval(said: string): { interval?: number; prompt: string } {
+  const match = INTERVAL.exec(said);
+  if (match === null) return { prompt: said };
+  const interval = Number(match[1]) * UNIT[match[2] as keyof typeof UNIT];
+  if (interval < MIN_INTERVAL || interval > MAX_INTERVAL)
+    throw new Error("The interval must be from 10s to 24h, e.g. /loop 5m <prompt>");
+  return { interval, prompt: match[3] ?? "" };
+}
+
+const pause = async (ms: number, signal: AbortSignal): Promise<void> => {
+  if (signal.aborted) return;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const timer = setTimeout(resolve, ms);
+  signal.addEventListener("abort", () => resolve(), { once: true });
+  await promise;
+  clearTimeout(timer);
+};
 const MODEL_MS = 120_000;
 const REPLY_CHARS = 1500;
 const reported = new RegExp(`^\\W*${DONE}\\W*$`, "mu");
@@ -35,6 +59,7 @@ export class Loop {
     private readonly check: Check,
     private readonly workspace: string,
     private readonly clock: () => number = Date.now,
+    private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void> = pause,
   ) {}
 
   /** Stops the loop of `session`; false when none is running. */
@@ -70,7 +95,21 @@ export class Loop {
         ? `Loop paused after ${paused.runs} runs: /loop continue or /loop stop.`
         : `No loop is running. ${USAGE}.`;
     } else {
-      state = { prompt: said, runs: 0, elapsed: 0, lastReply: "" };
+      let parsed: { interval?: number; prompt: string };
+      try {
+        parsed = parseInterval(said);
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+      state = {
+        prompt: parsed.prompt,
+        runs: 0,
+        elapsed: 0,
+        lastReply: "",
+        ...(parsed.interval === undefined
+          ? {}
+          : { interval: parsed.interval, delay: parsed.interval }),
+      };
     }
     this.store.set(session, undefined);
     const own = new AbortController();
@@ -112,6 +151,7 @@ export class Loop {
     signal: AbortSignal,
   ): Promise<string> {
     let { runs, elapsed, lastReply } = start;
+    let delay = start.delay ?? start.interval;
     const budget = settings.maxMinutes * 60_000;
     const argv = argvOf(settings.checkCommand);
     const began = this.clock();
@@ -135,6 +175,7 @@ export class Loop {
         return ended(`a run failed: ${error instanceof Error ? error.message : String(error)}`);
       }
       runs++;
+      const unchanged = reply.trim() === lastReply;
       lastReply = reply.trim();
       if (isDone(reply)) return ended("the model reported it is done");
       if (argv.length > 0) {
@@ -155,8 +196,23 @@ export class Loop {
           .catch(() => undefined);
       }
       if (settings.between === "confirm" && more) {
-        this.store.set(session, { prompt: start.prompt, runs, elapsed: spent(), lastReply });
+        this.store.set(session, {
+          prompt: start.prompt,
+          runs,
+          elapsed: spent(),
+          lastReply,
+          ...(start.interval === undefined ? {} : { interval: start.interval, delay }),
+        });
         return `Loop paused after ${runs} runs: /loop continue runs the next, /loop stop ends it.`;
+      }
+      if (start.interval !== undefined && delay !== undefined && more) {
+        // Self-paced: an answer that did not change doubles the wait (up to the cap); a changed one restores the interval.
+        delay = !settings.slowdown
+          ? start.interval
+          : unchanged
+            ? Math.min(delay * 2, Math.max(start.interval, settings.maxIntervalMinutes * 60))
+            : start.interval;
+        await this.sleep(delay * 1000, signal);
       }
     }
   }

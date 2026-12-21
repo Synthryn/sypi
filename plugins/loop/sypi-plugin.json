@@ -26,7 +26,7 @@
     {
       "id": "loop",
       "name": "loop",
-      "description": "Run a prompt again and again until a check passes, the model reports it is done, or a run or time limit is reached: /loop <prompt>, /loop continue, /loop stop",
+      "description": "Run a prompt again and again until a check passes, the model reports it is done, or a run or time limit is reached: /loop [interval] <prompt>, /loop continue, /loop stop",
       "icon": "repeat"
     }
   ],
@@ -115,7 +115,7 @@
       "id": "maxMinutes",
       "kind": "integer",
       "label": "Most minutes",
-      "help": "A loop ends once it has been running this long; time spent waiting for /loop continue does not count (1 to 720).",
+      "help": "A loop ends once it has been running this long; time spent waiting for /loop continue does not count; time waiting on an interval does (1 to 720).",
       "min": 1,
       "max": 720,
       "default": 60
@@ -143,6 +143,22 @@
       "help": "continue: the next run is reminded how the last answer ended; repeat: the same prompt again with no reminder; confirm: pause after each run until you type /loop continue.",
       "choices": ["continue", "repeat", "confirm"],
       "default": "continue"
+    },
+    {
+      "id": "slowdown",
+      "kind": "boolean",
+      "label": "Slow down when nothing changes",
+      "help": "With an interval (/loop 5m <prompt>): wait twice as long after each run whose answer is the same as the one before, up to Longest wait; a changed answer restores the interval. Off keeps the interval fixed.",
+      "default": true
+    },
+    {
+      "id": "maxIntervalMinutes",
+      "kind": "integer",
+      "label": "Longest wait (minutes)",
+      "help": "The most the slowdown may stretch the wait between runs to (1 to 1440).",
+      "min": 1,
+      "max": 1440,
+      "default": 60
     },
     {
       "id": "compactBetween",

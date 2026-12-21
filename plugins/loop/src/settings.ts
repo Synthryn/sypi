@@ -9,6 +9,10 @@ export interface Settings {
   readonly between: Between;
   /** Compact the chat before each next run, so a long loop does not fill the context. */
   readonly compactBetween: boolean;
+  /** With an interval: wait twice as long after each run whose answer did not change, up to the cap. */
+  readonly slowdown: boolean;
+  /** The longest wait, in minutes, the slowdown may reach. */
+  readonly maxIntervalMinutes: number;
   readonly ratchetEnabled: boolean;
   readonly ratchetCommand: string;
   readonly ratchetDirection: "lower" | "higher";
@@ -36,6 +40,8 @@ export function settingsOf(value: unknown): Settings {
     ratchetMaxIterations: whole(c["ratchetMaxIterations"], 1, 100, 20),
     ratchetTimeout: whole(c["ratchetTimeout"], 1, 1800, 300),
     compactBetween: c["compactBetween"] === true,
+    slowdown: c["slowdown"] !== false,
+    maxIntervalMinutes: whole(c["maxIntervalMinutes"], 1, 1440, 60),
     between: between === "repeat" || between === "confirm" ? between : "continue",
   };
 }

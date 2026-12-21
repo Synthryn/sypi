@@ -8,6 +8,10 @@ export interface Paused {
   /** Milliseconds the loop has spent running, so the time limit counts only active time. */
   readonly elapsed: number;
   readonly lastReply: string;
+  /** Seconds the timer waits between runs; absent for a loop without one. */
+  readonly interval?: number;
+  /** The wait the slowdown has reached, in seconds. */
+  readonly delay?: number;
 }
 
 /** Paused loops by session, kept in one JSON file so a restart does not lose them. */
