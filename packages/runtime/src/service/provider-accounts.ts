@@ -20,6 +20,7 @@ import { anthropicModelsRequest, parseAnthropicModels } from "../providers/anthr
 import { codexUsageRequest, parseCodexUsage } from "../providers/openai/usage.ts";
 import { codexModelsRequest, parseCodexModels } from "../providers/openai/models.ts";
 import { openrouterKeyRequest, parseOpenRouterKey } from "../providers/openrouter/usage.ts";
+import { planUsage } from "./plan-usage.ts";
 import { OpenRouterListings, openrouterModelsRequest } from "../providers/openrouter/models.ts";
 import { openrouterOptionsJson } from "../providers/openrouter/routing.ts";
 import { createHash, randomUUID } from "node:crypto";
@@ -477,7 +478,14 @@ export class ProviderAccounts {
         (await this.probe(id, signal, (_, key) => openrouterKeyRequest(key))).json,
         context(),
       );
-    else return undefined;
+    else {
+      const plan = planUsage(provider);
+      if (!plan) return undefined;
+      limits = plan.parse(
+        (await this.probe(id, signal, (record, token) => plan.request(token, record.binding))).json,
+        { ...context(), provider },
+      );
+    }
     if (!limits) throw new ProviderProbeError("malformed");
     this.observe(limits);
     return limits;

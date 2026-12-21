@@ -165,6 +165,16 @@ Missing/malformed reset headers, API-key routes and a fresh runtime report
 they are not an entitlement, prediction, durable billing ledger or inferred
 quota based on token counts. Header contracts remain UNVERIFIED-OFFLINE.
 
+Subscription accounts whose host publishes a usage document are also read on demand
+(the same quota windows, plan and reset times, shown beside the Anthropic and Codex
+ones): GitHub Copilot and Copilot Enterprise (`copilot_internal/user`: premium, chat
+and completions allowances), Kimi Code and Kimi Code (Global) (`/usages`: plan quota
+and rolling windows such as `5h`), Z.AI Coding Plan (`monitor/usage/quota/limit`:
+token windows, and the monthly tool-call allowance as the scoped window
+`tools:30d`) and the MiniMax coding plans (`coding_plan/remains`: window `interval`
+for the main model, `interval:<model>` for the others). Scoped windows never pause
+the account. These document shapes are UNVERIFIED-OFFLINE.
+
 ## UNVERIFIED-OFFLINE endpoints and live checklist
 
 All following vendor registration/protocol values are from offline knowledge,
