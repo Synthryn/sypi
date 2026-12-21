@@ -92,6 +92,7 @@ export interface RuntimeTuning {
   /** `builtin`, `off` or a markdown file path replacing the built-in base prompt. */
   readonly basePrompt?: string;
   readonly personality?: Personality;
+  readonly personalityText?: string;
   /** Adds the invitation to draw ```svg figures to the instructions; set only while SVG figures are drawn. */
   readonly inviteSvg?: boolean;
   readonly toolIntent?: boolean;
@@ -226,7 +227,7 @@ export function parseRuntimeTuning(text: string): RuntimeTuning {
                     ? (TODO_USAGES as readonly unknown[]).includes(entry)
                     : key === "personality"
                       ? (PERSONALITIES as readonly unknown[]).includes(entry)
-                      : key === "appendInstructions"
+                      : key === "appendInstructions" || key === "personalityText"
                         ? typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS
                         : key === "basePrompt"
                           ? typeof entry === "string" && entry !== ""
@@ -345,6 +346,7 @@ export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cw
   });
   configurePromptAdditions({
     ...(tuning.personality === undefined ? {} : { personality: tuning.personality }),
+    ...(tuning.personalityText === undefined ? {} : { personalityText: tuning.personalityText }),
     ...(tuning.inviteSvg === undefined ? {} : { inviteSvg: tuning.inviteSvg }),
     ...(tuning.appendInstructions === undefined ? {} : { append: tuning.appendInstructions }),
   });

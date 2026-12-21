@@ -210,6 +210,7 @@ export interface SypiConfig extends DomainConfig {
     readonly retryLabel: string;
     readonly copyDetailsLabel: string;
     readonly codeLineNumbers: boolean;
+    readonly commitChips: boolean;
     readonly packageRequestLabel: string;
     readonly packageRequestCollapsed: boolean;
   };
@@ -360,6 +361,7 @@ export function configFromGetter(
       retryLabel: get(transcriptDomain.transcriptRetryLabel),
       copyDetailsLabel: get(transcriptDomain.transcriptCopyDetailsLabel),
       codeLineNumbers: get(transcriptDomain.transcriptCodeLineNumbers),
+      commitChips: get(transcriptDomain.transcriptCommitChips),
     },
     actions: withPreset(get(keyPreset), actionOverrides(get(actionsKeymap), get(actionsCommands))),
     runtime: {

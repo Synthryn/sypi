@@ -12,7 +12,13 @@ import { segments, type CodeBlock as Block } from "./code-blocks.ts";
 import { chartTables, type TablePiece } from "./table-chart.ts";
 import { useAddressKinds } from "../addresses/kinds.ts";
 import { ADDRESS_VIEW } from "../addresses/model.ts";
-import { ADDRESS_SCHEMES, addressOfLink, linkAddresses, linkClasses } from "./address-links.ts";
+import {
+  ADDRESS_SCHEMES,
+  addressOfLink,
+  chipCommits,
+  linkAddresses,
+  linkClasses,
+} from "./address-links.ts";
 import { DiagramBlock, diagramKind } from "../diagrams/view.tsx";
 import { fill } from "../../text/template.ts";
 
@@ -179,7 +185,14 @@ export function MessageMarkdown({
               <Markdown
                 key={`${at}.${sub}`}
                 source={showLinkUrls(
-                  links ? linkAddresses(piece.text, kinds) : piece.text,
+                  links
+                    ? linkAddresses(
+                        config.transcript.commitChips ? chipCommits(piece.text) : piece.text,
+                        kinds,
+                      )
+                    : config.transcript.commitChips
+                      ? chipCommits(piece.text)
+                      : piece.text,
                   config.chat,
                   config.environment.hyperlinks,
                 )}

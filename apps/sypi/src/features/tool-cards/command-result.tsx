@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { formatElapsed } from "../intent/model.ts";
 import { Chip } from "../plugin-views/grid.tsx";
+import { ansiSpans } from "./ansi-spans.ts";
 import { Limited } from "./limited.tsx";
 import type { CommandOutput } from "./structured-model.ts";
 
@@ -13,14 +14,25 @@ function Stream({
   readonly text: string;
   readonly tone: string;
 }): ReactElement | null {
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
   const lines = text.replace(/\n+$/u, "").split("\n");
   if (text === "") return null;
   return (
     <Limited
       items={lines}
       render={(shown) => (
-        <span className={`${tone} break-words ${theme.typography.mono}`}>{shown.join("\n")}</span>
+        <span className={`${tone} break-words ${theme.typography.mono}`}>
+          {ansiSpans(shown.join("\n"), config.tools.shellColors).map((piece, at) =>
+            piece.className === "" ? (
+              piece.text
+            ) : (
+              // Pieces have no identity but their position in the text.
+              <span key={at} className={piece.className}>
+                {piece.text}
+              </span>
+            ),
+          )}
+        </span>
       )}
     />
   );

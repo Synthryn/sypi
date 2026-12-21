@@ -207,6 +207,19 @@ it("personality and appended instructions are checked, and the appended text onl
   expect(withPromptAdditions("BASE SAFETY")).toBe("BASE SAFETY");
 });
 
+it("a custom personality adds the user's own style text after the base, and nothing when it is empty", () => {
+  expect(() => parseRuntimeTuning(JSON.stringify({ personalityText: "x".repeat(4001) }))).toThrow(
+    /personalityText/u,
+  );
+  applyRuntimeTuning({ personality: "custom", personalityText: "Answer like a pirate." });
+  expect(withPromptAdditions("BASE")).toBe("BASE\n\nAnswer like a pirate.");
+  applyRuntimeTuning({ personality: "custom" });
+  expect(withPromptAdditions("BASE")).toBe("BASE");
+  applyRuntimeTuning({ personality: "concise", personalityText: "ignored" });
+  expect(withPromptAdditions("BASE")).toBe("BASE\n\nKeep replies short and to the point.");
+  applyRuntimeTuning({});
+});
+
 it("invites SVG figures only while the tuning asks for them, between the personality and the appended text", () => {
   expect(() => parseRuntimeTuning('{"inviteSvg":"yes"}')).toThrow(/inviteSvg/u);
   applyRuntimeTuning({ inviteSvg: true, appendInstructions: "Extra." });

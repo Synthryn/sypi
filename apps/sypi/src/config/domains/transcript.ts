@@ -153,6 +153,14 @@ export const transcriptCodeLineNumbers = boolSetting({
   ui: ui("Code line numbers"),
 });
 
+export const transcriptCommitChips = boolSetting({
+  id: "transcript.commitChips",
+  default: true,
+  description:
+    "Show commit ids in replies (7 to 40 hex digits) as chips, like inline code, so they stand out and can be copied.",
+  ui: ui("Commit id chips"),
+});
+
 export const transcriptPackageRequestLabel = textSetting({
   id: "transcript.packageRequestLabel",
   default: "Asked",

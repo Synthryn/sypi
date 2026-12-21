@@ -59,3 +59,18 @@ export function linkClasses(style: AddressesConfig["linkStyle"]): MarkdownProps[
   const link = linkClass(style);
   return link === undefined ? undefined : { link };
 }
+
+const COMMIT_SCAN =
+  /(`+)[^`]*?\1|\[[^\]\n]*\]\([^)\n]*\)|<?https?:\/\/[^\s)>]+|(?<![\w/.@:-])[0-9a-f]{7,40}(?![\w/-])/gu;
+
+/**
+ * `text` with each bare commit id (7 to 40 hex digits holding a letter and a digit, not part of a
+ * word, path or link) turned into inline code so it reads as a chip. Code spans and links stay as they are.
+ */
+export function chipCommits(text: string): string {
+  return text.replace(COMMIT_SCAN, (found: string) =>
+    /^[0-9a-f]+$/u.test(found) && /[a-f]/u.test(found) && /\d/u.test(found)
+      ? `\`${found}\``
+      : found,
+  );
+}

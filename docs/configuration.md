@@ -132,6 +132,7 @@ which apply from the next run. They sit on the Runtime tab (the `jobs.*` setting
 | `instructions.append`                                                   | empty                        | Text (up to 4000 characters) added after the agent's base instructions; it never replaces them                                                                                                                                                                                                                        |
 | `context.basePrompt`                                                    | `builtin`                    | `builtin` keeps the built-in base instructions, `off` drops them, a path to a markdown file (relative to the workspace) replaces them. Read once when the runtime starts; a missing, unreadable or empty file keeps the built-in base and prints a warning. Profile instructions and the tool sections are unaffected |
 | `prompt.personality`                                                    | `default`                    | `concise`, `friendly` or `direct` adds one style sentence after the base instructions; `default` adds nothing                                                                                                                                                                                                         |
+| `prompt.personalityText`                                                | empty                        | with `prompt.personality = "custom"`, your own style text (tone, length, format; up to 4,000 characters) added after the base instructions                                                                                                                                                                            |
 | `runtime.toolIntent`                                                    | true                         | Off removes the "why" sentence from tool calls                                                                                                                                                                                                                                                                        |
 | `runtime.toolDescriptionOverrides`                                      | empty                        | Your own description for a file or command tool, by name                                                                                                                                                                                                                                                              |
 | `runtime.originalRetentionDays`                                         | 7 (1 to 365)                 | Retention until a client saves its own                                                                                                                                                                                                                                                                                |
@@ -249,6 +250,12 @@ values name them in braces, for example `session.contextLabel = "ctx {percent}%"
 chooses what it says, comma-separated and in order: `time`, `tokens`, `cost`, `ttft` (time to first
 word), `tps` (output tokens per second) and `cacheMiss`. The default is `time,tokens,cacheMiss`. An
 item the provider reported nothing for is left out.
+
+### Commit ids and shell colours
+
+`transcript.commitChips` (on by default) draws a bare commit id in a reply (7 to 40 hex digits with
+a letter and a digit) as a chip, like inline code. `tools.shellColors` (on by default) draws the
+standard colours, bold, dim and underline a command printed in the bash card; off shows plain text.
 
 ### Keys by feature
 

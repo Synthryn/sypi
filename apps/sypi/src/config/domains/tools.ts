@@ -1,4 +1,4 @@
-import { toolsBox } from "./tools-box.ts";
+import { toolsBox, toolsShellColors, toolsShowElapsed } from "./tools-box.ts";
 import { toolsRanBy } from "./tools-agent.ts";
 import {
   boolSetting,
@@ -108,12 +108,6 @@ const toolsDiffContext = intSetting({
   max: 50,
   description: "Unchanged lines kept around each change in an edit card; longer runs fold.",
   ui: ui("Tool cards", "Diff context lines"),
-});
-const toolsShowElapsed = boolSetting({
-  id: "tools.showElapsed",
-  default: true,
-  description: "Show how long each tool call took.",
-  ui: ui("Tool cards", "Show elapsed time"),
 });
 const toolsOpenGlyph = textSetting({
   id: "tools.openGlyph",
@@ -291,6 +285,7 @@ export const TOOLS_SETTINGS = [
   toolsDiffContext,
   toolsBox,
   toolsShowElapsed,
+  toolsShellColors,
   toolsOpenGlyph,
   toolsClosedGlyph,
   toolsSpinnerFrames,
@@ -329,6 +324,7 @@ export interface ToolsConfig {
   readonly diffMode: "unified" | "split";
   readonly diffContext: number;
   readonly showElapsed: boolean;
+  readonly shellColors: boolean;
   readonly openGlyph: string;
   readonly closedGlyph: string;
   readonly spinnerFrames: string;
@@ -370,6 +366,7 @@ export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): To
     diffMode: get(toolsDiffMode),
     diffContext: get(toolsDiffContext),
     showElapsed: get(toolsShowElapsed),
+    shellColors: get(toolsShellColors),
     openGlyph: get(toolsOpenGlyph),
     closedGlyph: get(toolsClosedGlyph),
     spinnerFrames: get(toolsSpinnerFrames),

@@ -53,8 +53,19 @@ export const promptPersonality = choiceSetting({
   id: "prompt.personality",
   default: "default",
   options: PERSONALITIES,
-  description: `One style sentence added to the agent's instructions: concise, friendly or direct. Default adds nothing.${RESTART}`,
+  description: `One style sentence added to the agent's instructions: concise, friendly or direct, or custom to add your own text from Personality text. Default adds nothing.${RESTART}`,
   ui: { tab: "Runtime", group: "Instructions", label: "Personality" },
+  ...base,
+});
+
+export const promptPersonalityText = textSetting({
+  id: "prompt.personalityText",
+  default: "",
+  empty: true,
+  pattern: new RegExp(`^[^\\0]{0,${MAX_APPENDED_INSTRUCTIONS}}$`),
+  expect: `text of at most ${MAX_APPENDED_INSTRUCTIONS} characters`,
+  description: `Your own style text (an output style: tone, length, format), added after the base instructions when Personality is custom. It never replaces them.${RESTART}`,
+  ui: { tab: "Runtime", group: "Instructions", label: "Personality text" },
   ...base,
 });
 
@@ -73,6 +84,7 @@ export const PROMPT_KNOB_SETTINGS = [
   toolsAllowed,
   instructionsAppend,
   promptPersonality,
+  promptPersonalityText,
   contextBasePrompt,
 ] as const;
 
@@ -87,6 +99,7 @@ export function promptKnobsTuning(
     appendInstructions: get(instructionsAppend),
     basePrompt: get(contextBasePrompt),
     personality: get(promptPersonality),
+    personalityText: get(promptPersonalityText),
     inviteSvg: get(svg),
   };
 }
