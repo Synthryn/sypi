@@ -1,9 +1,5 @@
-import {
-  type ControlResult,
-  type DirectoryResult,
-  type PluginOpenFile,
-  type RuntimeControl,
-} from "./control.ts";
+import { type ControlResult, type PluginOpenFile, type RuntimeControl } from "./control.ts";
+import type { DirectoryResult } from "./directory-result.ts";
 import type { RuntimeSession } from "./connect.ts";
 import type { ProfileEditorSource } from "./profile-editor.ts";
 import type { PluginFailure, PluginPermissionAnswer } from "./plugin-outcomes.ts";

@@ -42,7 +42,7 @@ const file = () => join(mkdtempSync(join(tmpdir(), "effort-support-")), "state",
 const replying = (...replies: Response[]) => {
   const bodies: string[] = [];
   const send: typeof fetch = (_input, init) => {
-    bodies.push(String(init?.body));
+    bodies.push(init?.body as string);
     return Promise.resolve(replies.shift() ?? new Response("{}"));
   };
   return { send, bodies };

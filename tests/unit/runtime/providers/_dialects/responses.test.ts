@@ -1265,7 +1265,7 @@ it("a reply with hosted web search calls and url citations completes and keeps i
       output_index: 1,
       content_index: 0,
       item_id: "msg-1",
-      annotation: message.content[0]?.annotations[0] as ControlValue,
+      annotation: message.content[0]?.annotations[0],
     },
     {
       type: "response.output_text.done",

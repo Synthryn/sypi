@@ -72,9 +72,9 @@ for this run only; nothing is written to a file.
 
 ### Plan mode
 
-| Flag                    | Setting           | Does                                                                         |
-| ----------------------- | ----------------- | ---------------------------------------------------------------------------- |
-| `--plan`, `--no-plan`   | `planMode.startOn` | Start in plan mode, as if `/plan` were the first thing you did. Default off. |
+| Flag                  | Setting            | Does                                                                         |
+| --------------------- | ------------------ | ---------------------------------------------------------------------------- |
+| `--plan`, `--no-plan` | `planMode.startOn` | Start in plan mode, as if `/plan` were the first thing you did. Default off. |
 
 ### Output and headless
 

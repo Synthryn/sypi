@@ -19,6 +19,7 @@ import type { PackControl } from "./pack-control.ts";
 import type { PluginOutcomeControl } from "./plugin-outcomes.ts";
 import type { SavedRequestsControl } from "./saved-requests.ts";
 import type { StatsSource } from "./stats-source.ts";
+import type { DirectoryResult } from "./directory-result.ts";
 /** What the client can ask of the runtime, as the actions and the run-control feature see it. */
 export type ControlResult =
   | {
@@ -386,16 +387,6 @@ export type SideOutcome =
   | { readonly status: "cancelled" }
   | { readonly status: "failed"; readonly reason: string; readonly usage?: SideUsage };
 
-export type DirectoryResult =
-  | {
-      readonly ok: true;
-      /** The directory now served, as the runtime resolved it. */
-      readonly workspace: string;
-      readonly profile: string;
-      /** The session the new runtime opened, to show next. */
-      readonly sessionId: string | undefined;
-    }
-  | { readonly ok: false; readonly reason: string };
 export const failure = (error: unknown): { readonly ok: false; readonly reason: string } => ({
   ok: false,
   reason: error instanceof Error ? error.message : String(error),

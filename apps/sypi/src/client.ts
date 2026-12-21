@@ -201,7 +201,7 @@ async function main(): Promise<void> {
     const composer = createComposerFeature(
       runtimeSources(sources, control, {
         arguments: { models: session.models, mcp: session.mcp, themes: () => catalog },
-        references: (signal) => chain.references.list(signal),
+        references: (abort) => chain.references.list(abort),
         skillsUsed: (profile, ids) => skillUsesIn(home).record(profile, ids),
       }),
       intake,
@@ -314,7 +314,7 @@ async function main(): Promise<void> {
     let mounted = mountKey(config);
     let rebinding = false;
     actions.provide({ id: "app.redraw", run: redraw });
-    actions.provide(restartAction(args, workspace, client, restart, handle.exit));
+    actions.provide(restartAction(args, workspace, client, restart, () => handle.exit()));
     const stopRebinding = configStore.subscribe(() => {
       const next = configStore.get();
       const keys = keysKey(next);

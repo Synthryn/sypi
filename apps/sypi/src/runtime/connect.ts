@@ -47,11 +47,12 @@ import { wireExtensions } from "./extensions-wire.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { peerQueue } from "./queue-peer.ts";
 import { peerQuit } from "./quit.ts";
-import { stopAgentRun } from "./stop-run.ts";
+import { activeRunTarget, stopAgentRun } from "./stop-run.ts";
 import { childEntries, followQueue } from "./queue-follow.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
 import { profileRoles, servedStatus } from "./profile-roles.ts";
 import { sendPolicy } from "./policy.ts";
+import { compactionControl } from "./compaction-control.ts";
 import { sideControl } from "./side-control.ts";
 import { agentControls } from "./agent-controls.ts";
 import { hostToolControl } from "./host-tool-control.ts";
@@ -62,7 +63,6 @@ import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 import {
   answerApproval,
   describedOnly,
-  activeRunTarget,
   commandWaiting,
   type RuntimePolicy,
   type RuntimeSession,
@@ -298,39 +298,7 @@ export async function connectRuntime(
         return () => void contextListeners.delete(listener);
       },
       ...opens.control,
-      async compact(compaction): Promise<ControlResult> {
-        const sessionId = session.snapshot?.session.id;
-        if (sessionId === undefined) return { ok: false, reason: "no session is open" };
-        try {
-          const staged = await peer.requestCompaction(sessionId, compaction);
-          return staged || compaction.cancel === true
-            ? { ok: true }
-            : { ok: false, reason: "the runtime did not stage the compaction" };
-        } catch (error) {
-          return failure(error);
-        }
-      },
-      async decideCompaction(choice): Promise<ControlResult> {
-        const sessionId = session.snapshot?.session.id;
-        try {
-          const state = sessionId === undefined ? null : await peer.getContextState(sessionId);
-          if (state === null || state.offer === null || state.state !== "awaiting-consent") {
-            return { ok: false, reason: "the runtime is not waiting for a compaction decision" };
-          }
-          await peer.decideContextConsent(
-            {
-              planId: state.offer.plan.id,
-              profileId: state.profileId,
-              runId: state.runId,
-              requestId: state.requestId,
-            },
-            choice,
-          );
-          return { ok: true };
-        } catch (error) {
-          return failure(error);
-        }
-      },
+      ...compactionControl(peer, () => session.snapshot?.session.id),
       steer: (text) =>
         call("client.session.steer", { sessionId: session.snapshot?.session.id, text }),
       side: sideControl(

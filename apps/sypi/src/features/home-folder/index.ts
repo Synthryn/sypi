@@ -35,13 +35,13 @@ export function homeFolderFeature(deps: {
     deps.workspace === (deps.home ?? realpathSync(homedir())) &&
       settings.get(homeFolderPrompt) === "ask",
   );
-  let quit: () => void = () => undefined;
+  let quit: (() => void) | undefined;
   const question: HomeFolderQuestion = {
     open,
     yes: () => open.set(false),
     no: () => {
       open.set(false);
-      (deps.exit ?? quit)();
+      (deps.exit ?? quit)?.();
     },
     never() {
       // A global save outlives the run; where it cannot be saved the answer holds for this run only.

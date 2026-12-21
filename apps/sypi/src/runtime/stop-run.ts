@@ -1,4 +1,7 @@
+import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+
+import { isPromptSlot } from "./adapter.ts";
 
 type Peer = Pick<RemoteProfilePeer, "openWorkspace" | "stopSession">;
 type Target =
@@ -23,4 +26,19 @@ export async function stopAgentRun(peer: Peer, shown: Target | undefined): Promi
     await stop(live);
   }
   return true;
+}
+
+/** The run to stop: the one the projection reports as started and not yet terminal. */
+export function activeRunTarget(projection: EventProjection | undefined) {
+  const submission = projection?.submissions.find(
+    (item) =>
+      item.disposition === "started" &&
+      item.terminal === null &&
+      item.execution !== null &&
+      !isPromptSlot(item.submissionId),
+  );
+  const execution = submission?.execution;
+  return projection === undefined || submission === undefined || !execution
+    ? undefined
+    : { identity: projection.identity, submissionId: submission.submissionId, execution };
 }

@@ -30,12 +30,10 @@ import type { PluginProfileSource } from "./plugin-profile.ts";
 import type { PluginSecretsSource } from "./plugin-secrets.ts";
 import type { PluginViews } from "./plugin-views.ts";
 import type { SkillFiles, SkillsSource } from "./skill-settings.ts";
-import type { EventProjection } from "../../../../packages/protocol/src/event-contract.ts";
 import type {
   SettingCatalogPush,
   SettingValuesPush,
 } from "../../../../packages/protocol/src/setting-protection.ts";
-import { isPromptSlot } from "./adapter.ts";
 import type { ModelsSource } from "./models.ts";
 import type { QueueSource } from "./queue.ts";
 import type { QuitSource } from "./quit.ts";
@@ -253,20 +251,6 @@ export function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/** The run to stop: the one the projection reports as started and not yet terminal. */
-export function activeRunTarget(projection: EventProjection | undefined) {
-  const submission = projection?.submissions.find(
-    (item) =>
-      item.disposition === "started" &&
-      item.terminal === null &&
-      item.execution !== null &&
-      !isPromptSlot(item.submissionId),
-  );
-  const execution = submission?.execution;
-  return projection === undefined || submission === undefined || !execution
-    ? undefined
-    : { identity: projection.identity, submissionId: submission.submissionId, execution };
-}
 type Peer = ReturnType<typeof createRemoteProfilePeer>;
 
 /** What answering an approval needs from the connection. */

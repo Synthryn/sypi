@@ -20,11 +20,11 @@ export function createPacking(deps: {
       const ui = deps.config();
       const notice = (text: string): void =>
         deps.state.set((s) => ({ ...s, importing: undefined, notice: text }));
-      const importHistory = deps.control()?.pack?.importHistory;
-      if (importHistory === undefined) return notice(ui.importUnavailable);
+      const pack = deps.control()?.pack;
+      if (pack === undefined) return notice(ui.importUnavailable);
       const target = path.trim();
       if (target === "") return deps.state.set((s) => ({ ...s, importing: undefined }));
-      const result = await importHistory(target, deps.pack());
+      const result = await pack.importHistory(target, deps.pack());
       if (!result.ok) return notice(fill(ui.importFailed, { reason: result.reason }));
       await deps.refresh();
       notice(fill(ui.importDone, { messages: result.value.messages }));

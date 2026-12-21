@@ -12,4 +12,4 @@ export const homeFolderPrompt = choiceSetting({
   ui: { tab: "Permissions", group: "Starting folder", label: "Ask in the home folder" },
 });
 
-export const HOME_FOLDER_SETTINGS: readonly SettingDefinition<unknown>[] = [homeFolderPrompt];
+export const HOME_FOLDER_SETTINGS: readonly SettingDefinition[] = [homeFolderPrompt];

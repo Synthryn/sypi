@@ -11,10 +11,10 @@ import type {
   Certainty,
   ContextView,
   ControlResult,
-  DirectoryResult,
   RuntimeControl,
   SideOutcome,
 } from "../../../../../apps/sypi/src/runtime/control.ts";
+import type { DirectoryResult } from "../../../../../apps/sypi/src/runtime/directory-result.ts";
 import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";
 import { Slot, SlotsProvider } from "../../../../../apps/sypi/src/slots/slot.tsx";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";

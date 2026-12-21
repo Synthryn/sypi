@@ -194,7 +194,7 @@ export function commandSafety(action: {
   const critical = criticalCommandReason(pieces);
   if (critical !== undefined) return { critical };
   const ask = matchedDenyPattern(pieces, commandSafetySettings.ask);
-  return ask === undefined ? {} : { critical: `matches the always-ask pattern "${ask}"` };
+  return ask === undefined ? {} : { critical: `matches the always-ask pattern "${ask.pattern}"` };
 }
 
 /**
