@@ -206,6 +206,8 @@ export interface StatuslineConfig extends StatuslineStyleConfig {
     readonly idle: string;
     readonly running: string;
     readonly failed: string;
+    /** While a tool call waits for an answer; not a setting. */
+    readonly approval: string;
   };
 }
 
@@ -242,6 +244,7 @@ export function statuslineConfig(
       idle: get(statuslineRunIdle),
       running: get(statuslineRunRunning),
       failed: get(statuslineRunFailed),
+      approval: "needs approval",
     },
     ...(preset === undefined
       ? {}

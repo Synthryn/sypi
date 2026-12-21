@@ -28,7 +28,7 @@ import {
 export interface SegmentData {
   readonly app: AppState;
   /** Status of the active session's latest run; `undefined` with none. */
-  readonly run: "running" | "done" | "failed" | "cancelled" | undefined;
+  readonly run: "running" | "approval" | "done" | "failed" | "cancelled" | undefined;
   /** Host facts worth showing, e.g. `["ssh", "tmux"]`; empty on a plain local terminal. */
   readonly host: readonly string[];
   readonly theme: Theme;
@@ -52,9 +52,12 @@ export interface TonedText {
 /** Text a segment draws, or `null` to hide it. Contributors to `statusline.segment.<id>` use this shape. */
 export type SegmentRender = (data: SegmentData) => string | TonedText | null;
 
-/** The active session's latest run status. */
+/** The active session's latest run status; `approval` while a tool call waits for the person's answer. */
 export function latestRun(state: ClientState): SegmentData["run"] {
   const sessionId = state.activeSessionId;
+  for (const approval of Object.values(state.entities.approvals)) {
+    if (approval.sessionId === sessionId && approval.status === "pending") return "approval";
+  }
   const runIds = sessionId === undefined ? undefined : state.entities.sessions[sessionId]?.runIds;
   const last = runIds?.at(-1);
   return last === undefined ? undefined : state.entities.runs[last]?.status;
@@ -116,8 +119,10 @@ export const BUILTIN_SEGMENTS: Readonly<Record<string, SegmentRender>> = {
   model: modelSegment,
   effort: effortSegment,
   run: ({ run, config }) =>
-    // A run the person stopped leaves nothing to report: the app is idle again.
-    config.statusline.run[run === "running" || run === "failed" ? run : "idle"],
+    run === "approval"
+      ? { text: config.statusline.run.approval, tone: "warning" }
+      : // A run the person stopped leaves nothing to report: the app is idle again.
+        config.statusline.run[run === "running" || run === "failed" ? run : "idle"],
   theme: ({ theme }) => theme.name,
   clock: clockSegment,
   focus: focusSegment,

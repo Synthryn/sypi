@@ -126,6 +126,21 @@ describe("model session titles", () => {
     t.stop();
   });
 
+  it("names a first run that stops to ask for approval, without waiting for it to finish", async () => {
+    const model = fakeModel("Update dependencies");
+    const library = new FakeLibrary(fresh());
+    const t = await mount(model, "model", library);
+    t.m.emit(
+      { type: "run.started", sessionId: "live", seq: 6, runId: "r1" },
+      { type: "approval.requested", sessionId: "live", seq: 7, approvalId: "p1", prompt: "run" },
+    );
+    t.m.client.flush();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(model.asks).toHaveLength(1);
+    expect(library.updates).toEqual([{ id: "live", change: { title: "Update dependencies" } }]);
+    t.stop();
+  });
+
   it("falls back to the first-message title when the model fails or times out", async () => {
     for (const answer of ["fail", "hang"]) {
       const model = fakeModel(answer);

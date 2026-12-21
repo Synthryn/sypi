@@ -206,9 +206,17 @@ export function watchTitles(deps: {
   const onClient = (): void => {
     const state = deps.client.get();
     for (const run of Object.values(state.entities.runs)) {
-      if (seen.get(run.id) === run.status) continue;
+      const changed = seen.get(run.id) !== run.status;
       seen.set(run.id, run.status);
-      if (run.status !== "done" || run.sessionId !== state.activeSessionId) continue;
+      if (run.sessionId !== state.activeSessionId) continue;
+      // A first run that stops to ask for approval has said enough to be named already.
+      const asking =
+        run.status === "running" &&
+        !titled.has(run.sessionId) &&
+        Object.values(state.entities.approvals).some(
+          (a) => a.sessionId === run.sessionId && a.status === "pending",
+        );
+      if (!asking && !(changed && run.status === "done")) continue;
       const config = deps.config();
       if (config.titles !== "model") continue;
       const mine = owned.get(run.sessionId);

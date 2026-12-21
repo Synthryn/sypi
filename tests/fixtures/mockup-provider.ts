@@ -149,7 +149,9 @@ export function createMockupProviderFixture(): PrivateRuntimeProvider {
       tools?: { function: { name: string } }[];
       messages?: { role: string; content?: unknown }[];
     };
-    const step = steps.shift() ?? upgradeStep(body.messages ?? []) ?? { text: "Done.", cost: 0 };
+    const step = upgradeTitle(body.messages ?? []) ??
+      steps.shift() ??
+      upgradeStep(body.messages ?? []) ?? { text: "Done.", cost: 0 };
     if (step.hold) {
       onHold?.();
       return new Promise<never>((_, reject) =>
@@ -421,6 +423,7 @@ const jobSteps = (): Step[] => [
 
 /** The prompt the mockup's permission screen is typed with, and the model's two scripted answers to it. */
 const UPGRADE = "upgrade dependencies";
+const CONTEXT_NOTE = "[Context for this request, not a message from the user";
 const OUTDATED_CALL = "call_outdated";
 const upgrade = (id: string, argv: string[], text?: string): Step => ({
   ...(text === undefined ? {} : { text }),
@@ -440,14 +443,28 @@ const upgrade = (id: string, argv: string[], text?: string): Step => ({
   },
   cost: COST,
   tokens: 3100,
+  prompt: 9700,
   delayMs: 36_000,
 });
 const SAFE =
   "Safe to take now (patch/minor within the range): `zod`, `undici` 6.x, `vitest` 1.x and `@types/node` 20.x. **Do not** take `express` 5 or `undici` 7 in the same change: Express 5 changes how rejected promises in handlers are routed, which touches our error middleware.";
 
+/** The fast-role title request for the upgrade session: the name is the prompt itself, as the mockup shows. */
+function upgradeTitle(messages: readonly { role: string; content?: unknown }[]): Step | undefined {
+  const text = messages.map((message) => JSON.stringify(message.content ?? "")).join("\n");
+  return text.includes("Write a title of at most six words") && text.includes(`User: ${UPGRADE}`)
+    ? { text: UPGRADE, cost: 0 }
+    : undefined;
+}
+
 /** Answers a person's typed `upgrade dependencies`: look at what is outdated, then ask to update the safe ones. */
 function upgradeStep(messages: readonly { role: string; content?: unknown }[]): Step | undefined {
-  const lastUser = messages.findLastIndex((message) => message.role === "user");
+  // The runtime appends its own context note as a user message after the person's prompt.
+  const lastUser = messages.findLastIndex(
+    (message) =>
+      message.role === "user" &&
+      !(typeof message.content === "string" && message.content.startsWith(CONTEXT_NOTE)),
+  );
   const prompt = messages[lastUser]?.content;
   if (typeof prompt !== "string" || prompt.trim() !== UPGRADE) return undefined;
   const results = messages.slice(lastUser).filter((message) => message.role === "tool").length;
