@@ -5,8 +5,6 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  statSync,
-  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -125,39 +123,29 @@ describe("external language server edits are bound to the document versions they
   );
 });
 
-describe("bundled TypeScript proposals", () => {
-  it("are refused when the service analysed older text than is now saved", async () => {
+describe("TypeScript edits follow the saved file", () => {
+  it("compute a rename from the text saved at the time of each request", async () => {
     const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sypi-code-proposal-")));
     const main = join(workspace, "main.ts");
     const text = "export const answer: number = 42;\nexport const result = answer + 1;\n";
     writeFileSync(main, text);
-    writeFileSync(
-      join(workspace, "tsconfig.json"),
-      JSON.stringify({ compilerOptions: { strict: true }, include: ["*.ts"] }),
-    );
-    const backend = new Backend(
-      { workspace },
-      fileURLToPath(new URL("../dist/server.js", import.meta.url)),
-    );
-    const rename = () =>
-      backend.invoke(
+    const backend = new Backend({ workspace });
+    const rename = async (position: number) => {
+      const edit = (await backend.invoke(
         "rename",
-        { file: "main.ts", position: text.indexOf("answer"), name: "renamed" },
+        { file: "main.ts", position, name: "renamed" },
         new AbortController().signal,
-      ) as Promise<Record<string, unknown>[]>;
+      )) as { changes: Record<string, { range: { start: { line: number } } }[]> };
+      return Object.values(edit.changes).flat();
+    };
     try {
-      const proposals = await rename();
-      expect(proposals).toHaveLength(2);
-      expect(proposals.every((edit) => edit["oldText"] === "answer" && !("revision" in edit))).toBe(
-        true,
-      );
-      // Same size and mtime: the service keeps its cached analysis of the previous text.
-      const { atime, mtime } = statSync(main);
-      writeFileSync(main, text.replaceAll("answer", "answeX"));
-      utimesSync(main, atime, mtime);
-      await expect(rename()).rejects.toThrow(/Stale: main\.ts changed after it was analysed/u);
+      expect(await rename(text.indexOf("answer"))).toHaveLength(2);
+      writeFileSync(main, `// moved down\n${text}`);
+      const lines = (await rename(text.indexOf("answer") + 15)).map((e) => e.range.start.line);
+      expect(lines).toEqual([1, 2]);
     } finally {
       await backend.dispose();
+      rmSync(workspace, { recursive: true, force: true });
     }
   }, 60_000);
 });

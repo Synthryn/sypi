@@ -1,8 +1,9 @@
 import { readFileSync, statSync } from "node:fs";
 import { extname, relative } from "node:path";
-import { FAMILIES, globFilter, loadTypescript, MAX_FILES, walk, type TS } from "./ast-search.ts";
+import { FAMILIES, globFilter, MAX_FILES, walk } from "./ast-search.ts";
 import type { Limits } from "./limits.ts";
 import { symbolsOf } from "./outline.ts";
+import { hasTypescript, withSource } from "./ts-client.ts";
 import { scanSymbols, SCANNED, type Symbol } from "./scan.ts";
 import { BUDGET, size } from "./shape.ts";
 
@@ -116,11 +117,11 @@ function ignored(workspace: string): (path: string) => boolean {
   return globFilter([...lines.map((line) => line.replace(/^\//u, "")), ...PRIVATE]);
 }
 
-function declarations(path: string, text: string, ts: TS) {
+function declarations(path: string, text: string, typescript: boolean) {
   const language = SOURCE.get(extname(path).toLowerCase());
   if (language === undefined) return [];
   if (language === "typescript" || language === "javascript")
-    return symbolsOf(ts, ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true));
+    return typescript ? withSource(path, text, symbolsOf) : [];
   return scanSymbols(language, text);
 }
 
@@ -179,7 +180,8 @@ export async function workspaceAsk(
   if (keywords.length === 0) throw new Error("No searchable words in the question");
 
   const isIgnored = ignored(workspace);
-  const ts = await loadTypescript();
+  // Without the native compiler, TypeScript and JavaScript declarations are not read; the other stages still work.
+  const typescript = hasTypescript();
   const files = [...walk(workspace, { files: MAX_FILES })]
     .map((full) => ({ full, path: relative(workspace, full).split("\\").join("/") }))
     .filter((file) => !isIgnored(file.path));
@@ -244,7 +246,7 @@ export async function workspaceAsk(
       });
     let symbols: Symbol[] = [];
     try {
-      symbols = declarations(path, text, ts);
+      symbols = declarations(path, text, typescript);
     } catch {
       // An unreadable declaration table leaves the file to the other stages.
     }

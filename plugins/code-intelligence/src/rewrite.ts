@@ -1,21 +1,22 @@
 import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import type { Node, SourceFile } from "typescript";
+import type { Node, SourceFile } from "typescript/ast";
 import {
   FAMILIES,
   MAX_FILES,
   Matcher,
   SUPPORTED,
   globFilter,
-  loadTypescript,
-  patternNode,
   walk,
+  withPattern,
 } from "./ast-search.ts";
 import { GRAMMAR_NAMES } from "./grammars.ts";
 import { diffOf, type Edit } from "./edits.ts";
 import { Source } from "./shape.ts";
 import type { Limits } from "./limits.ts";
+import { hasTypescript, syntaxProblems, withSource } from "./ts-client.ts";
+import { TSC_MISSING } from "./tsc-binary.ts";
 
 export interface RewriteInput {
   pattern?: string;
@@ -95,9 +96,7 @@ const apply = (text: string, edits: readonly Edit[], origin = 0): string =>
       text,
     );
 
-// Deliberate: `parseDiagnostics` is a private field of the compiler's SourceFile (no public accessor).
-const syntaxErrors = (source: SourceFile) =>
-  (source as unknown as { parseDiagnostics: unknown[] }).parseDiagnostics.length;
+const syntaxErrors = (path: string, text: string) => syntaxProblems(path, text).length;
 
 /** Edits one file's matches; the outermost match wins, text nested inside it is left for a second pass. */
 function editsOf(
@@ -161,10 +160,23 @@ export async function propose(
       throw new Error(
         `Replacement uses $${name === "_" ? "_ or a bare $$$" : name}, which the pattern does not capture by name.`,
       );
-  const ts = await loadTypescript();
-  const { node: pattern } = patternNode(ts, input.pattern);
+  if (!hasTypescript()) return { ...base, language: family.name, message: TSC_MISSING };
+  return withPattern(input.pattern, (pattern) =>
+    rewriteFiles(workspace, input, family, pattern, limits, signal, base),
+  );
+}
+
+function rewriteFiles(
+  workspace: string,
+  input: RewriteInput,
+  family: { name: string; extensions: string[] },
+  pattern: Node,
+  limits: Limits,
+  signal: AbortSignal,
+  base: Pick<Proposal, "id" | "pattern" | "replacement" | "applied">,
+): Proposal {
   const selected = globFilter(input.paths);
-  const matcher = new Matcher(ts);
+  const matcher = new Matcher();
   const files: FileProposal[] = [];
   const skipped: Proposal["skipped"] = [];
   const budget = { files: MAX_FILES };
@@ -179,11 +191,12 @@ export async function propose(
       if (skipped.length < MAX_SKIPPED) skipped.push({ path, reason: read.reason });
       continue;
     }
-    const source = ts.createSourceFile(path, read.text, ts.ScriptTarget.Latest, true);
-    const edits = editsOf(path, source, pattern, input.replacement, matcher);
+    const edits = withSource(path, read.text, (source) =>
+      editsOf(path, source, pattern, input.replacement as string, matcher),
+    );
     if (edits.length === 0) continue;
-    const after = ts.createSourceFile(path, apply(read.text, edits), ts.ScriptTarget.Latest, true);
-    if (syntaxErrors(after) > syntaxErrors(source)) {
+    const broken = syntaxErrors(path, apply(read.text, edits));
+    if (broken > 0 && broken > syntaxErrors(path, read.text)) {
       if (skipped.length < MAX_SKIPPED)
         skipped.push({ path, reason: "the rewrite would not parse" });
       continue;

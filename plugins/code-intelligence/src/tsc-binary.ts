@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
@@ -7,7 +7,7 @@ export const TSC_PLATFORMS = ["darwin-arm64", "darwin-x64", "linux-arm64", "linu
 export type TscPlatform = (typeof TSC_PLATFORMS)[number];
 
 export const TSC_MISSING =
-  "TypeScript is not downloaded yet. Open the Code intelligence plugin and press Download TypeScript, then try again.";
+  "TypeScript is not downloaded yet. Run /diagnostics, press Download TypeScript, then try again.";
 
 let downloadFolder: string | undefined;
 
@@ -45,5 +45,18 @@ export function tscExecutable(): string | undefined {
     return existsSync(installed) ? installed : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** The per-user folder set at activation. */
+export const typescriptFolder = (): string | undefined => downloadFolder;
+
+/** The version of the copy in the download folder (written when it was installed); undefined when none is there. */
+export function downloadedTscVersion(): string | undefined {
+  if (!downloadFolder || !existsSync(join(downloadFolder, "lib", "tsc"))) return undefined;
+  try {
+    return readFileSync(join(downloadFolder, "version"), "utf8").trim() || "unknown";
+  } catch {
+    return "unknown";
   }
 }

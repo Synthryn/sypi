@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { setTypescriptFolder, tscExecutable } from "../src/tsc-binary.ts";
 import { EditedFiles } from "../src/check.ts";
 import {
   DiagnosticsCommand,
@@ -153,4 +154,35 @@ it("routes the Fix all press to the fleet only when the setting is on", async ()
   confirmed = true;
   await press("on");
   expect(kinds).toContain("child.roles");
+});
+
+it("offers Download TypeScript at the top of the panel only while no compiler is found", async () => {
+  const published: string[] = [];
+  const request = ((method: string, params: { effect?: unknown }) => {
+    if (method === "host.effect.admit") {
+      if (params.effect) published.push(JSON.stringify(params.effect));
+      return Promise.resolve({ actionId: "a", actionRevision: "1", remainingMs: 100 });
+    }
+    return Promise.resolve({ status: "completed", value: { revision: "r1" } });
+  }) as never;
+  setTypescriptFolder("/nowhere");
+  let compiler: string | undefined;
+  const command = new DiagnosticsCommand(
+    { instanceId: "i", generation: 1, package: { id: "p" } } as never,
+    request,
+    { registrationId: "reg", revision: "r0" },
+    { workspace: "/w", invoke: () => Promise.resolve({ items: [] }) },
+    new EditedFiles(),
+    undefined,
+    () => compiler,
+  );
+  const scope = { operationId: "o", runId: "r", sessionId: "s" } as never;
+  const signal = new AbortController().signal;
+  await command.run("occ", scope, { arguments: { text: "a.ts" } }, signal, DEFAULT_LIMITS);
+  compiler = tscExecutable();
+  expect(compiler).toBeDefined();
+  await command.run("occ", scope, { arguments: { text: "a.ts" } }, signal, DEFAULT_LIMITS);
+  setTypescriptFolder(undefined);
+  expect(published[0]).toContain("Download TypeScript");
+  expect(published[1]).not.toContain("Download TypeScript");
 });

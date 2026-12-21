@@ -1,32 +1,17 @@
 import { build } from "esbuild";
-import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
+// The TypeScript 7 JavaScript API is bundled into main.js; the native compiler is never part of the
+// archive (the installer caps it at 8 MiB per entry), it is downloaded on request.
+rmSync("dist", { recursive: true, force: true });
 await build({
-  entryPoints: ["src/main.ts", "src/server.ts"],
+  entryPoints: ["src/main.ts"],
   bundle: true,
-  external: ["typescript", "web-tree-sitter"],
+  external: ["web-tree-sitter"],
   platform: "node",
   format: "esm",
   target: "node22",
   outdir: "dist",
-});
-// Keep the dependency's runtime below the host's 8 MiB archive-entry limit.
-const source = "node_modules/typescript";
-const target = "dist/node_modules/typescript";
-mkdirSync(join(target, "lib"), { recursive: true });
-for (const name of ["package.json", "LICENSE.txt", "ThirdPartyNoticeText.txt"])
-  copyFileSync(join(source, name), join(target, name));
-for (const name of readdirSync(join(source, "lib")))
-  if (name.startsWith("lib.") && name.endsWith(".d.ts"))
-    copyFileSync(join(source, "lib", name), join(target, "lib", name));
-await build({
-  entryPoints: [join(source, "lib/typescript.js")],
-  minify: true,
-  platform: "node",
-  format: "cjs",
-  target: "node22",
-  outfile: join(target, "lib/typescript.js"),
 });
 // The tree-sitter runtime (optional, not part of the default artifact) is added only on request;
 // without it the other languages report the runtime as unavailable.

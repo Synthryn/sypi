@@ -18,6 +18,13 @@ import { diagnosticsTable, findings } from "./present.ts";
 import { readText } from "./rewrite.ts";
 import type { Node } from "./rewrite-panel.ts";
 import { Workspace, type Obj } from "./shape.ts";
+import { tscExecutable } from "./tsc-binary.ts";
+import {
+  DOWNLOAD_TYPESCRIPT,
+  TypescriptDownload,
+  typescriptChildren,
+  typescriptNodes,
+} from "./typescript-panel.ts";
 
 export const DIAGNOSTICS_COMMAND = "diagnostics";
 export const DIAGNOSTICS_VIEW = "diagnostics";
@@ -33,6 +40,7 @@ export const diagnosticsRoot = {
   nodeId: "diagnostics",
   label: "Diagnostics",
   children: [
+    ...typescriptNodes,
     { kind: "text" as const, nodeId: "status", text: USAGE },
     { kind: "button" as const, nodeId: FIX_ALL, label: "Fix all" },
   ],
@@ -127,6 +135,8 @@ export class DiagnosticsCommand {
     private readonly view: { registrationId: string; revision: string },
     private readonly backend: Pick<Backend, "workspace" | "invoke">,
     private readonly edited: EditedFiles,
+    private readonly typescript = new TypescriptDownload(),
+    private readonly tsc: () => string | undefined = tscExecutable,
   ) {}
 
   private async table(args: Arguments, signal: AbortSignal, limits: Limits): Promise<Obj> {
@@ -171,7 +181,7 @@ export class DiagnosticsCommand {
           },
         ];
       }
-    await this.publish(occurrenceId, scope, children);
+    await this.publish(occurrenceId, scope, [...typescriptChildren("", this.tsc), ...children]);
     return { status: "shown" };
   }
 
@@ -209,7 +219,16 @@ export class DiagnosticsCommand {
     const { occurrenceId, scope, nodeId, value, remainingMs } = params;
     if (!occurrenceId) throw new Error("Missing admitted occurrence");
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
-    if (value.kind !== "press" || nodeId !== FIX_ALL) throw new Error("Unsupported action");
+    if (value.kind !== "press" || (nodeId !== FIX_ALL && nodeId !== DOWNLOAD_TYPESCRIPT))
+      throw new Error("Unsupported action");
+    if (nodeId === DOWNLOAD_TYPESCRIPT) {
+      let last = "";
+      await this.typescript.press((text) => {
+        last = text;
+        return this.publish(occurrenceId, scope, typescriptChildren(text));
+      }, signal);
+      return { status: last.slice(0, 256) };
+    }
     const say = async (text: string) => {
       await this.publish(occurrenceId, scope, [{ kind: "text", nodeId: "status", text }]);
       return { status: text.slice(0, 256) };

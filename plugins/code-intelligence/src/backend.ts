@@ -4,7 +4,8 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { startOwnedSession, type OwnedSession } from "sypi/sdk/process";
-import { astSearch } from "./ast-search.ts";
+import { astSearch, walk } from "./ast-search.ts";
+import { workspaceConfig, workspaceDiagnostics } from "./ts-client.ts";
 import type { GrammarStore } from "./grammars.ts";
 import { treeLanguage, treeSearch } from "./tree.ts";
 import { outline } from "./outline.ts";
@@ -20,7 +21,11 @@ import { serverTable } from "./server-table.ts";
 import { changedSince, filesystemNow } from "./fs-clock.ts";
 import { PROJECT_FILE, readProjectServers } from "./project-servers.ts";
 import { DEFAULT_LIMITS, type Limits } from "./limits.ts";
+import { TSC_MISSING, tscExecutable } from "./tsc-binary.ts";
 import { isRecord } from "sypi/sdk/host";
+
+/** Files opened for a workspace symbol search when the workspace has no tsconfig.json. */
+const SYMBOL_FILES = 500;
 
 export interface Configuration {
   workspace: string;
@@ -184,10 +189,7 @@ const member = (value: unknown, key: string): unknown =>
  * server answers in `result` (where `null` means "nothing found") and may send its own requests
  * with string ids (JSON-RPC allows `integer | string`).
  */
-function frame(
-  text: string,
-  kind: "builtin" | "lsp",
-): {
+function frame(text: string): {
   id?: number | string | undefined;
   result: unknown;
   error?: string | undefined;
@@ -204,7 +206,7 @@ function frame(
     typeof failure === "object" && failure !== null ? Reflect.get(failure, "message") : failure;
   return {
     id: typeof id === "number" || typeof id === "string" ? id : undefined,
-    result: Reflect.get(parsed, kind === "builtin" ? "value" : "result"),
+    result: Reflect.get(parsed, "result"),
     error: typeof reason === "string" ? reason : undefined,
     method: typeof method === "string" ? method : undefined,
     params: Reflect.get(parsed, "params"),
@@ -235,15 +237,16 @@ class Server {
   get pullsDiagnostics() {
     return member(this.capabilities, "diagnosticProvider") !== undefined;
   }
-  constructor(
-    config: {
-      command: string;
-      args: string[];
-      workspace: string;
-      env?: Record<string, string> | undefined;
-    },
-    private readonly builtin: boolean,
-  ) {
+  /** Whether it can also check the whole workspace in one `workspace/diagnostic` request. */
+  get pullsWorkspaceDiagnostics() {
+    return member(member(this.capabilities, "diagnosticProvider"), "workspaceDiagnostics") === true;
+  }
+  constructor(config: {
+    command: string;
+    args: string[];
+    workspace: string;
+    env?: Record<string, string> | undefined;
+  }) {
     this.session = startOwnedSession({
       executable: realpathSync(config.command),
       argv: config.args,
@@ -273,15 +276,6 @@ class Server {
       this.buffer = Buffer.concat([this.buffer, bytes]);
       if (this.buffer.length > 4 * 1024 * 1024) throw new Error("Language server frame overflow");
       for (;;) {
-        if (this.builtin) {
-          const end = this.buffer.indexOf(10);
-          if (end < 0) break;
-          const message = frame(this.buffer.subarray(0, end).toString(), "builtin");
-          this.buffer = this.buffer.subarray(end + 1);
-          if (typeof message.id === "number")
-            this.response(message.id, message.result, message.error);
-          continue;
-        }
         const boundary = this.buffer.indexOf("\r\n\r\n");
         if (boundary < 0) break;
         const length = Number(
@@ -290,10 +284,7 @@ class Server {
         if (!Number.isSafeInteger(length) || length < 0 || length > 4 * 1024 * 1024)
           throw new Error("Invalid language server frame");
         if (this.buffer.length < boundary + 4 + length) break;
-        const message = frame(
-          this.buffer.subarray(boundary + 4, boundary + 4 + length).toString(),
-          "lsp",
-        );
+        const message = frame(this.buffer.subarray(boundary + 4, boundary + 4 + length).toString());
         this.buffer = this.buffer.subarray(boundary + 4 + length);
         if (message.method && message.id !== undefined)
           this.send({
@@ -354,11 +345,7 @@ class Server {
   send(message: unknown) {
     const body = JSON.stringify(message);
     void this.session
-      .write(
-        Buffer.from(
-          this.builtin ? `${body}\n` : `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
-        ),
-      )
+      .write(Buffer.from(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`))
       .catch((error: unknown) => this.fail(new Error(String(error))));
   }
   request(
@@ -395,11 +382,7 @@ class Server {
         },
       });
       signal.addEventListener("abort", cancel, { once: true });
-      this.send(
-        this.builtin
-          ? { id, method, ...(params as object) }
-          : { jsonrpc: "2.0", id, method, params },
-      );
+      this.send({ jsonrpc: "2.0", id, method, params });
     });
   }
   async dispose() {
@@ -488,8 +471,8 @@ export class Backend {
   private readonly config: Configuration;
   constructor(
     config: Configuration,
-    // The bundled TypeScript service entrypoint; sits beside this module once built.
-    private readonly builtinServer = fileURLToPath(new URL("./server.js", import.meta.url)),
+    /** Where the native TypeScript compiler is; a test passes its own. */
+    private readonly tsc: () => string | undefined = tscExecutable,
   ) {
     this.config = config;
     this.workspace = realpathSync(config.workspace);
@@ -582,15 +565,22 @@ export class Backend {
     signal: AbortSignal,
   ): Promise<Server> {
     const launch = await this.launchFor(language, limits, ask);
-    const server = new Server(
-      {
-        command: launch.command,
-        args: launch.args,
-        workspace: this.workspace,
-        env: launch.env,
-      },
-      false,
-    );
+    return this.initialized(launch.command, launch.args, launch.env, limits, signal);
+  }
+  /** TypeScript and JavaScript run on the native compiler's language server; without it the request fails at once. */
+  private async startTypescript(limits: Limits, signal: AbortSignal): Promise<Server> {
+    const exe = this.tsc();
+    if (!exe) throw new Error(TSC_MISSING);
+    return this.initialized(exe, ["--lsp", "--stdio"], undefined, limits, signal);
+  }
+  private async initialized(
+    command: string,
+    args: string[],
+    env: Record<string, string> | undefined,
+    limits: Limits,
+    signal: AbortSignal,
+  ): Promise<Server> {
+    const server = new Server({ command, args, workspace: this.workspace, env });
     try {
       const answer = await server.request(
         "initialize",
@@ -609,6 +599,12 @@ export class Backend {
     }
     server.send({ jsonrpc: "2.0", method: "initialized", params: {} });
     return server;
+  }
+  /** The workspace's TypeScript and JavaScript files (not node_modules), the program of a workspace without a tsconfig.json. */
+  private sourceFiles(): string[] {
+    return [...walk(this.workspace, { files: 20000 })].filter((path) =>
+      /\.[cm]?[jt]sx?$/u.test(path),
+    );
   }
   /** The old and new absolute paths of a file rename; the new one must be free and inside the workspace. */
   moveTarget(input: Input): { from: string; to: string } {
@@ -660,7 +656,13 @@ export class Backend {
       return outline(file, this.workspace, limits);
     }
     const timeoutMs = limits.requestTimeoutSeconds * 1000;
-    const builtin = ["typescript", "javascript"].includes(language);
+    const isTypescript = ["typescript", "javascript"].includes(language);
+    if (method === "ast-edit")
+      throw new Error(
+        isTypescript
+          ? "Unavailable: refactors such as extract function or constant are not available with TypeScript 7; rename and organize imports still work"
+          : "Unavailable: AST refactors support TypeScript/JavaScript only",
+      );
     if (!["diagnostics", "symbols"].includes(method) && !file) throw new Error("File required");
     if (
       POSITIONAL.includes(method) &&
@@ -669,40 +671,19 @@ export class Backend {
       input.symbol === undefined
     )
       throw new Error("Position required: give line (and symbol) or position");
+    // TypeScript 7's language server does not check a whole workspace; the compiler's API does.
+    if (method === "diagnostics" && !file && isTypescript) {
+      if (!this.tsc()) throw new Error(TSC_MISSING);
+      return workspaceDiagnostics(this.workspace, () => this.sourceFiles());
+    }
     const key = this.key(language);
-    const server = await this.ready(key, async () => {
-      if (!builtin) return this.startExternal(language, limits, ask, signal);
-      return new Server(
-        {
-          command: process.execPath,
-          args: [this.builtinServer, this.workspace],
-          workspace: this.workspace,
-        },
-        true,
-      );
-    });
+    const server = await this.ready(key, () =>
+      isTypescript
+        ? this.startTypescript(limits, signal)
+        : this.startExternal(language, limits, ask, signal),
+    );
     const text = file && method !== "rename-file" ? readFileSync(file, "utf8") : undefined;
     const where = text === undefined ? undefined : locate(text, input);
-    if (builtin) {
-      const target = method === "rename-file" ? this.moveTarget(input).to : undefined;
-      return this.verifyProposals(
-        await server.request(
-          method,
-          {
-            ...input,
-            file,
-            ...(where && POSITIONAL.includes(method)
-              ? { position: where.offset, end: where.end }
-              : {}),
-            ...(target ? { to: target } : {}),
-          },
-          signal,
-          timeoutMs,
-        ),
-      );
-    }
-    if (method === "ast-edit")
-      throw new Error("Unavailable: AST refactors support TypeScript/JavaScript only");
     const uri = file ? pathToFileURL(file).href : undefined;
     // Files stamped at or after this were not seen by the server (only edit-returning methods check).
     const startedAt = EDIT_METHODS.has(method) ? await filesystemNow() : undefined;
@@ -728,6 +709,27 @@ export class Backend {
         jsonrpc: "2.0",
         method: "textDocument/didSave",
         params: { textDocument: { uri }, text },
+      });
+    }
+    // Without a tsconfig.json the server searches only projects of open files: open the workspace's.
+    const scanned =
+      method === "symbols" && isTypescript && !file && !workspaceConfig(this.workspace)
+        ? this.sourceFiles().slice(0, SYMBOL_FILES)
+        : [];
+    for (const path of scanned) {
+      const content = readFileSync(path, "utf8");
+      const document = server.documents.open(path, content);
+      server.send({
+        jsonrpc: "2.0",
+        method: "textDocument/didOpen",
+        params: {
+          textDocument: {
+            uri: pathToFileURL(path).href,
+            languageId: lspLanguageId(languageOfFile(path) ?? language),
+            version: document.version,
+            text: content,
+          },
+        },
       });
     }
     try {
@@ -762,16 +764,21 @@ export class Backend {
         const found = await this.diagnostics(server, uri, language, limits, signal).catch(
           () => undefined,
         );
-        const actions = await server.request(
-          "textDocument/codeAction",
-          {
-            textDocument: { uri },
-            range,
-            context: { diagnostics: overlapping(member(found, "items"), range) },
-          },
-          signal,
-          timeoutMs,
-        );
+        const codeActions = (context: Record<string, unknown>) =>
+          server.request(
+            "textDocument/codeAction",
+            { textDocument: { uri }, range, context },
+            signal,
+            timeoutMs,
+          );
+        const fixes = await codeActions({
+          diagnostics: overlapping(member(found, "items"), range),
+        });
+        // The TypeScript server lists source actions only when they are asked for by kind.
+        const organize = isTypescript
+          ? await codeActions({ diagnostics: [], only: ["source.organizeImports"] })
+          : [];
+        const actions = [fixes, organize].flatMap((list) => (Array.isArray(list) ? list : []));
         if (input.choose === undefined) return actions;
         const chosen = await this.resolveAction(server, actions, input.choose, signal, timeoutMs);
         this.assertFresh(chosen.edit, opened, startedAt);
@@ -793,6 +800,13 @@ export class Backend {
       if (method === "rename") this.assertFresh(result, opened, startedAt);
       return result;
     } finally {
+      if (!server.ended)
+        for (const path of scanned)
+          server.send({
+            jsonrpc: "2.0",
+            method: "textDocument/didClose",
+            params: { textDocument: { uri: pathToFileURL(path).href } },
+          });
       if (uri && opened.size > 0 && !server.ended)
         server.send({
           jsonrpc: "2.0",
@@ -813,7 +827,7 @@ export class Backend {
     limits: Limits,
     signal: AbortSignal,
   ): Promise<unknown> {
-    if (server.pullsDiagnostics)
+    if (server.pullsDiagnostics && (uri || server.pullsWorkspaceDiagnostics))
       return server.request(
         uri ? "textDocument/diagnostic" : "workspace/diagnostic",
         { ...(uri ? { textDocument: { uri } } : {}), previousResultIds: [] },
@@ -822,7 +836,7 @@ export class Backend {
       );
     if (!uri)
       throw new Error(
-        `Unavailable: the ${language} server only pushes diagnostics for open files; name the file or files`,
+        `Unavailable: the ${language} server checks named files only; name the file or files`,
       );
     const items = await server.awaitPublished(uri, limits.diagnosticsPushWaitMs, signal);
     if (signal.aborted) throw new Error("Cancelled");
@@ -865,40 +879,6 @@ export class Backend {
         `Unsupported: "${title(pick)}" runs a server command and makes no edit this package can apply`,
       );
     return { title: title(pick), edit };
-  }
-  /**
-   * The bundled service stamps each proposal with the digest of the text it analysed. A late
-   * response computed from content that has since changed on disk is discarded whole; the host's
-   * file revision check remains the final guard when a proposal is applied.
-   */
-  private verifyProposals(result: unknown): unknown {
-    if (!Array.isArray(result) || result.length === 0) return result;
-    const stamped: { file: string; revision: string }[] = [];
-    for (const item of result) {
-      const file = member(item, "file");
-      const revision = member(item, "revision");
-      if (typeof file !== "string" || typeof revision !== "string") return result;
-      stamped.push({ file, revision });
-    }
-    const current = new Map<string, string | undefined>();
-    for (const { file, revision } of stamped) {
-      if (!current.has(file)) {
-        try {
-          current.set(file, digest(readFileSync(file, "utf8")));
-        } catch {
-          current.set(file, undefined);
-        }
-      }
-      if (current.get(file) !== revision)
-        throw new Error(
-          `Stale: ${relative(this.workspace, file)} changed after it was analysed; request again`,
-        );
-    }
-    return result.map((item: unknown) =>
-      typeof item === "object" && item !== null
-        ? Object.fromEntries(Object.entries(item).filter(([key]) => key !== "revision"))
-        : item,
-    );
   }
   /**
    * A server's WorkspaceEdit is valid only for the document versions it was computed against.

@@ -1,14 +1,39 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { extname, relative } from "node:path";
-import type {
-  ClassElement,
-  Declaration,
-  EnumMember,
-  Node,
-  SourceFile,
-  TypeElement,
-} from "typescript";
-import { FAMILIES, loadTypescript, type TS } from "./ast-search.ts";
+import {
+  ModifierFlags,
+  NodeFlags,
+  type ClassElement,
+  type Declaration,
+  type EnumMember,
+  type Node,
+  type SourceFile,
+  type TypeElement,
+} from "typescript/ast";
+import {
+  isArrowFunction,
+  isClassDeclaration,
+  isConstructorDeclaration,
+  isEnumDeclaration,
+  isEnumMember,
+  isFunctionDeclaration,
+  isFunctionExpression,
+  isGetAccessorDeclaration,
+  isIdentifier,
+  isInterfaceDeclaration,
+  isMethodDeclaration,
+  isMethodSignatureDeclaration,
+  isModuleBlock,
+  isModuleDeclaration,
+  isPropertyDeclaration,
+  isPropertySignatureDeclaration,
+  isSetAccessorDeclaration,
+  isTypeAliasDeclaration,
+  isVariableStatement,
+} from "typescript/ast/is";
+import { getCombinedModifierFlags, getNameOfDeclaration } from "typescript/ast/utils";
+import { FAMILIES } from "./ast-search.ts";
+import { withSource } from "./ts-client.ts";
 import type { Limits } from "./limits.ts";
 import { BUDGET, size, type Obj } from "./shape.ts";
 import { plural } from "sypi/sdk/host";
@@ -26,7 +51,7 @@ for (const [language, extensions] of Object.entries({
   for (const extension of extensions) BY_EXTENSION[extension] = language;
 
 /** Top-level declarations of a file, with the members of classes, interfaces, enums and namespaces. */
-export function symbolsOf(ts: TS, source: SourceFile): Symbol[] {
+export function symbolsOf(source: SourceFile): Symbol[] {
   const out: Symbol[] = [];
   const add = (node: Node, kind: string, name: string, depth: number, end?: number) => {
     const start = node.getStart(source);
@@ -42,34 +67,34 @@ export function symbolsOf(ts: TS, source: SourceFile): Symbol[] {
       line: source.getLineAndCharacterOfPosition(start).line + 1,
       signature: flat.length > SIGNATURE_CHARS ? `${flat.slice(0, SIGNATURE_CHARS)}…` : flat,
       depth,
-      exported: (ts.getCombinedModifierFlags(node as Declaration) & ts.ModifierFlags.Export) !== 0,
+      exported: (getCombinedModifierFlags(node as Declaration) & ModifierFlags.Export) !== 0,
     });
   };
   const members = (list: readonly (ClassElement | TypeElement | EnumMember)[], depth: number) => {
     for (const member of list) {
-      const name = ts.isConstructorDeclaration(member)
+      const name = isConstructorDeclaration(member)
         ? "constructor"
-        : (member.name?.getText(source) ?? "");
+        : (getNameOfDeclaration(member)?.getText(source) ?? "");
       if (!name) continue;
-      const kind = ts.isConstructorDeclaration(member)
+      const kind = isConstructorDeclaration(member)
         ? "constructor"
-        : ts.isMethodDeclaration(member) || ts.isMethodSignature(member)
+        : isMethodDeclaration(member) || isMethodSignatureDeclaration(member)
           ? "method"
-          : ts.isGetAccessorDeclaration(member)
+          : isGetAccessorDeclaration(member)
             ? "getter"
-            : ts.isSetAccessorDeclaration(member)
+            : isSetAccessorDeclaration(member)
               ? "setter"
-              : ts.isPropertyDeclaration(member) || ts.isPropertySignature(member)
+              : isPropertyDeclaration(member) || isPropertySignatureDeclaration(member)
                 ? "property"
-                : ts.isEnumMember(member)
+                : isEnumMember(member)
                   ? "member"
                   : "";
       if (!kind) continue;
       const body =
-        ts.isMethodDeclaration(member) ||
-        ts.isConstructorDeclaration(member) ||
-        ts.isGetAccessorDeclaration(member) ||
-        ts.isSetAccessorDeclaration(member)
+        isMethodDeclaration(member) ||
+        isConstructorDeclaration(member) ||
+        isGetAccessorDeclaration(member) ||
+        isSetAccessorDeclaration(member)
           ? member.body
           : undefined;
       add(member, kind, name, depth, body?.getStart(source));
@@ -77,29 +102,29 @@ export function symbolsOf(ts: TS, source: SourceFile): Symbol[] {
   };
   const statements = (list: readonly Node[], depth: number) => {
     for (const node of list) {
-      if (ts.isFunctionDeclaration(node))
+      if (isFunctionDeclaration(node))
         add(node, "function", node.name?.text ?? "default", depth, node.body?.getStart(source));
-      else if (ts.isClassDeclaration(node)) {
+      else if (isClassDeclaration(node)) {
         add(node, "class", node.name?.text ?? "default", depth, node.members.pos - 1);
         members(node.members, depth + 1);
-      } else if (ts.isInterfaceDeclaration(node)) {
+      } else if (isInterfaceDeclaration(node)) {
         add(node, "interface", node.name.text, depth, node.members.pos - 1);
         members(node.members, depth + 1);
-      } else if (ts.isEnumDeclaration(node)) {
+      } else if (isEnumDeclaration(node)) {
         add(node, "enum", node.name.text, depth, node.members.pos - 1);
         members(node.members, depth + 1);
-      } else if (ts.isTypeAliasDeclaration(node)) add(node, "type", node.name.text, depth);
-      else if (ts.isModuleDeclaration(node)) {
+      } else if (isTypeAliasDeclaration(node)) add(node, "type", node.name.text, depth);
+      else if (isModuleDeclaration(node)) {
         add(node, "namespace", node.name.getText(source), depth, node.body?.getStart(source));
-        if (node.body && ts.isModuleBlock(node.body)) statements(node.body.statements, depth + 1);
-      } else if (ts.isVariableStatement(node))
+        if (node.body && isModuleBlock(node.body)) statements(node.body.statements, depth + 1);
+      } else if (isVariableStatement(node))
         for (const declaration of node.declarationList.declarations) {
-          if (!ts.isIdentifier(declaration.name)) continue;
+          if (!isIdentifier(declaration.name)) continue;
           const init = declaration.initializer;
-          const fn = init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init));
+          const fn = init && (isArrowFunction(init) || isFunctionExpression(init));
           const kind = fn
             ? "function"
-            : node.declarationList.flags & ts.NodeFlags.Const
+            : node.declarationList.flags & NodeFlags.Const
               ? "const"
               : "variable";
           add(
@@ -116,7 +141,7 @@ export function symbolsOf(ts: TS, source: SourceFile): Symbol[] {
   return out;
 }
 
-/** A file's declarations as a table (line, kind, signature): the bundled parser for TypeScript and JavaScript, the declaration scanners for the rest. */
+/** A file's declarations as a table (line, kind, signature): the native parser for TypeScript and JavaScript, the declaration scanners for the rest. */
 export async function outline(file: string, workspace: string, limits: Limits): Promise<Obj> {
   const path = relative(workspace, file).split("\\").join("/");
   const language = BY_EXTENSION[extname(file).toLowerCase()];
@@ -129,10 +154,7 @@ export async function outline(file: string, workspace: string, limits: Limits): 
   const text = readFileSync(file, "utf8");
   const all =
     language === "typescript" || language === "javascript"
-      ? await (async () => {
-          const ts = await loadTypescript();
-          return symbolsOf(ts, ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true));
-        })()
+      ? withSource(path, text, symbolsOf)
       : scanSymbols(language, text);
   const rows: string[][] = [];
   let bytes = 0;

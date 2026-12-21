@@ -3,7 +3,7 @@
 // runtime tests: node test-inputs.mjs <out.json> [--plugins]. Run from the repository root.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 // scripts/test.mjs refuses a larger closure.
 const MAX_FILES = 5000;
@@ -78,7 +78,16 @@ try {
       add(join(plugin, "plugin-manifest.json"));
       add(resolve(".cache/catalog", `sypi-${id}-${version}.tgz`));
     }
-    collect(realpathSync(resolve("plugins/code-intelligence/node_modules/typescript")));
+    const typescript = realpathSync(resolve("plugins/code-intelligence/node_modules/typescript"));
+    collect(typescript);
+    // The native compiler of this platform sits beside it and is an executable, not a source file.
+    const native = join(dirname(typescript), "@typescript");
+    if (existsSync(native))
+      for (const { name } of readdirSync(native, { withFileTypes: true })) {
+        const platform = join(native, name);
+        collect(platform);
+        if (existsSync(join(platform, "lib", "tsc"))) add(join(platform, "lib", "tsc"));
+      }
     collect(realpathSync(resolve("plugins/code-intelligence/node_modules/web-tree-sitter")));
     add(resolve("catalog/packages.json"));
     for (const id of packed) {

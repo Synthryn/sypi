@@ -1,8 +1,10 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, extname, join, relative } from "node:path";
-import { FAMILIES, loadTypescript, MAX_FILES, walk } from "./ast-search.ts";
+import { FAMILIES, MAX_FILES, walk } from "./ast-search.ts";
 import type { Limits } from "./limits.ts";
 import { symbolsOf } from "./outline.ts";
+import { hasTypescript, withSource } from "./ts-client.ts";
+import { isExportDeclaration, isImportDeclaration, isStringLiteral } from "typescript/ast/is";
 
 // shortcut: only the first files by path are read and only for this long; raise both if a monorepo's map comes out thin.
 const MAX_PARSED = 1500;
@@ -24,39 +26,38 @@ function candidates(from: string, specifier: string): string[] {
 
 /**
  * A budgeted map of the workspace's most-imported files and what each exports (TypeScript and
- * JavaScript, read with the bundled parser). Cached for a minute per workspace and budget.
+ * JavaScript, read with the native parser). Cached for a minute per workspace and budget.
  */
 export async function repoMap(workspace: string, limits: Limits): Promise<string> {
   const hit = cache.get(workspace);
   if (hit && hit.tokens === limits.repoMapBudget && Date.now() - hit.at < CACHE_MS) return hit.text;
-  const ts = await loadTypescript();
+  if (!hasTypescript()) return "";
   const deadline = Date.now() + BUDGET_MS;
   const files = new Map<string, { exports: string[]; imports: string[] }>();
   for (const full of walk(workspace, { files: MAX_FILES })) {
     if (files.size >= MAX_PARSED || Date.now() > deadline) break;
     if (!SOURCE.has(extname(full)) || lstatSync(full).size > limits.maxFileBytes) continue;
     const path = relative(workspace, full).split("\\").join("/");
-    const source = ts.createSourceFile(
+    files.set(
       path,
-      readFileSync(full, "utf8"),
-      ts.ScriptTarget.Latest,
-      true,
+      withSource(path, readFileSync(full, "utf8"), (source) => {
+        const imports: string[] = [];
+        for (const statement of source.statements)
+          if (
+            (isImportDeclaration(statement) || isExportDeclaration(statement)) &&
+            statement.moduleSpecifier &&
+            isStringLiteral(statement.moduleSpecifier) &&
+            statement.moduleSpecifier.text.startsWith(".")
+          )
+            imports.push(statement.moduleSpecifier.text);
+        return {
+          exports: symbolsOf(source)
+            .filter((found) => found.depth === 0 && found.exported)
+            .map((found) => (found.kind === "function" ? `${found.name}()` : found.name)),
+          imports,
+        };
+      }),
     );
-    const imports: string[] = [];
-    for (const statement of source.statements)
-      if (
-        (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) &&
-        statement.moduleSpecifier &&
-        ts.isStringLiteral(statement.moduleSpecifier) &&
-        statement.moduleSpecifier.text.startsWith(".")
-      )
-        imports.push(statement.moduleSpecifier.text);
-    files.set(path, {
-      exports: symbolsOf(ts, source)
-        .filter((found) => found.depth === 0 && found.exported)
-        .map((found) => (found.kind === "function" ? `${found.name}()` : found.name)),
-      imports,
-    });
   }
   const inbound = new Map<string, number>();
   for (const [path, file] of files)

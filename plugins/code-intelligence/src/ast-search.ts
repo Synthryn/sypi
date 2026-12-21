@@ -1,11 +1,20 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import type * as TSModule from "typescript";
+import { NodeFlags, type Node, type NodeArray, type SourceFile } from "typescript/ast";
+import {
+  isExpressionStatement,
+  isIdentifier,
+  isLiteralExpression,
+  isParameterDeclaration,
+  isPrivateIdentifier,
+  isTemplateLiteralToken,
+  isTypeReferenceNode,
+  isVariableDeclarationList,
+} from "typescript/ast/is";
 import { GRAMMAR_NAMES } from "./grammars.ts";
 import { DEFAULT_LIMITS, type Limits } from "./limits.ts";
-import type { Node, NodeArray, SourceFile } from "typescript";
-
-export type TS = typeof TSModule;
+import { hasTypescript, syntaxProblems, withSource } from "./ts-client.ts";
+import { TSC_MISSING } from "./tsc-binary.ts";
 
 export interface SearchInput {
   pattern?: string;
@@ -131,16 +140,13 @@ interface Meta {
 
 export class Matcher {
   captures = new Map<string, string>();
-  constructor(private readonly ts: TS) {}
-
   /** A metavariable, possibly wrapped by the statement/parameter/type node the parser put round it. */
   private meta(node: Node): Meta | undefined {
-    const { ts } = this;
     let inner = node;
-    if (ts.isExpressionStatement(inner)) inner = inner.expression;
-    else if (ts.isParameter(inner) && !inner.type && !inner.initializer) inner = inner.name;
-    else if (ts.isTypeReferenceNode(inner) && !inner.typeArguments) inner = inner.typeName;
-    if (!ts.isIdentifier(inner)) return undefined;
+    if (isExpressionStatement(inner)) inner = inner.expression;
+    else if (isParameterDeclaration(inner) && !inner.type && !inner.initializer) inner = inner.name;
+    else if (isTypeReferenceNode(inner) && !inner.typeArguments) inner = inner.typeName;
+    if (!isIdentifier(inner)) return undefined;
     const multi = MULTI.exec(inner.text);
     if (multi) return { name: multi[1] ?? "_", multi: true };
     const single = SINGLE.exec(inner.text);
@@ -157,8 +163,7 @@ export class Matcher {
 
   private slots(node: Node): (Node | NodeArray<Node>)[] {
     const slots: (Node | NodeArray<Node>)[] = [];
-    this.ts.forEachChild(
-      node,
+    node.forEachChild(
       (child) => {
         slots.push(child);
         return undefined;
@@ -172,23 +177,18 @@ export class Matcher {
   }
 
   node(pattern: Node, target: Node, source: SourceFile): boolean {
-    const { ts } = this;
     const meta = this.meta(pattern);
     if (meta) return this.bind(meta.name, target.getText(source));
     if (pattern.kind !== target.kind) return false;
-    if (
-      ts.isIdentifier(pattern) ||
-      ts.isPrivateIdentifier(pattern) ||
-      ts.isLiteralExpression(pattern)
-    )
+    if (isIdentifier(pattern) || isPrivateIdentifier(pattern) || isLiteralExpression(pattern))
       return pattern.text === (target as typeof pattern).text;
-    if (ts.isTemplateLiteralToken(pattern)) return pattern.text === (target as typeof pattern).text;
+    if (isTemplateLiteralToken(pattern)) return pattern.text === (target as typeof pattern).text;
     // Operators and declaration keywords that the tree stores as plain properties.
     // Deliberate: `operator` is an internal property the public Node types do not declare.
     const [left, right] = [pattern, target] as unknown as { operator?: unknown; flags: number }[];
     if (left?.operator !== right?.operator) return false;
-    if (ts.isVariableDeclarationList(pattern)) {
-      const mask = ts.NodeFlags.BlockScoped;
+    if (isVariableDeclarationList(pattern)) {
+      const mask = NodeFlags.BlockScoped;
       if ((pattern.flags & mask) !== (target.flags & mask)) return false;
     }
     // A pattern without modifiers (`export`, `async`, ...) matches declarations that have them.
@@ -243,35 +243,19 @@ export class Matcher {
   }
 }
 
-/** The single expression or statement the pattern describes. */
-export function patternNode(ts: TS, pattern: string): { node: Node; source: SourceFile } {
-  const source = ts.createSourceFile(
-    "pattern.tsx",
-    pattern,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
-  // Deliberate: `parseDiagnostics` is a private field of the compiler's SourceFile (no public accessor).
-  const diagnostics = (source as unknown as { parseDiagnostics: { messageText: unknown }[] })
-    .parseDiagnostics;
-  if (diagnostics.length > 0)
-    throw new Error(
-      `Invalid pattern: ${ts.flattenDiagnosticMessageText(diagnostics[0]?.messageText as string, " ")}`,
-    );
-  const [first, ...rest] = source.statements;
-  if (!first || rest.length > 0)
-    throw new Error("Invalid pattern: give exactly one statement or expression");
-  return { node: ts.isExpressionStatement(first) ? first.expression : first, source };
-}
-
 /**
- * Loaded on first use only: the compiler is large and most sessions never work by structure. The
- * CommonJS build is reached through its default export; its named exports are not static.
+ * Parses `pattern` and hands the single expression or statement it describes (and the tree it
+ * lives in) to `use`; the tree is released afterwards.
  */
-export async function loadTypescript(): Promise<TS> {
-  // Deliberate: the CommonJS module's default export is not typed as a namespace.
-  return ((await import("typescript")) as unknown as { default: TS }).default;
+export function withPattern<T>(pattern: string, use: (node: Node, source: SourceFile) => T): T {
+  const [problem] = syntaxProblems("pattern.tsx", pattern);
+  if (problem) throw new Error(`Invalid pattern: ${problem.message}`);
+  return withSource("pattern.tsx", pattern, (source) => {
+    const [first, ...rest] = source.statements;
+    if (!first || rest.length > 0)
+      throw new Error("Invalid pattern: give exactly one statement or expression");
+    return use(isExpressionStatement(first) ? first.expression : first, source);
+  });
 }
 
 export async function astSearch(
@@ -304,8 +288,22 @@ export async function astSearch(
       message: `${family.name} is not enabled for structural search: add it to the languages setting (enabled: ${limits.languages.join(", ")}).`,
     };
   if (!input.pattern) throw new Error("Pattern required");
-  const ts = await loadTypescript();
-  const { node: pattern } = patternNode(ts, input.pattern);
+  if (!hasTypescript())
+    return { ...base, count: 0, files: 0, truncated: false, matches: [], message: TSC_MISSING };
+  return withPattern(input.pattern, (pattern) =>
+    search(workspace, input, family, pattern, signal, limits, base),
+  );
+}
+
+function search(
+  workspace: string,
+  input: SearchInput,
+  family: { name: string; extensions: string[] },
+  pattern: Node,
+  signal: AbortSignal,
+  limits: Limits,
+  base: { language: string; pattern: string },
+): SearchResult {
   const limit = Math.min(Math.max(input.maxResults ?? 50, 1), MAX_RESULTS);
   const selected = globFilter(input.paths);
   const matches: Match[] = [];
@@ -350,7 +348,7 @@ export async function astSearch(
     };
     check(source);
   };
-  const matcher = new Matcher(ts);
+  const matcher = new Matcher();
   const budget = { files: MAX_FILES };
   for (const full of walk(workspace, budget)) {
     if (signal.aborted) throw new Error("Cancelled");
@@ -360,13 +358,9 @@ export async function astSearch(
       continue;
     if (lstatSync(full).size > limits.maxFileBytes) continue;
     files++;
-    const source = ts.createSourceFile(
-      path,
-      readFileSync(full, "utf8"),
-      ts.ScriptTarget.Latest,
-      true,
-    );
-    visit(matcher, source, path);
+    withSource(path, readFileSync(full, "utf8"), (source) => {
+      visit(matcher, source, path);
+    });
   }
   return {
     ...base,

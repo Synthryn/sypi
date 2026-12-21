@@ -47,7 +47,7 @@
     {
       "id": "diagnostics",
       "name": "diagnostics",
-      "description": "Show errors for files, or for the workspace, in a panel. /diagnostics [files...] [--all] [--new]: --all adds warnings and hints, --new shows only what is new since the last check of those files.",
+      "description": "Show errors for files, or for the workspace, in a panel. /diagnostics [files...] [--all] [--new]: --all adds warnings and hints, --new shows only what is new since the last check of those files. TypeScript and JavaScript need the TypeScript compiler: when it is not downloaded the panel shows a Download TypeScript button.",
       "icon": "bug"
     }
   ],

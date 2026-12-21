@@ -17,13 +17,12 @@ import { preparePluginDependencies } from "../../../scripts/plugin-deps.mjs";
 
 const PLUGIN = {
   name: "@sypi/fixture",
-  dependencies: { typescript: "5.9.3" },
   optionalDependencies: { "web-tree-sitter": "0.25.10" },
-  devDependencies: { sypi: "file:../../.cache/package/sypi-0.5.0.tgz" },
+  devDependencies: { sypi: "file:../../.cache/package/sypi-0.5.0.tgz", typescript: "7.1.2" },
 };
 const INSTALLED_MANIFEST = JSON.stringify({
   private: true,
-  dependencies: PLUGIN.dependencies,
+  dependencies: { typescript: PLUGIN.devDependencies.typescript },
   optionalDependencies: PLUGIN.optionalDependencies,
 });
 

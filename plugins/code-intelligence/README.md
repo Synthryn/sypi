@@ -30,9 +30,17 @@ Example user-owned configuration:
 }
 ```
 
-TypeScript/JavaScript use a lazy child process running the TypeScript language
-service from **this package's runtime dependency**, not a global compiler. It
-loads the workspace tsconfig (or inferred source files without one). Other
+TypeScript/JavaScript use the native TypeScript 7 compiler, started lazily as a language server.
+It is **not bundled** (the binary is about 26 MB, over the plugin installer's per-file limit):
+run `/diagnostics` and press **Download TypeScript**, which that panel shows at the top while the compiler is missing (about 11 MB). SyPi fetches one pinned
+package from the npm registry (`@typescript/typescript-<platform>` 7.1.2, size and SHA-256
+checked), unpacks only its `lib` folder (the `tsc` binary and the `lib.*.d.ts` files) into the
+plugin's own data folder, and the tools work at once, with no restart. Nothing is downloaded
+until you press the button; without it, TypeScript/JavaScript requests say so in plain words.
+Supported: macOS and Linux, arm64 and x64. The compiler loads the workspace tsconfig or jsconfig. Without one,
+a whole-workspace diagnostics check reads every TypeScript and JavaScript file with default options and a
+workspace symbol search opens up to 500 of them. Extract-to-function/constant refactors are not available with it.
+Other
 languages use a language server speaking LSP over stdio: an explicit executable/argument
 array from the file above, or a ready-made preset (see Language servers on demand). A missing
 program refuses the request, with no fallback installation or network access. External commands are trusted user configuration, not tool input.
@@ -252,7 +260,7 @@ refused because of them.
 `/diagnostics [files...] [--all] [--new]` shows the same check in the **Diagnostics** panel: a summary line, then a
 section per file with a row (line, severity, message) per finding. It does not call the model.
 
-- No files: the configured workspace is checked. With files: those files (at most `diagnosticsMaxFiles`).
+- No files: the configured workspace is checked (TypeScript and JavaScript through the compiler's own project API, with the workspace tsconfig or jsconfig, or every source file without one). With files: those files (at most `diagnosticsMaxFiles`).
 - Errors only by default; `-a` / `--all` adds warnings, info and hints.
 - `-n` / `--new` shows only what is new since the last check of those files (by this command or the tool), so it
   needs file names. A file name cannot contain a space.

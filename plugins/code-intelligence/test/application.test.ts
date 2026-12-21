@@ -6,6 +6,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 import { createSync } from "tar";
+import { tscExecutable } from "../src/tsc-binary.ts";
 import { createPluginRuntime } from "../../../packages/runtime/src/plugins/runtime.ts";
 import { PrivatePluginManagement } from "../../../packages/runtime/src/service/plugin-management.ts";
 import { createGrantService } from "../../../packages/runtime/src/service/grants.ts";
@@ -42,10 +44,20 @@ interface Edit {
   newText: string;
 }
 
-const serverPids = (workspace: string) =>
+// The installed plugin finds its downloaded compiler under its data directory; the test
+// stands in for the Download button by linking the dev-installed binary there.
+const installCompiler = (stateDirectory: string) => {
+  const exe = tscExecutable();
+  if (!exe) throw new Error("The dev-installed TypeScript compiler is missing");
+  const lib = join(stateDirectory, "data", "code-intelligence", "typescript", "lib");
+  mkdirSync(lib, { recursive: true });
+  symlinkSync(exe, join(lib, "tsc"));
+};
+
+const serverPids = () =>
   execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8", timeout: 5000 })
     .split("\n")
-    .filter((line) => line.includes("/dist/server.js") && line.includes(workspace))
+    .filter((line) => line.endsWith("/tsc --lsp --stdio"))
     .map((line) => Number(line.trim().split(/\s/u)[0]));
 
 it("installed language tools require separate consent, propose managed edits, and disable reaps the lazy server", async () => {
@@ -55,6 +67,7 @@ it("installed language tools require separate consent, propose managed edits, an
   const source = join(root, "source");
   mkdirSync(workspace);
   mkdirSync(stateDirectory, { mode: 0o700 });
+  installCompiler(stateDirectory);
   writeFileSync(
     join(stateDirectory, "code-intelligence.json"),
     JSON.stringify({
@@ -73,6 +86,7 @@ it("installed language tools require separate consent, propose managed edits, an
   const text =
     "export const answer: number = 42;\nexport const result = answer + 1;\nconst broken: string = answer;\n";
   writeFileSync(join(workspace, "main.ts"), text);
+  writeFileSync(join(workspace, "tsconfig.json"), JSON.stringify({ include: ["*.ts"] }));
   writeFileSync(
     join(workspace, "tsconfig.json"),
     JSON.stringify({ compilerOptions: { strict: true }, include: ["*.ts"] }),
@@ -201,7 +215,7 @@ it("installed language tools require separate consent, propose managed edits, an
         },
       });
     expect(select()).toEqual([]);
-    expect(serverPids(workspace)).toEqual([]);
+    expect(serverPids()).toEqual([]);
     cpSync(new URL("../dist", import.meta.url), join(source, "dist"), { recursive: true });
     writeFileSync(join(source, "package.json"), JSON.stringify({ type: "module" }));
     for (const name of ["sypi-plugin.json", "plugin-manifest.json"])
@@ -237,7 +251,7 @@ it("installed language tools require separate consent, propose managed edits, an
     // `code.ask` registers only when the package's `ask` setting is on; this install keeps the default.
     expect(tools).toHaveLength(18);
     expect(tools.map((entry) => entry.plugin.key.contributionId)).not.toContain("code.ask");
-    expect(serverPids(workspace)).toEqual([]);
+    expect(serverPids()).toEqual([]);
     const tool = (id: string) => {
       const found = tools.find((entry) => entry.plugin.key.contributionId === `code.${id}`);
       if (!found) throw new Error(`Missing ${id}`);
@@ -245,23 +259,27 @@ it("installed language tools require separate consent, propose managed edits, an
     };
     const invoke = async (id: string, args: ControlObject) => {
       const result = await tool(id).invoke(args);
-      expect(result, JSON.stringify(management.list())).toMatchObject({ status: "completed" });
+      expect(result, JSON.stringify(result)).toMatchObject({ status: "completed" });
       return result.output as ControlObject;
     };
     expect(await tool("diagnostics").invoke({ file: "main.ts" })).toMatchObject({
       status: "cancelled",
     });
-    expect(serverPids(workspace)).toEqual([]);
+    expect(serverPids()).toEqual([]);
     deny = "";
     expect(await invoke("diagnostics", { file: "main.ts" })).toMatchObject({
       type: "diagnostics",
-      count: 1,
+      count: 2,
       columns: ["file", "line", "severity", "message"],
-      rows: [["main.ts", "3", "✗ error", expect.stringContaining("TS2322")]],
+      rows: [
+        ["main.ts", "3", "✗ error", expect.stringContaining("2322")],
+        ["", "3", "○ hint", expect.stringContaining("6133")],
+      ],
     });
+    // Without a file the compiler checks the whole workspace.
     expect(await invoke("diagnostics", {})).toMatchObject({
-      summary: "1 error in 1 file",
-      rows: [["main.ts", "3", "✗ error", expect.stringContaining("TS2322")]],
+      type: "diagnostics",
+      rows: expect.arrayContaining([["main.ts", "3", "✗ error", expect.stringContaining("2322")]]),
     });
     expect(
       await invoke("definition", { file: "main.ts", position: text.indexOf("answer +") }),
@@ -310,7 +328,7 @@ it("installed language tools require separate consent, propose managed edits, an
     expect(readFileSync(join(workspace, "main.ts"), "utf8")).toBe(text);
     expect(await invoke("symbols", { query: "answer" })).toMatchObject({
       type: "symbols",
-      entries: [{ path: "main.ts/answer (const:1)", dir: false }],
+      entries: [{ path: "main.ts/answer (variable:1)", dir: false }],
     });
     expect(await invoke("outline", { file: "main.ts" })).toMatchObject({
       type: "outline",
@@ -356,44 +374,18 @@ it("installed language tools require separate consent, propose managed edits, an
       true,
     );
     expect(readFileSync(join(workspace, "main.ts"), "utf8")).toBe(text);
-    const listed = (await invoke("ast-edit", {
-      file: "main.ts",
-      position: text.indexOf("answer +"),
-      end: text.indexOf("answer +") + "answer + 1".length,
-    })) as { columns: string[]; rows: string[][] };
-    expect(listed.columns).toEqual(["refactor", "action", "description"]);
-    const row = listed.rows.find((item) => (item[1] ?? "").startsWith("constant_scope"));
-    if (!row) throw new Error(`Expected constant extraction: ${JSON.stringify(listed)}`);
-    const [refactorName, actionName] = row;
-    const proposals = (
-      (await invoke("ast-edit", {
+    // TypeScript 7 offers no extract refactors; the request fails in plain words and touches nothing.
+    expect(
+      await tool("ast-edit").invoke({
         file: "main.ts",
         position: text.indexOf("answer +"),
         end: text.indexOf("answer +") + "answer + 1".length,
-        refactor: refactorName,
-        action: actionName,
-      })) as unknown as { text: string; edits: Edit[] }
-    ).edits;
-    expect(Array.isArray(proposals)).toBe(true);
-    expect(proposals.length).toBeGreaterThan(0);
-    let transformed = text;
-    // test-lint-allow vacuous-universal: proposals.length is asserted to be positive above.
-    for (const edit of proposals.toSorted((a, b) => b.start - a.start)) {
-      expect(edit.path).toBe("main.ts");
-      expect(Number.isInteger(edit.start) && edit.start >= 0).toBe(true);
-      expect(Number.isInteger(edit.length) && edit.length >= 0).toBe(true);
-      expect(edit.start + edit.length).toBeLessThanOrEqual(text.length);
-      expect(edit.oldText).toBe(text.slice(edit.start, edit.start + edit.length));
-      expect(typeof edit.newText).toBe("string");
-      transformed =
-        transformed.slice(0, edit.start) +
-        edit.newText +
-        transformed.slice(edit.start + edit.length);
-    }
-    expect(transformed).not.toBe(text);
-    expect(transformed.replace(/\s/gu, "")).toBe(
-      "exportconstanswer:number=42;constnewLocal=answer+1;exportconstresult=newLocal;constbroken:string=answer;",
-    );
+      }),
+    ).toMatchObject({
+      status: "failed",
+      effects: "none",
+      reason: expect.stringContaining("not available with TypeScript 7"),
+    });
     expect(readFileSync(join(workspace, "main.ts"), "utf8")).toBe(text);
     let allowEdit = false;
     const editApprovals: string[] = [];
@@ -468,7 +460,7 @@ it("installed language tools require separate consent, propose managed edits, an
         "code.ast-search",
       ]),
     );
-    const pids = serverPids(workspace);
+    const pids = serverPids();
     expect(pids).toHaveLength(2);
     let enter!: () => void;
     let release!: () => void;
@@ -504,7 +496,7 @@ it("installed language tools require separate consent, propose managed edits, an
       });
       await vi.waitFor(() => expect(select()).toEqual([]));
       expect(disabled).toBe(false);
-      expect(serverPids(workspace)).toHaveLength(2);
+      expect(serverPids()).toHaveLength(2);
       release();
       expect(await query).toMatchObject({ status: "completed" });
       await disabling;
@@ -513,7 +505,7 @@ it("installed language tools require separate consent, propose managed edits, an
       spy.mockRestore();
     }
     expect(select()).toEqual([]);
-    expect(serverPids(workspace)).toEqual([]);
+    expect(serverPids()).toEqual([]);
     for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow(/ESRCH/u);
     expect(await tool("diagnostics").invoke({})).toMatchObject({ status: "cancelled" });
   } finally {

@@ -1,8 +1,9 @@
 // The plugin typecheck (plugins/tsconfig.json) resolves each plugin's imports from that plugin's
 // own node_modules. Plugins live outside the pnpm workspace, so a checkout has none until each
-// plugin is installed, and code-intelligence pins the TypeScript 5 compiler API, which the root
-// TypeScript does not provide. A full plugin install needs the built SyPi package tarball (a
-// devDependency), so only the runtime dependencies are installed here, which needs no build.
+// plugin is installed, and code-intelligence imports the TypeScript 7 JavaScript API (a dev
+// dependency of the plugin), which the root TypeScript does not provide. A full plugin install
+// needs the built SyPi package tarball (also a devDependency), so only the runtime dependencies
+// and the TypeScript package are installed here, which needs no build.
 
 import { execFileSync } from "node:child_process";
 import {
@@ -27,10 +28,15 @@ export function preparePluginDependencies(root = ROOT, plugins = TYPECHECK_PLUGI
     const isLink = existing?.isSymbolicLink() === true;
     // A real directory is the plugin's own full install, which already has these dependencies.
     if (existing && !isLink) continue;
-    const { dependencies, optionalDependencies } = JSON.parse(
+    const { dependencies, devDependencies, optionalDependencies } = JSON.parse(
       readFileSync(join(root, "plugins", id, "package.json"), "utf8"),
     );
-    const manifest = JSON.stringify({ private: true, dependencies, optionalDependencies });
+    const typescript = devDependencies?.typescript;
+    const manifest = JSON.stringify({
+      private: true,
+      dependencies: typescript ? { ...dependencies, typescript } : dependencies,
+      optionalDependencies,
+    });
     const target = join(root, ".cache", "plugin-deps", id);
     const manifestPath = join(target, "package.json");
     const installed = join(target, "node_modules");

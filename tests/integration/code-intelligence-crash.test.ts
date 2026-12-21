@@ -1,9 +1,10 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { Backend } from "../../plugins/code-intelligence/src/backend.ts";
+import { tscExecutable } from "../../plugins/code-intelligence/src/tsc-binary.ts";
 
 function pidOf(symbols: unknown): number {
   const pid: unknown = Array.isArray(symbols) ? symbols[0]?.pid : undefined;
@@ -42,3 +43,43 @@ it("a crashed language server fails its pending request and the next request sta
     rmSync(workspace, { recursive: true, force: true });
   }
 });
+
+it("a killed TypeScript server fails the request it was serving and the next request starts a fresh one", async () => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sypi-code-tscrash-")));
+  const real = tscExecutable();
+  if (!real) throw new Error("The dev-installed TypeScript compiler is missing");
+  writeFileSync(join(workspace, "main.ts"), "export const answer: number = 42;\n");
+  // Records the process id of every server it starts, then becomes the compiler.
+  const wrapper = join(workspace, "tsc-wrapper.sh");
+  const log = join(workspace, "pids.log");
+  writeFileSync(wrapper, `#!/bin/sh\necho $$ >> '${log}'\nexec '${real}' "$@"\n`);
+  chmodSync(wrapper, 0o755);
+  const backend = new Backend({ workspace }, () => wrapper);
+  const pids = () => readFileSync(log, "utf8").trim().split("\n").map(Number);
+  const signal = new AbortController().signal;
+  try {
+    const failing = backend
+      .invoke("hover", { file: "main.ts", position: 14 }, signal)
+      .catch((error: unknown) => error);
+    while (!readFileSyncSafe(log)) await new Promise((resolve) => setTimeout(resolve, 5));
+    process.kill(pids()[0] as number, "SIGKILL");
+    expect(await failing).toMatchObject({ message: expect.stringContaining("exited") });
+    expect(await backend.invoke("hover", { file: "main.ts", position: 14 }, signal)).toMatchObject({
+      contents: { value: expect.stringContaining("answer") },
+    });
+    const all = pids();
+    expect(all).toHaveLength(2);
+    expect(all[1]).not.toBe(all[0]);
+  } finally {
+    await backend.dispose();
+    rmSync(workspace, { recursive: true, force: true });
+  }
+}, 60_000);
+
+function readFileSyncSafe(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8") || undefined;
+  } catch {
+    return undefined;
+  }
+}

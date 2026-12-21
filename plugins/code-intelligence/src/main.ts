@@ -26,6 +26,9 @@ import { APPLY_HANDLERS, Applier } from "./lsp-apply.ts";
 import { grammarStore, hostEffect, hostWriter, launchConsent } from "./host-effect.ts";
 import { SyntaxRepair, type RepairHost } from "./repair.ts";
 import { join } from "node:path";
+import { setTypescriptFolder } from "./tsc-binary.ts";
+import { disposeTypescript } from "./ts-client.ts";
+import { DOWNLOAD_TYPESCRIPT } from "./typescript-panel.ts";
 
 const FEATURES = [
   "host.supervision.v1",
@@ -65,6 +68,8 @@ let diagnostics: DiagnosticsCommand | undefined;
 const edited = new EditedFiles();
 const notes = new ToolNotes(backend, edited, new Changes(backend.workspace));
 const data = process.env["SYPI_PLUGIN_DATA_DIR"];
+// Where the downloaded TypeScript compiler lives; setting it spawns nothing and reads nothing.
+setTypescriptFolder(data ? join(data, "typescript") : undefined);
 const repair = new SyntaxRepair(backend.workspace, {
   directory: data ? join(data, "grammars") : undefined,
 });
@@ -128,6 +133,7 @@ async function stop() {
   for (const controller of running.values()) controller.abort();
   notes.stop();
   await backend.dispose();
+  disposeTypescript();
   process.exit(0);
 }
 async function invoke(
@@ -293,8 +299,8 @@ async function rewrite(
     if (p.occurrenceId) tracker.finish(p.occurrenceId);
   }
 }
-/** The Fix all button of the diagnostics panel; Stop aborts it like any invocation. */
-async function fixAll(frame: Extract<PluginHostRequest, { method: "plugin.view.action" }>) {
+/** The `/diagnostics` panel buttons: Fix all and Download TypeScript; Stop aborts either like any invocation. */
+async function panelAction(frame: Extract<PluginHostRequest, { method: "plugin.view.action" }>) {
   const p = frame.params;
   const controller = new AbortController();
   running.set(p.invocationId, controller);
@@ -538,8 +544,11 @@ process.stdin.on("data", (bytes: Buffer) => {
           result: { instanceId: frame.params.instanceId, status: "accepted" },
         });
         void stop();
-      } else if (frame.method === "plugin.view.action" && frame.params.nodeId === FIX_ALL) {
-        void fixAll(frame).catch(fail);
+      } else if (
+        frame.method === "plugin.view.action" &&
+        (frame.params.nodeId === FIX_ALL || frame.params.nodeId === DOWNLOAD_TYPESCRIPT)
+      ) {
+        void panelAction(frame).catch(fail);
       } else if (
         frame.method === "plugin.view.action" ||
         (frame.method === "plugin.invoke" &&
