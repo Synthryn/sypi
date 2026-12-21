@@ -53,6 +53,11 @@ import { cloudflareAiGatewayProvider } from "./cloudflare-ai-gateway/index.ts";
 import { coreweaveProvider } from "./coreweave/index.ts";
 import { deepseekProvider } from "./deepseek/index.ts";
 import { fireworksProvider } from "./fireworks/index.ts";
+import {
+  gitlabDuoAgentLogin,
+  gitlabDuoAgentProvider,
+  gitlabDuoAgentTransport,
+} from "./gitlab-duo-agent/index.ts";
 import { cursorLogin, cursorProvider, cursorTransport } from "./cursor/index.ts";
 import { devinLogin, devinProvider, devinTransport } from "./devin/index.ts";
 import { githubCopilotDevice, githubCopilotProvider } from "./github-copilot/index.ts";
@@ -150,6 +155,7 @@ export const BROWSER_LOGINS: Readonly<Record<string, BrowserLogin>> = {
   "zai-anthropic": zaiLogin,
   "gitlab-duo": gitlabDuoLogin,
   "gitlab-duo-openai": gitlabDuoLogin,
+  "gitlab-duo-agent": gitlabDuoAgentLogin,
   devin: devinLogin,
   cursor: cursorLogin,
 };
@@ -162,6 +168,7 @@ const HOST_TRANSPORTS: Readonly<Record<string, HostTransport>> = {
   "google-gemini-cli": geminiCliTransport,
   "gitlab-duo": gitlabDuoTransport,
   "gitlab-duo-openai": gitlabDuoOpenAiTransport,
+  "gitlab-duo-agent": gitlabDuoAgentTransport,
   "github-copilot-enterprise": copilotEnterpriseTransport,
   devin: devinTransport,
   cursor: cursorTransport,
@@ -229,6 +236,7 @@ export const CHAT_PROVIDERS: readonly ChatProviderDescriptor[] = [
   githubCopilotEnterpriseProvider,
   devinProvider,
   cursorProvider,
+  gitlabDuoAgentProvider,
   qwenPortalProvider,
   alibabaCodingPlanProvider,
   alibabaCodingPlanCnProvider,

@@ -11,7 +11,7 @@ model; a session runs under its profile.
 | API key       | Paste a key, or have it read from the provider's environment variable                       |
 | Subscription  | Browser OAuth for a plan: Anthropic (`anthropic`), OpenAI Codex (`openai-codex`)            |
 | Device code   | A code and a URL to approve elsewhere: GitHub Copilot, GitHub Copilot Enterprise, Kimi Code |
-| Browser login | Gemini CLI, Z.AI, GitLab Duo, Devin, Cursor                                                 |
+| Browser login | Gemini CLI, Z.AI, GitLab Duo, GitLab Duo Agent, Devin, Cursor                               |
 | Own agent     | Google Antigravity: Google's own agent program signs you in itself (see below)              |
 | Cloud         | Cloud credentials of the machine: Google Vertex AI, Amazon Bedrock                          |
 | None          | Local servers that need no key: Ollama, LM Studio (vLLM and LiteLLM take one optionally)    |
@@ -64,7 +64,7 @@ Bedrock Mantle, `kilo` Kilo Gateway,
 `opencode-zen` OpenCode Zen, `opencode-go` OpenCode Go, `litellm` LiteLLM proxy, `custom-endpoint`
 Custom endpoint (any OpenAI-compatible server, see below),
 `github-copilot` GitHub Copilot, `github-copilot-enterprise` GitHub Copilot Enterprise,
-`kimi-code` Kimi Code, `devin` Devin, `cursor` Cursor, `qwen-portal` Qwen Portal,
+`kimi-code` Kimi Code, `devin` Devin, `cursor` Cursor, `gitlab-duo-agent` GitLab Duo Agent Platform, `qwen-portal` Qwen Portal,
 `alibaba-coding-plan` and `alibaba-coding-plan-cn` Alibaba Coding Plan, `alibaba-token-plan`
 Alibaba Token Plan (QwenCloud), `scaleway` Scaleway Generative APIs, `minimax-cn` MiniMax (China
 platform), `kimi-code-global` Kimi Code (overseas, API key), `xiaomi-token-plan-sgp` /

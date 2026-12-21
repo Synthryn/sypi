@@ -59,6 +59,8 @@ export interface CodeLogin {
   readonly parseToken: (json: unknown, now: number) => TokenExchange | undefined;
   /** A refresh_token grant keeps the account signed in; hosts that never rotate set false. */
   readonly refreshes: boolean;
+  /** Hosts that bind the grant to its redirect want it repeated on refresh. */
+  readonly refreshRedirect?: boolean;
   readonly acceptsBareCode?: boolean;
   readonly complete?: (token: TokenExchange, env: LoginEnv) => Promise<LoginOutcome>;
 }
@@ -467,6 +469,7 @@ export class BrowserLogins {
               await postJsonOrForm(env, login.tokenUrl, "form", {
                 grant_type: "refresh_token",
                 refresh_token: previous,
+                ...(login.refreshRedirect === true ? { redirect_uri: login.redirect } : {}),
                 ...(login.clientId === undefined ? {} : { client_id: login.clientId }),
                 ...(login.clientSecret === undefined ? {} : { client_secret: login.clientSecret }),
               }),

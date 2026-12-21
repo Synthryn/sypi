@@ -74,6 +74,7 @@ const EXPECTED_IDS = [
   "github-copilot-enterprise",
   "devin",
   "cursor",
+  "gitlab-duo-agent",
   "qwen-portal",
   "alibaba-coding-plan",
   "alibaba-coding-plan-cn",
@@ -265,7 +266,7 @@ describe("chat provider registry", () => {
     const keyless = CHAT_PROVIDERS.filter((entry) => entry.auth.key === "none");
     expect(keyless.length).toBeGreaterThan(0);
     for (const provider of keyless) expect(provider.auth.envKeys).toEqual([]);
-    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(61);
+    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(62);
   });
 });
 

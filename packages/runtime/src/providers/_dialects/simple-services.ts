@@ -129,6 +129,10 @@ export const SIMPLE_CHAT_SERVICES = {
     endpoint: "https://api2.cursor.sh/agent.v1.AgentService/RunSSE",
     reasoningFields: ["reasoning_content"],
   },
+  "gitlab-duo-agent": {
+    endpoint: "https://gitlab-duo-agent.invalid/v1/chat/completions",
+    reasoningFields: ["reasoning_content"],
+  },
   "cloudflare-workers-ai": {
     endpoint: "https://cloudflare-workers-ai.invalid/v1/chat/completions",
     reasoningFields: ["reasoning_content"],
