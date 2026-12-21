@@ -20,6 +20,7 @@ import {
   type FireworksReasoningEffort,
 } from "../_dialects/chat-completions-request.ts";
 import { captureChatCompletionsOptions } from "../_dialects/chat-completions-options.ts";
+import { hostedWebSearch, useHostedSearch } from "./native-search.ts";
 import { warmSink } from "../anthropic/cache-warmer.ts";
 import { sharingUploadScope, uploadScopes } from "../anthropic/image-files.ts";
 import { validateChatCompletionsOptionsForModel } from "../_dialects/chat-completions-models.ts";
@@ -496,8 +497,10 @@ function requestEdit(
   const own = openaiResponses(provider);
   const verbosity = own ? sampling.textVerbosity : undefined;
   const tier = own ? chosenTier(tuning, "openai", model).tier : undefined;
-  if (verbosity === undefined && tier === undefined) return undefined;
+  const search = own && tuning.nativeSearch === true && hostedWebSearch(model);
+  if (verbosity === undefined && tier === undefined && !search) return undefined;
   return (body) => {
+    if (search) useHostedSearch(body);
     if (tier !== undefined) body["service_tier"] = tier;
     if (verbosity !== undefined) into("text", { verbosity })?.(body);
   };

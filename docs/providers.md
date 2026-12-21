@@ -439,6 +439,12 @@ request; `/effort default` hands the session back to `auto`; `effort.budgets` gi
 thinking-token budget per level for models that take a budget instead of effort words, clamped to
 the model's range, and is what `/effort <level>` uses for them.
 
+A provider that refuses an effort level with a 400 ("must be one of low, medium, high", "Unsupported value: xhigh") teaches SyPi
+which levels that provider and model take. The request is sent once more with the nearest level the
+provider named (or, when it named none, the nearest lower level) before any output is shown, and the
+answer is kept in `effort-support.json` in the state directory so later requests, also after a
+restart, send the accepted level at once; when no level is left the effort field is left out.
+
 Sampling is sent only where a provider takes it, and never unless set: `models.temperature`,
 `models.topP`, `models.minP`, `models.presencePenalty`, `models.repetitionPenalty` (empty sends
 nothing), `models.topK` (0 sends nothing) and `models.textVerbosity` (`unset`). Anthropic, Google
@@ -451,6 +457,15 @@ control beside a model of the provider that has one; Enter steps to the next val
 OpenRouter ids that name none; these change cost or routing, so the assistant cannot change them.
 These apply to the main session and side questions, not to subagents.
 
+`models.openaiNativeSearch` (Models tab, Routing; `auto` by default, or `off`) lets OpenAI's own
+Responses service search the web itself on models that have it built in (the gpt-5 family, gpt-4o,
+gpt-4.1 except nano, o3, o4-mini). With `auto`, such a request carries OpenAI's `web_search` tool
+and leaves out the Web search extension's `web.search` for that request, unless your latest prompt
+names a tool or engine in the form `search ... using|with|via <name>` or `use <name> to search`
+(for example "search for it using tavily"); then the extension's tool stays and OpenAI's is not
+added. `off` always uses the extension's tool. Custom endpoints, xAI and Meta are unchanged, and
+other tools are never removed. The searches OpenAI runs are not drawn as search cards.
+
 OpenRouter lists every model the account may use, Claude and GPT included; the list is kept for ten
 minutes, and when it cannot be fetched the picker offers the last list it had or a short
 built-in one. When the account's provider settings (openrouter.ai/settings/privacy) leave models
@@ -459,6 +474,13 @@ model by id names that setting. A model the router will not serve shows the rout
 `medium` and `high`; the reasoning summary the router returns shows with the reply.
 
 ### Service tier per model
+
+`models.tierAnthropic` also takes `fast` provider-wide (Anthropic's faster-output mode); only the
+models that offer it are sent it, any other model is sent nothing. The model page steps through the
+tier values of the provider in use (OpenAI, Anthropic, Gemini, Fireworks). `models.fastCommand`
+(off by default) adds `/fast [on|off]`: it turns the fast tier of the model in use's provider on
+(OpenAI, Gemini and Fireworks `priority`, Anthropic `fast`) or back to unset, and says so instead of
+saving when that provider or that model has no fast tier. With the setting off `/fast` does not exist.
 
 `models.modelTiers` maps a model id to a service tier and wins over `models.tierOpenai` /
 `models.tierAnthropic` for that model (set it in the profile to keep it per profile; it changes

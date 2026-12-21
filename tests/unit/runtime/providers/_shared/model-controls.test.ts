@@ -386,6 +386,17 @@ test("Anthropic fast mode is sent as speed to a model that has it, and only to A
   });
 });
 
+test("a provider-wide Anthropic fast tier sends speed to a model that has it and nothing to one that does not", async () => {
+  const wide = { anthropicTier: "fast" } as const;
+  expect(await tuned("anthropic", "messages", wide, { model: "claude-opus-5-5" })).toEqual({
+    model: "claude-opus-5-5",
+    speed: "fast",
+  });
+  expect(await tuned("anthropic", "messages", wide, { model: "claude-sonnet-4-5" })).toEqual({
+    model: "claude-sonnet-4-5",
+  });
+});
+
 async function sentWith(
   family: string,
   kind: string | undefined,

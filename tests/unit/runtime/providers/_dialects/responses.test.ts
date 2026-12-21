@@ -1220,3 +1220,72 @@ it("azure responses binds resource deployment and key without fallback", async (
   ).rejects.toThrow("must not contain credential bytes");
   expect(refusedCalls).toBe(1);
 });
+
+it("a reply with hosted web search calls and url citations completes and keeps its text", async () => {
+  const search = { id: "ws-1", type: "web_search_call", status: "completed" };
+  const message = {
+    id: "msg-1",
+    type: "message",
+    status: "completed",
+    role: "assistant",
+    content: [
+      {
+        type: "output_text",
+        text: "Rust 2.0 is out.",
+        annotations: [
+          {
+            type: "url_citation",
+            url: "https://example.com/r",
+            title: "Rust",
+            start_index: 0,
+            end_index: 4,
+          },
+        ],
+      },
+    ],
+  };
+  const frames: ControlObject[] = [
+    {
+      type: "response.output_item.added",
+      output_index: 0,
+      item: { id: "ws-1", type: "web_search_call", status: "in_progress" },
+    },
+    { type: "response.web_search_call.searching", output_index: 0, item_id: "ws-1" },
+    { type: "response.output_item.done", output_index: 0, item: search },
+    { type: "response.output_item.added", output_index: 1, item: { ...message, content: [] } },
+    {
+      type: "response.output_text.delta",
+      output_index: 1,
+      content_index: 0,
+      item_id: "msg-1",
+      delta: "Rust 2.0 is out.",
+    },
+    {
+      type: "response.output_text.annotation.added",
+      output_index: 1,
+      content_index: 0,
+      item_id: "msg-1",
+      annotation: message.content[0]?.annotations[0] as ControlValue,
+    },
+    {
+      type: "response.output_text.done",
+      output_index: 1,
+      content_index: 0,
+      item_id: "msg-1",
+      text: "Rust 2.0 is out.",
+    },
+    { type: "response.output_item.done", output_index: 1, item: message },
+    {
+      type: "response.completed",
+      response: { id: "resp-1", status: "completed", output: [search, message] },
+    },
+  ];
+  const result = await requestResponses(
+    {
+      selection,
+      body: { input: [{ role: "user", content: "news?" }], tools: [{ type: "web_search" }] },
+    },
+    async () => responseFrom(frames.map(event).join("")).response,
+  );
+  expect(result).toMatchObject({ status: "completed", text: "Rust 2.0 is out.", toolCalls: [] });
+});

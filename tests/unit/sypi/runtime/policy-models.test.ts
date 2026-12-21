@@ -30,6 +30,7 @@ it("sends the cache retention as chosen and nothing when it is off", () => {
   expect(open('[models]\ncacheRetention = "off"').policy().modelRequest).toEqual({
     sampling: {},
     connectionPrewarm: true,
+    nativeSearch: true,
   });
 });
 
@@ -37,7 +38,14 @@ it("leaves connectionPrewarm out of the request when it is turned off", () => {
   expect(open("[models]\nconnectionPrewarm = false").policy().modelRequest).toEqual({
     sampling: {},
     cacheRetention: "short",
+    nativeSearch: true,
   });
+});
+
+it("leaves nativeSearch out of the request when openaiNativeSearch is off", () => {
+  expect(open('[models]\nopenaiNativeSearch = "off"').policy().modelRequest).not.toHaveProperty(
+    "nativeSearch",
+  );
 });
 
 it("sends no sampling, tier or variant until one is set, and only what is set", () => {
@@ -46,6 +54,7 @@ it("sends no sampling, tier or variant until one is set, and only what is set", 
     sampling: {},
     cacheRetention: "short",
     connectionPrewarm: true,
+    nativeSearch: true,
   });
   const tuned = open(
     '[models]\ntemperature = "0.7"\ntopK = 40\ntextVerbosity = "low"\nopenrouterVariant = "nitro"\ntierOpenai = "flex"',
@@ -56,6 +65,7 @@ it("sends no sampling, tier or variant until one is set, and only what is set", 
     openaiTier: "flex",
     cacheRetention: "short",
     connectionPrewarm: true,
+    nativeSearch: true,
   });
 });
 
