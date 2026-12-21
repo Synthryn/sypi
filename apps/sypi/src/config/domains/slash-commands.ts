@@ -19,6 +19,21 @@ const TEXT = textTable("slashCommands", UI, {
     "Copy code refusal",
     "Said when /copy names a code block the last assistant reply does not have. {n} is the number asked for.",
   ],
+  copyNoReply: [
+    "There is no reply {n}; this session has {count}.",
+    "Copy reply refusal",
+    "Said when /copy names a reply number the session does not have. {n} is the number asked for, {count} how many replies there are.",
+  ],
+  copyTitle: [
+    "Copy a reply",
+    "Copy picker title",
+    "Heading of the /copy sheet that lists the replies.",
+  ],
+  copyReply: [
+    "Reply {n}",
+    "Copy picker: reply label",
+    "Title of a row of the /copy sheet. {n} is the reply's number, counted from the first reply of the session.",
+  ],
   retryNone: [
     "There is no earlier message to retry.",
     "Retry refusal",

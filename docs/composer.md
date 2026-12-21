@@ -14,7 +14,7 @@ The composer is the message box above the status line. It grows with its text (`
 
 Each session keeps its own draft, and a long paste never sends itself.
 
-With `composer.bareExit` on (default off), a session's very first message `exit`, `quit` or `q`
+With `composer.bareExit` on (the default), a session's very first message `exit`, `quit` or `q`
 quits SyPi like `/quit` instead of going to the model. Anything longer, or any message after the
 first, is sent as usual.
 

@@ -119,8 +119,39 @@ describe("familiar slash commands", () => {
     );
     m.client.switchSession("s1");
     await m.settle();
-    expect(await m.actions.run("clipboard.copyLast")).toEqual({ ok: true });
+    expect(await m.actions.run("clipboard.copyLast", "last")).toEqual({ ok: true });
     expect(copied).toEqual(["The answer"]);
+    stop();
+  });
+
+  it("/copy lists a snippet of each reply to pick and /copy n copies reply n directly", async () => {
+    const m = await mounted();
+    const copied: string[] = [];
+    copySink.current = (text) => copied.push(text);
+    const stop = copyObservers.add(() => undefined);
+    m.emit(
+      { type: "session.opened", sessionId: "s1", seq: 1, title: "S" },
+      message(2, "a1", "assistant"),
+      block(3, "a1", "first reply"),
+      message(4, "u1", "user"),
+      block(5, "u1", "ask"),
+      message(6, "a2", "assistant"),
+      block(7, "a2", "second reply"),
+    );
+    m.client.switchSession("s1");
+    await m.settle();
+    expect(await m.actions.run("clipboard.copyLast")).toEqual({ ok: true });
+    await m.settle();
+    const frame = m.view.frame();
+    expect(frame).toContain("first reply");
+    expect(frame).toContain("second reply");
+    expect(copied).toEqual([]);
+    expect(await m.actions.run("clipboard.copyLast", "1")).toEqual({ ok: true });
+    expect(copied).toEqual(["first reply"]);
+    expect(await m.actions.run("clipboard.copyLast", "3")).toEqual({
+      ok: false,
+      reason: "There is no reply 3; this session has 2.",
+    });
     stop();
   });
 

@@ -9,6 +9,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { selectMessage } from "../../state/selectors.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
+import { ListRow } from "../../ui/list.tsx";
 import { messageMarkdown, plainText } from "../context-menu/text.ts";
 import type { Feature } from "../feature.ts";
 import { useCopy } from "../tool-cards/copy.ts";
@@ -22,9 +23,24 @@ export const SLASH_ACTIONS = {
   bug: "bug.report",
 } as const;
 
+/** One assistant reply the `/copy` sheet offers: its number counts from the session's first reply. */
+interface Reply {
+  readonly n: number;
+  readonly text: string;
+}
+
+const SNIPPET_CHARS = 90;
+
+/** The first words of a reply on one line. */
+export function snippet(text: string): string {
+  const line = text.replace(/\s+/gu, " ").trim();
+  return line.length > SNIPPET_CHARS ? `${line.slice(0, SNIPPET_CHARS - 1)}…` : line;
+}
+
 type Sheet =
   | { readonly kind: "none" }
   | { readonly kind: "bug"; readonly environment: string }
+  | { readonly kind: "copy"; readonly replies: readonly Reply[] }
   | { readonly kind: "status"; readonly rows: readonly (readonly [string, string])[] };
 
 /** Hands the terminal's clipboard writer, which only a drawn component can reach, to the action. */
@@ -95,6 +111,25 @@ function SheetView({
   if (shown.kind === "none") return null;
   if (shown.kind === "bug")
     return <BugSheet environment={shown.environment} close={close} copy={copy} />;
+  if (shown.kind === "copy")
+    return (
+      <ModalSheet label={text.copyTitle} title={text.copyTitle} onClose={close} width={80}>
+        <div data-testid="copy-replies" className="flex flex-col">
+          {shown.replies.map((reply) => (
+            <ListRow
+              key={reply.n}
+              testId={`copy-reply-${reply.n}`}
+              title={fill(text.copyReply, { n: reply.n })}
+              subtitle={snippet(reply.text)}
+              onPress={() => {
+                copy(reply.text);
+                close();
+              }}
+            />
+          ))}
+        </div>
+      </ModalSheet>
+    );
   return (
     <ModalSheet label={text.statusTitle} title={text.statusTitle} onClose={close} width={60} fit>
       {shown.rows.map(([label, value]) => (
@@ -161,21 +196,42 @@ export function slashCommandsFeature(deps: {
           run(argument) {
             const state = client.get();
             const ids = state.entities.sessions[state.activeSessionId ?? ""]?.messageIds ?? [];
-            const last = ids.findLast((id) => selectMessage(state, id)?.role === "assistant");
-            const reply = last === undefined ? "" : plainText(messageMarkdown(state, [last]));
-            if (reply === "") return { ok: false, reason: text().copyNone };
-            // `/copy 2` is the second code block of the reply, `/copy code` the last one.
-            const word = argument?.trim() ?? "";
+            const replies: Reply[] = ids
+              .filter((id) => selectMessage(state, id)?.role === "assistant")
+              .map((id) => plainText(messageMarkdown(state, [id])))
+              .flatMap((reply, index) => (reply === "" ? [] : [{ n: index + 1, text: reply }]));
+            const last = replies.at(-1);
+            if (last === undefined) return { ok: false, reason: text().copyNone };
+            const [word = "", rest = ""] = (argument?.trim() ?? "").split(/\s+/u, 2);
+            // `/copy` lists the replies to pick from; `/copy 3` copies reply 3, `/copy last` the last.
             if (word === "") {
-              sink.current(reply);
-              return;
+              sheet.set({ kind: "copy", replies: replies.toReversed() });
+              return undefined;
             }
-            const blocks = codeBlocks(reply);
-            const asked = word === "code" ? blocks.length : Number(word);
-            const block = Number.isInteger(asked) ? blocks[asked - 1] : undefined;
-            if (block === undefined)
-              return { ok: false, reason: fill(text().copyNoBlock, { n: word }) };
-            sink.current(block.code);
+            if (word === "last") {
+              sink.current(last.text);
+              return undefined;
+            }
+            // `/copy code` is the last code block of the last reply, `/copy code 2` its second.
+            if (word === "code") {
+              const blocks = codeBlocks(last.text);
+              const asked = rest === "" ? blocks.length : Number(rest);
+              const block = Number.isInteger(asked) ? blocks[asked - 1] : undefined;
+              if (block === undefined)
+                return {
+                  ok: false,
+                  reason: fill(text().copyNoBlock, { n: rest === "" ? word : rest }),
+                };
+              sink.current(block.code);
+              return undefined;
+            }
+            const reply = replies.find((item) => item.n === Number(word));
+            if (reply === undefined)
+              return {
+                ok: false,
+                reason: fill(text().copyNoReply, { n: word, count: replies.length }),
+              };
+            sink.current(reply.text);
             return undefined;
           },
         }),

@@ -62,7 +62,7 @@ const maxAttachedRefs = intSetting({
 });
 const bareExit = boolSetting({
   id: "composer.bareExit",
-  default: false,
+  default: true,
   description:
     "Sending exit, quit or q as the very first message of a session quits instead of messaging the model.",
   ui: ui("Behaviour", "Bare exit"),
