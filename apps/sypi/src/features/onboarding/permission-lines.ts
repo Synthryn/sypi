@@ -69,9 +69,10 @@ export function permissionLines(
   return { free, asks, never: TOOL_NAMES.filter((tool) => !on.includes(tool)) };
 }
 
-/** A row of the permissions step: a preset, the "Customize" switch, or a tool under it. */
+/** A row of the permissions step: a preset, the sandbox switch, the "Customize" switch, or a tool under it. */
 export type PermRow =
   | { readonly kind: "preset"; readonly starter: StarterOffer["starter"] }
+  | { readonly kind: "sandbox" }
   | { readonly kind: "customize" }
   | { readonly kind: "tool"; readonly tool: string };
 
@@ -87,5 +88,5 @@ export function permRows(
       )
     : [];
   const tools = customize ? TOOL_NAMES.map((tool): PermRow => ({ kind: "tool", tool })) : [];
-  return [...presets, { kind: "customize" }, ...tools];
+  return [...presets, { kind: "sandbox" }, { kind: "customize" }, ...tools];
 }

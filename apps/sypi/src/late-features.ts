@@ -1,4 +1,5 @@
 import { todoBoardFeature } from "./features/todos/board/index.tsx";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
@@ -66,6 +67,7 @@ import { profilesFeature } from "./features/profiles/index.tsx";
 import { settingsFeature } from "./features/settings/index.tsx";
 import { skillsFeature } from "./features/skills/index.tsx";
 import { skillRoots } from "./features/composer/shell.ts";
+import { homeFolderFeature } from "./features/home-folder/index.ts";
 import { printOnExitFeature } from "./features/print-on-exit/index.ts";
 import { themeSchemeFeature } from "./features/theme-scheme/index.ts";
 import { themeStudioFeature } from "./features/themes/index.tsx";
@@ -124,6 +126,10 @@ export function lateFeatures(deps: {
       return feature;
     }),
     launchFeature({ settings }),
+    homeFolderFeature({
+      settings,
+      workspace: realpathSync(session.status.workspace),
+    }).feature,
     updateFeature({ settings }),
     vimToggleFeature({ settings }),
     uiModeFeature({ settings }),

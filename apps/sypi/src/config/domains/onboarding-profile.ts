@@ -122,6 +122,11 @@ const labels = labelSettings("onboarding", "Onboarding profile steps", {
     "Customize",
     "Opens the tool switches on the permissions step.",
   ],
+  grantsSandbox: [
+    "Sandbox choice",
+    "Run commands in a sandbox (can't write outside your project)",
+    "Switch on the permissions step that turns the command sandbox on (runtime.sandbox auto) or off. Off until chosen.",
+  ],
   grantsCustomizeText: [
     "Customize text",
     "Switch single tools on or off; a tool that is off never runs.",

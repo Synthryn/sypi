@@ -13,6 +13,8 @@ import { createBundles, firstRunBundles, type Bundles } from "../extensions/bund
 import { profileFlow, startersOf, START_FLOW, type Flow } from "./flow.ts";
 import { fill } from "../../text/template.ts";
 import { createToolSwitches, type ToolSwitches } from "../grants/tool-switches.ts";
+import { themePosition } from "./theme-position.ts";
+import { sandboxOn, toggleSandbox } from "./sandbox-switch.ts";
 import { permRows, type PermRow } from "./permission-lines.ts";
 import { modelSources, modelsSources } from "../../config/domains/models-catalogs.ts";
 import {
@@ -48,6 +50,8 @@ export interface PageState {
   readonly flow: Flow;
   /** A runtime call the flow waits on is out: its button shows it, and a second press does nothing. */
   readonly busy: boolean;
+  /** The command sandbox is on, as the permissions step's switch shows it. */
+  readonly sandbox: boolean;
 }
 
 export interface OnboardingPage {
@@ -122,6 +126,7 @@ export function createOnboardingPage(deps: {
     firstRun: false,
     flow: START_FLOW,
     busy: false,
+    sandbox: false,
   });
   const patch = (changes: Partial<PageState>): void => state.set((s) => ({ ...s, ...changes }));
   let inFlight = 0;
@@ -151,17 +156,6 @@ export function createOnboardingPage(deps: {
       offered.filter((theme) => theme.scheme === "dark"),
       offered.filter((theme) => theme.scheme === "light"),
     ];
-  };
-  /** The column and row of the theme in use; the first dark theme when it is not on offer. */
-  const themeAt = (
-    columns: readonly [ThemeChoice[], ThemeChoice[]],
-  ): { readonly column: 0 | 1; readonly row: number } => {
-    const id = app.get().themeId;
-    for (const column of [0, 1] as const) {
-      const row = columns[column].findIndex((theme) => theme.id === id);
-      if (row >= 0) return { column, row };
-    }
-    return { column: columns[0].length > 0 ? 0 : 1, row: -1 };
   };
   const showTheme = (id: string): void => void actions.run("theme.set", id);
   const write = <T>(definition: SettingDefinition<T>, value: T): void => {
@@ -294,6 +288,7 @@ export function createOnboardingPage(deps: {
         firstRun: !deps.config().onboarding.done,
         flow: START_FLOW,
         busy: false,
+        sandbox: sandboxOn(settings),
       });
       bundles.clear();
       if (steps[0] === "import") void flow.scan();
@@ -338,14 +333,14 @@ export function createOnboardingPage(deps: {
     skipAll: () => close(false),
     moveTheme(delta) {
       const columns = themeColumns();
-      const { column, row } = themeAt(columns);
+      const { column, row } = themePosition(columns, app.get().themeId);
       const list = columns[column];
       const next = list[Math.max(0, Math.min(list.length - 1, (row < 0 ? 0 : row) + delta))];
       if (next !== undefined) showTheme(next.id);
     },
     crossTheme(direction) {
       const columns = themeColumns();
-      const { column, row } = themeAt(columns);
+      const { column, row } = themePosition(columns, app.get().themeId);
       const other = column + direction;
       if (other !== 0 && other !== 1) return false;
       const list = columns[other];
@@ -371,6 +366,10 @@ export function createOnboardingPage(deps: {
       if (row === undefined) return;
       flow.movePerm(at - state.get().flow.permCursor, rowsOfPerms().length);
       if (row.kind === "customize") return flow.toggleCustomize(at);
+      if (row.kind === "sandbox") {
+        toggleSandbox(settings);
+        return patch({ sandbox: sandboxOn(settings) });
+      }
       if (row.kind === "tool") return tools.toggle(row.tool);
       const used = await track(flow.useStarter(row.starter));
       if (used.ok) await flow.readGrants();

@@ -204,14 +204,27 @@ describe("onboarding starter and permissions", () => {
     await m.keys("{ArrowDown}");
     await forward(m, 3);
     expect(m.frame()).toContain("Never runs: nothing");
-    // Presets General, Review, Planning; then Customize, then the tools from read down.
-    await m.keys("{ArrowDown}{ArrowDown}{ArrowDown} ");
+    // Presets General, Review, Planning; then the sandbox switch, Customize, then the tools from read down.
+    await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown} ");
     expect(m.frame()).toContain("Switch single tools on or off");
     await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown} ");
     expect(flat(m.frame())).toContain("Never runs: write");
     expect(flat(m.frame())).toContain(
       "Runs without asking: read, search, workspace_search, glob in src/, edit in src/,",
     );
+  });
+
+  it("the sandbox row turns the command sandbox on, saved as auto, and off again", async () => {
+    const m = await mountOnboarding(freshRoot());
+    await forward(m, 1);
+    await m.keys("{ArrowDown}");
+    await forward(m, 3);
+    expect(flat(m.frame())).toContain("○ Run commands in a sandbox");
+    await m.keys("{ArrowDown}{ArrowDown}{ArrowDown} ");
+    expect(flat(m.frame())).toContain("● Run commands in a sandbox");
+    expect(m.written()).toContain('sandbox = "auto"');
+    await m.keys(" ");
+    expect(flat(m.frame())).toContain("○ Run commands in a sandbox");
   });
 
   it("Tab goes round the card's buttons without leaving it, and Escape from a button goes back", async () => {

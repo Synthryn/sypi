@@ -1,5 +1,6 @@
 import * as composer from "./domains/composer.ts";
 import { GEM_SETTINGS } from "./domains/gem.ts";
+import { HOME_FOLDER_SETTINGS } from "./domains/home-folder.ts";
 import { UI_SETTINGS } from "./domains/ui.ts";
 import {
   keyAgents,
@@ -207,6 +208,7 @@ export const SETTINGS = createRegistry(
     todosInSidebar,
     ...GEM_SETTINGS,
     ...UI_SETTINGS,
+    ...HOME_FOLDER_SETTINGS,
     labelTitle,
     labelEmptyTranscript,
     labelComposerPlaceholder,

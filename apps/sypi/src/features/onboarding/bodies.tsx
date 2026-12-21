@@ -26,6 +26,7 @@ export function GrantsBody({
   const text = config.onboarding.text;
   const { on } = useStore(page.tools.state, (s) => s);
   const busy = useStore(page.state, (s) => s.busy);
+  const sandbox = useStore(page.state, (s) => s.sandbox);
   const rows = page.permRows();
   const reveal = useContext(Reveal);
   // A keyboard presses these with c and d, which the labels name; a phone taps them.
@@ -80,6 +81,13 @@ export function GrantsBody({
               ),
             ];
           }
+          if (r.kind === "sandbox")
+            return [
+              row(
+                at,
+                `${(sandbox ? text["optionOn"] : text["optionOff"]) ?? ""} ${text["grantsSandbox"] ?? ""}`,
+              ),
+            ];
           return r.kind === "customize"
             ? [row(at, `${flow.customize ? "▾" : "▸"} ${text["grantsCustomize"] ?? ""}`)]
             : [];
