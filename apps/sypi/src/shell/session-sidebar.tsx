@@ -264,7 +264,7 @@ export function SessionSidebar({
               .map(([channel, on]) => (
                 <div
                   key={channel}
-                  className={`flex flex-row items-center min-h-[2rem] min-w-0 ${px(1)} ${gap(1)}`}
+                  className={`flex flex-row items-center min-w-0 ${px(1)} ${gap(1)}`}
                 >
                   <span className={on ? "text-success" : "text-subtle"}>
                     {config.appearance.ascii ? "*" : "\u25cf"}
