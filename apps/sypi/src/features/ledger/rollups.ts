@@ -1,3 +1,4 @@
+import { cacheMisses, type CacheMiss, type MissReason } from "./cache-misses.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { silenceSqliteExperimentalWarning } from "../../../../../packages/runtime/src/sqlite-warning.ts";
 
@@ -47,6 +48,8 @@ export interface CacheRow {
   readonly cached: number;
   /** `null` when no call of this row had a priced model. */
   readonly saved: number | null;
+  /** Calls that missed the cache in the range, by the reason read off the session's earlier calls; most first. */
+  readonly misses: readonly CacheMiss[];
 }
 
 export interface ErrorGroup {
@@ -284,8 +287,31 @@ export class RollupStore {
     };
   }
 
+  /** Cache misses of completed calls dated `since` on, per model, with the reason for each. */
+  #misses(profile: string, since: string): Map<string, Map<MissReason, number>> {
+    const rows = this.#db
+      .prepare(
+        `SELECT call_key, day, model, provider, finished_at, input, cached FROM stats_call
+         WHERE profile_id = ? AND outcome = 'completed' AND input IS NOT NULL ORDER BY finished_at, call_key`,
+      )
+      .all(profile) as Row[];
+    return cacheMisses(
+      rows.map((row) => ({
+        key: String(row["call_key"]),
+        day: String(row["day"]),
+        model: String(row["model"]),
+        provider: String(row["provider"]),
+        finishedAt: num(row["finished_at"]),
+        input: num(row["input"]),
+        cached: row["cached"] === null ? null : num(row["cached"]),
+      })),
+      since,
+    );
+  }
+
   /** Cached input and what it saved, per model, from `since` on; busiest first. */
   cache(profile: string, since: string): readonly CacheRow[] {
+    const misses = this.#misses(profile, since);
     const rows = this.#db
       .prepare(
         `SELECT model, SUM(input) AS input, SUM(cached) AS cached, SUM(saved) AS saved, SUM(priced) AS priced
@@ -297,6 +323,9 @@ export class RollupStore {
       input: num(row["input"]),
       cached: num(row["cached"]),
       saved: num(row["priced"]) > 0 ? num(row["saved"]) : null,
+      misses: [...(misses.get(String(row["model"])) ?? [])]
+        .map(([reason, count]) => ({ reason, count }))
+        .toSorted((a, b) => b.count - a.count),
     }));
   }
 

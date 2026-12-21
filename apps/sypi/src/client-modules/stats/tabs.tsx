@@ -127,7 +127,20 @@ export function CacheTab({ data, ui }: { readonly data: TabData; readonly ui: St
         { title: ui.columnCached, width: 9, right: true },
         { title: ui.columnShare, width: 5, right: true },
         { title: ui.columnSaved, width: 8, right: true },
+        { title: ui.columnWhy, width: 22 },
       ];
+  const reasons = {
+    first: ui.missFirst,
+    model: ui.missModel,
+    ttl: ui.missTtl,
+    prefix: ui.missPrefix,
+  } as const;
+  const why = (row: CacheRow): string => {
+    const top = row.misses[0];
+    if (top === undefined) return ui.noMisses;
+    const total = row.misses.reduce((sum, miss) => sum + miss.count, 0);
+    return `${reasons[top.reason]} ${top.count}/${total}`;
+  };
   const rows = data.cache.map((row) => {
     const share = row.input > 0 ? formatShare(row.cached / row.input) : ui.missing;
     return narrow
@@ -138,6 +151,7 @@ export function CacheTab({ data, ui }: { readonly data: TabData; readonly ui: St
           formatTokens(row.cached, ui),
           share,
           saved(row),
+          why(row),
         ];
   });
   return (

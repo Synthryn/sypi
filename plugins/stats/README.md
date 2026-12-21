@@ -11,7 +11,7 @@ Every choice on the page (ranges, default metric, chart height, currency, labels
 Press `t` (or use the tab buttons) to move from Overview to four more tabs, all for the profile that is open and the chosen range; one profile's figures never show under another.
 
 - **Speed**: time to first token and output tokens per second (p50, p90, per model), from the request's own recorded send, first-text and finish times. Only finished answers that streamed count; failed, cancelled and untimed ones do not.
-- **Cache**: cached input and its share per model, and what the cache reads saved. Savings price a cache read at `stats.cacheReadPercent` of the model's input price (default 10); a model with no listed price shows n/a.
+- **Cache**: cached input and its share per model, and what the cache reads saved. Savings price a cache read at `stats.cacheReadPercent` of the model's input price (default 10); a model with no listed price shows n/a. The **Missed** column says why requests missed the cache (a request counts as a miss when under half its input was read from the cache) and shows the most common reason with its count of all misses, read off the session's earlier requests: _first request_ (nothing before it), _model switch_ (another model or provider than the request before), _ttl expired_ (more than 5 minutes after the request before) or _prefix changed_ (anything else: the start of the request differed). _none_ means no recorded misses.
 - **Errors**: failed and cancelled requests by kind, provider and model, plus the latest few.
 - **Traces**: the most recent requests; Up/Down move, Enter opens one's details.
 

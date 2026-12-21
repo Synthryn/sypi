@@ -2,14 +2,20 @@ import {
   boolSetting,
   choiceSetting,
   intSetting,
-  textSetting,
   type SettingDefinition,
   type SettingUi,
 } from "../registry.ts";
 import { textTable, textValues } from "../text-table.ts";
+import {
+  costDecimals,
+  currencyRate,
+  currencySymbol,
+  dayBoundary,
+  symbolPosition,
+  tokenFormat,
+} from "./stats-format.ts";
 
 const VIEW: Pick<SettingUi, "tab" | "group"> = { tab: "Interface", group: "Stats" };
-const FORMAT: Pick<SettingUi, "tab" | "group"> = { tab: "Interface", group: "Stats numbers" };
 
 const STATS_TEXT = textTable("stats", VIEW, {
   title: ["Stats", "Title", "Heading of the stats page."],
@@ -123,6 +129,28 @@ const STATS_TEXT = textTable("stats", VIEW, {
   columnTtft: ["TTFT", "TTFT column", "Heading of the time to first token column."],
   columnOut: ["Out", "Output column", "Heading of the output token column."],
   columnWhen: ["When", "When column", "Heading of the time of day column."],
+  columnWhy: [
+    "Missed",
+    "Cache miss column",
+    "Heading of the column naming why requests missed the cache.",
+  ],
+  missFirst: ["first request", "First request miss", "Cache miss reason: no earlier request."],
+  missModel: [
+    "model switch",
+    "Model switch miss",
+    "Cache miss reason: another model than the request before.",
+  ],
+  missTtl: [
+    "ttl expired",
+    "Expired miss",
+    "Cache miss reason: the request before was too long ago.",
+  ],
+  missPrefix: [
+    "prefix changed",
+    "Prefix miss",
+    "Cache miss reason: the start of the request changed.",
+  ],
+  noMisses: ["none", "No misses", "Written when no request of a model missed the cache."],
   allModels: ["All models", "All models", "Row for every model together."],
   noSpeed: ["No timed requests in this range", "No speed", "Shown when no request has a timing."],
   noCache: ["No requests in this range", "No cache", "Shown over an empty cache table."],
@@ -274,50 +302,6 @@ const cacheReadPercent = intSetting({
   description:
     "What a cache read costs as a share of the model's input price, for models without a published cache-read price; the rest of the price is counted as saved. Models with a published cache-read price use it instead.",
   ui: { ...VIEW, label: "Cache read price (% of input)" },
-});
-const dayBoundary = choiceSetting({
-  id: "stats.dayBoundary",
-  default: "local",
-  options: ["local", "utc"] as const,
-  description: "Whether a day starts at local midnight or at UTC midnight.",
-  ui: { ...FORMAT, label: "Day boundary" },
-});
-const currencySymbol = textSetting({
-  id: "stats.currencySymbol",
-  default: "$",
-  empty: true,
-  description: "Written next to a cost.",
-  ui: { ...FORMAT, label: "Currency symbol" },
-});
-const symbolPosition = choiceSetting({
-  id: "stats.symbolPosition",
-  default: "before",
-  options: ["before", "after"] as const,
-  description: "Whether the currency symbol comes before or after the amount.",
-  ui: { ...FORMAT, label: "Symbol position" },
-});
-const currencyRate = textSetting({
-  id: "stats.currencyRate",
-  default: "1",
-  pattern: /^\d+(\.\d+)?$/u,
-  expect: "a positive number such as 0.92",
-  description: "Units of your currency per US dollar; providers report dollars.",
-  ui: { ...FORMAT, label: "Units per US dollar" },
-});
-const costDecimals = intSetting({
-  id: "stats.costDecimals",
-  default: 2,
-  min: 0,
-  max: 8,
-  description: "Decimals of a cost.",
-  ui: { ...FORMAT, label: "Cost decimals" },
-});
-const tokenFormat = choiceSetting({
-  id: "stats.tokenFormat",
-  default: "grouped",
-  options: ["grouped", "compact", "plain"] as const,
-  description: "12,345 (grouped), 12.3k (compact) or 12345 (plain).",
-  ui: { ...FORMAT, label: "Token format" },
 });
 
 export const STATS_SETTINGS: readonly SettingDefinition[] = [
