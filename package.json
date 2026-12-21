@@ -62,6 +62,7 @@
     "docs:dev": "pnpm --dir web install --frozen-lockfile && pnpm --dir web run dev",
     "docs:build": "pnpm --dir web install --frozen-lockfile && pnpm --dir web run build",
     "start": "node --no-memory-reducer --max-semi-space-size=1 scripts/start.mjs",
+    "media": "node docs/media-src/record.mjs",
     "perf": "node scripts/build.mjs && node scripts/perf/run.mjs",
     "hooks:install": "node scripts/install-git-hooks.mjs",
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/root.tsbuildinfo && tsc -p apps/sypi/tsconfig.json --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/sypi.tsbuildinfo && tsc -p plugins/tsconfig.json --noEmit --incremental --tsBuildInfoFile .cache/tsbuildinfo/plugins.tsbuildinfo",
