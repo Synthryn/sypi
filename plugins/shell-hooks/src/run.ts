@@ -120,10 +120,11 @@ export interface Verdict {
 /**
  * Reads a finished command. Exit 2 refuses with what the command wrote. On exit 0 a JSON object
  * `{"decision":"deny"|"allow","message":"…"}` (or `reason`/`context`) decides; any other output is
- * plain text. Any other exit code carries its output but does not refuse: the caller applies the
+ * plain text, except that a `guard` refuses output that starts like JSON and does not parse: a
+ * decision followed by a log line, or cut off, must not allow the call. Any other exit code carries its output but does not refuse: the caller applies the
  * hook's `failure` setting.
  */
-export function verdictOf(outcome: Outcome, limit: number): Verdict {
+export function verdictOf(outcome: Outcome, limit: number, guard = false): Verdict {
   const stdout = outcome.stdout.trim();
   const stderr = outcome.stderr.trim();
   if (outcome.exit === 2) return { allow: false, text: bounded(stderr || stdout, limit) };
@@ -142,6 +143,11 @@ export function verdictOf(outcome: Outcome, limit: number): Verdict {
         text: bounded(said ?? "", limit),
       };
     } catch {
+      if (guard)
+        return {
+          allow: false,
+          text: "the hook's output starts like JSON but does not parse, so the call is refused",
+        };
       // Not JSON after all: it is plain text.
     }
   }

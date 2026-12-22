@@ -213,7 +213,7 @@ export class Engine {
       const delay = Math.min(PAUSE_MAX, pause ? pause.delay * 2 : PAUSE_FIRST);
       live.paused.set(hook.id, { delay, until: this.now() + delay });
     }
-    const verdict = verdictOf(outcome, config.maxOutputBytes);
+    const verdict = verdictOf(outcome, config.maxOutputBytes, hook.event === "pre-tool");
     const failed = outcome.timedOut
       ? `timed out after ${hook.timeoutMs / 1000} s`
       : outcome.error !== undefined

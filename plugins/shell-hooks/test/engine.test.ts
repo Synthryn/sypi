@@ -129,6 +129,14 @@ describe("pre-tool", () => {
     });
   });
 
+  it("refuses, with the reason, output that starts like JSON but does not parse", async () => {
+    const { engine } = setup([guard], () => done('{"decision":"deny"}\ndone'));
+    expect(await engine.handle("o", tool("c1", "src/a.ts"))).toMatchObject({
+      status: "refused",
+      message: expect.stringContaining("does not parse"),
+    });
+  });
+
   it("does not run a hook without a grant for exactly its command, and says so", async () => {
     const hook = { ...guard, command: ["check", "--strict"] };
     const { engine, ran } = setup([hook], () => done("", 2));
