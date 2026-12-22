@@ -77,6 +77,17 @@ describe("applying a selection", () => {
     expect(only).toContain("line 27");
   });
 
+  it("applies exactly the kept hunks, for every subset", () => {
+    for (let mask = 0; mask < 8; mask++) {
+      const expected = numbered(30);
+      if (mask & 1) expected[2] = "TWO";
+      if (mask & 2) expected[14] = "FOURTEEN";
+      if (mask & 4) expected.splice(27, 1);
+      const accepted = [0, 1, 2].filter((index) => mask & (1 << index));
+      expect(applySelection(set, pick(accepted))).toBe(join(expected));
+    }
+  });
+
   it("puts the typed text in place of an edited hunk, and nothing for an emptied one", () => {
     const typed = applySelection(set, pick([0, 1], [{ hunk: 0, text: "one\nand a half" }]));
     expect(typed.split("\n").slice(1, 5)).toEqual(["line 1", "one", "and a half", "line 3"]);
@@ -99,7 +110,7 @@ describe("applying a selection", () => {
     }
   });
 
-  it("finds a change of a few hundred lines and still round-trips every subset of its hunks", () => {
+  it("finds a change of a few hundred lines and still round-trips all, none and some of its hunks", () => {
     let seed = 7;
     const next = (): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff);
     const base = numbered(300);
