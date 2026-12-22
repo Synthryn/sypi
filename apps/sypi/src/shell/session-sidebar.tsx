@@ -44,7 +44,7 @@ export interface SessionSidebarProps {
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const DAY_MS = 86_400_000;
 
-/** A concise age for the session list: `now`, `12m`, `2h`, `Yesterday`, a weekday, then `Last week`. */
+/** A concise age for the session list: `now`, `12m`, `2h`, `Yesterday`, a weekday, `Last week`, then weeks: `5w`. */
 export function formatRelativeAge(at: number | undefined, now: number): string {
   if (at === undefined || !Number.isFinite(at)) return "";
   const diffMs = Math.max(0, now - at);
@@ -56,7 +56,7 @@ export function formatRelativeAge(at: number | undefined, now: number): string {
   const days = Math.floor(diffMs / DAY_MS);
   if (days < 2) return "Yesterday";
   if (days < 7) return WEEKDAYS[new Date(at).getDay()] ?? "";
-  return "Last week";
+  return days < 14 ? "Last week" : `${Math.floor(days / 7)}w`;
 }
 
 /** When this run last saw each session do something; the library only knows when a session started. */

@@ -11,6 +11,8 @@ describe("formatRelativeAge", () => {
     expect(ago(30 * 3_600_000)).toBe("Yesterday");
     expect(ago(3 * 86_400_000)).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)$/);
     expect(ago(10 * 86_400_000)).toBe("Last week");
+    expect(ago(14 * 86_400_000)).toBe("2w");
+    expect(ago(365 * 86_400_000)).toBe("52w");
     expect(formatRelativeAge(undefined, now)).toBe("");
   });
 });
