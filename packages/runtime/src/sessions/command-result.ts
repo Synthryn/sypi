@@ -1,10 +1,11 @@
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { resolveProgram } from "../commands/compound-command.ts";
-import type {
-  CommandAction,
-  CommandDecisionReceipt,
-  CommandReviewContext,
+import {
+  actionWithinLimit,
+  type CommandAction,
+  type CommandDecisionReceipt,
+  type CommandReviewContext,
 } from "../commands/command-approval.ts";
 import { approvalDisplayAction, sanitizeCommandOutput } from "../commands/command-review.ts";
 import type { OwnedCommandResult } from "../commands/process-runner.ts";
@@ -67,8 +68,8 @@ export function actionForCall(call: CommandToolCall, workspaceRoot: string): Cal
       return { status: "refused", detail: `The executable ${executable.why}.` };
     const cwd = commandCwd(call.cwd, workspaceRoot);
     if (typeof cwd !== "string") return cwd;
-    return {
-      status: "ready",
+    const ready = {
+      status: "ready" as const,
       action: Object.freeze({
         executable,
         argv: Object.freeze([...call.argv]),
@@ -84,6 +85,13 @@ export function actionForCall(call: CommandToolCall, workspaceRoot: string): Cal
         ),
       }),
     };
+    // Refused here so that the safety rules never parse an action too long to run.
+    return actionWithinLimit(ready.action)
+      ? ready
+      : {
+          status: "refused",
+          detail: "The command is longer than 32 KB; put the long part in a file.",
+        };
   } catch {
     return REFUSED;
   }

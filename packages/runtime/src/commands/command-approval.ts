@@ -198,6 +198,11 @@ function snapshotIdentity(value: unknown): CommandExecutionIdentity {
   });
 }
 
+/** Whether an action is small enough to be judged, asked about and run. */
+export function actionWithinLimit(action: CommandAction): boolean {
+  return Buffer.byteLength(JSON.stringify(action), "utf8") <= 32 * 1024;
+}
+
 function snapshotAction(value: unknown): CommandAction {
   if (!isPlainRecord(value) || !hasExactKeys(value, ["executable", "argv", "cwd", "environment"])) {
     throw new TypeError("command action is invalid");
@@ -257,7 +262,7 @@ function snapshotAction(value: unknown): CommandAction {
     cwd,
     environment: Object.freeze(orderedEnvironment),
   });
-  if (Buffer.byteLength(JSON.stringify(action), "utf8") > 32 * 1024) {
+  if (!actionWithinLimit(action)) {
     throw new RangeError("command action exceeds its byte limit");
   }
   return action;

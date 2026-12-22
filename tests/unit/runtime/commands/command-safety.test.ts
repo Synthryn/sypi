@@ -14,6 +14,7 @@ import {
   gitGuardRefusal,
   type GitGuardConfig,
 } from "../../../../packages/runtime/src/commands/git-guard.ts";
+import { actionForCall } from "../../../../packages/runtime/src/sessions/command-result.ts";
 
 const critical = (executable: string, ...argv: string[]) =>
   criticalCommandReason(commandPieces(executable, argv));
@@ -467,4 +468,20 @@ describe("parsing is bounded", () => {
     expect(spent(`echo {${",".repeat(300_000)}`).gaveUp).toBe(false);
     expect(critical("/bin/bash", `-${"c".repeat(300_000)}!`)).toBeUndefined();
   });
+});
+
+it("refuses an action over 32 KB before the safety rules read it", () => {
+  const call = {
+    kind: "command" as const,
+    callId: "c",
+    executable: "/bin/sh",
+    argv: ["-c", ":", "eval", ...Array.from({ length: 253 }, () => "a;".repeat(4096))],
+    cwd: ".",
+    why: "",
+  };
+  expect(actionForCall(call, process.cwd())).toMatchObject({
+    status: "refused",
+    detail: expect.stringContaining("32 KB"),
+  });
+  expect(actionForCall({ ...call, argv: ["-c", ":"] }, process.cwd()).status).toBe("ready");
 });
