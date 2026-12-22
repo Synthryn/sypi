@@ -1,0 +1,18 @@
+# Generated from packaging/homebrew/sypi.rb.tmpl in Synthryn/sypi by each release; do not edit.
+class Sypi < Formula
+  desc "Coding agent for your terminal"
+  homepage "https://synthryn.com/sypi/docs/"
+  url "https://registry.npmjs.org/@synthryn/sypi/-/sypi-@VERSION@.tgz"
+  sha256 "@SHA256@"
+
+  depends_on "node"
+
+  def install
+    system "npm", "install", *std_npm_args
+    bin.install_symlink Dir["#{libexec}/bin/*"]
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/sypi --version")
+  end
+end

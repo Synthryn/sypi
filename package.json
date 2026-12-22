@@ -72,6 +72,7 @@
     "test": "node scripts/test.mjs",
     "test:unit": "node scripts/test-unit.mjs",
     "check:fast": "node scripts/check-changed.mjs",
+    "release:pack": "node scripts/release-pack.mjs",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check"
   },
   "dependencies": {
