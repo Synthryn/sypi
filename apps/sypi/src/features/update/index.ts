@@ -4,13 +4,13 @@ import type { Settings } from "../../config/settings.ts";
 import type { Feature } from "../feature.ts";
 import { showToast } from "../toasts/hub.ts";
 import {
-  TAGS_URL,
+  DIST_TAGS_URL,
   changelogStep,
   checkDue,
   compareVersions,
-  newestTag,
+  distTag,
   releaseUrl,
-  tagNames,
+  taggedVersion,
   upgradeCommand,
 } from "./decide.ts";
 import { version } from "../../../../../packages/runtime/src/package-version.ts";
@@ -20,8 +20,8 @@ const REQUEST_TIMEOUT_MS = 4000;
 
 /**
  * Two quiet startup toasts. After SyPi was updated to a different version: one toast with the
- * release notes address (`startup.changelog`). At most once a day: a look at the release server's
- * tag list (`update.check`, `update.channel`); a newer version gets a toast naming the command to
+ * release notes address (`startup.changelog`). At most once a day: a look at the npm registry's
+ * dist-tags (`update.check`); a newer version gets a toast naming the command to
  * upgrade by hand. Nothing is downloaded or installed, a failed look is silent, and offline mode
  * (`privacy.offline`) skips it. Both stamps live in settings, so no new store exists.
  */
@@ -42,7 +42,7 @@ export function updateFeature(deps: {
       const installed = deps.version ?? version();
       const now = deps.now ?? Date.now;
       const run = async (): Promise<void> => {
-        const { check, channel, changelog } = config.get().update;
+        const { check, changelog } = config.get().update;
         const step = changelogStep({
           mode: changelog,
           lastVersion: settings.get(updateDefinitions.lastVersion),
@@ -53,7 +53,7 @@ export function updateFeature(deps: {
           showToast(app, {
             tone: "info",
             title: `SyPi ${installed}`,
-            text: `Updated. Release notes: ${releaseUrl(`v${installed}`)}`,
+            text: `Updated. Release notes: ${releaseUrl(installed)}`,
             durationMs: 12000,
           });
         }
@@ -69,14 +69,15 @@ export function updateFeature(deps: {
           return;
         remember(updateDefinitions.lastCheck, now());
         try {
-          const response = await (deps.fetch ?? fetch)(TAGS_URL, {
+          const response = await (deps.fetch ?? fetch)(DIST_TAGS_URL, {
             headers: { accept: "application/json" },
             signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
           });
           if (!response.ok) return;
-          const newest = newestTag(tagNames(await response.json()), channel);
+          const tag = distTag(installed);
+          const newest = taggedVersion(await response.json(), tag);
           if (newest === undefined || compareVersions(newest, installed) !== 1) return;
-          const { command, checkout } = upgradeCommand();
+          const { command, checkout } = upgradeCommand(tag);
           showToast(app, {
             tone: "info",
             title: "A new version is available",

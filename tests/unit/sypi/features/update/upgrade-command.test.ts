@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { upgradeCommand } from "../../../../../apps/sypi/src/features/update/decide.ts";
 
 const at = (root: string) =>
-  upgradeCommand(`${root}/dist/apps/sypi/src/main.js`, "/home/u").command;
+  upgradeCommand("latest", `${root}/dist/apps/sypi/src/main.js`, "/home/u").command;
 
 it("names the upgrade for how this copy was installed", () => {
   expect(at("/opt/homebrew/Cellar/sypi/1.0.0/libexec/lib/node_modules/@synthryn/sypi")).toBe(

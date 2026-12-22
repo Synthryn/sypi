@@ -4,8 +4,9 @@ import {
   changelogStep,
   checkDue,
   compareVersions,
-  newestTag,
-  tagNames,
+  distTag,
+  releaseUrl,
+  taggedVersion,
 } from "../../../../../apps/sypi/src/features/update/decide.ts";
 
 describe("compareVersions", () => {
@@ -24,18 +25,20 @@ describe("compareVersions", () => {
   });
 });
 
-describe("newestTag", () => {
-  const tags = ["v0.5.0", "v0.6.0-beta.20260816.6a00fcae", "nightly", "v0.5.1", "v0.4.9"];
-  it("stable skips pre-releases", () => expect(newestTag(tags, "stable")).toBe("v0.5.1"));
-  it("beta includes them", () =>
-    expect(newestTag(tags, "beta")).toBe("v0.6.0-beta.20260816.6a00fcae"));
-  it("is undefined without a version tag", () => expect(newestTag(["x"], "beta")).toBeUndefined());
-});
-
-describe("tagNames", () => {
-  it("reads names and ignores a malformed answer", () => {
-    expect(tagNames([{ name: "v1.0.0" }, { id: 3 }, null])).toEqual(["v1.0.0"]);
-    expect(tagNames({ message: "not found" })).toEqual([]);
+describe("dist-tags", () => {
+  const body = { latest: "0.1.0-alpha.2", next: "0.1.0-alpha.2.next.20261221" };
+  it("follows latest, or next on a nightly build", () => {
+    expect(taggedVersion(body, distTag("0.1.0-alpha.1"))).toBe(body.latest);
+    expect(taggedVersion(body, distTag("0.1.0-alpha.1.next.20261220"))).toBe(body.next);
+    expect(taggedVersion(body, distTag("0.1.1-next.20261220"))).toBe(body.next);
+  });
+  it("is no answer for a malformed reply", () => {
+    expect(taggedVersion({ error: "Not found" }, "latest")).toBeUndefined();
+    expect(taggedVersion(null, "latest")).toBeUndefined();
+  });
+  it("links a release's own notes, and the list for a nightly", () => {
+    expect(releaseUrl("0.1.0-alpha.2")).toMatch(/\/releases\/tag\/v0\.1\.0-alpha\.2$/u);
+    expect(releaseUrl("0.1.1-next.20261221")).toMatch(/\/releases$/u);
   });
 });
 

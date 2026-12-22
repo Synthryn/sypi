@@ -2,11 +2,11 @@ import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
-  TAGS_URL,
+  DIST_TAGS_URL,
   compareVersions,
-  newestTag,
+  distTag,
   releaseUrl,
-  tagNames,
+  taggedVersion,
   upgradeCommand,
 } from "../features/update/decide.ts";
 import { processIo, type Io } from "./shared-io.ts";
@@ -29,7 +29,7 @@ const runUpgrade = (command: string, cwd: string): Promise<number> =>
   });
 
 /**
- * `sypi --update [--check]`: looks at the release tags and, when a newer one exists, shows the
+ * `sypi --update [--check]`: looks at the npm dist-tags and, when a newer one exists, shows the
  * upgrade command. It runs it only after a typed yes on a terminal; `--check` and a pipe never do.
  */
 export async function run(
@@ -43,14 +43,15 @@ export async function run(
     return 2;
   }
   const installed = deps.installed ?? version();
+  const tag = distTag(installed);
   let newest: string | undefined;
   try {
-    const response = await (deps.fetch ?? fetch)(TAGS_URL, {
+    const response = await (deps.fetch ?? fetch)(DIST_TAGS_URL, {
       headers: { accept: "application/json" },
       signal: AbortSignal.timeout(8000),
     });
-    if (!response.ok) throw new Error(`release server answered ${response.status}`);
-    newest = newestTag(tagNames(await response.json()), "stable");
+    if (!response.ok) throw new Error(`the npm registry answered ${response.status}`);
+    newest = taggedVersion(await response.json(), tag);
   } catch (error) {
     io.err(`sypi: could not look for a new version: ${(error as Error).message}\n`);
     return 1;
@@ -60,7 +61,7 @@ export async function run(
     return 0;
   }
   io.out(`${newest} is available (you have ${installed}). ${releaseUrl(newest)}\n`);
-  const { command, checkout } = upgradeCommand();
+  const { command, checkout } = upgradeCommand(tag);
   io.out(`Upgrade command${checkout ? `, run in ${CHECKOUT}` : ""}:\n  ${command}\n`);
   if (check || !io.interactive) return 0;
   const answer = await io.ask("Run it now? [y/N] ");

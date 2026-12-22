@@ -26,12 +26,12 @@ describe("sypi --config", () => {
 
   it("refuses a value the setting does not accept and writes nothing", async () => {
     const io = harness();
-    expect(await run(["set", "update.channel", "nightly"], io)).toBe(2);
-    expect(io.stderr.join("")).toContain("stable");
+    expect(await run(["set", "startup.changelog", "nightly"], io)).toBe(2);
+    expect(io.stderr.join("")).toContain("once");
     expect(existsSync(join(io.home, "config", "settings.toml"))).toBe(false);
     expect(await run(["set", "toasts.max", "many"], io)).toBe(2);
     // A valid control goes through.
-    expect(await run(["set", "update.channel", "beta"], io)).toBe(0);
+    expect(await run(["set", "startup.changelog", "off"], io)).toBe(0);
   });
 
   it("writes the project layer, but not for a setting a project may not set", async () => {

@@ -367,13 +367,11 @@ Storage) steer `sypi --gc`, which only ever runs when you run it; see [command l
 SyPi never updates itself. Two quiet toasts appear a few seconds after the app starts:
 
 - **A new version is available** (`update.check`, on by default). At most once a day SyPi
-  requests the tag list of its repository from `git.jarodschupp.com`
-  (`/api/v1/repos/Synthryn/sypi/tags`). That is the only request, it sends nothing about you or
-  your work, and a failed request is silent. The host must allow read access to that tag list
-  without signing in; where it does not, the check finds nothing and stays quiet. When a newer version exists for your channel
-  (`update.channel`: `stable` offers release tags, `beta` also offers pre-release tags) the toast
-  names it, the release page, and the command that upgrades your install: `brew upgrade sypi` for
-  Homebrew, `npm i -g @synthryn/sypi@latest` for npm, and in a source checkout
+  requests the dist-tags of `@synthryn/sypi` from `registry.npmjs.org`. That is the only request,
+  it sends nothing about you or your work, and a failed request is silent. When `latest` (`next`
+  on a nightly build) is newer than your version, the toast names it, the release page, and the
+  command that upgrades your install: `brew upgrade sypi` for Homebrew,
+  `npm i -g @synthryn/sypi@latest` for npm, and in a source checkout
   `git pull && pnpm install --frozen-lockfile && pnpm run build`. Switch `update.check` off to
   make no request. Offline mode (`privacy.offline`) skips the check too.
 - **Release notes after an update** (`startup.changelog`, `once` by default). The first start

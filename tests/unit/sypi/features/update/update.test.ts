@@ -13,10 +13,9 @@ const NOW = 10 * 24 * 3600 * 1000;
 
 function setup(options: {
   readonly installed: string;
-  readonly tags?: readonly string[];
+  readonly tags?: Readonly<Record<string, string>>;
   readonly check?: boolean;
   readonly offline?: boolean;
-  readonly channel?: "stable" | "beta";
   readonly changelog?: "off" | "once";
   readonly seed?: Record<string, unknown>;
 }) {
@@ -32,7 +31,7 @@ function setup(options: {
     () => ({ enabled: true, max: 10, stickyErrors: false }) as never,
   );
   const fetchTags = vi.fn<() => Promise<Response>>(() =>
-    Promise.resolve(Response.json((options.tags ?? []).map((name) => ({ name })))),
+    Promise.resolve(Response.json(options.tags ?? {})),
   );
   const feature = updateFeature({
     settings,
@@ -44,7 +43,6 @@ function setup(options: {
   const config = createStore({
     update: {
       check: options.check ?? true,
-      channel: options.channel ?? "stable",
       changelog: options.changelog ?? "once",
     },
     privacy: { offline: options.offline ?? false },
@@ -58,10 +56,10 @@ describe("update toast", () => {
   it("names the newer version and the command, then waits a day", async () => {
     const { settings, fetchTags, shown, stop } = setup({
       installed: "0.5.0",
-      tags: ["v0.5.0", "v0.5.1", "v0.6.0-beta.20260816.6a00fcae"],
+      tags: { latest: "0.5.1", next: "0.5.1-next.20261221" },
     });
     await vi.waitFor(() => expect(shown()).toHaveLength(1));
-    expect(shown()[0]).toContain("v0.5.1");
+    expect(shown()[0]).toContain("0.5.1 (you have");
     expect(shown()[0]).toContain("pnpm run build");
     expect(settings.get(updateDefinitions.lastCheck)).toBe(NOW);
     stop();
@@ -69,7 +67,7 @@ describe("update toast", () => {
     // A second start the same day makes no request (the control above did).
     const again = setup({
       installed: "0.5.0",
-      tags: ["v0.5.1"],
+      tags: { latest: "0.5.1" },
       seed: { "update.lastCheck": NOW - 1000 },
     });
     await new Promise((r) => setTimeout(r, 30));
@@ -78,29 +76,26 @@ describe("update toast", () => {
     expect(fetchTags).toHaveBeenCalledTimes(1);
   });
 
-  it("offers a beta build only on the beta channel", async () => {
-    const stable = setup({ installed: "0.5.0", tags: ["v0.6.0-beta.20260816.6a00fcae"] });
-    await vi.waitFor(() => expect(stable.fetchTags).toHaveBeenCalled());
-    expect(stable.shown()).toEqual([]);
-    const beta = setup({
-      installed: "0.5.0",
-      channel: "beta",
-      tags: ["v0.6.0-beta.20260816.6a00fcae"],
-    });
-    await vi.waitFor(() => expect(beta.shown()).toHaveLength(1));
+  it("offers the next tag only to a nightly", async () => {
+    const tags = { latest: "0.5.0", next: "0.5.1-next.20261221" };
+    const release = setup({ installed: "0.5.0", tags });
+    await vi.waitFor(() => expect(release.fetchTags).toHaveBeenCalled());
+    expect(release.shown()).toEqual([]);
+    const nightly = setup({ installed: "0.5.1-next.20261220", tags });
+    await vi.waitFor(() => expect(nightly.shown()).toHaveLength(1));
   });
 
   it("makes no request when opted out", async () => {
-    const off = setup({ installed: "0.5.0", check: false, tags: ["v9.0.0"] });
+    const off = setup({ installed: "0.5.0", check: false, tags: { latest: "9.0.0" } });
     await new Promise((r) => setTimeout(r, 30));
     expect(off.fetchTags).not.toHaveBeenCalled();
   });
 
   it("makes no request in offline mode, and does online", async () => {
-    const offline = setup({ installed: "0.5.0", offline: true, tags: ["v9.0.0"] });
+    const offline = setup({ installed: "0.5.0", offline: true, tags: { latest: "9.0.0" } });
     await new Promise((r) => setTimeout(r, 30));
     expect(offline.fetchTags).not.toHaveBeenCalled();
-    const online = setup({ installed: "0.5.0", tags: ["v9.0.0"] });
+    const online = setup({ installed: "0.5.0", tags: { latest: "9.0.0" } });
     await vi.waitFor(() => expect(online.fetchTags).toHaveBeenCalled());
   });
 

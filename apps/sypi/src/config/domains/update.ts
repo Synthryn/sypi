@@ -8,21 +8,12 @@ import {
 
 const ui = (label: string) => ({ tab: "Behaviour", group: "Updates", label });
 
-export const UPDATE_CHANNELS = ["stable", "beta"] as const;
-
 const updateCheck = boolSetting({
   id: "update.check",
   default: true,
   description:
-    "At most once a day, ask the project's release server (git.jarodschupp.com) which version is newest and show a toast when yours is older. Nothing is downloaded or installed; the toast names the command to upgrade yourself. Off makes no request. Offline mode also skips it.",
+    "At most once a day, ask the npm registry which version is newest and show a toast when yours is older. Nothing is downloaded or installed; the toast names the command to upgrade yourself. Off makes no request. Offline mode also skips it.",
   ui: ui("Check for a new version"),
-});
-const updateChannel = choiceSetting({
-  id: "update.channel",
-  default: "stable",
-  options: UPDATE_CHANNELS,
-  description: "stable offers only releases; beta also offers pre-release builds.",
-  ui: ui("Update channel"),
 });
 const updateLastCheck = intSetting({
   id: "update.lastCheck",
@@ -53,17 +44,10 @@ const startupLastVersion = textSetting({
   ui: ui("Last started version (kept by SyPi)"),
 });
 
-export const UPDATE_SETTINGS = [
-  updateCheck,
-  updateChannel,
-  updateLastCheck,
-  startupChangelog,
-  startupLastVersion,
-];
+export const UPDATE_SETTINGS = [updateCheck, updateLastCheck, startupChangelog, startupLastVersion];
 
 export const updateDefinitions = {
   check: updateCheck,
-  channel: updateChannel,
   lastCheck: updateLastCheck,
   changelog: startupChangelog,
   lastVersion: startupLastVersion,
@@ -71,7 +55,6 @@ export const updateDefinitions = {
 
 export interface UpdateConfig {
   readonly check: boolean;
-  readonly channel: (typeof UPDATE_CHANNELS)[number];
   readonly changelog: "off" | "once";
   /** Kept by SyPi; live so a settings reload shows what the last check and start wrote. */
   readonly lastCheck: number;
@@ -80,7 +63,6 @@ export interface UpdateConfig {
 
 export const updateConfig = (get: <T>(definition: SettingDefinition<T>) => T): UpdateConfig => ({
   check: get(updateCheck),
-  channel: get(updateChannel),
   changelog: get(startupChangelog),
   lastCheck: get(updateLastCheck),
   lastVersion: get(startupLastVersion),

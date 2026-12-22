@@ -1,10 +1,23 @@
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 
-/** Where releases are published; the update check asks this one server, and only for its tag list. */
-export const RELEASE_HOST = "git.jarodschupp.com";
-export const TAGS_URL = `https://${RELEASE_HOST}/api/v1/repos/Synthryn/sypi/tags?limit=50`;
-export const RELEASES_URL = `https://${RELEASE_HOST}/Synthryn/sypi/releases`;
+/** The one request the update check makes: the npm registry's dist-tags for SyPi. */
+export const DIST_TAGS_URL = "https://registry.npmjs.org/-/package/@synthryn/sypi/dist-tags";
+export const RELEASES_URL = "https://github.com/Synthryn/sypi/releases";
+
+export type DistTag = "latest" | "next";
+
+/** A nightly (`….next.<date>` or `…-next.<date>`) follows `next`; every other build follows `latest`. */
+export const distTag = (version: string): DistTag =>
+  /[.-]next\./u.test(version) ? "next" : "latest";
+
+/** The version the registry's answer names for `tag`; anything else is no answer. */
+export function taggedVersion(body: unknown, tag: DistTag): string | undefined {
+  const found =
+    typeof body === "object" && body !== null ? (body as Record<string, unknown>)[tag] : 0;
+  return typeof found === "string" ? found : undefined;
+}
+
 export interface Upgrade {
   readonly command: string;
   /** A source checkout upgrades from inside itself; a package manager runs anywhere. */
@@ -13,6 +26,7 @@ export interface Upgrade {
 
 /** How to upgrade the copy of SyPi that the file `path` belongs to, told from where it is installed. */
 export function upgradeCommand(
+  tag: DistTag,
   path: string = fileURLToPath(import.meta.url),
   userHome: string = homedir(),
 ): Upgrade {
@@ -21,7 +35,7 @@ export function upgradeCommand(
     // The curl installer's prefix is not npm's global one. shortcut: a custom SYPI_PREFIX is not
     // recognised; have the installer record its prefix if that matters.
     const prefix = path.startsWith(`${userHome}/.local/lib/`) ? " --prefix ~/.local" : "";
-    return { command: `npm i -g${prefix} @synthryn/sypi@latest`, checkout: false };
+    return { command: `npm i -g${prefix} @synthryn/sypi@${tag}`, checkout: false };
   }
   return {
     command: "git pull && pnpm install --frozen-lockfile && pnpm run build",
@@ -61,30 +75,11 @@ export function compareVersions(a: string, b: string): number | undefined {
   return 0;
 }
 
-/** The newest tag for the channel: stable takes only tags without a pre-release part, beta takes every version tag. */
-export function newestTag(tags: readonly string[], channel: "stable" | "beta"): string | undefined {
-  let best: string | undefined;
-  for (const tag of tags) {
-    const parsed = parse(tag);
-    if (parsed === undefined || (channel === "stable" && parsed.pre.length > 0)) continue;
-    if (best === undefined || compareVersions(tag, best) === 1) best = tag;
-  }
-  return best;
-}
-
-/** The tags the server's answer lists; anything else is no answer. */
-export function tagNames(body: unknown): string[] {
-  if (!Array.isArray(body)) return [];
-  return body.flatMap((entry: unknown) =>
-    typeof entry === "object" &&
-    entry !== null &&
-    typeof (entry as { name?: unknown }).name === "string"
-      ? [(entry as { name: string }).name]
-      : [],
-  );
-}
-
-export const releaseUrl = (tag: string): string => `${RELEASES_URL}/tag/${encodeURIComponent(tag)}`;
+/** The release notes of a version. Nightlies have no release of their own. */
+export const releaseUrl = (version: string): string =>
+  distTag(version) === "next"
+    ? RELEASES_URL
+    : `${RELEASES_URL}/tag/v${encodeURIComponent(version)}`;
 
 /** Whether the daily version check is due. */
 export function checkDue(input: {
