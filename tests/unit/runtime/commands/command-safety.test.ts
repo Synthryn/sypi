@@ -7,6 +7,7 @@ import { matchedDenyPattern } from "../../../../packages/runtime/src/commands/co
 import {
   commandPieces,
   splitAndChain,
+  UNRECOGNISED_WRAPPER,
 } from "../../../../packages/runtime/src/commands/compound-command.ts";
 import { criticalCommandReason } from "../../../../packages/runtime/src/commands/critical-command.ts";
 import {
@@ -425,5 +426,45 @@ describe("git guard", () => {
     expect(refusal(main, ["rebase", "main"], { ...deny, allow: ["rebase"] })).toContain(
       "deny list",
     );
+  });
+});
+
+const spent = (script: string, work = 1_000_000) => {
+  const budget = { work, depth: 0 };
+  const pieces = commandPieces("/bin/sh", ["-c", script], budget);
+  return { gaveUp: pieces.some(([head]) => head === UNRECOGNISED_WRAPPER), budget, pieces };
+};
+const heredocs = (levels: number): string =>
+  levels === 0 ? "x" : `"$(<<a${levels}\n${heredocs(levels - 1)}\na${levels}\n)"`;
+
+describe("parsing is bounded", () => {
+  it.each([
+    ["nested heredocs", heredocs(30)],
+    ["nested substitutions", `echo ${"$(".repeat(5000)}x${")".repeat(5000)}`],
+    ["nested parameter expansions", `echo ${"${x:-".repeat(5000)}${"}".repeat(5000)}`],
+    ["repeated here-strings", `sh <<<'${"a ".repeat(4000)}' ${"{ sh ".repeat(4000)}`],
+    ["many here-strings", `${"<<<a ".repeat(2000)}${"sh { ".repeat(2000)}`],
+  ])("gives %s to a person", (_, script) => {
+    expect(spent(script).gaveUp).toBe(true);
+  });
+
+  it("stops at the first overdraft", () => {
+    const script = heredocs(30);
+    const { budget } = spent(script, 10_000);
+    expect(budget.work).toBeLessThan(0);
+    expect(budget.work).toBeGreaterThan(-script.length);
+  });
+
+  it("reads a long ordinary script on a small share of the budget", () => {
+    const script = `git commit -m "$(cat <<'EOF'\n${"a line of text\n".repeat(2000)}EOF\n)"`;
+    const { gaveUp, budget } = spent(script);
+    expect(gaveUp).toBe(false);
+    expect(budget.work).toBeGreaterThan(800_000);
+  });
+
+  it("reads unclosed braces and long flag words in one pass", () => {
+    // Either takes minutes if a pattern backtracks over it.
+    expect(spent(`echo {${",".repeat(300_000)}`).gaveUp).toBe(false);
+    expect(critical("/bin/bash", `-${"c".repeat(300_000)}!`)).toBeUndefined();
   });
 });

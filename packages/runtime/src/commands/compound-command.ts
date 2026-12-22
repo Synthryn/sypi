@@ -17,6 +17,25 @@ const INTERPRETER =
 /** Shell syntax that changes what a word means; an unquoted one makes a chain too opaque to match. */
 const UNSAFE_UNQUOTED = new Set("<>();`$*?[{~#!\\\n");
 const MAX_DEPTH = 3;
+/** Characters one `commandPieces` call may scan: many passes over the longest command action. */
+const MAX_WORK = 1_000_000;
+const MAX_NESTING = 64;
+
+/** What one `commandPieces` call has left to scan, and how deep in itself the parser is. */
+export interface ParseBudget {
+  work: number;
+  depth: number;
+}
+const SPENT = Symbol("parse budget spent");
+
+function spend(budget: ParseBudget, work: number): void {
+  budget.work -= work;
+  if (budget.work < 0) throw SPENT;
+}
+
+function descend(budget: ParseBudget): void {
+  if (++budget.depth > MAX_NESTING) throw SPENT;
+}
 
 /** `name` as the disk matches a program: macOS volumes ignore case by default. */
 export function foldCase(name: string): string {
@@ -129,8 +148,11 @@ function looseWords(
   dialect: Dialect,
   pieces: string[][],
   strict: boolean,
+  budget: ParseBudget,
   prose = false,
 ): void {
+  spend(budget, script.length + 1);
+  descend(budget);
   const heredocs: {
     delimiter: string;
     stripTabs: boolean;
@@ -151,13 +173,20 @@ function looseWords(
 
   /** Skips the expansion starting at `i`, scanning the commands in it; returns its last index. */
   const expansion = (i: number, inQuotes: boolean): number => {
+    descend(budget);
+    const end = expanded(i, inQuotes);
+    budget.depth--;
+    return end;
+  };
+
+  const expanded = (i: number, inQuotes: boolean): number => {
     if (script[i] === "`") {
       let end = i + 1;
       while (end < script.length && script[end] !== "`") end += script[end] === "\\" ? 2 : 1;
       if (end >= script.length) lost();
       const body = script.slice(i + 1, end);
       const inner = body.replace(inQuotes ? /\\([\\`$"])/gu : /\\([\\`$])/gu, "$1");
-      looseWords(inner, dialect, pieces, strict);
+      looseWords(inner, dialect, pieces, strict, budget);
       return end;
     }
     if (script[i] !== "$") return i;
@@ -235,10 +264,11 @@ function looseWords(
       // A body may feed a shell, and must not open a quote in the script around it. Only one a
       // shell reads on its stdin has to parse as a script.
       const body = lines.join("\n");
+      spend(budget, owner.length);
       const program = normalizePiece(owner)[0];
       const fed = program !== undefined && SHELLS.has(foldCase(basename(program)));
-      looseWords(body, dialect, pieces, strict && fed);
-      if (!literal) looseWords(body, dialect, pieces, false, true);
+      looseWords(body, dialect, pieces, strict && fed, budget);
+      if (!literal) looseWords(body, dialect, pieces, false, budget, true);
     }
     return i;
   };
@@ -272,7 +302,10 @@ function looseWords(
         pieces.push(words);
         const head = normalizePiece(words)[0];
         if (head !== undefined && SHELLS.has(foldCase(basename(head))))
-          for (const text of input) pieces.push([head, "-c", text]);
+          for (const text of input) {
+            spend(budget, text.length + 1);
+            pieces.push([head, "-c", text]);
+          }
         if (strict && head !== undefined && opaque.has(head))
           pieces.push([UNRECOGNISED_WRAPPER, ...words]);
       }
@@ -310,7 +343,7 @@ function looseWords(
         }
       }
       reserved &&= plain && RESERVED_WORDS.has(text);
-      if (!inTest && /\{[^{}]*(?:,|\.\.)[^{}]*\}|^=./u.test(seen)) opaque.add(text);
+      if (!inTest && expands(seen)) opaque.add(text);
       words.push(text);
       if (closes) flush();
     };
@@ -414,6 +447,16 @@ function looseWords(
   // An unquoted heredoc body is text in which only substitutions run.
   if (prose) doubleQuoted(0, "");
   else code(0, "");
+  budget.depth--;
+}
+
+/** Whether a word's unquoted characters hold a brace or zsh `=` expansion. */
+function expands(seen: string): boolean {
+  if (seen.length > 1 && seen.startsWith("=")) return true;
+  // Each group ends at the next brace, so an unclosed one costs a single pass.
+  return (seen.match(/\{[^{}]*\}/gu) ?? []).some(
+    (group) => group.includes(",") || group.includes(".."),
+  );
 }
 
 /**
@@ -550,8 +593,18 @@ export function gitArguments(args: readonly string[]): {
  * The command and every command a shell script it runs could start, normalized: the argv a safety
  * check should look at. A direct command is its own single piece.
  */
-export function commandPieces(executable: string, argv: readonly string[]): string[][] {
-  return piecesOf(executable, argv, "", 0);
+export function commandPieces(
+  executable: string,
+  argv: readonly string[],
+  budget: ParseBudget = { work: MAX_WORK, depth: 0 },
+): string[][] {
+  try {
+    return piecesOf(executable, argv, "", 0, budget);
+  } catch (error) {
+    if (error !== SPENT) throw error;
+    const direct = normalizePiece([executable, ...argv]);
+    return [direct, [UNRECOGNISED_WRAPPER, ...direct]];
+  }
 }
 
 /** `commandPieces` for a command started by the shell named `shell`, `depth` scripts down. */
@@ -560,6 +613,7 @@ function piecesOf(
   argv: readonly string[],
   shell: string,
   depth: number,
+  budget: ParseBudget,
 ): string[][] {
   const direct = normalizePiece([executable, ...argv]);
   const [head = executable, ...args] = direct;
@@ -572,7 +626,7 @@ function piecesOf(
   if (depth >= MAX_DEPTH) return [direct, ...nested];
   const look = (piece: readonly string[]) => {
     const [program, ...rest] = normalizePiece(piece);
-    if (program !== undefined) nested.push(...piecesOf(program, rest, own, depth + 1));
+    if (program !== undefined) nested.push(...piecesOf(program, rest, own, depth + 1, budget));
   };
   for (const script of scripts) {
     const zsh = own === "zsh";
@@ -580,7 +634,7 @@ function piecesOf(
     const both = !zsh && own !== "bash" && /&>|\$['[]/u.test(script);
     for (const posix of both ? [false, true] : [false]) {
       const found: string[][] = [];
-      looseWords(script, { posix, tightBraces: zsh }, found, true);
+      looseWords(script, { posix, tightBraces: zsh }, found, true, budget);
       found.forEach(look);
     }
   }
@@ -617,7 +671,7 @@ function scriptsOf(
       };
     }
   }
-  const flag = argv.findIndex((arg) => /^-[A-Za-z]*c[A-Za-z]*$/u.test(arg));
+  const flag = argv.findIndex((arg) => /^-[A-Za-z]+$/u.test(arg) && arg.includes("c"));
   if (flag < 0) return only([]);
   const scripts: string[] = [];
   // The script is the first operand after `-c`; more options may stand between them.
