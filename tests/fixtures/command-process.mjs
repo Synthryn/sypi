@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 
 const mode = process.argv[2];
 const fixturePath = fileURLToPath(import.meta.url);
-const watchdogMs = 15_000;
+// Orphan guard only, far past any test: the processes are ended by their owner.
+const watchdogMs = 60_000;
 
 if (mode === "normal") {
   process.stdout.write(`normal:${process.cwd()}:${process.env["SYPI_COMMAND_FIXTURE"] ?? ""}\n`);

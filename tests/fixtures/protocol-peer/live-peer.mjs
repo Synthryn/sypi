@@ -33,7 +33,7 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
     argv: ["-e", "process.exit(0)"],
     cwd: process.cwd(),
     env: { NODE_OPTIONS: "--inspect-brk=0" },
-    deadlineMs: 10000,
+    deadlineMs: 60_000,
     maxStdoutBytes: 4096,
     maxStderrBytes: 4096,
     maxPendingStdinBytes: 16,
@@ -55,7 +55,8 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
   });
 } else if (mode === "runner-blocked") {
   let count = 0;
-  const watchdog = setTimeout(() => process.exit(2), 3000);
+  // Alive until its owner ends it; the exit is only an orphan guard, far past any test.
+  const watchdog = setTimeout(() => process.exit(2), 60_000);
   process.on("SIGUSR1", () => {
     clearTimeout(watchdog);
     process.stdin.on("data", (bytes) => {
@@ -74,7 +75,7 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
       : "process.on('SIGTERM',()=>{});";
   const child = spawn(
     process.execPath,
-    ["-e", `${code}setTimeout(()=>process.exit(2),2500);process.send(process.pid);`],
+    ["-e", `${code}setTimeout(()=>process.exit(2),60000);process.send(process.pid);`],
     { stdio: ["ignore", "inherit", "inherit", "ipc"] },
   );
   child.once("message", (pid) => {
@@ -85,6 +86,7 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
   const contributionMode = JSON.parse(process.argv[5]);
   const pending = new Map();
   const held = new Map();
+  const heldHooks = new Map();
   const heldResults = new Map();
   const heldEffects = new Map();
   const effectBarriers = new Map();
@@ -347,8 +349,9 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
               status: "completed",
               output,
             });
-          // A held request lets a test stop the turn while the hook is still running.
-          if (input.instructions?.some((text) => text.includes("Hold."))) setTimeout(answer, 3_000);
+          // Held until the host cancels, so a test can stop the turn or time out while the hook runs.
+          if (input.instructions?.some((text) => text.includes("Hold.")))
+            heldHooks.set(frame.params.invocationId, answer);
           else answer();
           return;
         }
@@ -493,6 +496,10 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
             result;
           observe(frame);
         }
+      } else if (frame.method === "plugin.cancel" && heldHooks.has(frame.params.invocationId)) {
+        reply(frame, { instanceId, invocationId: frame.params.invocationId, status: "accepted" });
+        heldHooks.get(frame.params.invocationId)();
+        heldHooks.delete(frame.params.invocationId);
       } else if (frame.method === "plugin.cancel" && heldEffects.has(frame.params.invocationId)) {
         const heldEffect = heldEffects.get(frame.params.invocationId);
         heldEffect.cancelled = true;

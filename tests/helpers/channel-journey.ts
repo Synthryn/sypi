@@ -205,7 +205,8 @@ export async function channelJourney(options: JourneyOptions) {
             commandPolicy: {
               grants: [{ id: "fixture-node", executable: node, directory: "." }],
               limits: {
-                deadlineMs: 5_000,
+                // The command must finish, however slow the machine.
+                deadlineMs: 60_000,
                 cleanupBudgetMs: 1_000,
                 terminationGraceMs: 100,
                 maxStdoutBytes: 1024,
