@@ -37,7 +37,7 @@ function fixture(plugins) {
   file("node_modules/yaml/index.js");
   file("node_modules/eventsource-parser/dist/index.js");
   file("node_modules/smol-toml/dist/index.js");
-  file(".forgejo/workflows/ci.yml", WORKFLOW);
+  file(".github/workflows/ci.yml", WORKFLOW);
   file(
     "tests/integration/reader.test.ts",
     'import { read } from "../../plugins/reader/src/read.ts";\nresolve(".cache/catalog/sypi-reader-0.1.0.tgz");',

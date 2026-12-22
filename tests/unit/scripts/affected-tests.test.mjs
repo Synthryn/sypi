@@ -153,7 +153,7 @@ void test("a change no test reaches widens instead of passing with zero tests", 
 void test("shared, protocol, CI, config, dependency and unknown paths widen", () => {
   const cases = [
     ["packages/protocol/src/contract.ts", "export const contract = 2;\n"],
-    [".forgejo/workflows/ci.yml", "name: CI\n"],
+    [".github/workflows/ci.yml", "name: CI\n"],
     ["scripts/test.mjs", "// runner\n"],
     ["package.json", '{"type":"module","private":true,"x":1}\n'],
     ["vitest.base.ts", "export default {};\n"],
@@ -245,7 +245,7 @@ void test("a broad change runs its checks, then fails with one line naming the f
   const f = fixture();
   try {
     write(f.root, "apps/sypi/src/view.ts", "export const view = 1; // edit\n");
-    write(f.root, ".forgejo/workflows/ci.yml", "name: CI\n");
+    write(f.root, ".github/workflows/ci.yml", "name: CI\n");
     commitAll(f.root);
     const result = check(f.root);
     assert.equal(result.status, 2, result.stderr);

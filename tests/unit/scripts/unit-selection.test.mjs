@@ -81,7 +81,7 @@ void test("anything the walk cannot attribute to a test runs the full suite and 
   try {
     const cases = [
       [["scripts/test-unit.mjs"], /scripts/u],
-      [[".forgejo/workflows/ci.yml"], /CI workflow/u],
+      [[".github/workflows/ci.yml"], /CI workflow/u],
       [["catalog/packages.json"], /catalog/u],
       [["packages/protocol/src/events.ts"], /protocol/u],
       [["pnpm-lock.yaml"], /manifest/u],

@@ -14,7 +14,7 @@ import { compare, documentationPath } from "./affected-tests.mjs";
 
 // Inputs every test sees without naming them: the graph cannot attribute their effect to a file.
 const FULL = [
-  [/^\.(?:forgejo|github)\//u, "CI workflow"],
+  [/^\.github\//u, "CI workflow"],
   [/^scripts\//u, "scripts: CI, test runner, build or packaging"],
   [/^catalog\//u, "plugin catalog"],
   [/^packages\/protocol\//u, "protocol contract"],

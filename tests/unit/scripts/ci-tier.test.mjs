@@ -9,7 +9,7 @@ import test from "node:test";
 
 const parse = createRequire(import.meta.url)("yaml").parse;
 const workflow = parse(
-  readFileSync(new URL("../../../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../.github/workflows/ci.yml", import.meta.url), "utf8"),
 );
 const tierStep = workflow.jobs.check.steps.find((step) => step.name === "select fixed branch tier");
 

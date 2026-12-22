@@ -8,7 +8,7 @@ import test from "node:test";
 
 const parse = createRequire(import.meta.url)("yaml").parse;
 const workflow = parse(
-  readFileSync(new URL("../../../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../.github/workflows/ci.yml", import.meta.url), "utf8"),
 );
 const step = workflow.jobs.check.steps.find((s) => s.name === "record changed-path classification");
 

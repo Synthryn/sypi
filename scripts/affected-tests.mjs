@@ -74,7 +74,7 @@ export function documentationPath(path) {
 // Paths whose effect is not captured by a static importer graph: shared/protocol/security/native/
 // packaging/toolchain/dependency/CI/classifier inputs always need the broader qualification.
 const WIDENING = [
-  [/^\.(?:forgejo|github)\//u, "CI workflow"],
+  [/^\.github\//u, "CI workflow"],
   [/^scripts\//u, "scripts: CI, classifier, test runner, installer or packaging"],
   [
     /(?:^|\/)package(?:-lock)?\.json$|(?:^|\/)(?:\.npmrc|\.nvmrc|\.node-version|\.tool-versions|mise\.toml)$/u,

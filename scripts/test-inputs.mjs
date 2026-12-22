@@ -9,7 +9,7 @@ import { dirname, join, resolve } from "node:path";
 const MAX_FILES = 5000;
 const SOURCE = /\.(?:[cm]?js|json|d\.ts)$/u;
 const ROOT_PACKAGES = ["yaml", "eventsource-parser", "tar", "smol-toml"];
-const WORKFLOW = ".forgejo/workflows/ci.yml";
+const WORKFLOW = ".github/workflows/ci.yml";
 const PLUGIN_TEST = /--files plugins\/([a-z0-9-]+)\//gu;
 const SELECTED_TEST = /--files ((?:tests|apps|packages|plugins)\/\S+)/gu;
 const PLUGIN_IMPORT = /["'](?:\.\.\/)+plugins\/([a-z0-9-]+)\//gu;
