@@ -1,6 +1,6 @@
 import { BLOCKED_SESSION_TITLE } from "../../../../packages/protocol/src/blocked-session.ts";
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
-import { object, result } from "../../../helpers/service-provider-rpc.ts";
+import { notification, object, result } from "../../../helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,25 +35,12 @@ async function rpc(client: PrivateLocalConnection, method: string, params: Contr
   );
 }
 
-function terminal(client: PrivateLocalConnection, submissionId: string): Promise<ControlObject> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timeout = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error("timed out waiting for Azure Responses completion"));
-    }, 5_000);
-    unsubscribe = client.onFrame((frame) => {
-      const envelope = parseRpcEnvelope(frame);
-      if (envelope.kind !== "notification" || envelope.method !== "runtime.session.terminal")
-        return;
-      const params = object(envelope.params);
-      if (params["submissionId"] !== submissionId) return;
-      clearTimeout(timeout);
-      unsubscribe?.();
-      resolve(params);
-    });
-  });
-}
+const terminal = (client: PrivateLocalConnection, submissionId: string) =>
+  notification(
+    client,
+    "runtime.session.terminal",
+    (notice) => object(notice.params)["submissionId"] === submissionId,
+  ).then((notice) => object(notice.params));
 
 function event(type: string, fields: ControlObject): string {
   return `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;

@@ -263,9 +263,7 @@ describe("command collisions", () => {
     const frame = await framesWhileScrolling(m.view, m.settle, "Permissions");
     expect(frame).toContain("Name clash");
     expect(frame).toContain("profile work: /status also offered by fixture/neighbor:status");
-    expect((await held.source.list()).ok && (await held.source.list())).toMatchObject({
-      installed: [],
-    });
+    expect(await held.source.list()).toMatchObject({ ok: true, installed: [] });
     const quiet = await mount(source());
     await press(quiet, /^Install from path…$/u);
     await quiet.view.user.keyboard("/ext/clock");
@@ -288,15 +286,13 @@ describe("plugin order and layout", () => {
     const available = inMemoryPluginProfile({ order: [], available: [a, b] });
     const n = await mount(source(), {}, available);
     expect(n.view.frame()).toContain("No order conflicts");
-    // Later on the first row (pointer), then apply: the draft holds the order, nothing is saved.
+    // Moves the first row later by keyboard: the draft holds the new order, nothing is saved.
     await n.view.user.keyboard("{Tab}{Tab}{Tab}{Enter}");
     await n.settle();
     expect(n.view.frame()).toContain("Resolved order: fixture/second → fixture/first");
     await press(n, /^Apply plugin order to draft$/u);
     expect(n.view.frame()).toContain("Plugin order updated in draft");
-    expect((await available.order()).ok && (await available.order())).toMatchObject({
-      order: [b, a],
-    });
+    expect(await available.order()).toMatchObject({ ok: true, order: [b, a] });
     expect(available.saved().order).toEqual([]);
     await press(n, /^Save profile changes$/u);
     expect(available.saved().order).toEqual([b, a]);

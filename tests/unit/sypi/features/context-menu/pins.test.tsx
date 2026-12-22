@@ -7,7 +7,6 @@ afterEach(unmountMenu);
 
 type Mounted = Awaited<ReturnType<typeof mountMenu>>;
 
-/** A file that is only a string, with a count of how often it was written. */
 function memoryFile(initial?: string): PinStorage & { text: string | undefined; writes: number } {
   const file = {
     text: initial,

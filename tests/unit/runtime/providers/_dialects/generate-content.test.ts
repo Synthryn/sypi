@@ -45,7 +45,7 @@ function sse(value: ControlObject, id: string, event = "candidate"): string {
   return `event: ${event}\r\nid: ${id}\r\ndata: ${JSON.stringify(value)}\r\n\r\n`;
 }
 
-function responseFrom(value: string, chunkBytes = 1, status = 200): Response {
+function responseFrom(value: string, chunkBytes = 1): Response {
   const encoded = new TextEncoder().encode(value);
   let offset = 0;
   return new Response(
@@ -60,7 +60,7 @@ function responseFrom(value: string, chunkBytes = 1, status = 200): Response {
         offset = end;
       },
     }),
-    { status, headers: { "content-type": "text/event-stream; charset=utf-8" } },
+    { headers: { "content-type": "text/event-stream; charset=utf-8" } },
   );
 }
 

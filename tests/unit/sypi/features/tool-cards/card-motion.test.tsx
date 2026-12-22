@@ -6,8 +6,6 @@ afterEach(async () => {
   await unmountCards();
 });
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 describe("tool card motion", () => {
   const read = [
     {
@@ -30,13 +28,15 @@ describe("tool card motion", () => {
         tools: { collapsedRead: true },
       });
       await toggle(m, /read/u);
-      await wait(60);
-      await m.settle();
-      expect(rowWith(m.view.frame(), "read")).toContain("\u25e2");
+      await vi.waitFor(async () => {
+        await m.settle();
+        expect(rowWith(m.view.frame(), "read")).toContain("\u25e2");
+      });
       jump = 10_000;
-      await wait(100);
-      await m.settle();
-      expect(rowWith(m.view.frame(), "read")).toContain("\u25be");
+      await vi.waitFor(async () => {
+        await m.settle();
+        expect(rowWith(m.view.frame(), "read")).toContain("\u25be");
+      });
       expect(m.view.frame()).toContain("greeting");
     } finally {
       clock.mockRestore();

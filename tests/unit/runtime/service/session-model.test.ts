@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -17,14 +17,11 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
+import { object } from "../../../helpers/service-provider-rpc.ts";
 
 type Messages = Extract<PrivateRuntimeProvider, { readonly kind: "messages" }>;
 
-function object(value: unknown): ControlObject {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("expected object");
-  return value as ControlObject;
-}
+const sessionOf = (snapshot: ControlObject) => object(snapshot["session"]);
 
 const sse = (type: string, fields: ControlObject): string =>
   `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
@@ -112,17 +109,15 @@ async function fixture() {
     clients.push(client);
     return client;
   }
-  const idle = async (client: PrivateLocalConnection) => {
-    for (let i = 0; i < 200; i++) {
-      const rows = (await rpc(client, "client.queue.snapshot"))["rows"] as ControlObject[];
-      if (
-        rows.every((row) => ["completed", "failed", "cancelled"].includes(row["state"] as string))
-      )
-        return;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error("the queue did not settle");
-  };
+  const idle = (client: PrivateLocalConnection) =>
+    vi.waitFor(
+      async () => {
+        const rows = (await rpc(client, "client.queue.snapshot"))["rows"] as ControlObject[];
+        for (const row of rows)
+          expect(["completed", "failed", "cancelled"]).toContain(row["state"]);
+      },
+      { interval: 25, timeout: 5_000 },
+    );
   let sequence = 0;
   /** Sends a message in the selected session and returns the raw answer. */
   async function send(client: PrivateLocalConnection, snapshot: ControlObject) {
@@ -138,7 +133,6 @@ async function fixture() {
       credentialReference: `cred-${name}`,
       modelReference: `ref-${name}`,
     });
-  const sessionOf = (snapshot: ControlObject) => object(snapshot["session"]);
   async function reopen(names: readonly string[]) {
     for (const client of clients.splice(0)) await client.close();
     await application.waitForActiveDispatches();
@@ -158,7 +152,6 @@ async function fixture() {
     idle,
     send,
     choose,
-    sessionOf,
     reopen,
     close,
     workspaceDirectory,
@@ -193,26 +186,26 @@ it("two sessions of one profile keep their own models across a restart", async (
     let client = await f.connect();
     const first = await f.rpc(client, "client.runtime.open");
     const profileId = object(first["profile"])["id"] as string;
-    const s1 = f.sessionOf(first)["id"] as string;
+    const s1 = sessionOf(first)["id"] as string;
     expect(await said(f, client, first)).toBe("model-a"); // the profile's default
     const picked = await f.choose(client, s1, "b");
-    expect(f.sessionOf(picked)["model"]).toMatchObject({ credentialReference: "cred-b" });
+    expect(sessionOf(picked)["model"]).toMatchObject({ credentialReference: "cred-b" });
     expect(await said(f, client, picked)).toBe("model-b");
 
     const second = await f.rpc(client, "client.session.create", { profileId });
-    const s2 = f.sessionOf(second)["id"] as string;
+    const s2 = sessionOf(second)["id"] as string;
     expect(s2).not.toBe(s1);
-    expect(f.sessionOf(second)["model"]).toBeUndefined();
+    expect(sessionOf(second)["model"]).toBeUndefined();
     const other = await f.choose(client, s2, "c");
     expect(await said(f, client, other)).toBe("model-c");
 
     await f.reopen(["b", "c"]);
     client = await f.connect();
     const back1 = await f.rpc(client, "client.session.open", { sessionId: s1 });
-    expect(f.sessionOf(back1)["model"]).toMatchObject({ modelReference: "ref-b" });
+    expect(sessionOf(back1)["model"]).toMatchObject({ modelReference: "ref-b" });
     expect(await said(f, client, back1)).toBe("model-b");
     const back2 = await f.rpc(client, "client.session.open", { sessionId: s2 });
-    expect(f.sessionOf(back2)["model"]).toMatchObject({ modelReference: "ref-c" });
+    expect(sessionOf(back2)["model"]).toMatchObject({ modelReference: "ref-c" });
     expect(await said(f, client, back2)).toBe("model-c");
   } finally {
     await f.close();
@@ -227,12 +220,12 @@ it("a model chosen in a session with no message is still there after a restart",
     const profileId = object(first["profile"])["id"] as string;
     await said(f, client, first);
     const second = await f.rpc(client, "client.session.create", { profileId });
-    const empty = f.sessionOf(second)["id"] as string;
+    const empty = sessionOf(second)["id"] as string;
     await f.choose(client, empty, "b"); // no message is sent in this session
     await f.reopen(["b"]);
     client = await f.connect();
     const resumed = await f.rpc(client, "client.runtime.open");
-    expect(f.sessionOf(resumed)).toMatchObject({
+    expect(sessionOf(resumed)).toMatchObject({
       id: empty,
       model: { credentialReference: "cred-b" },
     });
@@ -248,14 +241,14 @@ it("a later message in another session wins over an earlier model choice in an e
     let client = await f.connect();
     const first = await f.rpc(client, "client.runtime.open");
     const profileId = object(first["profile"])["id"] as string;
-    const s1 = f.sessionOf(first)["id"] as string;
+    const s1 = sessionOf(first)["id"] as string;
     const second = await f.rpc(client, "client.session.create", { profileId });
-    await f.choose(client, f.sessionOf(second)["id"] as string, "b"); // empty, but chosen first
+    await f.choose(client, sessionOf(second)["id"] as string, "b"); // empty, but chosen first
     const back = await f.rpc(client, "client.session.open", { sessionId: s1 });
     await said(f, client, back); // the last thing the user did
     await f.reopen(["b"]);
     client = await f.connect();
-    expect(f.sessionOf(await f.rpc(client, "client.runtime.open"))["id"]).toBe(s1);
+    expect(sessionOf(await f.rpc(client, "client.runtime.open"))["id"]).toBe(s1);
   } finally {
     await f.close();
   }
@@ -266,15 +259,15 @@ it("a session keeps the directory it first worked in, with its model, across a r
   try {
     let client = await f.connect();
     const first = await f.rpc(client, "client.runtime.open");
-    const id = f.sessionOf(first)["id"] as string;
-    expect(f.sessionOf(first)["cwd"]).toBe(f.workspaceDirectory);
+    const id = sessionOf(first)["id"] as string;
+    expect(sessionOf(first)["cwd"]).toBe(f.workspaceDirectory);
     await said(f, client, first);
     const picked = await f.choose(client, id, "b");
-    expect(f.sessionOf(picked)["cwd"]).toBe(f.workspaceDirectory);
+    expect(sessionOf(picked)["cwd"]).toBe(f.workspaceDirectory);
     await f.reopen(["b"]);
     client = await f.connect();
     const back = await f.rpc(client, "client.session.open", { sessionId: id });
-    expect(f.sessionOf(back)).toMatchObject({
+    expect(sessionOf(back)).toMatchObject({
       cwd: f.workspaceDirectory,
       model: { credentialReference: "cred-b" },
     });
@@ -298,7 +291,7 @@ it("an admitted message keeps the model it was admitted under", async () => {
   try {
     const client = await f.connect();
     const opened = await f.rpc(client, "client.runtime.open");
-    const sessionId = f.sessionOf(opened)["id"] as string;
+    const sessionId = sessionOf(opened)["id"] as string;
     const running = f.holdNext();
     expect((await f.send(client, opened)).kind).toBe("response");
     await running.began;
@@ -320,11 +313,11 @@ it("a session whose account is gone is refused with a reason, never served by an
     let client = await f.connect();
     const first = await f.rpc(client, "client.runtime.open");
     const profileId = object(first["profile"])["id"] as string;
-    const s1 = f.sessionOf(first)["id"] as string;
+    const s1 = sessionOf(first)["id"] as string;
     const gone = await f.choose(client, s1, "c");
     await said(f, client, gone);
     const second = await f.rpc(client, "client.session.create", { profileId });
-    const kept = await f.choose(client, f.sessionOf(second)["id"] as string, "b");
+    const kept = await f.choose(client, sessionOf(second)["id"] as string, "b");
     await said(f, client, kept);
 
     await f.reopen(["b"]); // account c is no longer available
@@ -337,7 +330,7 @@ it("a session whose account is gone is refused with a reason, never served by an
     );
     expect(f.served).toHaveLength(before);
     const control = await f.rpc(client, "client.session.open", {
-      sessionId: f.sessionOf(second)["id"] as string,
+      sessionId: sessionOf(second)["id"] as string,
     });
     expect(await said(f, client, control)).toBe("model-b");
   } finally {
@@ -351,7 +344,7 @@ it("saving the profile leaves a session's model alone, and saving as default cha
     const client = await f.connect();
     const opened = await f.rpc(client, "client.runtime.open");
     const profileId = object(opened["profile"])["id"] as string;
-    const sessionId = f.sessionOf(opened)["id"] as string;
+    const sessionId = sessionOf(opened)["id"] as string;
     await f.choose(client, sessionId, "b");
     await f.rpc(client, "client.profile.authReferences.select", {
       profileId,
@@ -366,7 +359,7 @@ it("saving the profile leaves a session's model alone, and saving as default cha
 
     await f.rpc(client, "client.session.open", { sessionId });
     const saved = await f.rpc(client, "client.session.model.default", { sessionId });
-    expect(f.sessionOf(saved)["model"]).toMatchObject({ credentialReference: "cred-b" });
+    expect(sessionOf(saved)["model"]).toMatchObject({ credentialReference: "cred-b" });
     const next = await f.rpc(client, "client.session.create", { profileId });
     expect(await said(f, client, next)).toBe("model-b");
   } finally {

@@ -51,13 +51,11 @@ it("user destination edits revoke old revisions and retain private ownership", (
         "invalid destination URL or policy",
       );
     }
-    // GET, POST, PUT, PATCH and DELETE are supported; any other method is refused.
     expect(() => store.setFromUser({ ...input, method: "HEAD" as "POST" })).toThrow(
       "invalid destination",
     );
     // A prefix names a folder: a file URL is refused, whatever the method.
     expect(() => store.setFromUser({ ...input, urlPrefix: true })).toThrow("invalid destination");
-    // PATCH is a write method like POST, and a folder prefix may be a write destination.
     const folder = store.setFromUser({
       ...input,
       id: "edits",

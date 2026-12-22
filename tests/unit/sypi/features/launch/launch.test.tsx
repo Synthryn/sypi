@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountShell } from "../../shell/testing.tsx";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
@@ -10,15 +10,17 @@ import { launchFeature } from "../../../../../apps/sypi/src/features/launch/inde
 import { look } from "../../../../../apps/sypi/src/features/launch/timeline.ts";
 
 const stops: (() => Promise<void>)[] = [];
-/** Milliseconds the animation clock is ahead of the real one: a test moves it, never waits for it. */
+const homes: string[] = [];
+/** The animation clock stands still until a test moves it, so a slow machine cannot end the intro. */
 let ahead = 0;
-const realNow = performance.now.bind(performance);
+const frozenAt = performance.now();
 beforeEach(() => {
   ahead = 0;
-  vi.spyOn(performance, "now").mockImplementation(() => realNow() + ahead);
+  vi.spyOn(performance, "now").mockImplementation(() => frozenAt + ahead);
 });
 afterEach(async () => {
   for (const stop of stops.splice(0)) await stop();
+  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
   vi.restoreAllMocks();
 });
 
@@ -26,10 +28,9 @@ async function open(
   launch: Record<string, unknown>,
   extra: Record<string, Record<string, unknown>> = {},
 ) {
-  const settings = new Settings({
-    registry: SETTINGS,
-    home: mkdtempSync(join(tmpdir(), "sypi-launch-")),
-  });
+  const home = mkdtempSync(join(tmpdir(), "sypi-launch-"));
+  homes.push(home);
+  const settings = new Settings({ registry: SETTINGS, home });
   for (const [group, table] of Object.entries({ launch, onboarding: { done: true }, ...extra })) {
     for (const [key, value] of Object.entries(table)) {
       const definition = SETTINGS.get(`${group}.${key}`);

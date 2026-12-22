@@ -205,10 +205,7 @@ it.each(["revoke", "foreign-grant"] as const)(
         isRevokedNow: () => false,
       },
       captureCustomization: (snapshot) =>
-        resolvePluginCustomization(
-          snapshot.profile,
-          fixture.dispatcher.discover({ profileId: profileId }),
-        ),
+        resolvePluginCustomization(snapshot.profile, fixture.dispatcher.discover({ profileId })),
     });
     const submit = createClientSubmitHandler({
       runtime,

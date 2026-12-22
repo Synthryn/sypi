@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import {
+  bindPruneHost,
   choose,
   observe,
   plan,
@@ -41,7 +42,6 @@ const result = (effectId: string, stdout = "x".repeat(2000)): ConversationRecord
 });
 // Turn 1: a, b. Turn 2: c. Turn 3 (current): d.
 const history = () => [user(), result("a"), result("b"), user(), result("c"), user(), result("d")];
-const all = new Set(["a", "b", "c", "d"]);
 
 it("ages results by the user messages after them", () => {
   expect(observe(history()).map((r) => [r.effectId, r.age])).toEqual([
@@ -100,25 +100,23 @@ it("a plan reports savings, and skips results it cannot take back", () => {
 
 const bound = (dropped: string[], readable: string[]) => {
   const journal = {} as never;
-  return import("../../../../packages/runtime/src/context/prune.ts").then(({ bindPruneHost }) => {
-    bindPruneHost(journal, {
-      dropped: () => new Set(dropped),
-      observe: () => undefined,
-      restorable: async () => new Set(readable),
-      drop: () => undefined,
-    });
-    return journal;
+  bindPruneHost(journal, {
+    dropped: () => new Set(dropped),
+    observe: () => undefined,
+    restorable: async () => new Set(readable),
+    drop: () => undefined,
   });
+  return journal;
 };
 
 it("a request swaps dropped results only, and auto-prune spares the current turn and unreadable originals", async () => {
   const records = history();
-  const manual = await prunedRecords(await bound(["a"], []), "s", records, { on: false, keep: 1 });
+  const manual = await prunedRecords(bound(["a"], []), "s", records, { on: false, keep: 1 });
   expect(manual.records[1]?.content).toMatchObject({ projection: { pruned: true } });
   expect(manual.records[2]).toBe(records[2]);
   expect([...manual.changed]).toEqual([records[1]?.sequence]);
 
-  const auto = await prunedRecords(await bound([], ["a", "b", "c", "d"]), "s", records, {
+  const auto = await prunedRecords(bound([], ["a", "b", "c", "d"]), "s", records, {
     on: true,
     keep: 1,
   });
@@ -131,9 +129,9 @@ it("a request swaps dropped results only, and auto-prune spares the current turn
     true,
     true,
   ]);
-  const blocked = await prunedRecords(await bound([], ["a"]), "s", records, { on: true, keep: 1 });
+  const blocked = await prunedRecords(bound([], ["a"]), "s", records, { on: true, keep: 1 });
   expect(blocked.changed.size).toBe(1);
-  const off = await prunedRecords(await bound([], all as unknown as string[]), "s", records, {
+  const off = await prunedRecords(bound([], ["a", "b", "c", "d"]), "s", records, {
     on: false,
     keep: 1,
   });
@@ -345,6 +343,6 @@ it("shake never selects the latest user turn's results or a tool call that has n
     result("b"),
     ask([{ id: "pending", name: "read", args: { path: "y" } }]),
   ];
-  const picked = await shakeSelection(await bound([], ["a", "b"]), "s", records, 0);
+  const picked = await shakeSelection(bound([], ["a", "b"]), "s", records, 0);
   expect(picked.effectIds).toEqual(["a"]);
 });

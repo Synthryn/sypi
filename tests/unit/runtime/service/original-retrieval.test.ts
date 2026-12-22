@@ -240,7 +240,6 @@ it("private user reads a retained search original under current authority", asyn
     connect,
   } = await startSearchRuntime();
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
-  let releaseRead: (() => void) | undefined;
   try {
     const user = await connect("user");
     const control = await connect("user");
@@ -577,27 +576,14 @@ it("private user reads a retained search original under current authority", asyn
     expect(await openedJournal.lastSequence()).toBe(largeSequence);
     const created = await result(user, "client.profile.create", { displayName: "Other session" });
     const otherId = text(object(object(created["result"])["profile"])["id"]);
-    let enterBothSessionReads!: () => void;
-    const bothSessionReadsStarted = new Promise<void>((resolve) => {
-      enterBothSessionReads = resolve;
-    });
-    let sessionReadEntries = 0;
-    readBarrier.path = originalPath;
-    readBarrier.remaining = 2;
-    readBarrier.entered = () => {
-      sessionReadEntries++;
-      if (sessionReadEntries === 2) enterBothSessionReads();
-    };
-    readBarrier.gate = new Promise<void>((resolve) => {
-      releaseRead = resolve;
-    });
-    const switchedRead = readOriginal("search", "search-once");
-    const switchedRangeRead = readOriginalRangeDuringBarrier("search", "search-once", 0, 16);
-    await bothSessionReadsStarted;
-    if (!releaseRead) throw new Error("read barrier release was unavailable");
-    releaseRead();
-    expect(await switchedRead).toMatchObject({ status: "available" });
-    expect(await switchedRangeRead).toMatchObject({ status: "available" });
+    const heldReads = () => [
+      readOriginal("search", "search-once"),
+      readOriginalRangeDuringBarrier("search", "search-once", 0, 16),
+    ];
+    expect(await holdTwoReads(originalPath, heldReads, async () => {})).toEqual([
+      expect.objectContaining({ status: "available" }),
+      expect.objectContaining({ status: "available" }),
+    ]);
     // Each window's own selection decides which session's originals it can read.
     await result(user, "client.profile.select", { profileId: otherId });
     await result(rangeConnection, "client.profile.select", { profileId: otherId });
@@ -617,10 +603,6 @@ it("private user reads a retained search original under current authority", asyn
     writeFileSync(originalPath, originalBytes, { mode: 0o600 });
     expect(await readOriginal("search", "search-once")).toMatchObject({ status: "available" });
     const beforeRetrieval = await openedJournal.lastSequence();
-    let entered!: () => void;
-    const started = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
     expect(await readOriginalRange("search", "search-once", 0, 16)).toMatchObject({
       status: "available",
       offset: 0,
@@ -628,24 +610,16 @@ it("private user reads a retained search original under current authority", asyn
       partial: true,
       final: false,
     });
-    readBarrier.path = originalPath;
-    readBarrier.remaining = 2;
-    let revokedReadEntries = 0;
-    readBarrier.entered = () => {
-      revokedReadEntries++;
-      if (revokedReadEntries === 2) entered();
-    };
-    readBarrier.gate = new Promise<void>((resolve) => {
-      releaseRead = resolve;
-    });
-    const pending = readOriginal("search", "search-once");
-    const pendingRange = readOriginalRangeDuringBarrier("search", "search-once", 16, 16);
-    await started;
-    await result(control, "client.file.grant.revoke", { grantId: "read" });
-    if (!releaseRead) throw new Error("read barrier release was unavailable");
-    releaseRead();
-    expect(await pending).toEqual({ status: "unavailable" });
-    expect(await pendingRange).toEqual({ status: "unavailable" });
+    expect(
+      await holdTwoReads(
+        originalPath,
+        () => [
+          readOriginal("search", "search-once"),
+          readOriginalRangeDuringBarrier("search", "search-once", 16, 16),
+        ],
+        () => result(control, "client.file.grant.revoke", { grantId: "read" }),
+      ),
+    ).toEqual([{ status: "unavailable" }, { status: "unavailable" }]);
     expect(await readOriginal("search", "search-once")).toEqual({ status: "unavailable" });
     expect(await readOriginalRange("search", "search-once", 16, 16)).toEqual({
       status: "unavailable",
@@ -701,7 +675,6 @@ it("private user reads a retained search original under current authority", asyn
       invalidRequestPeer.getSessionOriginalRange("search", "search-once", 0, 0),
     ).rejects.toThrow("invalid retained-original range");
   } finally {
-    releaseRead?.();
     readBarrier.path = "";
     readBarrier.remaining = 0;
     readBarrier.entered = undefined;

@@ -1,14 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import type { Feature } from "../../../../apps/sypi/src/features/feature.ts";
-import { mountShell } from "./testing.tsx";
-
-const lines = (name: string, count: number) => (): React.ReactElement => (
-  <div className="flex flex-col">
-    {Array.from({ length: count }, (_, i) => (
-      <span key={i}>{`${name}${i}`}</span>
-    ))}
-  </div>
-);
+import { lines, mountShell } from "./testing.tsx";
 
 /** The landing's heaviest content: artwork rows, a tall composer, a dashboard under it and an open panel. */
 const crowd = (composerRows: number): Feature => ({

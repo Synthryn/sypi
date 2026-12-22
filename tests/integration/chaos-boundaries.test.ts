@@ -281,7 +281,7 @@ it("failed install staging leaves the old generation active, callable and durabl
         expect(runtime.generations.drainStatus(generation).retired).toBe(false);
         await invoke("after-failure");
         expect(management.list().packages[0]?.binding.sha256).toBe(sha256);
-        // Permitted control: repairing storage allows a fresh review and full activation.
+        // Repairing storage allows a fresh review and full activation.
         const repaired = await management.review("user", next.artifactPath, next.sha256);
         await management.approve("user", repaired.reviewId);
         expect(management.list().generation).not.toBe(generation);

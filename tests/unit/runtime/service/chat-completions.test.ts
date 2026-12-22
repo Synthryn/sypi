@@ -1,4 +1,9 @@
-import { object, result, notification } from "../../../helpers/service-provider-rpc.ts";
+import {
+  executionFrom,
+  notification,
+  object,
+  result,
+} from "../../../helpers/service-provider-rpc.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,19 +50,6 @@ async function rpc(client: PrivateLocalConnection, method: string, params: Contr
   return parseRpcEnvelope(
     await client.sendFrame(encodeRpcRequest(method, `chat-service-${++nextRequestId}`, params)),
   );
-}
-
-function executionFrom(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const state = object(projection["state"]);
-  const submissions = state["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime snapshot omitted a ready execution");
-  }
-  const execution = object(object(submissions.at(-1))["execution"]);
-  return execution;
 }
 
 function event(value: ControlObject): string {

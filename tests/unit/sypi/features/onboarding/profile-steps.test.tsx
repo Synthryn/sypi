@@ -105,7 +105,6 @@ describe("onboarding starter and permissions", () => {
     await m.keys("{ArrowDown}");
     await forward(m, 1);
     expect(m.admin.grants.profile()).toBe("General");
-    // Back on the starter step, a different starter replaces the General profile.
     await m.keys("{ArrowLeft}");
     await m.keys("{ArrowDown}{ArrowDown}{ArrowDown}");
     await forward(m, 1);
@@ -141,13 +140,13 @@ describe("onboarding starter and permissions", () => {
         .frame()
         .split("\n")
         .find((row) => row.includes("Continue")) ?? "";
-    expect(nextRow()).not.toContain("\u25DC");
+    expect(nextRow()).not.toContain(SPINNER);
     await forward(m, 1);
     expect(m.frame()).toContain("Choose a starter");
-    expect(nextRow()).toContain("\u25DC");
+    expect(nextRow()).toContain(SPINNER);
     made.resolve();
     await until(m, "Created General");
-    expect(nextRow()).not.toContain("\u25DC");
+    expect(nextRow()).not.toContain(SPINNER);
   });
 
   it("Allow these shows it is working while the runtime allows them, and a second c sends nothing more", async () => {
@@ -278,12 +277,9 @@ describe("onboarding starter and permissions", () => {
   it("arrows pressed while the starter profile is being made each move one step on, making one profile", async () => {
     const admin = onboardingAdmin();
     const start = admin.grants.start.bind(admin.grants);
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const held = gate();
     const starts = vi.fn<typeof start>(async (...args) => {
-      await held;
+      await held.promise;
       return start(...args);
     });
     admin.grants.start = starts;
@@ -291,7 +287,7 @@ describe("onboarding starter and permissions", () => {
     await forward(m, 1);
     await m.keys("{ArrowDown}");
     await forward(m, 3);
-    release();
+    held.resolve();
     await until(m, "● General");
     expect(starts).toHaveBeenCalledTimes(1);
   });

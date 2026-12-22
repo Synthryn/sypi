@@ -25,7 +25,6 @@ import {
   nativeProvider,
 } from "../../../../packages/runtime/src/providers/registry.ts";
 
-// Every route here is `offline-tested`: synthetic fixtures in each wire's documented shapes.
 const KEY_HEADERS = ["authorization", "x-api-key", "api-key", "x-goog-api-key"];
 const NATIVE_HEADER = {
   responses: "authorization",

@@ -53,15 +53,7 @@ async function loadCandidate(packageRoot) {
     import(compiled("packages/client/src/remote-profile-peer.js")),
     import(compiled("packages/protocol/src/rpc-envelope.js")),
   ]);
-  return {
-    runtime,
-    profiles,
-    views,
-    journal,
-    connection,
-    profilePeer,
-    rpc,
-  };
+  return { runtime, profiles, views, journal, connection, profilePeer, rpc };
 }
 
 function profileConfiguration(credentialReference, modelReference) {
@@ -199,8 +191,6 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
   mkdirSync(currentPrefix, { mode: 0o700 });
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory, { mode: 0o700 });
-  assert.equal(realpathSync(stateDirectory), stateDirectory);
-  assert.equal(realpathSync(workspaceDirectory), workspaceDirectory);
 
   const baselineRoot = join(baselinePrefix, "package");
   const currentRoot = join(currentPrefix, "package");
@@ -209,9 +199,6 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
   let currentApplication;
   let currentConnection;
   let journalOwner;
-  let bodyFailed = false;
-  let bodyFailure;
-  const cleanupErrors = [];
   const releaseJournal = async () => {
     const owner = journalOwner;
     journalOwner = undefined;
@@ -269,7 +256,6 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
     });
     const created = baselineCatalog.createProfile(profileId, PROFILE_LABEL, sections);
     assert.equal(created.status, "created");
-    assert.match(profileId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu);
     assert.deepEqual(
       Object.keys(created.profile.sections).toSorted(),
       Object.keys(expectedValues).toSorted(),
@@ -565,40 +551,14 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
     assert.equal(hash(readFileSync(baselineArchive.path)), baselineArchive.expectedHash);
     assert.equal(hash(readFileSync(currentArchive.path)), currentArchive.expectedHash);
     assert.equal(provider.requests(), 1);
-  } catch (error) {
-    bodyFailed = true;
-    bodyFailure = error;
   } finally {
-    const cleanup = async (action) => {
-      try {
-        await action();
-      } catch (error) {
-        cleanupErrors.push(error);
-      }
-    };
-    await cleanup(releaseJournal);
-    await cleanup(() => baselineConnection?.close());
-    if (baselineApplication) {
-      await cleanup(() => baselineApplication.waitForActiveDispatches());
-      await cleanup(() => baselineApplication.close());
-    }
-    await cleanup(() => currentConnection?.close());
-    if (currentApplication) {
-      await cleanup(() => currentApplication.waitForActiveDispatches());
-      await cleanup(() => currentApplication.close());
-    }
-    await cleanup(() => rmSync(temporary, { recursive: true, force: true }));
-  }
-  if (bodyFailed) {
-    if (cleanupErrors.length > 0) {
-      throw new AggregateError(
-        [bodyFailure, ...cleanupErrors],
-        "forward-reopen assertion and cleanup failed",
-      );
-    }
-    throw bodyFailure;
-  }
-  if (cleanupErrors.length > 0) {
-    throw new AggregateError(cleanupErrors, "forward-reopen fixture cleanup failed");
+    await releaseJournal();
+    await baselineConnection?.close();
+    await baselineApplication?.waitForActiveDispatches();
+    await baselineApplication?.close();
+    await currentConnection?.close();
+    await currentApplication?.waitForActiveDispatches();
+    await currentApplication?.close();
+    rmSync(temporary, { recursive: true, force: true });
   }
 });

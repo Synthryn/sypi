@@ -16,7 +16,7 @@ const OPENAI = "https://api.openai.com/v1/responses";
 
 interface Conn {
   readonly socket: Socket;
-  readonly closed: Promise<number>;
+  readonly closeCode: Promise<number>;
   send(event: object): void;
   close(code: number): void;
 }
@@ -55,11 +55,11 @@ async function server(
     socket.write(
       `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
     );
-    let done!: (code: number) => void;
-    const closed = new Promise<number>((resolve) => (done = resolve));
+    let resolveCode!: (code: number) => void;
+    const closeCode = new Promise<number>((resolve) => (resolveCode = resolve));
     const conn: Conn = {
       socket,
-      closed,
+      closeCode,
       send: (event) => socket.write(frame(1, Buffer.from(JSON.stringify(event)))),
       close: (code) => socket.write(frame(8, Buffer.from([code >> 8, code & 255]))),
     };
@@ -86,7 +86,7 @@ async function server(
         );
         pending = pending.subarray(at + 4 + length);
         if (opcode === 8) {
-          done(data.length >= 2 ? data.readUInt16BE(0) : 1005);
+          resolveCode(data.length >= 2 ? data.readUInt16BE(0) : 1005);
           socket.end(frame(8, data));
           return;
         }
@@ -95,7 +95,7 @@ async function server(
         onCreate(create, conn, fake.creates.length);
       }
     });
-    socket.on("close", () => done(1006));
+    socket.on("close", () => resolveCode(1006));
   });
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
   fake.url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}`;
@@ -163,7 +163,7 @@ afterEach(async () => {
 
 const text = async (response: Response) => response.text();
 
-it("T1: with the setting off no upgrade is attempted", async () => {
+it("with the setting off no upgrade is attempted", async () => {
   fake = await server(answer("r1"));
   const send = sockets.fetch(target(fake.url), sse);
   await text(await post(send, request([user("a")])));
@@ -171,7 +171,7 @@ it("T1: with the setting off no upgrade is attempted", async () => {
   expect(sseCalls).toBe(1);
 });
 
-it("T2: an append-only conversation reuses one socket and sends only the new input", async () => {
+it("an append-only conversation reuses one socket and sends only the new input", async () => {
   sockets.set(true);
   fake = await server(answer("r1"));
   const send = sockets.fetch(target(fake.url), sse);
@@ -185,7 +185,7 @@ it("T2: an append-only conversation reuses one socket and sends only the new inp
   expect(sseCalls).toBe(0);
 });
 
-it("T3: a mutated history is sent in full without an anchor", async () => {
+it("a mutated history is sent in full without an anchor", async () => {
   sockets.set(true);
   fake = await server(answer("r1"));
   const send = sockets.fetch(target(fake.url), sse);
@@ -195,7 +195,7 @@ it("T3: a mutated history is sent in full without an anchor", async () => {
   expect(fake.creates.at(1)?.["input"]).toHaveLength(3);
 });
 
-it("T4: two refused upgrades end socket use; one refusal does not", async () => {
+it("two refused upgrades end socket use; one refusal does not", async () => {
   sockets.set(true);
   fake = await server(answer("r1"), 2);
   const send = sockets.fetch(target(fake.url), sse);
@@ -218,7 +218,7 @@ it("T4: two refused upgrades end socket use; one refusal does not", async () => 
   expect(fake.creates).toHaveLength(1);
 });
 
-it("T5: a close after the first delta names provider, model and code; one create was sent", async () => {
+it("a close after the first delta names provider, model and code; one create was sent", async () => {
   sockets.set(true);
   fake = await server((_create, conn) => {
     conn.send({ type: "response.output_text.delta", delta: "x" });
@@ -231,7 +231,7 @@ it("T5: a close after the first delta names provider, model and code; one create
   expect(sseCalls).toBe(0);
 });
 
-it("T6: previous_response_not_found is answered by one full replay in the same turn", async () => {
+it("previous_response_not_found is answered by one full replay in the same turn", async () => {
   sockets.set(true);
   fake = await server((create, conn, n) => {
     if (n === 2 && create["previous_response_id"])
@@ -253,7 +253,7 @@ it("T6: previous_response_not_found is answered by one full replay in the same t
   expect(fake.creates.at(2)?.["input"]).toHaveLength(3);
 });
 
-it("T7: another provider or endpoint stays on SSE", async () => {
+it("another provider or endpoint stays on SSE", async () => {
   sockets.set(true);
   fake = await server(answer("r1"));
   const azure = sockets.fetch(target(fake.url, { provider: "azure" }), sse);
@@ -268,7 +268,7 @@ it("T7: another provider or endpoint stays on SSE", async () => {
   expect(sseCalls).toBe(3);
 });
 
-it("T8: a silent socket after the send is stopped by the idle wait, with one create", async () => {
+it("a silent socket after the send is stopped by the idle wait, with one create", async () => {
   sockets.set(true);
   fake = await server(() => {});
   const guards: RetryGuards = {
@@ -290,7 +290,7 @@ it("T8: a silent socket after the send is stopped by the idle wait, with one cre
   expect(fake.creates).toHaveLength(1);
 });
 
-it("T9: an abort closes the socket and the next turn replays in full; an abort before open counts for nothing", async () => {
+it("an abort closes the socket and the next turn replays in full; an abort before open counts for nothing", async () => {
   sockets.set(true);
   fake = await server((_create, conn, n) => {
     if (n === 2) conn.send({ type: "response.output_text.delta", delta: "x" });
@@ -305,7 +305,7 @@ it("T9: an abort closes the socket and the next turn replays in full; an abort b
   await reader.read();
   abort.abort(new Error("cancelled"));
   await expect(reader.read()).rejects.toThrow("cancelled");
-  expect(await fake.conns.at(0)?.closed).toBeLessThan(2000);
+  expect(await fake.conns.at(0)?.closeCode).toBeLessThan(2000);
   await text(await post(send, request([user("a"), reply, user("b")])));
   expect(fake.upgrades).toBe(2);
   expect(fake.creates[2]).not.toHaveProperty("previous_response_id");
@@ -322,14 +322,14 @@ it("T9: an abort closes the socket and the next turn replays in full; an abort b
   expect(sseCalls).toBe(0);
 });
 
-it("T10: another account or key closes the old socket and starts a full replay", async () => {
+it("another account or key closes the old socket and starts a full replay", async () => {
   sockets.set(true);
   fake = await server(answer("r1"));
   await text(await post(sockets.fetch(target(fake.url), sse), request([user("a")])));
   const next = sockets.fetch(target(fake.url, { generation: 2 }), sse);
   await text(await post(next, request([user("a"), reply, user("b")])));
   expect(fake.upgrades).toBe(2);
-  expect(await fake.conns.at(0)?.closed).toBeLessThan(2000);
+  expect(await fake.conns.at(0)?.closeCode).toBeLessThan(2000);
   expect(fake.creates[1]).not.toHaveProperty("previous_response_id");
   const other = sockets.fetch(target(fake.url, { accountId: "other" }), sse);
   await text(await post(other, request([user("a"), reply, user("b"), reply, user("c")])));
@@ -337,7 +337,7 @@ it("T10: another account or key closes the old socket and starts a full replay",
   expect(fake.creates[2]).not.toHaveProperty("previous_response_id");
 });
 
-it("T11: a request made while another is in flight goes over SSE and leaves the anchor alone", async () => {
+it("a request made while another is in flight goes over SSE and leaves the anchor alone", async () => {
   sockets.set(true);
   let arrived!: (conn: Conn) => void;
   const held = new Promise<Conn>((resolve) => (arrived = resolve));
@@ -359,7 +359,7 @@ it("T11: a request made while another is in flight goes over SSE and leaves the 
   expect(fake.upgrades).toBe(1);
 });
 
-it("T12: one application's sockets outlive another application's close and setting change", async () => {
+it("one application's sockets outlive another application's close and setting change", async () => {
   fake = await server(answer("r1"));
   const other = new ResponsesSockets();
   sockets.set(true);
@@ -369,7 +369,7 @@ it("T12: one application's sockets outlive another application's close and setti
   expect(fake.upgrades).toBe(2);
   other.close();
   other.set(false);
-  expect(await fake.conns.at(1)?.closed).toBeLessThan(2000);
+  expect(await fake.conns.at(1)?.closeCode).toBeLessThan(2000);
   await text(
     await post(sockets.fetch(target(fake.url), sse), request([user("a"), reply, user("b")])),
   );
@@ -379,19 +379,19 @@ it("T12: one application's sockets outlive another application's close and setti
   expect(sseCalls).toBe(1);
 });
 
-it("T13: turning sockets off closes an open socket and the next request goes over SSE", async () => {
+it("turning sockets off closes an open socket and the next request goes over SSE", async () => {
   sockets.set(true);
   fake = await server(answer("r1"));
   const send = sockets.fetch(target(fake.url), sse);
   await text(await post(send, request([user("a")])));
   sockets.set(false);
-  expect(await fake.conns.at(0)?.closed).toBeLessThan(2000);
+  expect(await fake.conns.at(0)?.closeCode).toBeLessThan(2000);
   await text(await post(send, request([user("a"), reply, user("b")])));
   expect(sseCalls).toBe(1);
   expect(fake.creates).toHaveLength(1);
 });
 
-it("T14: turning sockets off during a reply lets it finish, then closes its socket", async () => {
+it("turning sockets off during a reply lets it finish, then closes its socket", async () => {
   sockets.set(true);
   let arrived!: (conn: Conn) => void;
   const held = new Promise<Conn>((resolve) => (arrived = resolve));
@@ -404,10 +404,10 @@ it("T14: turning sockets off during a reply lets it finish, then closes its sock
   sockets.set(false);
   for (const event of done("r1", "ok")) conn.send(event);
   expect(await text(response)).toContain('"response.completed"');
-  expect(await conn.closed).toBeLessThan(2000);
+  expect(await conn.closeCode).toBeLessThan(2000);
 });
 
-it("T15: closing the application mid-reply closes the busy socket and fails the reply", async () => {
+it("closing the application mid-reply closes the busy socket and fails the reply", async () => {
   sockets.set(true);
   let arrived!: (conn: Conn) => void;
   const held = new Promise<Conn>((resolve) => (arrived = resolve));
@@ -418,6 +418,6 @@ it("T15: closing the application mid-reply closes the busy socket and fails the 
   const response = await post(sockets.fetch(target(fake.url), sse), request([user("a")]));
   const conn = await held;
   sockets.close();
-  expect(await conn.closed).toBeLessThan(2000);
+  expect(await conn.closeCode).toBeLessThan(2000);
   await expect(text(response)).rejects.toThrow(/`gpt-5`.*closed mid-reply.*not sent again/u);
 });

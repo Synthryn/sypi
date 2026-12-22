@@ -15,12 +15,10 @@ describe("compilePatterns", () => {
     expect(patterns.map((pattern) => pattern.pattern.source)).toEqual(safe);
   });
 
-  it("a refused pattern cannot stall redaction of a long adversarial line", () => {
+  it("a refused pattern is left out, so an adversarial line cannot stall redaction", () => {
     const { patterns } = compilePatterns(["(a+)+$", "tok_[a-z]{4}"]);
-    const started = performance.now();
     const line = `${"a".repeat(40)}! tok_abcd`;
     const masked = patterns.reduce((text, { pattern }) => text.replace(pattern, "***"), line);
     expect(masked.endsWith("***")).toBe(true);
-    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

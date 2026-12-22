@@ -1,5 +1,24 @@
 import { expect, it } from "vitest";
+import type { ControlValue } from "../../../packages/protocol/src/session-contract.ts";
 import { scriptedRemotePeer } from "../../helpers/remote-peer-transport.ts";
+
+function workspaceWith(transcript: ControlValue[]) {
+  const identity = { runtimeId: "runtime", historyId: "history", sessionId: "profile" };
+  return {
+    frame: `${JSON.stringify({ kind: "snapshot", version: { major: 1, minor: 0 }, identity, cursor: "0", state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" }, recent: [] })}\n`,
+    profile: { id: "profile", label: "Work" },
+    session: { id: "profile", homeProfileId: "profile" },
+    profiles: [{ id: "profile", label: "Work", revision: "saved:1" }],
+    providerLabel: "Offline",
+    nextDestination: {
+      profileId: "profile",
+      status: "configured",
+      family: "responses",
+      model: "offline",
+    },
+    transcript,
+  };
+}
 
 it("validates history response identity, cursor, bounds and correlation", async () => {
   const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
@@ -59,7 +78,6 @@ it("validates history response identity, cursor, bounds and correlation", async 
 });
 
 it("retains canonical message metadata without treating saved status rows as anchors", async () => {
-  const identity = { runtimeId: "runtime", historyId: "history", sessionId: "profile" };
   const entries = [
     {
       id: "assistant-stopped",
@@ -85,20 +103,7 @@ it("retains canonical message metadata without treating saved status rows as anc
       canonicalMessage: true,
     },
   ];
-  const workspace = {
-    frame: `${JSON.stringify({ kind: "snapshot", version: { major: 1, minor: 0 }, identity, cursor: "0", state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" }, recent: [] })}\n`,
-    profile: { id: "profile", label: "Work" },
-    session: { id: "profile", homeProfileId: "profile" },
-    profiles: [{ id: "profile", label: "Work", revision: "saved:1" }],
-    providerLabel: "Offline",
-    nextDestination: {
-      profileId: "profile",
-      status: "configured",
-      family: "responses",
-      model: "offline",
-    },
-    transcript: entries,
-  };
+  const workspace = workspaceWith(entries);
   const { peer, response } = scriptedRemotePeer(workspace);
   expect((await peer.openWorkspace()).runtime.transcript).toEqual(entries);
   response.result = { ...workspace, transcript: [{ ...entries[0], canonicalMessage: "yes" }] };
@@ -108,7 +113,6 @@ it("retains canonical message metadata without treating saved status rows as anc
 });
 
 it("passes a tool entry's name, arguments, refusal, exit code and duration through and refuses misplaced ones", async () => {
-  const identity = { runtimeId: "runtime", historyId: "history", sessionId: "profile" };
   const tool = {
     id: "tool-1",
     kind: "tool",
@@ -131,20 +135,7 @@ it("passes a tool entry's name, arguments, refusal, exit code and duration throu
     tool: "read",
     refused: true,
   };
-  const workspace = {
-    frame: `${JSON.stringify({ kind: "snapshot", version: { major: 1, minor: 0 }, identity, cursor: "0", state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "unknown" }, recent: [] })}\n`,
-    profile: { id: "profile", label: "Work" },
-    session: { id: "profile", homeProfileId: "profile" },
-    profiles: [{ id: "profile", label: "Work", revision: "saved:1" }],
-    providerLabel: "Offline",
-    nextDestination: {
-      profileId: "profile",
-      status: "configured",
-      family: "responses",
-      model: "offline",
-    },
-    transcript: [tool, JSON.parse(JSON.stringify(running)), refused],
-  };
+  const workspace = workspaceWith([tool, JSON.parse(JSON.stringify(running)), refused]);
   const { peer, response } = scriptedRemotePeer(workspace);
   expect((await peer.openWorkspace()).runtime.transcript).toEqual(workspace.transcript);
   const misplaced = [

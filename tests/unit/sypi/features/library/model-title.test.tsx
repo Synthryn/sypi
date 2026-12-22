@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { watchTitles } from "../../../../../apps/sypi/src/features/library/model-title.ts";
 import type { RuntimeControl, SideOutcome } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { mountFeature } from "../testing.tsx";
@@ -6,6 +6,7 @@ import { FakeLibrary, fixture } from "./harness.tsx";
 
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   for (const undo of unmounts.splice(0)) await undo();
 });
 
@@ -58,6 +59,7 @@ async function mount(
     settings: { library: { titles, titleRefreshAfterPrompts } },
   });
   unmounts.push(() => m.view.unmount());
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const stop = watchTitles({
     client: m.client,
     control: () => control,
@@ -92,7 +94,7 @@ async function mount(
       { type: "run.finished", sessionId: "live", seq: 7, runId: "r1", status: "done" },
     );
     m.client.flush();
-    return new Promise((resolve) => setTimeout(resolve, 120));
+    return vi.advanceTimersByTimeAsync(120);
   };
   let runs = 1;
   /** Finishes `count` further prompts, one run each, then waits for any request to settle. */
@@ -106,7 +108,7 @@ async function mount(
       );
       m.client.flush();
     }
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await vi.advanceTimersByTimeAsync(120);
   };
   return { m, finish, stop, prompts };
 }
@@ -135,7 +137,7 @@ describe("model session titles", () => {
       { type: "approval.requested", sessionId: "live", seq: 7, approvalId: "p1", prompt: "run" },
     );
     t.m.client.flush();
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await vi.advanceTimersByTimeAsync(120);
     expect(model.asks).toHaveLength(1);
     expect(library.updates).toEqual([{ id: "live", change: { title: "Update dependencies" } }]);
     t.stop();

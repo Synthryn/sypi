@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -135,6 +135,7 @@ async function withRun<T>(
   },
   rounds: readonly (readonly ControlObject[])[],
   body: (run: {
+    readonly workspace: string;
     readonly tools: RunTools;
     readonly events: ActivityEvent[];
     readonly prompts: Prompt[];
@@ -208,6 +209,7 @@ async function withRun<T>(
     const sessionKey = todoSessionKey(scope.identity);
     try {
       return await body({
+        workspace,
         tools,
         events,
         prompts,
@@ -419,7 +421,6 @@ it("shows a job's output as readable, redacted lines", async () => {
   if (!job) throw new Error("job did not start");
   await jobs.wait({ sessionKey: "a", timeoutMs: 20_000, until: "all" });
   const range = jobs.output("a", job.jobId, { offset: 0, limit: 500 });
-  // Lines stay lines, colour codes go, secrets are masked, other control characters are written out.
   expect(range?.text).toBe("red line\napi-key=[redacted]\nbell\\u0007\n");
 });
 
@@ -474,7 +475,6 @@ it("a default wait reports a job that ended before it, once", async () => {
   // Handed over already: nothing is left to wait for, and the answer is immediate.
   const second = await jobs.wait({ sessionKey: "a", timeoutMs: 1000, until: "any" });
   expect(second).toEqual({ jobs: [], timedOut: false, aborted: false });
-  // Asking for it by id still returns it.
   const named = await jobs.wait({
     sessionKey: "a",
     jobIds: [job.jobId],
@@ -506,14 +506,12 @@ it("a job a package runs itself takes the reported output and end, and a stop re
   });
   expect(jobs.report(first?.jobId ?? "", { status: "exited", exitCode: 0 })).toBe(true);
   expect(jobs.get("session", first?.jobId ?? "")).toMatchObject({ status: "exited", exitCode: 0 });
-  // Once ended, a late report is dropped and a stop finds nothing running.
   expect(jobs.report(first?.jobId ?? "", { status: "failed" })).toBe(false);
   expect(jobs.cancel("session", first?.jobId ?? "")).toBe(false);
   expect(events.at(-1)).toMatchObject({ kind: "job.updated", status: "exited", exitCode: 0 });
 
   const second = start("watch", () => void stops.push("second"));
   const quiet = start("no stop", undefined);
-  // The cap counts package jobs too.
   expect(start("one more", undefined)).toBeUndefined();
   expect(jobs.cancel("session", quiet?.jobId ?? "")).toBe(false);
   expect(jobs.cancel("session", second?.jobId ?? "")).toBe(true);
@@ -567,18 +565,18 @@ it("moves a foreground command still running after the threshold to the backgrou
       [
         foreground(
           "c-slow",
-          "console.log('part-one'); setTimeout(() => console.log('part-two'), 1500)",
+          "console.log('part-one'); const poll = setInterval(() => { if (require('node:fs').existsSync('release')) { clearInterval(poll); console.log('part-two'); } }, 20)",
         ),
       ],
     ],
-    async ({ tools, turn, sessionKey }) => {
+    async ({ workspace, tools, turn, sessionKey }) => {
       const result = await turn();
       expect(result.toolResults[0]?.result).toMatchObject({
         status: "started",
         operation: "command",
       });
       expect(tools.jobs.list(sessionKey)[0]?.status).toBe("running");
-      // The process it was is the job: it finishes there and its whole output is kept.
+      writeFileSync(join(workspace, "release"), "");
       await vi.waitFor(() => expect(tools.jobs.list(sessionKey)[0]?.status).toBe("exited"), {
         timeout: 10_000,
       });

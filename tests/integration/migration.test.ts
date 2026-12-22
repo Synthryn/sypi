@@ -166,8 +166,6 @@ it("an independent import supports a provider-backed coding task while subscript
     const controlPeer = createRemoteProfilePeer(controlConnection);
     await peer.openWorkspace();
 
-    // Detected sources are previews: mapped, unsupported and secret handling are visible,
-    // and credential or authority values never reach the destination document.
     const settingsPreview = await previewExternalImport(join(home, ".claude", "settings.json"));
     assert.ok(settingsPreview.unsupported.length > 0, "hooks and permissions stay unsupported");
     assert.ok(!JSON.stringify(settingsPreview).includes(secret));
@@ -188,8 +186,7 @@ it("an independent import supports a provider-backed coding task while subscript
     );
     const profileId = imported.profile.id;
 
-    // Import grants no authority and binds no account: the user explicitly selects the
-    // configured destination, then saves the independent copy.
+    // Import binds no account, so the destination is selected explicitly.
     await peer.selectProfile(profileId);
     await peer.loadDraft(profileId);
     const bindings = await peer.listProviderBindings();
@@ -244,8 +241,6 @@ it("an independent import supports a provider-backed coding task while subscript
     const outcome = await terminal;
     assert.equal(outcome["status"], "completed");
 
-    // The task ran through the explicit fixture destination only and carried the imported
-    // instruction, while historical hook/server commands and source files were untouched.
     assert.equal(readFileSync(notes, "utf8"), after);
     assert.equal(requestBodies.length, 3);
     assert.ok(requestBodies[0]?.includes(instruction), "imported instructions reach the request");

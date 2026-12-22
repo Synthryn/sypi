@@ -211,7 +211,6 @@ function response(frames: readonly Uint8Array[]): Response {
 
 function toolCall(id: string, name: string, input: ControlObject): Uint8Array[] {
   const inputJson = JSON.stringify(input);
-  if (inputJson === undefined) throw new Error("synthetic Bedrock tool input was not JSON");
   const split = Math.floor(inputJson.length / 2);
   return [
     eventFrame("messageStart", { role: "assistant" }),

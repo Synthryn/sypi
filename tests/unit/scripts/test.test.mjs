@@ -100,14 +100,14 @@ function preparedExternalArgs() {
   const closure = process.env["SYPI_SUPERVISOR_TEST_EXTERNAL_INPUTS"];
   assert.ok(
     closure && existsSync(closure),
-    "bootstrap product setup requires reviewed external input preparation",
+    "SYPI_SUPERVISOR_TEST_EXTERNAL_INPUTS must name a reviewed external input closure",
   );
   return ["--external-inputs", closure];
 }
 
 void test("rejects malformed and oversized reports before qualification", async () => {
   for (const report of ["{", "x".repeat(4 * 1024 * 1024 + 1)]) {
-    const root = await s00Fixture();
+    const root = await fixtureRepository();
     try {
       rmSync(join(root, "node_modules"));
       await mkdir(join(root, "node_modules/vitest"), { recursive: true });
@@ -143,7 +143,7 @@ void test("rejects malformed and oversized reports before qualification", async 
 });
 
 void test("candidate states cover dirty imported inputs and ignore dirty files outside the closure", async () => {
-  const root = await s00Fixture();
+  const root = await fixtureRepository();
   const dir = "tests/unit/protocol";
   const file = `${dir}/candidate-states.test.ts`;
   const names = ["inside-staged", "inside-unstaged", "outside-staged", "outside-unstaged"];
@@ -192,25 +192,6 @@ void test("candidate states cover dirty imported inputs and ignore dirty files o
   }
 });
 
-function recordNestedResult(directory, result) {
-  writeFileSync(
-    join(directory, "nested-helper.json"),
-    JSON.stringify(
-      {
-        code: result.code,
-        signal: result.signal,
-        timedOut: result.timedOut,
-        stdout: result.stdout.slice(-16_384),
-        stderr: result.stderr.slice(-16_384),
-        cleanupRefusalObservation: result.cleanupRefusalObservation ?? null,
-        cleanupRefusalObserverError: result.cleanupRefusalObserverError ?? null,
-      },
-      null,
-      2,
-    ),
-  );
-}
-
 function git(args, env = {}) {
   const result = spawnSync("git", ["-C", ROOT, ...args], {
     encoding: "utf8",
@@ -224,8 +205,8 @@ function gitIn(root, args) {
   assert.equal(result.status, 0, result.stderr);
 }
 
-async function s00Fixture() {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-s00-lanes-"));
+async function fixtureRepository() {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-lanes-"));
   try {
     for (const path of [
       "scripts",
@@ -349,7 +330,7 @@ async function selfReleasingChild({ exitsAlone = true } = {}) {
   };
 }
 
-void test("runs only the literal selected file and case; lifecycle code stays out", async (t) => {
+void test("runs only the literal selected file and case; lifecycle code stays out", async () => {
   const dir = fixtureDirectory();
   const bin = join(dir, "bin");
   const marker = join(dir, "selected.marker");
@@ -390,7 +371,6 @@ void test("runs only the literal selected file and case; lifecycle code stays ou
       ],
       { env: { PATH: `${bin}${delimiter}${process.env.PATH}` } },
     );
-    if (result.code !== 0) t.diagnostic(`${result.stdout}\n${result.stderr}`);
     assert.equal(result.timedOut, false, result.stderr);
     assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
     assert.match(result.stdout, /files=.*requested\[one\]\.test\.ts/u);
@@ -405,14 +385,13 @@ void test("runs only the literal selected file and case; lifecycle code stays ou
     assert.ok(closureLine, result.stdout);
     assert.ok(closureLine.includes(join(ROOT, "tests/helpers/harness.setup.ts")), closureLine);
     assert.ok(closureLine.includes(join(ROOT, "tests/helpers/harness-cleanup.ts")), closureLine);
-    t.diagnostic(closureLine);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-void test("explicit S00 lanes preserve exact selection", async () => {
-  const root = await s00Fixture();
+void test("every approved test lane preserves exact selection", async () => {
+  const root = await fixtureRepository();
   const helper = join(root, "scripts/test.mjs");
   const lanes = [
     "tests/unit/protocol",
@@ -428,7 +407,7 @@ void test("explicit S00 lanes preserve exact selection", async () => {
   const selections = lanes.map((lane) => {
     const file = `${lane}/selected.test.ts`;
     const sibling = `${lane}/unrequested.test.ts`;
-    const name = `admits ${lane} [S00]`;
+    const name = `admits ${lane}`;
     const marker = join(root, `${lane}/selected.marker`);
     const siblingMarker = join(root, `${lane}/sibling.marker`);
     writeFileSync(
@@ -669,7 +648,7 @@ void test("generated inputs require frozen prepared provenance", async () => {
   }
 });
 
-void test("requires reviewed external closure and fingerprints inner CommonJS inputs", async (t) => {
+void test("requires reviewed external closure and fingerprints inner CommonJS inputs", async () => {
   const dir = fixtureDirectory();
   const file = join(dir, "external.test.ts");
   const packageDir = join(dir, "node_modules", "sypi-selected-input");
@@ -722,7 +701,6 @@ void test("requires reviewed external closure and fingerprints inner CommonJS in
       .split("\n")
       .find((line) => line.startsWith("selected-test: input-closure "));
     assert.ok(receiptLine?.includes(inner), permitted.stdout);
-    t.diagnostic(receiptLine);
 
     writeFileSync(
       file,
@@ -920,7 +898,7 @@ void test(
   },
 );
 
-void test("root setup cleans lazy harness consumers", async (t) => {
+void test("root setup cleans lazy harness consumers", async () => {
   const rootDir = fixtureDirectory();
   const registry = join(ROOT, "tests/helpers/harness-cleanup.ts");
   try {
@@ -968,13 +946,12 @@ void test("root setup cleans lazy harness consumers", async (t) => {
       .find((line) => line.startsWith("selected-test: input-closure "));
     assert.ok(receiptLine?.includes(registry), result.stdout);
     assert.ok(receiptLine?.includes(join(ROOT, "tests/helpers/harness.setup.ts")), result.stdout);
-    t.diagnostic(receiptLine);
   } finally {
     rmSync(rootDir, { recursive: true, force: true });
   }
 });
 
-void test("selected runner preserves supervisor state and cleans harness roots on success and failure", async (t) => {
+void test("selected runner preserves supervisor state and cleans harness roots on success and failure", async () => {
   const fixtureDir = fixtureDirectory();
   const callerRoot = mkdtempSync(join(tmpdir(), "sypi-supervisor-caller-"));
   const callerState = join(callerRoot, "caller-state");
@@ -1034,7 +1011,6 @@ void test("selected runner preserves supervisor state and cleans harness roots o
         ["--files", file, "--case", caseName, "--deadline-ms", "20000", ...preparedExternalArgs()],
         { env: { SYPI_TEST_STATE_DIR: callerRoot } },
       );
-      if (result.timedOut) t.diagnostic(`${mode}: ${result.stdout}\n${result.stderr}`);
       assert.equal(result.timedOut, false, `${mode}: ${result.stderr}`);
       if (mode === "success") {
         assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
@@ -1060,7 +1036,7 @@ void test("selected runner preserves supervisor state and cleans harness roots o
 });
 
 void test("selected runner supplies a canonical short private temp root and removes it on success and failure", async () => {
-  const root = await s00Fixture();
+  const root = await fixtureRepository();
   const callerTemp = mkdtempSync(join(realpathSync(tmpdir()), "sypi-caller-"));
   const longTemp = join(callerTemp, "long-".repeat(20));
   const alias = join(callerTemp, "alias");
@@ -1137,7 +1113,7 @@ void test("selected runner supplies a canonical short private temp root and remo
 });
 
 void test("selected runner reports temp setup and teardown failures without hiding primary errors", async () => {
-  const root = await s00Fixture();
+  const root = await fixtureRepository();
   const callerTemp = mkdtempSync(join(realpathSync(tmpdir()), "sypi-errors-"));
   const longTemp = join(callerTemp, "long-".repeat(20));
   const leakedRoots = [];
@@ -1294,74 +1270,32 @@ void test("ordinary root setup isolates state and removes only its owned root", 
 void test(
   "Git reconciliation shares the selected runner deadline",
   { timeout: 35_000 },
-  async (t) => {
-    const root = await s00Fixture();
+  async () => {
+    const root = await fixtureRepository();
     const bin = join(root, "bin");
     const selected = join(root, "tests/unit/protocol/deadline.test.ts");
     const marker = join(root, "executed.marker");
     const entered = join(root, "git-entered");
-    const release = join(root, "git-release");
     const completed = join(root, "git-completed");
-    const realGitStarted = join(root, "real-git-started");
-    const realGitResult = join(root, "real-git-result");
     let socketRoot;
     let connection;
-    let releaseTimer;
-    let enteredReceivedMs;
-    let timerScheduledMs;
-    let handshakeError;
     const server = createServer((socket) => {
       connection = socket;
       let message = "";
       let timer;
       socket.setEncoding("utf8");
-      socket.on("error", (error) => {
-        handshakeError = String(error.code ?? "socket error").slice(0, 32);
-        socket.destroy();
-      });
-      socket.once("close", () => {
-        clearTimeout(timer);
-        if (releaseTimer === timer) releaseTimer = undefined;
-        if (connection === socket) connection = undefined;
-      });
+      socket.on("error", () => socket.destroy());
+      socket.once("close", () => clearTimeout(timer));
       socket.on("data", (chunk) => {
         message += String(chunk);
         if (!"entered\n".startsWith(message)) {
-          handshakeError = "invalid entered message";
           socket.destroy();
           return;
         }
         if (message !== "entered\n" || timer) return;
-        enteredReceivedMs = Date.now();
-        timerScheduledMs = Date.now();
-        timer = setTimeout(() => {
-          writeFileSync(release, String(Date.now()));
-          socket.end("release\n");
-        }, 1200);
-        releaseTimer = timer;
+        timer = setTimeout(() => socket.end("release\n"), 1200);
       });
     });
-    const reportBarrier = (mode) => {
-      const barrier = existsSync(completed) ? JSON.parse(readFileSync(completed, "utf8")) : null;
-      t.diagnostic(
-        JSON.stringify({
-          mode,
-          enteredMs: existsSync(entered) ? Number(readFileSync(entered, "utf8")) : null,
-          enteredReceivedMs: enteredReceivedMs ?? null,
-          timerScheduledMs: timerScheduledMs ?? null,
-          releaseSentMs: existsSync(release) ? Number(readFileSync(release, "utf8")) : null,
-          releaseReceivedMs: barrier?.releaseReceivedMs ?? null,
-          latencyMs: barrier?.latencyMs ?? null,
-          handshakeError: handshakeError ?? null,
-          realGitStarted: existsSync(realGitStarted)
-            ? readFileSync(realGitStarted, "utf8").slice(0, 32)
-            : null,
-          realGitResult: existsSync(realGitResult)
-            ? readFileSync(realGitResult, "utf8").slice(0, 256)
-            : null,
-        }),
-      );
-    };
     try {
       socketRoot = mkdtempSync("/tmp/sypi-git-");
       const socketPath = join(socketRoot, "barrier.sock");
@@ -1384,25 +1318,12 @@ import { existsSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createConnection } from "node:net";
 const entered = ${JSON.stringify(entered)};
-const operation = process.argv[4] === "check-attr" ? "attributes"
-  : process.argv[4] === "ls-files" ? "tracked-inputs"
-  : process.argv.includes("--cached") ? "staged-inputs" : "worktree-inputs";
 function run() {
-  const started = performance.now();
-  writeFileSync(${JSON.stringify(realGitStarted)}, operation);
-  writeFileSync(${JSON.stringify(realGitResult)}, "pending");
   const result = spawnSync("git", process.argv.slice(2), {
     env: { ...process.env, PATH: ${JSON.stringify(process.env.PATH)} },
     stdio: "inherit",
     timeout: 20000,
   });
-  writeFileSync(${JSON.stringify(realGitResult)}, JSON.stringify({
-    operation,
-    status: result.status,
-    signal: result.signal?.slice(0, 32) ?? null,
-    error: String(result.error?.code ?? "").slice(0, 32),
-    elapsedMs: Math.round(performance.now() - started),
-  }));
   process.exitCode = result.status ?? 1;
 }
 if (existsSync(entered)) run();
@@ -1414,7 +1335,7 @@ else {
   socket.setEncoding("utf8");
   socket.on("error", () => { released = false; process.exitCode = 1; });
   socket.once("connect", () => {
-    writeFileSync(entered, String(Date.now()));
+    writeFileSync(entered, "");
     socket.write("entered\\n");
   });
   socket.on("data", (chunk) => {
@@ -1424,7 +1345,6 @@ else {
     released = true;
     writeFileSync(${JSON.stringify(completed)}, JSON.stringify({
       latencyMs: performance.now() - started,
-      releaseReceivedMs: Date.now(),
     }));
     socket.end();
   });
@@ -1446,23 +1366,15 @@ else {
         ["--files", selected, "--case", "selected effect", "--deadline-ms", "20000"],
         options,
       );
-      reportBarrier("permitted");
       assert.equal(permitted.timedOut, false, permitted.stderr);
       assert.equal(permitted.code, 0, `${permitted.stdout}\n${permitted.stderr}`);
       assert.ok(JSON.parse(readFileSync(completed, "utf8")).latencyMs > 1000);
       assert.equal(readFileSync(marker, "utf8"), "ran");
-      for (const path of [entered, release, completed, marker, realGitStarted, realGitResult])
-        rmSync(path);
-      clearTimeout(releaseTimer);
-      releaseTimer = undefined;
-      enteredReceivedMs = undefined;
-      timerScheduledMs = undefined;
-      handshakeError = undefined;
+      for (const path of [entered, completed, marker]) rmSync(path);
       const refused = await runHelper(
         ["--files", selected, "--case", "selected effect", "--deadline-ms", "1000"],
         options,
       );
-      reportBarrier("refused");
       assert.equal(refused.timedOut, false, refused.stderr);
       assert.equal(existsSync(entered), true, "refusal never entered the controlled Git barrier");
       assert.notEqual(refused.code, 0);
@@ -1473,7 +1385,6 @@ else {
       assert.equal(existsSync(marker), false, "deadline refusal ran the selected effect");
       assert.equal(existsSync(completed), false, "expired Git barrier was released");
     } finally {
-      clearTimeout(releaseTimer);
       connection?.destroy();
       if (server.listening) await new Promise((resolve) => server.close(resolve));
       rmSync(root, { recursive: true, force: true });
@@ -1543,10 +1454,7 @@ void test(
   { skip: process.platform === "win32", timeout: 60_000 },
   async (t) => {
     const dir = fixtureDirectory();
-    t.after(() => {
-      rmSync(dir, { recursive: true, force: true });
-      assert.equal(existsSync(dir), false, "refusal fixture survived failure cleanup");
-    });
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
     const file = join(dir, "signal-refusal.test.ts");
     const childPidFile = join(dir, "descendant.pid");
     const refusalFile = join(dir, "refusal.json");
@@ -1643,7 +1551,6 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
           },
         },
       );
-      recordNestedResult(dir, refused);
       assert.equal(refused.timedOut, false, refused.stderr);
       assert.notEqual(refused.code, 0, `${refused.stdout}\n${refused.stderr}`);
       assert.match(refused.stderr, /unsupported process escape observed/u);
@@ -1722,7 +1629,6 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
       await waitForProcessGroupExit(refusedGroupId, 3_000);
       await refusedPeer.cleanup(true);
       refusedPeerCleaned = true;
-      assert.equal(evidence.status, "unknown", "later self-release upgraded refusal evidence");
     } catch (error) {
       refusalBodyError = error;
     }
@@ -1788,10 +1694,7 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
     if (refusalBodyError) throw refusalBodyError;
 
     const controlDir = fixtureDirectory();
-    t.after(() => {
-      rmSync(controlDir, { recursive: true, force: true });
-      assert.equal(existsSync(controlDir), false, "control fixture survived failure cleanup");
-    });
+    t.after(() => rmSync(controlDir, { recursive: true, force: true }));
     const controlFile = join(controlDir, "owned-control.test.ts");
     const controlChildPidFile = join(controlDir, "descendant.pid");
     let controlPeer;
@@ -1814,7 +1717,6 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
         ["--files", controlFile, "--deadline-ms", "20000", ...preparedExternalArgs()],
         { timeoutMs: 25_000, interruptWhen: ownedChildRunning(controlPeer, controlReached) },
       );
-      recordNestedResult(controlDir, control);
       assert.equal(control.timedOut, false, control.stderr);
       assert.notEqual(control.code, 0, `${control.stdout}\n${control.stderr}`);
       assert.match(

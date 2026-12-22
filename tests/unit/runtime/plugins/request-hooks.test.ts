@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { PluginHostJson } from "../../../../packages/protocol/src/plugin-host-contract.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -29,6 +32,7 @@ const scope = {
   submissionId: "submission",
 };
 const read = { kind: "read" as const, callId: "call", path: "a.txt" };
+const todoDirectory = join(tmpdir(), `sypi-request-hooks-${randomUUID()}`);
 
 const refuse = (message: string | undefined) => () => ({
   status: "refused",
@@ -36,10 +40,10 @@ const refuse = (message: string | undefined) => () => ({
   ...(message === undefined ? {} : { message }),
 });
 
-/** A journal handle only for the registry that keys run tools by it; these calls never reach storage. */
+// Run tools are keyed by the journal object; these calls never reach storage.
 function tools() {
   const journal = {} as OpenJournal;
-  const runTools = new RunTools({ todos: new TodoStore("/private/tmp/sypi-request-hooks-todos") });
+  const runTools = new RunTools({ todos: new TodoStore(todoDirectory) });
   configureRunTools(journal, runTools);
   const events: Parameters<ActivitySink>[0][] = [];
   const completions: unknown[] = [];
@@ -73,7 +77,6 @@ it("a call a hook refused leaves a card naming the package and its words, and is
       run.journal,
     );
     expect(run.runTools.refusedCalls("submission")).toEqual([
-      // 2ec153ce2: the refusal keeps the tool the model called.
       { callId: "call", packageId: "frozen", tool: "read", what: "Read a.txt", message: said },
     ]);
     expect(run.events.at(-1)).toMatchObject({ kind: "tool.finished", outcome: "denied" });
@@ -211,7 +214,6 @@ it("controllers are asked in captured order and a child run is never kept going"
   expect(hasSettleControllers(child.admitted)).toBe(false);
 });
 
-/** A journal that keeps what the turn appends to the conversation; nothing else is touched. */
 function conversation() {
   const records: { recordId: string; kind: string; content: { text: string } }[] = [];
   const journal = {
@@ -219,7 +221,7 @@ function conversation() {
       appendRecord: async (record: (typeof records)[number]) => records.push(record),
     },
   } as unknown as OpenJournal;
-  const runTools = new RunTools({ todos: new TodoStore("/private/tmp/sypi-request-hooks-todos") });
+  const runTools = new RunTools({ todos: new TodoStore(todoDirectory) });
   configureRunTools(journal, runTools);
   const marked: unknown[] = [];
   runTools.onContinued = (continuation) => marked.push(continuation);

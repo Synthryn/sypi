@@ -5,7 +5,7 @@ import { mountMenu, unmountMenu } from "../features/context-menu/harness.tsx";
 
 afterEach(unmountMenu);
 
-describe("ContextMenu overlay chrome and danger item tone", () => {
+describe("context menu danger items", () => {
   it("classifies explicit danger tone and destructive actions (Delete, Remove, Stop)", () => {
     expect(isDangerMenuItem({ label: "Delete session" })).toBe(true);
     expect(isDangerMenuItem({ label: "Remove attachment" })).toBe(true);
@@ -15,7 +15,7 @@ describe("ContextMenu overlay chrome and danger item tone", () => {
     expect(isDangerMenuItem({ label: "Copy text" })).toBe(false);
   });
 
-  it("renders danger-toned menu items with data-tone=danger and runs their action on press", async () => {
+  it("runs a registered danger item on press and closes the menu", async () => {
     const m = await mountMenu();
     m.say("user-1", "user", "message to delete");
     await m.settle();
@@ -34,11 +34,7 @@ describe("ContextMenu overlay chrome and danger item tone", () => {
       await m.actions.run("contextmenu.open");
       await m.settle();
 
-      const dangerItem = m.view.getByRole("menuitem", { name: "Delete message" });
-      expect(dangerItem.name).toBe("Delete message");
-      expect(m.view.getByRole("menuitem", { name: "Copy text" })).toBeTruthy();
-
-      await m.view.user.press(dangerItem);
+      await m.view.user.press(m.view.getByRole("menuitem", { name: "Delete message" }));
       await m.settle();
       expect(ran).toEqual(["user-1"]);
       expect(m.view.queryByRole("menu")).toBeNull();

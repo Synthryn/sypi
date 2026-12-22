@@ -74,7 +74,6 @@ function checkOwnedGroup(owner) {
   assert.deepEqual(identity(owner.pid), owner, "child identity changed");
   const members = groupMembers(owner.pgid);
   assert.deepEqual(members, [owner], "unexpected group member; refuse signaling");
-  return members;
 }
 
 async function sample(index, root, temporary, fixture) {
@@ -105,15 +104,7 @@ async function sample(index, root, temporary, fixture) {
   const child = spawn(process.execPath, [childSource], {
     cwd: directory,
     detached: true,
-    env: {
-      HOME: home,
-      TMPDIR: directory,
-      LC_ALL: "C",
-      TZ: "UTC",
-      SYPI_PACKED_ROOT: root,
-      SYPI_CONTEXT_DIRECTORY: directory,
-      SYPI_CONTEXT_CORPUS: fixture.version,
-    },
+    env: result.environment,
     stdio: ["ignore", "ignore", "pipe", "ipc"],
   });
   result.pid = child.pid ?? null;

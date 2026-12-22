@@ -12,6 +12,7 @@ async function sent(
   provider: Record<string, unknown>,
   model: string,
   tuning: Record<string, unknown>,
+  childTier?: string,
 ): Promise<Record<string, unknown>> {
   let body: Record<string, unknown> = {};
   const fetcher = async (_input: unknown, init?: { body?: unknown }) => {
@@ -21,6 +22,8 @@ async function sent(
   const tuned = withRequestTuning(
     { ...provider, selection: { model }, fetcher } as unknown as PrivateRuntimeProvider,
     parseRequestTuning(tuning),
+    undefined,
+    childTier,
   );
   await tuned.fetcher("https://fixture.invalid", { body: JSON.stringify({ model }) });
   return body;
@@ -63,25 +66,7 @@ test("the Gemini tier is a top-level serviceTier, only for the Gemini API accoun
 });
 
 test("a child's tier replaces the session's for its model and is ignored by a model without it", async () => {
-  const body = async (model: string, tier?: string) => {
-    let out: Record<string, unknown> = {};
-    const base = {
-      ...gemini,
-      selection: { model },
-      fetcher: async (_u: unknown, init?: { body?: unknown }) => {
-        out = JSON.parse(init?.body as string) as Record<string, unknown>;
-        return new Response("ok");
-      },
-    };
-    const tuned = withRequestTuning(
-      base as unknown as PrivateRuntimeProvider,
-      parseRequestTuning({ googleTier: "flex" }),
-      undefined,
-      tier,
-    );
-    await tuned.fetcher("https://fixture.invalid", { body: JSON.stringify({ model }) });
-    return out;
-  };
+  const body = (model: string, tier?: string) => sent(gemini, model, { googleTier: "flex" }, tier);
   expect(await body("gemini-2.5-pro", "priority")).toMatchObject({ serviceTier: "priority" });
   expect(await body("gemini-2.5-pro")).toMatchObject({ serviceTier: "flex" });
   expect(await body("gemini-1.5-pro", "priority")).not.toHaveProperty("serviceTier");

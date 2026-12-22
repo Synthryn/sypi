@@ -139,7 +139,6 @@ describe("Button", () => {
       // The first Tab enters the window; the button takes the focus within a few presses.
       for (let tab = 0; tab < 3 && !caps.test(later()); tab += 1) {
         await t.view.user.keyboard("{Tab}");
-        await new Promise((resolve) => setTimeout(resolve, 50));
       }
       expect(later()).toMatch(caps);
     } finally {

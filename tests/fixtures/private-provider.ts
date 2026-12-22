@@ -145,6 +145,52 @@ export interface PrivateProviderFixture {
   readonly firstRequestStarted: Promise<void>;
 }
 
+export function reply(
+  responseId: string,
+  output: readonly ControlObject[],
+  usage?: ControlObject,
+): Response {
+  return eventStream(responseParts(responseId, output, usage).join(""));
+}
+
+function eventStream(body: string | ReadableStream<Uint8Array>): Response {
+  return new Response(body, { headers: { "content-type": "text/event-stream; charset=utf-8" } });
+}
+
+const identity = () => ({
+  label: "Deterministic private fixture · no network",
+  credentialReference: "private-fixture-credential",
+  modelReference: "private-fixture-model",
+  selection: {
+    accountId: "private-fixture-account",
+    apiKey: "fixture-only-key",
+    model: "private-fixture-model",
+  },
+});
+
+function assertSelectedCredential(init: RequestInit | undefined): void {
+  if (new Headers(init?.headers).get("authorization") !== "Bearer fixture-only-key")
+    throw new Error("fixture request did not use its selected credential");
+}
+
+/** A scripted model whose answer depends only on the serialized request. */
+export function scriptedProvider(
+  respond: (request: string, signal?: AbortSignal | null) => Response | Promise<Response>,
+): PrivateProviderFixture {
+  return {
+    ...identity(),
+    fetcher: async (_input, init) => {
+      assertSelectedCredential(init);
+      if (typeof init?.body !== "string") throw new Error("fixture request has no body");
+      return respond(init.body, init.signal);
+    },
+    requests: () => 0,
+    firstResponseEnded: () => true,
+    releaseFirstResponse: () => undefined,
+    firstRequestStarted: Promise.resolve(),
+  };
+}
+
 export interface PrivateProviderFollowup {
   readonly path: string;
   readonly initialContent: string;
@@ -222,16 +268,11 @@ export function createPrivateProviderFixture(
   ];
   const fetcher: typeof fetch = async (_input, init) => {
     requestCount++;
-    if (new Headers(init?.headers).get("authorization") !== "Bearer fixture-only-key")
-      throw new Error("fixture request did not use its selected credential");
+    assertSelectedCredential(init);
     const output = outputs[requestCount - 1];
     if (!output) throw new Error("fixture model request limit exceeded");
     const frames = responseParts(`fixture-response-${requestCount}`, output);
-    if (requestCount !== 1) {
-      return new Response(frames.join(""), {
-        headers: { "content-type": "text/event-stream; charset=utf-8" },
-      });
-    }
+    if (requestCount !== 1) return eventStream(frames.join(""));
 
     firstRequest.resolve();
     const prelude = frames.slice(0, 2);
@@ -247,20 +288,11 @@ export function createPrivateProviderFixture(
         firstResponseClosed = true;
       },
     });
-    return new Response(stream, {
-      headers: { "content-type": "text/event-stream; charset=utf-8" },
-    });
+    return eventStream(stream);
   };
 
   return {
-    label: "Deterministic private fixture · no network",
-    credentialReference: "private-fixture-credential",
-    modelReference: "private-fixture-model",
-    selection: {
-      accountId: "private-fixture-account",
-      apiKey: "fixture-only-key",
-      model: "private-fixture-model",
-    },
+    ...identity(),
     fetcher,
     requests: () => requestCount,
     firstResponseEnded: () => firstResponseClosed,

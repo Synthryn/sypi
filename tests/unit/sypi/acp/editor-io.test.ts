@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { syncWrite } from "../../../../apps/sypi/src/acp/write-sync.ts";
 import { start } from "../headless/harness.ts";
 import { allow, editor, init, newSession, words, type Permission } from "./editor.ts";
@@ -60,7 +60,9 @@ describe("sypi --acp: files the agent writes", () => {
 });
 
 const changed = async (buffer: string) => {
-  const file = join(mkdtempSync(join(tmpdir(), "sypi-sync-")), "a.txt");
+  const dir = mkdtempSync(join(tmpdir(), "sypi-sync-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "a.txt");
   writeFileSync(file, "NEW");
   const writes: string[] = [];
   const wrote = await syncWrite(file, "OLD", {

@@ -39,7 +39,6 @@ describe("import tree picks", () => {
     expect(all.filter((item) => item.server?.id === "files")).toHaveLength(2);
     const picked = pickAll(read.value, [], all);
     expect(picked).toHaveLength(1);
-    // The same toggle again puts the one picked server back.
     expect(
       pickAll(
         read.value,

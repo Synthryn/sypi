@@ -23,7 +23,7 @@ describe("sypi --print", () => {
     expect(runtime.bodies[0]).toContain("+++ b/file");
   }, 30_000);
 
-  it("joins the prompt words and the piped text with one blank line, as -p did", async () => {
+  it("joins the prompt words and the piped text with one blank line", async () => {
     const runtime = await start();
     const streams = io("piped diff\n");
     expect(await run(runtime, ["--print", "fix", "it"], streams)).toBe(0);

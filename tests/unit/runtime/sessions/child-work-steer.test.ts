@@ -41,7 +41,6 @@ test("a steer reaches a running child's inbox as the person, without interruptin
     );
     expect(await f.children.steerByUser(id, "look at src/")).toEqual({ delivery: "delivered" });
     expect(inbox.read(id)).toMatchObject([{ from: "the person", text: "look at src/" }]);
-    // What the child's next request carries names the person, not an agent that is not the user.
     expect(inbox.context([id], "sub-1")).toBe(
       "From the person (the user), sent to you directly:\n> look at src/",
     );
@@ -119,7 +118,6 @@ test("the seventh steer in a minute is refused, while the parent agent's own lim
     const id = child.child.execution.runId;
     for (let i = 0; i < 6; i++) await f.children.steerByUser(id, `note ${i}`);
     await expect(f.children.steerByUser(id, "note 6")).rejects.toThrow("too many messages");
-    // The agent that started the child still writes: its limit is its own.
     const message = (text: string) =>
       f.children.message(
         { kind: "child.message", parentRunId: f.parent.execution.runId, childRunId: id, text },

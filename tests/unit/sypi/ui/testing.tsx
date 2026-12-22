@@ -12,7 +12,7 @@ import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts
 
 const catalog = buildCatalog(builtinThemes());
 
-/** A kit component drawn under the app's environment, with `settings` over the defaults, `overrides` of theme tokens laid over the theme (as `theme.overrides` does) and `style` as the terminal reports it (`noColor` for NO_COLOR). */
+/** A kit component drawn under the app's environment; `overrides` are theme tokens, as in `theme.overrides`. */
 export async function mountKit(
   node: ReactElement,
   settings: Record<string, Record<string, unknown>> = {},

@@ -195,9 +195,7 @@ describe("editing the shipped plugin settings", () => {
     await press(/Save settings/u);
     expect(saved()).toMatchObject({ commitMapReduceChars: 12000 });
   });
-});
 
-describe("settings added by the latest plugin versions", () => {
   it("github: the git program is saved", async () => {
     const { press, type, saved } = await mount("github", 100);
     await type(/^default git$/u, "/opt/git");

@@ -114,7 +114,6 @@ const ask = (input: Partial<ControlObject> = {}): ControlObject => ({
   },
 });
 
-/** One admitted run whose model asks `question` and then says done; `askUser` off simulates a child. */
 async function withRun<T>(
   setup: (tools: RunTools) => void,
   body: (run: {
@@ -217,7 +216,6 @@ it("pauses the turn on a question and resumes with the answer as the tool result
         recommended: ["pnpm"],
         deadline: null,
       });
-      // Nothing settles while the person has not answered.
       let settled = false;
       void running.then(() => (settled = true));
       await new Promise((resolve) => setImmediate(resolve));
@@ -239,7 +237,6 @@ it("pauses the turn on a question and resumes with the answer as the tool result
         { askId: question.askId, outcome: "answered" },
       ]);
       expect(offered()).toContain("ask");
-      // A second answer to the settled question changes nothing.
       expect(tools.asks.answer(question.askId, { selected: ["pnpm"], text: "" })).toBe("unknown");
     },
   );
@@ -290,7 +287,6 @@ it("answers with the recommended option when the question times out", async () =
       expect(resultOf(finished)).toMatchObject({
         value: { outcome: "timed-out", selected: ["pnpm"], text: null },
       });
-      expect(events.at(-1)).toBeDefined();
       expect(events.some((e) => e.kind === "ask.resolved" && e.outcome === "timed-out")).toBe(true);
     },
     [ask({ timeoutSeconds: 1 })],
@@ -359,7 +355,6 @@ it("normalises what the model sends and refuses what cannot be asked", () => {
     recommended: ["b"],
     timeoutSeconds: null,
   });
-  // A single choice keeps at most one recommendation; text keeps no options.
   expect(parseAskArguments({ ...base, mode: "single", recommended: ["a", "b"] })).toMatchObject({
     recommended: ["a"],
   });

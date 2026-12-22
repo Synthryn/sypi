@@ -84,14 +84,7 @@ await test(
   { timeout: 20_000 },
   async () => {
     assert.notEqual(process.platform, "win32", "requires POSIX process groups");
-    const child = spawn(
-      process.execPath,
-      ["-e", 'process.send("ready"); setInterval(() => {}, 1000)'],
-      {
-        detached: true,
-        stdio: ["ignore", "ignore", "ignore", "ipc"],
-      },
-    );
+    const child = spawnChild(true);
     ownership("fixture", { pid: child.pid ?? null, group: child.pid ?? null });
     const closed = once(child, "close");
     const options = () => ({

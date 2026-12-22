@@ -19,14 +19,12 @@ import type { Palette } from "../../../../../../../packages/plugin-sdk/src/draw/
 import { palette } from "../../../../../../../apps/sypi/src/features/diagrams/engine/palette.ts";
 
 const catalog = buildCatalog(builtinThemes());
-/** A built-in theme, resolved as the client draws it. */
 export const themeOf = (id: string): Theme => {
   const base = catalog.get(id);
   if (base === undefined) throw new Error(`no theme ${id}`);
   return applyOverrides(base, {});
 };
 export const paletteOf = (id: string): Palette => palette(themeOf(id));
-/** The settings' defaults with `values` over them. */
 export const optionsOf = (values: Record<string, unknown> = {}): Options =>
   testConfig({ diagrams: values }).diagrams;
 
@@ -40,7 +38,7 @@ export interface Decoded {
   readonly pixels: Uint8Array;
 }
 
-/** Decodes the PNGs this plugin writes: 8-bit RGBA with filter 0 on every row. */
+/** Decodes the PNGs the canvas writes: 8-bit RGBA with filter 0 on every row. */
 export function decode(bytes: Uint8Array): Decoded {
   const buffer = Buffer.from(bytes);
   if (!buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])))
@@ -79,7 +77,6 @@ export const pixel = (image: Decoded, x: number, y: number): [number, number, nu
   ];
 };
 
-/** The colour that most of the picture's pixels have. */
 export function dominant(image: Decoded): string {
   const counts = new Map<string, number>();
   for (let i = 0; i < image.pixels.length; i += 4) {
@@ -89,7 +86,6 @@ export function dominant(image: Decoded): string {
   return [...counts.entries()].toSorted((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 }
 
-/** How many pixels are (nearly) `rgb`: a way to ask whether a colour was drawn at all. */
 export function count(image: Decoded, rgb: readonly [number, number, number], slack = 6): number {
   let n = 0;
   for (let i = 0; i < image.pixels.length; i += 4)
@@ -103,7 +99,6 @@ export function count(image: Decoded, rgb: readonly [number, number, number], sl
   return n;
 }
 
-/** A program in `dir` that records how it was run and answers with `png`. */
 export function fake(dir: string, name: string, body: string, png?: Buffer): string {
   mkdirSync(dir, { recursive: true });
   if (png) writeFileSync(join(dir, `${name}.png`), png);

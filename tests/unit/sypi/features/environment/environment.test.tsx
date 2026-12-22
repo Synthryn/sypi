@@ -36,9 +36,9 @@ describe("host segment", () => {
   it("names this machine and the runtime's from the settings, joined", async () => {
     stub({});
     const { view } = await mount({
-      statusline: { right: "host", localHost: "mbp", runtimeHost: "pve1" },
+      statusline: { right: "host", localHost: "mbp", runtimeHost: "build-host" },
     });
-    expect(view.frame()).toContain("mbp+pve1");
+    expect(view.frame()).toContain("mbp+build-host");
   });
 
   it("over SSH survives a narrow bar that drops the theme name", async () => {
@@ -87,7 +87,7 @@ const policy = (value: string) =>
   testConfig({ environment: { copyOnSelect: value } }).environment.copyOnSelect;
 
 describe("copy on select setting", () => {
-  it("maps to the SyTUI policy and follows the setting", () => {
+  it("maps auto, on and off to SyTUI's policy", () => {
     expect([policy("auto"), policy("on"), policy("off")]).toEqual(["auto", true, false]);
   });
 });

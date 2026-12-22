@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
@@ -119,17 +119,17 @@ it("revoking the profile's command grant stops command runs in every session of 
       decision: "deny",
     }).catch(() => undefined);
   });
-  const settle = async () => {
-    for (let i = 0; i < 200; i++) {
-      const rows = (await rpc("client.queue.snapshot"))["rows"] as ControlObject[];
-      if (rows.every((r) => ["completed", "failed", "cancelled"].includes(r["state"] as string)))
-        return;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error("the queue did not settle");
-  };
-  /** Sends one message in the open session; returns the provider request it produced first. */
+  const settle = () =>
+    vi.waitFor(
+      async () => {
+        const rows = (await rpc("client.queue.snapshot"))["rows"] as ControlObject[];
+        for (const row of rows)
+          expect(["completed", "failed", "cancelled"]).toContain(row["state"]);
+      },
+      { interval: 25, timeout: 5_000 },
+    );
   let sequence = 0;
+  /** Sends one message in the open session; returns the provider requests it produced. */
   const say = async (snapshot: ControlObject, command: boolean) => {
     const start = bodies.length;
     askForCommand = command;

@@ -5,12 +5,12 @@ export function fakeTimers(start = 1_000_000) {
   let now = start;
   let serial = 0;
   const waiting = new Map<number, { at: number; run: () => void }>();
-  const log: number[] = [];
+  const delays: number[] = [];
   const timers: WakeTimers = {
     now: () => now,
     set(run, ms) {
       const id = ++serial;
-      log.push(ms);
+      delays.push(ms);
       waiting.set(id, { at: now + ms, run });
       return id;
     },
@@ -18,8 +18,7 @@ export function fakeTimers(start = 1_000_000) {
   };
   return {
     timers,
-    /** The delay of every timer ever set. */
-    delays: log,
+    delays,
     get pending() {
       return waiting.size;
     },

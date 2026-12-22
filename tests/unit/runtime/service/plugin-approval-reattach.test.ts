@@ -66,53 +66,58 @@ function toolCallingModel(toolDescription: string): typeof fetch {
   };
 }
 
+/** A saved, selected profile whose one tool is the managed package's. */
+function selectPackageProfile(appState: string, workspace: string): void {
+  const store = openPrivateProfileStore({
+    stateDirectory: appState,
+    workspaceDirectory: workspace,
+  });
+  expect(
+    store.create(
+      {
+        id: "profile",
+        displayName: "profile",
+        revision: "saved",
+        sections: {
+          authReferences: {
+            local: { credentialReference: "credential", modelReference: "model" },
+          },
+          pluginConfiguration: {
+            local: {
+              hostPackages: [{ origin: "fixture", packageId: "managed", enabled: true }],
+              hostSelections: {
+                loop: { kind: "core" },
+                tools: [{ origin: "fixture", packageId: "managed", contributionId: "inspect" }],
+              },
+            },
+          },
+        },
+      },
+      [],
+    ),
+  ).toEqual([]);
+  workspaceProfileSelection(appState, workspace).remember("profile");
+}
+
+const provider = () => ({
+  kind: "messages" as const,
+  label: "Offline",
+  credentialReference: "credential",
+  modelReference: "model",
+  selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
+  maxOutputTokens: 32,
+  fetcher: toolCallingModel("Inspect"),
+});
+
 it("a client that attaches while a package tool waits for approval is asked it again", async () => {
   await managedFixture(
     async ({ artifactPath, sha256, workspace }) => {
       await withShortStateDirectory("sypi-reattach-", async (appState) => {
-        const store = openPrivateProfileStore({
-          stateDirectory: appState,
-          workspaceDirectory: workspace,
-        });
-        expect(
-          store.create(
-            {
-              id: "profile",
-              displayName: "profile",
-              revision: "saved",
-              sections: {
-                authReferences: {
-                  local: { credentialReference: "credential", modelReference: "model" },
-                },
-                pluginConfiguration: {
-                  local: {
-                    hostPackages: [{ origin: "fixture", packageId: "managed", enabled: true }],
-                    hostSelections: {
-                      loop: { kind: "core" },
-                      tools: [
-                        { origin: "fixture", packageId: "managed", contributionId: "inspect" },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            [],
-          ),
-        ).toEqual([]);
-        workspaceProfileSelection(appState, workspace).remember("profile");
+        selectPackageProfile(appState, workspace);
         const app = await startPrivateRuntimeApplication({
           stateDirectory: appState,
           workspaceDirectory: workspace,
-          provider: {
-            kind: "messages",
-            label: "Offline",
-            credentialReference: "credential",
-            modelReference: "model",
-            selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
-            maxOutputTokens: 32,
-            fetcher: toolCallingModel("Inspect"),
-          },
+          provider: provider(),
         });
         const connect = (clientInstanceId: string) =>
           connectPrivateLocalService({
@@ -176,56 +181,18 @@ async function leaveWhileWaiting(
     app: Awaited<ReturnType<typeof startPrivateRuntimeApplication>>;
     idle: Promise<"idle">;
     original: PluginApproval;
-    connect(id: string): ReturnType<typeof connectPrivateLocalService>;
+    connect: (id: string) => ReturnType<typeof connectPrivateLocalService>;
     leftAt: number;
   }) => Promise<void>,
 ): Promise<void> {
   await managedFixture(
     async ({ artifactPath, sha256, workspace }) => {
       await withShortStateDirectory("sypi-reattach-", async (appState) => {
-        const store = openPrivateProfileStore({
-          stateDirectory: appState,
-          workspaceDirectory: workspace,
-        });
-        expect(
-          store.create(
-            {
-              id: "profile",
-              displayName: "profile",
-              revision: "saved",
-              sections: {
-                authReferences: {
-                  local: { credentialReference: "credential", modelReference: "model" },
-                },
-                pluginConfiguration: {
-                  local: {
-                    hostPackages: [{ origin: "fixture", packageId: "managed", enabled: true }],
-                    hostSelections: {
-                      loop: { kind: "core" },
-                      tools: [
-                        { origin: "fixture", packageId: "managed", contributionId: "inspect" },
-                      ],
-                    },
-                  },
-                },
-              },
-            },
-            [],
-          ),
-        ).toEqual([]);
-        workspaceProfileSelection(appState, workspace).remember("profile");
+        selectPackageProfile(appState, workspace);
         const app = await startPrivateRuntimeApplication({
           stateDirectory: appState,
           workspaceDirectory: workspace,
-          provider: {
-            kind: "messages",
-            label: "Offline",
-            credentialReference: "credential",
-            modelReference: "model",
-            selection: { accountId: "account", apiKey: "synthetic-key", model: "synthetic-model" },
-            maxOutputTokens: 32,
-            fetcher: toolCallingModel("Inspect"),
-          },
+          provider: provider(),
           idleTimeoutMs: 100,
           approvalUnattendedMs,
         });
@@ -257,8 +224,9 @@ async function leaveWhileWaiting(
           );
           const original = await waiting;
           const idle = app.waitForIdle().then(() => "idle" as const);
+          const leftAt = Date.now();
           await first.close();
-          await check({ app, idle, original, connect, leftAt: Date.now() });
+          await check({ app, idle, original, connect, leftAt });
           await app.stopActiveWork();
         } finally {
           await first.close();
@@ -289,9 +257,7 @@ it("a package tool waiting for approval outlives the client and the idle timeout
 }, 60000);
 
 it("a client that returns inside the unattended window is shown the pending approval again", async () => {
-  await leaveWhileWaiting(1500, async (left) => {
-    const { idle, original } = left;
-    const connect = (name: string) => left.connect(name);
+  await leaveWhileWaiting(1500, async ({ idle, original, connect }) => {
     expect(await within(idle, 600)).toBe("alive");
     const second = await connect("second");
     try {

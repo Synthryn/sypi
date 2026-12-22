@@ -261,8 +261,7 @@ describe("the agents segment's own clock", () => {
     expect(t.frame()).toContain("agents 0/1");
     // The Date clock moves past the window; only the feature's timer can redraw the segment.
     vi.setSystemTime(NOW + 1_000);
-    await new Promise<void>((resolve) => setTimeout(resolve, 450));
-    expect(t.frame()).not.toContain("agents 0/1");
+    await vi.waitFor(() => expect(t.frame()).not.toContain("agents 0/1"));
     expect(t.frame()).not.toContain("Reviewer");
   });
 });

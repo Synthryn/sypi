@@ -21,10 +21,9 @@ it("turning a package on offers its tools next to the ones already chosen, once"
   expect(withPackageTools(first, "o", "b", ["t1", "t2"]).tools).toEqual(first.tools);
 });
 
-it("keeps a tool the person withdrew out when the same package is enabled again later", () => {
-  const withdrawn = { loop: { kind: "core" }, tools: [sel("b", "t1")] };
-  // The caller only joins tools when the package was off; a re-join adds what is missing.
-  expect(withPackageTools(withdrawn, "o", "b", ["t1", "t2"]).tools).toEqual([
+it("turning a package on again adds only the tools missing from the selection", () => {
+  const partial = { loop: { kind: "core" }, tools: [sel("b", "t1")] };
+  expect(withPackageTools(partial, "o", "b", ["t1", "t2"]).tools).toEqual([
     sel("b", "t1"),
     sel("b", "t2"),
   ]);

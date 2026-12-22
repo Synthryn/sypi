@@ -27,7 +27,6 @@ const event = {
   message: { role: "assistant" as const, text: "All done." },
 };
 
-/** An observer connection that records the events it is given. */
 function observer(includeText: boolean | undefined, name: string) {
   const seen: unknown[] = [];
   const instance = { instanceId: name, runtimeId: "runtime", profileId: "profile" };

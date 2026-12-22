@@ -152,8 +152,7 @@ it("fires a wake in the runtime with no client attached, then keeps no timer", a
   const views = await openWakeViews(session);
   const file = join(root, "state", "wakes.json");
   const stop = startWakeHost({ views, file });
-  // Nothing attached to the runtime but its own wake session: no client socket is open.
-  // A real platform timer: a few milliseconds is enough, and the runtime has no client to wait for.
+  // Real platform timer: the point is that it fires with no client socket open.
   publish(Date.now() + 150, "d1");
   await settled(() => ran.length === 1);
   expect(ran).toEqual([{ text: "fire" }]);

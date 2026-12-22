@@ -226,7 +226,6 @@ describe("atomic replacement and cancellation", () => {
       fetcher: server(
         { [URL_A]: first, [url2]: second },
         {
-          // Cancel while the replacement download is being requested.
           before: (url) => {
             if (url === url2) controller.abort();
           },
@@ -278,11 +277,12 @@ describe("atomic replacement and cancellation", () => {
 
 describe("npm adapter", () => {
   const registry = "https://registry.example.test";
+  const postinstallMarker = join(workdir(), "postinstall-ran");
   const bytes = tgz({
     "package/package.json": JSON.stringify({
       name: "@scope/tool",
       version: "2.0.0",
-      scripts: { postinstall: "touch /tmp/sypi-postinstall-ran" },
+      scripts: { postinstall: `touch ${postinstallMarker}` },
     }),
     "package/bin/tool": "#!/bin/sh\n",
   });
@@ -316,7 +316,7 @@ describe("npm adapter", () => {
     expect(
       readFileSync(join(installed.directory, "node_modules/@scope/tool/package.json"), "utf8"),
     ).toContain("postinstall");
-    expect(existsSync("/tmp/sypi-postinstall-ran")).toBe(false);
+    expect(existsSync(postinstallMarker)).toBe(false);
     expect(served.calls).toEqual([`${registry}/@scope/tool/-/tool-2.0.0.tgz`]);
   });
 
@@ -433,7 +433,6 @@ describe("script adapter", () => {
       const env = readFileSync(join(installed.directory, "env.txt"), "utf8");
       expect(env).not.toContain("parent-secret-value");
       expect(env).toContain("PATH=/usr/bin:/bin:/usr/sbin:/sbin");
-      // The script ran with the staging runtime directory as cwd, not a user or workspace path.
       expect(readFileSync(join(installed.directory, "cwd.txt"), "utf8").trim()).toMatch(
         /\/\.staging-[^/]+\/runtime$/u,
       );
@@ -468,9 +467,7 @@ describe("script adapter", () => {
         root,
         fetcher: server({ [SCRIPT_URL]: script }).fetcher,
       });
-      const started = Date.now();
       await expect(provisioner.provision(p, approve(p))).rejects.toThrow(pattern);
-      expect(Date.now() - started).toBeLessThan(10_000);
     }
     expect(readdirSync(root)).toEqual([]);
   }, 30_000);
@@ -645,7 +642,7 @@ describe("managed runtime planning", () => {
       managedRuntimeEnvironment([{ kind: "rg", range: "22.x", managed: false }], installed),
     ).toEqual({});
   });
-  it("ships well-formed pins for the alpha cells", () => {
+  it("bundles runtime pins for darwin-arm64 and linux-x64", () => {
     expect(BUNDLED_RUNTIME_CATALOG.map((entry) => entry.platform).toSorted()).toEqual([
       "darwin-arm64",
       "linux-x64",

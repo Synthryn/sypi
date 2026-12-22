@@ -43,13 +43,11 @@ it("saving one setting leaves the draft's other unsaved edits unsaved and still 
 
   expect(profiles.saveLocalSetting("p", "hostUnattended", UNATTENDED).status).toBe("saved");
 
-  const saved = { definition: profiles.listKnownSavedProfiles()[0] };
-  if (!saved.definition) throw new Error("profile missing");
-  expect(saved.definition.displayName).toBe("P");
-  expect(saved.definition.sections.appearance?.local?.["theme"]).toBe("day");
-  expect(saved.definition.sections.pluginConfiguration?.local?.["hostUnattended"]).toEqual(
-    UNATTENDED,
-  );
+  const saved = profiles.listKnownSavedProfiles()[0];
+  if (!saved) throw new Error("profile missing");
+  expect(saved.displayName).toBe("P");
+  expect(saved.sections.appearance?.local?.["theme"]).toBe("day");
+  expect(saved.sections.pluginConfiguration?.local?.["hostUnattended"]).toEqual(UNATTENDED);
   // The edits stay in the draft and still count as unsaved; the saved setting is in the draft too.
   expect(profiles.hasUnsavedChanges("editor", "p")).toBe(true);
   expect(profiles.getDraft("editor", "p")?.sections.appearance?.local?.["theme"]).toBe("night");

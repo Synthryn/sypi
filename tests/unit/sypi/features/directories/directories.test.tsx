@@ -19,7 +19,6 @@ afterEach(async () => {
   for (const box of boxes.splice(0)) rmSync(box, { recursive: true, force: true });
 });
 
-/** A runtime that holds the workspace's directories in memory. */
 class FakeDirectories {
   held: string[] = [];
   broad: string[] = [];

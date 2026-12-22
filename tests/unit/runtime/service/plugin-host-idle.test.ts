@@ -50,14 +50,16 @@ it("an idle host parks without a crash, and two concurrent uses wake it once", a
 
 it("a host never parks while the service holds it, nor when the setting is 0", async () => {
   let held = true;
+  const idleChecks = (hosts: ProcessPluginHost[]) =>
+    Promise.all(hosts.map((host) => ticks(host)(2)));
   await withIdleHosts({ holds: () => held }, async ({ hosts, allParked }) => {
-    await new Promise((resolve) => setTimeout(resolve, 3500));
+    await idleChecks(hosts);
     expect(hosts.some((host) => host.isParked)).toBe(false);
     held = false;
     await allParked();
   });
   await withIdleHosts({ minutes: () => 0 }, async ({ hosts }) => {
-    await new Promise((resolve) => setTimeout(resolve, 3500));
+    await idleChecks(hosts);
     expect(hosts.some((host) => host.isParked)).toBe(false);
   });
 }, 60000);
@@ -103,7 +105,7 @@ it("a park attempt while a woken plugin registers does nothing", async () => {
       vi.spyOn(internals(host), "launch").mockImplementation((...args) => {
         const live = real(...args) as Launched;
         const settle = live.model.settlePeerRequest.bind(live.model);
-        // Negotiated but not yet described: the window an idle stop used to cut short.
+        // Negotiated but not yet described: an idle stop must not fire here.
         vi.spyOn(live.model, "settlePeerRequest").mockImplementation((control) => {
           settle(control);
           if (live.core.contributionMode && attempted === 0) {

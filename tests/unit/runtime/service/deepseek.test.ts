@@ -1,4 +1,9 @@
-import { object, result } from "../../../helpers/service-provider-rpc.ts";
+import {
+  executionFrom,
+  notification,
+  object,
+  result,
+} from "../../../helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +15,6 @@ import {
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
-  type RpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import {
   parseControlFrame,
@@ -33,37 +37,6 @@ async function rpc(client: PrivateLocalConnection, method: string, params: Contr
   return parseRpcEnvelope(
     await client.sendFrame(encodeRpcRequest(method, `deepseek-service-${++nextRequestId}`, params)),
   );
-}
-
-function executionFrom(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const state = object(projection["state"]);
-  const submissions = state["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime snapshot omitted a ready execution");
-  }
-  return object(object(submissions.at(-1))["execution"]);
-}
-
-type Notification = Extract<RpcEnvelope, { readonly kind: "notification" }>;
-
-function notification(client: PrivateLocalConnection): Promise<Notification> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error("timed out waiting for runtime.session.terminal"));
-    }, 4_000);
-    unsubscribe = client.onFrame((frame) => {
-      const parsed = parseRpcEnvelope(frame);
-      if (parsed.kind !== "notification" || parsed.method !== "runtime.session.terminal") return;
-      clearTimeout(timer);
-      unsubscribe?.();
-      resolve(parsed);
-    });
-  });
 }
 
 function chatStream(delta: ControlObject, finishReason: string): Response {
@@ -158,7 +131,7 @@ it("private deepseek selection preserves ownership and non-replay", async () => 
     });
     expect(requests).toHaveLength(0);
 
-    const terminalPromise = notification(client);
+    const terminalPromise = notification(client, "runtime.session.terminal");
     const submissionPromise = client.sendFrame(
       encodeRpcRequest("client.session.submit", "deepseek-private-submit", {
         sequenceId: "deepseek-private-sequence",

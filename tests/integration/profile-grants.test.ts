@@ -111,6 +111,7 @@ const count = (workspace: string) =>
   existsSync(join(workspace, "effects.txt"))
     ? readFileSync(join(workspace, "effects.txt"), "utf8").split("\n").length - 1
     : 0;
+
 it("profile grants persist across restart and revoke fences the next exact dispatch", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-grants-"));
   const stateDirectory = join(root, "state");
@@ -342,7 +343,6 @@ it("profile grants persist across restart and revoke fences the next exact dispa
     const saved = await client.peer.listProfileGrants(original);
     assert.equal(saved.grants.length, 2);
     const completedIdentity = (await client.peer.openWorkspace()).runtime.projection.identity;
-    assert.equal(typeof client.peer.pageRecordedAdmissions, "function");
     assert.ok(client.peer.pageRecordedAdmissions !== undefined);
     const completedHistory = await client.peer.pageRecordedAdmissions(completedIdentity);
     assert.equal(completedHistory.admissions.length, 6);
@@ -370,7 +370,6 @@ it("profile grants persist across restart and revoke fences the next exact dispa
     await client.peer.selectProfile(original);
     assert.deepEqual(await client.peer.listProfileGrants(original), saved);
     const replayFree = requestCount;
-    assert.equal(typeof client.peer.pageRecordedAdmissions, "function");
     assert.ok(client.peer.pageRecordedAdmissions !== undefined);
     assert.deepEqual(
       (await client.peer.pageRecordedAdmissions(completedIdentity)).admissions,
@@ -476,7 +475,6 @@ it("profile grants persist across restart and revoke fences the next exact dispa
     ).toMatchObject({ kind: "response", error: { code: -32602 } });
     assert.deepEqual((await client.peer.listProfileGrants(starter.profile.id)).grants, []);
     assert.equal((await client.peer.confirmStarter(offer)).grants.length, 2);
-    assert.equal(typeof client.peer.pageRecordedAdmissions, "function");
     assert.ok(client.peer.pageRecordedAdmissions !== undefined);
     const history = await client.peer.pageRecordedAdmissions(retainedIdentity);
     assert.equal(

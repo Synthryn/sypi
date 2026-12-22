@@ -343,7 +343,7 @@ function assertIntentMatchesWire(
   expect(bodyBeforeAdapterFields).toEqual(recordedBody);
 }
 
-async function qualifyStaleContinuation(provider: Provider): Promise<{
+async function runStaleContinuation(provider: Provider): Promise<{
   readonly provider: Provider;
   readonly status: string;
   readonly text: string | undefined;
@@ -401,9 +401,6 @@ async function qualifyStaleContinuation(provider: Provider): Promise<{
     const openedJournal = await openJournal(join(temporary, "journal.sqlite"));
     const observedJournal: OpenJournal = {
       ...openedJournal,
-      build: openedJournal.build,
-      conversation: openedJournal.conversation,
-      admit: (input) => openedJournal.admit(input),
       recordIntent: (scope, effectId, operation) => {
         if (toolEffects.has(effectId)) toolIntentAttempts.push(effectId);
         if (effectId.startsWith(providerEffectPrefix)) {
@@ -411,13 +408,6 @@ async function qualifyStaleContinuation(provider: Provider): Promise<{
         }
         return openedJournal.recordIntent(scope, effectId, operation);
       },
-      recordResult: (scope, effectId, outcome) =>
-        openedJournal.recordResult(scope, effectId, outcome),
-      readSubmission: (scope) => openedJournal.readSubmission(scope),
-      discoverSubmissions: (historyIdentity, targetClientId) =>
-        openedJournal.discoverSubmissions(historyIdentity, targetClientId),
-      lastSequence: () => openedJournal.lastSequence(),
-      close: () => openedJournal.close(),
     };
     journal = observedJournal;
 
@@ -629,7 +619,7 @@ async function qualifyStaleContinuation(provider: Provider): Promise<{
 
 it("native tool loops continue stale results without replaying completed siblings", async () => {
   for (const provider of ["responses", "messages", "generate-content"] as const) {
-    expect(await qualifyStaleContinuation(provider)).toMatchObject({
+    expect(await runStaleContinuation(provider)).toMatchObject({
       provider,
       status: "completed",
       text: "The external update is preserved.",

@@ -139,7 +139,11 @@ describe("subscription pause surface", () => {
     const t = await mount();
     await t.pause(PAUSE);
     expect(await t.actions.run("subscription.resume")).toEqual({ ok: true });
-    expect(t.calls).toEqual([["client.subscription.resume", PAUSE.key]]);
+    expect(await t.actions.run("subscription.cancel")).toEqual({ ok: true });
+    expect(t.calls).toEqual([
+      ["client.subscription.resume", PAUSE.key],
+      ["client.subscription.cancel", PAUSE.key],
+    ]);
   });
 });
 

@@ -54,7 +54,7 @@ function recorder(): { control: RuntimeControl; sent: Sent[] } {
 const plain = (frame: string): string =>
   frame.replace(/[\u2502\u256d\u256e\u2570\u256f\u2500]/gu, " ").replace(/\s+/gu, " ");
 
-/** Waits (real time: a pasted path is read from disk) until the running text shows `text`. */
+/** A pasted path is read from disk: renders until the running text shows `text`. */
 async function shows(mounted: Mounted, text: string): Promise<void> {
   for (
     let attempt = 0;
@@ -83,7 +83,6 @@ describe("attaching images", () => {
       m.client.switchSession("s1");
       await m.view.user.keyboard(`look: ${paste(escaped(shot))}`);
       await shows(m, "my shot.png 160x100");
-      expect(m.view.frame()).toContain("my shot.png 160x100");
       expect(m.view.frame()).not.toContain(shot);
 
       const { control, sent } = recorder();
@@ -122,12 +121,10 @@ describe("attaching images", () => {
     const remote = await mount({}, { images: { remoteHost: () => "devbox" } });
     try {
       await local.view.user.keyboard(paste(missing));
-      await shows(local, "does not exist on this machine.");
-      expect(plain(local.view.frame())).toContain(`${missing} does not exist on this machine.`);
+      await shows(local, `${missing} does not exist on this machine.`);
       await remote.view.user.keyboard(paste(missing));
       await shows(remote, "is not on devbox");
       const frame = plain(remote.view.frame());
-      expect(frame).toContain("is not on devbox");
       expect(frame).toContain("scp");
       // Nothing was attached: the pasted path stays in the draft as typed.
       expect(remote.intake?.drafts.get()).toEqual({});
@@ -173,9 +170,7 @@ describe("attaching images", () => {
       m.client.switchSession("s1");
       await m.settle();
       await m.actions.run("composer.pasteImage");
-      await new Promise((r) => setTimeout(r, 300));
-      await m.settle();
-      expect(plain(m.view.frame())).toContain("clipboard-1.png 40x30");
+      await shows(m, "clipboard-1.png 40x30");
     } finally {
       await m.view.unmount();
     }
@@ -185,9 +180,7 @@ describe("attaching images", () => {
       empty.client.switchSession("s1");
       await empty.settle();
       await empty.actions.run("composer.pasteImage");
-      await new Promise((r) => setTimeout(r, 300));
-      await empty.settle();
-      expect(plain(empty.view.frame())).toContain("No image on the clipboard");
+      await shows(empty, "No image on the clipboard");
     } finally {
       receiveSink.current = undefined;
       await empty.view.unmount();
@@ -219,7 +212,6 @@ describe("attaching images", () => {
       await local.view.user.keyboard(paste(shot));
       await shows(local, "my shot.png 160x100");
       expect(asked).toEqual([]);
-      expect(local.view.frame()).toContain("my shot.png 160x100");
     } finally {
       receiveSink.current = undefined;
       await local.view.unmount();
@@ -231,7 +223,7 @@ describe("attaching images", () => {
     try {
       await m.view.user.keyboard(paste(join(dir, "notes.png")));
       await shows(m, "notes.png is not a readable image.");
-      expect(plain(m.view.frame())).toContain("notes.png is not a readable image.");
+      expect(m.intake?.drafts.get()).toEqual({});
     } finally {
       await m.view.unmount();
     }
@@ -244,7 +236,6 @@ describe("attaching images", () => {
     try {
       await chip.view.user.keyboard(paste(shot));
       await shows(chip, "[img my shot.png]");
-      expect(chip.view.frame()).toContain("[img my shot.png]");
 
       await off.view.user.keyboard(paste(escaped(shot)));
       await off.settle();
@@ -253,7 +244,6 @@ describe("attaching images", () => {
 
       await one.view.user.keyboard(paste(`${escaped(shot)} ${escaped(shot)}`));
       await shows(one, "A prompt takes at most 1 images.");
-      expect(plain(one.view.frame())).toContain("A prompt takes at most 1 images.");
     } finally {
       await chip.view.unmount();
       await off.view.unmount();
@@ -286,7 +276,6 @@ describe("attaching images", () => {
       m.client.switchSession("s1");
       await m.view.user.keyboard(paste(shot));
       await shows(m, "my shot.png 160x100");
-      expect(m.view.frame()).toContain("my shot.png 160x100");
       await m.view.user.press(m.view.getByRole("button", { name: "x" }));
       await m.settle();
       expect(m.view.frame()).not.toContain("my shot.png");

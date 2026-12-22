@@ -7,7 +7,6 @@ import {
 } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 
-/** A real installable package archive for runtime tests: the live test peer publishing a command, a bottom component and a tool. */
 export const ROOT = new URL("../../../../", import.meta.url);
 const contributions: ContributionDescriptor[] = [
   {

@@ -3,16 +3,27 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { readMcpProjectFile } from "../../../../packages/runtime/src/mcp/project-file.ts";
 
-function workspace(files: Record<string, unknown>) {
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+function temporary() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-project-mcp-"));
+  roots.push(root);
+  return root;
+}
+
+function workspace(files: Record<string, unknown>) {
+  const root = temporary();
   const bin = join(root, "bin");
   mkdirSync(bin);
   writeFileSync(join(bin, "tool"), "#!/bin/sh\n");
@@ -42,7 +53,7 @@ it("shows a bare command name as the absolute program it resolves to, and reject
   ).toBeUndefined();
 });
 
-it("refuses a name another scope already uses but accepts the same name saved in this project", () => {
+it("refuses a name another scope already uses", () => {
   const { root } = workspace({ one: { command: "/bin/echo" }, two: { command: "/bin/echo" } });
   const read = readMcpProjectFile(root, {}, new Set(["one"]));
   expect(read.entries.map((entry) => entry.candidate.state)).toEqual(["rejected", "pending"]);
@@ -50,7 +61,7 @@ it("refuses a name another scope already uses but accepts the same name saved in
 
 it("does not read a symlinked file", () => {
   const { root } = workspace({ one: { command: "/bin/echo" } });
-  const other = mkdtempSync(join(realpathSync(tmpdir()), "sypi-project-mcp-"));
+  const other = temporary();
   symlinkSync(join(root, ".mcp.json"), join(other, ".mcp.json"));
   expect(readMcpProjectFile(other, {}, none)).toMatchObject({
     present: true,
@@ -58,9 +69,7 @@ it("does not read a symlinked file", () => {
     entries: [],
   });
   expect(readMcpProjectFile(root, {}, none).entries).toHaveLength(1);
-  expect(
-    readMcpProjectFile(mkdtempSync(join(realpathSync(tmpdir()), "sypi-none-")), {}, none),
-  ).toEqual({
+  expect(readMcpProjectFile(temporary(), {}, none)).toEqual({
     present: false,
     entries: [],
   });

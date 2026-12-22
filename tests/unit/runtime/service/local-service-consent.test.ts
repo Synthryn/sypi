@@ -47,9 +47,7 @@ it.each([
   try {
     const request = client.sendFrame(encodeRpcRequest(waiting, "waits", {}));
     const consent = client.sendFrame(encodeRpcRequest(other, "decides", {}));
-    const answers = Promise.all([request, consent]);
-    const timeout = new Promise<"stuck">((done) => setTimeout(() => done("stuck"), 3000));
-    expect(await Promise.race([answers, timeout])).not.toBe("stuck");
+    await expect(Promise.all([request, consent])).resolves.toHaveLength(2);
   } finally {
     decide();
     await client.close().catch(() => undefined);

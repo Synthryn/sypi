@@ -210,12 +210,17 @@ function slowWake(host: ProcessPluginHost, ms: number) {
 it("a gate still waiting for the wake when its deadline passes refuses the call at the deadline", async () => {
   await withParkedHooks(async ({ host, admit, parked }) => {
     await parked();
-    slowWake(host, 1500);
-    const started = performance.now();
+    const resume = internals(host).resume.bind(host);
+    let wake!: () => void;
+    const held = new Promise<void>((resolve) => (wake = resolve));
+    vi.spyOn(internals(host), "resume").mockImplementation(async () => {
+      await held;
+      return resume();
+    });
     await expect(
       transformToolCall(admit("redirect"), "batch", read, AbortSignal.timeout(300)),
     ).rejects.toMatchObject({ phase: "tool.before_effect", reason: "failed" });
-    expect(performance.now() - started).toBeLessThan(1200);
+    wake();
   });
 }, 60000);
 
@@ -343,8 +348,8 @@ it("a refused send fails the call plainly, holds nothing and leaves the host ser
     // Ticks past the unsent call's deadline do not fail the host, and it keeps serving.
     const clock = internals(host).clock;
     const now = clock.now.bind(clock);
-    vi.spyOn(clock, "now").mockImplementation(() => now() + 130000);
-    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const jumped = vi.spyOn(clock, "now").mockImplementation(() => now() + 130000);
+    await vi.waitFor(() => expect(jumped).toHaveBeenCalled(), { timeout: 5000 });
     expect(internals(host).core.failed).toBe(false);
     const tagged = await transformRequestMessages(admit("tag"), "request", messages);
     expect(tagged.messages[0]?.text).toBe("hi\n[message-tag]");

@@ -2,7 +2,6 @@ import { expect, it } from "vitest";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../../../packages/protocol/src/session-catalog.ts";
 import { recordedServiceFixture } from "../../../helpers/recorded-service.ts";
 
-// Starts a real private runtime, like the other recorded-session service tests.
 it("deletes a saved session over the wire but refuses the open one", async () => {
   const f = await recordedServiceFixture("session-delete", "client.session.delete");
   try {

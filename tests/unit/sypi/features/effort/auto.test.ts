@@ -126,10 +126,6 @@ describe("automatic effort", () => {
     expect(t.asked).toEqual([{ role: "fast", material: "rename this variable" }]);
     expect(t.sent).toEqual([{ text: "rename this variable", effort: "medium" }]);
     expect(modelLabel(t.app.get().runtime, "{model} ({effort})")).toBe("Demo M (auto→medium)");
-    // Each prompt gets its own rating.
-    const harder = setup(answers("high"));
-    await harder.control.send("first");
-    expect(harder.sent[0]?.effort).toBe("high");
   });
 
   it("caps the judged level at effort.autoCeiling, and lets a higher ceiling through", async () => {

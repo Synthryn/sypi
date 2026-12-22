@@ -148,6 +148,7 @@ describe("a package's panel", () => {
     const bare = (await show(button("send"), { ui: { labels: "none" } })).join("\n");
     expect(bare).not.toContain("Run it");
   });
+
   it("names a secondary icon button where there is room and leaves the icon alone in a crowded row on a phone", async () => {
     const pair: PublicClientNode = {
       kind: "group",
@@ -165,6 +166,7 @@ describe("a package's panel", () => {
       "Discard",
     );
   });
+
   it("keeps the words of a two-button approval on a phone, where each button has half a row", async () => {
     const approval: PublicClientNode = {
       kind: "group",

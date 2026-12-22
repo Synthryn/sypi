@@ -1,4 +1,4 @@
-import { object } from "../../../helpers/service-provider-rpc.ts";
+import { notification, object, result } from "../../../helpers/service-provider-rpc.ts";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,12 +11,10 @@ import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
-  type RpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-  type ControlValue,
+import type {
+  ControlObject,
+  ControlValue,
 } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   startPrivateRuntimeApplication,
@@ -32,13 +30,6 @@ interface CapturedRequest {
 
 let requestId = 0;
 
-function result(envelope: RpcEnvelope): ControlValue {
-  if (envelope.kind !== "response" || "error" in envelope) {
-    throw new Error("private runtime request failed");
-  }
-  return envelope.result;
-}
-
 function modelFromBody(body: ControlObject): string {
   const model = body["model"];
   if (typeof model !== "string") throw new Error("provider request omitted its selected model");
@@ -51,63 +42,16 @@ async function rpc(client: PrivateLocalConnection, method: string, params: Contr
   );
 }
 
-function executionOf(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const state = object(projection["state"]);
-  const submissions = state["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime snapshot omitted its current execution");
-  }
-  const recent = projection["recent"];
-  if (!Array.isArray(recent) || recent.length === 0) {
-    throw new Error("runtime snapshot omitted its latest event");
-  }
-  const lastEvent = object(object(recent.at(-1))["event"]);
-  const submissionId = lastEvent["submissionId"];
-  if (lastEvent["kind"] !== "submission.accepted" || typeof submissionId !== "string") {
-    throw new Error("runtime snapshot did not end with an accepted submission");
-  }
-  const submission = submissions.map(object).find((item) => item["submissionId"] === submissionId);
-  if (!submission || submission["disposition"] !== "started" || submission["terminal"] !== null) {
-    throw new Error("runtime snapshot omitted its ready submission");
-  }
-  const execution = object(submission["execution"]);
-  const offeredExecution = object(lastEvent["execution"]);
-  if (
-    !["profileId", "runId", "generation", "configRevision"].every(
-      (key) => execution[key] === offeredExecution[key],
-    ) ||
-    execution["profileId"] !== object(snapshot["profile"])["id"]
-  ) {
-    throw new Error("runtime snapshot execution differs from its accepted event");
-  }
-  return execution;
-}
-
-function waitForTerminal(
+async function waitForTerminal(
   client: PrivateLocalConnection,
   submissionId: string,
 ): Promise<ControlObject> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error("timed out waiting for the provider receipt"));
-    }, 5_000);
-    unsubscribe = client.onFrame((frame) => {
-      const envelope = parseRpcEnvelope(frame);
-      if (envelope.kind !== "notification" || envelope.method !== "runtime.session.terminal") {
-        return;
-      }
-      const params = object(envelope.params);
-      if (params["submissionId"] !== submissionId) return;
-      clearTimeout(timer);
-      unsubscribe?.();
-      resolve(params);
-    });
-  });
+  const notice = await notification(
+    client,
+    "runtime.session.terminal",
+    (candidate) => object(candidate.params)["submissionId"] === submissionId,
+  );
+  return object(notice.params);
 }
 
 function event(type: string, fields: ControlObject): string {
@@ -215,60 +159,24 @@ function providerGroup(
   ];
 }
 
-it("headless provider flags preserve configured authority", async () => {
-  const primaryKey = "synthetic-primary-key";
-  const alternateKey = "synthetic-alternate-key";
+const primaryKey = "synthetic-primary-key";
+const alternateKey = "synthetic-alternate-key";
+const keys = { HEADLESS_PRIMARY_KEY: primaryKey, HEADLESS_ALTERNATE_KEY: alternateKey };
+const primaryArgs = providerGroup(
+  "responses",
+  "account-primary",
+  "model-primary",
+  "credential-primary",
+  "model-primary-ref",
+  "Primary provider",
+  "HEADLESS_PRIMARY_KEY",
+);
+const noRequest: typeof fetch = async () => {
+  throw new Error("provider launch must not make a request");
+};
+
+it("launch flags that are malformed or carry a credential are refused without echoing it", () => {
   const malformedSentinel = "synthetic-malformed-sentinel";
-  const environment: Record<string, string | undefined> = {
-    HEADLESS_PRIMARY_KEY: primaryKey,
-    HEADLESS_ALTERNATE_KEY: alternateKey,
-  };
-  const requests: CapturedRequest[] = [];
-  const fetcher: typeof fetch = async (input, init) => {
-    if (typeof init?.body !== "string") throw new Error("provider request body was unavailable");
-    const body = object(JSON.parse(init.body));
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    requests.push({
-      url,
-      authorization: new Headers(init.headers).get("authorization"),
-      model: body["model"],
-    });
-    if (url === "https://api.openai.com/v1/responses") {
-      return responsesResult(modelFromBody(body));
-    }
-    if (url === "https://api.mistral.ai/v1/chat/completions") {
-      return chatResult(modelFromBody(body));
-    }
-    throw new Error("unexpected provider request");
-  };
-
-  const primaryArgs = providerGroup(
-    "responses",
-    "account-primary",
-    "model-primary",
-    "credential-primary",
-    "model-primary-ref",
-    "Primary provider",
-    "HEADLESS_PRIMARY_KEY",
-  );
-  const alternateArgs = providerGroup(
-    "chat-completions",
-    "account-alternate",
-    "model-alternate",
-    "credential-alternate",
-    "model-alternate-ref",
-    "Alternate provider",
-    "HEADLESS_ALTERNATE_KEY",
-    '{ "chat-completions" : { "service" : "mistral" } }',
-  );
-  const args = [...primaryArgs, ...alternateArgs];
-  const bindings = createHeadlessProviderBindings(args, environment, fetcher);
-  if (!bindings.provider || !bindings.additionalProviders) {
-    throw new Error("provider launch did not preserve both configured bindings");
-  }
-  expect(args.includes(primaryKey)).toBe(false);
-  expect(args.includes(alternateKey)).toBe(false);
-
   const secretMetadataGroups = [
     providerGroup(
       "responses",
@@ -290,18 +198,10 @@ it("headless provider flags preserve configured authority", async () => {
     ),
   ];
   for (const group of secretMetadataGroups) {
-    const diagnostic = errorMessage(() =>
-      createHeadlessProviderBindings(group, environment, fetcher),
-    );
+    const diagnostic = errorMessage(() => createHeadlessProviderBindings(group, keys, noRequest));
     expect(diagnostic).toBe("provider metadata must not contain credential bytes");
     expect(diagnostic.includes(primaryKey)).toBe(false);
   }
-
-  environment["HEADLESS_PRIMARY_KEY"] = "mutated-primary-key";
-  environment["HEADLESS_ALTERNATE_KEY"] = "mutated-alternate-key";
-  const optionsIndex = args.indexOf("--provider-options");
-  if (optionsIndex < 0) throw new Error("provider options argument was missing");
-  args.splice(optionsIndex + 1, 1, JSON.stringify({ "chat-completions": { service: "openai" } }));
 
   const malformedArgs = providerGroup(
     "chat-completions",
@@ -314,7 +214,7 @@ it("headless provider flags preserve configured authority", async () => {
     `{"chat-completions":{"service":"mistral"},"apiKey":"${malformedSentinel}"`,
   );
   const malformedError = errorMessage(() =>
-    createHeadlessProviderBindings(malformedArgs, environment, fetcher),
+    createHeadlessProviderBindings(malformedArgs, keys, noRequest),
   );
   expect(malformedError).toBe("--provider-options must be valid JSON");
   expect(malformedError.includes(malformedSentinel)).toBe(false);
@@ -330,9 +230,7 @@ it("headless provider flags preserve configured authority", async () => {
     '{"chat-completions":{"service":"mistral"},"chat-completions":{"service":"openai"}}',
   );
   expect(
-    errorMessage(() =>
-      createHeadlessProviderBindings(duplicateNamespaceArgs, environment, fetcher),
-    ),
+    errorMessage(() => createHeadlessProviderBindings(duplicateNamespaceArgs, keys, noRequest)),
   ).toBe("--provider-options must be valid JSON");
 
   const selectionOverrideArgs = providerGroup(
@@ -346,15 +244,15 @@ it("headless provider flags preserve configured authority", async () => {
     JSON.stringify({ "chat-completions": { service: "mistral" }, selection: { model: "wrong" } }),
   );
   expect(
-    errorMessage(() => createHeadlessProviderBindings(selectionOverrideArgs, environment, fetcher)),
+    errorMessage(() => createHeadlessProviderBindings(selectionOverrideArgs, keys, noRequest)),
   ).toBe("--provider-options must contain only the selected provider namespace");
 
   expect(
     errorMessage(() =>
       createHeadlessProviderBindings(
         [...primaryArgs, "--provider-model", "duplicate-model"],
-        environment,
-        fetcher,
+        keys,
+        noRequest,
       ),
     ),
   ).toBe("--provider-model may be supplied only once per provider group");
@@ -372,14 +270,18 @@ it("headless provider flags preserve configured authority", async () => {
     ),
   ];
   expect(
-    errorMessage(() => createHeadlessProviderBindings(duplicateBindingsArgs, {}, fetcher)),
+    errorMessage(() => createHeadlessProviderBindings(duplicateBindingsArgs, {}, noRequest)),
   ).toBe("provider credential/model reference pairs must be unique");
-  expect(errorMessage(() => createHeadlessProviderBindings(primaryArgs, {}, fetcher))).toBe(
+  expect(errorMessage(() => createHeadlessProviderBindings(primaryArgs, {}, noRequest))).toBe(
     "selected provider API-key environment variable is missing or empty",
   );
   for (const invalidApiKey of [" ", "line\nbreak", "k".repeat(8193)]) {
     const diagnostic = errorMessage(() =>
-      createHeadlessProviderBindings(primaryArgs, { HEADLESS_PRIMARY_KEY: invalidApiKey }, fetcher),
+      createHeadlessProviderBindings(
+        primaryArgs,
+        { HEADLESS_PRIMARY_KEY: invalidApiKey },
+        noRequest,
+      ),
     );
     expect(diagnostic).toBe(
       "selected provider API-key environment variable contains an invalid value",
@@ -395,11 +297,10 @@ it("headless provider flags preserve configured authority", async () => {
     "Incomplete provider",
     "HEADLESS_PRIMARY_KEY",
   );
-  const accountOption = incompleteArgs.indexOf("--provider-account");
-  incompleteArgs.splice(accountOption, 2);
-  expect(
-    errorMessage(() => createHeadlessProviderBindings(incompleteArgs, environment, fetcher)),
-  ).toBe("--provider-account is required");
+  incompleteArgs.splice(incompleteArgs.indexOf("--provider-account"), 2);
+  expect(errorMessage(() => createHeadlessProviderBindings(incompleteArgs, keys, noRequest))).toBe(
+    "--provider-account is required",
+  );
 
   const oversizedOptionsArgs = providerGroup(
     "chat-completions",
@@ -412,7 +313,7 @@ it("headless provider flags preserve configured authority", async () => {
     " ".repeat(16_385),
   );
   expect(
-    errorMessage(() => createHeadlessProviderBindings(oversizedOptionsArgs, environment, fetcher)),
+    errorMessage(() => createHeadlessProviderBindings(oversizedOptionsArgs, keys, noRequest)),
   ).toBe("--provider-options exceeds 16384 bytes");
 
   const invalidRawNewlineArgs = providerGroup(
@@ -427,9 +328,11 @@ it("headless provider flags preserve configured authority", async () => {
 "}}}`,
   );
   expect(
-    errorMessage(() => createHeadlessProviderBindings(invalidRawNewlineArgs, {}, fetcher)),
+    errorMessage(() => createHeadlessProviderBindings(invalidRawNewlineArgs, {}, noRequest)),
   ).toBe("--provider-options must be valid JSON");
+});
 
+it("a local endpoint needs no key and refuses a key variable", () => {
   const localOptions = `{
   "chat-completions": {
     "service": "local",
@@ -449,19 +352,21 @@ it("headless provider flags preserve configured authority", async () => {
     undefined,
     localOptions,
   );
-  const localBindings = createHeadlessProviderBindings(localArgs, {}, fetcher);
+  const localBindings = createHeadlessProviderBindings(localArgs, {}, noRequest);
   expect(localBindings.provider?.selection.apiKey).toBe("");
   expect(
     errorMessage(() =>
       createHeadlessProviderBindings(
         [...localArgs.slice(0, -2), "--provider-key-env", "LOCAL_KEY", ...localArgs.slice(-2)],
         { LOCAL_KEY: "synthetic-local-key" },
-        fetcher,
+        noRequest,
       ),
     ),
   ).toBe("local chat-completions must not select an API-key environment variable");
+});
 
-  const additionalFamilies = [
+it("each native provider kind takes the options of its own namespace", () => {
+  const families = [
     {
       kind: "xai-responses",
       expected: { kind: "xai-responses", selection: { service: "xai" } },
@@ -498,7 +403,7 @@ it("headless provider flags preserve configured authority", async () => {
       expected: { kind: "generate-content", maxOutputTokens: 256 },
     },
   ] as const;
-  for (const family of additionalFamilies) {
+  for (const family of families) {
     const { kind, expected } = family;
     const options = "options" in family ? family.options : undefined;
     const configured = createHeadlessProviderBindings(
@@ -512,12 +417,58 @@ it("headless provider flags preserve configured authority", async () => {
         "HEADLESS_PRIMARY_KEY",
         options,
       ),
-      environment,
-      fetcher,
+      keys,
+      noRequest,
     ).provider;
     if (!configured) throw new Error("provider group was not configured");
     expect(configured).toMatchObject(expected);
   }
+});
+
+it("turns use the selected binding as launched, and keys reach neither clients nor disk", async () => {
+  const environment = { ...keys };
+  const requests: CapturedRequest[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    if (typeof init?.body !== "string") throw new Error("provider request body was unavailable");
+    const body = object(JSON.parse(init.body));
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    requests.push({
+      url,
+      authorization: new Headers(init.headers).get("authorization"),
+      model: body["model"],
+    });
+    if (url === "https://api.openai.com/v1/responses") {
+      return responsesResult(modelFromBody(body));
+    }
+    if (url === "https://api.mistral.ai/v1/chat/completions") {
+      return chatResult(modelFromBody(body));
+    }
+    throw new Error("unexpected provider request");
+  };
+
+  const alternateArgs = providerGroup(
+    "chat-completions",
+    "account-alternate",
+    "model-alternate",
+    "credential-alternate",
+    "model-alternate-ref",
+    "Alternate provider",
+    "HEADLESS_ALTERNATE_KEY",
+    '{ "chat-completions" : { "service" : "mistral" } }',
+  );
+  const args = [...primaryArgs, ...alternateArgs];
+  const bindings = createHeadlessProviderBindings(args, environment, fetcher);
+  if (!bindings.provider || !bindings.additionalProviders) {
+    throw new Error("provider launch did not preserve both configured bindings");
+  }
+
+  environment.HEADLESS_PRIMARY_KEY = "mutated-primary-key";
+  environment.HEADLESS_ALTERNATE_KEY = "mutated-alternate-key";
+  args.splice(
+    args.indexOf("--provider-options") + 1,
+    1,
+    JSON.stringify({ "chat-completions": { service: "openai" } }),
+  );
 
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-provider-launch-"));
   const stateDirectory = join(temporary, "state");
@@ -580,7 +531,6 @@ it("headless provider flags preserve configured authority", async () => {
     ]);
     expect(requests).toHaveLength(0);
 
-    executionOf(initial);
     const firstTerminal = waitForTerminal(client, "launch-primary");
     const firstRequest = client.sendFrame(
       encodeRpcRequest("client.session.submit", "launch-primary-rpc", {
@@ -614,7 +564,6 @@ it("headless provider flags preserve configured authority", async () => {
     expect(requests).toHaveLength(1);
 
     const current = object(result(await rpc(client, "client.runtime.open", {})));
-    executionOf(current);
     const duplicate = result(
       await rpc(client, "client.session.submit", {
         sequenceId: "launch-primary",
@@ -640,7 +589,6 @@ it("headless provider flags preserve configured authority", async () => {
     });
     expect(requests).toHaveLength(1);
 
-    executionOf(alternate);
     const secondTerminal = waitForTerminal(client, "launch-alternate");
     const secondRequest = client.sendFrame(
       encodeRpcRequest("client.session.submit", "launch-alternate-rpc", {

@@ -5,7 +5,7 @@ import { createServer as createHttpsServer, type ServerOptions } from "node:http
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { PluginHostEffectSpec } from "../../../../../packages/protocol/src/plugin-host-contract.ts";
 import type { NetworkResolver } from "../../../../../packages/runtime/src/network-address.ts";
 import {
@@ -22,7 +22,6 @@ import {
   type NetworkCredentialResolver,
 } from "../../../../../packages/runtime/src/plugins/backends/network.ts";
 
-// ES2022-compatible event synchronization.
 function gate() {
   let resolve!: () => void;
   const promise = new Promise<void>((accept) => {
@@ -30,6 +29,7 @@ function gate() {
   });
   return { promise, resolve };
 }
+afterEach(() => vi.useRealTimers());
 const resolver: NetworkResolver = async () => [{ address: "127.0.0.1", family: 4 }];
 const credential: NetworkCredentialResolver = async () => ({});
 async function setup(
@@ -277,13 +277,17 @@ it("response size and deadline are bounded", async () => {
     await expect(
       backend.prepare({ ...s.effect, body: "x".repeat(16385) }, s.context),
     ).rejects.toBeInstanceOf(EffectRefusal);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const pendingSlot = await backend.prepare(s.effect, {
       ...s.context,
-      deadline: performance.now() + 150,
+      deadline: performance.now() + 60_000,
     });
-    const result = pendingSlot.dispatch();
-    await Promise.all([expect(result).rejects.toThrow("delivery unknown"), observed.promise]);
+    const result = pendingSlot.dispatch().catch((error: unknown) => error);
+    await observed.promise;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await result).toEqual(new Error("delivery unknown"));
     pendingSlot.release();
+    vi.useRealTimers();
     expect(deliveries).toBe(3);
     await expect(
       backend.prepare(s.effect, { ...s.context, deadline: performance.now() - 1 }),
@@ -763,20 +767,26 @@ it("a folder prefix admits an encoded slash inside a segment and refuses every w
 
 it("GET closes a stalled response at its admitted deadline without retrying", async () => {
   let deliveries = 0;
+  const received = gate();
   const s = await setup((_req, res) => {
     deliveries++;
     res.writeHead(200, { "content-type": "text/plain" });
     res.write("partial");
+    received.resolve();
   });
   const destination = s.store.setFromUser({ ...s.input, method: "GET" });
   const backend = new NetworkRequestBackend(s.store, s.credential, s.resolver);
   try {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const slot = await backend.prepare(
       { ...s.effect, method: "GET", body: "", destinationRevision: destination.revision },
-      { ...s.context, deadline: performance.now() + 100 },
+      { ...s.context, deadline: performance.now() + 60_000 },
     );
     try {
-      await expect(slot.dispatch()).rejects.toThrow("delivery unknown");
+      const result = slot.dispatch().catch((error: unknown) => error);
+      await received.promise;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await result).toEqual(new Error("delivery unknown"));
       expect(deliveries).toBe(1);
     } finally {
       slot.release();
@@ -838,7 +848,6 @@ it("a destination raises its own GET body cap, bounded by a hard maximum and by 
       truncated: true,
     });
     expect(await get(4096, "x")).toMatchObject({ body: "x".repeat(4096), truncated: true });
-    // A manifest-declared cap replaces the default; the destination's own cap still wins.
     expect(await get(undefined, "x", "capped")).toMatchObject({
       body: "x".repeat(8192),
       truncated: true,

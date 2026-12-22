@@ -352,7 +352,6 @@ it("generation one callbacks retain their lease while generation two owns new ad
     operationId: "operation",
   };
   let entered!: () => void;
-  // ES2022 does not expose Promise.withResolvers.
   const callbackEntered = new Promise<void>((resolve) => {
     entered = resolve;
   });
@@ -665,7 +664,6 @@ it("application publishes captured session lifecycle and scoped run message and 
     );
     if (opened.kind !== "response" || "error" in opened) throw new Error("open failed");
     const snapshot = opened.result as ControlObject;
-    // ES2022 does not expose Promise.withResolvers.
     let settle!: () => void;
     const terminal = new Promise<void>((resolve) => {
       settle = resolve;
@@ -732,8 +730,7 @@ it("application publishes captured session lifecycle and scoped run message and 
     expect(JSON.stringify(captures)).not.toContain("private-answer");
     expect(JSON.stringify(captures)).not.toContain("private-credential");
     expect(generations.drainStatus("application-generation").drained).toBe(true);
-  } finally {
-    await client?.close();
+    await client.close();
     await application.close();
     const lifecycle = captures.filter(({ event }) => event.context.kind === "session");
     expect(lifecycle.map(({ event }) => event.phase)).toEqual([
@@ -761,6 +758,9 @@ it("application publishes captured session lifecycle and scoped run message and 
         sessionId: identity?.sessionId,
       });
     }
+  } finally {
+    await client?.close();
+    await application.close();
     observation.mockRestore();
     rmSync(root, { recursive: true, force: true });
   }
@@ -997,7 +997,6 @@ async function withApplicationCommand(
     );
     if (opened.kind !== "response" || "error" in opened) throw new Error("open failed");
     const snapshot = opened.result as ControlObject;
-    // ES2022 does not expose Promise.withResolvers.
     let settle!: () => void;
     const terminal = new Promise<void>((resolve) => {
       settle = resolve;

@@ -20,43 +20,13 @@ import { createRemoteProfilePeer } from "../../packages/client/src/remote-profil
 import { privateRuntimeCommandApproval } from "../../packages/client/src/remote-profile-peer/approval-wire.ts";
 import { privateRuntimeCommandResult } from "../../packages/client/src/remote-profile-peer/command-wire.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
-import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
 } from "../../packages/runtime/src/service/application.ts";
 import * as journalModule from "../../packages/runtime/src/storage/journal.ts";
-
-function response(id: string, output: readonly ControlObject[]): Response {
-  const events: ControlObject[] = [];
-  for (const [index, item] of output.entries()) {
-    events.push({ type: "response.output_item.added", response_id: id, output_index: index, item });
-    if (item["type"] === "function_call") {
-      events.push({
-        type: "response.function_call_arguments.done",
-        response_id: id,
-        output_index: index,
-        item_id: item["id"],
-        arguments: item["arguments"],
-      });
-    }
-    events.push({ type: "response.output_item.done", response_id: id, output_index: index, item });
-  }
-  events.push({
-    type: "response.completed",
-    response_id: id,
-    response: { id, status: "completed", output },
-  });
-  return new Response(
-    events
-      .map((event) => {
-        assert.equal(typeof event["type"], "string");
-        return `event: ${event["type"] as string}\ndata: ${JSON.stringify(event)}\n\n`;
-      })
-      .join(""),
-    { headers: { "content-type": "text/event-stream" } },
-  );
-}
+import { reply } from "../fixtures/private-provider.ts";
+import { object } from "../helpers/service-provider-rpc.ts";
 
 interface NotificationObserver {
   next(method: string): Promise<unknown>;
@@ -88,7 +58,6 @@ function notifications(connection: PrivateLocalConnection): NotificationObserver
         resolve = accept;
         reject = refuse;
       });
-      // Real IPC notifications need a platform-clock watchdog, not fake timers.
       const waiter = {
         method,
         resolve,
@@ -114,11 +83,6 @@ function notifications(connection: PrivateLocalConnection): NotificationObserver
   };
 }
 
-function object(value: unknown): Record<string, unknown> {
-  assert.ok(value !== null && typeof value === "object" && !Array.isArray(value));
-  return value as Record<string, unknown>;
-}
-
 it("public client reads edits and approves commands under policy without replay", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-approved-command-"));
   const workspace = join(temporary, "workspace");
@@ -136,7 +100,6 @@ it("public client reads edits and approves commands under policy without replay"
   const observers: NotificationObserver[] = [];
   let application: PrivateRuntimeApplication | undefined;
   let requests = 0;
-  const failures: unknown[] = [];
   try {
     mkdirSync(workspace);
     writeFileSync(notes, before);
@@ -192,7 +155,7 @@ it("public client reads edits and approves commands under policy without replay"
           );
           if (requests === 1 || requests === 3) {
             const approved = requests === 1;
-            return response(`response-${requests}`, [
+            return reply(`response-${requests}`, [
               ...(approved
                 ? [
                     {
@@ -231,7 +194,7 @@ it("public client reads edits and approves commands under policy without replay"
               },
             ]);
           }
-          return response(`response-${requests}`, [
+          return reply(`response-${requests}`, [
             {
               id: `message-${requests}`,
               type: "message",
@@ -427,33 +390,11 @@ it("public client reads edits and approves commands under policy without replay"
     assert.equal(readFileSync(marker, "utf8"), "once\n");
     assert.equal(readFileSync(notes, "utf8"), after);
     assert.equal(existsSync(deniedMarker), false);
-  } catch (error) {
-    failures.push(error);
   } finally {
-    for (const observer of observers) {
-      try {
-        observer.close();
-      } catch (error) {
-        failures.push(error);
-      }
-    }
-    const cleanup = await Promise.allSettled(clients.map(async (client) => client.close()));
-    for (const result of cleanup) {
-      if (result.status === "rejected") failures.push(result.reason);
-    }
-    try {
-      await application?.close();
-    } catch (error) {
-      failures.push(error);
-    }
-    try {
-      rmSync(temporary, { recursive: true, force: true });
-    } catch (error) {
-      failures.push(error);
-    }
-  }
-  if (failures.length > 0) {
-    throw new AggregateError(failures, "command journey or resource cleanup failed");
+    for (const observer of observers) observer.close();
+    await Promise.all(clients.map((client) => client.close()));
+    await application?.close();
+    rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
 
@@ -520,7 +461,7 @@ it("public client reopens a closed intent store with an unknown command effect w
       fetcher: async () => {
         requests++;
         assert.equal(requests, 1, "recovery must not resume the provider");
-        return response("interrupted-response", [
+        return reply("interrupted-response", [
           {
             id: "interrupted-item",
             type: "function_call",
@@ -653,7 +594,7 @@ it("repeated reconnect during a running turn and approval never duplicates submi
           if (requests === 1) {
             entered();
             await gate;
-            return response("command-response", [
+            return reply("command-response", [
               {
                 id: "command-item",
                 type: "function_call",
@@ -668,7 +609,7 @@ it("repeated reconnect during a running turn and approval never duplicates submi
               },
             ]);
           }
-          return response("answer-response", [
+          return reply("answer-response", [
             {
               id: "answer",
               type: "message",

@@ -74,7 +74,6 @@ const touch = (fetcher: typeof fetch) =>
   fetcher(CACHE_TOUCH_ENDPOINT, { method: "POST", body: JSON.stringify({ request_id: "req_1" }) });
 const message = (fetcher: typeof fetch) => fetcher(MESSAGES, { method: "POST", body: LONG });
 const ok = () => Response.json({ type: "message" });
-const gone = (box: ReturnType<typeof setup>) => box.accounts.pause.pauses();
 
 afterEach(() => closeAllKeepalives());
 
@@ -85,11 +84,8 @@ it("a touch the server rate limits leaves the account usable: the next real requ
       : ok(),
   );
   expect((await touch(box.fetcher)).status).toBe(429);
-  expect(gone(box)).toEqual([]);
-  const reply = await Promise.race([
-    message(box.fetcher),
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("held")), 500)),
-  ]);
+  expect(box.accounts.pause.pauses()).toEqual([]);
+  const reply = await message(box.fetcher);
   expect(reply.status).toBe(200);
   expect(box.seen.map((entry) => entry.url)).toEqual([CACHE_TOUCH_ENDPOINT, MESSAGES]);
 });
@@ -104,7 +100,7 @@ it("a touch that gets a 5xx or throws leaves the account usable", async () => {
   expect((await touch(box.fetcher)).status).toBe(503);
   mode = "throw";
   await expect(touch(box.fetcher)).rejects.toThrow("Provider transport failed");
-  expect(gone(box)).toEqual([]);
+  expect(box.accounts.pause.pauses()).toEqual([]);
   expect((await message(box.fetcher)).status).toBe(200);
   expect(box.seen.map((entry) => entry.url)).toEqual([
     CACHE_TOUCH_ENDPOINT,

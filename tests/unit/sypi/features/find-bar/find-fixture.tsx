@@ -37,7 +37,6 @@ export class StoredHistory implements HistoryControl {
   }
 }
 
-/** The transcript and the find bar over a session with `liveCount` messages and `history` behind them. */
 export async function mountFind(history: StoredHistory, liveCount: number, settings = {}) {
   const feature: Feature = {
     id: "transcript-and-find",

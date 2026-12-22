@@ -1,12 +1,18 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { expandSkillInvocations } from "../../../../../apps/sypi/src/features/composer/skill-invoke.ts";
 import { listSkills } from "../../../../../apps/sypi/src/runtime/skills.ts";
 
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 function workspace(): string {
   const root = mkdtempSync(join(tmpdir(), "sypi-skill-"));
+  roots.push(root);
   for (const [folder, text] of [
     [".agents/skills/lint", "---\nname: lint\ndescription: from agents\n---\nagents body"],
     [".claude/skills/lint", "---\nname: lint\ndescription: from claude\n---\nclaude body"],

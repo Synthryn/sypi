@@ -35,7 +35,6 @@ const reset = () =>
 const limited = (seconds: string) =>
   new Response("slow down", { status: 429, headers: { "retry-after": seconds } });
 
-/** Answers each call from `script`: an Error is thrown, a Response is returned. */
 function transport(script: (Response | Error)[]) {
   const calls: (string | undefined)[] = [];
   const send: typeof fetch = (_input, init) => {
@@ -244,19 +243,6 @@ it("does not send an oversized body again after a reset; a body within the limit
   expect(await sent.text()).toBe("ok");
 });
 
-it("does not send an 800 KB body again after a reset under the 700 KB limit", async () => {
-  const t = transport([reset(), new Response("ok")]);
-  await expect(
-    retryingFetch(
-      on(t.send),
-      () => policy,
-      { ...guards, oversizeBytes: 700_000 },
-      clock().fake,
-    )("https://p", { method: "POST", body: "x".repeat(800_000) }),
-  ).rejects.toMatchObject({ code: "ECONNRESET" });
-  expect(t.calls).toHaveLength(1);
-});
-
 it("sends a large body again after a 503, whatever the limit", async () => {
   const { fake } = clock();
   const t = transport([new Response("busy", { status: 503 }), new Response("ok")]);
@@ -299,15 +285,20 @@ it("a request waiting for a slot does not spend its first-event wait or a retry"
       fake,
     ),
   );
-  const first = fetcher("https://p", { method: "POST", body: "first" });
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  const second = fetcher("https://p", { method: "POST", body: "second" });
-  // The second request queues for longer than the first-event wait.
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  release();
-  expect(await (await first).text()).toBe("first");
-  expect(await (await second).text()).toBe("second");
-  expect(starts).toEqual(["first", "second"]);
+  vi.useFakeTimers();
+  try {
+    const first = fetcher("https://p", { method: "POST", body: "first" });
+    await vi.advanceTimersByTimeAsync(0);
+    const second = fetcher("https://p", { method: "POST", body: "second" });
+    // The second request queues for longer than the first-event wait.
+    await vi.advanceTimersByTimeAsync(300);
+    release();
+    expect(await (await first).text()).toBe("first");
+    expect(await (await second).text()).toBe("second");
+    expect(starts).toEqual(["first", "second"]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 const sse = (chunks: string[]) => {

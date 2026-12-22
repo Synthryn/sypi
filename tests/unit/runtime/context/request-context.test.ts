@@ -294,12 +294,11 @@ function rpcResult(envelope: RpcEnvelope): ControlValue {
 
 let requestNumber = 0;
 async function connect(application: PrivateRuntimeApplication): Promise<PrivateLocalConnection> {
-  const client = await connectPrivateLocalService({
+  return connectPrivateLocalService({
     socketPath: application.socketPath,
     credentialPath: application.credentialPaths.user,
     clientInstanceId: "private-user",
   });
-  return client;
 }
 
 async function rpc(
@@ -536,9 +535,7 @@ it.each(["responses", "messages", "generate-content"] as const)(
         client = undefined;
         application = undefined;
 
-        reopenedApplication = await startPrivateRuntimeApplication({
-          ...options,
-        });
+        reopenedApplication = await startPrivateRuntimeApplication(options);
         reopenedClient = await connect(reopenedApplication);
         const reopened = object(await rpc(reopenedClient, "client.runtime.open", {}));
         expect(object(reopened["profile"])["id"]).toBe(profileId);
@@ -577,12 +574,7 @@ it.each(["responses", "messages", "generate-content"] as const)(
           }
           return item;
         });
-        const diagnosticJson = (value: unknown): string =>
-          (JSON.stringify(value) ?? "undefined")
-            .replaceAll(`synthetic-key-${format}`, "<credential-redacted>")
-            .slice(0, 1500);
-        const historyDiagnostic = `provider=${format} actual=${diagnosticJson(structuralHistory)} expected=${diagnosticJson(expectedInputs[format])}`;
-        expect(structuralHistory, historyDiagnostic).toEqual(expectedInputs[format]);
+        expect(structuralHistory).toEqual(expectedInputs[format]);
         let projectedToolResult: { readonly wireType: string; readonly value: ControlValue | null };
         if (format === "responses") {
           const output = actualHistory
@@ -717,8 +709,7 @@ it.each(["responses", "messages", "generate-content"] as const)(
                   },
                 ]),
         ];
-        const recoveryDiagnostic = `provider=${format} actual=${diagnosticJson(recoveryBody[historyField])} expected=${diagnosticJson(recoveryHistory)}`;
-        expect(withoutRequestContext(recoveryBody[historyField]), recoveryDiagnostic).toEqual(
+        expect(withoutRequestContext(recoveryBody[historyField])).toEqual(
           withoutRequestContext(recoveryHistory),
         );
         await close(recoveryClient, recoveryApplication);
@@ -786,12 +777,7 @@ it.each(["responses", "messages", "generate-content"] as const)(
               outcomes: ["completed"],
             },
           ];
-          const redactedJson = (value: unknown): string =>
-            (JSON.stringify(value) ?? "undefined")
-              .replaceAll(`synthetic-key-${format}`, "<credential-redacted>")
-              .slice(0, 1500);
-          const receiptDiagnostic = `provider=${format} scope=${redactedJson({ identity, clientId: "private-user" })} actual=${redactedJson(receipts)} expected=${redactedJson(expectedReceipts)}`;
-          expect(receipts, receiptDiagnostic).toEqual(expectedReceipts);
+          expect(receipts).toEqual(expectedReceipts);
         } finally {
           await journal.close();
         }

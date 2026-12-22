@@ -21,7 +21,6 @@ let uninstall: (() => void) | undefined;
 let pinStorage: PinStorage | undefined;
 let unmount: (() => Promise<void>) | undefined;
 
-/** The transcript, the tool cards and the context menu on one client. */
 const everything: Feature = {
   id: "everything",
   install(context) {
@@ -47,7 +46,6 @@ export async function unmountMenu(): Promise<void> {
   unmount = undefined;
 }
 
-/** A workspace folder with files, for paths the messages name. */
 export function workspaceWith(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "sypi-menu-"));
   for (const [name, text] of Object.entries(files)) {
@@ -129,7 +127,6 @@ export async function mountMenu(
   return { ...m, calls, copied, say, nextSeq: () => ++seq };
 }
 
-/** A finished tool call on `messageId`; the card shows `name` and its summary. */
 export function toolCall(
   m: Awaited<ReturnType<typeof mountMenu>>,
   call: {

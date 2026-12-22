@@ -1,5 +1,3 @@
-// Synthetic fixtures in each wire's documented shapes, run through the real dialect and the same
-// route rewrite the account transport applies. Nothing here talks to a host.
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   requestGenerateContent,
@@ -37,7 +35,6 @@ export const settingsOf = (d: NativeProviderDescriptor): RouteSettings =>
 // Azure has no default: its model is the deployment name the user types.
 export const modelOf = (d: NativeProviderDescriptor): string => d.defaultModel || "deployment-1";
 
-/** The address the descriptor documents, with the account's settings filled in. */
 export function finalUrl(d: NativeProviderDescriptor): string {
   const values: Record<string, string> = {
     ...settingsOf(d),
@@ -48,7 +45,6 @@ export function finalUrl(d: NativeProviderDescriptor): string {
   return d.wire === "generate-content" ? `${url}?alt=sse` : url;
 }
 
-/** Records every request; `respond` supplies the host's answer. */
 export function recorder(respond: (seen: Seen) => Response | Promise<Response>) {
   const seen: Seen[] = [];
   const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
@@ -121,7 +117,6 @@ export function requestBody(d: NativeProviderDescriptor): ControlObject {
   };
 }
 
-/** What any of the three native dialects answers with. */
 export type NativeResult = ResponsesResult | MessagesResult | GenerateContentResult;
 
 export async function send(
@@ -313,7 +308,6 @@ export function answer(d: NativeProviderDescriptor, text = "Hello world"): Respo
   return stream(raw.replaceAll("Hello world", text));
 }
 
-/** The text, the one tool call and the usage a successful answer must come back as. */
 export function summarize(result: NativeResult) {
   if ("candidates" in result) {
     const [candidate] = result.candidates;

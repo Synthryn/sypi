@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoredAttachment } from "../../../../packages/runtime/src/sessions/stored-attachments.ts";
 import { JobManager } from "../../../../packages/runtime/src/commands/jobs.ts";
 import type { Journal } from "../../../../packages/runtime/src/storage/journal.ts";
@@ -266,7 +266,6 @@ describe("meta address kinds over a synthetic store", () => {
     await expect(runtime.write(run, "@out/notes.md", "again", "create")).rejects.toThrow(/exists/u);
     await runtime.write(run, "@out/notes.md", "again", "replace");
     expect(await runtime.read(run, "@out/notes.md")).toBe("again");
-    // Another session never sees this session's artifact.
     await expect(runtime.read(makeRun({ sessionKey: "key-2" }), "@out/notes.md")).rejects.toThrow(
       /nothing saved/u,
     );
@@ -324,9 +323,11 @@ describe("meta address kinds over a synthetic store", () => {
   });
 
   it("never runs programs a repository's own config names", async () => {
-    const repo = mkdtempSync(join(tmpdir(), "repo-hard-"));
-    const marker = join(repo, "..", `marker-${Date.now()}`);
-    const script = join(repo, "..", `hook-${Date.now()}.sh`);
+    const root = mkdtempSync(join(tmpdir(), "repo-hard-"));
+    const repo = join(root, "repo");
+    mkdirSync(repo);
+    const marker = join(root, "marker");
+    const script = join(root, "hook.sh");
     writeFileSync(script, `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
     const git = (...args: string[]) =>
       execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
@@ -376,7 +377,6 @@ describe("model writes", () => {
     expect(await runtime.write(run, "@agents/c-live", "focus on auth", "create")).toContain(
       "delivered to c-live",
     );
-    // The subagent reads it back at @agents/inbox under its own run id.
     const asChild = makeRun({ runId: "c-live", parentRunId: "run-1" });
     expect(await runtime.read(asChild, "@agents/inbox")).toContain("focus on auth");
     expect(await runtime.write(run, "@out/ok.txt", "fine", "create")).toContain("@out/ok.txt");
@@ -476,7 +476,6 @@ describe("tool execution of addresses", () => {
       status: "rejected",
       reason: "file:@types/x.d.ts",
     });
-    // A reserved kind wins over a file of that name.
     expect(await readAddress(at(), { callId: "10", path: "@out" }, asFile)).not.toMatchObject({
       reason: "file:@out",
     });
@@ -514,6 +513,9 @@ describe("tool execution of addresses", () => {
 });
 
 describe("live agents, windows, history and attachments", () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
+  afterEach(() => void vi.useRealTimers());
+
   it("shows a running child's progress and nothing for a finished one", async () => {
     const run = makeRun();
     const live = await runtime.read(run, "@agents/c-live");
@@ -549,7 +551,6 @@ describe("live agents, windows, history and attachments", () => {
       ["@agents/peers/model", "beta", /not another session/u],
     ] as const)
       await expect(runtime.write(run, path, content, "create")).rejects.toThrow(why);
-    // A child of another session is not ours to move.
     await expect(
       runtime.write(
         makeRun({ writes: true, sessionId: "s9" }),

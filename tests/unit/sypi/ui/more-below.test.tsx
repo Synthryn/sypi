@@ -1,5 +1,5 @@
 import type { DirectLayoutEvent } from "sytui";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MoreBelow, useMoreBelow } from "../../../../apps/sypi/src/ui/more-below.tsx";
 import { mountKit } from "./testing.tsx";
 
@@ -38,15 +38,12 @@ const rowsOf = (frame: string): Map<string, number> =>
     }),
   );
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
-
 describe("MoreBelow", () => {
   it("an overflowing panel keeps the height of its first layout when the cue arrives", async () => {
     const heights: number[] = [];
     const { view } = await mountKit(<Panel count={20} heights={heights} />);
-    await settle();
+    await vi.waitFor(() => expect(view.frame()).toContain("More below"));
     const frame = view.frame();
-    expect(frame).toContain("More below");
     // The cue's row is held from the first layout, so the scroller never shrinks under the pointer
     // when the words arrive: every committed layout has the five rows the cue leaves it.
     expect(heights).not.toHaveLength(0);
@@ -62,10 +59,8 @@ describe("MoreBelow", () => {
         <span>after</span>
       </div>,
     );
-    await settle();
-    const frame = view.frame();
-    expect(frame).not.toContain("More below");
-    // The panel is its two rows tall, as before a row was reserved: "after" follows directly.
-    expect(frame.split("\n").indexOf("after")).toBe(2);
+    // "after" follows the two rows directly once the reserved row is given back.
+    await vi.waitFor(() => expect(view.frame().split("\n").indexOf("after")).toBe(2));
+    expect(view.frame()).not.toContain("More below");
   });
 });

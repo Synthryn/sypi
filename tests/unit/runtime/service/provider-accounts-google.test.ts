@@ -90,7 +90,6 @@ describe("Gemini CLI account", () => {
       const result = await send(box, "google-gemini-cli", "gemini-2.5-pro");
       return [result.status, "error" in result ? result.error.kind : "", box.seen.length];
     };
-    // The refresh is a form post with the stored refresh token and the client's id and secret.
     expect(await outcome(401)).toEqual(["rejected", "unauthorized", 3]);
     expect(await outcome(429)).toEqual(["rejected", "rate-limited", 1]);
     expect(await outcome(503)).toEqual(["unknown", "http", 1]);

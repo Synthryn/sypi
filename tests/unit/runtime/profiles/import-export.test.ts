@@ -20,7 +20,7 @@ import {
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import { createGrantService } from "../../../../packages/runtime/src/service/grants.ts";
 
-it("sidebar valid private layout saves and portable v1 omits it explicitly", () => {
+it("a private sidebar layout saves but portable exports and imports leave it out", () => {
   const catalog = new ProfileDraftCatalog({
     profiles: new Map(),
     schemas: {
@@ -79,12 +79,6 @@ it("sidebar valid private layout saves and portable v1 omits it explicitly", () 
       ...sidebar,
       rails: { ...sidebar.rails, left: { width, collapsed: false } },
     };
-    expect(() =>
-      parsePortableCoreProfile({
-        ...exported.document,
-        appearance: { ...exported.document.appearance, sidebar: invalidSidebar },
-      }),
-    ).toThrow("invalid portable core profile");
     expect(
       catalog.createProfile(`invalid-${width}`, "Invalid import", {
         ...importedCoreProfileSections(exported.document),

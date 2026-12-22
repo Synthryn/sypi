@@ -44,9 +44,7 @@ function write(root, path, text) {
   writeFileSync(join(root, path), text);
 }
 
-// Scratch repository with the production helper scripts copied in and the real vitest linked, so
-// the CLI classifies and selects through its actual production path. Nothing is executed beyond
-// --plan, and no test of the host checkout is touched.
+// A scratch repository with the real helper scripts and vitest, so the CLI selects as it does in CI.
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "sypi-affected-"));
   git(root, "init", "-q");
@@ -72,9 +70,8 @@ function fixture() {
   write(root, "packages/runtime/src/other.ts", "export const other = 1;\n");
   write(root, "docs/guide.md", "guide\n");
   write(root, "packages/protocol/src/contract.ts", "export const contract = 1;\n");
-  copyFileSync(join(SCRIPTS, "check-changed.mjs"), join(root, "scripts-check-changed.mjs"));
   mkdirSync(join(root, "scripts"));
-  renameSync(join(root, "scripts-check-changed.mjs"), join(root, "scripts", "check-changed.mjs"));
+  copyFileSync(join(SCRIPTS, "check-changed.mjs"), join(root, "scripts", "check-changed.mjs"));
   copyFileSync(join(SCRIPTS, "affected-tests.mjs"), join(root, "scripts", "affected-tests.mjs"));
   git(root, "add", "-A");
   git(root, "commit", "-qm", "base");
@@ -268,7 +265,7 @@ void test("NUL-delimited git records keep rename endpoints and reject truncation
   assert.ok(wideningReason("scripts/affected-tests.mjs"));
 });
 
-void test("bounded commands fail honestly on status, timeout and signal", () => {
+void test("bounded commands throw on a failing status and on timeout", () => {
   assert.equal(runBounded(process.execPath, ["-e", "process.stdout.write('ok')"]), "ok");
   assert.throws(() => runBounded(process.execPath, ["-e", "process.exit(3)"]), /status=3/u);
   assert.throws(

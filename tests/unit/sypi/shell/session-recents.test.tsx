@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { LibrarySession } from "../../../../apps/sypi/src/runtime/control.ts";
 import { setRecentLoader } from "../../../../apps/sypi/src/shell/shell-client.ts";
 import { sidebarsFeature } from "../../../../apps/sypi/src/shell/sidebars.tsx";
@@ -27,10 +27,9 @@ it("lists saved sessions with their age, and leaves archived ones out", async ()
   setRecentLoader(t.app, () =>
     Promise.resolve([saved("a", "Auth fix", 2), { ...saved("b", "Old thing", 5), archived: true }]),
   );
-  await t.settle();
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  await t.settle();
-  const frame = t.view.frame();
-  expect(frame).toMatch(/Auth fix\s+2h/u);
-  expect(frame).not.toContain("Old thing");
+  await vi.waitFor(async () => {
+    await t.settle();
+    expect(t.view.frame()).toMatch(/Auth fix\s+2h/u);
+  });
+  expect(t.view.frame()).not.toContain("Old thing");
 });

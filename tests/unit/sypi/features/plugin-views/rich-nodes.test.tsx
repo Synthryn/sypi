@@ -14,9 +14,11 @@ import {
 } from "../../../../../apps/sypi/src/features/plugin-views/testing.ts";
 
 let unmount: (() => Promise<void>) | undefined;
+const scratch: string[] = [];
 afterEach(async () => {
   await unmount?.();
   unmount = undefined;
+  for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 async function mountRoot(root: PublicClientNode, settings = {}, graphics = false) {
@@ -168,6 +170,7 @@ describe("a package's rich panel nodes", () => {
 
 const roots = () => {
   const base = mkdtempSync(join(tmpdir(), "panel-images-"));
+  scratch.push(base);
   const inside = join(base, "data");
   mkdirSync(inside);
   writeFileSync(join(inside, "a.png"), "x");

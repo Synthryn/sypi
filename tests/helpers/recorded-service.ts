@@ -21,7 +21,7 @@ import { startPrivateRuntimeApplication } from "../../packages/runtime/src/servi
 import { openJournal, type PrivateJournal } from "../../packages/runtime/src/storage/journal.ts";
 
 // Real sockets and persistence are intentional: these readers must enforce caller authority
-// without launching provider work. Keep feature-specific records and expectations in each test.
+// without launching provider work.
 export interface RecordedServiceFixture {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { QuitChoice, QuitSource } from "../../../../../apps/sypi/src/runtime/quit.ts";
 import { configWith, mountFeature } from "../testing.tsx";
 import { quitFeature } from "../../../../../apps/sypi/src/features/quit/index.ts";
@@ -252,9 +252,7 @@ describe("quitting", () => {
     expect(t.log).toEqual(["quit continue"]);
     expect(t.exits).toEqual([]);
     t.release();
-    await new Promise((done) => setTimeout(done, 0));
-    await t.settle();
-    expect(t.exits).toEqual(["exit"]);
+    await vi.waitFor(() => expect(t.exits).toEqual(["exit"]));
   });
 
   it("stays open and says why when the runtime refuses", async () => {

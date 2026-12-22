@@ -1,4 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
+import { notification, object } from "../../../helpers/service-provider-rpc.ts";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -48,11 +49,6 @@ const tools = [
 function required<T>(value: T | undefined, label: string): T {
   if (value === undefined) throw new Error(`missing ${label}`);
   return value;
-}
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value))
-    throw new Error("expected object");
-  return value as ControlObject;
 }
 function event(type: string, fields: ControlObject): string {
   return `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
@@ -306,22 +302,8 @@ function result(value: ReturnType<typeof parseRpcEnvelope>): ControlObject {
   if (value.kind !== "response" || "error" in value) throw new Error("request failed");
   return object(value.result);
 }
-function waitNotice(connection: PrivateLocalConnection, method: string): Promise<ControlObject> {
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      unsubscribe();
-      reject(new Error(`missing ${method}`));
-    }, 2500);
-    const unsubscribe = connection.onFrame((frame) => {
-      const notice = parseRpcEnvelope(frame);
-      if (notice.kind === "notification" && notice.method === method) {
-        clearTimeout(timeout);
-        unsubscribe();
-        resolve(object(notice.params));
-      }
-    });
-  });
-}
+const waitNotice = (connection: PrivateLocalConnection, method: string) =>
+  notification(connection, method).then((notice) => object(notice.params));
 
 const skillDocument = (text: string) =>
   `---\nname: reader\ndescription: synthetic-secret-metadata\n---\n${text}\n`;

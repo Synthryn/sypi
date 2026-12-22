@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { batches, liveAgents } from "../../../../../apps/sypi/src/features/subagents/live.ts";
 import { configWith } from "../testing.tsx";
 import { mount, rowWith, toggle, unmountCards } from "./harness.tsx";
 
-afterEach(unmountCards);
+afterEach(async () => {
+  await unmountCards();
+  liveAgents.set([]);
+  batches.clear();
+});
 
 const LIMITS = '{"providerRequests":2,"active":2}';
 const GUIDANCE = "One level; parent joins; Stop cascades; no automatic resume.";
@@ -106,7 +111,6 @@ const child = (id: string, name: string) => ({
 
 describe("a running parallel task card", () => {
   it("lists its live children under the heading", async () => {
-    const { liveAgents } = await import("../../../../../apps/sypi/src/features/subagents/live.ts");
     liveAgents.set([child("a", "Scout"), child("b", "Planner"), child("c", "Reviewer")]);
     const running = { id: "r1", name: "plugin", input: "subagents \u00b7 Starting 3 subagents." };
     const m = await mount([running]);
@@ -115,12 +119,9 @@ describe("a running parallel task card", () => {
     for (const text of ["Scout working", "Planner working", "Reviewer working"]) {
       expect(m.view.frame()).toContain(text);
     }
-    liveAgents.set([]);
   });
 
   it("keeps one clickable row per child with its outcome once the card settled", async () => {
-    const { batches, liveAgents } =
-      await import("../../../../../apps/sypi/src/features/subagents/live.ts");
     liveAgents.set([child("a", "Scout"), child("b", "Planner")]);
     batches.set("p2", ["a", "b"]);
     liveAgents.set([
@@ -133,12 +134,9 @@ describe("a running parallel task card", () => {
     for (const text of ["Scout", "Planner", "done", "failed"]) {
       expect(m.view.frame()).toContain(text);
     }
-    liveAgents.set([]);
-    batches.clear();
   });
 
   it("finds the rows of a settled card never seen running from the names in its result", async () => {
-    const { liveAgents } = await import("../../../../../apps/sypi/src/features/subagents/live.ts");
     const done = (id: string, name: string) => ({
       ...child(id, name),
       state: "completed" as const,
@@ -155,7 +153,6 @@ describe("a running parallel task card", () => {
     await m.settle();
     expect(m.view.frame()).toContain("Scout");
     expect(m.view.frame()).toContain("Planner");
-    liveAgents.set([]);
   });
 });
 
@@ -183,7 +180,6 @@ describe("a call that never ran", () => {
     expect(rowWith(frame, "Denied")).toContain("Read a.txt");
     expect(rowWith(frame, "Lint guard")).toContain("Refused: Run npm publish");
     expect(frame).toContain("You denied this request, so it did not run.");
-    // Not drawn as the tool it named: no read title, no shell prompt echoing the heading.
     expect(frame).not.toContain("read Denied");
     expect(frame).not.toContain("$ lint-guard");
   });

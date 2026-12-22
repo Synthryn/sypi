@@ -43,7 +43,6 @@ it("refuses headers the transport owns, duplicates, and out-of-range limits", ()
   expect(() => parseMcpServerSetting(remote({ tools: { include: ["a", "a"] } }))).toThrow(
     "duplicate MCP tool filter name",
   );
-  // Control: a plain custom header and the limit itself are fine.
   expect(() =>
     parseMcpServerSetting(remote({ timeoutSeconds: 600 }, { headers: ["X-Team"] })),
   ).not.toThrow();
@@ -82,13 +81,11 @@ it("stores header values in the vault, bound to the endpoint's origin", () => {
   expect(credentials.hasHeader("p", server, "X-Api-Key")).toBe(true);
   credentials.setHeader("p", server, "X-Api-Key", "second-secret");
   expect(credentials.read("p", server)?.revision).not.toBe(first?.revision);
-  // The bearer token rides along with the configured headers.
   credentials.set("p", server, "tok");
   expect(credentials.read("p", server)?.authentication.headers).toEqual({
     authorization: "Bearer tok",
     "X-Api-Key": "second-secret",
   });
-  // Pointing the server at another origin leaves the values behind.
   const moved = parseMcpServerSetting(
     remote({}, { headers: ["X-Api-Key"], url: "https://elsewhere.example.test/mcp" }),
   );

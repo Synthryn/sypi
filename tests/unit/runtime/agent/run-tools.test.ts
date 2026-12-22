@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { ActivityEvent } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
@@ -42,7 +42,6 @@ function statuses(phases: readonly TodoPhase[]): string[] {
 it("applies todo operations atomically and refuses invalid ones with a clear error", () => {
   const started = applyTodoOperation([], init({ Build: ["a", "b"], Ship: ["c"] }));
   if (!started.ok) throw new Error("init failed");
-  // The first pending task becomes the single active one.
   expect(statuses(started.phases)).toEqual(["a:in_progress", "b:pending", "c:pending"]);
 
   const bad = applyTodoOperation(started.phases, { op: "done", task: "missing" });
@@ -58,7 +57,6 @@ it("applies todo operations atomically and refuses invalid ones with a clear err
     ok: false,
   });
 
-  // Valid control: finishing the active task promotes the next pending one.
   const done = applyTodoOperation(started.phases, { op: "done", task: "a" });
   if (!done.ok) throw new Error("done failed");
   expect(statuses(done.phases)).toEqual(["a:done", "b:in_progress", "c:pending"]);
@@ -316,7 +314,12 @@ it("a turn journals todos, emits intents (model and derived) and times a long co
       commandExecutor: {
         timeoutMs: 30_000,
         execute: async () => {
-          await new Promise((resolve) => setTimeout(resolve, 120));
+          // Finish only once heartbeats have reported a long-running command.
+          await vi.waitFor(() => {
+            const beats = events.filter((event) => event.kind === "tool.elapsed");
+            expect(beats.length).toBeGreaterThanOrEqual(2);
+            expect(beats.at(-1)?.elapsedMs).toBeGreaterThanOrEqual(100);
+          });
           return { status: "denied", reason: "policy" };
         },
       },
@@ -351,14 +354,12 @@ it("a turn journals todos, emits intents (model and derived) and times a long co
     expect(finished).toMatchObject({ kind: "tool.finished", outcome: "denied" });
     expect((finished as { elapsedMs: number }).elapsedMs).toBeGreaterThanOrEqual(100);
 
-    // Only the two accepted todo operations announce a list; the refused one changes nothing.
     const updates = events.filter((event) => event.kind === "todo.updated");
     expect(updates.map((event) => statuses(event.phases))).toEqual([
       ["read note:in_progress", "run check:pending"],
       ["read note:done", "run check:in_progress"],
     ]);
 
-    // Reload: a fresh store over the same directory reads the final list.
     const key = JSON.stringify([identity.runtimeId, identity.historyId, "s1"]);
     expect(statuses(new TodoStore(todoDirectory).read(key))).toEqual([
       "read note:done",

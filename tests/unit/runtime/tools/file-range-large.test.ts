@@ -126,8 +126,6 @@ it("large Unicode file windows preserve bounded reads and managed search authori
   let fixtureHandle: FileHandle | undefined;
   let readHandle: FileHandle | undefined;
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
-  let bodyFailed = false;
-  let bodyFailure: unknown;
 
   try {
     mkdirSync(allowed, { recursive: true });
@@ -277,43 +275,10 @@ it("large Unicode file windows preserve bounded reads and managed search authori
     rmSync(filePath);
     await expect(tools.search(searchInput)).resolves.toEqual(expectedSearch);
     expect(await journal.lastSequence()).toBe(sequenceAfterSearch);
-  } catch (error) {
-    bodyFailed = true;
-    bodyFailure = error;
-  }
-
-  const cleanupFailures: unknown[] = [];
-  for (const handle of [readHandle, fixtureHandle]) {
-    if (!handle) continue;
-    try {
-      await handle.close();
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  }
-  if (journal) {
-    try {
-      await journal.close();
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  }
-  if (cleanupFailures.length === 0) {
-    try {
-      rmSync(temporary, { recursive: true });
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  }
-
-  if (bodyFailed && cleanupFailures.length > 0) {
-    throw new AggregateError(
-      [bodyFailure, ...cleanupFailures],
-      "large file-window test and cleanup failed",
-    );
-  }
-  if (bodyFailed) throw bodyFailure;
-  if (cleanupFailures.length > 0) {
-    throw new AggregateError(cleanupFailures, "large file-window test cleanup failed");
+  } finally {
+    await readHandle?.close();
+    await fixtureHandle?.close();
+    await journal?.close();
+    rmSync(temporary, { recursive: true, force: true });
   }
 });

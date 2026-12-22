@@ -124,7 +124,7 @@ it.each(providers)(
 it.each(providers)(
   "$name permits safe identities sharing only a credential prefix",
   async (provider) => {
-    const selected = { ...selection, accountId: "synthetic-account", model: "synthetic-model" };
+    const selected = selection;
     let calls = 0;
     const result = await provider.request(selected, async (url, init) => {
       calls++;

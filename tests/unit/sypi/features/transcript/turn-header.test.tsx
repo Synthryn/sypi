@@ -8,6 +8,7 @@ import {
   speedOf,
   tokensOf,
 } from "../../../../../apps/sypi/src/features/transcript/turn-meta.ts";
+import { footnoteParts } from "../../../../../apps/sypi/src/features/transcript/reply-footnote.tsx";
 import { timeText } from "../../../../../apps/sypi/src/features/transcript/turn-header.tsx";
 
 const S = "s1";
@@ -159,7 +160,6 @@ describe("turn headers", () => {
       await settle();
       expect(view.frame()).toContain("1.2k tokens");
     });
-    // The mark and the facts share one row, directly above the reply text.
     const rows = view.frame().split("\n");
     const head = rows.findIndex((line) => line.includes("1.2k tokens"));
     expect(rows[head]).toMatch(/\u25c7\s+\S+.*3\.2s.*1\.2k tokens/u);
@@ -203,12 +203,10 @@ describe("reply footnote items", () => {
     expect(speedOf(receipt({ outputTokens: 100 }))).toEqual({});
   });
 
-  it("shows the items the setting names, in its order, and skips unknown ones", async () => {
+  it("shows the items the setting names, in its order, and skips unknown ones", () => {
     const config = configWith({
       transcript: { replyFootnote: true, replyFootnoteItems: "tps, cost,ttft,nonsense,time" },
     });
-    const { footnoteParts } =
-      await import("../../../../../apps/sypi/src/features/transcript/reply-footnote.tsx");
     const meta = { startedAt: 0, endedAt: 7000, cost: 0.0123, ttftMs: 400, tokensPerSecond: 50 };
     expect(footnoteParts(meta, config)).toEqual([
       "50.0 tok/s",

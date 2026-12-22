@@ -324,7 +324,7 @@ it("adopts a wake kept without a profile into the open profile", () => {
   const dir = mkdtempSync(join(tmpdir(), "sypi-wake-"));
   boxes.push(dir);
   const file = join(dir, "wakes.json");
-  const at = Date.now() + 5000;
+  const at = fakeTimers().now() + 5000;
   writeFileSync(
     file,
     JSON.stringify({

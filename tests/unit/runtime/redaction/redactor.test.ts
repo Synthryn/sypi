@@ -135,56 +135,6 @@ describe("Redactor", () => {
     short.conceal("password=abc123");
     expect(short.conceal("abc123 is a plain word here")).toBe("abc123 is a plain word here");
   });
-});
-
-describe("tool activity", () => {
-  const directories: string[] = [];
-  afterEach(() => {
-    for (const directory of directories.splice(0)) rmSync(directory, { recursive: true });
-  });
-
-  it("masks the transcript intent while the call keeps the real arguments", () => {
-    const directory = mkdtempSync(join(tmpdir(), "redaction-"));
-    directories.push(directory);
-    const events: ActivityEvent[] = [];
-    const scope = { clientId: "c", submissionId: "s" } as unknown as JournalScope;
-    const tools = new RunTools({ todos: new TodoStore(directory), heartbeatMs: 0 });
-    const activity = new BatchActivity(tools, scope, (event) => events.push(event));
-    const call = {
-      kind: "command",
-      executable: "/usr/bin/curl",
-      argv: ["-u", `x:${SLACK}`, SLACK],
-    };
-    activity.intent("call-1", call, undefined);
-    const intent = events.find((event) => event.kind === "run.intent");
-    expect(intent?.kind === "run.intent" ? intent.text : "").not.toContain("xoxb-123456789012");
-    expect(call.argv).toContain(SLACK);
-
-    tools.redactor.configure({ surfaces: { transcript: false } });
-    activity.intent("call-2", call, undefined);
-    const second = events.filter((event) => event.kind === "run.intent")[1];
-    expect(second?.kind === "run.intent" ? second.text : "").toContain("xoxb-123456789012");
-  });
-
-  it("masks a secret the transcript already hid wherever it later appears bare, within the runtime's redactor", () => {
-    const directory = mkdtempSync(join(tmpdir(), "redaction-"));
-    directories.push(directory);
-    const tools = new RunTools({ todos: new TodoStore(directory), heartbeatMs: 0 });
-    const seen = tools.redactor.text("transcript", "SECRET_KEY_BASE=hunter2hunter2");
-    expect(seen).toBe("SECRET_KEY_BASE=[redacted]");
-    // No pattern recognizes this line; only the held secret does.
-    expect(tools.redactor.text("transcript", "next: echo hunter2hunter2 | wc")).toBe(
-      "next: echo [redacted] | wc",
-    );
-    expect(tools.redactor.data("transcript", { out: "got hunter2hunter2" })).toEqual({
-      out: "got [redacted]",
-    });
-    // Short strings and unrelated text stay; other surfaces do not learn from the transcript.
-    expect(tools.redactor.text("transcript", "a hunter2 here")).toBe("a hunter2 here");
-    expect(tools.redactor.text("display", "echo hunter2hunter2")).toBe("echo hunter2hunter2");
-    tools.redactor.configure({ surfaces: { transcript: false } });
-    expect(tools.redactor.text("transcript", "echo hunter2hunter2")).toBe("echo hunter2hunter2");
-  });
 
   describe("stored secrets", () => {
     it("masks a stored value no pattern recognizes, and only from length heldMinLength", () => {
@@ -244,5 +194,55 @@ describe("tool activity", () => {
     expect(redactor.text("transcript", "echo abcd1234 and other text")).toBe(
       "echo [redacted] and other text",
     );
+  });
+});
+
+describe("tool activity", () => {
+  const directories: string[] = [];
+  afterEach(() => {
+    for (const directory of directories.splice(0)) rmSync(directory, { recursive: true });
+  });
+
+  it("masks the transcript intent while the call keeps the real arguments", () => {
+    const directory = mkdtempSync(join(tmpdir(), "redaction-"));
+    directories.push(directory);
+    const events: ActivityEvent[] = [];
+    const scope = { clientId: "c", submissionId: "s" } as unknown as JournalScope;
+    const tools = new RunTools({ todos: new TodoStore(directory), heartbeatMs: 0 });
+    const activity = new BatchActivity(tools, scope, (event) => events.push(event));
+    const call = {
+      kind: "command",
+      executable: "/usr/bin/curl",
+      argv: ["-u", `x:${SLACK}`, SLACK],
+    };
+    activity.intent("call-1", call, undefined);
+    const intent = events.find((event) => event.kind === "run.intent");
+    expect(intent?.kind === "run.intent" ? intent.text : "").not.toContain("xoxb-123456789012");
+    expect(call.argv).toContain(SLACK);
+
+    tools.redactor.configure({ surfaces: { transcript: false } });
+    activity.intent("call-2", call, undefined);
+    const second = events.filter((event) => event.kind === "run.intent")[1];
+    expect(second?.kind === "run.intent" ? second.text : "").toContain("xoxb-123456789012");
+  });
+
+  it("masks a secret the transcript already hid wherever it later appears bare, within the runtime's redactor", () => {
+    const directory = mkdtempSync(join(tmpdir(), "redaction-"));
+    directories.push(directory);
+    const tools = new RunTools({ todos: new TodoStore(directory), heartbeatMs: 0 });
+    const seen = tools.redactor.text("transcript", "SECRET_KEY_BASE=hunter2hunter2");
+    expect(seen).toBe("SECRET_KEY_BASE=[redacted]");
+    // No pattern recognizes this line; only the held secret does.
+    expect(tools.redactor.text("transcript", "next: echo hunter2hunter2 | wc")).toBe(
+      "next: echo [redacted] | wc",
+    );
+    expect(tools.redactor.data("transcript", { out: "got hunter2hunter2" })).toEqual({
+      out: "got [redacted]",
+    });
+    // Short strings and unrelated text stay; other surfaces do not learn from the transcript.
+    expect(tools.redactor.text("transcript", "a hunter2 here")).toBe("a hunter2 here");
+    expect(tools.redactor.text("display", "echo hunter2hunter2")).toBe("echo hunter2hunter2");
+    tools.redactor.configure({ surfaces: { transcript: false } });
+    expect(tools.redactor.text("transcript", "echo hunter2hunter2")).toBe("echo hunter2hunter2");
   });
 });

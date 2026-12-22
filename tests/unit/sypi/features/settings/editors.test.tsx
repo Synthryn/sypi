@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defaultCatalog } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import { buildKeymap } from "../../../../../apps/sypi/src/actions/keymap.ts";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
@@ -8,18 +8,18 @@ import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin
 import { pickOption } from "./harness.tsx";
 import { ALT, ALT_SHIFT, CTRL_S, SEED, mountEditors } from "./editors-harness.tsx";
 import { catalogFor } from "../../../../../apps/sypi/src/features/settings/panels/keymap-model.ts";
-import { HOVER_SETTLE_MS } from "../../../../../apps/sypi/src/features/settings/panels/preview.ts";
 
 const themes = buildCatalog(builtinThemes()).themes;
 const CTRL = (key: string): string => `{Control>}${key}{/Control}`;
 const DOWN = (times: number): string => "{ArrowDown}".repeat(times);
-/** Lets the theme cursor rest long enough for its hover preview to be drawn. */
-const rest = async (m: Mounted): Promise<void> => {
-  await new Promise((resolve) => setTimeout(resolve, HOVER_SETTLE_MS + 30));
-  await m.settle();
-};
-
 type Mounted = Awaited<ReturnType<typeof mountEditors>>;
+
+/** The hover preview is drawn once the theme cursor has rested. */
+const rested = (m: Mounted, check: () => void): Promise<void> =>
+  vi.waitFor(async () => {
+    await m.settle();
+    check();
+  });
 
 /** The colours the probe segment reports the shell draws its text in. */
 function colours(frame: string): { ink: string; subtle: string } {
@@ -214,9 +214,7 @@ describe("themes and appearance editor", () => {
     await m.open();
     await m.keys(ALT("t"));
     await m.keys(DOWN(1));
-    await rest(m);
-    const previewed = colours(m.frame());
-    expect(previewed).not.toEqual(original);
+    await rested(m, () => expect(colours(m.frame())).not.toEqual(original));
     expect(m.app.get().themeId).not.toBe(themes[0]?.id);
     await m.keys("{Escape}");
     expect(colours(m.frame())).toEqual(original);
@@ -233,7 +231,7 @@ describe("themes and appearance editor", () => {
     await m.keys(DOWN(5));
     // None of the themes the cursor passed over was drawn; the one it rests on is, once.
     expect(drawn).toEqual([]);
-    await rest(m);
+    await rested(m, () => expect(drawn).not.toEqual([]));
     stop();
     const listed = [
       ...themes.filter((t) => t.scheme === "dark"),
@@ -272,9 +270,9 @@ describe("themes and appearance editor", () => {
     expect(m.frame()).not.toContain("Light (31)");
     await m.keys(DOWN(38));
     expect(m.frame()).toContain("Light (31)");
-    await rest(m);
-    const hovered = m.app.get().themeId;
-    expect(themes.find((theme) => theme.id === hovered)?.scheme).toBe("light");
+    await rested(m, () =>
+      expect(themes.find((theme) => theme.id === m.app.get().themeId)?.scheme).toBe("light"),
+    );
     await m.keys("{Escape}");
     expect(m.app.get().themeId).toBe(themes[0]?.id);
   });
@@ -380,7 +378,7 @@ describe("themes and appearance editor", () => {
     await m.keys(DOWN(themes.length + 1));
     await m.keys("{Enter}");
     expect(m.config.get().appearance.ascii).toBe(true);
-    // Ctrl+U in the search is the field's line delete (C32): the Revert button drops the preview.
+    // Ctrl+U deletes the search field's line, so the Revert button drops the preview.
     await m.view.user.press(m.view.getByRole("button", { name: "Revert" }));
     expect(m.config.get().appearance.ascii).toBe(false);
   });

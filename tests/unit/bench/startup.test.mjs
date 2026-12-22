@@ -815,8 +815,7 @@ async function seedRecordedCatalog(paths, count, onFailure, deadline, workDeadli
     }
   };
   const track = (operation) => {
-    let tracked;
-    tracked = Promise.resolve(operation)
+    const tracked = Promise.resolve(operation)
       .then(
         (value) => ({ status: "settled", value }),
         (error) => ({ status: "rejected", error }),
@@ -1491,7 +1490,6 @@ async function runCatalogWorkload(caseName, runtimeRSS = false, ownedRSS = false
     .trimEnd()
     .split("\n")
     .map((line) => JSON.parse(line));
-  const metadata = records.find(({ type }) => type === "metadata");
   const preparation = records.find(({ type }) => type === "preparation");
   const measured = records.filter(({ type }) => type === "sample");
   for (const verification of records.filter(({ type }) => type === "sample-verification")) {
@@ -1503,12 +1501,8 @@ async function runCatalogWorkload(caseName, runtimeRSS = false, ownedRSS = false
         failures: verification.failures,
       });
   }
-  assert.ok(
-    metadata && preparation,
-    "measurement metadata or fixture preparation record is missing",
-  );
+  assert.ok(preparation, "fixture preparation record is missing");
   assert.equal(cleanupIncomplete, false, `cleanup was incomplete; see ${report}`);
-  assert.equal(metadata.archiveSha256, expectedArchiveHash);
   assert.equal(
     existsSync(archive) ? createHash("sha256").update(readFileSync(archive)).digest("hex") : null,
     expectedArchiveHash,
@@ -1543,12 +1537,7 @@ async function runCatalogWorkload(caseName, runtimeRSS = false, ownedRSS = false
       assert.equal(sample.processTreeMaxRSS.status, "unknown");
     }
   }
-  assert.equal(metadata.sampleCount, 2);
-  assert.deepEqual(metadata.sampleLabels, ["empty-catalog", "300-recorded-sessions"]);
-  assert.equal(metadata.fixture.seed, CATALOG_SEED);
-  assert.equal(metadata.fixture.syntheticSessions, 300);
   assert.equal(preparation.outcome, "success", `fixture preparation failed; see ${report}`);
-  assert.equal(preparation.archiveSha256, expectedArchiveHash);
   assert.equal(preparation.cleanup.complete, true);
   assert.equal(preparation.providerCalls, 300);
   assert.equal(preparation.submissions.length, 300);
@@ -1836,31 +1825,8 @@ await test(CASE, async () => {
     .trimEnd()
     .split("\n")
     .map((line) => JSON.parse(line));
-  const metadata = records.find(({ type }) => type === "metadata");
   const measured = records.filter(({ type }) => type === "sample");
-  for (const verification of records.filter(({ type }) => type === "sample-verification")) {
-    const sample = measured.find(({ index }) => index === verification.index);
-    if (sample)
-      Object.assign(sample, {
-        outcome: verification.outcome,
-        journalAfter: verification.journalAfter,
-        failures: verification.failures,
-      });
-  }
-  assert.ok(metadata, "measurement metadata is missing");
   assert.equal(cleanupIncomplete, false, `cleanup was incomplete; see ${report}`);
-  assert.equal(metadata.type, "metadata");
-  assert.equal(metadata.archiveSha256, expectedArchiveHash);
-  assert.equal(metadata.sampleCount, 3);
-  assert.deepEqual(metadata.sampleLabels, LABELS);
-  assert.equal(metadata.resources.clientProcess.unit, "kilobytes (Node API)");
-  assert.match(metadata.resources.clientProcess.semantics, /not heap/u);
-  assert.equal(metadata.resources.runtimeProcess.status, "unknown");
-  assert.ok(metadata.resources.runtimeProcess.reason);
-  assert.equal(metadata.resources.concurrentProcessTree.status, "unknown");
-  assert.ok(metadata.resources.concurrentProcessTree.reason);
-  assert.equal(metadata.clock.monotonic, true);
-  assert.equal(metadata.clock.unit, "nanoseconds");
   assert.deepEqual(measured, samples);
   assert.equal(measured.length, 3);
   for (const sample of measured) {

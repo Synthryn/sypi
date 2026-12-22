@@ -7,9 +7,6 @@ import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { listed, profileOf, ownSession } from "./folder-mcp.fixture.ts";
 import { remember, targetOf, type Window, withFolders } from "./folder-runs.fixture.ts";
 
-// The servers an editor attaches to an ACP session belong to that session in its own folder.
-
-/** The session a window's runs go to. */
 const sessionOf = (shown: Window) =>
   (JSON.parse(shown.opened["frame"] as string) as { identity: { sessionId: string } }).identity
     .sessionId;
@@ -35,7 +32,6 @@ const created = async (shown: Window) =>
     ] as ControlObject
   )["id"] as string;
 
-/** The MCP tools the model was offered by the run `shown` makes. */
 async function offered(shown: Window, requests: string[]): Promise<string[]> {
   Object.assign(shown.opened, await shown.rpc("client.runtime.open"));
   await expect(shown.run("read:f.txt")).resolves.toBe("completed");

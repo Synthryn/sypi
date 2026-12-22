@@ -209,21 +209,21 @@ describe("/handoff", () => {
   });
 
   it("says why when the new session cannot start and stays in this one", async () => {
-    const second = new FakeHandoff();
-    second.starting = Promise.resolve({
+    const runtime = new FakeHandoff();
+    runtime.starting = Promise.resolve({
       ok: false,
       reason: "a run is active; stop it before switching sessions",
     });
-    const n = await mount(second);
-    await n.actions.run(SESSION_HANDOFF);
-    await n.settle();
-    await n.press("Start new session");
+    const m = await mount(runtime);
+    await m.actions.run(SESSION_HANDOFF);
+    await m.settle();
+    await m.press("Start new session");
     await vi.waitFor(async () => {
-      await n.settle();
-      expect(n.view.frame()).toContain("a run is active");
+      await m.settle();
+      expect(m.view.frame()).toContain("a run is active");
     });
-    expect(n.client.get().activeSessionId).toBe("s002");
-    expect(second.sent).toEqual([]);
+    expect(m.client.get().activeSessionId).toBe("s002");
+    expect(runtime.sent).toEqual([]);
   });
 
   it("refuses with nothing said yet and without runtime support", async () => {
@@ -307,18 +307,22 @@ describe("/handoff", () => {
     const runtime = new FakeHandoff();
     runtime.outcome = new Promise(() => undefined);
     const m = await mount(runtime, { handoff: { timeoutSeconds: 1 } });
-    const started = Date.now();
-    const handoff = m.actions.run(SESSION_HANDOFF);
-    await new Promise((wait) => setTimeout(wait, 500));
-    expect(runtime.cancelled).toEqual([]);
-    await handoff;
-    expect(Date.now() - started).toBeGreaterThanOrEqual(1_000);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const handoff = m.actions.run(SESSION_HANDOFF);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(runtime.cancelled).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      await handoff;
+    } finally {
+      vi.useRealTimers();
+    }
     expect(runtime.cancelled).toEqual(["handoff-1"]);
     await m.settle();
     expect(m.view.frame()).toContain("took longer than 1 s");
   });
 
-  it("writes the reviewed summary to a new file in the workspace folder when asked, never outside it", async () => {
+  it("writes the reviewed summary to a new file in the workspace folder when asked", async () => {
     const workspace = mkdtempSync(join(tmpdir(), "sypi-handoff-"));
     try {
       const runtime = new FakeHandoff();

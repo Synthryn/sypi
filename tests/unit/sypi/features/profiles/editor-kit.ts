@@ -39,9 +39,7 @@ export const INSTRUCTIONS = 1;
 export const SKILLS = 2;
 export const PROVIDER = 3;
 export const ACCOUNTS = 4;
-export const PLUGINS = 5;
 export const COMPACTION = 6;
-export const WARNING = 7;
 
 export const portable = (text: string): ExportView["document"] => ({
   format: "sypi-core-profile",

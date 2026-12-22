@@ -137,7 +137,6 @@ describe("what the agent is told when the person moves plan mode", () => {
     // The package repeating the same transition (a refreshed panel) is not a new one either.
     await t.publish(planPanel("planning", { session: "s2", revision: "again" }));
     expect(t.sent).toEqual([]);
-    // Only what the person does from here on counts.
     await t.publish(planPanel("review", { session: "s2" }));
     await t.publish(planPanel("approved", { session: "s2" }));
     expect(t.sent).toHaveLength(1);

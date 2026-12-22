@@ -1,4 +1,4 @@
-import { object, result } from "../../../helpers/service-provider-rpc.ts";
+import { notification, object, result } from "../../../helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,6 @@ import {
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
-  type RpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import {
   parseControlFrame,
@@ -34,37 +33,6 @@ async function rpc(client: PrivateLocalConnection, method: string, params: Contr
   return parseRpcEnvelope(
     await client.sendFrame(encodeRpcRequest(method, `moonshot-private-${++nextRequestId}`, params)),
   );
-}
-
-function executionFrom(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const state = object(projection["state"]);
-  const submissions = state["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime snapshot omitted a ready execution");
-  }
-  return object(object(submissions.at(-1))["execution"]);
-}
-
-type Notification = Extract<RpcEnvelope, { readonly kind: "notification" }>;
-
-function notification(client: PrivateLocalConnection): Promise<Notification> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error("timed out waiting for runtime.session.terminal"));
-    }, 4_000);
-    unsubscribe = client.onFrame((frame) => {
-      const parsed = parseRpcEnvelope(frame);
-      if (parsed.kind !== "notification" || parsed.method !== "runtime.session.terminal") return;
-      clearTimeout(timer);
-      unsubscribe?.();
-      resolve(parsed);
-    });
-  });
 }
 
 function captureRequest(input: Parameters<typeof fetch>[0], init: Parameters<typeof fetch>[1]) {
@@ -190,7 +158,6 @@ it("private Moonshot profile preserves configured history and does not replay", 
       providerLabel: "Moonshot personal",
       nextDestination: { status: "configured", family: "chat-completions", model: selectedModel },
     });
-    executionFrom(opened);
 
     const attemptedOverride = await rpc(client, "client.session.submit", {
       sequenceId: "moonshot-client-override",
@@ -206,7 +173,7 @@ it("private Moonshot profile preserves configured history and does not replay", 
     });
     expect(requests).toHaveLength(0);
 
-    let terminalPromise = notification(client);
+    let terminalPromise = notification(client, "runtime.session.terminal");
     let submissionPromise = client.sendFrame(
       encodeRpcRequest("client.session.submit", "moonshot-private-submit-one", {
         sequenceId: "moonshot-private-sequence-one",
@@ -223,7 +190,7 @@ it("private Moonshot profile preserves configured history and does not replay", 
     expect(result(parseRpcEnvelope(await submissionPromise))).toMatchObject({ status: "admitted" });
 
     const afterFirst = object(result(await rpc(client, "client.runtime.open", {})));
-    terminalPromise = notification(client);
+    terminalPromise = notification(client, "runtime.session.terminal");
     submissionPromise = client.sendFrame(
       encodeRpcRequest("client.session.submit", "moonshot-private-submit-two", {
         sequenceId: "moonshot-private-sequence-two",

@@ -321,11 +321,6 @@ it("private manifests disclose pinned dependency impact without executing code",
       entry: { kind: "process", command: process.execPath, args: [processEntry] },
       runtimes: [{ kind: "node", range: "22.x", managed: true }],
       commands: [{ id: "start", name: "start", description: "Start the declared process" }],
-      impact: {
-        ...manifest("root").impact,
-        contextBytes: { status: "estimated", value: 5 },
-        tokens: { status: "estimated", value: 2 },
-      },
     };
 
     await writeManifests(root, [
@@ -670,7 +665,7 @@ it("private manifests disclose pinned dependency impact without executing code",
   }
 });
 
-it("reads and discloses more plugins than the former 256-manifest limit", async () => {
+it("reads and discloses hundreds of manifests with thousands of commands", async () => {
   const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-many-manifests-"));
   try {
     const manifests: PluginManifest[] = [];

@@ -209,6 +209,8 @@ export function caller() {
   const queue: string[] = [];
   let wake: (() => void) | undefined;
   let ended = false;
+  let reachedEnd!: () => void;
+  const readToEnd = new Promise<void>((resolve) => (reachedEnd = resolve));
   return {
     send(message: unknown): void {
       queue.push(`${JSON.stringify(message)}\n`);
@@ -218,12 +220,14 @@ export function caller() {
       ended = true;
       wake?.();
     },
+    /** Resolves once the run has asked for a line after the last one and been told there is none. */
+    readToEnd,
     lines: {
       async *[Symbol.asyncIterator](): AsyncGenerator<string> {
         for (;;) {
           const next = queue.shift();
           if (next !== undefined) yield next;
-          else if (ended) return;
+          else if (ended) return reachedEnd();
           else
             await new Promise<void>((resolve) => {
               wake = resolve;

@@ -45,7 +45,6 @@ describe("git.enabled", () => {
       columns: 100,
     });
     await mounted.settle();
-    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(reads).toBe(0);
     expect(mounted.view.frame()).not.toContain("feat/x");
 

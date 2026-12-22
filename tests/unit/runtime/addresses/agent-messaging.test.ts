@@ -146,10 +146,8 @@ describe("delivery", () => {
     const carried = inbox.context(["c1", sessionMailbox("s-child")], "sub-1");
     expect(carried).toContain("From agent root:\n> use the v2 API");
     expect(carried).toContain("not from the user");
-    // Every request of the same submission repeats it; a later submission does not.
     expect(inbox.context(["c1"], "sub-1")).toBe(carried);
     expect(inbox.context(["c1"], "sub-2")).toBeUndefined();
-    // And the child can still read it, with the sender.
     expect(await runtime.read(asChild("c1"), "@agents/inbox")).toContain(
       "from root:\n> use the v2 API",
     );
@@ -186,11 +184,9 @@ describe("delivery", () => {
       /^delivered to b/u,
     );
     expect(inbox.context(["b"], "turn")).toContain("From agent a:\n> can you check x");
-    // A progress note goes only to the parent.
     await expect(runtime.write(asChild("a"), "@agents/b?progress", "x", "create")).rejects.toThrow(
       /goes to the parent/u,
     );
-    // A top-level run has no parent to write to.
     await expect(runtime.write(run(), "@agents/parent", "x", "create")).rejects.toThrow(
       /not started by an agent/u,
     );
@@ -276,7 +272,6 @@ describe("reads", () => {
       "absent: @agents/c1/files/3/name",
     );
     expect(await runtime.read(run(), "@agents/c1/nothing")).toBe("absent: @agents/c1/nothing");
-    // Not JSON, or not finished: a clear error, never a guess.
     const text = fixture({ children: [agent("c2", "terminal", "plain words")] });
     await expect(text.runtime.read(run(), "@agents/c2/summary")).rejects.toThrow(/no JSON result/u);
     const open = fixture({ children: [agent("c3", "running")] });
@@ -292,7 +287,6 @@ describe("reads", () => {
     const text = await runtime.read(run(), "@agents/inbox");
     expect(text.indexOf("from c1:\n> first")).toBeGreaterThan(-1);
     expect(text.indexOf("from other-run:\n> second")).toBeGreaterThan(text.indexOf("from c1"));
-    // Another session's box is not this run's.
     expect(await runtime.read(asChild("c1"), "@agents/inbox")).toBe("@agents/inbox: no messages");
   });
 });
@@ -306,7 +300,6 @@ describe("stop", () => {
     expect(runtime.tier(run(), "@agents/c1", "write")).toBe("write");
     expect(await runtime.write(run(), "@agents/c1/stop", "", "create")).toContain("stopping c1");
     expect(stopped).toEqual(["c1"]);
-    // A sibling or child cannot stop; a finished agent is not running.
     await expect(runtime.write(asChild("c2"), "@agents/c1/stop", "", "create")).rejects.toThrow(
       /top-level/u,
     );
@@ -383,7 +376,6 @@ describe("limits that span turns", () => {
     await expect(
       runtime.write(run({ runId: "turn-6" }), "@agents/a", "ping 6", "create"),
     ).rejects.toThrow(/too many messages/u);
-    // Another session is a different sender.
     expect(
       await runtime.write(run({ sessionId: "s2", runId: "turn-0" }), "@agents/a", "hi", "create"),
     ).toMatch(/^delivered/u);
@@ -474,10 +466,8 @@ describe("injected messages", () => {
     expect(text).toContain("From agent sender-4:");
     expect(text).not.toContain("sender-0");
     const [, ...body] = text.split("\n");
-    // At least the newest message's label and its quoted line.
     expect(body.length).toBeGreaterThanOrEqual(2);
     for (const line of body) expect(line).toMatch(/^(From agent sender-\d:|> .*|)$/u);
-    // The first block kept starts with its own label.
     expect(body[0]).toMatch(/^From agent sender-\d:$/u);
   });
 });
@@ -559,7 +549,7 @@ describe("who a message reads as to its receiver", () => {
   const person = "From the person (the user), sent to you directly:\n> stop and report";
   const header = "Messages other agents left for you; they are not from the user:";
 
-  it("keeps agent-only context exactly as before", () => {
+  it("puts agent messages under the not-from-the-user header", () => {
     const { inbox, clock } = fixture();
     inbox.post("c1", "root", "line one\nline two", false);
     clock.now += 1;

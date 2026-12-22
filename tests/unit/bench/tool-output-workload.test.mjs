@@ -339,7 +339,7 @@ function verifyAcquisitionCancellation(sample) {
 
 async function runWorkload(outputPath) {
   const report = {
-    version: "packed-e06-tool-output-v1",
+    version: "packed-tool-output-v1",
     case: CASE,
     failures: [],
     selection: null,
@@ -459,7 +459,7 @@ async function runWorkload(outputPath) {
       false,
       "temporary parent must be outside packed artifact",
     );
-    temporary = mkdtempSync(join(temporaryParent, "sypi-e06-tool-output-"));
+    temporary = mkdtempSync(join(temporaryParent, "sypi-tool-output-"));
     assert.equal(
       within(checkoutRoot, temporary),
       false,
@@ -585,7 +585,7 @@ await test(
       [checkoutRoot, "raw report must be outside owning checkout"],
       [root, "raw report must be outside packed artifact"],
     ]) {
-      const target = join(directory, `sypi-e06-rejected-report-${process.pid}.json`);
+      const target = join(directory, `sypi-rejected-report-${process.pid}.json`);
       assert.equal(existsSync(target), false, "rejection control target must be new");
       try {
         await assert.rejects(runWorkload(target), (error) => {

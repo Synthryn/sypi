@@ -114,13 +114,11 @@ const appended = (seen: Seen | undefined) => {
   };
 };
 function host(script: () => Buffer | Response, onAppend?: () => Response) {
-  return (seen: Seen) =>
-    seen.url === RUN
-      ? (() => {
-          const reply = script();
-          return reply instanceof Response ? reply : new Response(reply);
-        })()
-      : (onAppend?.() ?? new Response(null, { status: 200 }));
+  return (seen: Seen) => {
+    if (seen.url !== RUN) return onAppend?.() ?? new Response(null, { status: 200 });
+    const reply = script();
+    return reply instanceof Response ? reply : new Response(reply);
+  };
 }
 
 afterEach(() => vi.useRealTimers());

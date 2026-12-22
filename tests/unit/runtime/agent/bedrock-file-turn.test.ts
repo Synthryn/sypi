@@ -199,7 +199,6 @@ function response(frames: readonly Uint8Array[]): Response {
 
 function toolCall(id: string, name: string, input: ControlObject): Uint8Array[] {
   const inputJson = JSON.stringify(input);
-  if (inputJson === undefined) throw new Error("synthetic Bedrock tool input was not JSON");
   const split = Math.floor(inputJson.length / 2);
   return [
     eventFrame("messageStart", { role: "assistant" }),
@@ -800,7 +799,7 @@ it("oversized stopped Bedrock text closes the turn without a canonical record", 
 });
 
 // The scenarios run in order, each with provider turns and SQLite journal-worker round trips:
-// about 0.5 s alone, but full-suite CI load slows it past the 5 s default (CI 7013, 7043).
+// about 0.5 s alone, but full-suite CI load slows it past the 5 s default.
 it("Bedrock Converse MCP calls preserve admitted binding without replay", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-bedrock-mcp-"));
   mkdirSync(join(directory, "workspace"));
@@ -1523,7 +1522,7 @@ it("stopping the Bedrock tool phase keeps paired history for the next message", 
       };
     };
 
-    // (a) Stop while a call waits for approval.
+    // Stop while a call waits for approval.
     const approvalStop = new AbortController();
     const approvalRun = runAdmittedBedrockConverseFileLoop({
       admitted: await startAdmitted(
@@ -1561,7 +1560,7 @@ it("stopping the Bedrock tool phase keeps paired history for the next message", 
     expect(afterApproval.answered).toEqual(["call-edit", "call-after"]);
     expect(afterApproval.payloads[1]).toEqual({ status: "denied", reason: "stopped" });
 
-    // (b) Stop after the first of several calls.
+    // Stop after the first of several calls.
     const betweenStopped = await runAdmittedBedrockConverseFileLoop({
       admitted: await startAdmitted(
         stoppingJournal,

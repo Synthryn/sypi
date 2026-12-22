@@ -159,14 +159,12 @@ async function start(
   /** Sends one message; resolves once `turns` turns have ended: the message and any sent again for it. */
   async function say(turns = 1): Promise<{ replies: string[]; failures: string[] }> {
     const id = `say-${++sequence}`;
-    const ended = new Promise<void>((resolve, reject) => {
+    const ended = new Promise<void>((resolve) => {
       let seen = 0;
-      const timer = setTimeout(() => reject(new Error("turns did not end")), 10_000);
       const stop = client.onFrame((frame) => {
         const parsed = parseRpcEnvelope(frame);
         if (parsed.kind !== "notification" || parsed.method !== "runtime.session.terminal") return;
         if (++seen < turns) return;
-        clearTimeout(timer);
         stop();
         resolve();
       });

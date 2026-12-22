@@ -59,7 +59,6 @@ it("one package's hosts in two folders share a state key, so a stale write confl
       ledger.admit({ instanceId, occurrenceId: occurrence, remainingMs: 1000, effect }),
     );
   try {
-    // Both hosts read the empty key, then both try to create it from that revision.
     expect((await perform(write("from A"), inA, "host-a")).status).toBe("completed");
     expect(await perform(write("from B"), inB, "host-b")).toMatchObject({
       effects: "none",

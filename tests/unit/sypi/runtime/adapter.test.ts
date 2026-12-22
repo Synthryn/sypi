@@ -102,7 +102,7 @@ describe("runtime adapter", () => {
     expect(approvals["approval-1"]?.status).toBe("approved");
   });
 
-  it("reports a stopped run as cancelled and its open tool or text as not ok", async () => {
+  it("reports a stopped run as cancelled and keeps the text it had", async () => {
     const { client } = await play("cancellation");
     const { runs, blocks } = client.get().entities;
     expect(Object.values(runs).map((run) => run.status)).toEqual(["cancelled"]);
@@ -174,22 +174,12 @@ describe("runtime adapter", () => {
   it("a snapshot's todos alone reach the activity entity, and a cleared list clears it", () => {
     const client = createClientStore({ schedule: () => () => undefined });
     const adapter = createRuntimeAdapter(client);
-    const empty = replayEventProjection(
-      new TextEncoder().encode(
-        `${JSON.stringify({
-          kind: "snapshot",
-          version: { major: 1, minor: 0 },
-          identity: { runtimeId: "rt", historyId: "h", sessionId: "s" },
-          cursor: "0",
-          state: { submissions: [], completedStreams: [], waitingApprovals: [], runtime: "active" },
-          recent: [],
-        })}\n`,
-      ),
-      [],
-    );
-    if (empty.status !== "applied") throw new Error("test snapshot must be valid");
     const todos = [{ name: "Plan", items: [{ content: "one", status: "pending" as const }] }];
-    const base = { profile: { label: "Default" }, projection: empty.projection, transcript: [] };
+    const base = {
+      profile: { label: "Default" },
+      projection: emptyProjection(),
+      transcript: [],
+    };
     adapter.ingest({ ...base, activity: { todos, intent: null, tools: [], asks: [], jobs: [] } });
     client.flush();
     expect(client.get().entities.activity["s"]?.todos).toEqual(todos);

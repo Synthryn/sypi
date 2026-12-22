@@ -65,9 +65,7 @@ describe("model tools in the profile editor", () => {
 
     await m.view.user.press(m.view.getByRole("button", { name: /^Offer$/u }));
     await m.settle();
-    expect((await profile.tools()).ok && (await profile.tools())).toMatchObject({
-      tools: [fixture],
-    });
+    expect(await profile.tools()).toMatchObject({ ok: true, tools: [fixture] });
     expect(profile.dirty()).toBe(true);
     expect(m.view.frame()).toContain("offered");
 

@@ -1,4 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
+import { object } from "../../../helpers/service-provider-rpc.ts";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -45,11 +46,6 @@ const tools = [
 function required<T>(value: T | undefined, label: string): T {
   if (value === undefined) throw new Error(`missing ${label}`);
   return value;
-}
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value))
-    throw new Error("expected object");
-  return value as ControlObject;
 }
 function event(type: string, fields: ControlObject): string {
   return `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
@@ -429,7 +425,6 @@ it("trusted usage readback binds all native request receipts without replay", as
       expect(requests).toBe(2);
       expect(readFileSync(join(workspaceDirectory, "allowed/note.txt"), "utf8")).toBe(replacement);
       const live = await peer.getSessionUsage(sessionId, submissionId);
-      // The read-back receipt carries the finish time; the live usage notice does not.
       expect(live.calls.length).toBeGreaterThan(0);
       expect(live.calls.every((entry) => typeof entry.call["finishedAtMs"] === "number")).toBe(
         true,
@@ -441,7 +436,6 @@ it("trusted usage readback binds all native request receipts without replay", as
           }) => call,
         ),
       ).toEqual(transient["calls"]);
-      // Every call was timed from its send, so the read-back can tell a slow start from a slow answer.
       expect(live.calls.every((entry) => typeof entry.call["startedAtMs"] === "number")).toBe(true);
       expect(live.status).toBe(providerKind === "messages" ? "unknown" : "available");
       expect(live.calls).toHaveLength(2);

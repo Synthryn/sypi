@@ -353,7 +353,6 @@ describe("guided Git host setup", () => {
     expect(first.view.frame()).not.toContain("Connect a Git host");
     await first.view.unmount();
     const second = await mount();
-    unmount = () => second.view.unmount();
     await type(second, "{Tab}{Tab}{Tab}key{Escape}");
     expect(second.view.frame()).not.toContain("Connect a Git host");
   });

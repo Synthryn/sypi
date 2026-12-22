@@ -73,6 +73,11 @@ const makeRun = (overrides: Partial<AddressRun> = {}): AddressRun => ({
   ...overrides,
 });
 
+// Real child processes feed these jobs, so there is no clock to fake: poll the condition itself.
+const until = async (met: () => boolean): Promise<void> => {
+  while (!met()) await new Promise((accept) => setTimeout(accept, 10));
+};
+
 describe("@skills files", () => {
   const skill = mkdtempSync(join(tmpdir(), "skill-"));
   mkdirSync(join(skill, "notes"));
@@ -229,10 +234,10 @@ describe("@jobs streams and stdin", () => {
       /takes no input/u,
     );
     await runtime.write(run, `@jobs/${id}/stdin`, "ping\n", "create");
-    for (let tries = 0; tries < 100; tries += 1) {
-      if (jobs.output("key-1", id, { offset: 0, limit: 100 })?.text.includes("echo:ping")) break;
-      await new Promise((accept) => setTimeout(accept, 50));
-    }
+    await until(
+      () =>
+        jobs.output("key-1", id, { offset: 0, limit: 100 })?.text.includes("echo:ping") === true,
+    );
     expect(await runtime.read(run, `@jobs/${id}`)).toContain("echo:ping");
     jobs.cancel("key-1", id);
     jobs.cancel("key-1", plain);
@@ -250,15 +255,14 @@ describe("@jobs streams and stdin", () => {
     });
     if (job === undefined) throw new Error("job did not start");
     const run = makeRun({ writes: true });
-    while (!jobs.acceptsInput("key-1", job.jobId))
-      await new Promise((accept) => setTimeout(accept, 10));
+    await until(() => jobs.acceptsInput("key-1", job.jobId));
     await runtime.write(run, `@jobs/${job.jobId}/stdin`, "hi\n", "create");
     expect(await runtime.write(run, `@jobs/${job.jobId}/eof`, "eof", "create")).toContain("closed");
     expect(jobs.acceptsInput("key-1", job.jobId)).toBe(false);
-    for (let tries = 0; tries < 100; tries += 1) {
-      if (jobs.output("key-1", job.jobId, { offset: 0, limit: 100 })?.text.includes("hi")) break;
-      await new Promise((accept) => setTimeout(accept, 50));
-    }
+    await until(
+      () =>
+        jobs.output("key-1", job.jobId, { offset: 0, limit: 100 })?.text.includes("hi") === true,
+    );
     expect(jobs.output("key-1", job.jobId, { offset: 0, limit: 100 })?.text).toContain("hi");
   });
 
@@ -279,8 +283,7 @@ describe("@jobs streams and stdin", () => {
     });
     if (job === undefined) throw new Error("job did not start");
     const run = makeRun({ writes: true });
-    while (!jobs.acceptsInput("key-1", job.jobId))
-      await new Promise((accept) => setTimeout(accept, 10));
+    await until(() => jobs.acceptsInput("key-1", job.jobId));
     const eof = { path: `${job.jobId}/eof` };
     expect(await runtime.complete(run, "jobs", `${job.jobId}/`)).toContainEqual(
       expect.objectContaining(eof),

@@ -95,7 +95,7 @@ async function mountLong(
 const visible = (frame: string, text: string): boolean => frame.includes(text);
 
 describe("a long plugin panel", () => {
-  it("uses the window's height by default and the first Tab enters at the top", async () => {
+  it("shows part of the panel by default and the first Tab enters at the top", async () => {
     const m = await mountLong(40);
     const rowsShown = (m.view.frame().match(/panel-row-\d+/gu) ?? []).length;
     // The default share is half the window: 20 of these 40 rows.

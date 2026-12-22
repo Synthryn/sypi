@@ -17,8 +17,7 @@ import {
 } from "../../../../packages/protocol/src/session-contract.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 
-// Starts a real runtime and fills the catalog past 128 summaries; slow under a parallel run.
-it("private profile catalog remains usable above128 summaries", async () => {
+it("private profile catalog remains usable above 128 summaries", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-catalog-"));
   const stateDirectory = join(directory, "state");
   const workspaceDirectory = join(directory, "workspace");

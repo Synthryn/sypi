@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { askQuestion, pluginNotice, type AskEvent } from "../../../../apps/sypi/src/acp/ask.ts";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { syncWrite, writeSyncer } from "../../../../apps/sypi/src/acp/write-sync.ts";
@@ -98,6 +98,7 @@ describe("sypi --acp: syncing a write to the editor", () => {
 describe("sypi --acp: calls that never finish", () => {
   const run = (stopped: boolean) => async () => {
     const dir = mkdtempSync(join(tmpdir(), "sypi-acp-sync-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const file = join(dir, "a.txt");
     writeFileSync(file, "OLD");
     const client = {

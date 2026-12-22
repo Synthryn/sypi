@@ -8,9 +8,8 @@ import {
   makePluginFixtureWritable,
 } from "../../../helpers/plugin-activation.ts";
 import {
-  portableContributionMode as baseMode,
+  portableContributionMode,
   type ContributionDescriptor,
-  type ContributionMode,
 } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { PluginGenerationRegistry } from "../../../../packages/runtime/src/plugins/generations.ts";
 import { ContributionRegistry } from "../../../../packages/runtime/src/plugins/contribution-registry.ts";
@@ -20,7 +19,6 @@ import { PluginEffectLedger } from "../../../../packages/runtime/src/plugins/eff
 import { PluginEventPublisher } from "../../../../packages/runtime/src/plugins/hooks.ts";
 
 it("activation resolves reviewed local layout ids and discovers both provider handlers", async () => {
-  const portableContributionMode: ContributionMode = baseMode;
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-custom-activation-")));
   const generations = new PluginGenerationRegistry();
   const instance = {
@@ -78,7 +76,6 @@ it("activation resolves reviewed local layout ids and discovers both provider ha
   };
   const descriptors = [layout, component, provider];
   let host: ProcessPluginHost | undefined;
-  let phase = "activation";
   try {
     await activatePluginFixture(root, instance, descriptors, [], generations);
     const graph = { ...generations.current().graph, revision: "activation" };
@@ -143,9 +140,7 @@ it("activation resolves reviewed local layout ids and discovers both provider ha
         registryLease: "test",
       }),
     });
-    phase = "ready";
     await host.ready;
-    phase = "registered";
     await host.registered;
     expect(
       registry
@@ -173,13 +168,11 @@ it("activation resolves reviewed local layout ids and discovers both provider ha
       tools: [],
       options: { effort: null, maxOutputTokens: 32 },
     };
-    phase = "prepare";
     expect(await host.invoke("prepare", scope, prepare, prepared)).toMatchObject({
       status: "completed",
       output: { modelId: "model", messages: prepared.messages, options: prepared.options },
     });
     const output = [{ kind: "assistant", text: "Hello back" }];
-    phase = "complete";
     expect(
       await host.invoke("complete", scope, complete, {
         requestId: "request",
@@ -211,11 +204,6 @@ it("activation resolves reviewed local layout ids and discovers both provider ha
       ),
     ).toMatchObject({ status: "described" });
     expect(registry.discover().map((record) => record.descriptor.kind)).toEqual(["provider"]);
-  } catch (error) {
-    const result = await host?.shutdown("failed");
-    throw new Error(`${phase}: ${String(error)}; peer stderr: ${result?.stderr.toString()}`, {
-      cause: error,
-    });
   } finally {
     await host?.shutdown("failed");
     makePluginFixtureWritable(root);

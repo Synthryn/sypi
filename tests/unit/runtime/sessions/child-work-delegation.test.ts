@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -87,13 +87,11 @@ test("a session's approved helper model serves that session's runs only, as admi
       expectedContextRevision: other.admission.sequence,
       model: "cheap",
     });
-    // Allowed control: the session that approved it.
     await f.children.start({ ...f.start("own"), model: "cheap" }, caller, () => {});
-    // Refused: another session of the same runtime never approved it.
     await expect(f.children.start(inOther("other"), caller, () => {})).rejects.toThrow(
       "not in the approved list",
     );
-    // Showing another session removes nothing from a run already admitted.
+    // A run keeps the approvals it was admitted with.
     approved.clear();
     await f.children.start({ ...f.start("still"), model: "cheap" }, caller, () => {});
     // A later approval never reaches a run admitted without it.
@@ -110,7 +108,7 @@ test("a session's approved helper model serves that session's runs only, as admi
   }
 });
 
-test("background children are capped, delivered when they end, and the cap frees up", async () => {
+test("background children are capped and delivered when they end", async () => {
   const release = gate<void>();
   const delivered: string[] = [];
   const f = await fixture({
@@ -130,7 +128,7 @@ test("background children are capped, delivered when they end, and the cap frees
     await f.children.start(f.start("c"), caller, () => {});
     expect(f.children.roles(f.parent.execution.runId, caller).spawn.background).toBe(1);
     release.resolve();
-    expect(await f.children.join(f.parent.execution.runId)).toBeGreaterThanOrEqual(0);
+    await f.children.join(f.parent.execution.runId);
     expect(delivered).toEqual(["done"]);
   } finally {
     release.resolve();
@@ -140,7 +138,6 @@ test("background children are capped, delivered when they end, and the cap frees
 
 test("role files narrow tools of the profile's role and never widen them", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sypi-roles-"));
-  mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "scout.md"),
     "---\nname: scout\nlabel: Scout\ntools: [read, write]\n---\nLook only.\n",
@@ -156,6 +153,7 @@ test("role files narrow tools of the profile's role and never widen them", async
     expect(offered.some((role) => role.roleId === "review")).toBe(true);
   } finally {
     await f.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -207,8 +205,8 @@ test("an account pool spreads children over the accounts that hold the model", a
   }
 });
 
-test("a Claude-style agent file loads with its tools, skills and model", async () => {
-  const root = mkdtempSync(join(tmpdir(), "sypi-claude-"));
+test("an agent file loads with its own tools, skills and model", async () => {
+  const root = mkdtempSync(join(tmpdir(), "sypi-agents-"));
   mkdirSync(join(root, "agents"));
   mkdirSync(join(root, "skills", "lint"), { recursive: true });
   writeFileSync(
@@ -240,6 +238,7 @@ test("a Claude-style agent file loads with its tools, skills and model", async (
     );
   } finally {
     await f.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

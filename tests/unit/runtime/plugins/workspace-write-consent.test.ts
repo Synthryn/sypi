@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createGrantService } from "../../../../packages/runtime/src/service/grants.ts";
-import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import {
+  openJournal,
+  type PrivateJournal,
+} from "../../../../packages/runtime/src/storage/journal.ts";
 import {
   describeWrite,
   fileDigest,
@@ -31,7 +34,11 @@ const occurrence = {
 };
 
 let root: string | undefined;
-afterEach(() => root && rmSync(root, { recursive: true, force: true }));
+const journals: PrivateJournal[] = [];
+afterEach(async () => {
+  for (const journal of journals.splice(0)) await journal.close();
+  if (root) rmSync(root, { recursive: true, force: true });
+});
 
 async function setup(approve: boolean, byPerson = false) {
   root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-write-consent-"));
@@ -39,6 +46,7 @@ async function setup(approve: boolean, byPerson = false) {
   mkdirSync(workspace);
   writeFileSync(join(workspace, "AGENTS.md"), "old guidance\n");
   const journal = await openJournal(join(root, "journal.sqlite"));
+  journals.push(journal);
   const grants = createGrantService({ store: journal.grants, workspaceId: root, notify() {} });
   const asked: PluginConsentTarget[] = [];
   const prepare = pluginConsentPreparation(

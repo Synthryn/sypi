@@ -1,4 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
+import { notification, object } from "../../../helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,13 +27,6 @@ interface CapturedRequest {
   readonly url: string;
   readonly headers: Headers;
   readonly body: ControlObject;
-}
-
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("expected an object");
-  }
-  return value as ControlObject;
 }
 
 function event(choice: ControlObject, id: string): string {
@@ -67,7 +61,6 @@ function captureRequest(
   };
 }
 
-const noopUnsubscribe = (): void => undefined;
 let rpcSequence = 0;
 
 async function rpc(
@@ -114,28 +107,6 @@ function executionOf(snapshot: ControlObject): ControlObject {
     throw new Error("runtime snapshot omitted its latest ready submission");
   }
   return execution;
-}
-
-function waitForTerminal(
-  client: PrivateLocalConnection,
-  submissionId: string,
-): Promise<ControlObject> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe = noopUnsubscribe;
-    const timer = setTimeout(() => {
-      unsubscribe();
-      reject(new Error("private runtime terminal notification timed out"));
-    }, 4_000);
-    unsubscribe = client.onFrame((frame) => {
-      const parsed = parseRpcEnvelope(frame);
-      if (parsed.kind !== "notification" || parsed.method !== "runtime.session.terminal") return;
-      const params = object(parsed.params);
-      if (params["submissionId"] !== submissionId) return;
-      clearTimeout(timer);
-      unsubscribe();
-      resolve(params);
-    });
-  });
 }
 
 async function closeRuntime(
@@ -254,7 +225,11 @@ it("private cerebras selection preserves ownership and non-replay", async () => 
       payload: { text: "Read the fixture file." },
       selectionRevision: opened["selectionRevision"],
     };
-    const terminal = waitForTerminal(client, submit.sequenceId);
+    const terminal = notification(
+      client,
+      "runtime.session.terminal",
+      (notice) => object(notice.params)["submissionId"] === submit.sequenceId,
+    ).then((notice) => object(notice.params));
     expect(result(await rpc(client, "client.session.submit", submit))).toMatchObject({
       status: "admitted",
     });

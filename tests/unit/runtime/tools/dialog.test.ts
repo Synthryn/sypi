@@ -9,11 +9,7 @@ const origin = { id: "deployer", origin: "catalog" };
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-function open(
-  spec: Parameters<typeof askDialog>[0]["spec"],
-  broker = new AskBroker(),
-  timeoutAnswersNothing?: true,
-) {
+function open(spec: Parameters<typeof askDialog>[0]["spec"], broker = new AskBroker()) {
   const events: ActivityEvent[] = [];
   const controller = new AbortController();
   const result = askDialog({
@@ -23,7 +19,6 @@ function open(
     origin,
     spec,
     signal: controller.signal,
-    ...(timeoutAnswersNothing ? { timeoutAnswersNothing } : {}),
   });
   const request = () => {
     const event = events[0];

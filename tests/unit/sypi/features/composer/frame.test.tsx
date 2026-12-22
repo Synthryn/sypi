@@ -3,7 +3,6 @@ import { mount } from "./harness.tsx";
 
 const rowWith = (frame: string, text: string): number =>
   frame.split("\n").findIndex((line) => line.includes(text));
-/** Rows that carry a box-drawing character. */
 const outline = (frame: string): number =>
   frame.split("\n").filter((line) => /[\u2500-\u257f]/u.test(line)).length;
 

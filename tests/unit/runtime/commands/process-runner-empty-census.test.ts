@@ -77,7 +77,6 @@ it("a census that lists nothing at first is retried and a later real listing cer
   });
   const unconsumed = census.empty;
   census.empty = 0;
-  // Both empty listings were consumed by the census, then the retry saw the real group.
   expect(unconsumed).toBe(0);
   expect(result.status).toBe("exited");
   expect(result.cleanup).toMatchObject({ status: "complete", groupEmpty: true });

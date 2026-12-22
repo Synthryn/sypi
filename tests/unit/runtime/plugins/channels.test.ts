@@ -78,12 +78,7 @@ it("limits messages in flight per package", async () => {
 
 it("opens only declared, credential-free wss addresses (plain ws only on loopback)", () => {
   const h = harness();
-  const connect = (url: string) =>
-    h.hub.handle(instance, {
-      jsonrpc: "2.0",
-      method: "plugin.channel.connect",
-      params: { instanceId: "i1", channelId: "chat", url },
-    });
+  const connect = (url: string) => h.hub.handle(instance, connectFrame(url));
   for (const url of [
     "not a url",
     "https://a.chat.example/x",
@@ -103,7 +98,6 @@ it("opens only declared, credential-free wss addresses (plain ws only on loopbac
     "wss-1.chat.example",
     "127.0.0.1",
   ]);
-  // A second link for the same channel replaces the first.
   expect(h.sockets[0]?.closed).toBe(true);
   expect(h.sockets[1]?.closed).toBe(false);
   expect(JSON.stringify(h.records)).not.toContain("SECRET-TICKET");
@@ -112,11 +106,7 @@ it("opens only declared, credential-free wss addresses (plain ws only on loopbac
 it("relays frames both ways, drops oversize frames and retries a closed link after a backoff", () => {
   vi.useFakeTimers();
   const h = harness();
-  h.hub.handle(instance, {
-    jsonrpc: "2.0",
-    method: "plugin.channel.connect",
-    params: { instanceId: "i1", channelId: "chat", url: "wss://a.chat.example/l" },
-  });
+  h.hub.handle(instance, connectFrame("wss://a.chat.example/l"));
   const socket = h.sockets[0];
   if (!socket) throw new Error("no socket");
   h.hub.handle(instance, {

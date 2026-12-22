@@ -8,6 +8,10 @@ import type { Feature } from "../../../../../apps/sypi/src/features/feature.ts";
 import { homeFeature } from "../../../../../apps/sypi/src/features/home/index.tsx";
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
 import { heroFeature } from "../../../../../apps/sypi/src/features/hero/index.ts";
+import { clock } from "./clock.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /** The dashboard that sits under the composer, over an empty session list. */
 const dashboard = (): Feature[] => [
@@ -26,27 +30,6 @@ const dashboard = (): Feature[] => [
     ledger: () => undefined,
   }),
 ];
-
-/** A client frame by hand, as in the stage tests. */
-function clock() {
-  let at = 0;
-  let job: (() => void) | undefined;
-  return {
-    now: () => at,
-    frame: (run: () => void) => {
-      job = run;
-      return () => {
-        if (job === run) job = undefined;
-      };
-    },
-    tick(ms: number) {
-      at += ms;
-      const run = job;
-      job = undefined;
-      run?.();
-    },
-  };
-}
 
 /** A composer as wide as the room it is given, its label at the left edge. */
 const bar = () => createElement("div", { className: "border w-full" }, "COMPOSER");
@@ -105,21 +88,19 @@ const columnOf = (frame: string, text: string): number =>
     ?.indexOf(text) ?? -1;
 /** Braille cells on screen: the artwork. */
 const art = (frame: string): number => frame.match(/[\u2801-\u28ff]/gu)?.length ?? 0;
-/** The widest stretch of rows the artwork's cells cover. */
+/** Rows that hold any of the artwork. */
 const artRows = (frame: string): number =>
   frame.split("\n").filter((line) => /[\u2801-\u28ff]/u.test(line)).length;
 
 describe("the landing in the shell", () => {
   it("draws the artwork above a composer pinned near the bottom", async () => {
     const { shell } = await landing({ hero: { belowShare: 5 } });
-    // The artwork arrives through a lazy chunk and an async load: wait for it rather than for a quiet frame.
     await vi.waitFor(async () => {
       await shell.settle();
       expect(art(shell.view.frame())).toBeGreaterThan(100);
     });
     const frame = shell.view.frame();
     const composer = rowOf(frame, "COMPOSER");
-    expect(art(frame)).toBeGreaterThan(100);
     expect(composer).toBeGreaterThan(34);
     expect(columnOf(frame, "COMPOSER")).toBeGreaterThan(10);
     const lastArt = frame.split("\n").findLastIndex((line) => /[\u2801-\u28ff]/u.test(line));
@@ -223,16 +204,17 @@ describe("the landing's settings", () => {
   });
 
   it("draws the artwork you point at", async () => {
-    const { mkdtempSync, writeFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
-    const { tmpdir } = await import("node:os");
     const dir = mkdtempSync(join(tmpdir(), "hero-"));
-    const file = join(dir, "own.txt");
-    writeFileSync(file, "MY-OWN-ART\nsecond line\n");
-    const { shell } = await landing({ hero: { art: "file", file } });
-    const frame = shell.view.frame();
-    expect(frame).toContain("MY-OWN-ART");
-    expect(art(frame)).toBe(0);
+    try {
+      const file = join(dir, "own.txt");
+      writeFileSync(file, "MY-OWN-ART\nsecond line\n");
+      const { shell } = await landing({ hero: { art: "file", file } });
+      const frame = shell.view.frame();
+      expect(frame).toContain("MY-OWN-ART");
+      expect(art(frame)).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("follows the composer width", async () => {
@@ -307,12 +289,11 @@ describe("the landing's settings", () => {
     expect(art(shell.view.frame())).toBe(0);
   });
 
-  it("renders pure ASCII density summit art in ASCII mode", async () => {
+  it("draws the artwork in ASCII characters in ASCII mode", async () => {
     const { shell } = await landing({ appearance: { ascii: true } });
     const frame = shell.view.frame();
     const composerRow = rowOf(frame, "COMPOSER");
     const artRegion = frame.split("\n").slice(0, composerRow).join("\n");
-    // No braille characters at all; crisp ASCII density characters (. : * #) draw the peaks.
     expect(art(frame)).toBe(0);
     expect((artRegion.match(/[.:*#]/gu) ?? []).length).toBeGreaterThan(30);
   });

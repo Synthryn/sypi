@@ -135,7 +135,7 @@ describe("custom endpoint", () => {
     try {
       const accounts = new ProviderAccounts(join(root, "state"), join(root, "workspace"));
       accounts.saveCredential(
-        account({ url: `http://127.0.0.1:${port}/v1/chat/completions`, confirm: "" }, {}),
+        account({ url: `http://127.0.0.1:${port}/v1/chat/completions`, confirm: "" }),
         KEY,
       );
       const result = await chatOf(accounts);

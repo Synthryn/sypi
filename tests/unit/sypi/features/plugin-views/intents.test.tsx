@@ -1,7 +1,6 @@
 import { parseToast } from "../../../../../apps/sypi/src/features/toasts/parse.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
-import type { ClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { copySink } from "../../../../../apps/sypi/src/features/tool-cards/copy.ts";
 import { mountFeature } from "../testing.tsx";
@@ -78,20 +77,12 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
   await m.settle();
   return { m, fake, opened, focused, toasts };
 }
-/** What the helpers use of a mounted feature. */
-interface Screen {
-  readonly view: {
-    readonly user: { press(target: unknown): Promise<void> };
-    getByRole(role: string, options: { name: RegExp }): unknown;
-  };
-  settle(): Promise<void>;
-  readonly client: ClientStore;
-}
-const press = async (m: Screen, name: RegExp) => {
+type Mounted = Awaited<ReturnType<typeof mount>>["m"];
+const press = async (m: Mounted, name: RegExp) => {
   await m.view.user.press(m.view.getByRole("button", { name }));
   await m.settle();
 };
-const draftOf = (m: Screen) => {
+const draftOf = (m: Mounted) => {
   const state = m.client.get();
   return selectDraft(state, state.activeSessionId ?? "");
 };

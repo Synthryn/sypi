@@ -1,5 +1,5 @@
 import { setTimeout as tick } from "node:timers/promises";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
 import type { PluginSurface } from "../../../../../apps/sypi/src/runtime/plugins.ts";
 import { fakeRuntime, open } from "../../testing/plugin-runtime.ts";
@@ -30,9 +30,10 @@ describe("plugins that change while the app runs", () => {
     await mounted.settle();
     expect(mounted.view.frame()).not.toContain("Migrate billing");
     runtime.install("goal");
-    await tick(60);
-    await mounted.settle();
-    expect(mounted.view.frame()).toContain("Migrate billing");
+    await vi.waitFor(async () => {
+      await mounted?.settle();
+      expect(mounted?.view.frame()).toContain("Migrate billing");
+    });
   });
 
   it("says in the transcript that a command the runtime accepted then failed, in the settings' words", async () => {

@@ -62,7 +62,7 @@ async function mountPreview(
   };
   const frame = (): string => m.view.frame();
   const flat = (): string => frame().replaceAll(/\s+/gu, " ");
-  return { ...m, open, keys, frame, flat, send, wait };
+  return { ...m, open, keys, frame, flat, send };
 }
 
 describe("instruction preview", () => {
@@ -132,11 +132,11 @@ describe("instruction preview", () => {
     });
     await m.open();
     m.app.set((s) => ({ ...s, runtime: { profile: "Other", workspace: "/work/project" } }));
-    await m.wait();
+    await wait();
     await m.settle();
     expect(asked).toEqual(["Default", "Other"]);
     first.resolve(ready("OLD PROFILE"));
-    await m.wait();
+    await wait();
     await m.settle();
     expect(m.frame()).toContain("NEXT PROFILE");
     expect(m.frame()).not.toContain("OLD PROFILE");
@@ -150,7 +150,7 @@ describe("instruction preview", () => {
     await m.settle();
     expect(m.frame()).toContain("TRANSCRIPT");
     late.resolve(ready("AFTER DISCONNECT"));
-    await m.wait();
+    await wait();
     await m.settle();
     expect(m.frame()).not.toContain("AFTER DISCONNECT");
   });
@@ -162,7 +162,7 @@ describe("instruction preview", () => {
     expect(m.flat()).toContain("Reading the composed instructions");
     await m.keys("{Escape}");
     late.resolve(ready("AFTER CLOSE"));
-    await m.wait();
+    await wait();
     await m.settle();
     expect(m.frame()).toContain("TRANSCRIPT");
     expect(m.frame()).not.toContain("AFTER CLOSE");

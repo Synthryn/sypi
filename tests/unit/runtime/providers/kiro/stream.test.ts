@@ -1,4 +1,4 @@
-import { crc32 } from "node:zlib";
+import { eventFrame } from "../../../../helpers/aws-event-stream.ts";
 import { describe, expect, it } from "vitest";
 import { KiroError } from "../../../../../packages/runtime/src/providers/kiro/endpoint.ts";
 import {
@@ -7,29 +7,6 @@ import {
   type KiroStreamEvent,
 } from "../../../../../packages/runtime/src/providers/kiro/stream.ts";
 import type { KiroGenerateRequest } from "../../../../../packages/runtime/src/providers/kiro/request.ts";
-
-function frame(headers: Record<string, string>, payload: unknown): Uint8Array {
-  const parts: number[] = [];
-  for (const [name, value] of Object.entries(headers)) {
-    const n = Buffer.from(name);
-    const v = Buffer.from(value);
-    parts.push(n.length, ...n, 7, v.length >> 8, v.length & 255, ...v);
-  }
-  const headerBytes = Buffer.from(parts);
-  const body = Buffer.from(JSON.stringify(payload));
-  const total = 16 + headerBytes.length + body.length;
-  const out = Buffer.alloc(total);
-  out.writeUInt32BE(total, 0);
-  out.writeUInt32BE(headerBytes.length, 4);
-  out.writeUInt32BE(crc32(out.subarray(0, 8)), 8);
-  headerBytes.copy(out, 12);
-  body.copy(out, 12 + headerBytes.length);
-  out.writeUInt32BE(crc32(out.subarray(0, total - 4)), total - 4);
-  return out;
-}
-
-const event = (type: string, payload: unknown) =>
-  frame({ ":message-type": "event", ":event-type": type }, payload);
 
 async function* chunked(bytes: Uint8Array, size: number): AsyncGenerator<Uint8Array> {
   for (let at = 0; at < bytes.length; at += size) yield bytes.subarray(at, at + size);
@@ -44,15 +21,15 @@ async function collect(source: AsyncIterable<KiroStreamEvent>): Promise<KiroStre
 describe("kiro stream mapping", () => {
   it("maps text and tool-use frames split across chunks", async () => {
     const bytes = Buffer.concat([
-      event("initial-response", { requestId: "req-1" }),
-      event("assistantResponseEvent", { content: "Hel" }),
-      event("assistantResponseEvent", { content: "lo" }),
-      event("toolUseEvent", { toolUseId: "t1", name: "read_file", input: '{"pa' }),
-      event("toolUseEvent", { toolUseId: "t1", input: 'th":"a"}' }),
-      event("toolUseEvent", { toolUseId: "t1", stop: true }),
-      event("contextUsageEvent", { contextUsagePercentage: 12.5 }),
-      event("meteringEvent", { unit: "credit", usage: 0.5 }),
-      event("metadataEvent", { tokenUsage: { uncachedInputTokens: 10, outputTokens: 4 } }),
+      eventFrame("initial-response", { requestId: "req-1" }),
+      eventFrame("assistantResponseEvent", { content: "Hel" }),
+      eventFrame("assistantResponseEvent", { content: "lo" }),
+      eventFrame("toolUseEvent", { toolUseId: "t1", name: "read_file", input: '{"pa' }),
+      eventFrame("toolUseEvent", { toolUseId: "t1", input: 'th":"a"}' }),
+      eventFrame("toolUseEvent", { toolUseId: "t1", stop: true }),
+      eventFrame("contextUsageEvent", { contextUsagePercentage: 12.5 }),
+      eventFrame("meteringEvent", { unit: "credit", usage: 0.5 }),
+      eventFrame("metadataEvent", { tokenUsage: { uncachedInputTokens: 10, outputTokens: 4 } }),
     ]);
     for (const size of [1, 7, bytes.length]) {
       expect(await collect(kiroStreamEvents(chunked(bytes, size)))).toEqual([
@@ -81,9 +58,9 @@ describe("kiro stream mapping", () => {
 
   it("drops a tool call cut off by the output limit", async () => {
     const bytes = Buffer.concat([
-      event("assistantResponseEvent", { content: "x" }),
-      event("toolUseEvent", { toolUseId: "t1", name: "w", input: '{"a":' }),
-      event("metadataEvent", { stopReason: "MAX_TOKENS" }),
+      eventFrame("assistantResponseEvent", { content: "x" }),
+      eventFrame("toolUseEvent", { toolUseId: "t1", name: "w", input: '{"a":' }),
+      eventFrame("metadataEvent", { stopReason: "MAX_TOKENS" }),
     ]);
     const events = await collect(kiroStreamEvents(chunked(bytes, 5)));
     expect(events.some((item) => item.type === "tool-call")).toBe(false);
@@ -91,17 +68,19 @@ describe("kiro stream mapping", () => {
   });
 
   it("maps exception frames to classified errors", async () => {
-    const throttled = frame(
-      { ":message-type": "exception", ":exception-type": "ThrottlingException" },
+    const throttled = eventFrame(
+      "ThrottlingException",
       { message: "slow down" },
+      { messageType: "exception" },
     );
     await expect(collect(kiroStreamEvents(chunked(throttled, 9)))).rejects.toMatchObject({
       kind: "rate-limit",
       status: 429,
     });
-    const capacity = frame(
-      { ":message-type": "exception", ":exception-type": "Weird" },
+    const capacity = eventFrame(
+      "Weird",
       { reason: "INSUFFICIENT_MODEL_CAPACITY" },
+      { messageType: "exception" },
     );
     await expect(collect(kiroStreamEvents(chunked(capacity, 100)))).rejects.toMatchObject({
       kind: "rate-limit",
@@ -110,15 +89,15 @@ describe("kiro stream mapping", () => {
 
   it("rejects empty, truncated and filtered turns", async () => {
     await expect(
-      collect(kiroStreamEvents(chunked(event("metadataEvent", {}), 100))),
+      collect(kiroStreamEvents(chunked(eventFrame("metadataEvent", {}), 100))),
     ).rejects.toThrow(/without visible output/);
-    const whole = event("assistantResponseEvent", { content: "x" });
+    const whole = eventFrame("assistantResponseEvent", { content: "x" });
     await expect(
       collect(kiroStreamEvents(chunked(whole.subarray(0, whole.length - 3), 100))),
     ).rejects.toThrow(/inside a frame/);
     const filtered = Buffer.concat([
-      event("assistantResponseEvent", { content: "x" }),
-      event("metadataEvent", { stopReason: "CONTENT_FILTERED" }),
+      eventFrame("assistantResponseEvent", { content: "x" }),
+      eventFrame("metadataEvent", { stopReason: "CONTENT_FILTERED" }),
     ]);
     await expect(collect(kiroStreamEvents(chunked(filtered, 100)))).rejects.toThrow(/Refusal/);
   });
@@ -158,7 +137,7 @@ describe("kiro http errors", () => {
 
   it("posts the AWS JSON target with API-key headers to the regional runtime host", async () => {
     let seen: { url: string; headers: Headers } | undefined;
-    const ok = event("assistantResponseEvent", { content: "hi" });
+    const ok = eventFrame("assistantResponseEvent", { content: "hi" });
     const events = await collect(
       streamKiro({
         region: "eu-central-1",

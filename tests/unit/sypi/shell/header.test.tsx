@@ -62,8 +62,6 @@ const withHeader = (config: SypiConfig, header: Partial<SypiConfig["header"]>): 
   header: { ...config.header, ...header },
 });
 
-const mount = () => mountWith();
-
 /** The row of the title, which sits on the middle row of a three-row header. */
 const markRow = (frame: string): number =>
   frame.split("\n").findIndex((line) => line.includes("SyPi"));
@@ -97,7 +95,7 @@ describe("the header", () => {
   });
 
   it("shows the model as a plain picker, only while its setting is on, and no profile chip", async () => {
-    const t = await mount();
+    const t = await mountWith();
     try {
       expect(t.view.frame()).toContain("gpt-6.1-sol");
       expect(t.view.frame()).not.toContain("Review work");
@@ -110,7 +108,7 @@ describe("the header", () => {
   });
 
   it("centres the mark, title, model and icon buttons on one line", async () => {
-    const t = await mount();
+    const t = await mountWith();
     try {
       const lines = t.view.frame().split("\n");
       const row = lines.findIndex((line) => line.includes("SyPi"));
@@ -123,7 +121,7 @@ describe("the header", () => {
   });
 
   it("leaves the app's name out of the header when nothing is set", async () => {
-    const t = await mount();
+    const t = await mountWith();
     try {
       t.configStore.set(() => testConfig());
       await t.settle();
@@ -139,7 +137,7 @@ describe("the header", () => {
   });
 
   it("shows the title and the mark only while their settings are on", async () => {
-    const t = await mount();
+    const t = await mountWith();
     try {
       const titleRow = (): string =>
         t.view
@@ -160,7 +158,7 @@ describe("the header", () => {
   });
 
   it("offers the settings icon button only while its setting is on", async () => {
-    const t = await mount();
+    const t = await mountWith();
     try {
       expect(t.view.queryByRole("button", { name: "Settings" })).not.toBeNull();
       t.configStore.set((current) => withHeader(current, { showSettings: false }));
@@ -177,7 +175,7 @@ describe("the header", () => {
   });
 
   it("ends with a gear after Commands, only while its setting is on, and never on a phone", async () => {
-    const t = await mount();
+    const t = await mountWith();
     const phone = await mountWith({}, { columns: 40, model: "private-fixture-model" });
     try {
       const gear = () => t.view.queryByRole("button", { name: "Open settings" });
@@ -193,7 +191,7 @@ describe("the header", () => {
   });
 
   it("is three rows tall, or one when the header size is compact", async () => {
-    const regular = await mount();
+    const regular = await mountWith();
     const compact = await mountWith({ ui: { headerSize: "compact" } });
     try {
       expect(markRow(regular.view.frame())).toBeGreaterThan(markRow(compact.view.frame()));

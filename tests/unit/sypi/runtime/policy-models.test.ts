@@ -49,7 +49,6 @@ it("leaves nativeSearch out of the request when openaiNativeSearch is off", () =
 });
 
 it("sends no sampling, tier or variant until one is set, and only what is set", () => {
-  // connectionPrewarm is on by default since 8b51483cd, as cacheRetention is.
   expect(open().policy().modelRequest).toEqual({
     sampling: {},
     cacheRetention: "short",

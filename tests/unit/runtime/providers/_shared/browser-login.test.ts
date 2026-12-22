@@ -372,7 +372,6 @@ describe("Cursor sign-in", () => {
     expect(sleeps).toEqual([1000, 1200, 1440]);
     expect(record.secret).toMatchObject({ type: "oauth", refreshToken: "cursor-refresh" });
     // The IDE renews five minutes before the token's own expiry.
-    expect(record.secret).toMatchObject({ expiresAt: expect.any(Number) });
     const expiresAt = record.secret.type === "oauth" ? record.secret.expiresAt : 0;
     expect(expiresAt).toBeLessThanOrEqual(NOW + 7_200_000 - 300_000 + 3_000);
     expect(expiresAt).toBeGreaterThan(NOW + 6_000_000);

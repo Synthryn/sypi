@@ -232,7 +232,6 @@ it("explicit native catalogue reads preserve user-only binding and close behavio
       });
       expect(calls).toBe(3);
       empty = false;
-      // A fresh read reaches its later page before close/drain, rather than testing only initial fetch.
       calls = 0;
       let stalled: (() => void) | undefined;
       const stalledPage = new Promise<void>((resolve) => {

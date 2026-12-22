@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -35,7 +35,7 @@ const stateDirectory = () => {
   return dir;
 };
 afterEach(() => {
-  dirs.length = 0;
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function recorder(
@@ -254,7 +254,6 @@ describe("cache", () => {
   it("ignores a corrupt cache file and downloads again", async () => {
     const dir = stateDirectory();
     await seed(dir, { t: 0 });
-    const { writeFileSync } = await import("node:fs");
     writeFileSync(join(dir, "model-catalogs", "models.dev.json"), "{ not json");
     expect(await offlineIds(dir)).toEqual(["fallback-model"]);
     await seed(dir, { t: 0 });

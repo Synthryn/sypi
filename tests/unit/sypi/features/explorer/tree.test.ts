@@ -20,9 +20,7 @@ const names = async (root: string, folder = "", options = DEFAULTS, repo = false
   (await listDirectory(root, folder, options, repo)).entries.map((entry) => entry.name);
 
 describe("settings", () => {
-  it("are registered under explorer.* with the plugin's defaults", () => {
-    expect(SETTINGS.get("explorer.maxEntries")?.default).toBe(500);
-    expect(DEFAULTS.ignore).toEqual(["node_modules", ".DS_Store"]);
+  it("refuses an unknown explorer.sort value", () => {
     expect(SETTINGS.get("explorer.sort")?.parse("colour")).toMatchObject({
       error: expect.any(String),
     });

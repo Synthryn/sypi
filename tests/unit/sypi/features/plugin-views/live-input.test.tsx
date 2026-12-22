@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "../../../../../apps/sypi/src/features/plugin-views/index.tsx";
@@ -10,11 +10,10 @@ import {
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
+  vi.useRealTimers();
   await unmount?.();
   unmount = undefined;
 });
-
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** A panel with a live search field; the package answers each send with a new view, as the runtime makes it. */
 async function mount(answerMs = 20) {
@@ -62,6 +61,7 @@ async function mount(answerMs = 20) {
   };
   await m.settle();
   await m.view.user.press(m.view.getByRole("textbox"));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   return { m, fake };
 }
 
@@ -71,7 +71,7 @@ describe("a package's live text field", () => {
     await m.view.user.keyboard("rea");
     await m.settle();
     expect(fake.actions).toEqual([]);
-    await wait(500);
+    await vi.advanceTimersByTimeAsync(500);
     await m.settle();
     expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
       ["q", { kind: "input", text: "rea" }],
@@ -81,9 +81,9 @@ describe("a package's live text field", () => {
   it("keeps typing into the same field while an answer is on its way", async () => {
     const { m, fake } = await mount(120);
     await m.view.user.keyboard("rea");
-    await wait(300);
+    await vi.advanceTimersByTimeAsync(300);
     await m.view.user.keyboard("ct");
-    await wait(900);
+    await vi.advanceTimersByTimeAsync(900);
     await m.settle();
     expect(fake.actions.map(({ value }) => value)).toEqual([
       { kind: "input", text: "rea" },
@@ -95,6 +95,7 @@ describe("a package's live text field", () => {
   it("Enter sends at once", async () => {
     const { m, fake } = await mount();
     await m.view.user.keyboard("ab{Enter}");
+    await vi.advanceTimersByTimeAsync(0);
     await m.settle();
     expect(fake.actions.map(({ value }) => value)).toEqual([{ kind: "input", text: "ab" }]);
   });

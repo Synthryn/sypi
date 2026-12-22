@@ -104,7 +104,7 @@ describe("GitLab Duo accounts", () => {
     expect(JSON.stringify(result)).not.toContain(GATEWAY_TOKEN);
   });
 
-  it("signs in only with a token it can use: OAuth records work like a pasted token", () => {
+  it("takes an OAuth record like a pasted token", () => {
     const box = setup(gateway("gitlab-duo"));
     signIn(
       box,

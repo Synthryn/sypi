@@ -9,20 +9,17 @@ import { builtin } from "../../../../../apps/sypi/src/features/diagrams/engine/p
 
 let mounted: Awaited<ReturnType<typeof mountFeature>> | undefined;
 let home: string;
-const before = process.env["SYPI_HOME"];
 beforeEach(() => {
   home = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-diagrams-ui-")));
-  process.env["SYPI_HOME"] = home;
+  vi.stubEnv("SYPI_HOME", home);
 });
 afterEach(async () => {
   await mounted?.view.unmount();
   mounted = undefined;
-  if (before === undefined) delete process.env["SYPI_HOME"];
-  else process.env["SYPI_HOME"] = before;
+  vi.unstubAllEnvs();
   rmSync(home, { recursive: true, force: true });
 });
 
-/** A Graphviz stand-in that counts its runs and answers with a 300x200 PNG. */
 function fakeDot(): { program: string; runs: () => number } {
   writeFileSync(
     join(home, "dot.png"),

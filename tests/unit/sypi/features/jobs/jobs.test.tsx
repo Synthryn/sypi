@@ -318,13 +318,12 @@ describe("job viewer", () => {
     expect(t.frame()).toContain("Output unavailable: that job is gone");
   });
 
-  it("Cancel in the viewer stops the open job", async () => {
+  it("jobs.cancel stops the job open in the viewer", async () => {
     const t = await mount();
     t.control.outputs.set("job-1", "a\n");
     await t.report(job({ outputBytes: 2 }));
     await t.actions.run("jobs.open");
     await t.settle();
-    // The tray row's Cancel and the viewer's are two buttons; the action cancels the open job.
     expect((await t.actions.run("jobs.cancel")).ok).toBe(true);
     expect(t.control.cancelled).toEqual(["job-1"]);
   });

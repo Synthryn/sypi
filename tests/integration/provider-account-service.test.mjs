@@ -8,8 +8,9 @@ import { connectPrivateLocalService } from "../../packages/client/src/local-conn
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import { CredentialStore } from "../../packages/runtime/src/providers/_shared/credentials.ts";
-
 import { createServer } from "node:http";
+
+const secret = "sentinel-profile-journal-secret-987654321";
 
 void test("socket disconnect interrupts a pending login exchange before credential publication", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-auth-disconnect-"));
@@ -102,7 +103,6 @@ void test("socket disconnect interrupts a pending login exchange before credenti
     rmSync(root, { recursive: true, force: true });
   }
 });
-const secret = "sentinel-profile-journal-secret-987654321";
 void test("private user login persists opaque profile bindings without exporting or journaling secrets", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-auth-service-"));
   const stateDirectory = join(root, "state");

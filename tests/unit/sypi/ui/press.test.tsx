@@ -60,8 +60,7 @@ describe("a row that is itself the click surface", () => {
       expect(indented(t.view.frame(), "Beta")).toBe(false);
       // The first button holds focus from the start; Tab moves it, by keyboard, to the second.
       await t.view.user.keyboard("{Tab}");
-      await delay(30);
-      expect(indented(t.view.frame(), "Beta")).toBe(true);
+      await expect.poll(() => indented(t.view.frame(), "Beta")).toBe(true);
       expect(indented(t.view.frame(), "Alpha")).toBe(false);
     } finally {
       await t.view.unmount();

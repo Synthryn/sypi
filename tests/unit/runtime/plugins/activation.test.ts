@@ -102,7 +102,6 @@ function fixture() {
     requested: [manifest.identity],
     qualification: { hostProtocol: "1.0.0", platform: "darwin-arm64" },
     ready: async (graph: GraphRevision) => {
-      // A real minimal declarative host checks the staged contribution it will admit.
       for (const item of graph.packages)
         expect(
           JSON.parse(readFileSync(join(item.directory, "plugin-manifest.json"), "utf8")),
@@ -123,7 +122,6 @@ it("changed artifact or unsafe archive preserves the active graph", async () => 
     const assertRefused = async (input: LocalActivationInput, reason: RegExp) => {
       await expect(activateLocalGraph(f.store, input)).rejects.toThrow(reason);
       expect(f.store.currentGraphRevisionForAdmission()).toEqual(initial.graph);
-      // Every denied variant has a real permitted activation control, not reject-all evidence.
       const control = await activateLocalGraph(f.store, f.input());
       expect(control.graph.packages).toHaveLength(1);
       initial.graph = control.graph;
@@ -146,7 +144,6 @@ it("changed artifact or unsafe archive preserves the active graph", async () => 
       ),
       /entry count/,
     );
-    // Tar's maintained writer produces a genuine traversal header, without a custom archive engine.
     createSync(
       {
         cwd: f.workspaceDirectory,
@@ -189,7 +186,7 @@ it("ready graph commits once and recovery preserves its selected generation", as
         .recover()
         .transactions.some((item) => item.status === "prepared" || item.status === "interrupted"),
     ).toBe(false);
-    // A genuine crash leaves a prepared transaction that was never committed.
+    // Stands in for a crash between prepare and commit.
     f.store.prepare(first.graph.revision, first.graph);
     const reopened = new InstallReceiptStore(f.options);
     expect(reopened.recover().graph).toEqual(first.graph);
@@ -197,7 +194,7 @@ it("ready graph commits once and recovery preserves its selected generation", as
       true,
     );
     const selected = await activateLocalGraph(reopened, f.input());
-    // Crash after commit, without acknowledge: reopening performs no host callback or install.
+    // Crash after commit, before acknowledge.
     writeFileSync(f.artifactPath, "source no longer usable");
     const dead = spawnSync(process.execPath, ["--eval", ""], { timeout: 2000 });
     expect(dead.status).toBe(0);
@@ -251,7 +248,6 @@ it("activation requires approval bound to the reviewed digest and permissions", 
     expect(f.store.currentGraphRevisionForAdmission().packages).toEqual([]);
     const allowed = await activateLocalGraph(f.store, approved);
     expect(allowed.graph.packages[0]?.review).toEqual(item.review);
-    const changed = f.input();
     writeFileSync(
       join(f.workspaceDirectory, "plugin-manifest.json"),
       JSON.stringify({ ...f.manifest, requestedCapabilities: ["process"] }),
@@ -260,7 +256,6 @@ it("activation requires approval bound to the reviewed digest and permissions", 
     const mismatch = f.input(reboundDigest);
     await expect(activateLocalGraph(f.store, mismatch)).rejects.toThrow("manifest differs");
     expect(f.store.currentGraphRevisionForAdmission()).toEqual(allowed.graph);
-    expect(changed.packages[0]?.review.manifest).toEqual(f.manifest);
   } finally {
     f.cleanup();
   }

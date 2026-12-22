@@ -100,7 +100,6 @@ it("a pre-approved unattended run writes only under listed grants and never prom
     expect(await replace("listed", "listed.txt", "done")).toMatchObject({ status: "completed" });
     expect(readFileSync(join(workspace, "listed.txt"), "utf8")).toBe("done");
 
-    // Revoking the grant stops the already admitted run at its next action.
     const fresh = await service.read(execution.profileId);
     await service.revoke({
       profileId: execution.profileId,

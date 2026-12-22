@@ -69,7 +69,6 @@ it("incompatible state waits for late writer and failed migration preserves old 
   try {
     const writer = f.registry.acquire("one", "state-writer", "test writer", f.path);
     let releaseWriter!: () => void;
-    // ES2022 does not expose Promise.withResolvers.
     const gate = new Promise<void>((resolve) => {
       releaseWriter = resolve;
     });

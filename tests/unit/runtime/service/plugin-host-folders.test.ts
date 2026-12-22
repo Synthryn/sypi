@@ -48,7 +48,7 @@ async function moveGrants({ journal }: Fixture, folder: string) {
   );
 }
 
-it("runs one host per folder, each told its own workspace (T-a)", async () => {
+it("runs one host per folder, each told its own workspace", async () => {
   await twoFolders(false, async ({ a, b, started, fixture }) => {
     expect(workspaces(started)).toEqual([a, b].toSorted((x, y) => x.localeCompare(y)));
     const live = [...fixture.runtime.hostsOf(a), ...fixture.runtime.hostsOf(b)];
@@ -60,7 +60,7 @@ it("runs one host per folder, each told its own workspace (T-a)", async () => {
   });
 }, 60000);
 
-it("keeps one launch-folder host for a channel package however many folders run (T-b)", async () => {
+it("keeps one launch-folder host for a channel package however many folders run", async () => {
   await twoFolders(true, async ({ a, b, started, fixture }) => {
     expect(workspaces(started)).toEqual([a]);
     expect(fixture.runtime.hostsOf(a)).toHaveLength(1);
@@ -68,7 +68,7 @@ it("keeps one launch-folder host for a channel package however many folders run 
   });
 }, 60000);
 
-it("starts a channel package's launch-folder host for a profile shown only in B, until B lets go (T-b2)", async () => {
+it("starts a channel package's launch-folder host for a profile shown only in B, until B lets go", async () => {
   await twoFolders(
     true,
     async ({ a, b, started, fixture }) => {
@@ -91,7 +91,7 @@ it("starts a channel package's launch-folder host for a profile shown only in B,
   );
 }, 60000);
 
-it("keeps a single-writer channel host while only B shows its profile as another plugin starts and stops (T-b3)", async () => {
+it("keeps a single-writer channel host while only B shows its profile as another plugin starts and stops", async () => {
   await twoFolders(
     true,
     async ({ a, b, fixture }) => {
@@ -125,7 +125,7 @@ for (const [name, state, restarts] of [
   ["restarts a channel host", undefined, true],
   ["keeps a single-writer channel host", { schema: 1, concurrentGenerationWrites: false }, false],
 ] as const)
-  it(`an explicit refresh ${name} whose profile only B shows, as in the launch folder (T-b4)`, async () => {
+  it(`an explicit refresh ${name} whose profile only B shows, as in the launch folder`, async () => {
     await twoFolders(
       true,
       async ({ a, fixture }) => {
@@ -142,7 +142,7 @@ for (const [name, state, restarts] of [
     );
   }, 60000);
 
-it("a fenced single-writer channel host refreshes the same whichever folder shows its profile (T-b5b)", async () => {
+it("a fenced single-writer channel host refreshes the same whichever folder shows its profile", async () => {
   const outcomes: unknown[] = [];
   for (const hostedIn of [undefined, (b: string) => b])
     await twoFolders(
@@ -171,7 +171,7 @@ it("a fenced single-writer channel host refreshes the same whichever folder show
   expect(outcomes[1]).toEqual(outcomes[0]);
 }, 60000);
 
-it("grants cover the folder they were given in, channel hosts included (T-c)", async () => {
+it("grants cover the folder they were given in, channel hosts included", async () => {
   await twoFolders(false, async ({ a, b, fixture }) => {
     const { runtime } = fixture;
     const held = (workspaceIdentity: string) =>
@@ -215,7 +215,7 @@ async function exhaust(folder: string, started: Started[]) {
 }
 const stateOf = (fixture: Fixture) => fixture.management.list().packages[0]?.state;
 
-it("halts a crashing package in one folder only (T-d)", async () => {
+it("halts a crashing package in one folder only", async () => {
   await twoFolders(false, async ({ a, b, started, fixture }) => {
     await exhaust(b, started);
     await vi.waitFor(() => expect(stateOf(fixture)).toBe("failed"), { timeout: 10000 });
@@ -226,7 +226,7 @@ it("halts a crashing package in one folder only (T-d)", async () => {
   });
 }, 120000);
 
-it("counts crashes per folder, so two folders' crashes never add up to a halt (T-i)", async () => {
+it("counts crashes per folder, so two folders' crashes never add up to a halt", async () => {
   await twoFolders(false, async ({ a, b, started, fixture }) => {
     // Two crashes each: four in all, over the budget of three if they were counted together.
     for (let round = 0; round < 2; round++)
@@ -244,7 +244,7 @@ it("counts crashes per folder, so two folders' crashes never add up to a halt (T
   });
 }, 60000);
 
-it("releasing one folder keeps another folder's halt (T-g)", async () => {
+it("releasing one folder keeps another folder's halt", async () => {
   await twoFolders(false, async ({ a, b, started, fixture }) => {
     await exhaust(a, started);
     await vi.waitFor(() => expect(stateOf(fixture)).toBe("failed"), { timeout: 10000 });
@@ -256,7 +256,7 @@ it("releasing one folder keeps another folder's halt (T-g)", async () => {
   });
 }, 120000);
 
-it("releases one folder's hosts and leaves the other folder and held hosts (T-e)", async () => {
+it("releases one folder's hosts and leaves the other folder and held hosts", async () => {
   const held = new Set<string>();
   await twoFolders(
     false,
@@ -280,7 +280,7 @@ it("releases one folder's hosts and leaves the other folder and held hosts (T-e)
   );
 }, 60000);
 
-it("releasing one folder keeps another folder's pending restart (T-j)", async () => {
+it("releasing one folder keeps another folder's pending restart", async () => {
   await twoFolders(false, async ({ a, b, started, fixture }) => {
     const before = started.length;
     await started.findLast((item) => item.workspace === a)?.crash();
@@ -293,7 +293,7 @@ it("releasing one folder keeps another folder's pending restart (T-j)", async ()
   });
 }, 60000);
 
-it("keeps a host that holds itself up through its folder's release (T-h)", async () => {
+it("keeps a host that holds itself up through its folder's release", async () => {
   await twoFolders(false, async ({ b, fixture }) => {
     const { runtime } = fixture;
     const hostB = runtime.hostsOf(b)[0];
@@ -307,7 +307,7 @@ it("keeps a host that holds itself up through its folder's release (T-h)", async
   });
 }, 60000);
 
-it("discovers only what the folder's own host owns (T-f)", async () => {
+it("discovers only what the folder's own host owns", async () => {
   await twoFolders(false, async ({ a, b, fixture }) => {
     const { dispatcher } = fixture.runtime;
     const owners = (workspaceIdentity?: string) =>

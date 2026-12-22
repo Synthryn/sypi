@@ -12,7 +12,6 @@ const REPLY = "The selected provider completed its fixture request.";
 const ROOT = realpathSync(fileURLToPath(new URL("../../", import.meta.url)));
 const DIST = join(ROOT, "dist");
 const PROVIDER_DIRECTORY = join(DIST, "packages/runtime/src/providers");
-const noop = () => {};
 
 function compiled(relativePath) {
   return pathToFileURL(join(DIST, relativePath)).href;
@@ -118,7 +117,6 @@ function generateContentFixture(outputText) {
 
 function privateDirectory(path) {
   mkdirSync(path, { mode: 0o700 });
-  assert.equal(realpathSync(path), path);
 }
 
 const IDENTITY_FIELDS = ["runtimeId", "historyId", "sessionId"];
@@ -173,169 +171,63 @@ function currentReadyExecution(workspace) {
   return projectedExecution;
 }
 
-function observeRuntimeTurn(client, rpc, identity, profileId, submissionId) {
-  let acceptance;
-  let terminal;
-  let completionSettled = false;
-  let failure;
-  let timeout;
-  let removeFrame = noop;
-  let removeDisconnect = noop;
-  let resolveCompletion;
-  let rejectCompletion;
-  let rejectFailure;
-  const completion = new Promise((resolve, reject) => {
-    resolveCompletion = resolve;
-    rejectCompletion = reject;
-  });
-  const failed = new Promise((_resolve, reject) => {
-    rejectFailure = reject;
-  });
-  void completion.catch(() => {});
-  void failed.catch(() => {});
-
-  const cleanup = () => {
-    if (timeout !== undefined) clearTimeout(timeout);
-    removeFrame();
-    removeDisconnect();
-  };
-  const fail = (error) => {
-    if (failure !== undefined) return;
-    failure = error instanceof Error ? error : new Error(String(error));
-    if (!completionSettled) {
-      completionSettled = true;
-      rejectCompletion(failure);
-    }
-    rejectFailure(failure);
-    cleanup();
-  };
-  const settleIfMatched = () => {
-    if (completionSettled || !acceptance || !terminal) return;
-    if (
-      !sameIdentity(terminal.identity, identity) ||
-      terminal.submissionId !== submissionId ||
-      !sameExecution(terminal.execution, acceptance.execution)
-    ) {
-      throw new Error("runtime terminal did not match its admitted submission target");
-    }
-    completionSettled = true;
-    resolveCompletion({ acceptance, terminal });
-  };
-  const receiveFrame = (frame) => {
-    if (completionSettled || failure !== undefined) return;
-    try {
-      const message = rpc.parseRpcEnvelope(frame);
-      if (message.kind !== "notification" || !record(message.params)) return;
-      const params = message.params;
-      if (message.method === "runtime.session.event") {
-        if (typeof params.frame !== "string") {
-          throw new Error("runtime session event omitted its lifecycle frame");
-        }
-        const envelope = JSON.parse(params.frame);
-        if (!record(envelope) || !sameIdentity(envelope.identity, identity)) return;
-        const event = envelope.event;
-        if (
-          !record(event) ||
-          event.kind !== "submission.accepted" ||
-          event.submissionId !== submissionId
-        ) {
-          return;
-        }
-        if (event.disposition !== "started") {
-          throw new Error("admitted submission was not started");
-        }
-        const actualExecution = execution(event.execution);
-        if (actualExecution.profileId !== profileId) {
-          throw new Error("admitted execution does not match the selected profile");
-        }
-        acceptance = {
-          identity: envelope.identity,
-          submissionId,
-          execution: actualExecution,
-        };
-        settleIfMatched();
-      } else if (message.method === "runtime.session.terminal") {
-        if (!sameIdentity(params.identity, identity) || params.submissionId !== submissionId)
-          return;
-        terminal = {
-          identity: params.identity,
-          submissionId,
-          execution: execution(params.execution),
-          status: params.status,
-          ...(typeof params.text === "string" ? { text: params.text } : {}),
-        };
-        settleIfMatched();
-      }
-    } catch (error) {
-      fail(error);
-    }
-  };
-
-  try {
-    const unsubscribeFrame = client.onFrame(receiveFrame);
-    if (failure === undefined) removeFrame = unsubscribeFrame;
-    else unsubscribeFrame();
-    const unsubscribeDisconnect = client.onDisconnect?.(() => {
-      fail(new Error("runtime disconnected before the admitted turn settled"));
-    });
-    if (failure === undefined) removeDisconnect = unsubscribeDisconnect ?? noop;
-    else unsubscribeDisconnect?.();
-  } catch (error) {
-    fail(error);
-  }
-
-  return {
-    async waitFor(response) {
-      if (failure !== undefined) throw failure;
-      try {
-        const deadline = new Promise((_resolve, reject) => {
-          timeout = setTimeout(
-            () => reject(new Error(`runtime turn ${submissionId} exceeded 4000 ms`)),
-            4_000,
-          );
-        });
-        return await Promise.race([Promise.all([response, completion]), failed, deadline]);
-      } catch (error) {
-        fail(error);
-        throw error;
-      } finally {
-        cleanup();
-      }
-    },
-    dispose() {
-      if (!completionSettled && failure === undefined) {
-        fail(new Error(`runtime turn ${submissionId} observer disposed before terminal`));
-      }
-      cleanup();
-    },
-  };
-}
-
-async function submitObservedTurn({ client, rpc, workspace, submissionId, requestId, text }) {
+async function submitObservedTurn({
+  signal,
+  client,
+  rpc,
+  workspace,
+  submissionId,
+  requestId,
+  text,
+}) {
   currentReadyExecution(workspace);
-  const observer = observeRuntimeTurn(
-    client,
-    rpc,
-    workspace.runtime.projection.identity,
-    workspace.runtime.profile.id,
-    submissionId,
-  );
+  const { identity } = workspace.runtime.projection;
+  const settled = Promise.withResolvers();
+  const notices = {};
+  const unsubscribe = client.onFrame((frame) => {
+    const { kind, method, params } = rpc.parseRpcEnvelope(frame);
+    if (kind !== "notification") return;
+    if (method === "runtime.session.event") {
+      const envelope = JSON.parse(params.frame);
+      if (
+        envelope.event.kind === "submission.accepted" &&
+        envelope.event.submissionId === submissionId
+      )
+        notices.accepted = envelope;
+    } else if (method === "runtime.session.terminal" && params.submissionId === submissionId) {
+      notices.terminal = params;
+    }
+    if (notices.accepted && notices.terminal) settled.resolve();
+  });
+  // A timed-out test must still reach its cleanup.
+  const abort = () => settled.reject(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
   try {
-    const response = client.sendFrame(
-      rpc.encodeRpcRequest("client.session.submit", requestId, {
-        sequenceId: submissionId,
-        payload: { text },
-        selectionRevision: workspace.runtime.selectionRevision,
-      }),
-    );
-    const [responseFrame, observed] = await observer.waitFor(response);
-    return { response: rpc.parseRpcEnvelope(responseFrame), ...observed };
+    const [responseFrame] = await Promise.all([
+      client.sendFrame(
+        rpc.encodeRpcRequest("client.session.submit", requestId, {
+          sequenceId: submissionId,
+          payload: { text },
+          selectionRevision: workspace.runtime.selectionRevision,
+        }),
+      ),
+      settled.promise,
+    ]);
+    const { accepted, terminal } = notices;
+    assert.ok(sameIdentity(accepted.identity, identity));
+    assert.ok(sameIdentity(terminal.identity, identity));
+    assert.equal(accepted.event.disposition, "started");
+    const acceptance = { submissionId, execution: execution(accepted.event.execution) };
+    assert.equal(acceptance.execution.profileId, workspace.runtime.profile.id);
+    assert.ok(sameExecution(execution(terminal.execution), acceptance.execution));
+    return { response: rpc.parseRpcEnvelope(responseFrame), acceptance, terminal };
   } finally {
-    observer.dispose();
+    signal.removeEventListener("abort", abort);
+    unsubscribe();
   }
 }
 
-void test(CASE_NAME, { timeout: 20_000 }, async () => {
+void test(CASE_NAME, { timeout: 20_000 }, async (t) => {
   assert.equal(process.version, "v22.23.2", "use the prepared Node 22.23.2 runtime");
   assert.ok(existsSync(join(DIST, "packages/runtime/src/main.js")), "build the candidate first");
 
@@ -343,60 +235,26 @@ void test(CASE_NAME, { timeout: 20_000 }, async () => {
   let phase = "unconfigured startup";
   const deniedImports = [];
   const allowedImports = [];
-  let hooks;
-  let temporary;
-  let workspaceDirectory;
-  let directories;
   let application;
   let connection;
-  const cleanupErrors = [];
-  let testFailure;
-  let testFailed = false;
   const closeOwned = async () => {
-    const previousFailures = cleanupErrors.length;
-    if (connection) {
-      try {
-        await connection.close();
-        connection = undefined;
-      } catch (error) {
-        cleanupErrors.push(error);
-      }
-    }
-    if (application) {
-      let drained = false;
-      try {
-        await application.waitForActiveDispatches();
-        drained = true;
-      } catch (error) {
-        cleanupErrors.push(error);
-      }
-      if (drained) {
-        try {
-          await application.close();
-          application = undefined;
-        } catch (error) {
-          cleanupErrors.push(error);
-        }
-      }
-    }
-    if (cleanupErrors.length > previousFailures) {
-      throw new AggregateError(
-        cleanupErrors.slice(previousFailures),
-        "owned runtime cleanup failed",
-      );
-    }
+    await connection?.close();
+    connection = undefined;
+    await application?.waitForActiveDispatches();
+    await application?.close();
+    application = undefined;
   };
 
+  const temporary = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-lazy-provider-")));
+  const workspaceDirectory = join(temporary, "workspace");
+  const directories = {
+    defaultState: join(temporary, "default-state"),
+    selectedState: join(temporary, "selected-state"),
+    unavailableState: join(temporary, "unavailable-state"),
+  };
+  let hooks;
   try {
-    temporary = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-lazy-provider-")));
-    workspaceDirectory = join(temporary, "workspace");
-    privateDirectory(workspaceDirectory);
-    directories = {
-      defaultState: join(temporary, "default-state"),
-      selectedState: join(temporary, "selected-state"),
-      unavailableState: join(temporary, "unavailable-state"),
-    };
-    for (const path of Object.values(directories)) privateDirectory(path);
+    for (const path of [workspaceDirectory, ...Object.values(directories)]) privateDirectory(path);
     hooks = registerHooks({
       resolve(specifier, context, nextResolve) {
         const result = nextResolve(specifier, context);
@@ -490,6 +348,7 @@ void test(CASE_NAME, { timeout: 20_000 }, async () => {
     const codingWorkspace = await codingPeer.openWorkspace();
     const sequenceId = "selected-provider-sequence";
     const codingTurn = await submitObservedTurn({
+      signal: t.signal,
       client: connection,
       rpc,
       workspace: codingWorkspace,
@@ -549,6 +408,7 @@ void test(CASE_NAME, { timeout: 20_000 }, async () => {
     const unavailableWorkspace = await unavailablePeer.openWorkspace();
     const unavailableSequenceId = "unavailable-provider-sequence";
     const unavailableTurn = await submitObservedTurn({
+      signal: t.signal,
       client: connection,
       rpc,
       workspace: unavailableWorkspace,
@@ -808,44 +668,10 @@ void test(CASE_NAME, { timeout: 20_000 }, async () => {
       permittedReview.effects.length + unavailableReview.effects.length,
       effectsBeforeReplay,
     );
-    await closeOwned();
-  } catch (error) {
-    testFailure = error;
-    testFailed = true;
   } finally {
-    try {
-      await closeOwned();
-    } catch (error) {
-      if (!testFailed) {
-        testFailure = error;
-        testFailed = true;
-      }
-    }
-    try {
-      hooks?.deregister();
-      hooks = undefined;
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-    if (temporary && cleanupErrors.length === 0 && !connection && !application) {
-      try {
-        rmSync(temporary, { recursive: true, force: true });
-        temporary = undefined;
-      } catch (error) {
-        cleanupErrors.push(error);
-      }
-    } else if (temporary) {
-      cleanupErrors.push(
-        new Error(`owned resources or cleanup failures; evidence retained at ${temporary}`),
-      );
-    }
-  }
-  if (testFailed && cleanupErrors.length === 0) throw testFailure;
-  if (cleanupErrors.length > 0) {
-    throw new AggregateError(
-      [...(testFailed ? [testFailure] : []), ...cleanupErrors],
-      "lazy provider bootstrap cleanup failed",
-    );
+    await closeOwned();
+    hooks?.deregister();
+    rmSync(temporary, { recursive: true, force: true });
   }
 });
 

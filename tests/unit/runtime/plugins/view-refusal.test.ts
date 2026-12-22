@@ -199,7 +199,6 @@ it("a view with a duplicate node id is refused alone: named, reported, earlier v
       'node id "same" is used twice (at root.children[1])',
     );
     expect(changed).toHaveBeenCalledTimes(1);
-    // The package is still running and the delivery it had is still the one shown.
     expect(host.removalStatus().failure).toBeUndefined();
     expect(presentation.snapshot()).toEqual(kept);
 

@@ -26,7 +26,6 @@ async function withJournal(run: (journal: PrivateJournal) => Promise<void>): Pro
   }
 }
 
-/** Admits one turn in `sessionId` and records `cwd` on it, the way the runtime does on entry. */
 async function chat(journal: PrivateJournal, sessionId: string, cwd?: string, profileId = "p") {
   const identity = { runtimeId: collection.runtimeId, historyId: collection.historyId, sessionId };
   const scope = { identity, clientId: collection.clientId, submissionId: "first", profileId };

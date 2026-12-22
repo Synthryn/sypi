@@ -35,7 +35,6 @@ describe("a package's suggested message", () => {
       expect(view.frame()).not.toContain("run the tests");
       await view.user.keyboard("{Tab}");
       expect(selectDraft(client.get(), "a")).not.toContain("run the tests");
-      // A different suggestion is a new offer.
       offer(mounted, "ship it");
       await mounted.settle();
       expect(view.frame()).toContain("ship it");

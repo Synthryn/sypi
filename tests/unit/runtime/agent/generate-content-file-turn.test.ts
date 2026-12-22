@@ -342,22 +342,12 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
     }[] = [];
     const monitoredJournal: OpenJournal = {
       ...openedJournal,
-      build: openedJournal.build,
-      conversation: openedJournal.conversation,
-      admit: (input) => openedJournal.admit(input),
       recordIntent: (scope, effectId, operation) => {
         if (effectId.startsWith("__sypi_generate_content_file_loop_round_")) {
           providerIntents.push({ scope, effectId, operation });
         }
         return openedJournal.recordIntent(scope, effectId, operation);
       },
-      recordResult: (scope, effectId, outcome) =>
-        openedJournal.recordResult(scope, effectId, outcome),
-      readSubmission: (scope) => openedJournal.readSubmission(scope),
-      discoverSubmissions: (historyIdentity, targetClientId) =>
-        openedJournal.discoverSubmissions(historyIdentity, targetClientId),
-      lastSequence: () => openedJournal.lastSequence(),
-      close: () => openedJournal.close(),
     };
     journal = monitoredJournal;
 
@@ -704,8 +694,8 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
         throw new Error("synthetic second delivery outcome is unknown");
       },
     });
-    // The model request has no workspace effect, so the session was not suspended: the next
-    // message reached the provider (and failed in its own right).
+    // A model request has no workspace effect, so the session is not suspended and the next
+    // message still reaches the provider.
     expect(suppressed).toMatchObject({
       status: "reconciliation-required",
       reason: "provider-outcome",
@@ -899,8 +889,7 @@ it("stopped Generate Content text continues in the next message without settling
   }
 });
 
-// The scenarios run in order, each with provider turns and SQLite journal-worker round trips:
-// about 0.5 s alone, but full-suite CI load slows it past the 5 s default (CI 7013, 7043).
+// Many provider turns and SQLite journal-worker round trips: too slow under load for the default timeout.
 it("Generate Content MCP calls preserve admitted binding without replay", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-generate-content-mcp-"));
   mkdirSync(join(directory, "workspace"));
@@ -1724,8 +1713,8 @@ it("stopping the Generate Content tool phase keeps paired history for the next m
         },
       })(
         encodeRpcRequest("client.session.submit", "fixture-submit", {
-          sequenceId: sequenceId,
-          payload: { text: text },
+          sequenceId,
+          payload: { text },
           selectionRevision: issueClientSelectionToken({
             identity: { ...identity, sessionId },
             clientId: "client-generate-content",
@@ -1779,7 +1768,6 @@ it("stopping the Generate Content tool phase keeps paired history for the next m
       };
     };
 
-    // (a) Stop while a call waits for approval.
     const approvalStop = new AbortController();
     const approvalRun = runAdmittedGenerateContentFileLoop({
       admitted: await startAdmitted(
@@ -1813,7 +1801,6 @@ it("stopping the Generate Content tool phase keeps paired history for the next m
       reason: "stopped",
     });
 
-    // (b) Stop after the first of several calls.
     const betweenStopped = await runAdmittedGenerateContentFileLoop({
       admitted: await startAdmitted(
         stoppingJournal,

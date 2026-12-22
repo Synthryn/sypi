@@ -74,7 +74,7 @@ describe("annotating a message", () => {
     expect(flat(m)).toContain("Notes (1)");
   });
 
-  it("shows every line of a long text and takes a line past the old excerpt cut", async () => {
+  it("shows every line of a long text and takes a note on any of them", async () => {
     const m = await mountMenu();
     m.say(
       "assistant-1",

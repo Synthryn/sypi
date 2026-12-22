@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { reloadFeature, RELOAD } from "../../../../../apps/sypi/src/features/reload/index.ts";
 import { INSTRUCTIONS_RELOAD } from "../../../../../apps/sypi/src/features/instructions/index.tsx";
 import { SKILLS_RELOAD } from "../../../../../apps/sypi/src/features/skills/index.tsx";
@@ -22,7 +22,6 @@ const SKILL: SkillEntry = {
   scope: "global",
   enabled: true,
 };
-const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("/reload", () => {
   const mount = async (auto: boolean) => {
@@ -57,9 +56,7 @@ describe("/reload", () => {
 });
 
 describe("the skills list follows its folders", () => {
-  const setup = async (auto: boolean) => {
-    const root = mkdtempSync(join(tmpdir(), "sypi-reload-"));
-    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const follow = async (root: string, auto: boolean) => {
     let reads = 0;
     const skills = createSkills(
       {
@@ -73,24 +70,22 @@ describe("the skills list follows its folders", () => {
     );
     cleanups.push(() => skills.dispose());
     await skills.refresh();
-    // The platform watcher takes a moment to start; a write before that is not seen.
-    await tick(200);
-    return { root, skills, reads: () => reads };
+    return () => reads;
   };
 
-  it("reads again after a file changes while auto reload is on", async () => {
-    const { root, reads } = await setup(true);
-    const before = reads();
-    writeFileSync(join(root, "SKILL.md"), "changed");
-    await tick(500);
-    expect(reads()).toBeGreaterThan(before);
-  });
-
-  it("does not while auto reload is off", async () => {
-    const { root, reads } = await setup(false);
-    const before = reads();
-    writeFileSync(join(root, "SKILL.md"), "changed");
-    await tick(500);
-    expect(reads()).toBe(before);
+  it("reads again after a file changes only while auto reload is on", async () => {
+    const root = mkdtempSync(join(tmpdir(), "sypi-reload-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const offReads = await follow(root, false);
+    const onReads = await follow(root, true);
+    // The platform watcher starts late and misses earlier writes, so write until it has seen one.
+    await vi.waitFor(
+      () => {
+        writeFileSync(join(root, "SKILL.md"), "changed");
+        expect(onReads()).toBeGreaterThan(1);
+      },
+      { timeout: 5000, interval: 200 },
+    );
+    expect(offReads()).toBe(1);
   });
 });

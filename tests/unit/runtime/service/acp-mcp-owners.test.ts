@@ -6,8 +6,6 @@ import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { profileOf, ownSession } from "./folder-mcp.fixture.ts";
 import { type Window, withFolders } from "./folder-runs.fixture.ts";
 
-// Who may attach, replace and detach an ACP session's servers, and what a racing attach leaves behind.
-
 const sessionOf = (shown: Window) =>
   (JSON.parse(shown.opened["frame"] as string) as { identity: { sessionId: string } }).identity
     .sessionId;

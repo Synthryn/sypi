@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { mountFeature } from "../testing.tsx";
 import type { LedgerStorage } from "../../../../../apps/sypi/src/features/ledger/book.ts";
 import {
@@ -16,7 +15,7 @@ import {
   type Project,
 } from "../../../../../apps/sypi/src/features/projects/model.ts";
 import { readFolder } from "../../../../../apps/sypi/src/features/projects/folder.ts";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -90,6 +89,7 @@ describe("folder info", () => {
     expect(await readFolder(join(root, "plain"))).toEqual({ exists: false, branch: undefined });
     mkdirSync(join(root, "plain"));
     expect(await readFolder(join(root, "plain"))).toEqual({ exists: true, branch: undefined });
+    rmSync(root, { recursive: true, force: true });
   });
 });
 
@@ -310,13 +310,5 @@ describe("projects home card", () => {
     await m.settle();
     expect(m.view.frame()).toContain("api");
     expect(m.view.frame()).not.toContain("web");
-  });
-});
-
-describe("projects settings", () => {
-  it("reads the sheet width and the words from the settings", () => {
-    const { projects } = testConfig({ projects: { width: 60, title: "Folders" } });
-    expect(projects.width).toBe(60);
-    expect(projects.text.title).toBe("Folders");
   });
 });

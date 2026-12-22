@@ -1,5 +1,5 @@
-import { crc32 } from "node:zlib";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { eventFrame } from "../../../../helpers/aws-event-stream.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { kiroTransport } from "../../../../../packages/runtime/src/providers/kiro/index.ts";
 import { encodeKiroLogin } from "../../../../../packages/runtime/src/providers/kiro/login.ts";
 import { hostTransport } from "../../../../../packages/runtime/src/providers/registry.ts";
@@ -9,28 +9,6 @@ import type {
 } from "../../../../../packages/runtime/src/providers/_shared/host-transport.ts";
 
 const PLACEHOLDER = "https://kiro.invalid/v1/chat/completions";
-
-function frame(headers: Record<string, string>, payload: unknown): Uint8Array {
-  const parts: number[] = [];
-  for (const [name, value] of Object.entries(headers)) {
-    const n = Buffer.from(name);
-    const v = Buffer.from(value);
-    parts.push(n.length, ...n, 7, v.length >> 8, v.length & 255, ...v);
-  }
-  const headerBytes = Buffer.from(parts);
-  const body = Buffer.from(JSON.stringify(payload));
-  const total = 16 + headerBytes.length + body.length;
-  const out = Buffer.alloc(total);
-  out.writeUInt32BE(total, 0);
-  out.writeUInt32BE(headerBytes.length, 4);
-  out.writeUInt32BE(crc32(out.subarray(0, 8)), 8);
-  headerBytes.copy(out, 12);
-  body.copy(out, 12 + headerBytes.length);
-  out.writeUInt32BE(crc32(out.subarray(0, total - 4)), total - 4);
-  return out;
-}
-const event = (type: string, payload: unknown) =>
-  frame({ ":message-type": "event", ":event-type": type }, payload);
 
 interface Call {
   url: string;
@@ -56,10 +34,10 @@ function fake(handler: (call: Call) => Response): { fetcher: typeof fetch; calls
 }
 
 const turn = Buffer.concat([
-  event("assistantResponseEvent", { content: "Hi" }),
-  event("toolUseEvent", { toolUseId: "t1", name: "read_file", input: '{"path":"a"}' }),
-  event("toolUseEvent", { toolUseId: "t1", stop: true }),
-  event("metadataEvent", { tokenUsage: { uncachedInputTokens: 10, outputTokens: 4 } }),
+  eventFrame("assistantResponseEvent", { content: "Hi" }),
+  eventFrame("toolUseEvent", { toolUseId: "t1", name: "read_file", input: '{"path":"a"}' }),
+  eventFrame("toolUseEvent", { toolUseId: "t1", stop: true }),
+  eventFrame("metadataEvent", { tokenUsage: { uncachedInputTokens: 10, outputTokens: 4 } }),
 ]);
 
 const chatBody = {
@@ -107,14 +85,10 @@ const chunks = (response: Response) =>
       .map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>),
   );
 
-let pinned: string | undefined;
 beforeEach(() => {
-  pinned = process.env["KIRO_API_REGION"];
-  delete process.env["KIRO_API_REGION"];
+  vi.stubEnv("KIRO_API_REGION", undefined);
 });
-afterEach(() => {
-  if (pinned !== undefined) process.env["KIRO_API_REGION"] = pinned;
-});
+afterEach(() => vi.unstubAllEnvs());
 
 describe("kiro host transport", () => {
   it("is the registered transport", () => {
@@ -151,7 +125,7 @@ describe("kiro host transport", () => {
     expect(text).toContain('"name":"read_file"');
     expect(text).toContain('"arguments":"{\\"path\\":\\"a\\"}"');
     expect(text).toContain('"finish_reason":"tool_calls"');
-    expect(JSON.stringify(out)).toContain('"prompt_tokens":10');
+    expect(text).toContain('"prompt_tokens":10');
   });
 
   it("uses a sign-in's region and profile and replays tool history", async () => {
@@ -203,7 +177,7 @@ describe("kiro host transport", () => {
   });
 
   it("answers a rejected credential with a 401 the dialect classifies", async () => {
-    process.env["KIRO_API_REGION"] = "us-east-1";
+    vi.stubEnv("KIRO_API_REGION", "us-east-1");
     const { fetcher } = fake(
       () => new Response(JSON.stringify({ message: "bad token" }), { status: 403 }),
     );
@@ -213,7 +187,7 @@ describe("kiro host transport", () => {
   });
 
   it("maps throttling to 429 and refuses a foreign destination", async () => {
-    process.env["KIRO_API_REGION"] = "us-east-1";
+    vi.stubEnv("KIRO_API_REGION", "us-east-1");
     const { fetcher } = fake(() => new Response("{}", { status: 429 }));
     expect((await send("ksk_k", fetcher)).status).toBe(429);
     await expect(

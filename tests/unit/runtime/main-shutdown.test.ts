@@ -97,14 +97,8 @@ it("SIGTERM with an unanswered approval stops the runtime and frees its socket",
     });
     await pending;
 
-    const begun = Date.now();
     first.child.kill("SIGTERM");
-    const exit = await Promise.race([
-      first.closed,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 12_000)),
-    ]);
-    expect(exit).toEqual({ code: 0, signal: null });
-    expect(Date.now() - begun).toBeLessThan(12_000);
+    expect(await exitWithin(first, 12_000)).toEqual({ code: 0, signal: null });
     expect(existsSync(first.socketPath)).toBe(false);
 
     // The next client gets the workspace; the unanswered approval is not replayed.

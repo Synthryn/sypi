@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 import Security
 
-private let rootPath = "/private/tmp/SYPI-169-authority"
+private let rootPath = "/private/tmp/sypi-authority-trial"
 private let socketPath = rootPath + "/authority.sock"
 private let authorityPath = rootPath + "/authority"
 private let approvalPath = rootPath + "/Approval.app"
@@ -12,7 +12,7 @@ private let counterName = "counter"
 private let approvalIdentifier = "org.sypi.macos-authority-approval"
 private let authorityIdentifier = "org.sypi.macos-authority"
 private let operationScope = "synthetic-counter.increment-once.v1"
-private let operationImpact = "If approved, requests local authentication and signs this exact one-use nonce with a nonpersistent Secure Enclave key, then atomically replaces /private/tmp/SYPI-169-authority/counter from 0 to 1 once. The secure-key signature may cause a separate system authentication prompt for this same operation. The operator-started trial creates one root-owned UNIX socket at /private/tmp/SYPI-169-authority/authority.sock for at most 85 seconds and removes only that exact socket on exit. No app-controlled file, command, provider, credential, grant, account, or network action is part of the consent. macOS authentication-subsystem side effects are OS-managed and not characterized."
+private let operationImpact = "If approved, requests local authentication and signs this exact one-use nonce with a nonpersistent Secure Enclave key, then atomically replaces /private/tmp/sypi-authority-trial/counter from 0 to 1 once. The secure-key signature may cause a separate system authentication prompt for this same operation. The operator-started trial creates one root-owned UNIX socket at /private/tmp/sypi-authority-trial/authority.sock for at most 85 seconds and removes only that exact socket on exit. No app-controlled file, command, provider, credential, grant, account, or network action is part of the consent. macOS authentication-subsystem side effects are OS-managed and not characterized."
 private let operationLifetime: UInt64 = 30_000_000_000
 private let serviceLifetime: UInt64 = 45_000_000_000
 

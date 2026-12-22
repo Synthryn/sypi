@@ -5,12 +5,9 @@ import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { profileOf, ownSession } from "./folder-mcp.fixture.ts";
 import { withFolders } from "./folder-runs.fixture.ts";
 
-// A connection that closes while its attach waits for the folder's owners leaves no runtime behind.
-
 const gate = vi.hoisted(() => ({
   held: undefined as Promise<void> | undefined,
   entered: undefined as (() => void) | undefined,
-  resumed: undefined as (() => void) | undefined,
   ctx: undefined as RuntimeContext | undefined,
 }));
 
@@ -22,9 +19,7 @@ vi.mock("../../../../packages/runtime/src/service/application/folder-owners.ts",
       gate.ctx = args[0];
       gate.entered?.();
       await gate.held;
-      const owners = await actual.ownersOf(...args);
-      gate.resumed?.();
-      return owners;
+      return actual.ownersOf(...args);
     },
   };
 });
@@ -40,8 +35,8 @@ it("an attach whose connection closes while the folder's owners are pending conn
       let release!: () => void;
       gate.held = new Promise<void>((resolve) => (release = resolve));
       const entered = new Promise<void>((resolve) => (gate.entered = resolve));
-      const resumed = new Promise<void>((resolve) => (gate.resumed = resolve));
-      const attached = b
+      // The closed connection gets no reply; the server side is awaited below.
+      void b
         .rpc("client.acp.mcp.attach", {
           profileId: profileOf(b),
           sessionId,
@@ -55,12 +50,10 @@ it("an attach whose connection closes while the folder's owners are pending conn
       await b.close();
       // The runtime drops a closed connection's window after it cancels that connection's attaches.
       await vi.waitFor(() => expect(windows?.size).toBeLessThan(before));
+      const pending = [...(gate.ctx?.activeDispatches ?? [])];
+      expect(pending).not.toHaveLength(0);
       release();
-      await resumed;
-      await attached;
-      // Everything the resumed attach does before its first network wait has run by now.
-      await new Promise((resolve) => setImmediate(resolve));
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await Promise.all(pending);
       expect(fixture.streams).toBe(0);
     });
   } finally {

@@ -16,7 +16,6 @@ import test from "node:test";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../../..");
-// The linter under test lives in scripts/; its fixtures live with the other test fixtures.
 const directory = join(root, "scripts/test-lint");
 const fixtures = join(root, "tests/fixtures/test-lint");
 function fixture(t, name, suffix = ".test.ts") {
@@ -141,7 +140,7 @@ void test("syntax and missing-input failures remain blocking and visible", (t) =
   assert.match(partial.stderr, /Oxlint linted 1 files; requested 2/);
 });
 
-const reviewCases = [
+const snippetCases = [
   ["Object.values universal", "expect(Object.values(x).every(f)).toBe(true)", "vacuous-universal"],
   ["call universal", "expect(fn().every(f)).toBeTruthy()", "vacuous-universal"],
   ["filtered universal", "expect(xs.filter(f).every(g)).toEqual(true)", "vacuous-universal"],
@@ -312,8 +311,8 @@ const reviewCases = [
   ["non source relative", 'expect(readFileSync("./schema.json")).toContain("name")'],
   ["generated source", 'expect(readFileSync("./generated/a.ts")).toContain("name")'],
 ];
-for (const [label, code, rule] of reviewCases) {
-  void test(`review regression: ${label}`, (t) => {
+for (const [label, code, rule] of snippetCases) {
+  void test(label, (t) => {
     const temporary = mkdtempSync(join(tmpdir(), "sypi-test-lint-"));
     t.after(() => rmSync(temporary, { recursive: true, force: true }));
     const fixtureDirectory = join(temporary, "packages/sample/src");

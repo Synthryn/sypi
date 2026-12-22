@@ -36,10 +36,10 @@ const capture = JSON.stringify({
 
 it("journals a har call, keeps its result as the original and reads it back as a card", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-har-journal-"));
+  const journal = await openJournal(join(root, "journal.sqlite"));
   try {
     const workspace = join(root, "workspace");
     mkdirSync(workspace);
-    const journal = await openJournal(join(root, "journal.sqlite"));
     configureRunTools(journal, new RunTools({ todos: new TodoStore(join(root, "todos")) }));
     const scope = {
       identity: { runtimeId: "r", historyId: "h", sessionId: "s" },
@@ -92,6 +92,7 @@ it("journals a har call, keeps its result as the original and reads it back as a
       entries: [{ index: 0, method: "GET", status: 200 }],
     });
   } finally {
+    await journal.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

@@ -10,7 +10,6 @@ import type { PluginManifest } from "../../../../packages/protocol/src/schemas/p
 
 test("bundled catalog pins the exact shipped source manifests without approving artifacts", () => {
   const catalog = readBundledPackageCatalog();
-  // Every shipped optional package is catalogued exactly once.
   assert.deepEqual(
     catalog.packages.map((entry) => entry.id).toSorted(),
     readdirSync(new URL("../../../../plugins/", import.meta.url), { withFileTypes: true })

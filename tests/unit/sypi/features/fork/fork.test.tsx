@@ -161,10 +161,9 @@ describe("picking the message to fork from", () => {
       "done building it",
       "build the thing",
     ];
-    expect(order.map((text) => frame.indexOf(text))).toEqual(
-      order.map((text) => frame.indexOf(text)).toSorted((a, b) => a - b),
-    );
-    expect(order.every((text) => frame.includes(text))).toBe(true);
+    const at = order.map((text) => frame.indexOf(text));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual(at.toSorted((a, b) => a - b));
     expect(frame).not.toContain("Provider request failed");
   });
 

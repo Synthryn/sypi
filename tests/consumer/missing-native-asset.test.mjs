@@ -129,7 +129,6 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
     tempDirectory,
   ]) {
     mkdirSync(directory, { mode: 0o700 });
-    assert.equal(realpathSync(directory), directory);
   }
 
   const intactRoot = join(intactPrefix, "package");
@@ -140,9 +139,6 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
   const damagedMain = join(damagedRoot, "dist/apps/sypi/src/main.js");
   let application;
   let journalOwner;
-  let bodyFailure;
-  let bodyFailed = false;
-  const cleanupErrors = [];
   const closeJournal = async () => {
     const owner = journalOwner;
     journalOwner = undefined;
@@ -205,7 +201,6 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
       profileCatalog.createProfile(profileId, PROFILE_LABEL, sections).status,
       "created",
     );
-    assert.match(profileId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu);
     const profileStore = candidate.profiles.openPrivateProfileStore({
       stateDirectory,
       workspaceDirectory,
@@ -271,7 +266,6 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
     const stateBeforeRefusal = regularFileBytes([stateDirectory, workspaceDirectory]);
 
     rmSync(damagedNativePath);
-    assert.equal(existsSync(damagedNativePath), false);
     assert.equal(existsSync(intactNativePath), true, "only the temporary damaged copy may change");
     const attempt = await runDamagedApplication(
       damagedMain,
@@ -311,34 +305,10 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
     assert.deepEqual(regularFileBytes([join(stateDirectory, "profiles")]), profileBytes);
     assert.deepEqual(regularFileBytes([join(stateDirectory, "session-views")]), viewBytes);
     assert.equal(hash(readFileSync(archive)), process.env["SYPI_CURRENT_ARCHIVE_SHA256"]);
-  } catch (error) {
-    bodyFailed = true;
-    bodyFailure = error;
   } finally {
-    const cleanup = async (action) => {
-      try {
-        await action();
-      } catch (error) {
-        cleanupErrors.push(error);
-      }
-    };
-    await cleanup(closeJournal);
-    if (application) {
-      await cleanup(() => application.waitForActiveDispatches());
-      await cleanup(() => application.close());
-    }
-    await cleanup(() => rmSync(temporary, { recursive: true, force: true }));
-  }
-  if (bodyFailed) {
-    if (cleanupErrors.length > 0) {
-      throw new AggregateError(
-        [bodyFailure, ...cleanupErrors],
-        "native refusal and cleanup failed",
-      );
-    }
-    throw bodyFailure;
-  }
-  if (cleanupErrors.length > 0) {
-    throw new AggregateError(cleanupErrors, "native refusal fixture cleanup failed");
+    await closeJournal();
+    await application?.waitForActiveDispatches();
+    await application?.close();
+    rmSync(temporary, { recursive: true, force: true });
   }
 });

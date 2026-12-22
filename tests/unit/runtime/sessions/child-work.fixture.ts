@@ -35,6 +35,13 @@ export function gate<T>() {
   });
   return { promise, resolve };
 }
+/** Resolves once `signal` aborts, or at once when it already has. */
+export function aborted(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve();
+    else signal.addEventListener("abort", () => resolve(), { once: true });
+  });
+}
 export const caller = { origin: "local", packageId: "roles", contributionId: "delegate" };
 export const role: ChildRoleBinding = {
   ...caller,
@@ -75,7 +82,6 @@ export function response(text: string): Response {
     { headers: { "content-type": "text/event-stream" } },
   );
 }
-/** The wired child-work owner and its parent run, the journal and the temporary workspace. */
 export type ChildWorkFixture = Awaited<ReturnType<typeof fixture>>;
 type Admitted = Extract<
   Awaited<ReturnType<RuntimeFileExecutionOwner["submit"]>>,
@@ -90,19 +96,13 @@ export async function fixture(
     workspaceSearchOnly?: boolean;
     /** The workspace is a git repository and isolated children get worktrees. */
     git?: boolean;
-    /** The user's live parallelism setting. */
     parallel?: number;
-    /** The user's live child settings. */
     settings?: ChildSettings;
     /** The models a person approved for helpers of a session, read when a run is bound. */
     approvedModels?: (sessionId: string) => readonly ChildModelRef[];
-    /** Folders of agent role files. */
     roleDirs?: readonly string[];
-    /** Called with a finished background child's snapshot. */
     deliver?: (snapshot: ChildWorkSnapshot) => void;
-    /** Called with a message for a live child. */
     post?: (sessionId: string, childRunId: string, text: string) => boolean;
-    /** Called with a person's message for a live child. */
     postFromPerson?: (sessionId: string, childRunId: string, text: string) => true | string;
     /** Keep a worktree nobody applied when the family ends. */
     keepWorktrees?: boolean;
@@ -118,6 +118,7 @@ export async function fixture(
   } = {},
 ) {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-child-work-"));
+  const { settings } = input;
   const journal = await openJournal(join(directory, "journal.sqlite"));
   writeFileSync(join(directory, "note.txt"), "authorized note");
   const created: ChildWorktree[] = [];
@@ -240,7 +241,7 @@ export async function fixture(
     journal,
     publish: (snapshot) => void published.push(snapshot),
     worktrees,
-    ...(input.settings === undefined ? {} : { settings: () => input.settings as ChildSettings }),
+    ...(settings === undefined ? {} : { settings: () => settings }),
     ...(input.approvedModels === undefined ? {} : { approvedModels: input.approvedModels }),
     ...(input.roleDirs === undefined ? {} : { roleDirs: () => input.roleDirs ?? [] }),
     ...(input.deliver === undefined ? {} : { deliver: input.deliver }),
@@ -356,13 +357,14 @@ export async function laterTurn(f: ChildWorkFixture, sessionId = "parent-session
   return (await laterAdmission(f, sessionId)).execution.runId;
 }
 
+let turns = 0;
 /** The admission of a second turn of the same session, for effects that name its context revision. */
 export async function laterAdmission(f: ChildWorkFixture, sessionId = "parent-session") {
   const submitted = await f.runtime.submit({
     scope: {
       identity: { runtimeId: "runtime", historyId: "history", sessionId },
       clientId: "user",
-      submissionId: `turn-${sessionId}-${Math.random()}`,
+      submissionId: `turn-${sessionId}-${++turns}`,
     },
     profileId: "profile",
     message: { text: "next turn" },

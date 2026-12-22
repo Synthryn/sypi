@@ -129,7 +129,6 @@ it("refuses a nested call made from inside a nested call, so packages cannot rec
 });
 
 it("limits how many nested calls one tool call makes and how many run together", async () => {
-  // The project targets ES2023, without Promise.withResolvers.
   let open!: () => void;
   const gate = { promise: new Promise<void>((resolve) => (open = resolve)) };
   const release = exposeToolSurface("run-1", {

@@ -1,6 +1,3 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { requestGenerateContent } from "../../../../packages/runtime/src/providers/_dialects/generate-content.ts";
 import { requestMessages } from "../../../../packages/runtime/src/providers/_dialects/messages.ts";
@@ -8,41 +5,14 @@ import { requestResponses } from "../../../../packages/runtime/src/providers/_di
 import { answer, requestBody } from "../providers/native-fixtures.ts";
 import { nativeProvider } from "../../../../packages/runtime/src/providers/registry.ts";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
-import {
-  ProviderAccounts,
-  providerCatalogue,
-} from "../../../../packages/runtime/src/service/provider-accounts.ts";
+import { providerCatalogue } from "../../../../packages/runtime/src/service/provider-accounts.ts";
+import { setup, type Box } from "./host-accounts-fixtures.ts";
 
-interface Seen {
-  url: string;
-  headers: Headers;
-  body: string;
-}
 const GATEWAY = {
   account: "0123456789abcdef0123456789abcdef",
   gateway: "agents-1",
 };
 const KEY = "account-key-0123456789";
-
-function setup(respond: (seen: Seen) => Response, env: NodeJS.ProcessEnv = {}) {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-native-accounts-"));
-  const state = join(root, "state");
-  const workspace = join(root, "workspace");
-  mkdirSync(state, { mode: 0o700 });
-  mkdirSync(workspace, { mode: 0o700 });
-  const seen: Seen[] = [];
-  const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
-    const entry = {
-      url: input instanceof Request ? input.url : String(input),
-      headers: new Headers(init?.headers),
-      body: typeof init?.body === "string" ? init.body : "",
-    };
-    seen.push(entry);
-    return respond(entry);
-  };
-  return { accounts: new ProviderAccounts(state, workspace, fetcher, undefined, env), seen };
-}
-type Box = ReturnType<typeof setup>;
 
 const descriptorOf = (id: string) => {
   const descriptor = nativeProvider(id);
@@ -61,7 +31,6 @@ const account = (
 });
 const unavailable = () => new Response("", { status: 503 });
 
-/** The saved account's provider, which must be one of the Responses kinds. */
 function responsesOf(provider: PrivateRuntimeProvider | undefined) {
   if (
     provider === undefined ||
@@ -74,7 +43,6 @@ function responsesOf(provider: PrivateRuntimeProvider | undefined) {
   return provider;
 }
 
-/** Sends one request through the saved account and returns what reached the network. */
 async function sendThrough(box: Box, id: string) {
   const provider = box.accounts.providers().at(-1);
   const descriptor = descriptorOf(id);

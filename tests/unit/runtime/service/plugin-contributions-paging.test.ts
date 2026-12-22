@@ -245,7 +245,7 @@ it("reads every record and view of 18 plugins through frames that each fit the l
   expect(Math.max(...frames)).toBeLessThanOrEqual(portableContributionMode.limits.frameBytes);
 });
 
-// A paged registry used to be repaired here; a repaired client attaches anew, which itself moves the registry, so a paged registry was repaired about every 4 s, idle.
+// Repairing a paged registry would loop: a repaired client attaches anew, which moves the registry.
 it("sends a one-frame registry as a change and a paged one as stale, read again in full", async () => {
   const small = serve([record("one", 0)], [panel(0)]);
   small.joiner.subscribe("connection", "attachment");
@@ -319,8 +319,8 @@ it("serves an empty page past the end and refuses a later page before a first re
   expect(joiner.snapshot("connection", "attachment", undefined, 5).snapshot.records).toEqual([]);
 });
 
-// A client attaches anew for each session it shows and after each repair; a runtime that kept an
-// ended attachment held its whole plan (about 0.4 MB at 40 plugins) until the connection closed.
+// A client attaches anew for each session it shows and after each repair, so a plan kept past its
+// subscription (about 0.4 MB at 40 plugins) would pile up until the connection closed.
 it("frees an attachment's plan when its subscription ends, also after a repair", () => {
   const { joiner, sent, replace, link } = serve(big(80), [panel(0)]);
   link.refuses = "runtime.contributions.stale";
@@ -404,7 +404,7 @@ it("tells a paged registry stale for a one-byte change, not for an equal copy", 
   expect(methods()).toEqual(["runtime.contributions.stale"]);
 });
 
-// Every window keeps what it was last sent; at 40 plugins that registry text was 1 MB a window.
+// A copy of the sent registry text per window would cost about 1 MB a window at 40 plugins.
 it("keeps a paged registry it has read without holding its text per attachment", () => {
   setFlagsFromString("--expose-gc");
   const collect = runInNewContext("gc") as () => void;

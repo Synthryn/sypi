@@ -381,7 +381,7 @@ describe("command approval modes preserve hard gates and independent review", ()
     expect(trustedSettingsRead).toBe(false);
     expect(forged.effects).toHaveLength(0);
   });
-  it("the chat adapter binds WHY context and uses its selected native JSON contract", async () => {
+  it("the chat adapter sends the command's context under its native JSON contract", async () => {
     const reviewer: ChatReviewerSelection = {
       backend: "chat-judge",
       providerReference: "openai-responses",
@@ -708,14 +708,6 @@ describe("command approval modes preserve hard gates and independent review", ()
     };
     let reads = 0;
     let revoked = false;
-    let signalRead!: () => void;
-    let releaseRead!: () => void;
-    const readEntered = new Promise<void>((resolve) => {
-      signalRead = resolve;
-    });
-    const readRelease = new Promise<void>((resolve) => {
-      releaseRead = resolve;
-    });
     const chat: NonNullable<CommandReviewBackends["chat"]> = async (_selection, request) => {
       const state = readReviewState(request.state);
       const bindings = state.provenance.bindings;
@@ -735,12 +727,7 @@ describe("command approval modes preserve hard gates and independent review", ()
           ? { status: "denied", reason: "revoked" }
           : allowedAuthorization(),
       readReviewContext: async () => {
-        reads++;
-        if (reads === 2) {
-          revoked = true;
-          signalRead();
-          await readRelease;
-        }
+        if (++reads === 2) revoked = true;
         return context();
       },
       reviewBackends: { chat },
@@ -750,8 +737,6 @@ describe("command approval modes preserve hard gates and independent review", ()
       execution,
       action: action(),
     });
-    await readEntered;
-    releaseRead();
     const result = await pending;
     expect(result).toMatchObject({ status: "denied", reason: "hard-policy" });
     expect(boundary.effects).toHaveLength(0);
@@ -780,9 +765,8 @@ describe("command approval modes preserve hard gates and independent review", ()
     let authorizationChecks = 0;
     let capturedRationale = "";
     const chat: NonNullable<CommandReviewBackends["chat"]> = async (_selection, request) => {
-      capturedRationale = readReviewState(request.state).provenance.evidenceOnly.agentRationale
-        .value;
       const state = readReviewState(request.state);
+      capturedRationale = state.provenance.evidenceOnly.agentRationale.value;
       return JSON.stringify({
         bindings: state.provenance.bindings,
         risk: "low",

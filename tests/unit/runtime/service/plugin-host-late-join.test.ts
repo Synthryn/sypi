@@ -48,13 +48,13 @@ const invokeIn = async (fixture: Fixture, folder: string) => {
   ).completed;
 };
 /** Lets queued change signals reach their listeners. */
-const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
+const settled = () => new Promise((resolve) => setImmediate(resolve));
 const listedIn = (fixture: Fixture, folder: string) =>
   fixture.runtime.dispatcher
     .discover({ profileId: "profile", workspaceIdentity: folder })
     .filter(({ descriptor }) => descriptor.kind === "command").length;
 
-/** Shows the profile in A only, then opens B: the window refresh that used to quiesce A's writer. */
+/** Shows the profile in A only, then opens B: a window refresh that must not quiesce A's writer. */
 const openB = (fixture: Fixture) => {
   delete fixture.hosting.folder;
   return fixture.runtime.refresh({ retainUnchangedHosts: true });

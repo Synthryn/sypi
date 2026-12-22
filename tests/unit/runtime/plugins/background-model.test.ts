@@ -106,11 +106,11 @@ it("refuses offline before any approval and with no budget, and allows the same 
   expect(approvals).not.toHaveLength(0);
 });
 
-it("reports a failed call without text", async () => {
+it("reports a failed call with the provider's reason", async () => {
   configureBackgroundModel({});
   const { perform } = setup({ status: "failed", reason: "provider down" });
   const result = await perform();
-  expect(result.status).not.toBe("completed");
+  expect(result).toMatchObject({ status: "failed", reason: "provider down" });
 });
 
 it("hands the provider's reported usage to the package alongside the text", async () => {

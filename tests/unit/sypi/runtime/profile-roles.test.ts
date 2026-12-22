@@ -1,87 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { profileRoles } from "../../../../apps/sypi/src/runtime/profile-roles.ts";
 import type { RuntimePolicy } from "../../../../apps/sypi/src/runtime/connect-shared.ts";
+import { runtimePolicy } from "../../../../apps/sypi/src/runtime/policy.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 
 const ref = (id: string) => ({ credentialReference: `acct-${id}`, modelReference: `m-${id}` });
+const base = runtimePolicy(testConfig({}));
 const policy = (modelRoles: RuntimePolicy["modelRoles"]): RuntimePolicy => ({
-  resumeJitterSeconds: 0,
-  unstatedBackoffSeconds: [],
-  redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
-  editFormats: {
-    profiles: {},
-    models: {},
-    readLineNumbers: false,
-    enabled: ["whole"],
-    fuzzy: null,
-    requireRead: false,
-    generatedNudge: "none",
-    generatedBlock: "none",
-  },
-  childFallbacks: {},
+  ...base,
   modelRoles,
-  approvals: { unattendedMinutes: 0 },
-  offline: false,
-  childParallel: 1,
-  childWork: {
-    worktreeBase: "",
-    branchPrefix: "sypi/child-",
-    keepWorktrees: false,
-    isolation: true,
-    autoApply: false,
-    maxRuntimeSeconds: 0,
-  },
-  childDelegation: {
-    delegation: "balanced",
-    structured: true,
-    maxBackground: 3,
-    maxDetached: 0,
-    revive: true,
-    directorMode: false,
-    allowedModels: [],
-    maxEffort: "high",
-    isolatedCommands: "deny",
-    isolationBackend: "git-worktree",
-    ovnfsPath: "",
-    roleDirs: [],
-  },
-  providerRetry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30_000 },
-  providerStall: { firstEventMs: 0, idleMs: 0 },
-  providerMaxInFlight: 2,
-  providerResponsesWebsockets: false,
-  providerMuseCodeStore: false,
-  providerMaxInFlightBy: {},
-  modelRequest: {},
-  modelFallback: { chain: [], revert: "next-turn", on: "all" },
-  disabledProviders: [],
-  modelSources: ["provider"],
-  customProviders: { enabled: false, path: "/nowhere/providers.json" },
-  plugins: { toolDeadlines: { toolMs: 60_000, userWaitMs: 600_000 }, idleStopMinutes: 5 },
-  mcpBudget: { connectMs: 10_000, sessionMs: 1_800_000 },
-  liveTuning: {},
-  mcpClient: {
-    injectInstructions: false,
-    shared: false,
-    namespaceThreshold: 0,
-    roots: "ask",
-    readProjectFile: "off",
-    elicitation: true,
-    elicitationSeconds: 120,
-    idleStopMinutes: 5,
-    notifications: true,
-    notificationDebounceMs: 500,
-  },
-  ask: { enabled: true, timeoutSeconds: 0, unattendedMinutes: 0 },
-  addresses: {
-    modelWrites: false,
-    replyPerMinute: 6,
-    settingsWrites: true,
-    settingApprovalSeconds: 600,
-    settingMaxValueChars: 512,
-    privateSessions: false,
-    sessionSearchSessions: 400,
-    sessionSearchRecords: 4000,
-    sessionSearchBudget: 16_384,
-  },
 });
 
 /** Drafts held per profile, as the runtime keeps them for this connection. */

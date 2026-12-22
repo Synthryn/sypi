@@ -6,8 +6,7 @@ import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { ACTION_ICONS, actionIconId } from "../../../../apps/sypi/src/actions/action-icons.ts";
 import { actionGlyph } from "../../../../apps/sypi/src/actions/icons.ts";
-import { defaultCatalog, defaultMeta } from "../../../../apps/sypi/src/actions/defaults.ts";
-import { defaultConfig } from "../../../../apps/sypi/src/config/schema.ts";
+import { defaultCatalog } from "../../../../apps/sypi/src/actions/defaults.ts";
 
 it("every shipped action has a known semantic icon", () => {
   const catalog = defaultCatalog(testConfig());
@@ -18,7 +17,7 @@ it("every shipped action has a known semantic icon", () => {
   for (const [id, icon] of Object.entries(ACTION_ICONS)) expect(ICON_IDS, id).toContain(icon);
 });
 
-it("the new familiar commands exist with an icon each", () => {
+it("the familiar commands exist with an icon each", () => {
   const catalog = defaultCatalog(testConfig());
   for (const [name, icon] of [
     ["logout", "signout"],
@@ -29,7 +28,6 @@ it("the new familiar commands exist with an icon each", () => {
     ["status", "status"],
   ] as const)
     expect(catalog.bySlash(name)?.icon, name).toBe(icon);
-  expect(defaultMeta(defaultConfig("/tmp").keys).length).toBeGreaterThan(0);
 });
 
 it("an unknown icon id falls back to the generic command glyph", () => {

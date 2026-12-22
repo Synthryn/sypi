@@ -15,7 +15,7 @@ import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-}, 40_000);
+});
 
 const event = (type: string, fields: ControlObject) =>
   `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
@@ -151,7 +151,6 @@ async function attach(
   const profileId = (await peer.openWorkspace()).runtime.profile.id;
   return {
     drawn: async () => shape((await peer.openWorkspace()).runtime.transcript),
-    /** Sends a message; resolves when the turn has ended. */
     async say(id: string, text: string) {
       const ended = new Promise<void>((done) => {
         connection.onFrame((frame) => {

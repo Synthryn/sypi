@@ -19,7 +19,6 @@ const REVIEW = [
   { id: "review-text", target: "message" as const, label: "Review this reply", command: "review" },
 ];
 
-/** The review package is installed and its `review` command is on offer; returns what it was asked. */
 function installReview(m: Mounted, enabled = true): string[] {
   const asked: string[] = [];
   setPluginNames([{ id: "review", displayName: "Code review", tools: [] }]);

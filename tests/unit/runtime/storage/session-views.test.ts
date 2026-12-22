@@ -288,7 +288,7 @@ it("loading a session's views reads only its own files and still refuses an unsa
     rmSync(ownView);
     expect(store.loadSessionView(mine)).toEqual([]);
 
-    // Unsafe entries anywhere in the folder still refuse every load, as before.
+    // Unsafe entries anywhere in the folder still refuse every load.
     chmodSync(otherView, 0o644);
     expect(() => store.loadSessionView(mine)).toThrow(/mode 0600/u);
     rmSync(otherView);

@@ -1,5 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
-import { object, result } from "../../../helpers/service-provider-rpc.ts";
+import { notification, object, result } from "../../../helpers/service-provider-rpc.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -77,17 +77,6 @@ function captureRequest(input: Parameters<typeof fetch>[0], init: Parameters<typ
   };
 }
 
-function executionFrom(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const submissions = object(projection["state"])["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime snapshot omitted the active execution");
-  }
-  return object(object(submissions.at(-1))["execution"]);
-}
-
 function snapshotFrame(snapshot: ControlObject): ControlValue {
   const frame = snapshot["frame"];
   if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
@@ -97,26 +86,12 @@ function snapshotFrame(snapshot: ControlObject): ControlValue {
 type Notification = Extract<RpcEnvelope, { readonly kind: "notification" }>;
 
 function terminalFor(client: PrivateLocalConnection, submissionId: string): Promise<Notification> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error("timed out waiting for the private runtime terminal event"));
-    }, 8_000);
-    unsubscribe = client.onFrame((frame) => {
-      const envelope = parseRpcEnvelope(frame);
-      if (
-        envelope.kind !== "notification" ||
-        envelope.method !== "runtime.session.terminal" ||
-        object(envelope.params)["submissionId"] !== submissionId
-      ) {
-        return;
-      }
-      clearTimeout(timer);
-      unsubscribe?.();
-      resolve(envelope);
-    });
-  });
+  return notification(
+    client,
+    "runtime.session.terminal",
+    (notice) => object(notice.params)["submissionId"] === submissionId,
+    8_000,
+  );
 }
 
 function scopeFor(terminal: Notification, submissionId: string): JournalScope {
@@ -236,8 +211,6 @@ it("private NVIDIA hosted runtime preserves selection streaming receipts and rep
   let application: PrivateRuntimeApplication | undefined;
   let client: PrivateLocalConnection | undefined;
   let journal: OpenJournal | undefined;
-  let testFailure: unknown;
-  let failed = false;
   try {
     application = await startPrivateRuntimeApplication({
       stateDirectory,
@@ -266,7 +239,6 @@ it("private NVIDIA hosted runtime preserves selection streaming receipts and rep
       providerLabel: "NVIDIA hosted",
       nextDestination: { status: "configured", family: "chat-completions", model: selectedModel },
     });
-    executionFrom(opened);
 
     const override = await rpc(client, "client.session.submit", {
       sequenceId: "nvidia-untrusted-override",
@@ -424,48 +396,11 @@ it("private NVIDIA hosted runtime preserves selection streaming receipts and rep
     ]);
     expect(requests).toHaveLength(3);
     expect(readFileSync(file, "utf8")).toBe(initialText);
-  } catch (error) {
-    failed = true;
-    testFailure = error;
+  } finally {
+    await client?.close();
+    await journal?.close();
+    await application?.waitForActiveDispatches();
+    await application?.close();
+    rmSync(temporary, { recursive: true, force: true });
   }
-
-  const cleanupFailures: unknown[] = [];
-  if (client) {
-    try {
-      await client.close();
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  }
-  if (journal) {
-    try {
-      await journal.close();
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  }
-  if (application) {
-    try {
-      await application.waitForActiveDispatches();
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-    try {
-      await application.close();
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  }
-  if (cleanupFailures.length === 0) {
-    try {
-      rmSync(temporary, { recursive: true });
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  }
-  if (cleanupFailures.length > 0) {
-    const failures = failed ? [testFailure, ...cleanupFailures] : cleanupFailures;
-    throw new AggregateError(failures, `private NVIDIA cleanup failed at ${temporary}`);
-  }
-  if (failed) throw testFailure;
 }, 15_000);

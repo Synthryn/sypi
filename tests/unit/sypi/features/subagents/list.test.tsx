@@ -63,12 +63,9 @@ describe("the agents list", () => {
   });
 
   it("stops only the agent whose stop icon is pressed", async () => {
-    const t = await mount();
+    const t = await mount({ progress: { reduceMotion: true } });
     await t.set(...two);
     await t.actions.run("agents.open");
-    await t.settle();
-    // The sheet rises in; a press during the motion can miss the icon.
-    await new Promise<void>((resolve) => setTimeout(resolve, 500));
     await t.settle();
     await t.view.user.press(t.view.getByRole("button", { name: "Stop Planner" }));
     await t.settle();
@@ -76,7 +73,7 @@ describe("the agents list", () => {
   });
 
   it("offers Revive on a stopped or failed agent only, asks the runtime to revive it, and shows a refusal", async () => {
-    const t = await mount();
+    const t = await mount({ progress: { reduceMotion: true } });
     const agents = [
       agent({ id: "run-1", name: "Reviewer", state: "stopped", endedAt: NOW - 1000 }),
       agent({ id: "run-2", name: "Planner", state: "running" }),
@@ -84,8 +81,6 @@ describe("the agents list", () => {
     ];
     await t.set(...agents);
     await t.actions.run("agents.open");
-    await t.settle();
-    await new Promise<void>((resolve) => setTimeout(resolve, 500));
     await t.settle();
     expect(t.view.queryByRole("button", { name: "Revive Planner" })).toBeNull();
     expect(t.view.queryByRole("button", { name: "Revive Checker" })).toBeNull();
@@ -105,8 +100,6 @@ describe("the agents list", () => {
       agent({ id: "run-2", name: "Planner" }),
     );
     await t.actions.run("agents.open");
-    await t.settle();
-    await new Promise<void>((resolve) => setTimeout(resolve, 500));
     await t.settle();
     expect(t.view.queryByRole("button", { name: "Revive Reviewer" })).toBeNull();
     expect(t.view.getByRole("button", { name: "Stop Planner" })).toBeTruthy();

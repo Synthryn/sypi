@@ -21,7 +21,6 @@ import {
 import { notification } from "../helpers/service-provider-rpc.ts";
 import { createChainProviderFixture } from "../fixtures/chain-provider.ts";
 
-/** The `--fixture-provider --fixture-scenario chain` path: a scripted model that chains tool calls. */
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).toReversed()) await close();
@@ -135,7 +134,6 @@ it("a turn that uses its request budget stops with a continuation status and Con
   await f.peer.setContextSettings(f.profileId, { updates: { maxModelRequestsPerTurn: 3 } });
   await f.submit("chain 10");
   expect(f.bodies).toHaveLength(3);
-  // The transcript says why it stopped, in the card the client offers Continue on.
   const card = (await f.peer.openWorkspace()).runtime.transcript.findLast(
     (entry) => entry.title === TURN_LIMIT_TITLE,
   );

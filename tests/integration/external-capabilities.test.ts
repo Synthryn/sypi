@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "vitest";
 import { httpRevisionFixture } from "../fixtures/mcp-revisions.mjs";
-import { notification } from "../helpers/service-provider-rpc.ts";
+import { reply } from "../fixtures/private-provider.ts";
+import { notification, object } from "../helpers/service-provider-rpc.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -26,7 +27,7 @@ import {
 // feed a long session, the user approves compaction, originals are read back without running
 // anything again, and one capability is removed while the session is recovered after restart.
 const summaryPrompt = "Preserve the unique acceptance task and decisions.";
-// Numbered so the reply fills the context without tripping the repetition guard (0a713cf87).
+// Numbered so the reply fills the context without tripping the repetition guard.
 const longReply = Array.from({ length: 500 }, (_, n) => `Older fact ${n}. `).join("");
 const skillText = "Check the lookup value against the notes before answering.";
 const unusedSkillText = "Unused skill guidance that must never reach the model.";
@@ -45,10 +46,6 @@ const outputOf = (body: string, callId: string) =>
   (JSON.parse(body) as { input: { call_id?: string; output?: string }[] }).input.find(
     (item) => item.call_id === callId && item.output !== undefined,
   )?.output ?? "";
-function object(value: unknown): ControlObject {
-  assert(value !== null && typeof value === "object" && !Array.isArray(value), "expected object");
-  return value as ControlObject;
-}
 const modelCalls = (...calls: readonly { name: string; callId: string; args: object }[]) =>
   stream(
     calls.map(({ name, callId, args }) => ({
@@ -69,33 +66,7 @@ const message = (text: string): Response =>
       content: [{ type: "output_text", text, annotations: [] }],
     },
   ]);
-function stream(output: readonly ControlObject[]): Response {
-  const id = randomUUID();
-  const events: ControlObject[] = [];
-  for (const [index, item] of output.entries()) {
-    events.push({ type: "response.output_item.added", response_id: id, output_index: index, item });
-    if (item["type"] === "function_call")
-      events.push({
-        type: "response.function_call_arguments.done",
-        response_id: id,
-        output_index: index,
-        item_id: item["id"],
-        arguments: item["arguments"],
-      });
-    events.push({ type: "response.output_item.done", response_id: id, output_index: index, item });
-  }
-  events.push({
-    type: "response.completed",
-    response_id: id,
-    response: { id, status: "completed", output },
-  });
-  return new Response(
-    events
-      .map((event) => `event: ${event["type"] as string}\ndata: ${JSON.stringify(event)}\n\n`)
-      .join(""),
-    { headers: { "content-type": "text/event-stream" } },
-  );
-}
+const stream = (output: readonly ControlObject[]) => reply(randomUUID(), output);
 
 it("external capabilities compose across compaction and recovery without re-execution or silent fallback", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-external-capabilities-"));
@@ -367,7 +338,7 @@ it("external capabilities compose across compaction and recovery without re-exec
     assert.equal(mcpApprovals, 1);
     assert(requests[1]?.includes(guideText) && requests[1].includes(noteText));
     assert(requests[1]?.includes("2026-07-28"), "MCP result missing from the continuation");
-    // Sessions are keyed by their own id, not the profile's (3849ed939).
+    // Sessions are keyed by their own id, not the profile's.
     const sessionId = object(object(first.params)["identity"])["sessionId"];
     assert(typeof sessionId === "string");
     const contributors = await peer.getSessionContributors(sessionId, "turn-1");

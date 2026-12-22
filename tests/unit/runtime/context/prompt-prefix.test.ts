@@ -81,7 +81,7 @@ async function admit(
 }
 
 async function withJournal(run: (journal: OpenJournal) => Promise<void>): Promise<void> {
-  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-credential-boundary-"));
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-prompt-prefix-"));
   let journal: OpenJournal | undefined;
   try {
     journal = await openJournal(join(temporary, "journal.sqlite"));

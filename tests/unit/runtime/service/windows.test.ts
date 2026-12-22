@@ -15,14 +15,8 @@ import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
+import { object } from "../../../helpers/service-provider-rpc.ts";
 
-// Several windows on one runtime: each keeps its own profile and session.
-
-function object(value: unknown): ControlObject {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("expected object");
-  return value as ControlObject;
-}
 const id = (value: unknown): string => object(value)["id"] as string;
 
 function gate() {

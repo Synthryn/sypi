@@ -238,7 +238,6 @@ await test(CASE, { timeout: 100_000 }, async () => {
       assertSample(sample);
     }
     report.summary.measuredCount = REPEATS;
-    report.summary.percentiles = unknown("two measured repeats are too few for a tail estimate");
   } catch (error) {
     failure = error;
     report.failures.push(error instanceof Error ? error.message : String(error));

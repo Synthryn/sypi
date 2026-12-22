@@ -17,7 +17,7 @@ const corpus = fileURLToPath(
   new URL("../fixtures/protocol-peer/control-values.json", import.meta.url),
 );
 
-// Explicit node:test cell: Rust is not a prerequisite for the default Vitest/CI selections.
+// Runs only when selected by name: Rust is not a prerequisite for the default Vitest and CI runs.
 void test(
   "Rust peer preserves the shared corpus and registers invokes cancels and fails through ProcessPluginHost",
   { timeout: 20000 },
@@ -34,9 +34,7 @@ void test(
       });
       assert.ifError(
         compiled.error?.code === "ENOENT"
-          ? new Error(
-              "Rust peer cell requires rustc on PATH; install Rust before explicitly running this cell",
-            )
+          ? new Error("The Rust peer test requires rustc on PATH")
           : compiled.error,
       );
       assert.equal(compiled.status, 0, compiled.stderr);

@@ -132,7 +132,7 @@ it("private connection termination notifies without replay", async () => {
   }
 });
 
-it("saved sidebar actual connection close clears eligibility without unexpected disconnect", async () => {
+it("closing a connection drops its saved sidebar without reporting a disconnect", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-saved-close-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
@@ -142,7 +142,6 @@ it("saved sidebar actual connection close clears eligibility without unexpected 
   const readStarted = deferred<void>();
   const serverClosed = deferred<void>();
   let noticeConnectionId: string | undefined;
-  let closeDeadline: ReturnType<typeof setTimeout> | undefined;
   let holdRead = false;
   let sendNotice: ((frame: Uint8Array) => boolean) | undefined;
   let runningService: Awaited<ReturnType<typeof startPrivateLocalService>> | undefined;
@@ -206,20 +205,7 @@ it("saved sidebar actual connection close clears eligibility without unexpected 
     expect(await readOutcome).toMatchObject({ status: "rejected", error: { status: "stale" } });
     expect(disconnects).toBe(0);
     expect(peer.getSavedSidebar?.(profileId)).toBeUndefined();
-    try {
-      await Promise.race([
-        serverClosed.promise,
-        new Promise<never>((_resolve, reject) => {
-          closeDeadline = setTimeout(
-            () => reject(new Error("matching host close was not observed")),
-            2_000,
-          );
-        }),
-      ]);
-    } finally {
-      if (closeDeadline !== undefined) clearTimeout(closeDeadline);
-      closeDeadline = undefined;
-    }
+    await serverClosed.promise;
     if (!("producer" in initial.savedSidebar)) throw new Error("producer missing");
     expect(
       sendNotice?.(
@@ -249,17 +235,13 @@ it("saved sidebar actual connection close clears eligibility without unexpected 
     const next = createRemoteProfilePeer(unexpected);
     await next.openWorkspace();
     expect(next.getSavedSidebar?.(profileId)).toMatchObject({ state: { status: "ready" } });
-    let lost!: () => void;
-    const loss = new Promise<void>((resolve) => {
-      lost = resolve;
-    });
-    unexpected.onDisconnect?.(lost);
+    const loss = deferred<void>();
+    unexpected.onDisconnect?.(() => loss.resolve());
     await application.close();
-    await loss;
+    await loss.promise;
     expect(next.getSavedSidebar?.(profileId)).toBeUndefined();
     await expect(next.openWorkspace()).rejects.toMatchObject({ status: "stale" });
   } finally {
-    if (closeDeadline !== undefined) clearTimeout(closeDeadline);
     releaseRead.resolve();
     heldResponse.mockRestore();
     await connection?.close();

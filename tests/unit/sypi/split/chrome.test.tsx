@@ -55,8 +55,8 @@ async function mountSplit(settings: Record<string, Record<string, unknown>> = {}
   return t;
 }
 
-describe("Wave 2A split pane chrome and ASCII cleanliness", () => {
-  it("renders Read only badge, Continue here, Change, Close, and full screen toggle with Alt+Shift+F", async () => {
+describe("split pane chrome", () => {
+  it("shows the read-only badge and its actions, and toggles full screen", async () => {
     const t = await mountSplit();
     const frame = t.view.frame();
     expect(frame).toContain("Reference");
@@ -67,7 +67,6 @@ describe("Wave 2A split pane chrome and ASCII cleanliness", () => {
     expect(frame).toContain("full screen");
     expect(frame).toContain("Alt+Shift+F");
 
-    // Toggling full screen expands the split pane and flips label to restore.
     await t.view.user.press(t.view.getByRole("button", { name: "full screen" }));
     await t.settle();
     expect(t.view.frame()).toContain("restore");
@@ -79,7 +78,7 @@ describe("Wave 2A split pane chrome and ASCII cleanliness", () => {
     expect(t.view.frame()).toContain("primary body");
   });
 
-  it("emits zero leaked Unicode glyphs in split chrome when ASCII mode is enabled", async () => {
+  it("draws no Unicode glyphs in the chrome in ASCII mode", async () => {
     const t = await mountSplit({ appearance: { ascii: true, icons: "ascii" } });
     const frame = t.view.frame();
     expect(frame).toContain("Read only");

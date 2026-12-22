@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import { JobManager } from "../../../../packages/runtime/src/commands/jobs.ts";
 
 const sleeper = (label: string) => ({
@@ -17,6 +17,7 @@ const sleeper = (label: string) => ({
 
 it("takes the running-job cap again while running: the next start follows it", async () => {
   const jobs = new JobManager({ maxRunning: 1 });
+  onTestFinished(() => jobs.cancelAll());
   expect(jobs.start(sleeper("a"))).toBeDefined();
   expect(jobs.start(sleeper("b"))).toBeUndefined();
   jobs.setLimits({ maxRunning: 2 });
@@ -24,5 +25,4 @@ it("takes the running-job cap again while running: the next start follows it", a
   expect(jobs.start(sleeper("c"))).toBeUndefined();
   jobs.setLimits({});
   expect(jobs.limits.maxRunning).toBeGreaterThan(2);
-  await jobs.cancelAll();
 });

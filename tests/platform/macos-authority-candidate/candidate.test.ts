@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { createConnection } from "node:net";
 import { expect, it } from "vitest";
 
-const rootPath = "/private/tmp/SYPI-169-authority";
+const rootPath = "/private/tmp/sypi-authority-trial";
 const socketPath = `${rootPath}/authority.sock`;
 const authorityPath = `${rootPath}/authority`;
 const approvalPath = `${rootPath}/Approval.app/Contents/MacOS/authority-approval`;

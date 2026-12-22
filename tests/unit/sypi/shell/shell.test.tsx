@@ -15,11 +15,9 @@ import { tailwindThemeCss } from "../../../../apps/sypi/src/theme/css.ts";
 import { useEnvironment } from "../../../../apps/sypi/src/theme/context.tsx";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
+import { label } from "./testing.tsx";
 
 const catalog = buildCatalog(builtinThemes());
-
-/** What a feature would draw: a labelled line. */
-const label = (text: string) => (): ReactElement => <span>{text}</span>;
 
 /** Remembers how many times it was mounted: a remount shows a new number. */
 let mounts = 0;

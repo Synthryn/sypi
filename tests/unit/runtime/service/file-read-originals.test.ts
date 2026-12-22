@@ -1,4 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
+import { object } from "../../../helpers/service-provider-rpc.ts";
 import {
   mkdtempSync,
   mkdirSync,
@@ -59,11 +60,6 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-function object(value: unknown): ControlObject {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("expected object");
-  return value as ControlObject;
-}
 function text(value: unknown): string {
   if (typeof value !== "string" || value.length === 0) throw new Error("expected nonempty text");
   return value;
@@ -285,14 +281,7 @@ it("private user retrieves captured file reads without reopening the producer", 
       bytesRead: 8,
       text: "retained",
     });
-    const store = createOriginalStore({
-      directory: join(stateDirectory, "originals"),
-      scope,
-      journal: openedJournal,
-    });
-    const full = await store.read(readReceipt);
-    expect(full).toBeDefined();
-    const storedBytes = Buffer.from(JSON.stringify(full));
+    const storedBytes = Buffer.from(JSON.stringify(await retainedStore.read(readReceipt)));
     expect(available).toMatchObject({ truncated: true, totalBytes: storedBytes.length });
     expect(Buffer.byteLength(text(available["text"]))).toBeLessThanOrEqual(8192);
     expect(text(available["text"])).toBe(

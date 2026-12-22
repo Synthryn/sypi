@@ -289,11 +289,7 @@ it("drops unavailable packages and digest lies, and keeps a listed pin when upst
 it("reads a feed hosted by the origin and bounds the releases it may declare", async () => {
   const { network, fetcher, sources } = setup();
   const feedUrl = `${ORIGIN}/raw/branch/main/feed.json`;
-  const release = sources.sources[0] as Extract<
-    IndexSources["sources"][number],
-    { kind: "release" }
-  >;
-  const { kind: _kind, origin: _origin, ...declaration } = release;
+  const { kind: _kind, origin: _origin, ...declaration } = firstRelease(sources);
   network.routes.set(feedUrl, {
     body: JSON.stringify({
       schemaVersion: 1,

@@ -14,22 +14,18 @@ import {
   encodeRpcResponse,
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-  type ControlValue,
+import type {
+  ControlObject,
+  ControlValue,
 } from "../../../../packages/protocol/src/session-contract.ts";
-import { result as rpcResult } from "../../../helpers/service-provider-rpc.ts";
+import {
+  notification,
+  object,
+  result as rpcResult,
+} from "../../../helpers/service-provider-rpc.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 
-function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("expected object");
-  return value as Record<string, unknown>;
-}
-
-// 65 profiles, one recorded run each, to cross the 64-entry page: about 4.3 s alone and up to
-// 9.5 s under eight parallel runs, since each profile step re-lists every saved profile.
+// 65 profiles with one recorded run each cross the 64-entry page, which outlasts the default timeout.
 it("private recorded-session pages preserve scope without replay", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-session-catalog-"));
   const stateDirectory = join(directory, "state");
@@ -103,35 +99,17 @@ it("private recorded-session pages preserve scope without replay", async () => {
         }),
       );
       rpcResult(await rpc(user, "client.profile.save", { profileId: created.profile.id }));
-      const selected = await peer.selectProfile(created.profile.id);
-      const projection = object(parseControlFrame(selected.snapshotFrame).value);
-      const recent = projection["recent"];
-      if (!Array.isArray(recent)) throw new Error("missing ready execution");
-      object(object(object(recent.at(-1))["event"])["execution"]);
-      const listener: { unsubscribe?: () => void } = {};
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const terminal = new Promise<unknown>((resolve, reject) => {
-        listener.unsubscribe = user.onFrame((frame) => {
-          const envelope = parseRpcEnvelope(frame);
-          if (envelope.kind === "notification" && envelope.method === "runtime.session.terminal")
-            resolve(envelope.params);
-        });
-        timer = setTimeout(() => reject(new Error("terminal notification unavailable")), 4_000);
+      await peer.selectProfile(created.profile.id);
+      const terminal = notification(user, "runtime.session.terminal");
+      const submitted = await rpc(user, "client.session.submit", {
+        sequenceId: `recorded-${index}`,
+        payload: { text: "Record this response." },
+        selectionRevision: (rpcResult(await rpc(user, "client.runtime.open", {})) as ControlObject)[
+          "selectionRevision"
+        ],
       });
-      try {
-        const submitted = await rpc(user, "client.session.submit", {
-          sequenceId: `recorded-${index}`,
-          payload: { text: "Record this response." },
-          selectionRevision: (
-            rpcResult(await rpc(user, "client.runtime.open", {})) as ControlObject
-          )["selectionRevision"],
-        });
-        expect(submitted.kind === "response" && "result" in submitted).toBe(true);
-        expect(object(await terminal)["status"]).toBe("completed");
-      } finally {
-        listener.unsubscribe?.();
-        if (timer !== undefined) clearTimeout(timer);
-      }
+      expect(submitted.kind === "response" && "result" in submitted).toBe(true);
+      expect(object((await terminal).params)["status"]).toBe("completed");
     }
     const unrecorded = await peer.createProfile("Not admitted");
     if (unrecorded.status !== "created") throw new Error("profile was not created");

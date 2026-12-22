@@ -41,7 +41,7 @@ const asked = (answer: object) =>
     ...answer,
   });
 
-const job = (status: string, exitCode: number | null) => ({
+const runningJob = {
   type: "job.updated" as const,
   sessionId: "s1",
   seq: 100,
@@ -49,15 +49,15 @@ const job = (status: string, exitCode: number | null) => ({
     id: "job-1",
     callId: "tool-sub-call-1",
     label: "pnpm run build",
-    status: status as "running",
+    status: "running" as const,
     startedAt: 0,
     endedAt: null,
-    exitCode,
+    exitCode: null,
     signal: null,
     outputBytes: 0,
     tail: "",
   },
-});
+};
 
 describe("wait card", () => {
   it("lists each job it waited for with its state, command and newest output", async () => {
@@ -151,7 +151,7 @@ describe("background command card", () => {
         ok: true,
       },
     ]);
-    m.emit(job("running", null));
+    m.emit(runningJob);
     await m.settle();
     expect(rowWith(m.view.frame(), "job-1")).toContain("running");
   });
@@ -166,7 +166,7 @@ describe("background command card", () => {
         ok: true,
       },
     ]);
-    m.emit(job("running", null));
+    m.emit(runningJob);
     await m.settle();
     expect(m.view.frame()).not.toContain("job-1");
   });

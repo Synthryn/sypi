@@ -650,22 +650,15 @@ it("deepinfra service preserves selected identity and bounded tool output", asyn
     event(chunk({ index: 0, delta: {}, finish_reason: "tool_calls" })),
     "data: [DONE]\r\n\r\n",
   ];
-  let captured:
-    | (ReturnType<typeof requestCapture> & {
-        readonly method: RequestInit["method"];
-        readonly redirect: RequestInit["redirect"];
-      })
-    | undefined;
-  const responsePromise = requestChatCompletions(selectedRequest, async (input, init) => {
-    const request = requestCapture(input, init);
-    captured = { ...request, method: init?.method, redirect: init?.redirect };
+  let captured: ReturnType<typeof requestCapture> | undefined;
+  const response = await requestChatCompletions(selectedRequest, async (input, init) => {
+    captured = requestCapture(input, init);
     Reflect.set(deepinfraSelection, "accountId", "mutated-account");
     Reflect.set(deepinfraSelection, "apiKey", "mutated-key");
     Reflect.set(deepinfraSelection, "model", "mutated-model");
     Reflect.set(selectedRequest, "service", "openai");
     return streamResponse(frames.join(""));
   });
-  const response = await responsePromise;
 
   expect(response).toMatchObject({
     status: "completed",
@@ -2106,7 +2099,6 @@ it("together fragments preserve selected identity and finalized tools", async ()
     url: "https://api.together.ai/v1/chat/completions",
     method: "POST",
     redirect: "manual",
-    headers: expect.any(Headers),
     body: {
       model: selection.model,
       stream: true,
@@ -2131,9 +2123,8 @@ it("together fragments preserve selected identity and finalized tools", async ()
 
   const unexpectedReasoning = await requestChatCompletions(
     { selection, body: requestBody, service: "together" },
-    async (input, init) => {
+    async () => {
       requestCount++;
-      requests.push(requestCapture(input, init));
       return streamResponse(
         event(
           chunk({
@@ -2153,9 +2144,8 @@ it("together fragments preserve selected identity and finalized tools", async ()
 
   const topLevelReasoning = await requestChatCompletions(
     { selection, body: requestBody, service: "together" },
-    async (input, init) => {
+    async () => {
       requestCount++;
-      requests.push(requestCapture(input, init));
       return streamResponse(
         event({
           ...chunk({ index: 0, delta: {}, finish_reason: "stop" }),
@@ -2171,9 +2161,8 @@ it("together fragments preserve selected identity and finalized tools", async ()
 
   const unsupportedNullContinuation = await requestChatCompletions(
     { selection, body: requestBody, service: "together" },
-    async (input, init) => {
+    async () => {
       requestCount++;
-      requests.push(requestCapture(input, init));
       return streamResponse(
         [
           event(

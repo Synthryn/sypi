@@ -10,6 +10,7 @@ import {
 } from "../../../../apps/sypi/src/state/client-store.ts";
 import { connectRuntime, type RuntimeSession } from "../../../../apps/sypi/src/runtime/connect.ts";
 import { withWorkspaceSwitch } from "../../../../apps/sypi/src/runtime/workspace-switch.ts";
+import { chunk, textsOf } from "./offline-runtime-fixture.ts";
 
 const GROQ_MODEL = chatProvider("groq")?.defaultModel ?? "";
 const cleanup: (() => Promise<void>)[] = [];
@@ -17,15 +18,6 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   for (const step of cleanup.splice(0).toReversed()) await step();
 });
-
-const chunk = (content: string): string =>
-  `data: ${JSON.stringify({
-    id: "c",
-    object: "chat.completion.chunk",
-    created: 1_800_000_000,
-    model: "qwen-3.8-27b",
-    choices: [{ index: 0, delta: { reasoning: "ok", content }, finish_reason: "stop" }],
-  })}\n\ndata: [DONE]\n\n`;
 
 interface Runtime {
   readonly session: RuntimeSession;
@@ -76,14 +68,6 @@ async function start(name: string, client: ClientStore): Promise<Runtime> {
   });
   return { session, workspace, requests };
 }
-
-const textsOf = (client: ClientStore, sessionId: string): string[] => {
-  client.flush();
-  const { entities } = client.get();
-  return (entities.sessions[sessionId]?.messageIds ?? []).flatMap((id) =>
-    (entities.messages[id]?.blockIds ?? []).map((block) => entities.blocks[block]?.text ?? ""),
-  );
-};
 
 const runsOf = (client: ClientStore, sessionId: string): string[] => {
   client.flush();

@@ -87,6 +87,5 @@ describe("saved image files in a result", () => {
       await m.settle();
       expect(m.view.frame()).toMatch(/not found|missing/iu);
     });
-    expect(m.view.frame()).toMatch(/not found|missing|sypi-missing\.png/iu);
   });
 });

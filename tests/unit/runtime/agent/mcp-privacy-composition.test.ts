@@ -496,8 +496,7 @@ async function assertRuntimeOutcome(
   const denied = mode === "mismatch" || mode === "revoked";
   const permitted = mode.startsWith("permit");
   const projectable = permitted || denied;
-  // SYPI-417 (9c65ecc4b): a user stop closes a safely settled conversation.
-  // Here cancellation occurs during the provider request, before any MCP call is admitted.
+  // A user stop closes a safely settled conversation; here it lands before any MCP call is admitted.
   expect(turn.status).toBe(
     mode.startsWith("context-")
       ? "context-unavailable"
@@ -557,7 +556,6 @@ async function assertRuntimeOutcome(
   expect(JSON.stringify(progress)).not.toContain(JSON.stringify(apiKey).slice(1, -1));
   expect(JSON.stringify(bodies)).not.toContain(JSON.stringify(apiKey).slice(1, -1));
   await assertHistory?.(fixture);
-  // Repeating the identical captured selection returns its receipt, never a second effect.
   fixture.restoreSelection();
   expect(await invoke()).toBe(turn);
   expect(fixture.effects).toBe(effectSent ? 1 : 0);

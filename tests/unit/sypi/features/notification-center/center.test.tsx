@@ -237,12 +237,11 @@ describe("notification center", () => {
     expect(ran).toEqual(["retry"]);
     await t.settle();
     expect(t.view.frame()).not.toContain("build done");
-    // The history keeps the buttons.
     await open(t);
     expect(t.view.frame()).toContain("Show logs");
   });
 
-  it("keeps an approval notice with its view action", async () => {
+  it("keeps an approval notice with its view action and skips a job of the shown session", async () => {
     const t = await mount();
     announceNotice(t.app, {
       event: "approval",

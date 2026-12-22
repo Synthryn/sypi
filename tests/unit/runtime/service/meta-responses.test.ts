@@ -1,5 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
-import { object } from "../../../helpers/service-provider-rpc.ts";
+import { notification, object } from "../../../helpers/service-provider-rpc.ts";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,10 +14,9 @@ import {
   parseRpcEnvelope,
   type RpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-  type ControlValue,
+import type {
+  ControlObject,
+  ControlValue,
 } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   startPrivateRuntimeApplication,
@@ -38,53 +37,6 @@ async function rpc(client: PrivateLocalConnection, method: string, params: Contr
   return parseRpcEnvelope(
     await client.sendFrame(encodeRpcRequest(method, `meta-${method}-${++requestId}`, params)),
   );
-}
-
-function executionOf(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const state = object(projection["state"]);
-  const submissions = state["submissions"];
-  const recent = projection["recent"];
-  if (!Array.isArray(submissions) || !Array.isArray(recent) || recent.length === 0) {
-    throw new Error("runtime snapshot omitted its current submission");
-  }
-  const lastEvent = object(object(recent.at(-1))["event"]);
-  const submissionId = lastEvent["submissionId"];
-  if (lastEvent["kind"] !== "submission.accepted" || typeof submissionId !== "string") {
-    throw new Error("runtime snapshot did not end with an accepted submission");
-  }
-  const submission = submissions
-    .map(object)
-    .find((entry) => entry["submissionId"] === submissionId);
-  if (!submission || submission["disposition"] !== "started" || submission["terminal"] !== null) {
-    throw new Error("runtime snapshot omitted its ready submission");
-  }
-  return object(submission["execution"]);
-}
-
-function waitForTerminal(
-  client: PrivateLocalConnection,
-  submissionId: string,
-): Promise<ControlObject> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error("timed out waiting for the Meta provider receipt"));
-    }, 5_000);
-    unsubscribe = client.onFrame((frame) => {
-      const envelope = parseRpcEnvelope(frame);
-      if (envelope.kind !== "notification" || envelope.method !== "runtime.session.terminal")
-        return;
-      const params = object(envelope.params);
-      if (params["submissionId"] !== submissionId) return;
-      clearTimeout(timer);
-      unsubscribe?.();
-      resolve(params);
-    });
-  });
 }
 
 function item(type: string, fields: ControlObject): string {
@@ -246,8 +198,12 @@ it("private Meta profile keeps stateless tool replay and terminal receipts", asy
       model: "meta-model",
     });
 
-    executionOf(initial);
-    const terminal = waitForTerminal(client, "meta-profile-turn");
+    const terminal = notification(
+      client,
+      "runtime.session.terminal",
+      (notice) => object(notice.params)["submissionId"] === "meta-profile-turn",
+      5_000,
+    );
     const frame = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "meta-profile-turn-rpc", {
         sequenceId: "meta-profile-turn",
@@ -259,7 +215,7 @@ it("private Meta profile keeps stateless tool replay and terminal receipts", asy
       status: "admitted",
       receipt: expect.any(Object),
     });
-    expect(await terminal).toMatchObject({
+    expect((await terminal).params).toMatchObject({
       status: "completed",
       submissionId: "meta-profile-turn",
     });

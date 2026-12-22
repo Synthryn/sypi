@@ -115,6 +115,7 @@ describe("event projection", () => {
     store.push(...stream());
     store.flush();
     const first = selectMessage(store.get(), "m1");
+    const firstBlock = store.get().entities.blocks["b1"];
     const second = selectMessage(store.get(), "m2");
     store.push({
       type: "block.delta",
@@ -127,7 +128,7 @@ describe("event projection", () => {
     store.flush();
     expect(selectMessage(store.get(), "m1")).toBe(first);
     expect(selectMessage(store.get(), "m2")).toBe(second);
-    expect(store.get().entities.blocks["b1"]).toBe(store.get().entities.blocks["b1"]);
+    expect(store.get().entities.blocks["b1"]).toBe(firstBlock);
   });
 
   it("tracks approvals and tool calls through their lifecycle", () => {

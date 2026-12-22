@@ -85,7 +85,6 @@ const shell = (word: string): CommandToolCall => ({
   why: "test",
 });
 
-/** The real folder of a session's scratch area. */
 const folderOf = (run: AddressRun): string => {
   const probe = runtime.locate(run, "@out/probe");
   if (probe === undefined) throw new Error("no folder");

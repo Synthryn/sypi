@@ -34,7 +34,7 @@ async function opened(columns: number) {
 }
 
 describe("the notification center on a narrow window", () => {
-  it("stacks its filters and keeps every action as an icon button", async () => {
+  it("keeps both filters and every action button", async () => {
     const t = await opened(40);
     const frame = t.view.frame();
     for (const word of ["Source: All sources", "Severity: All severities"]) {
@@ -53,14 +53,8 @@ describe("the notification center on a narrow window", () => {
     for (const word of ["Mark all read", "Do not disturb"]) expect(narrow).not.toContain(word);
   });
 
-  it("puts the source and the time under the message", async () => {
-    const lines = (await opened(40)).view.frame().split("\n");
-    const at = lines.findIndex((line) => line.includes("The agent is done."));
-    expect(lines[at + 1]).toMatch(/\d{1,2}:\d{2}/u);
-  });
-
-  it("keeps the source and the time in the row's own footnote line on a wide window too", async () => {
-    const lines = (await opened(120)).view.frame().split("\n");
+  it.each([40, 120])("puts the time under the message at %i columns", async (columns) => {
+    const lines = (await opened(columns)).view.frame().split("\n");
     const at = lines.findIndex((line) => line.includes("The agent is done."));
     expect(lines[at + 1]).toMatch(/\d{1,2}:\d{2}/u);
   });

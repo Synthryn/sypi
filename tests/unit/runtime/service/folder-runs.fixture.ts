@@ -69,9 +69,9 @@ export interface Fixture {
   ) => Promise<void>;
 }
 
-// Every message asks to read the path it names after "read:", to create the file it names after
-// "write:", to call its first MCP tool on "call:mcp", to replace a folder's f.txt it names after "edit:", to search the folder for the word it names after "find:", to message the session it names after "send:", or to run a command that leaves the marker it names after "run:", then ends once a
-// result came back. A message that only attaches files ends at once.
+// The last message picks the tool call: "read:<path>", "write:<path>", "edit:<folder>" (that folder's
+// f.txt), "find:<word>", "send:<session>", "call:mcp" (the first MCP tool) or "run:<marker>" (a command
+// that leaves <marker>.txt). A turn ends once a result came back, or at once for "attach:".
 const API_KEY = "synthetic-folder-key";
 
 function model(body: string, results: string[]): Response {

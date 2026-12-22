@@ -17,11 +17,9 @@ interface Held {
   readonly content: string;
 }
 
-/** MCP context held in this process. */
 export interface MemoryMcpContext extends McpContextSource {
   /** Switch the active profile, as the runtime does when another profile is opened. */
   setOwner(owner: string | undefined): void;
-  /** Make the next mapping read fail or wait; `"hold"` returns a release function. */
   mappingMode: "ready" | "failed";
   /** How many operations really read from a server. */
   readonly reads: () => number;

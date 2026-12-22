@@ -191,7 +191,6 @@ describe("model picker", () => {
   it("says why when the runtime refuses the switch", async () => {
     const m = await open(seededSource({ select: "the account was signed out elsewhere" }));
     await m.keys("small{Enter}");
-    // The refusal arrives after the async switch; wait for it instead of one render.
     await vi.waitFor(async () => {
       await m.settle();
       expect(m.frame()).toContain("the account was signed out elsewhere");

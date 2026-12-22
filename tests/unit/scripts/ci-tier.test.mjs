@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -160,9 +160,8 @@ void test("only a push to dev selects affected unit tests; every other run asks 
   }
 });
 
-void test("every cross-layer integration journey runs in a workflow test step", () => {
-  // The full run's lanes (its base lane covers tests/integration) may be spread over steps, but
-  // together the steps run each lane exactly once. A bare invocation is the whole run.
+void test("the workflow's test steps together run every unit lane exactly once", () => {
+  // The base lane covers tests/integration. A bare invocation runs every lane.
   const lanes = Object.values(workflow.jobs)
     .flatMap((job) => job.steps ?? [])
     .flatMap((step) => {
@@ -173,10 +172,6 @@ void test("every cross-layer integration journey runs in a workflow test step", 
       const picked = [...match[1].matchAll(/--lane\s+(\S+)/gu)].map(([, name]) => name);
       return picked.length ? picked : ["base", "client", "serial"];
     });
-  const journeys = readdirSync(new URL("../../integration", import.meta.url)).filter((name) =>
-    name.endsWith(".test.ts"),
-  );
-  assert.ok(journeys.length > 0);
   assert.deepEqual(lanes.toSorted(), ["base", "client", "serial"]);
 });
 

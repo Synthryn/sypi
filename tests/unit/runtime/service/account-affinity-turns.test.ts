@@ -13,9 +13,6 @@ import type { ControlObject } from "../../../../packages/protocol/src/session-co
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
 
-// Two accounts of one model under a headroom policy: which one each session's turn, side question
-// and image probe lands on shows what the runtime pinned, and under whose key.
-
 function reply(): Response {
   const item: ControlObject = {
     type: "message",

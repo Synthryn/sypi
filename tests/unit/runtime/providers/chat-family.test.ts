@@ -20,7 +20,6 @@ import {
   chatProvider,
 } from "../../../../packages/runtime/src/providers/registry.ts";
 
-// Synthetic fixtures in each host's documented response shapes. Every route here is `offline-tested`.
 const EXPECTED_IDS = [
   "xai",
   "xai-oauth",
@@ -96,7 +95,6 @@ const EXPECTED_IDS = [
 const SUPPLIED: Record<string, ChatCompletionsOptions> = {
   coreweave: { service: "coreweave", coreweave: { team: "acme", project: "agents" } },
 };
-const CHAT = CHAT_PROVIDERS;
 
 function optionsOf(descriptor: ChatProviderDescriptor): ChatCompletionsOptions {
   const options = descriptor.options ?? SUPPLIED[descriptor.id];
@@ -236,12 +234,11 @@ const timedOut: typeof fetch = () =>
   Promise.reject(new DOMException("The operation timed out", "TimeoutError"));
 
 describe("chat provider registry", () => {
-  it("lists every provider of the batch once, each labelled offline-tested", () => {
+  it("lists every provider once, each labelled offline-tested", () => {
     expect(CHAT_PROVIDERS.map((provider) => provider.id)).toEqual(EXPECTED_IDS);
     expect(new Set(CHAT_PROVIDERS.map((provider) => provider.label)).size).toBe(
       EXPECTED_IDS.length,
     );
-    expect(CHAT_PROVIDERS.length).toBeGreaterThan(0);
     expect(CHAT_PROVIDERS.every((provider) => provider.status === "offline-tested")).toBe(true);
     expect(chatProvider("xai")?.endpoint).toBe("https://api.x.ai/v1/chat/completions");
     expect(chatProvider("xai-oauth")).toMatchObject({
@@ -254,7 +251,7 @@ describe("chat provider registry", () => {
 
   it("names a credential variable for every keyed provider and none for keyless ones", () => {
     const keyed = CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required");
-    expect(keyed.length).toBeGreaterThan(0);
+    expect(keyed).toHaveLength(63);
     for (const provider of keyed) {
       expect(provider.auth.envKeys.length).toBeGreaterThan(0);
       expect(
@@ -267,11 +264,10 @@ describe("chat provider registry", () => {
     const keyless = CHAT_PROVIDERS.filter((entry) => entry.auth.key === "none");
     expect(keyless.length).toBeGreaterThan(0);
     for (const provider of keyless) expect(provider.auth.envKeys).toEqual([]);
-    expect(CHAT_PROVIDERS.filter((entry) => entry.auth.key === "required")).toHaveLength(63);
   });
 });
 
-describe.each(CHAT)("$id chat route", (descriptor) => {
+describe.each(CHAT_PROVIDERS)("$id chat route", (descriptor) => {
   it("posts the documented request and parses text, tool calls, reasoning and usage", async () => {
     const { seen, fetcher } = recorder(() => answerFor(descriptor));
     const result = await requestChatCompletions(requestOf(descriptor), fetcher);
@@ -364,7 +360,7 @@ describe.each(CHAT)("$id chat route", (descriptor) => {
   });
 });
 
-describe.each(CHAT.filter((provider) => provider.auth.key === "required"))(
+describe.each(CHAT_PROVIDERS.filter((provider) => provider.auth.key === "required"))(
   "$id credential safety",
   (descriptor) => {
     it("refuses a reply that reflects the credential", async () => {
@@ -398,7 +394,7 @@ describe.each(CHAT.filter((provider) => provider.auth.key === "required"))(
   },
 );
 
-const STREAMED = CHAT.filter((provider) => provider.transport === "sse");
+const STREAMED = CHAT_PROVIDERS.filter((provider) => provider.transport === "sse");
 const WITH_REASONING = STREAMED.filter(
   (provider) => reasoningFieldsFor(serviceOf(provider)).length > 0,
 );
@@ -409,7 +405,7 @@ const WITHOUT_REASONING = STREAMED.filter(
 describe.each(WITH_REASONING)("$id reasoning field", (descriptor) => {
   it("reassembles every field the host may stream reasoning in", async () => {
     const fields = reasoningFieldsFor(serviceOf(descriptor));
-    expect(fields.length).toBeGreaterThan(0);
+    expect(fields).not.toHaveLength(0);
     for (const field of fields) {
       const { fetcher } = recorder(() => streamFor(descriptor, field));
       const result = await requestChatCompletions(requestOf(descriptor), fetcher);

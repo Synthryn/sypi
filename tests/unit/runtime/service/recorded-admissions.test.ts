@@ -56,8 +56,7 @@ it("recorded admission pages expose only user-verified saved metadata", async ()
       metadataTiming: "current-records",
       nextCursor: null,
     });
-    // Another client instance of the same authenticated owner is included; other sessions
-    // and journal-only admissions are not.
+    // Other clients of the same owner count; other sessions and journal-only admissions do not.
     expect(page?.admissions.map((row) => row.submissionId)).toEqual([
       "foreign-client",
       "newest",

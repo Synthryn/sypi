@@ -16,7 +16,6 @@ import { parseCodexModels } from "../../../../../packages/runtime/src/providers/
 import { openaiSubscription } from "../../../../../packages/runtime/src/providers/openai/subscription.ts";
 import { parseCodexUsage } from "../../../../../packages/runtime/src/providers/openai/usage.ts";
 
-// Synthetic fixtures in the documented response shapes. Route label: offline-tested.
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const bodyText = (init: RequestInit): string => (typeof init.body === "string" ? init.body : "");
 const CHATGPT_ACCOUNT = "acct-synthetic-1";
@@ -420,9 +419,12 @@ describe("codex subscription: streaming", () => {
     });
     expect(Date.parse(events[0]?.limits.blockedUntil ?? "")).toBeGreaterThan(Date.now() + 200_000);
 
-    const box = routeFixture(
-      (seen) => hangingStream("event: ping\r\ndata: {}\r\n\r\n", seen).response,
-    );
+    let reached!: () => void;
+    const arrived = new Promise<void>((resolve) => (reached = resolve));
+    const box = routeFixture((seen) => {
+      reached();
+      return hangingStream("event: ping\r\ndata: {}\r\n\r\n", seen).response;
+    });
     signedIn(box.accounts);
     const provider = box.accounts.providers()[0];
     if (provider?.kind !== "responses") throw new Error("expected a Responses provider");
@@ -431,7 +433,8 @@ describe("codex subscription: streaming", () => {
       { selection: provider.selection, body: body(), signal: controller.signal },
       provider.fetcher,
     );
-    setTimeout(() => controller.abort(), 30);
+    await arrived;
+    controller.abort();
     expect(await pending).toMatchObject({ error: { kind: "cancelled" } });
   });
 });

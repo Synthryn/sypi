@@ -30,9 +30,9 @@ const OFF: EditGuards = {
 const ZEROS = `sha256:${"0".repeat(64)}`;
 
 let serial = 0;
-const stops: (() => void)[] = [];
-afterEach(() => {
-  for (const stop of stops.splice(0)) stop();
+const stops: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop();
 });
 
 async function setup(
@@ -84,8 +84,9 @@ async function setup(
       isRevokedNow: () => false,
     },
   });
-  stops.push(() => {
+  stops.push(async () => {
     clearRunEditFormat(execution.runId);
+    await journal.close();
     rmSync(root, { recursive: true, force: true });
   });
   let calls = 0;
@@ -121,7 +122,6 @@ describe("an edit that changes nothing", () => {
       reason: expect.stringContaining("no change"),
     });
     expect(ctx.asked).toEqual({ edits: 0, writes: 0 });
-    // Control: a real change is asked about and applied.
     expect(await ctx.edit("notes.txt", NOTES, "one\n2\nthree\n")).toMatchObject({
       status: "completed",
     });
@@ -206,7 +206,6 @@ describe("generated files", () => {
     expect(await ctx.edit("package-lock.json", lock, "{}\n")).toMatchObject({ status: "rejected" });
     expect(ctx.asked.edits).toBe(0);
     expect(ctx.file("package-lock.json")).toBe(lock);
-    // Control: an ordinary file is edited normally and carries no caution.
     const plain = await ctx.edit("plain.ts", "const a = 1;\n", "const a = 2;\n");
     expect(plain).toMatchObject({ status: "completed" });
     expect(plain).not.toHaveProperty("notice");
@@ -257,7 +256,6 @@ describe("generated file kinds", () => {
     const [byName, byHeader] = await edits(ctx);
     expect(byName.status).toBe(lockStatus);
     expect(byHeader.status).toBe(headStatus);
-    // Control: an ordinary file is never touched by the block.
     expect(await ctx.edit("plain.ts", "const a = 1;\n", "const a = 2;\n")).toMatchObject({
       status: "completed",
     });
@@ -311,11 +309,9 @@ describe("requiring a read before an edit", () => {
     await ctx.read("notes.txt");
     const after = "one\nTWO\nthree\n";
     expect(await ctx.edit("notes.txt", NOTES, TWO_TO_UPPER)).toMatchObject({ status: "completed" });
-    // The lines it just wrote are known without reading again.
     expect(
       await ctx.edit("notes.txt", after, "@@ -1,3 +1,3 @@\n one\n-TWO\n+Two\n three"),
     ).toMatchObject({ status: "completed" });
-    // Another writer changes the file: the earlier read no longer covers it.
     const outside = "one\nTwo\nthree\nfour\n";
     ctx.put("notes.txt", outside);
     expect(await ctx.edit("notes.txt", outside, "@@ -2,2 +2,2 @@\n Two\n-three\n+3")).toMatchObject(

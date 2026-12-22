@@ -104,7 +104,7 @@ async function afterFirstBoot(
             },
             run: async (dispatcher, profileId) => {
               const found = dispatcher
-                .discover({ profileId: profileId })
+                .discover({ profileId })
                 .find(({ descriptor }) => descriptor.kind === "command");
               if (!found) throw new Error("command missing");
               const configRevision =
@@ -151,7 +151,7 @@ it(
       expect(launched()).toEqual([]);
       for (const profileId of PROFILES) {
         const kinds = next.dispatcher
-          .discover({ profileId: profileId })
+          .discover({ profileId })
           .map(({ descriptor }) => descriptor.kind);
         expect(kinds).toEqual(expect.arrayContaining(["command", "view", "observer"]));
       }

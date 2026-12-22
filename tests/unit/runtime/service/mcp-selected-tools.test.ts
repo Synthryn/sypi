@@ -166,7 +166,6 @@ it("private application forwards admission-bound MCP tools", async () => {
       const methods: string[] = [];
       const invocations: { method: string; params: unknown }[] = [];
       const secret = "synthetic-private-mcp-provider-secret";
-      // The default control does not even prepare optional discovery.
       const generation =
         mode === "none"
           ? undefined
@@ -436,17 +435,7 @@ it("private application forwards admission-bound MCP tools", async () => {
           }
         }
         if (mode === "detach") {
-          const { promise: deadline, reject } = deferred<never>();
-          // Bound real socket/storage completion; fake time cannot drive these I/O events.
-          const timer = setTimeout(
-            () => reject(new Error("detached continuation did not save its canonical view")),
-            4_000,
-          );
-          try {
-            await Promise.race([persisted, deadline]);
-          } finally {
-            clearTimeout(timer);
-          }
+          await persisted;
         } else {
           submissionAcknowledgment = result(await submitted);
           observedTerminal = await terminalNotice;
@@ -636,24 +625,6 @@ it("selected MCP tool asks for original profile consent and persistent revoke bl
   let nextPending = pending;
   let nextTerminal = deferred<ControlObject>();
   let selected: SelectionContext | undefined;
-  const waitNotice = async (promise: Promise<ControlObject>, phase: string) => {
-    const deadline = deferred<never>();
-    // Bound real socket/journal completion; fake time cannot progress this I/O.
-    const timer = setTimeout(
-      () =>
-        deadline.reject(
-          new Error(
-            `${phase}: calls=${calls}, requests=${requests}, approvals=${approvals.length}`,
-          ),
-        ),
-      2_000,
-    );
-    try {
-      return await Promise.race([promise, deadline.promise]);
-    } finally {
-      clearTimeout(timer);
-    }
-  };
   try {
     const generation = await prepareModernHttpGeneration({
       protocolVersion: "2026-07-28",
@@ -780,7 +751,7 @@ it("selected MCP tool asks for original profile consent and persistent revoke bl
         ),
       );
     await submit("first", opened);
-    const approval = await waitNotice(pending.promise, "first consent");
+    const approval = await pending.promise;
     expect(calls).toBe(0); // Enabled discovery is not consent.
     await rpc("client.profile.select", { profileId: otherProfile });
     expect(approval["execution"]).toEqual(selected?.execution);
@@ -805,7 +776,7 @@ it("selected MCP tool asks for original profile consent and persistent revoke bl
       expectedEpoch: field(offers, "epoch"),
       highRiskConfirmed: true,
     });
-    expect(await waitNotice(nextTerminal.promise, "first completion")).toMatchObject({
+    expect(await nextTerminal.promise).toMatchObject({
       status: "completed",
     });
     expect(calls).toBe(1);
@@ -832,11 +803,11 @@ it("selected MCP tool asks for original profile consent and persistent revoke bl
     nextTerminal = deferred<ControlObject>();
     await submit("second", restored);
     expect(await rpc("client.queue.snapshot")).toMatchObject({ pausedSessions: [] });
-    const refused = await waitNotice(nextPending.promise, "second consent");
+    const refused = await nextPending.promise;
     expect(calls).toBe(1);
     expect(object(refused["execution"])["profileId"]).toBe(originalProfile);
     await rpc("client.mcp.approval.decide", { approval: refused, decision: "deny" });
-    await waitNotice(nextTerminal.promise, "second completion");
+    await nextTerminal.promise;
     expect(calls).toBe(1);
     expect(approvals).toHaveLength(2);
     expect(requests).toBe(4);

@@ -18,16 +18,13 @@ interface CatalogEntry {
   readonly version: string;
   readonly artifactSha256: string;
 }
-// JSON.parse is `any`; the annotation documents this fixture file's shape without an assertion.
 const catalogFile: { packages: CatalogEntry[] } = JSON.parse(
   readFileSync(resolve("catalog", "packages.json"), "utf8"),
 );
 const catalog = catalogFile.packages;
 
-// A relative module specifier in an import, export, side-effect import, dynamic import or require.
 const relativeSpecifier = /(?:\bfrom|\bimport\s*\(?|\brequire\s*\()\s*["'](\.\.?\/[^"']*)["']/gu;
 
-/** Source files under `directory`, without descending into installed dependencies. */
 function sourceFiles(directory: string, withTests = false): string[] {
   const found: string[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -60,7 +57,6 @@ it(
       ...sourceFiles(resolve("apps", "sypi", "src")),
     ].map((path) => [path, readFileSync(path, "utf8")] as const);
     const ids = catalog.map(({ id }) => id);
-    // Every package a core file imports from or names by origin, read in one pass per file.
     const coreNames = new Map<string, string[]>();
     const reference = /from\s+["'][^"']*plugins\/([a-z0-9-]+)\/|local:sypi-([a-z0-9-]+)(?![\w-])/gu;
     for (const [path, text] of core)
@@ -89,8 +85,7 @@ it(
         manifest.clientSurfaces?.module !== undefined ||
           sourceFiles(resolve("plugins", entry.id)).length > 0,
       ).toBe(true);
-      // Every other package a file names by folder or package name, or reaches by a relative
-      // specifier that resolves into its folder. Tests count: they are not independent either.
+      // Tests count too: a file that reaches into another package's folder is not independent.
       const names = others.join("|"); // ids are [a-z0-9-], literal in a pattern
       const foreign = new RegExp(`plugins/(${names})/|sypi-(${names})(?![\\w-])`, "gu");
       const reached: string[] = [];
@@ -109,7 +104,6 @@ it(
           if (!CROSS_PACKAGE_JOURNEYS.has(`${file}:${id}`)) reached.push(`${file}:${id}`);
       }
       expect(reached).toEqual([]);
-      // The core imports and names no optional package; the host hands packages what they declare.
       expect(coreNames.get(entry.id) ?? []).toEqual([]);
       const artifact = resolve(".cache", "catalog", `sypi-${entry.id}-${entry.version}.tgz`);
       expect(`sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`).toBe(
@@ -300,7 +294,6 @@ it("one selected capability remains independently removable", { timeout: 30_000 
     };
     const installedIds = async () =>
       (await plugins.listPlugins()).packages.map(({ binding }) => binding.manifest.identity.id);
-    // A coding selection (plan, delegate) plus general-purpose families (goal, memory).
     const selection = ["goal", "memory", "plan", "subagents"];
     for (const id of selection) await plugins.approvePlugin((await review(id)).reviewId);
     expect((await installedIds()).toSorted()).toEqual(selection);
@@ -308,7 +301,6 @@ it("one selected capability remains independently removable", { timeout: 30_000 
       expect.arrayContaining(["delegate", "goal", "plan", "plan-review"]),
     );
 
-    // The profile instance limit itself is proven in plugin-management.test.ts.
     const commandsBefore = await commandNames();
     const removal = await plugins.removePlugin("local:sypi-plan", "plan", "drain", true);
     expect(removal).toMatchObject({ status: "removed", remaining: [] });
@@ -318,13 +310,10 @@ it("one selected capability remains independently removable", { timeout: 30_000 
       "memory",
       "subagents",
     ]);
-    expect(rest.packages).toHaveLength(3);
     expect(rest.packages.every(({ state }) => state === "active")).toBe(true);
-    // Only the removed family's commands disappear; unrelated families keep working.
     expect(await commandNames()).toEqual(
       commandsBefore.filter((name) => name !== "plan" && name !== "plan-review"),
     );
-    // Removal leaves capacity for another package to install.
     await plugins.approvePlugin((await review("reducer")).reviewId);
     expect((await installedIds()).toSorted()).toEqual(["goal", "memory", "reducer", "subagents"]);
   } finally {

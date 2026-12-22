@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { statusline } from "../../../../apps/sypi/src/features/statusline/index.tsx";
-import { ACTION_OF } from "../../../../apps/sypi/src/features/statusline/segments.ts";
 import { configWith, mountFeature } from "../features/testing.tsx";
 
 type Mounted = Awaited<ReturnType<typeof mountFeature>>;
@@ -11,11 +10,8 @@ afterEach(async () => {
   mounted = undefined;
 });
 
-describe("Wave 2A statusline routing, StatusDot, overflow chip, and clock", () => {
-  it("maps context and tokens segments to context.open rather than status.open", async () => {
-    expect(ACTION_OF["context"]).toEqual(["context.open"]);
-    expect(ACTION_OF["tokens"]).toEqual(["context.open"]);
-
+describe("statusline routing, status dot, overflow chip and clock", () => {
+  it("opens the context viewer, not Status, from the context and tokens segments", async () => {
     mounted = await mountFeature(statusline, ["statusline"], {
       settings: { statusline: { left: "context,tokens", right: "" } },
       columns: 100,
@@ -94,7 +90,7 @@ describe("Wave 2A statusline routing, StatusDot, overflow chip, and clock", () =
     expect(frame).toMatch(/\+[12] more/u);
   });
 
-  it("formats clock as 12-hour h:mm AM/PM by default per R13", async () => {
+  it("formats clock as 12-hour h:mm AM/PM by default", async () => {
     mounted = await mountFeature(statusline, ["statusline"], {
       settings: { statusline: { left: "clock", right: "" } },
       columns: 60,

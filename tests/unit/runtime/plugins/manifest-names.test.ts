@@ -182,7 +182,6 @@ it("carries declared settings to the disclosed manifest and refuses a malformed 
     [{ id: "t", kind: "text", label: "T", maxLength: 0 }],
     [{ id: "apiToken", kind: "text", label: "Token" }],
     [one, one],
-    // 56b02c776: at most 48 settings.
     Array.from({ length: 49 }, (_, n) => ({ id: `k${n}`, kind: "boolean", label: "K" })),
     "limit",
   ])

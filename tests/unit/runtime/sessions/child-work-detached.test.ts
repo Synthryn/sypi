@@ -4,11 +4,8 @@ import { DEFAULT_CHILD_DELEGATION } from "../../../../packages/runtime/src/servi
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
-import {
-  CHILD_STOP_BUDGET_MS,
-  type ChildExecutionOutcome,
-} from "../../../../packages/runtime/src/sessions/child-work.ts";
-import { caller, fixture, gate, laterTurn, response } from "./child-work.fixture.ts";
+import type { ChildExecutionOutcome } from "../../../../packages/runtime/src/sessions/child-work.ts";
+import { aborted, caller, fixture, gate, laterTurn, response } from "./child-work.fixture.ts";
 
 const done: ChildExecutionOutcome = { outcome: "completed", text: "done", retirement: "quiescent" };
 const interrupted: ChildExecutionOutcome = {
@@ -26,18 +23,12 @@ const detached = (f: Awaited<ReturnType<typeof fixture>>, key = "a") => ({
   ...f.start(key),
   detached: true as const,
 });
-/** Resolves with the next snapshot a child ends with. */
-const ends = () => {
-  const next = gate<ChildWorkSnapshot>();
-  return { next, deliver: (snapshot: ChildWorkSnapshot) => next.resolve(snapshot) };
-};
-
 test("a detached worker outlives the turn that started it and delivers its result later", async () => {
   const release = gate<void>();
-  const end = ends();
+  const end = gate<ChildWorkSnapshot>();
   const f = await fixture({
     settings: settings(),
-    deliver: end.deliver,
+    deliver: end.resolve,
     execute: async (_admitted, _role, signal) => {
       await release.promise;
       return signal.aborted ? interrupted : done;
@@ -51,7 +42,7 @@ test("a detached worker outlives the turn that started it and delivers its resul
     f.children.stop(runId, true);
     release.resolve();
     await f.children.join(runId);
-    const result = await end.next.promise;
+    const result = await end.promise;
     expect(result.child.execution.runId).toBe(worker.child.execution.runId);
     expect(result).toMatchObject({ outcome: "completed", result: { text: "done" } });
     const stopped = f.published.filter(
@@ -65,12 +56,12 @@ test("a detached worker outlives the turn that started it and delivers its resul
 });
 
 test("the user's Stop of the session ends detached workers too", async () => {
-  const end = ends();
+  const end = gate<ChildWorkSnapshot>();
   const f = await fixture({
     settings: settings(),
-    deliver: end.deliver,
+    deliver: end.resolve,
     execute: async (_admitted, _role, signal) => {
-      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+      await aborted(signal);
       return interrupted;
     },
   });
@@ -79,7 +70,7 @@ test("the user's Stop of the session ends detached workers too", async () => {
     f.children.stop(f.parent.execution.runId, true);
     await f.children.join(f.parent.execution.runId);
     f.children.stopSession("parent-session");
-    expect((await end.next.promise).outcome).toBe("interrupted");
+    expect((await end.promise).outcome).toBe("interrupted");
   } finally {
     await f.close();
   }
@@ -88,8 +79,8 @@ test("the user's Stop of the session ends detached workers too", async () => {
 test("detached workers are off by default and capped by subagents.maxDetached", async () => {
   const release = gate<void>();
   let delivered = 0;
-  const run = async (maxDetached: number) => {
-    const f = await fixture({
+  const open = (maxDetached: number) =>
+    fixture({
       settings: settings({ maxDetached }),
       deliver: () => void delivered++,
       execute: async () => {
@@ -97,9 +88,7 @@ test("detached workers are off by default and capped by subagents.maxDetached", 
         return done;
       },
     });
-    return f;
-  };
-  const off = await run(0);
+  const off = await open(0);
   try {
     await expect(off.children.start(detached(off, "a"), caller, () => {})).rejects.toThrow(
       "subagents.maxDetached",
@@ -110,7 +99,7 @@ test("detached workers are off by default and capped by subagents.maxDetached", 
     release.resolve();
     await off.close();
   }
-  const one = await run(1);
+  const one = await open(1);
   try {
     await one.children.start(detached(one, "a"), caller, () => {});
     await expect(one.children.start(detached(one, "b"), caller, () => {})).rejects.toThrow(
@@ -172,11 +161,11 @@ test("a message reaches a running worker, from the turn that started it or a lat
 });
 
 test("revive restores the saved history, keeps the role, and continues detached", async () => {
-  const end = ends();
+  const end = gate<ChildWorkSnapshot>();
   let calls = 0;
   const f = await fixture({
     settings: settings(),
-    deliver: end.deliver,
+    deliver: end.resolve,
     fetcher: async () => response(calls++ === 0 ? "first answer" : "second answer"),
   });
   try {
@@ -190,7 +179,7 @@ test("revive restores the saved history, keeps the role, and continues detached"
       () => {},
     );
     expect(revived.child.execution.runId).not.toBe(id);
-    const result = await end.next.promise;
+    const result = await end.promise;
     expect(result).toMatchObject({ outcome: "completed", result: { text: "second answer" } });
     expect(result.role).toEqual(first.role);
     expect(result.child.execution.runId).toBe(revived.child.execution.runId);
@@ -206,14 +195,14 @@ test("revive restores the saved history, keeps the role, and continues detached"
 
 test("revive resumes an agent the user stopped, and refuses unknown, foreign, running or disabled ones", async () => {
   const hold = gate<void>();
-  const end = ends();
+  const end = gate<ChildWorkSnapshot>();
   let revived = false;
   const f = await fixture({
     settings: settings(),
-    deliver: end.deliver,
+    deliver: end.resolve,
     execute: async (_admitted, _role, signal) => {
       if (!revived) {
-        await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+        await aborted(signal);
         return interrupted;
       }
       await hold.promise;
@@ -242,7 +231,7 @@ test("revive resumes an agent the user stopped, and refuses unknown, foreign, ru
     const again = await revive(later);
     expect(again.child.identity).toEqual(worker.child.identity);
     hold.resolve();
-    expect((await end.next.promise).outcome).toBe("completed");
+    expect((await end.promise).outcome).toBe("completed");
   } finally {
     hold.resolve();
     await f.close();
@@ -308,7 +297,7 @@ test("closing stops awaited and detached children at once and records them inter
     settings: settings(),
     execute: async (_admitted, _role, signal) => {
       running++;
-      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+      await aborted(signal);
       return interrupted;
     },
   });
@@ -316,10 +305,8 @@ test("closing stops awaited and detached children at once and records them inter
     const worker = await f.children.start(detached(f), caller, () => {});
     const awaited = await f.children.start(f.start("awaited"), caller, () => {});
     await vi.waitFor(() => expect(running).toBe(2));
-    const began = performance.now();
-    await f.children.stopAll();
-    // Children that honour their stop must not make quitting wait anywhere near the budget.
-    expect(performance.now() - began).toBeLessThan(CHILD_STOP_BUDGET_MS / 5);
+    // A budget far past the test timeout: returning at all shows quitting did not wait it out.
+    await f.children.stopAll(3_600_000);
     const stored = await f.journal.children.read(f.parent.execution.runId);
     for (const id of [worker.child.execution.runId, awaited.child.execution.runId])
       expect(stored.find((item) => item.child.execution.runId === id)).toMatchObject({
@@ -349,16 +336,19 @@ test("children that ignore their stop share one budget and are recovered as unkn
     for (const key of ["a", "b", "c"])
       workers.push(await f.children.start(detached(f, key), caller, () => {}));
     await vi.waitFor(() => expect(running).toBe(3));
-    const began = performance.now();
-    await f.children.stopAll(300);
-    const took = performance.now() - began;
-    expect(took).toBeGreaterThanOrEqual(290);
-    // One budget for all of them: a budget per stuck child would take three times as long.
-    expect(took).toBeLessThan(600);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const stopped = vi.fn<() => void>();
+    const closing = f.children.stopAll(300).then(stopped);
+    await vi.advanceTimersByTimeAsync(299);
+    expect(stopped).not.toHaveBeenCalled();
+    // One budget for all of them: a budget per stuck child would leave this waiting.
+    await vi.advanceTimersByTimeAsync(1);
+    await closing;
+    vi.useRealTimers();
     await f.journal.close();
     // The stuck children finish after their journal closed; that must not surface as an unhandled rejection.
     release.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setImmediate(resolve));
     const reopened = await openJournal(join(f.directory, "journal.sqlite"));
     try {
       const stored = await reopened.children.read(f.parent.execution.runId);
@@ -381,14 +371,12 @@ test("children that ignore their stop share one budget and are recovered as unkn
       await reopened.close();
     }
   } finally {
+    vi.useRealTimers();
     release.resolve();
     rmSync(f.directory, { recursive: true, force: true });
     rmSync(`${f.directory}-worktrees`, { recursive: true, force: true });
   }
 });
-
-const unhandled: unknown[] = [];
-const collect = (error: unknown) => void unhandled.push(error);
 
 test("a detached child whose last journal write fails does not raise an unhandled rejection", async () => {
   const release = gate<void>();
@@ -401,7 +389,8 @@ test("a detached child whose last journal write fails does not raise an unhandle
       return done;
     },
   });
-  unhandled.length = 0;
+  const unhandled: unknown[] = [];
+  const collect = (error: unknown) => void unhandled.push(error);
   process.on("unhandledRejection", collect);
   try {
     // Nobody joins a detached child, so a failure recording its end has no one to report to.
@@ -409,7 +398,7 @@ test("a detached child whose last journal write fails does not raise an unhandle
     await started.promise;
     await f.journal.close();
     release.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setImmediate(resolve));
     expect(unhandled).toEqual([]);
   } finally {
     process.off("unhandledRejection", collect);

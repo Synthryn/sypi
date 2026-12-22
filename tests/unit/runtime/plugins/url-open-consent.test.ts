@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { createGrantService } from "../../../../packages/runtime/src/service/grants.ts";
-import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import {
+  openJournal,
+  type PrivateJournal,
+} from "../../../../packages/runtime/src/storage/journal.ts";
 import {
   pluginConsentPreparation,
   type PluginConsentTarget,
@@ -26,11 +29,16 @@ const occurrence = {
 };
 
 let root: string | undefined;
-afterEach(() => root && rmSync(root, { recursive: true, force: true }));
+const journals: PrivateJournal[] = [];
+afterEach(async () => {
+  for (const journal of journals.splice(0)) await journal.close();
+  if (root) rmSync(root, { recursive: true, force: true });
+});
 
 async function setup(approve: boolean) {
   root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-url-consent-"));
   const journal = await openJournal(join(root, "journal.sqlite"));
+  journals.push(journal);
   const grants = createGrantService({ store: journal.grants, workspaceId: root, notify() {} });
   const asked: PluginConsentTarget[] = [];
   const prepare = pluginConsentPreparation(

@@ -221,7 +221,6 @@ it("client projection folds todos, intent and tool timing from activity events",
     asks: [],
     jobs: [],
   });
-  // Re-delivered frames are not folded twice.
   const count = seen.length;
   session.receiveEventFrames(frames);
   expect(seen).toHaveLength(count);
@@ -272,7 +271,6 @@ it("client projection keeps each background job at its latest state", () => {
     exitCode: 1,
     endedAt: 9,
   });
-  // A malformed job event (an exit code that is not an integer) never reaches the view.
   const before = session.activity;
   session.receiveEventFrames([eventFrame("5", { ...job, status: "exited", exitCode: 1.5 })]);
   expect(session.activity).toBe(before);
@@ -320,7 +318,6 @@ it("client projection keeps a question until it is resolved", () => {
     eventFrame("2", { kind: "ask.resolved", ...ids, outcome: "skipped" }),
   ]);
   expect(session.activity.asks).toEqual([]);
-  // A malformed question (an unknown mode) is refused, not folded.
   const refused = session.receiveEventFrames([
     eventFrame("3", {
       kind: "ask.requested",
@@ -359,7 +356,7 @@ it("a question asked right after a run settles survives the readback that began 
   session.receiveEventFrames([eventFrame("1", ask("ask-1"))]);
   session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
   expect(session.activity.asks.map(({ askId }) => askId)).toEqual(["ask-1"]);
-  // Control: a question answered by a later frame is not brought back by a readback that still lists it.
+  // A question a later frame answered stays answered, even if a readback still lists it.
   const fresh = createClientSession(
     () => undefined,
     () => undefined,
@@ -399,12 +396,10 @@ it("a job's ending that a snapshot passed still reaches the activity, and a stal
   session.replaceSnapshot(base, { ...runtimeSnapshot(base, "Work", "answer"), jobs: [job] });
   expect(session.activity.jobs).toEqual([job]);
 
-  // The ending's frame is covered by this snapshot, so it is never folded: the snapshot carries it.
   const later = snapshotFrame("history-1", "5");
   session.replaceSnapshot(later, { ...runtimeSnapshot(later, "Work", "answer"), jobs: [ended] });
   expect(session.activity.jobs).toEqual([ended]);
 
-  // A readback taken before the ending cannot bring the job back to life.
   session.replaceSnapshot(base, { ...runtimeSnapshot(base, "Work", "answer"), jobs: [job] });
   expect(session.activity.jobs).toEqual([ended]);
 });
@@ -426,10 +421,8 @@ it("a client that attaches mid-run starts from the snapshot's todos and later ev
   session.receiveEventFrames([eventFrame("1", { kind: "todo.updated", phases: replaced })]);
   expect(session.activity.todos).toEqual(replaced);
 
-  // A readback built before that event keeps the newer list.
   session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
   expect(session.activity.todos).toEqual(replaced);
-  // A later snapshot of a list the runtime has since emptied clears the stale one.
   const later = snapshotFrame("history-1", "2");
   session.replaceSnapshot(later, runtimeSnapshot(later, "Work", "answer"));
   expect(session.activity.todos).toEqual([]);
@@ -458,7 +451,6 @@ it("a client that attaches while a question waits shows it and drops it when it 
     eventFrame("1", { kind: "ask.resolved", ...ids, outcome: "answered" }),
   ]);
   expect(session.activity.asks).toEqual([]);
-  // A re-snapshot after the answer shows none.
   session.replaceSnapshot(base, runtimeSnapshot(base, "Work", "answer"));
   expect(session.activity.asks).toEqual([]);
 });

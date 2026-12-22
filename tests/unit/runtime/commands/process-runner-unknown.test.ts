@@ -2,8 +2,6 @@ import type * as ChildProcesses from "node:child_process";
 import type * as Util from "node:util";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { performance } from "node:perf_hooks";
-import { setTimeout as delay } from "node:timers/promises";
 import { expect, it, vi } from "vitest";
 import { runOwnedCommand } from "../../../../packages/runtime/src/commands/process-runner.ts";
 
@@ -54,7 +52,6 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
   expect(normal.cleanup).toMatchObject({ status: "complete", groupEmpty: true, stdioClosed: true });
   expect(normal.stdout.toString("utf8")).toBe("permitted control\n");
 
-  const originalKill = process.kill.bind(process);
   const controller = new AbortController();
   let ownedPid: number | undefined;
   let observed = "";
@@ -74,10 +71,8 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
       if (ready) return;
       const match = /^owned-ready:(\d+)\npartial output\n$/u.exec(observed);
       if (!match) return;
-      const pid = Number(match[1]);
-      if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("invalid owned child PID");
-      ownedPid = pid;
-      originalKill(-pid, 0);
+      ownedPid = Number(match[1]);
+      process.kill(-ownedPid, 0);
       ready = true;
       censusFailure.enabled = true;
       clearTimeout(readinessTimer);
@@ -85,30 +80,6 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
     },
   });
 
-  const failures: unknown[] = [];
-  const verifyEmptyOwnedGroup = async (): Promise<void> => {
-    if (ownedPid === undefined)
-      throw new Error("owned group identity unavailable; retain ownership");
-    const cleanupUntil = performance.now() + 1_000;
-    while (performance.now() < cleanupUntil) {
-      try {
-        originalKill(-ownedPid, 0);
-      } catch (error) {
-        if (
-          error !== null &&
-          typeof error === "object" &&
-          "code" in error &&
-          error.code === "ESRCH"
-        )
-          return;
-        throw new Error("independent owned-group census unavailable; retain ownership", {
-          cause: error,
-        });
-      }
-      await delay(Math.min(20, Math.max(1, cleanupUntil - performance.now())));
-    }
-    throw new Error("owned group remains present; retain ownership");
-  };
   try {
     const result = await running;
     expect(ready).toBe(true);
@@ -126,28 +97,12 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
     expect(result.stdout.toString("utf8")).toBe(observed);
     expect(result.stdout.toString("utf8")).toContain("partial output\n");
     expect(result.stdoutTruncated).toBe(false);
-  } catch (error) {
-    failures.push(error);
   } finally {
     clearTimeout(readinessTimer);
     censusFailure.enabled = false;
-    try {
-      controller.abort();
-    } catch (error) {
-      failures.push(error);
-    }
-    try {
-      await running;
-    } catch (error) {
-      if (!failures.includes(error)) failures.push(error);
-    }
-    try {
-      await verifyEmptyOwnedGroup();
-    } catch (error) {
-      failures.push(error);
-    }
+    controller.abort();
+    await running;
   }
-  if (failures.length > 0) {
-    throw new AggregateError(failures, "owned command assertions, settlement or cleanup failed");
-  }
+  const pid = Number(ownedPid);
+  await vi.waitFor(() => expect(() => process.kill(-pid, 0)).toThrow("ESRCH"));
 }, 6_000);

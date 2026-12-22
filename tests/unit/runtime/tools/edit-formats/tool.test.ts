@@ -57,23 +57,27 @@ async function setup(format: EditFormat, content: string) {
     tools,
     approved,
     file: () => readFileSync(join(workspace, "notes.txt"), "utf8"),
-    stop: () => {
+    stop: async () => {
       clearRunEditFormat(execution.runId);
+      await journal.close();
       rmSync(root, { recursive: true, force: true });
     },
   };
 }
 
+let calls = 0;
 const read = (ctx: { readonly tools: ManagedFileToolPort }) =>
-  ctx.tools.read({ callId: `r-${Math.random()}`, path: "notes.txt" });
+  ctx.tools.read({ callId: `r-${++calls}`, path: "notes.txt" });
 
-let stop: (() => void) | undefined;
-afterEach(() => stop?.());
+const stops: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop();
+});
 
 const CONTENT = "one\ntwo\nthree\n";
 const edit = (tools: ManagedFileToolPort, replacement: string, text = CONTENT) =>
   tools.edit({
-    callId: `c-${Math.random()}`,
+    callId: `c-${++calls}`,
     path: "notes.txt",
     expectedRevision: revisionOf(text),
     replacement,
@@ -89,7 +93,7 @@ describe("edit tool under each format", () => {
     "%s applies its change and shows the approver the full result",
     async (format, payload) => {
       const ctx = await setup(format, CONTENT);
-      stop = ctx.stop;
+      stops.push(ctx.stop);
       expect(await edit(ctx.tools, payload)).toMatchObject({
         status: "completed",
         operation: "edit",
@@ -107,7 +111,7 @@ describe("edit tool under each format", () => {
     "%s refuses a change that does not fit, leaving the file alone",
     async (format, payload, reason) => {
       const ctx = await setup(format, CONTENT);
-      stop = ctx.stop;
+      stops.push(ctx.stop);
       const result = await edit(ctx.tools, payload);
       expect(result).toMatchObject({ status: "rejected" });
       expect(JSON.stringify(result)).toMatch(reason);
@@ -118,7 +122,7 @@ describe("edit tool under each format", () => {
 
   it("refuses a stale revision before applying any format", async () => {
     const ctx = await setup("patch", CONTENT);
-    stop = ctx.stop;
+    stops.push(ctx.stop);
     const result = await edit(ctx.tools, "@@ -2,1 +2,1 @@\n-two\n+TWO\n", "an older version\n");
     expect(result).toMatchObject({ status: "stale", revision: revisionOf(CONTENT) });
     expect(ctx.file()).toBe(CONTENT);
@@ -126,7 +130,7 @@ describe("edit tool under each format", () => {
 
   it("refuses an edit that changes nothing", async () => {
     const ctx = await setup("replace", CONTENT);
-    stop = ctx.stop;
+    stops.push(ctx.stop);
     const result = await edit(ctx.tools, "<<<<<<< SEARCH\ntwo\n=======\ntwo\n>>>>>>> REPLACE");
     expect(JSON.stringify(result)).toMatch(/no change/u);
   });
@@ -134,7 +138,7 @@ describe("edit tool under each format", () => {
   it("reads show hashed lines only under hashline", async () => {
     const hashed = await setup("hashline", CONTENT);
     const plain = await setup("patch", CONTENT);
-    stop = () => (hashed.stop(), plain.stop());
+    stops.push(hashed.stop, plain.stop);
     expect(await read(hashed)).toMatchObject({
       text: `1#${lineHash("one")}|one\n2#${lineHash("two")}|two\n3#${lineHash("three")}|three\n`,
     });

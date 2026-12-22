@@ -690,7 +690,6 @@ const betaFor = async (family: string, window: number | undefined, supported: nu
 test("on Anthropic's own account any window above 200k up to the maximum turns the beta on; nothing chosen or a smaller one does not", async () => {
   expect(await betaFor("anthropic", 1_000_000, 1_000_000)).toBe(LONG);
   expect(await betaFor("anthropic", 400_000, 1_000_000)).toBe(LONG);
-  // Controls: nothing chosen, the standard window and a smaller one never turn it on.
   expect(await betaFor("anthropic", undefined, 1_000_000)).toBe(FILES);
   expect(await betaFor("anthropic", 200_000, 1_000_000)).toBe(FILES);
   expect(await betaFor("anthropic", 128_000, 1_000_000)).toBe(FILES);
@@ -713,10 +712,10 @@ test("a route without the beta (Bedrock, Vertex) refuses a window above what it 
   const own = bedrock(ownFetcher);
   const routed = bedrock(async () => new Response("ok"));
   const tuning = { contextWindows: { claude: 1_000_000 } };
-  // Control: where the route reports 1M, 1M is its standard window and is taken without a beta.
+  // Where the route reports 1M, 1M is its standard window and is taken without a beta.
   expect(chosenContextWindow(routed, tuning, supported).window).toBe(1_000_000);
   expect(contextWindowNotice(routed, tuning, { supportedWindow: supported })).toBe("");
-  // Control: the own account takes the same choice as an extended window.
+  // The own account takes the same choice as an extended window.
   expect(contextWindowNotice(own, tuning, { supportedWindow: supported })).toBe("");
   // Above what the route reports it is refused, visibly.
   expect(chosenContextWindow(routed, tuning, supportedLess).window).toBeUndefined();

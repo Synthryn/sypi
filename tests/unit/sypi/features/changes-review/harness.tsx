@@ -11,7 +11,6 @@ import {
   changesReviewFeature,
 } from "../../../../../apps/sypi/src/features/changes-review/index.tsx";
 
-/** Two hunks in one file, as a unified diff. */
 export const TWO_HUNKS = [
   "--- a/src/app.ts",
   "+++ b/src/app.ts",
@@ -41,13 +40,11 @@ export const edit = (id: string, input: object) => [
 ];
 
 export interface Fakes {
-  /** Targets handed to Annotate, as the editor would receive them. */
   readonly annotated: string[];
   readonly editors: string[];
   readonly copied: string[];
 }
 
-/** The page over a session that has made the edits given, in a real workspace holding `files`. */
 export async function mountReview(
   edits: readonly (readonly [string, object])[],
   options: {
@@ -55,7 +52,6 @@ export async function mountReview(
     readonly files?: Readonly<Record<string, string>>;
     readonly columns?: number;
     readonly rows?: number;
-    /** Stand in for the Annotate feature, recording what it is asked to open. */
     readonly annotate?: boolean;
   } = {},
 ) {

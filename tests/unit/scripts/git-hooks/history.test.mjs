@@ -155,7 +155,7 @@ void test("new range rejects merge parents while preserving historical merges", 
   }
 });
 
-void test("linear-policy-uses-actual-commit-objects", () => {
+void test("the linear history check is not fooled by replacement refs, grafts or a shallow clone", () => {
   const repo = fixture();
   try {
     git(repo, ["checkout", "--quiet", "-b", "merge-ticket", repo.base]);

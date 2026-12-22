@@ -25,15 +25,6 @@ function hostOf(runtime: object): PluginManagementHost & {
   return host as PluginManagementHost & { remove: NonNullable<PluginManagementHost["remove"]> };
 }
 
-/** Waits until the removal reached the point the test holds it at. */
-async function until(check: () => boolean): Promise<void> {
-  const deadline = Date.now() + 5000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error("the removal never reached the host");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
-
 describe("a package being removed", () => {
   it("stays listed as it was until the outcome is known, then shows what remains", async () => {
     await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
@@ -48,16 +39,16 @@ describe("a package being removed", () => {
       const host = hostOf(runtime);
       const original = host.remove.bind(host);
       const held = gate();
-      let reached = false;
+      let reached = gate();
       host.remove = async (...args) => {
         const result = await original(...args);
-        reached = true;
+        reached.open();
         await held.wait;
         return result;
       };
       try {
         const removal = management.remove("fixture", "managed", "cancel", true);
-        await until(() => reached);
+        await reached.wait;
         // The host has withdrawn it; a refresh now still shows it, not "nothing installed".
         expect(management.list().packages).toEqual([before]);
         held.open();
@@ -68,16 +59,16 @@ describe("a package being removed", () => {
           expect.objectContaining({ state: "removal-incomplete", remaining: result.remaining }),
         ]);
         // Asked again while still retained: listed once, as the incomplete removal it is.
-        reached = false;
+        reached = gate();
         const again = gate();
         host.remove = async (...args) => {
           const retried = await original(...args);
-          reached = true;
+          reached.open();
           await again.wait;
           return retried;
         };
         const retry = management.remove("fixture", "managed", "cancel", true);
-        await until(() => reached);
+        await reached.wait;
         expect(management.list().packages).toEqual(incomplete);
         again.open();
         expect((await retry).status).toBe("removal-incomplete");
@@ -95,22 +86,22 @@ describe("a package being removed", () => {
       const original = host.remove.bind(host);
       const first = gate();
       const held = gate();
-      let asked = false;
-      let reached = false;
+      const asked = gate();
+      const reached = gate();
       host.remove = async (...args) => {
-        asked = true;
+        asked.open();
         await first.wait;
         const result = await original(...args);
-        reached = true;
+        reached.open();
         await held.wait;
         return result;
       };
       const removal = management.remove("fixture", "managed", "drain", true);
       // Before the host withdraws it and after: listed once either way.
-      await until(() => asked);
+      await asked.wait;
       expect(ids(management.list().packages)).toEqual(["managed"]);
       first.open();
-      await until(() => reached);
+      await reached.wait;
       expect(ids(management.list().packages)).toEqual(["managed"]);
       held.open();
       expect(await removal).toEqual({ status: "removed", remaining: [] });

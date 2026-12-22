@@ -6,7 +6,7 @@ import { parseArguments } from "../../../../apps/sypi/src/runtime/launch-args.ts
 import type { ModelsSource } from "../../../../apps/sypi/src/runtime/models.ts";
 import { harness } from "./support.ts";
 
-describe("other agents' flag spellings", () => {
+describe("flag aliases", () => {
   it("short and long aliases land on the same fields", () => {
     expect(parseArguments(["-c"]).resume).toEqual({ kind: "last" });
     expect(parseArguments(["-r"]).resume).toEqual({ kind: "pick" });

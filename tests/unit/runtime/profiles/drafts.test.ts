@@ -51,6 +51,16 @@ function available(
 }
 
 const followTheme = { kind: "follow", profileId: "theme", section: "appearance" } as const;
+const followIdentity = {
+  kind: "follow",
+  profileId: "identity",
+  section: "authReferences",
+} as const;
+const followPolicy = {
+  kind: "follow",
+  profileId: "policy",
+  section: "permissionRequests",
+} as const;
 
 it("saved sidebar projection ignores same client unsaved drafts and preserves guard", () => {
   const catalog = new ProfileDraftCatalog({
@@ -123,7 +133,7 @@ it("saved sidebar projection ignores same client unsaved drafts and preserves gu
   });
 });
 
-it("sidebar guarded lifetime name edit saved base and replacement reject stale effects", () => {
+it("a draft guard goes stale on rename, replacement and a saved-base change", () => {
   const input: ResolutionInput = {
     profileId: "layout",
     profiles: new Map([["layout", available("layout", "Original", "saved:original", {})]]),
@@ -191,16 +201,6 @@ it("sidebar guarded lifetime name edit saved base and replacement reject stale e
   });
   expect(catalog.getDraftGuard("editor", "layout")).toEqual(replacement);
 });
-const followIdentity = {
-  kind: "follow",
-  profileId: "identity",
-  section: "authReferences",
-} as const;
-const followPolicy = {
-  kind: "follow",
-  profileId: "policy",
-  section: "permissionRequests",
-} as const;
 
 it("concurrent drafts preserve revision cuts and admitted profiles", () => {
   const originalProfiles = new Map<string, ProfileEntry>([
@@ -696,7 +696,7 @@ it("profile copies preserve sources and reject reused identities", () => {
   expect(retired.sections.instructions.values["text"]).toBe("");
 });
 
-it("profile instructions follow freeze detach and remain captured at admission", () => {
+it("profile instructions can follow, freeze and detach, and admission captures them", () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-instructions-"));
   const workspaceDirectory = join(temporary, "workspace");
   const stateDirectory = join(temporary, "private-state");

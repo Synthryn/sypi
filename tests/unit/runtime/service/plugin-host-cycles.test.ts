@@ -27,11 +27,16 @@ it("a host that dies while its restart is publishing is still restarted or repor
         await crash(hosts[before - 1] as ProcessPluginHost);
         await vi.waitFor(() => expect(hosts.length).toBeGreaterThan(before), { timeout: 10000 });
       }
-      await new Promise((r) => setTimeout(r, 6000));
-      const item = management.list().packages[0];
-      expect(
-        item?.state === "active" || item?.remaining?.some((r) => r.includes("restart it to retry")),
-      ).toBe(true);
+      await vi.waitFor(
+        () => {
+          const item = management.list().packages[0];
+          expect(
+            item?.state === "active" ||
+              item?.remaining?.some((r) => r.includes("restart it to retry")),
+          ).toBe(true);
+        },
+        { timeout: 10000 },
+      );
     } finally {
       started.mockRestore();
     }

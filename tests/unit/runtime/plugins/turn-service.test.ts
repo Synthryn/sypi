@@ -7,7 +7,7 @@ import type { EffectBackendContext } from "../../../../packages/runtime/src/plug
 import { PluginTurnBackend } from "../../../../packages/runtime/src/plugins/turn-service.ts";
 
 it.each(["all", "pinned", "on-demand"] as const)(
-  "withdrawn %s tools retain only legacy dispatch eligibility",
+  "a withdrawn tool still dispatches only when the turn retains it (%s tools)",
   async (strategy) => {
     const offer: ToolOffer = {
       target: { kind: "mcp", selectionId: "lookup", toolId: "lookup" },

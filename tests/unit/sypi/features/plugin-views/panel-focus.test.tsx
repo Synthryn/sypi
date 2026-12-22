@@ -86,8 +86,7 @@ describe("the panel's height while the keyboard is in it", () => {
   it("grows beyond its resting cap on a phone", async () => {
     const { m } = await mount(long);
     expect(m.view.frame()).toContain("row 12");
-    unmount = undefined;
-    await m.view.unmount();
+    await unmount?.();
     const held = await mount(long, { settings: rest });
     expect(held.m.view.frame()).not.toContain("row 12");
   });
@@ -103,8 +102,7 @@ describe("the panel's height while the keyboard is in it", () => {
     const wide = { columns: 120, rows: 44 };
     const { m } = await mount(long, wide);
     expect(m.view.frame()).toContain("row 12");
-    unmount = undefined;
-    await m.view.unmount();
+    await unmount?.();
     const held = await mount(long, { ...wide, settings: rest });
     expect(held.m.view.frame()).not.toContain("row 12");
   });
@@ -181,8 +179,7 @@ describe("the landing while a panel is open", () => {
   it("is told a live panel is open, and not when the panel is docked", async () => {
     const { m } = await mount(group("root", "Jobs", button("run", "Run")));
     expect(m.app.get().panelOpen).toBe(true);
-    unmount = undefined;
-    await m.view.unmount();
+    await unmount?.();
     const docked = await mount(group("root", "Jobs", button("run", "Run")), {
       settings: { pluginViews: { dockedPanels: "jobs" } },
     });

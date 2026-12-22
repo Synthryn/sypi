@@ -22,7 +22,6 @@ const edge = (from: string, to: string, labelWidth = 0): LayoutEdge => ({
 const spacing = { node: 24, rank: 36, margin: 16 };
 const place = (nodes: LayoutNode[], edges: LayoutEdge[], direction: Direction = "TB") =>
   arrange(nodes, edges, direction, spacing);
-/** The first of `list`; a layout test that finds none fails here. */
 function first<T>(list: readonly T[] | undefined): T {
   const [one] = list ?? [];
   if (one === undefined) throw new Error("expected an entry");

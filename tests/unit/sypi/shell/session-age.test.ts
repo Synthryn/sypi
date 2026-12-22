@@ -4,7 +4,7 @@ import { formatRelativeAge } from "../../../../apps/sypi/src/shell/session-sideb
 describe("formatRelativeAge", () => {
   const now = Date.UTC(2026, 11, 15, 12);
   const ago = (ms: number) => formatRelativeAge(now - ms, now);
-  it("reads the way the session list does", () => {
+  it("writes an age as now, minutes, hours, yesterday, a weekday or last week", () => {
     expect(ago(10_000)).toBe("now");
     expect(ago(5 * 60_000)).toBe("5m");
     expect(ago(2 * 3_600_000)).toBe("2h");

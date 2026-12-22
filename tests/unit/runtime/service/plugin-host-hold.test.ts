@@ -46,15 +46,9 @@ it("an open panel keeps the host from parking; closing it lets the host park", a
     hosts.push(host);
     return host;
   });
-  const idleMinutePasses = async () => {
-    skipped += 61_000;
-    await new Promise((resolve) => setTimeout(resolve, 2500));
-  };
+  const holds = vi.spyOn(AttachmentContributions.prototype, "holdsInstance");
   try {
     await managedFixture(async ({ artifactPath, sha256, workspace }) => {
-      // Its own short directory: the socket path must fit the platform limit
-      // (about 104 bytes on macOS) even under a deep default TMPDIR.
-      // mkdtemp creates it with mode 0700.
       const state = mkdtempSync(join(realpathSync(tmpdir()), "sypi-hold-"));
       try {
         const app = await startPrivateRuntimeApplication({
@@ -122,12 +116,17 @@ it("an open panel keeps the host from parking; closing it lets the host park", a
             ).toBe(true),
           );
 
-          await idleMinutePasses();
+          // The next quiet check finds the minute gone but the panel holding the host.
+          skipped += 61_000;
+          holds.mockClear();
+          await vi.waitFor(() => expect(holds).toHaveBeenCalledWith(instanceOf(host).instanceId), {
+            timeout: 5000,
+          });
           expect(host.isParked).toBe(false);
 
           await detach();
           detach = undefined;
-          await idleMinutePasses();
+          skipped += 61_000;
           await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 5000 });
         } finally {
           await detach?.();
@@ -141,6 +140,7 @@ it("an open panel keeps the host from parking; closing it lets the host park", a
     });
   } finally {
     started.mockRestore();
+    holds.mockRestore();
   }
 }, 60000);
 

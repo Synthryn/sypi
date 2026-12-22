@@ -86,13 +86,13 @@ it("names a refused plugin by its display name", async () => {
   });
 }, 30000);
 
-it("runs every enabled plugin when a profile enables more than the former limit of 64", async () => {
+it("runs every enabled plugin when a profile enables more than 64", async () => {
   await managedFixture(
     async ({ management, runtime, artifactPath, sha256, profiles, replacement }) => {
       const profile = profiles[0];
       if (!profile) throw new Error("profile missing");
       profiles.splice(1);
-      // One past the former per-profile limit; a refresh then also needs twice that many hosts.
+      // A refresh needs twice this many hosts at once.
       const packageIds = ["managed", ...Array.from({ length: 64 }, (_, index) => `fill${index}`)];
       for (const packageId of packageIds) {
         const artifact =
@@ -315,7 +315,6 @@ it("profile activation is explicit and project disable still wins", async () => 
     expect(runtime.dispatcher.discover({ profileId: "profile" }).length).toBeGreaterThan(0);
     expect(runtime.dispatcher.discover({ profileId: "other" })).toEqual([]);
     other.config = {
-      // e841cc628: an admission is read only for the profile it names.
       profileId: "other",
       sections: {
         pluginConfiguration: {
@@ -595,7 +594,7 @@ it("profile disable reports obsolete-host cleanup uncertainty instead of clean d
     const shutdown = vi.spyOn(ProcessPluginHost.prototype, "shutdown");
     const uncertain = new Map<ProcessPluginHost, "incomplete" | "unknown">();
     shutdown.mockImplementation(async function (this: ProcessPluginHost, reason) {
-      // Close the actual fixture-owned process before injecting the cleanup receipt boundary.
+      // Stop the real process first, then report its cleanup as uncertain.
       const result = await originalShutdown.call(this, reason);
       const status = uncertain.get(this);
       if (status === "unknown")
@@ -709,7 +708,7 @@ it("profile disable reports obsolete-host cleanup uncertainty instead of clean d
     } finally {
       shutdown.mockRestore();
       started.mockRestore();
-      // Keep expected retirement refusal local; the fixture still closes real hosts and storage.
+      // The fixture's close would otherwise fail on the refusal this test provokes.
       const close = runtime.close.bind(runtime);
       runtime.close = async () => {
         await expect(close()).rejects.toThrow("obsolete host cleanup");

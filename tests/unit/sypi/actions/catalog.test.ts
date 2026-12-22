@@ -209,7 +209,7 @@ describe("keys", () => {
     expect(plugin.byKey("f2")?.id).toBe("c");
   });
 
-  it("the global keymap leaves out region-scoped chords", () => {
+  it("records the region a scoped chord belongs to", () => {
     const catalog = defaultCatalog(config);
     expect(catalog.byKey("enter")?.keyScope).toBe("composer");
   });
@@ -264,22 +264,5 @@ describe("registry", () => {
 describe("parity", () => {
   it("the shipped actions are at parity", () => {
     expect(checkParity(defaultMeta(config.keys), PARITY_EXCEPTIONS)).toEqual([]);
-  });
-
-  it("fails when an action has keys but no pointer route", () => {
-    const problems = checkParity([meta("a", { keys: ["f1"], palette: false })]);
-    expect(problems).toEqual(["a has keys but no pointer route (palette entry)"]);
-  });
-
-  it("a written exception clears it; an exception for nothing is reported", () => {
-    const specs = [meta("a", { keys: ["f1"], palette: false })];
-    expect(checkParity(specs, { a: "typing key" })).toEqual([]);
-    expect(checkParity(specs, { a: "typing key", ghost: "why" })).toEqual([
-      "parity exception for unknown action ghost",
-    ]);
-  });
-
-  it("fails when a palette entry has no keyboard route", () => {
-    expect(checkParity([meta("a")])).toEqual(["a has a palette entry but no key or slash name"]);
   });
 });

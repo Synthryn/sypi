@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -54,7 +55,6 @@ let stalledClosed = false;
 
 beforeAll(async () => {
   clearProxyVariables();
-  mkdirSync(dir, { recursive: true });
   const key = join(dir, "key.pem");
   const cert = join(dir, "cert.pem");
   execFileSync(
@@ -173,7 +173,6 @@ it("picks the proxy from the setting or the environment with standard NO_PROXY r
   expect(pick("https://api.example.com/v1", "http://forced:9")).toBe("forced:9");
   expect(pick("https://api.example.com/v1", "off")).toBeUndefined();
   expect(proxyFor(url("https://api.example.com"), undefined, {}, "")).toBeUndefined();
-  // NO_PROXY: domain and subdomains, port-specific entries, leading dots, CIDR, IPv6, wildcard.
   expect(pick("https://internal.example/x")).toBeUndefined();
   expect(pick("https://a.internal.example/x")).toBeUndefined();
   expect(pick("https://notinternal.example/x")).toBe("lower:2");
@@ -188,7 +187,6 @@ it("picks the proxy from the setting or the environment with standard NO_PROXY r
   expect(
     proxyFor(url("https://anything.example"), undefined, { ...env, NO_PROXY: "*" }),
   ).toBeUndefined();
-  // Loopback never uses a proxy, by name or by the address a caller pinned.
   expect(pick("https://localhost:8080/x")).toBeUndefined();
   expect(pick("http://127.0.0.1:11434/x")).toBeUndefined();
   expect(proxyFor(url("https://dev.example/x"), "127.0.0.1", env)).toBeUndefined();
@@ -293,7 +291,6 @@ it("tunnels an MCP request to the checked address and refuses a private one", as
     "Destination address refused",
   );
   expect(seen).toEqual([]);
-  // A loopback development destination skips the proxy and still works.
   const direct = await preparePinnedMcpFetch(
     `http://127.0.0.1:${(proxy.address() as AddressInfo).port}/mcp`,
     false,
@@ -409,7 +406,6 @@ it("turns a POST into a GET on 303 and replays it on 307; error throws; manual r
   await expect(fetch("http://a.test/303", { redirect: "error" })).rejects.toBeInstanceOf(TypeError);
   const manual = await fetch("http://a.test/303", { redirect: "manual" });
   expect([manual.status, manual.headers.get("location")]).toEqual([303, "/end"]);
-  // Control: no redirect, no error.
   expect(await (await fetch("http://a.test/end", { redirect: "error" })).text()).toBe("GET");
 });
 
@@ -442,22 +438,20 @@ it("rejects with the abort reason before, during CONNECT and during the body", a
   const body = new AbortController();
   const streaming = await fetch("http://a.test/slow", { signal: body.signal });
   const reading = streaming.text();
-  setTimeout(() => body.abort(reason), 30);
+  body.abort(reason);
   await expect(reading).rejects.toBe(reason);
 });
 
 it("fails a gzip body that the connection drops half way instead of hanging", async () => {
   process.env["HTTP_PROXY"] = proxyUrl;
-  const packed = gzipSync("x".repeat(100_000).replace(/x/gu, () => String(Math.random())));
+  const packed = gzipSync(randomBytes(100_000));
   onForward = (_request, response) => {
     response.writeHead(200, { "content-encoding": "gzip" });
-    response.write(packed.subarray(0, packed.length / 2));
-    setTimeout(() => response.socket?.destroy(), 20);
+    response.write(packed.subarray(0, packed.length / 2), () => response.socket?.destroy());
   };
   await expect(get("http://a.test/gz")).rejects.toThrow(
     /fetch failed|aborted|premature|decompress|incorrect|unexpected/iu,
   );
-  // Control: the whole body decodes.
   onForward = (_request, response) => {
     response.writeHead(200, { "content-encoding": "gzip" });
     response.end(gzipSync("whole"));

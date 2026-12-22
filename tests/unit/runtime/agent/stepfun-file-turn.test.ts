@@ -3,10 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import {
-  type ControlObject,
-  type ControlValue,
-} from "../../../../packages/protocol/src/session-contract.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
@@ -105,7 +102,7 @@ async function admit(
     },
   })(
     encodeRpcRequest("client.session.submit", "fixture-submit", {
-      sequenceId: sequenceId,
+      sequenceId,
       payload: { text: "Read the note and check the requested commands." },
       selectionRevision: issueClientSelectionToken({
         identity: { ...identity, sessionId },
@@ -147,10 +144,6 @@ function stream(chunks: readonly ControlObject[]): Response {
   return new Response([...chunks.map(sse), "data: [DONE]\n\n"].join(""), {
     headers: { "content-type": "text/event-stream" },
   });
-}
-
-function record(value: ControlValue | undefined): Record<string, unknown> {
-  return object(value);
 }
 
 it("StepFun admitted tools preserve reasoning, authority, pairing and replay isolation", async () => {
@@ -276,19 +269,19 @@ it("StepFun admitted tools preserve reasoning, authority, pairing and replay iso
     expect(readFileSync(file, "utf8")).toBe(before);
     const messages = requests[1]?.["messages"];
     if (!Array.isArray(messages)) throw new Error("StepFun continuation omitted native history");
-    expect(record(messages[1])).toEqual({
+    expect(object(messages[1])).toEqual({
       role: "assistant",
       content: "I will inspect the note.",
       tool_calls: calls,
     });
-    expect(record(messages[2])).toMatchObject({ role: "tool", tool_call_id: "stepfun-read-call" });
-    expect(JSON.parse(record(messages[2])["content"] as string)).toMatchObject({
+    expect(object(messages[2])).toMatchObject({ role: "tool", tool_call_id: "stepfun-read-call" });
+    expect(JSON.parse(object(messages[2])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: before,
     });
-    expect(record(messages[3])).toMatchObject({ role: "tool", tool_call_id: "stepfun-edit-call" });
-    expect(JSON.parse(record(messages[3])["content"] as string)).toEqual({
+    expect(object(messages[3])).toMatchObject({ role: "tool", tool_call_id: "stepfun-edit-call" });
+    expect(JSON.parse(object(messages[3])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });

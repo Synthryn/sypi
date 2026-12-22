@@ -103,7 +103,6 @@ describe("MCP OAuth", () => {
     const exchange = h.fake.tokenRequests[0];
     expect(exchange?.get("grant_type")).toBe("authorization_code");
     expect(exchange?.get("resource")).toBe(h.fake.mcpUrl);
-    // The stored access token is accepted by the MCP endpoint it was issued for.
     const header = bearer(h);
     const accepted = await fetch(h.fake.mcpUrl, {
       method: "POST",
@@ -134,7 +133,7 @@ describe("MCP OAuth", () => {
     expect(bearer(h)).toBeDefined();
   });
 
-  it("proves possession with the PKCE verifier and rejects a wrong one at the server", async () => {
+  it("sends a long PKCE verifier and a fresh challenge for every sign-in", async () => {
     const h = await setup();
     await signedIn(h);
     const verifier = h.fake.tokenRequests[0]?.get("code_verifier") ?? "";
@@ -159,7 +158,6 @@ describe("MCP OAuth", () => {
     expect(refresh?.get("grant_type")).toBe("refresh_token");
     expect(refresh?.get("resource")).toBe(h.fake.mcpUrl);
     expect(h.service.status("p", h.server).state).toBe("signed-in");
-    // The rotated refresh token works again.
     h.advance(90_000);
     await h.service.ensureFresh("p", h.server, AbortSignal.timeout(10_000));
     expect(h.fake.tokenRequests).toHaveLength(3);

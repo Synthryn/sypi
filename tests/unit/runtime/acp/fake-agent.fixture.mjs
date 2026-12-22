@@ -3,7 +3,7 @@
 //   { update }                          send a session/update notification
 //   { ask: { name, method, params } }   send a request to the client and keep its answer under `name`
 //   { untilCancelled: true }            wait for session/cancel
-//   { stall: true }                     wait 30 s, deaf to session/cancel
+//   { stall: true }                     never answer, deaf to session/cancel
 // The prompt ends with one text chunk `RESULTS {json}` holding what the agent saw, then its stop reason.
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -14,6 +14,7 @@ const waiting = new Map();
 let nextId = 1;
 const state = { cancelled: false };
 let initialized;
+let onCancel;
 
 const send = (message) =>
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -57,6 +58,7 @@ async function handle(message) {
     send({ id, result: {} });
   } else if (method === "session/cancel") {
     state.cancelled = true;
+    onCancel?.();
   } else if (method === "session/prompt") {
     state.cancelled = false;
     const sessionId = params.sessionId;
@@ -69,10 +71,11 @@ async function handle(message) {
         const answer = await ask(step.ask.method, { sessionId, ...step.ask.params });
         results[step.ask.name] = answer.error ?? answer.result;
       } else if (step.stall) {
-        await new Promise((resolve) => setTimeout(resolve, 30_000));
+        await new Promise(() => {});
       } else if (step.untilCancelled) {
-        for (let waited = 0; !state.cancelled && waited < 5000; waited += 10)
-          await new Promise((resolve) => setTimeout(resolve, 10));
+        await new Promise((resolve) => {
+          onCancel = resolve;
+        });
       }
     }
     const report = { ...results, prompt: params.prompt, client: initialized };

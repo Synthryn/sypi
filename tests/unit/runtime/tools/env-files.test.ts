@@ -26,10 +26,8 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-type Reply = string;
-
 /** A person who gives the queued replies in order and records every card shown. */
-function person(...replies: Reply[]) {
+function person(...replies: string[]) {
   const cards: PluginHostDialogAsk[] = [];
   const ask = async (spec: PluginHostDialogAsk) => {
     cards.push(spec);
@@ -48,7 +46,7 @@ const memoryStore = (initial: EnvFileAnswer | null = null): EnvFileStore => {
 };
 
 const gateFor = (
-  replies: Reply[],
+  replies: string[],
   options: { mode?: EnvFilesMode; store?: EnvFileStore; asking?: boolean } = {},
 ) => {
   const asked = person(...replies);

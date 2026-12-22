@@ -8,9 +8,8 @@ function accounts(env: NodeJS.ProcessEnv) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-env-token-"));
   mkdirSync(join(root, "state"), { mode: 0o700 });
   mkdirSync(join(root, "workspace"), { mode: 0o700 });
-  const make = (e: NodeJS.ProcessEnv) =>
-    new ProviderAccounts(join(root, "state"), join(root, "workspace"), fetch, undefined, e);
-  return make(env).auth.store;
+  return new ProviderAccounts(join(root, "state"), join(root, "workspace"), fetch, undefined, env)
+    .auth.store;
 }
 
 describe("plan access tokens from the environment", () => {
@@ -19,11 +18,8 @@ describe("plan access tokens from the environment", () => {
       ANTHROPIC_OAUTH_TOKEN: "sk-ant-oat-token-value-1234",
       OPENAI_CODEX_OAUTH_TOKEN: "codex-access-token-value-1234",
     });
-    const held = store.records().map((r) => [r.binding.provider, r.binding.accountId]);
-    expect(held.toSorted((a, b) => String(a).localeCompare(String(b)))).toEqual([
-      ["anthropic", "env"],
-      ["openai-codex", "env"],
-    ]);
+    const held = store.records().map((r) => `${r.binding.provider}/${r.binding.accountId}`);
+    expect(held.toSorted()).toEqual(["anthropic/env", "openai-codex/env"]);
   });
 
   it("leaves the store empty when no variable is set", () => {

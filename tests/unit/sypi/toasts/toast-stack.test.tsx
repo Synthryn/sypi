@@ -15,8 +15,8 @@ function rowOf(frame: string, needle: string): number {
   return frame.split("\n").findIndex((line) => line.includes(needle));
 }
 
-describe("ToastStack cap, tone borders, dismiss and header clearance (R3-015)", () => {
-  it("enforces the default max=4 cap so a burst drops the oldest toasts", async () => {
+describe("ToastStack", () => {
+  it("caps a burst at four toasts, dropping the oldest", async () => {
     mounted = await mountFeature(toastsFeature, ["toasts"], {
       settings: { progress: { reduceMotion: true } },
       columns: 100,
@@ -34,7 +34,7 @@ describe("ToastStack cap, tone borders, dismiss and header clearance (R3-015)", 
     }
   });
 
-  it("renders tone-bordered cards with title, subtext, header clearance and working dismiss button", async () => {
+  it("shows the title and text below the header, and dismisses on press", async () => {
     mounted = await mountFeature(toastsFeature, ["toasts"], {
       settings: { progress: { reduceMotion: true } },
       columns: 100,

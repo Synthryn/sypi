@@ -1,9 +1,6 @@
 import { expect, it } from "vitest";
 import { shownSessionOf } from "../../../../packages/runtime/src/service/application/folder-owners.ts";
 
-// A message routed to a profile goes to the chat a person last entered in it, in any folder; the
-// launch chat answers only when no window shows the profile.
-
 const chat = (id: string, profile: string) => ({ id, profile: { id: profile } });
 const seed = chat("launch", "p");
 

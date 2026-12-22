@@ -108,7 +108,6 @@ it("two clients with the same profile and configuration spawn one process", asyn
     expect(f.launches).toHaveLength(1);
     expect(first.status("a")[0]?.status).toBe("connected");
     expect(second.status("a")[0]?.status).toBe("connected");
-    // One holder letting go leaves the process to the other.
     await first.disconnect("a", "server");
     expect(first.status("a")[0]?.status).toBe("disconnected");
     expect(second.status("a")[0]?.status).toBe("connected");
@@ -127,7 +126,6 @@ it("another profile or a changed configuration spawns a separate process; the ol
     await connect(first, "a");
     await connect(second, "b");
     expect(f.launches).toHaveLength(2);
-    // Same profile, new configuration: a new process starts, and the holder of the old one keeps it.
     f.configure("a", "two");
     await connect(third, "a");
     expect(f.launches).toHaveLength(3);
@@ -145,7 +143,7 @@ it("another profile or a changed configuration spawns a separate process; the ol
 }, 15_000);
 
 it("the last release stops the process after the idle window, and a reopen before it reuses it", async () => {
-  const f = setup(0.003); // 180 ms
+  const f = setup(0.02); // 1.2 s, so the reopen below always lands inside the window
   try {
     f.configure("a", "one");
     const [first, second] = [f.client(true), f.client(true)];

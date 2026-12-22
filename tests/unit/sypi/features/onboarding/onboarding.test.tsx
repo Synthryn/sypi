@@ -46,7 +46,7 @@ describe("onboarding", () => {
     expect(restarted.frame()).not.toContain("Welcome to SyPi");
   });
 
-  it("skips a step without keeping its choice; Escape goes back, and on the welcome skips everything", async () => {
+  it("skips a step without keeping its choice, and Escape goes back a step", async () => {
     const root = freshRoot();
     const m = await mountOnboarding(root);
     await m.keys("{ArrowRight}".repeat(6));

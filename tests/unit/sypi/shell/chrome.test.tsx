@@ -11,8 +11,8 @@ afterEach(async () => {
 const lineOf = (frame: string, needle: string): number =>
   frame.split("\n").findIndex((line) => line.includes(needle));
 
-describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
-  it("header renders active session title, header.items, model chip, settings, panels toggle, and Commands Ctrl+K", async () => {
+describe("shell header, sidebars, right rail and banner", () => {
+  it("the header shows the session title, plugin items, model, Settings, Panels and Commands", async () => {
     const ran: string[] = [];
     const t = await mountShell([sidebarsFeature], {}, { columns: 140, rows: 36 });
     mounted = t;
@@ -57,7 +57,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(ran).toEqual(["rename"]);
   });
 
-  it("header folds cleanly at 50x30 without clipping or overflow", async () => {
+  it("the header folds at 50x30 without any line overflowing", async () => {
     const t = await mountShell([sidebarsFeature], {}, { columns: 50, rows: 30 });
     mounted = t;
     t.app.set((state) => ({
@@ -75,22 +75,18 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     await t.settle();
 
     const frame = t.view.frame();
-    // Sessions folds into the one menu with the rest, so only the panels toggle remains.
     expect(t.view.queryByRole("button", { name: "Sessions" })).toBeNull();
-    // Settings folds into the one menu, which stays.
     expect(t.view.queryByRole("button", { name: "Settings" })).toBeNull();
     expect(t.view.queryByRole("button", { name: "Panels" })).not.toBeNull();
     expect(t.view.queryByRole("button", { name: "Menu" })).not.toBeNull();
-    // Commands folds to icon-only on narrow (<60 cols).
     expect(frame).not.toContain("Commands");
     expect(frame).not.toContain("ctrl+k");
-    // Every line fits within 50 columns.
     for (const line of frame.split("\n")) {
       expect(line.length).toBeLessThanOrEqual(50);
     }
   });
 
-  it("left SessionSidebar renders New session, active session highlight, and panels disclosure", async () => {
+  it("the session sidebar starts and switches sessions without reordering the list", async () => {
     const ran: string[] = [];
     const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 }, { right: true });
     mounted = t;
@@ -119,11 +115,9 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(frame).toContain("LEFTBAR");
     expect(t.view.queryByRole("button", { name: "Workspace settings" })).not.toBeNull();
 
-    // Clicking New session dispatches session.new.
     await t.view.user.press(t.view.getByRole("button", { name: "New session" }));
     expect(ran).toEqual(["new"]);
 
-    // Clicking another session switches activeSessionId cleanly.
     const order = (): number => {
       const now = t.view.frame();
       return Math.sign(now.lastIndexOf("Alpha build") - now.lastIndexOf("Bug triage"));
@@ -136,7 +130,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(order()).toBe(before);
   });
 
-  it("left SessionSidebar keeps the Checkpoints group, with a count of 0 and an empty line, before any turn changed files", async () => {
+  it("the session sidebar keeps an empty Checkpoints group before any turn changed files", async () => {
     const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 }, { right: true });
     mounted = t;
     t.client.push({ type: "session.opened", sessionId: "s1", seq: 1, title: "Quiet" });
@@ -149,7 +143,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(frame.indexOf("Checkpoints")).toBeLessThan(frame.indexOf("Notifications"));
   });
 
-  it("left SessionSidebar lists the turns that changed files as Checkpoints, newest first", async () => {
+  it("the session sidebar lists the turns that changed files as Checkpoints, newest first", async () => {
     const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 }, { right: true });
     mounted = t;
     const S = "s1";
@@ -218,7 +212,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(frame.indexOf("Turn 2")).toBeLessThan(frame.indexOf("Turn 1"));
   });
 
-  it("left SessionSidebar opens as a slide-over drawer on narrow 50x30 via sidebar.left.toggle", async () => {
+  it("the session sidebar opens as a drawer at 50x30 and closes again", async () => {
     const t = await mountShell([sidebarsFeature], {}, { columns: 50, rows: 30 });
     mounted = t;
     t.client.push({
@@ -242,7 +236,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(t.view.frame()).not.toContain("New session");
   });
 
-  it("right RightRail switches between Todos, Changes, and Jobs tabs and closes cleanly", async () => {
+  it("the right rail switches between Todos, Changes and Jobs, and closes", async () => {
     const t = await mountShell([sidebarsFeature], {}, { columns: 150, rows: 40 }, { right: true });
     mounted = t;
     t.slots.restoreDefaultLayout();
@@ -283,30 +277,26 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     t.client.switchSession("s1");
     await t.settle();
 
-    // Defaults to Todos tab with live count 2.
     expect(t.view.frame()).toContain("Todos 2");
     expect(t.view.frame()).toContain("TODOS-BODY");
     expect(t.view.frame()).not.toContain("CHANGES-BODY");
 
-    // Switch to Changes tab.
     await t.view.user.press(t.view.getByRole("tab", { name: "Changes" }));
     await t.settle();
     expect(t.view.frame()).toContain("CHANGES-BODY");
     expect(t.view.frame()).not.toContain("TODOS-BODY");
 
-    // Switch to Jobs tab.
     await t.view.user.press(t.view.getByRole("tab", { name: "Jobs" }));
     await t.settle();
     expect(t.view.frame()).toContain("JOBS-BODY");
     expect(t.view.frame()).not.toContain("CHANGES-BODY");
 
-    // Close button collapses the right rail cleanly.
     await t.view.user.press(t.view.getByRole("button", { name: "Close" }));
     await t.settle();
     expect(t.view.frame()).not.toContain("JOBS-BODY");
   });
 
-  it("right RightRail gives the outline its own tab beside Todos", async () => {
+  it("the right rail gives the outline its own tab beside Todos", async () => {
     const t = await mountShell(
       [sidebarsFeature],
       { layout: { rightSidebarWidth: 60 } },
@@ -333,7 +323,7 @@ describe("Wave 2A shell header, sidebars, right rail, and banner flow", () => {
     expect(t.view.frame()).not.toContain("TODOS-BODY");
   });
 
-  it("chat.banner renders in flow above transcript without overlapping it", async () => {
+  it("a chat banner sits above the transcript without overlapping it", async () => {
     const t = await mountShell([sidebarsFeature], {}, { columns: 120, rows: 36 });
     mounted = t;
     t.slots.register({

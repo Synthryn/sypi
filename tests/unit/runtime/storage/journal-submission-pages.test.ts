@@ -197,11 +197,6 @@ it("journal request paging preserves legacy discovery and refuses malformed posi
     );
     database
       .prepare(
-        "UPDATE journal_submissions SET admission_sequence = '1' WHERE submission_id = 'submission-0'",
-      )
-      .run();
-    database
-      .prepare(
         "UPDATE journal_submissions SET admission_sequence = '0' WHERE submission_id = 'submission-0'",
       )
       .run();

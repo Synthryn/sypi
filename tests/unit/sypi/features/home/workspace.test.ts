@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   parseStatus,
   readWorkspace,
@@ -12,6 +12,16 @@ const markers = [
   ["package.json", "Node"],
   ["Cargo.toml", "Rust"],
 ] as const;
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+const tempDir = (): string => {
+  const dir = mkdtempSync(join(tmpdir(), "home-ws-"));
+  roots.push(dir);
+  return dir;
+};
 
 describe("workspace status", () => {
   it("reads the branch and counts changed files, untracked included", () => {
@@ -30,13 +40,13 @@ describe("workspace status", () => {
   });
 
   it("finds the project type outside git, and the branch and changes inside it", async () => {
-    const plain = mkdtempSync(join(tmpdir(), "home-ws-"));
+    const plain = tempDir();
     writeFileSync(join(plain, "Cargo.toml"), "");
     expect(await readWorkspace(plain, markers)).toMatchObject({
       project: "Rust",
       branch: undefined,
     });
-    const repo = mkdtempSync(join(tmpdir(), "home-git-"));
+    const repo = tempDir();
     mkdirSync(join(repo, "src"));
     execFileSync("git", ["init", "-q", "-b", "trunk"], { cwd: repo });
     writeFileSync(join(repo, "package.json"), "{}");

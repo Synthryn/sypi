@@ -316,10 +316,6 @@ function completedCommandResult(): CommandToolResult {
   };
 }
 
-function record(value: ControlValue | undefined): Record<string, unknown> {
-  return object(value);
-}
-
 it("local streaming preserves tool authority and changed-mode history", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-local-chat-turn-"));
   const workspace = join(temporary, "workspace");
@@ -432,11 +428,11 @@ it("local streaming preserves tool authority and changed-mode history", async ()
     );
     const continuation = requestBodies[1]?.["messages"];
     if (!Array.isArray(continuation)) throw new Error("local continuation omitted history");
-    expect(record(continuation[1])).toMatchObject({
+    expect(object(continuation[1])).toMatchObject({
       role: "assistant",
       tool_calls: [{ id: "local-read-call" }, { id: "local-edit-call" }],
     });
-    expect(record(continuation[2])).toMatchObject({
+    expect(object(continuation[2])).toMatchObject({
       role: "tool",
       tool_call_id: "local-read-call",
     });
@@ -735,19 +731,19 @@ it("SiliconFlow CN completion tools preserve authority and native pairing", asyn
     expect(requests[0]).not.toHaveProperty("stream_options");
     const messages = requests[1]?.["messages"];
     if (!Array.isArray(messages)) throw new Error("CN continuation omitted native history");
-    expect(record(messages[1])).toEqual({
+    expect(object(messages[1])).toEqual({
       role: "assistant",
       content: "I will inspect the note.",
       tool_calls: calls,
     });
-    expect(record(messages[2])).toMatchObject({ role: "tool", tool_call_id: "cn-read-call" });
-    expect(JSON.parse(record(messages[2])["content"] as string)).toMatchObject({
+    expect(object(messages[2])).toMatchObject({ role: "tool", tool_call_id: "cn-read-call" });
+    expect(JSON.parse(object(messages[2])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: before,
     });
-    expect(record(messages[3])).toMatchObject({ role: "tool", tool_call_id: "cn-edit-call" });
-    expect(JSON.parse(record(messages[3])["content"] as string)).toEqual({
+    expect(object(messages[3])).toMatchObject({ role: "tool", tool_call_id: "cn-edit-call" });
+    expect(JSON.parse(object(messages[3])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
@@ -828,15 +824,7 @@ it("SiliconFlow CN completion tools preserve authority and native pairing", asyn
           "tool_calls",
         ),
     });
-    const invalidResponse = invalidBatch.responses[0];
-    const actual =
-      invalidResponse?.status === "unknown"
-        ? `${invalidResponse.error.kind}/${invalidResponse.error.kind === "protocol" ? invalidResponse.error.reason : "no-protocol-reason"}`
-        : (invalidResponse?.status ?? "missing-response");
-    expect(
-      invalidBatch,
-      `expected reconciliation-required/unknown/protocol/malformed-tool-call; received ${invalidBatch.status}/${actual}`,
-    ).toMatchObject({
+    expect(invalidBatch).toMatchObject({
       status: "reconciliation-required",
       reason: "provider-outcome",
       toolResults: [],
@@ -1006,25 +994,25 @@ it("Venice tools preserve read-only authority and prompt-bound history", async (
     const continuation = requests[1]?.["messages"];
     if (!Array.isArray(continuation))
       throw new Error("Venice continuation omitted message history");
-    expect(record(continuation[1])).toEqual({
+    expect(object(continuation[1])).toEqual({
       role: "assistant",
       content: "I will inspect the note.",
       tool_calls: calls,
     });
-    expect(record(continuation[2])).toMatchObject({
+    expect(object(continuation[2])).toMatchObject({
       role: "tool",
       tool_call_id: "venice-read-call",
     });
-    expect(JSON.parse(record(continuation[2])?.["content"] as string)).toMatchObject({
+    expect(JSON.parse(object(continuation[2])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: before,
     });
-    expect(record(continuation[3])).toMatchObject({
+    expect(object(continuation[3])).toMatchObject({
       role: "tool",
       tool_call_id: "venice-edit-call",
     });
-    expect(JSON.parse(record(continuation[3])?.["content"] as string)).toEqual({
+    expect(JSON.parse(object(continuation[3])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
@@ -1198,7 +1186,7 @@ it("CoreWeave tools preserve authority and project-bound history", async () => {
       role: "tool",
       tool_call_id: "coreweave-read-call",
     });
-    expect(JSON.parse(object(messages[2])?.["content"] as string)).toMatchObject({
+    expect(JSON.parse(object(messages[2])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: before,
@@ -1207,7 +1195,7 @@ it("CoreWeave tools preserve authority and project-bound history", async () => {
       role: "tool",
       tool_call_id: "coreweave-edit-call",
     });
-    expect(JSON.parse(object(messages[3])?.["content"] as string)).toEqual({
+    expect(JSON.parse(object(messages[3])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
@@ -1454,7 +1442,6 @@ it("chat completions keeps admitted file and command history", async () => {
       isRevokedNow: () => false,
     };
     const activeJournal = journal;
-    if (!activeJournal) throw new Error("test journal was not opened");
     const runtime = new RuntimeFileExecutionOwner({
       workspaceRoot: workspace,
       policy: {
@@ -1591,7 +1578,7 @@ it("chat completions keeps admitted file and command history", async () => {
 
     const continuation = requestBodies[1]?.["messages"] as readonly ControlValue[] | undefined;
     expect(continuation).toHaveLength(6);
-    expect(record(continuation?.[1])).toEqual({
+    expect(object(continuation?.[1])).toEqual({
       role: "assistant",
       content: null,
       tool_calls: calls.map((call) => ({
@@ -1600,22 +1587,22 @@ it("chat completions keeps admitted file and command history", async () => {
         function: call["function"],
       })),
     });
-    expect(record(continuation?.[2])).toMatchObject({ role: "tool", tool_call_id: "call-read" });
-    expect(JSON.parse(record(continuation?.[2])["content"] as string)).toMatchObject({
+    expect(object(continuation?.[2])).toMatchObject({ role: "tool", tool_call_id: "call-read" });
+    expect(JSON.parse(object(continuation?.[2])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: before,
     });
-    expect(JSON.parse(record(continuation?.[3])["content"] as string)).toMatchObject({
+    expect(JSON.parse(object(continuation?.[3])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "command",
       stdout: "injected command output",
     });
-    expect(JSON.parse(record(continuation?.[4])["content"] as string)).toEqual({
+    expect(JSON.parse(object(continuation?.[4])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
-    expect(JSON.parse(record(continuation?.[5])["content"] as string)).toEqual({
+    expect(JSON.parse(object(continuation?.[5])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
@@ -1902,12 +1889,12 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
       (message) => isObject(message) && message["role"] === "tool",
     );
     expect(toolMessages).toHaveLength(2);
-    expect(JSON.parse(record(toolMessages[0])?.["content"] as string)).toMatchObject({
+    expect(JSON.parse(object(toolMessages[0])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: before,
     });
-    expect(JSON.parse(record(toolMessages[1])?.["content"] as string)).toEqual({
+    expect(JSON.parse(object(toolMessages[1])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
@@ -2618,12 +2605,12 @@ it("groq tool turns retain model and reasoning provenance", async () => {
       (message) => isObject(message) && message["role"] === "tool",
     );
     expect(toolMessages).toHaveLength(2);
-    expect(JSON.parse(object(toolMessages[0])?.["content"] as string)).toMatchObject({
+    expect(JSON.parse(object(toolMessages[0])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: before,
     });
-    expect(JSON.parse(object(toolMessages[1])?.["content"] as string)).toEqual({
+    expect(JSON.parse(object(toolMessages[1])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
@@ -3403,7 +3390,7 @@ it("deepinfra tool turns preserve admitted authority and history", async () => {
     if (!Array.isArray(firstContinuation))
       throw new Error("DeepInfra continuation omitted history");
     expect(firstContinuation).toHaveLength(4);
-    expect(record(firstContinuation[1])).toEqual({
+    expect(object(firstContinuation[1])).toEqual({
       role: "assistant",
       content: null,
       tool_calls: [
@@ -3419,20 +3406,20 @@ it("deepinfra tool turns preserve admitted authority and history", async () => {
         },
       ],
     });
-    expect(record(firstContinuation[2])).toMatchObject({
+    expect(object(firstContinuation[2])).toMatchObject({
       role: "tool",
       tool_call_id: "deepinfra-read-call",
     });
-    expect(JSON.parse(record(firstContinuation[2])["content"] as string)).toMatchObject({
+    expect(JSON.parse(object(firstContinuation[2])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: before,
     });
-    expect(record(firstContinuation[3])).toMatchObject({
+    expect(object(firstContinuation[3])).toMatchObject({
       role: "tool",
       tool_call_id: "deepinfra-edit-call",
     });
-    expect(JSON.parse(record(firstContinuation[3])["content"] as string)).toEqual({
+    expect(JSON.parse(object(firstContinuation[3])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
@@ -3483,26 +3470,26 @@ it("deepinfra tool turns preserve admitted authority and history", async () => {
     const laterMessages = requestBodies[2]?.["messages"];
     if (!Array.isArray(laterMessages)) throw new Error("later DeepInfra turn omitted history");
     expect(laterMessages).toHaveLength(6);
-    expect(record(laterMessages[1])).toMatchObject({
+    expect(object(laterMessages[1])).toMatchObject({
       role: "assistant",
       tool_calls: [
         { id: "deepinfra-read-call", function: { name: "read" } },
         { id: "deepinfra-edit-call", function: { name: "edit" } },
       ],
     });
-    expect(record(laterMessages[2])).toMatchObject({
+    expect(object(laterMessages[2])).toMatchObject({
       role: "tool",
       tool_call_id: "deepinfra-read-call",
     });
-    expect(record(laterMessages[3])).toMatchObject({
+    expect(object(laterMessages[3])).toMatchObject({
       role: "tool",
       tool_call_id: "deepinfra-edit-call",
     });
-    expect(JSON.parse(record(laterMessages[3])["content"] as string)).toEqual({
+    expect(JSON.parse(object(laterMessages[3])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
-    expect(record(laterMessages[5])).toEqual({
+    expect(object(laterMessages[5])).toEqual({
       role: "user",
       content: "Report the saved tool results.",
     });
@@ -3705,27 +3692,27 @@ it("together tool turns preserve permissions and history", async () => {
 
     const continuation = requestBodies[1]?.["messages"];
     if (!Array.isArray(continuation)) throw new Error("Together continuation omitted history");
-    expect(record(continuation[1])).toMatchObject({
+    expect(object(continuation[1])).toMatchObject({
       role: "assistant",
       tool_calls: [
         { id: "together-read-call", function: { name: "read" } },
         { id: "together-edit-call", function: { name: "edit" } },
       ],
     });
-    expect(record(continuation[2])).toMatchObject({
+    expect(object(continuation[2])).toMatchObject({
       role: "tool",
       tool_call_id: "together-read-call",
     });
-    expect(JSON.parse(record(continuation[2])["content"] as string)).toMatchObject({
+    expect(JSON.parse(object(continuation[2])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: before,
     });
-    expect(record(continuation[3])).toMatchObject({
+    expect(object(continuation[3])).toMatchObject({
       role: "tool",
       tool_call_id: "together-edit-call",
     });
-    expect(JSON.parse(record(continuation[3])["content"] as string)).toEqual({
+    expect(JSON.parse(object(continuation[3])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
@@ -3778,22 +3765,22 @@ it("together tool turns preserve permissions and history", async () => {
     const laterMessages = requestBodies[2]?.["messages"];
     if (!Array.isArray(laterMessages)) throw new Error("later Together turn omitted history");
     expect(laterMessages).toHaveLength(6);
-    expect(record(laterMessages[1])).toMatchObject({
+    expect(object(laterMessages[1])).toMatchObject({
       role: "assistant",
       tool_calls: [
         { id: "together-read-call", function: { name: "read" } },
         { id: "together-edit-call", function: { name: "edit" } },
       ],
     });
-    expect(record(laterMessages[2])).toMatchObject({
+    expect(object(laterMessages[2])).toMatchObject({
       role: "tool",
       tool_call_id: "together-read-call",
     });
-    expect(record(laterMessages[3])).toMatchObject({
+    expect(object(laterMessages[3])).toMatchObject({
       role: "tool",
       tool_call_id: "together-edit-call",
     });
-    expect(record(laterMessages[5])).toEqual({
+    expect(object(laterMessages[5])).toEqual({
       role: "user",
       content: "Report the saved tool results.",
     });
@@ -3939,19 +3926,19 @@ it("mistral tool turns preserve permissions and history", async () => {
     ).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, undefined]);
     const continuation = requestBodies[1]?.["messages"];
     if (!Array.isArray(continuation)) throw new Error("Mistral continuation omitted history");
-    expect(record(continuation[1])).toMatchObject({
+    expect(object(continuation[1])).toMatchObject({
       role: "assistant",
       tool_calls: [
         { id: "mistral-read-call", function: { name: "read" } },
         { id: "mistral-edit-call", function: { name: "edit" } },
       ],
     });
-    expect(JSON.parse(record(continuation[2])["content"] as string)).toMatchObject({
+    expect(JSON.parse(object(continuation[2])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: before,
     });
-    expect(JSON.parse(record(continuation[3])["content"] as string)).toEqual({
+    expect(JSON.parse(object(continuation[3])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
@@ -4003,18 +3990,18 @@ it("mistral tool turns preserve permissions and history", async () => {
     expect(requestCount).toBe(3);
     const laterMessages = requestBodies[2]?.["messages"];
     if (!Array.isArray(laterMessages)) throw new Error("later Mistral turn omitted history");
-    expect(record(laterMessages[1])).toMatchObject({
+    expect(object(laterMessages[1])).toMatchObject({
       role: "assistant",
       tool_calls: [
         { id: "mistral-read-call", function: { name: "read" } },
         { id: "mistral-edit-call", function: { name: "edit" } },
       ],
     });
-    expect(record(laterMessages[2])).toMatchObject({
+    expect(object(laterMessages[2])).toMatchObject({
       role: "tool",
       tool_call_id: "mistral-read-call",
     });
-    expect(record(laterMessages[3])).toMatchObject({
+    expect(object(laterMessages[3])).toMatchObject({
       role: "tool",
       tool_call_id: "mistral-edit-call",
     });
@@ -4153,27 +4140,27 @@ it("NVIDIA hosted file work preserves authority and native pairing", async () =>
 
     const continuation = requests[1]?.body["messages"];
     if (!Array.isArray(continuation)) throw new Error("NVIDIA continuation omitted history");
-    expect(record(continuation[1])).toMatchObject({
+    expect(object(continuation[1])).toMatchObject({
       role: "assistant",
       tool_calls: [
         { id: "nvidia-read-call", function: { name: "read" } },
         { id: "nvidia-edit-call", function: { name: "edit" } },
       ],
     });
-    expect(record(continuation[2])).toMatchObject({
+    expect(object(continuation[2])).toMatchObject({
       role: "tool",
       tool_call_id: "nvidia-read-call",
     });
-    expect(JSON.parse(record(continuation[2])["content"] as string)).toMatchObject({
+    expect(JSON.parse(object(continuation[2])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: before,
     });
-    expect(record(continuation[3])).toMatchObject({
+    expect(object(continuation[3])).toMatchObject({
       role: "tool",
       tool_call_id: "nvidia-edit-call",
     });
-    expect(JSON.parse(record(continuation[3])["content"] as string)).toEqual({
+    expect(JSON.parse(object(continuation[3])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
@@ -4224,18 +4211,18 @@ it("NVIDIA hosted file work preserves authority and native pairing", async () =>
     expect(requestCount).toBe(3);
     const laterMessages = requests[2]?.body["messages"];
     if (!Array.isArray(laterMessages)) throw new Error("later NVIDIA turn omitted history");
-    expect(record(laterMessages[1])).toMatchObject({
+    expect(object(laterMessages[1])).toMatchObject({
       role: "assistant",
       tool_calls: [
         { id: "nvidia-read-call", function: { name: "read" } },
         { id: "nvidia-edit-call", function: { name: "edit" } },
       ],
     });
-    expect(record(laterMessages[2])).toMatchObject({
+    expect(object(laterMessages[2])).toMatchObject({
       role: "tool",
       tool_call_id: "nvidia-read-call",
     });
-    expect(record(laterMessages[3])).toMatchObject({
+    expect(object(laterMessages[3])).toMatchObject({
       role: "tool",
       tool_call_id: "nvidia-edit-call",
     });
@@ -4430,7 +4417,7 @@ it("Moonshot tool turns preserve thinking history and file authority", async () 
 
     const continuation = requests[1]?.body["messages"];
     if (!Array.isArray(continuation)) throw new Error("Moonshot continuation omitted history");
-    expect(record(continuation[1])).toMatchObject({
+    expect(object(continuation[1])).toMatchObject({
       role: "assistant",
       content: "",
       reasoning_content: "Read the note; the edit is not authorized.",
@@ -4439,20 +4426,20 @@ it("Moonshot tool turns preserve thinking history and file authority", async () 
         { id: "moonshot-edit-call", function: { name: "edit" } },
       ],
     });
-    expect(record(continuation[2])).toMatchObject({
+    expect(object(continuation[2])).toMatchObject({
       role: "tool",
       tool_call_id: "moonshot-read-call",
     });
-    expect(JSON.parse(record(continuation[2])["content"] as string)).toMatchObject({
+    expect(JSON.parse(object(continuation[2])["content"] as string)).toMatchObject({
       status: "completed",
       operation: "read",
       text: before,
     });
-    expect(record(continuation[3])).toMatchObject({
+    expect(object(continuation[3])).toMatchObject({
       role: "tool",
       tool_call_id: "moonshot-edit-call",
     });
-    expect(JSON.parse(record(continuation[3])["content"] as string)).toEqual({
+    expect(JSON.parse(object(continuation[3])["content"] as string)).toEqual({
       status: "denied",
       reason: "policy",
     });
@@ -4842,7 +4829,7 @@ it("oversized stopped Chat Completions text closes the turn without a canonical 
 });
 
 // The scenarios run in order, each with provider turns and SQLite journal-worker round trips:
-// about 0.5 s alone, but full-suite CI load slows it past the 5 s default (CI 7013, 7043).
+// about 0.5 s alone, but full-suite CI load slows it past the 5 s default.
 it("Chat Completions MCP calls preserve admitted binding without replay", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-chat-mcp-file-turn-"));
   const workspace = join(directory, "workspace");
@@ -5851,7 +5838,6 @@ async function assertChatMcpPrivacyOutcome(
   expect(await run()).toBe(turn);
   expect(bodies).toHaveLength(projectable ? 2 : 1);
   expect(invocations).toHaveLength(mode === "permit" || mode.startsWith("result-") ? 1 : 0);
-  return cut;
 }
 
 it.each(["declaration-literal", "declaration-escaped"] as const)(
@@ -5984,7 +5970,7 @@ it("stopping the Chat Completions tool phase keeps paired history for the next m
       return { used, results, answered: results.map((message) => message["tool_call_id"]) };
     };
 
-    // (a) Stop while a call waits for approval.
+    // Stop while a call waits for approval.
     const approvalStop = new AbortController();
     const approvalRun = runAdmittedChatCompletionsFileLoop({
       admitted: await startAdmitted(
@@ -6024,7 +6010,7 @@ it("stopping the Chat Completions tool phase keeps paired history for the next m
       reason: "stopped",
     });
 
-    // (b) Stop after the first of several calls.
+    // Stop after the first of several calls.
     const betweenStopped = await runAdmittedChatCompletionsFileLoop({
       admitted: await startAdmitted(
         stoppingJournal,

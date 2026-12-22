@@ -45,7 +45,7 @@ const command = (pkg: string, name: string, revision = "r1"): ContributionRecord
   },
 });
 
-export const view = (pkg: string, viewId: string, root: PublicClientNode): PublicView => ({
+const view = (pkg: string, viewId: string, root: PublicClientNode): PublicView => ({
   target: { identity: IDENTITY, operationId: "op" },
   execution: { profileId: "p", runId: "run", generation: "g", configRevision: "c1" },
   scope: {
@@ -67,7 +67,7 @@ export interface Memory {
 }
 
 /** One panel page of the memory package: the count line (naming the next page) and the records. */
-export const memoryRoot = (
+const memoryRoot = (
   items: readonly Memory[],
   total: number = items.length,
   next?: string,
@@ -326,8 +326,5 @@ export function fakeRuntime(packages: {
   };
 }
 
-/** The scripted runtime `fakeRuntime` returns. */
-export type FakeRuntime = ReturnType<typeof fakeRuntime>;
-
-export const open = (runtime: FakeRuntime) =>
+export const open = (runtime: ReturnType<typeof fakeRuntime>) =>
   openPluginSurface(runtime.port, IDENTITY, () => "p", 30);

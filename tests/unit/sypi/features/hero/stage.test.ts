@@ -13,28 +13,7 @@ import {
   CONNECTING_SESSION,
   holdMessage,
 } from "../../../../../apps/sypi/src/runtime/pending.ts";
-
-/** A client frame by hand: `tick(ms)` moves the clock and runs the job that waited for a frame. */
-function clock() {
-  let at = 0;
-  let job: (() => void) | undefined;
-  return {
-    now: () => at,
-    frame: (run: () => void) => {
-      job = run;
-      return () => {
-        if (job === run) job = undefined;
-      };
-    },
-    waiting: () => job !== undefined,
-    tick(ms: number) {
-      at += ms;
-      const run = job;
-      job = undefined;
-      run?.();
-    },
-  };
-}
+import { clock } from "./clock.ts";
 
 let seq = 0;
 const message = (sessionId: string, id: string) => ({

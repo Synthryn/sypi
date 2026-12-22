@@ -81,7 +81,6 @@ it("on a provider without a long-context beta the standard window is its own lim
   const above = modelSummary(model, { big: 2_000_000 });
   expect(above.chosenContextWindow).toBeUndefined();
   expect(above.contextWindowRefused).toMatch(/more than the 1000000/u);
-  // Nothing chosen: nothing applies and nothing is refused.
   const none = modelSummary(model, {});
   expect(none.chosenContextWindow).toBeUndefined();
   expect(none.contextWindowRefused).toBeUndefined();
@@ -117,12 +116,10 @@ it("a model lists the windows it offers with prices, and a chosen long window ca
     outputPricePerMTok: 22.5,
     verified: false,
   });
-  // Nothing chosen: no warning is attached and the cost of a full window is not computed.
   expect(modelSummary(model, {}, anthropic).contextWindowWarning).toBeUndefined();
   const chosen = modelSummary(model, { big: 1_000_000 }, anthropic);
   expect(chosen.contextWindowWarning).toMatch(/2x/u);
   expect(chosen.fullWindowInputUsd).toBe(6);
-  // The standard window needs no warning; a model at or under it offers only itself.
   expect(modelSummary(model, { big: 200_000 }, anthropic).contextWindowWarning).toBeUndefined();
   const small = modelSummary({ ...model, contextWindow: 128_000, pricing: null }, {});
   expect(small.contextWindowOptions).toEqual([

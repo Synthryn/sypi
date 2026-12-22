@@ -12,7 +12,6 @@ afterEach(async () => {
   contextMenus.open.set(undefined);
 });
 
-/** Mounts one target on a real element and returns its props as the element got them. */
 async function mountTarget(settings: Record<string, Record<string, unknown>> = {}) {
   const props: { current: ContextTargetProps } = { current: {} };
   const m = await mountMenu({ settings });

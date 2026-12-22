@@ -6,13 +6,12 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  watch,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSync } from "tar";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -241,32 +240,15 @@ it("preserves admitted generation and late state through update, profile switch 
       });
     };
     const outcomePath = (invocationId: string) => join(root, `${invocationId}.json`);
-    const outcome = async ({ invocationId }: { invocationId: string }) => {
-      const path = outcomePath(invocationId);
-      const { promise, resolve, reject } = Promise.withResolvers<void>();
-      const watcher = watch(root, () => {
-        if (existsSync(path)) resolve();
-      });
-      // fs.watch can drop events under heavy host load; the outcome file is the authority.
-      const poll = setInterval(() => {
-        if (existsSync(path)) resolve();
-      }, 25);
-      // Only a failure ceiling: the real child-process acknowledgement resolves this immediately.
-      const timer = setTimeout(
-        () => reject(new Error(`Invocation ${invocationId} did not complete`)),
-        10000,
+    const outcome = async ({ invocationId }: { invocationId: string }) =>
+      object(
+        JSON.parse(
+          await vi.waitFor(() => readFileSync(outcomePath(invocationId), "utf8"), {
+            timeout: 10_000,
+            interval: 25,
+          }),
+        ),
       );
-      if (existsSync(path)) resolve();
-      try {
-        await promise;
-        return object(JSON.parse(readFileSync(path, "utf8")));
-      } finally {
-        clearTimeout(timer);
-        clearInterval(poll);
-        watcher.close();
-      }
-    };
-    let cleanup: unknown;
     await peer.openWorkspace();
     await peer.selectProfile("p");
     const review = await plugins.reviewPlugin(first.artifactPath, first.sha256);
@@ -373,8 +355,7 @@ it("preserves admitted generation and late state through update, profile switch 
       scope: { profileId: "p", generation },
       output: { result: { status: "completed", effects: "known" } },
     });
-    cleanup = await draining;
-    expect(cleanup).toMatchObject({ status: "removed", remaining: [] });
+    expect(await draining).toMatchObject({ status: "removed", remaining: [] });
     const state = new PrivateEffectState(stateDirectory, workspaceDirectory);
     const files = state.packageData("fixture", "journey").files;
     expect(files).toHaveLength(1);
@@ -390,42 +371,13 @@ it("preserves admitted generation and late state through update, profile switch 
     await peer.selectProfile("p");
     detach = await attach("p-final");
     expect((await plugins.contributionSnapshot("p-final")).snapshot.records).toEqual([]);
-    process.stdout.write(
-      JSON.stringify({
-        evidence: "plugin-lifecycle-journey",
-        executionTrust: ["user-full-access", "declarative-only"],
-        sandbox: false,
-        originalGeneration: generation,
-        replacementGeneration: updated.generation,
-        providerCalls,
-        cleanup,
-      }) + "\n",
-    );
   } finally {
-    try {
-      writeFileSync(releasePath, "cleanup release");
-    } finally {
-      try {
-        await detach?.();
-      } finally {
-        try {
-          await connection?.close();
-        } finally {
-          try {
-            try {
-              await runtime?.waitForActiveDispatches();
-            } finally {
-              await runtime?.close();
-            }
-          } finally {
-            try {
-              makePluginFixtureWritable(root);
-            } finally {
-              rmSync(root, { recursive: true, force: true });
-            }
-          }
-        }
-      }
-    }
+    writeFileSync(releasePath, "cleanup release");
+    await detach?.().catch(() => undefined);
+    await connection?.close().catch(() => undefined);
+    await runtime?.waitForActiveDispatches();
+    await runtime?.close();
+    makePluginFixtureWritable(root);
+    rmSync(root, { recursive: true, force: true });
   }
 }, 30000);

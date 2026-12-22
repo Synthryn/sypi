@@ -198,12 +198,12 @@ it.each(["publication cleanup", "restoration", "profile lock cleanup"] as const)
         } finally {
           await persisted.close();
         }
-        const genericFailureMessage = expect.any(String);
+        const anyMessage = expect.any(String);
         expect(rejection).toMatchObject({
           message:
             failure === "restoration"
               ? "profile restoration uncertain; approval grants retained"
-              : genericFailureMessage,
+              : anyMessage,
         });
       });
     });
@@ -460,7 +460,7 @@ it("declared effects require current grants for the original profile and ceiling
     await management.approve("user", review.reviewId, "profile");
     const invoke = async (profileId: string, submissionId: string) => {
       const record = runtime.dispatcher
-        .discover({ profileId: profileId })
+        .discover({ profileId })
         .find(({ descriptor }) => descriptor.kind === "command");
       if (!record) throw new Error("command missing");
       return runtime.dispatcher.invoke(
@@ -1336,8 +1336,8 @@ it("production admission retains frozen tools while another profile enables befo
             });
             return observationOffset;
           };
-          // Selecting the profile again moves plugin hosting, so a new production admission captures
-          // the generation current after that (G2'), whose selected host still belongs to G1.
+          // Selecting the profile again moves plugin hosting, so a new admission captures the newer
+          // generation, whose selected host still belongs to the first one.
           await peer.selectProfile("profile");
           const reselected = await peer.listPlugins?.();
           if (!reselected) throw new Error("plugin management unavailable");

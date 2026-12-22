@@ -18,7 +18,6 @@ afterEach(async () => {
 const SKILL = (name: string, body: string) =>
   `---\nname: ${name}\ndescription: A fixture skill.\n---\n${body}\n`;
 
-/** A throwaway home and project holding exactly these files. */
 async function fixture(
   home: Record<string, string>,
   project: Record<string, string> = {},

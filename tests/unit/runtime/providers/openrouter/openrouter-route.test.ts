@@ -10,7 +10,7 @@ import {
 } from "../../../../../packages/runtime/src/providers/openrouter/routing.ts";
 import { parseOpenRouterKey } from "../../../../../packages/runtime/src/providers/openrouter/usage.ts";
 
-// Synthetic fixtures in the documented response shapes. Route label: offline-tested.
+// Synthetic fixtures in the documented response shapes.
 const NOW = Date.parse("2026-11-22T12:00:00Z"); // a Sunday
 const ACCOUNT = {
   provider: "openrouter",
@@ -436,11 +436,12 @@ describe("openrouter limits and errors", () => {
     );
     const events: { limits: { windows: { id: string }[]; blockedUntil: string | null } }[] = [];
     limited.accounts.onLimits((event) => events.push(event as never));
+    const sent = Date.now();
     expect(
       await requestChatCompletions(request(limited.provider), limited.provider.fetcher),
     ).toMatchObject({ status: "rejected", error: { kind: "rate-limited" } });
     expect(events[0]?.limits.windows[0]?.id).toBe("retry");
-    expect(Date.parse(events[0]?.limits.blockedUntil ?? "")).toBeGreaterThan(Date.now() + 30_000);
+    expect(Date.parse(events[0]?.limits.blockedUntil ?? "")).toBeGreaterThanOrEqual(sent + 45_000);
     expect(
       limitsFromHeaders({
         provider: "openrouter",

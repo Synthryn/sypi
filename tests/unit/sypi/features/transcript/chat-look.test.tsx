@@ -69,7 +69,6 @@ describe("chat settings are in the registry", () => {
     for (const id of ["composer.border", "ui.hints"]) {
       expect(SETTINGS.get(id)?.ui.tab, id).toBe("Composer");
     }
-    // The mock keeps the composer page to its look; the copy lives under Text & labels.
     for (const id of ["labels.composerPlaceholder", "ui.hintText"]) {
       expect(SETTINGS.get(id)?.ui.tab, id).toBe("Interface text");
     }
@@ -91,7 +90,7 @@ describe("chat.userAlign", () => {
     expect(right).toBeGreaterThan(40);
     await apply(m, { chat: { userAlign: "left" } });
     expect(columnOf(m, "hello")).toBeLessThan(10);
-    // Assistant prose sits flat on canvas at the gutter; the left-aligned user bubble adds 2 cols of inner padding.
+    // The left-aligned user bubble adds two cells of inner padding.
     expect(columnOf(m, "hello") - columnOf(m, "sure")).toBe(2);
   });
 });

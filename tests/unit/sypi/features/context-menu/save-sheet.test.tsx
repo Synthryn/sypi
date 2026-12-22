@@ -31,7 +31,7 @@ describe("saving a code block", () => {
     expect(m.view.frame()).not.toContain("Save code block");
   });
 
-  it("asks before replacing a file and refuses a name outside the workspace", async () => {
+  it("asks before replacing a file", async () => {
     const { m, workspace } = await mountSheet();
     writeFileSync(join(workspace, "a.ts"), "old");
     await m.view.user.type("a.ts");

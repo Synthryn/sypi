@@ -140,7 +140,7 @@ it("optional declarations stay absent until explicit host registration and disap
               usage: { input_tokens: 1, output_tokens: 0 },
             },
           },
-          // A reply with words: an empty one is nudged (0a713cf87) and would send more requests.
+          // An empty reply is nudged and would send more requests.
           { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
           { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Done." } },
           { type: "content_block_stop", index: 0 },

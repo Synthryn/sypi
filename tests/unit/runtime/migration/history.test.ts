@@ -132,7 +132,6 @@ describe("history import", () => {
     const outcome = await importHistory({ product: "claude-code", path: source, store: w.store });
     expect(outcome.status).toBe("imported");
     const { provenance, history } = await w.store.read(outcome.provenance.namespace);
-    // Branch structure and tool/message links survive.
     expect(history.nodes.map((node) => [node.id, node.parentId, node.role])).toEqual([
       ["u1", null, "user"],
       ["a1", "u1", "assistant"],
@@ -150,7 +149,6 @@ describe("history import", () => {
     const result = history.nodes[2]?.parts.find((part) => part.kind === "tool-result");
     expect(call).toMatchObject({ callId: "t1", name: "Bash" });
     expect(result).toMatchObject({ callId: "t1", text: "done", status: "recorded" });
-    // Fresh namespace; the source id is provenance, not identity.
     expect(provenance.namespace).toMatch(/^import-/u);
     expect(provenance.sourceSessionId).toBe("claude-src-1");
     expect(provenance.format).toEqual({
@@ -160,10 +158,8 @@ describe("history import", () => {
     });
     expect(provenance.historicalEffects).toBe("suppressed");
     expect(provenance.modelContext).toBe("not-admitted");
-    // The embedded image is copied by content address.
     expect(provenance.counts.attachmentsStored).toBe(1);
     expect(Buffer.from(await w.store.readAttachment(provenance.namespace, PNG_SHA))).toEqual(PNG);
-    // Provider-opaque state is marked non-portable and its bytes are not carried over.
     expect(history.nodes[1]?.parts).toContainEqual({
       kind: "nonportable",
       provider: "anthropic",
@@ -174,11 +170,9 @@ describe("history import", () => {
       expect(readFileSync(join(w.store.root, provenance.namespace, file), "utf8")).not.toContain(
         SIGNATURE,
       );
-    // A call with no recorded result stays unresolved: nothing re-ran, nothing was invented.
     expect(provenance.unresolvedToolCalls).toEqual([{ nodeId: "a1", callId: "t2", name: "Task" }]);
     expect(provenance.diagnostics.map((item) => item.code)).toContain("tool-result-missing");
     expect(existsSync(w.sentinel)).toBe(false);
-    // Unchanged original; repeat import is idempotent.
     expect(readFileSync(source)).toEqual(before.bytes);
     expect(statSync(source).mtimeMs).toBe(before.mtime);
     const again = await importHistory({ product: "claude-code", path: source, store: w.store });
@@ -203,7 +197,6 @@ describe("history import", () => {
     const hook = executables.find((entry) => entry.kind === "hook");
     expect(hook?.name).toBe("PreToolUse:Bash");
     expect(hook?.proposal).toMatch(/^No automatic conversion/u);
-    // The hook command text is neither executed nor kept.
     expect(JSON.stringify(outcome.provenance)).not.toContain("touch");
     expect(existsSync(w.sentinel)).toBe(false);
     expect(existsSync(join(w.root, "plugins"))).toBe(false);

@@ -23,8 +23,7 @@ describe("sypi --print refusals", () => {
     try {
       const streams = io();
       const rc = await run(runtime, ["--print", "go", "--json", "--allow", "command"], streams);
-      // Before, the refusal could not be journaled and the turn was reported as a cut-off reply. The
-      // turn goes on, but a run that was refused something did not do what it was asked.
+      // The turn goes on, but a run that was refused something did not do what it was asked.
       expect(streams.err).toContain("tool call refused: command:");
       expect(rc).toBe(1);
       const result = JSON.parse(streams.out) as { toolCalls: Record<string, unknown>[] };

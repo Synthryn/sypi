@@ -105,7 +105,6 @@ describe("onboarding bundles step", () => {
     const review = m.frame();
     expect(review).toContain("Review 3 plugins");
     for (const name of ["Alpha tools", "Beta tools", "Gamma tools"]) expect(review).toContain(name);
-    // Capabilities are displayed in plain language, never raw dot-notation keys.
     expect(review).toContain("Use alpha");
     expect(review).not.toContain("alpha.use");
     expect(await installedIds(source)).toEqual([]);

@@ -10,7 +10,7 @@ function cardBounds(frame: string): { readonly top: number; readonly bottom: num
   };
 }
 
-describe("Model Dialog loading, error, provider chips and fixed size (R5a)", () => {
+describe("Model Dialog loading, error, provider chips and fixed size", () => {
   it("shows Loading + Skeleton while pending, then keeps exact modal size when loaded and filtered", async () => {
     const base = seededSource();
     let resolveModels!: (value: ModelListing) => void;
@@ -47,7 +47,6 @@ describe("Model Dialog loading, error, provider chips and fixed size (R5a)", () 
     expect(m.view.getByRole("button", { name: "All", selected: true })).toBeTruthy();
     expect(cardBounds(loadedFrame)).toEqual(loadingBounds);
 
-    // Click the Alpha provider filter chip: narrows to Alpha models without changing modal size.
     await m.view.user.press(m.view.getByRole("button", { name: "Alpha", selected: false }));
     await m.settle();
     const alphaFrame = m.frame();
@@ -57,7 +56,6 @@ describe("Model Dialog loading, error, provider chips and fixed size (R5a)", () 
     expect(m.view.getByRole("button", { name: "Alpha", selected: true })).toBeTruthy();
     expect(cardBounds(alphaFrame)).toEqual(loadingBounds);
 
-    // Click All to restore every provider.
     await m.view.user.press(m.view.getByRole("button", { name: "All", selected: false }));
     await m.settle();
     const restoredFrame = m.frame();

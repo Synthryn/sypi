@@ -210,7 +210,7 @@ it("a compact request body that does not fit the window is never sent: the local
     const before = journaledCompaction(f.root);
     const second = await f.start("account-a", { nativeCompaction: "on" }, 20_000);
     expect(await second("Newest stays verbatim.", true)).toMatchObject({ status: "completed" });
-    // 1. The compact endpoint is not reached. 2. Nothing native is journaled. 3. The ordinary summary took over.
+    // The compact endpoint is not reached and nothing native is journaled; the ordinary summary takes over.
     expect(f.compactCalls()).toHaveLength(calls);
     const after = journaledCompaction(f.root);
     expect(after.nativeEffects).toBe(before.nativeEffects);

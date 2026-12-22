@@ -48,7 +48,6 @@ const receipt = {
   ownedTreeReconciled: true,
   invocationsReconciled: true,
 };
-// Fixture-only contracts, not a product handler or an executable extension.
 const echo = (value: unknown): boolean =>
   value !== null &&
   typeof value === "object" &&
@@ -351,7 +350,6 @@ it("host control deadlines and reservation failure preserve unknown ownership", 
 
 it("host reservations do not cap how many plugins run, for one profile or overall", () => {
   const ledger = new PluginHostReservationModel();
-  // Past the former 64-per-profile and 128-overall caps, with a refresh's candidate beside each.
   const ids = Array.from({ length: 300 }, (_, index) => `instance-${index}`);
   for (const instanceId of ids) ledger.reserve({ ...instance, instanceId });
   ledger.reserve({ ...instance, instanceId: "elsewhere", profileId: "other-profile" });
@@ -593,7 +591,7 @@ it("plugin request saturation retains cancellation control and duplicate identit
   model.retireModel(receipt);
 });
 
-it("review R1 state model does not advertise unimplemented route facilities", () => {
+it("the handshake offers no feature the state model does not implement", () => {
   const model = starting();
   const result = model.handshake(
     frame({

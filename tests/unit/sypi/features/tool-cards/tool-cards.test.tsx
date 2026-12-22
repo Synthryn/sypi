@@ -23,7 +23,6 @@ describe("tool cards", () => {
   });
 
   it("turns the running spinner, and holds its first glyph under reduced motion", async () => {
-    // The cards turn at the one spinner interval the activity line uses.
     const spinner = { tools: { spinnerFrames: "\u25d0\u25d3" }, intent: { spinnerMs: 400 } };
     const run = { id: "c1", name: "bash", input: "run a" };
     // Only the ticker's interval is faked: the frame it schedules and the render settle stay real.

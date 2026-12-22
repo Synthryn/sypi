@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
-import { call, message, responseParts } from "./private-provider.ts";
+import { call, message, reply, scriptedProvider } from "./private-provider.ts";
 
 const node = realpathSync(process.execPath);
 
@@ -19,24 +19,13 @@ const background = (script: string, why: string): string =>
     intent: null,
   });
 
-const reply = (responseId: string, output: readonly ControlObject[]) =>
-  new Response(responseParts(responseId, output).join(""), {
-    headers: { "content-type": "text/event-stream; charset=utf-8" },
-  });
-
 /**
  * Explicit contributor-only model fixture for the background jobs demo. Whatever the person types,
  * the model starts a build and a watcher as background commands (each asks for approval like any
  * command), waits for the first one to end, and reports. It never uses the network.
  */
 export function createJobsProviderFixture() {
-  const credentialReference = "private-fixture-credential";
-  const modelReference = "private-fixture-model";
-  const fetcher: typeof fetch = async (_input, init) => {
-    if (new Headers(init?.headers).get("authorization") !== "Bearer fixture-only-key")
-      throw new Error("fixture request did not use its selected credential");
-    if (typeof init?.body !== "string") throw new Error("fixture request has no body");
-    const text = init.body;
+  return scriptedProvider((text) => {
     const body = JSON.parse(text) as { readonly tools?: readonly ControlObject[] };
     const id = `fixture-jobs-${text.length}-${Date.now()}`;
     if (!body.tools?.some((tool) => tool["name"] === "wait"))
@@ -63,20 +52,5 @@ export function createJobsProviderFixture() {
     return reply(id, [
       message(`${id}-done`, "The build has finished; the watcher keeps running in the background."),
     ]);
-  };
-  return {
-    label: "Deterministic private fixture · no network",
-    credentialReference,
-    modelReference,
-    selection: {
-      accountId: "private-fixture-account",
-      apiKey: "fixture-only-key",
-      model: modelReference,
-    },
-    fetcher,
-    requests: () => 0,
-    firstResponseEnded: () => true,
-    releaseFirstResponse: () => undefined,
-    firstRequestStarted: Promise.resolve(),
-  };
+  });
 }

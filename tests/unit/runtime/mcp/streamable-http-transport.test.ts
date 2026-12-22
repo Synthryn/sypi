@@ -921,7 +921,6 @@ it("modern HTTP receives request-scoped SSE and closes a final response without 
     });
     expect(parseRpcEnvelope(await real.receive())).toMatchObject({ id: "stream" });
     await cancelled.promise;
-    // A new explicit request is permitted after the old response stream is closed.
     await real.send(modernRequest("tools/list", "next"));
     expect(parseRpcEnvelope(await real.receive())).toMatchObject({
       kind: "notification",

@@ -562,7 +562,6 @@ function installSkewedClock(): void {
 
 interface Turn {
   readonly prompt: string;
-  /** How long the person takes to allow each file edit, which the edit card reads as its duration. */
   readonly steps: readonly (Step & { file?: File })[];
 }
 
@@ -833,11 +832,12 @@ async function runStopped(
     ).runtime.projection.identity.sessionId;
     let rpcSerial = 0;
     const rpc = async (method: string, params: ControlObject = {}) => {
-      const reply0 = parseRpcEnvelope(
+      const response = parseRpcEnvelope(
         await connection.sendFrame(encodeRpcRequest(method, `mockup-stop-${++rpcSerial}`, params)),
       );
-      if (reply0.kind !== "response" || "error" in reply0) throw new Error(JSON.stringify(reply0));
-      return reply0.result as Record<string, unknown>;
+      if (response.kind !== "response" || "error" in response)
+        throw new Error(JSON.stringify(response));
+      return response.result as Record<string, unknown>;
     };
     const held = new Promise<void>((resolve) => (onHold = resolve));
     steps.push(

@@ -19,7 +19,6 @@ async function withHistory(settings: Record<string, Record<string, unknown>> = {
   return m;
 }
 
-/** Records what the edit actions are asked, standing in for the prompt-history feature. */
 function spyOnEdit(m: Mounted) {
   const resent: string[] = [];
   let cancelled = 0;

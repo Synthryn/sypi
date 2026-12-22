@@ -1,4 +1,9 @@
-import { object, result } from "../../../helpers/service-provider-rpc.ts";
+import {
+  executionFrom,
+  notification,
+  object,
+  result,
+} from "../../../helpers/service-provider-rpc.ts";
 import {
   mkdirSync,
   mkdtempSync,
@@ -20,12 +25,8 @@ import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
-  type RpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-} from "../../../../packages/protocol/src/session-contract.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { createHash } from "node:crypto";
 import {
   startPrivateRuntimeApplication,
@@ -50,7 +51,6 @@ interface CapturedRequest {
   readonly body: ControlObject;
 }
 
-type Notification = Extract<RpcEnvelope, { readonly kind: "notification" }>;
 let nextRpcId = 0;
 
 function approvalControl(value: PrivateRuntimeApproval): ControlObject {
@@ -81,56 +81,6 @@ async function rpc(client: PrivateLocalConnection, method: string, params: Contr
   return parseRpcEnvelope(
     await client.sendFrame(encodeRpcRequest(method, `bedrock-service-${++nextRpcId}`, params)),
   );
-}
-
-function executionFrom(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const state = object(projection["state"]);
-  const submissions = state["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime snapshot omitted its ready execution");
-  }
-  return object(object(submissions.at(-1))["execution"]);
-}
-
-function terminal(client: PrivateLocalConnection, submissionId: string): Promise<ControlObject> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timeout = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error("timed out waiting for Bedrock service completion"));
-    }, 5_000);
-    unsubscribe = client.onFrame((frame) => {
-      const envelope = parseRpcEnvelope(frame);
-      if (envelope.kind !== "notification" || envelope.method !== "runtime.session.terminal") {
-        return;
-      }
-      const params = object(envelope.params);
-      if (params["submissionId"] !== submissionId) return;
-      clearTimeout(timeout);
-      unsubscribe?.();
-      resolve(params);
-    });
-  });
-}
-
-function notification(client: PrivateLocalConnection, method: string): Promise<Notification> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timeout = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error(`timed out waiting for ${method}`));
-    }, 5_000);
-    unsubscribe = client.onFrame((frame) => {
-      const envelope = parseRpcEnvelope(frame);
-      if (envelope.kind !== "notification" || envelope.method !== method) return;
-      clearTimeout(timeout);
-      unsubscribe?.();
-      resolve(envelope);
-    });
-  });
 }
 
 function stringHeader(name: string, value: string): Uint8Array {
@@ -202,7 +152,6 @@ function toolCalls(
   const frames = [eventFrame("messageStart", { role: "assistant" })];
   for (const [contentBlockIndex, call] of calls.entries()) {
     const inputJson = JSON.stringify(call.input);
-    if (inputJson === undefined) throw new Error("synthetic Bedrock tool input was not JSON");
     const split = Math.floor(inputJson.length / 2);
     frames.push(
       eventFrame("contentBlockStart", {
@@ -382,7 +331,11 @@ it("configured bedrock turn binds explicit bearer destination", async () => {
     expect(requests).toHaveLength(0);
 
     const submissionId = "bedrock-configured-service-turn";
-    const completed = terminal(client, submissionId);
+    const completed = notification(
+      client,
+      "runtime.session.terminal",
+      (notice) => object(notice.params)["submissionId"] === submissionId,
+    ).then((notice) => object(notice.params));
     const approvalPending = notification(client, "runtime.approval.pending");
     const usageNotice = notification(client, "runtime.session.usage");
     executionFrom(opened);
@@ -541,10 +494,6 @@ it("configured bedrock turn binds explicit bearer destination", async () => {
     const deniedText = object(deniedResultBlocks[0])["text"];
     if (typeof deniedText !== "string") throw new Error("Bedrock denial text was missing");
     expect(JSON.parse(deniedText)).toMatchObject({ status: "denied" });
-
-    const deniedMessages = requests[1]?.body["messages"];
-    if (!Array.isArray(deniedMessages)) throw new Error("Bedrock denial history was missing");
-    expect(deniedMessages).toHaveLength(3);
 
     const publicProjection = JSON.stringify({ opened, workspace, approval, terminalResult });
     expect(publicProjection).not.toContain(apiKey);

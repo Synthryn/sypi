@@ -21,9 +21,6 @@ const dataDirectory = (stateDirectory: string) =>
       .digest("hex"),
   );
 
-/** Once the activation has settled its hold is gone, so closing generations must resolve at once. */
-const released = (generations: PluginGenerationRegistry) =>
-  Promise.race([generations.close().then(() => "released"), delay(1_500).then(() => "stuck")]);
 const LONG = { timeout: 30_000 };
 
 it(
@@ -53,7 +50,6 @@ it(
         });
         const review = await management.review("user", update.artifactPath, update.sha256);
         const approval = management.approve("user", review.reviewId, "profile");
-        // The marker file is the authority; poll it rather than trust fs.watch under load.
         while (!existsSync(join(directory, "migration-ready"))) await delay(25);
         let closed = 0;
         const first = runtime.close().then(() => closed++);
@@ -62,7 +58,7 @@ it(
         expect(closed).toBe(0);
         writeFileSync(join(directory, "migration-release"), "go");
         await Promise.allSettled([approval]);
-        expect(await released(runtime.generations)).toBe("released");
+        await runtime.generations.close();
         await Promise.all([first, second]);
         expect(closed).toBe(2);
         expect(readFileSync(join(directory, "migration-input.txt"), "utf8")).toBe("migrated: old");
@@ -125,7 +121,7 @@ it(
           const closing = runtime.close();
           barrier.emit("release");
           await expect(approval).rejects.toMatchObject({ message: CLOSING });
-          expect(await released(runtime.generations)).toBe("released");
+          await runtime.generations.close();
           await closing;
         } finally {
           barrier.emit("release");

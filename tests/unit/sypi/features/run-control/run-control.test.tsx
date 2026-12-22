@@ -128,7 +128,6 @@ describe("stop", () => {
     expect(run.view().phase).toBe("running");
     expect(await run.handlers["run.stop"]()).toEqual({ ok: true });
     expect(control.stops).toBe(1);
-    // The request was acknowledged, the run has not ended: still stopping.
     expect(run.view().phase).toBe("stopping");
     expect(await run.handlers["run.stop"]()).toEqual({ ok: false, reason: "already stopping" });
     expect(control.stops).toBe(1);
@@ -264,7 +263,7 @@ describe("stop slot", () => {
     installFeatures({ slots, client, app, config: configStore, actions }, [feature]);
     const theme = catalog.get("synthryn");
     if (theme === undefined) throw new Error("theme missing");
-    const view = await render(
+    return render(
       <SlotsProvider value={slots}>
         <EnvironmentProvider value={{ theme, config: configStore.get(), actions, graphics: false }}>
           <Slot id="stop" />
@@ -272,7 +271,6 @@ describe("stop slot", () => {
       </SlotsProvider>,
       { columns: 60, rows: 4, tailwind: { theme: tailwindThemeCss(theme) } },
     );
-    return view;
   }
 
   it("draws what the runtime has confirmed, in the user's words", async () => {
@@ -294,7 +292,7 @@ describe("stop slot", () => {
       expect(view.frame()).not.toContain("Stopped");
       finish(harness.push, "cancelled");
       await view.user.advanceTime(50);
-      // "Stopped" is the reply's footnote now; this line goes quiet until a continue is offered.
+      // The reply's footnote says "Stopped"; this line stays quiet until a continue is offered.
       expect(view.frame()).not.toContain("Winding down");
       expect(view.frame()).not.toContain("Stopped");
     } finally {

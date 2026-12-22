@@ -52,7 +52,7 @@ describe("child work status", () => {
     expect(isChildWorkStatus({ ...status, ...extra })).toBe(false);
   });
 
-  it("still requires every original field", () => {
+  it("requires every base field", () => {
     const { retirement: _retirement, ...missing } = status;
     expect(isChildWorkStatus(missing)).toBe(false);
   });

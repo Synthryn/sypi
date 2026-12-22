@@ -1,5 +1,5 @@
 import { setTimeout as tick } from "node:timers/promises";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GoalControl } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { lateRuntime } from "../../testing/late-session.ts";
 import { mountFeature } from "../testing.tsx";
@@ -38,8 +38,9 @@ describe("features that read a runtime capability when they install", () => {
     await mounted.settle();
     expect(mounted.view.frame()).not.toContain("Migrate billing");
     await t.attach();
-    await tick(60);
-    await mounted.settle();
-    expect(mounted.view.frame()).toContain("Migrate billing");
+    await vi.waitFor(async () => {
+      await mounted?.settle();
+      expect(mounted?.view.frame()).toContain("Migrate billing");
+    });
   });
 });

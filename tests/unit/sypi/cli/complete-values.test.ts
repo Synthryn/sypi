@@ -21,28 +21,6 @@ const printed = async (args: string[]): Promise<{ code: number; out: string }> =
   }
 };
 
-it("lists themes and model roles one per line, and nothing for a state with no sessions", async () => {
-  const home = mkdtempSync(join(tmpdir(), "sypi-complete-"));
-  const previous = process.env["SYPI_HOME"];
-  process.env["SYPI_HOME"] = home;
-  try {
-    const themes = await printed(["themes"]);
-    expect(themes.code).toBe(0);
-    expect(themes.out.split("\n")).toContain("synthryn");
-    expect((await printed(["models"])).out.split("\n")).toContain("fast");
-    expect(await printed(["profiles"])).toEqual({ code: 0, out: "" });
-    expect(await printed(["sessions", "--state-directory", join(home, "none")])).toEqual({
-      code: 0,
-      out: "",
-    });
-    expect(await printed(["bogus"])).toEqual({ code: 0, out: "" });
-  } finally {
-    if (previous === undefined) delete process.env["SYPI_HOME"];
-    else process.env["SYPI_HOME"] = previous;
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
 const withHome = async (body: (home: string) => Promise<void>): Promise<void> => {
   const home = mkdtempSync(join(tmpdir(), "sypi-complete-"));
   const previous = process.env["SYPI_HOME"];
@@ -55,6 +33,21 @@ const withHome = async (body: (home: string) => Promise<void>): Promise<void> =>
     rmSync(home, { recursive: true, force: true });
   }
 };
+
+it("lists themes and model roles one per line, and nothing for a state with no sessions", async () => {
+  await withHome(async (home) => {
+    const themes = await printed(["themes"]);
+    expect(themes.code).toBe(0);
+    expect(themes.out.split("\n")).toContain("synthryn");
+    expect((await printed(["models"])).out.split("\n")).toContain("fast");
+    expect(await printed(["profiles"])).toEqual({ code: 0, out: "" });
+    expect(await printed(["sessions", "--state-directory", join(home, "none")])).toEqual({
+      code: 0,
+      out: "",
+    });
+    expect(await printed(["bogus"])).toEqual({ code: 0, out: "" });
+  });
+});
 
 it("lists real sessions as id and title, and profiles by directory name, either spelling of the flag", async () => {
   await withHome(async (home) => {

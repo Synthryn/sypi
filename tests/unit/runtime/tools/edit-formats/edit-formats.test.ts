@@ -97,7 +97,6 @@ describe("patch", () => {
     const result = applyEdit("patch", text, diff, { fuzzy: { threshold: 1 } });
     if (!result.ok) throw new Error(result.reason);
     expect(result.text).toBe("function f() {\n\tconst a = 1;\n    const b = 3;\n\treturn a;\n}\n");
-    // Without the option the same hunk is not found.
     expect(refused("patch", text, diff)).toMatch(/does not apply/u);
   });
 
@@ -157,7 +156,6 @@ describe("search/replace", () => {
     expect(run("  A\nB\nC\n", "A\nB\nC", "A\nC")).toBe("  A\nC\n");
     expect(run("x\n  A\nB\nC", "A\nB\nC", "A\nB")).toBe("x\n  A\nB");
     expect(run("x\n  A\nB\nC", "A\nB\nC", "A")).toBe("x\n  A");
-    // Control: the exact match gives the same line structure.
     expect(run("A\nB\nC\n", "A\nB\nC", "A\nC")).toBe("A\nC\n");
   });
 

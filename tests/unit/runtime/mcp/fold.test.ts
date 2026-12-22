@@ -86,17 +86,14 @@ it("a folded server lists its tools, and each call asks for the tool behind it",
       status: "completed",
       value: { name: "write" },
     });
-    // Listing and describing never ask or call a server.
     expect(asked).toEqual([]);
 
-    // A call to an ungranted tool asks about that tool, and a refusal runs nothing.
     expect((await run({ action: "call", tool: "write", arguments: { path: "a" } })).status).toBe(
       "denied",
     );
     expect(asked).toEqual(["write"]);
     expect(ran).toEqual([]);
 
-    // Granting that exact call lets it through without a prompt, as for an unfolded tool.
     await grantConsent(
       service,
       execution,
@@ -129,7 +126,6 @@ it("a folded server lists its tools, and each call asks for the tool behind it",
     expect(ran).toEqual(["write"]);
     expect(asked).toEqual(["write"]);
 
-    // A tool the server does not have is not found, and nothing runs.
     expect(await run({ action: "call", tool: "nope", arguments: {} })).toEqual({
       status: "completed",
       value: { found: false },

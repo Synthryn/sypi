@@ -135,6 +135,7 @@ describe("portable plugin views", () => {
     await press(m, /^Ready$/u);
     expect(fake.actions.at(-1)?.value).toEqual({ kind: "choice", optionId: "ready" });
   });
+
   it("Enter in an input sends its text like the apply button", async () => {
     const fake = fakeViews();
     fake.set({ deliveries: [delivery({ root: PREFERENCES, kind: "form" })] });

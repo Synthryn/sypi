@@ -63,8 +63,8 @@ export function json(
   });
 }
 
-/** An unsigned token shaped like an identity token; claims are synthetic. */
 const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+/** An unsigned token shaped like an identity token; claims are synthetic. */
 export function fakeIdToken(claims: Record<string, unknown>): string {
   return `${part({ alg: "none" })}.${part(claims)}.`;
 }

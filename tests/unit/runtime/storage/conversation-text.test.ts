@@ -65,7 +65,7 @@ it("canonical message pages preserve scope and a stable text cut", async () => {
     for (const foreign of foreignScopes) await record(journal, foreign, "foreign text");
     const initial = await journal.pageConversationText(scope);
     if (initial === undefined) throw new Error("expected admitted conversation text page");
-    expect(initial?.nextCursor).toBeTypeOf("string");
+    expect(initial.nextCursor).toBeTypeOf("string");
     await journal.conversation.appendRecord({
       ...scope,
       recordId: "later",
@@ -119,7 +119,7 @@ it("canonical message cursors reject forged foreign stale and malformed pages", 
     await record(journal, scope, "hello");
     const page = await journal.pageConversationText(scope);
     if (page === undefined) throw new Error("expected admitted conversation text page");
-    expect(page?.messages[0]?.text).toBe("hello");
+    expect(page.messages[0]?.text).toBe("hello");
     const cursor = page.cursor;
     await expect(
       journal.pageConversationText(scope, `${cursor[0] === "A" ? "B" : "A"}${cursor.slice(1)}`),

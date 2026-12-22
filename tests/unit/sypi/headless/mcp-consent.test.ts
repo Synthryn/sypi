@@ -52,7 +52,7 @@ function withPrompts(runtime: Runtime, refuseAllow = false) {
     const approval = {
       approvalId: id,
       tool: "search",
-      arguments: { query: "ponytail" },
+      arguments: { query: "otter" },
       execution: { runId: runOf },
       selector: { family: "mcp", serverIdentity: "sha256:docs", tool: "search" },
       ...extra,
@@ -86,7 +86,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     expect(request).toMatchObject({
       tool: "search",
       scope: "once",
-      arguments: '{"query":"ponytail"}',
+      arguments: '{"query":"otter"}',
     });
     session.input.send({ type: "approval_answer", id: 1, approvalId: "p1", choice: "once" });
     await session.next({ type: "response", command: "approval_answer", id: 1 });
@@ -205,8 +205,9 @@ describe("sypi --mode ndjson MCP consent", () => {
     await running(session);
     await started(rig);
     session.input.end();
-    // The run hangs, so the session is still waiting on it; by now it has seen the input end.
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await session.input.readToEnd;
+    // The run's loop sees the end a few microtasks later.
+    await new Promise((resolve) => setImmediate(resolve));
     rig.raise("late");
     await vi.waitFor(() => expect(rig.decided).toEqual([["late", false]]));
     await session.next({ type: "done", ok: false });

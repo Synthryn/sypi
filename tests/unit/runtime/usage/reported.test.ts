@@ -104,7 +104,6 @@ it("times a request from its send to its first answer text and forwards the prog
     timer.onProgress("lo");
     expect(timer.timing()).toEqual({ startedAtMs: 1_000, firstTokenAtMs: 1_400 });
     expect(seen).toEqual(["", "hel", "lo"]);
-    // Without a caller callback it still times.
     expect(() => timeRequest().onProgress("x")).not.toThrow();
   } finally {
     vi.useRealTimers();

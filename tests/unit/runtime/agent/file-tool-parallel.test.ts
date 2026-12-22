@@ -125,7 +125,6 @@ it("refuses an image read when the profile withholds images and allows it otherw
   inline.gates.get("i")?.();
   expect((await batch).toolResults[0]?.result).toMatchObject({ status: "completed" });
 
-  // Text files are unaffected by the setting.
   const text = rig("withhold");
   const textBatch = executeFileToolBatch(text.admitted, [read("t", "notes.txt")]);
   await settle();

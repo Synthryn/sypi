@@ -13,8 +13,6 @@ import type { ControlObject } from "../../../../packages/protocol/src/session-co
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
 
-// A window names the folder it works in when it opens; one runtime serves windows in different folders.
-
 type Reply = { result: ControlObject } | { error: { code: number; message: string } };
 
 interface Fixture {

@@ -21,6 +21,8 @@ const watcher = (source: "text" | "tool-input" = "text") => ({
       : { decision: "allow" },
 });
 
+const tick = () => new Promise<void>((done) => setImmediate(done));
+
 /** A fake provider: streams `pieces` through the guard until the guard's signal stops it. */
 async function stream(
   guard: ReturnType<typeof guardRound>,
@@ -35,7 +37,7 @@ async function stream(
     if (into === "text") guard.onProgress?.((text += piece));
     else guard.onToolInput?.(piece);
     // The provider keeps reading while the plugin answers.
-    await new Promise((done) => setTimeout(done, 5));
+    await tick();
   }
   return sent;
 }
@@ -99,7 +101,7 @@ it("leaves a clean reply alone, and a person's stop", async () => {
     guard,
     Array.from({ length: 30 }, (_, i) => `Sentence ${i} ${"w".repeat(i)} ok. `),
   );
-  await new Promise((done) => setTimeout(done, 30));
+  await guard.settle();
   expect(guard.tripped()).toBe(false);
   expect(guard.signal?.aborted).toBe(false);
 
@@ -159,13 +161,13 @@ it("costs nothing without a watching plugin, and a failing one is dropped", asyn
   expect(guard.tripped()).toBe(false);
 });
 
-/** Answers `delay` ms late, like a plugin that is slower than the provider's stream. */
-const slow = (delay: number, source: "text" | "tool-input" = "text") => {
+/** Answers once `answer` resolves, like a plugin that is slower than the provider's stream. */
+const slow = (answer: () => Promise<void> = tick, source: "text" | "tool-input" = "text") => {
   const rule = watcher(source);
   return {
     ...rule,
     handle: async (input: Record<string, unknown>) => {
-      await new Promise((done) => setTimeout(done, delay));
+      await answer();
       return rule.handle(input);
     },
   };
@@ -178,7 +180,7 @@ async function runsTool(guard: ReturnType<typeof guardRound>) {
 }
 
 it("honours an abort that the plugin answers after the stream ended, and a tool does not run", async () => {
-  const { admitted } = fixture([slow(40, "tool-input")]);
+  const { admitted } = fixture([slow(tick, "tool-input")]);
   const guard = guardRound(admitted, "req", undefined, undefined);
   // Whole arguments arrive at once, as with generate-content; the answer comes later.
   guard.onToolInput?.('{"cmd":"FORBIDDEN rm -rf"}');
@@ -196,7 +198,7 @@ it("honours an abort that the plugin answers after the stream ended, and a tool 
   ).toBe("retry");
   expect(notes.join()).toContain("Do not write that.");
 
-  const clean = fixture([slow(40, "tool-input")]);
+  const clean = fixture([slow(tick, "tool-input")]);
   const control = guardRound(clean.admitted, "req", undefined, undefined);
   control.onToolInput?.('{"cmd":"ls"}');
   expect(await runsTool(control)).toBe(true);
@@ -216,14 +218,17 @@ it("catches a match in the last few characters, which no periodic question cover
 });
 
 it("drops an answer that arrives after the round was accepted, so a later loop stop is not a plugin abort", async () => {
-  const { admitted } = fixture([slow(30)]);
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  const { admitted } = fixture([slow(() => answered)]);
   const person = new AbortController();
   const late = guardRound(admitted, "req1", person.signal, undefined);
   late.onProgress?.("x FORBIDDEN y and more text");
   // Round ends without waiting (the person stopped it); the plugin answers afterwards.
   person.abort();
   await late.settle();
-  await new Promise((done) => setTimeout(done, 60));
+  answer();
+  await tick();
 
   const looping = guardRound(admitted, "req2", undefined, undefined);
   looping.onProgress?.("do the same thing again. ".repeat(40));
@@ -243,7 +248,7 @@ it("drops an answer that arrives after the round was accepted, so a later loop s
 });
 
 it("forgets an abort whose round was retried without absorbing it, so a later loop stop is not a plugin abort", async () => {
-  const { admitted } = fixture([slow(10)]);
+  const { admitted } = fixture([slow()]);
   const overflowed = guardRound(admitted, "req1", undefined, undefined);
   overflowed.onProgress?.("x FORBIDDEN y");
   await overflowed.settle();

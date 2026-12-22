@@ -135,7 +135,6 @@ describe("layout changes", () => {
     expect(right.find((s) => s.slot === "right")?.contents).toEqual([{ ...one, expanded: false }]);
     expect(right.find((s) => s.slot === "left")?.contents).toEqual([two]);
     expect(changeLayout(right, one, "remove").some((s) => s.slot === "right")).toBe(false);
-    // The input is not modified.
     expect(start[0]?.contents).toEqual([one, two]);
   });
 

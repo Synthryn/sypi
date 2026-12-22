@@ -283,7 +283,7 @@ it("conversation contributor identities preserve old receipts and reject unsafe 
     const user = trusted.contributors.find((entry) => entry.redacted.kind === "user-message");
     if (!user) throw new Error("missing trusted user contributor");
     expect(user.sourceId).toBe(`conversation-v1:${profileId}:1`);
-    expect(user?.checksum).toBe(
+    expect(user.checksum).toBe(
       generic.contributors.find((entry) => entry.redacted.kind === "user-message")?.checksum,
     );
     expect((await capture({ ...admitted }, "copied")).contributors).toMatchObject([
@@ -330,9 +330,9 @@ it("conversation contributor identities preserve old receipts and reject unsafe 
       (entry) => entry.redacted.kind === "user-message",
     );
     expect(changedUsers).toHaveLength(2);
-    expect(changedUsers[0]?.sourceId).toBe(user?.sourceId);
-    expect(changedUsers[1]?.sourceId).not.toBe(user?.sourceId);
-    expect(changedUsers[1]?.checksum).toBe(user?.checksum);
+    expect(changedUsers[0]?.sourceId).toBe(user.sourceId);
+    expect(changedUsers[1]?.sourceId).not.toBe(user.sourceId);
+    expect(changedUsers[1]?.checksum).toBe(user.checksum);
     const otherId = "87654321-4321-4321-8321-cba987654321";
     expect(catalog.createProfile(otherId, "Other generated profile").status).toBe("created");
     const otherScope = {

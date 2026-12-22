@@ -1,8 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
@@ -21,10 +20,8 @@ afterEach(() => {
   for (const w of watches.splice(0)) w.stop();
   for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
 });
-const until = async (done: () => boolean): Promise<void> => {
-  for (let tries = 0; tries < 300 && !done(); tries++) await sleep(10);
-  expect(done()).toBe(true);
-};
+const until = (done: () => boolean): Promise<void> =>
+  vi.waitFor(() => expect(done()).toBe(true), { timeout: 3000 });
 const readable = (t?: { colors: Record<string, string> }) =>
   contrast(t?.colors["accent"] ?? "", t?.colors["canvas"] ?? "") >= 4.5;
 const row = (role: string): number => FLAT.findIndex((entry) => entry.role === role);

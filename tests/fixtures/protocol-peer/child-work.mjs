@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 
-/** Exercises negotiated effects from a real plugin process, not a host-side child mock. */
 const REFUSALS = {
   "worktree isolation is not available": "refused-isolation-off",
 };

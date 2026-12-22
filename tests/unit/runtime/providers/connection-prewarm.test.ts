@@ -129,7 +129,6 @@ test("prewarm asks for the profile's model under the session's own key without r
     "fetch",
     vi.fn(async () => new Response(null, { status: 401 })),
   );
-  resetPrewarmForTesting();
   const { ctx, session: held } = session();
   ctx.requestTuning = { connectionPrewarm: true };
   const asked = vi.fn<(...args: unknown[]) => unknown>(() => ctx.providers[0]);

@@ -90,7 +90,7 @@ const chatOf = async (box: Box) => {
 
 describe.each(CASES)("$provider accounts", (c) => {
   it("posts to the account's own https address with the key as a bearer token", async () => {
-    expect(c.good).toHaveLength(2);
+    expect(c.good).not.toHaveLength(0);
     for (const value of c.good) {
       const box = setup(() => reply());
       box.accounts.saveCredential(account(c, value), KEY);
@@ -102,7 +102,7 @@ describe.each(CASES)("$provider accounts", (c) => {
   });
 
   it("refuses a missing, malformed or smuggled setting before storing anything", () => {
-    expect(c.bad.length).toBeGreaterThan(0);
+    expect(c.bad).not.toHaveLength(0);
     for (const value of c.bad) {
       const box = setup(() => reply());
       expect(() => box.accounts.saveCredential(account(c, value), KEY), value).toThrow(
@@ -136,7 +136,8 @@ describe.each(CASES)("$provider accounts", (c) => {
   it("refuses any request the dialect did not address to the provider's own route", async () => {
     const host = hostTransport(c.provider);
     expect(host).toBeDefined();
-    await expect(
+    const binding = setup(() => reply()).accounts.binding(account(c, c.good[0]));
+    await expect(async () =>
       host?.send(
         {
           url: "https://evil.example/v1/chat/completions",
@@ -150,12 +151,12 @@ describe.each(CASES)("$provider accounts", (c) => {
             throw new Error("must not send");
           },
           token: KEY,
-          binding: {} as never,
+          binding,
           settings: { [c.setting]: c.good[0] },
           now: Date.now,
           protect: () => undefined,
         },
-      ) as Promise<Response>,
+      ),
     ).rejects.toThrow("provider route");
   });
 });

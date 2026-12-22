@@ -266,7 +266,7 @@ describe("todo reminders", () => {
     todos.apply(todoSessionKey(identity), {
       op: "init",
       phases: [{ name: "Work", items }],
-    } as never);
+    });
     configureRunTools(t.journal, new RunTools({ todos, heartbeatMs: 0 }));
     return t;
   }

@@ -37,7 +37,7 @@ const workerTypes = strings(
 it("accepts every request type the host posts and the worker handles", () => {
   expect(hostTypes.length).toBeGreaterThan(30);
   for (const type of hostTypes) expect(isJournalRequest({ id: 1, type }), type).toBe(true);
-  expect([...hostTypes].toSorted()).toEqual([...workerTypes].toSorted());
+  expect(hostTypes.toSorted()).toEqual(workerTypes.toSorted());
 });
 
 it("rejects a request with an unknown type or a bad id", () => {

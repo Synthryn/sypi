@@ -99,7 +99,6 @@ it("filtered recorded-session pages return current latest user metadata only", a
       // Another client instance of the same authenticated owner is included.
       ["foreign-session", "foreign-request", expect.any(String), "foreign-profile", "pending"],
     ]);
-    expect(all.sessions.length).toBeGreaterThan(0);
     expect(all.sessions.every((row) => row.identity.runtimeId === f.identity.runtimeId)).toBe(true);
     expect(JSON.stringify(all)).not.toContain("private request");
     expect(JSON.stringify(all)).not.toContain("private request-new");

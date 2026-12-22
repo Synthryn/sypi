@@ -177,7 +177,7 @@ it("agent commands start without a pager or prompt, and a user's value or a call
     assert.equal(asked, 1);
     assert.equal((await run("not-agent", probe("c8"), false))["rc"], null);
   } finally {
-    await journal.close?.();
+    await journal.close();
     rmSync(temporary, { recursive: true, force: true });
   }
 });

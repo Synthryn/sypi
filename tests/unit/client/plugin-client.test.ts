@@ -190,7 +190,7 @@ it("plugin client validates command and snapshot responses and subscribes before
   expect(calls.at(-1)).toBe("client.session.unsubscribe");
 });
 
-it("plugin management refuses malformed state and removal receipts beside a valid control", async () => {
+it("plugin management refuses malformed state and removal receipts", async () => {
   let result: unknown = { generation: "generation", packages: [] };
   const calls: unknown[] = [];
   const client = pluginManagementMethods(async (method, params) => {
@@ -387,7 +387,7 @@ it("plugin client acts on a repair that arrives before the subscribe reply is re
   expect(errors).toEqual([new Error("contribution subscription requires repair")]);
 });
 
-it("plugin management refuses a destination whose optional field has the wrong type beside a valid control", async () => {
+it("plugin management refuses a destination whose optional field has the wrong type", async () => {
   const destination = {
     id: "d1",
     revision: "r1",

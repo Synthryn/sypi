@@ -84,10 +84,7 @@ async function mount(
   return { ...m, opened, open };
 }
 
-/**
- * Rows from the sheet's title to the last row it shows. The cell route draws a tall fill without
- * edges, so the list is made longer than any sheet: its clipped last row is the sheet's bottom.
- */
+/** Rows from the title to the bottom; the overfull list's clipped last row is the sheet's edge. */
 const rowsOf = (frame: string) => {
   const lines = frame.split("\n");
   const first = lines.findIndex((line) => line.includes("Hotkeys"));
@@ -113,7 +110,6 @@ describe("shortcut sheet", () => {
     for (const text of ["Hotkeys", "Global", "New session", "Ctrl+N", "Shift+Enter", "Ctrl+E"]) {
       expect(frame).toContain(text);
     }
-    // Slash-only commands belong to the palette, not to this sheet.
     expect(frame).not.toContain("/new");
     expect(frame).not.toContain("Plugin go");
     expect(frame).toContain("F1");
@@ -153,7 +149,7 @@ describe("shortcut sheet", () => {
     expect(m.view.frame()).toContain("No matching shortcuts");
   });
 
-  it("follows the settings: heading", async () => {
+  it("takes its heading from the settings", async () => {
     const m = await mount({ cheatsheet: { title: "All keys" } });
     await m.open();
     expect(m.view.frame()).toContain("All keys");
@@ -208,7 +204,7 @@ describe("shortcut sheet content", () => {
     expect(keysAt(3)).toEqual(["Ctrl+A", "Ctrl+B", "Ctrl+C"]);
   });
 
-  it("formats chords", () => {
+  it("writes chords with capitalised keys and short key names", async () => {
     expect(chordLabel("alt+pagedown")).toBe("Alt+PgDn");
     expect(chordLabel("f6")).toBe("F6");
   });

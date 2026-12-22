@@ -361,7 +361,7 @@ it("command mode persistence remains bound to the requested profile during a swi
     if (typeof profileA !== "string" || typeof profileB !== "string")
       throw new Error("profile identities unavailable");
     pending = rpc(user, "client.command.approval.mode.set", { mode: "approve-all" });
-    await waitForBarrier(modeCommitted, "command mode committed");
+    await modeCommitted;
     result(await rpc(control, "client.profile.select", { profileId: profileB }));
     releaseMode();
     result(await pending);
@@ -1841,44 +1841,22 @@ function fetcher(format: Format, first: HeldResponse, requests: CapturedRequest[
 
 function notificationReader(client: PrivateLocalConnection) {
   const queue: Notification[] = [];
-  const waiting: {
-    method: string;
-    resolve: (value: Notification) => void;
-    timer: ReturnType<typeof setTimeout>;
-  }[] = [];
+  const waiting: { method: string; resolve: (value: Notification) => void }[] = [];
   const unsubscribe = client.onFrame((frame) => {
     const parsed = parseRpcEnvelope(frame);
     if (parsed.kind !== "notification") return;
     const index = waiting.findIndex((item) => item.method === parsed.method);
     if (index < 0) queue.push(parsed);
-    else {
-      const [item] = waiting.splice(index, 1);
-      if (item) {
-        clearTimeout(item.timer);
-        item.resolve(parsed);
-      }
-    }
+    else waiting.splice(index, 1)[0]?.resolve(parsed);
   });
   return {
     wait(method: string): Promise<Notification> {
       const index = queue.findIndex((item) => item.method === method);
       if (index >= 0) return Promise.resolve(queue.splice(index, 1)[0] as Notification);
-      return new Promise((resolve, reject) => {
-        const entry = {
-          method,
-          resolve,
-          timer: setTimeout(() => {
-            const waitingIndex = waiting.findIndex((item) => item.resolve === resolve);
-            if (waitingIndex >= 0) waiting.splice(waitingIndex, 1);
-            reject(new Error(`timed out waiting for ${method}`));
-          }, 4_000),
-        };
-        waiting.push(entry);
-      });
+      return new Promise((resolve) => waiting.push({ method, resolve }));
     },
     close(): void {
       unsubscribe();
-      for (const item of waiting) clearTimeout(item.timer);
       waiting.splice(0);
       queue.splice(0);
     },
@@ -1899,25 +1877,8 @@ function result(envelope: RpcEnvelope): ControlValue {
   return envelope.result;
 }
 
-async function waitForBarrier(promise: Promise<void>, name: string): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      promise,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error(`${name} barrier was not reached`)), 5_000);
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-}
-
 function executionOf(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = parseControlFrame(new TextEncoder().encode(frame)).value;
-  const snapshotProjection = object(projection);
+  const snapshotProjection = sessionProjection(snapshot);
   const state = object(snapshotProjection["state"]);
   const submissions = state["submissions"];
   if (!Array.isArray(submissions) || submissions.length === 0)
@@ -2144,10 +2105,7 @@ async function closeRuntime(
   notifications?.close();
   await client?.close().catch(() => undefined);
   await approvalClient?.close().catch(() => undefined);
-  if (application) {
-    await application.waitForActiveDispatches();
-    await application.close();
-  }
+  await closeRuntimeApplication(application);
 }
 
 async function closeRuntimeApplication(
@@ -2566,7 +2524,6 @@ it("live Skill settings govern future admissions without rewriting captured work
     if (requestsA.length === 1) {
       markFirstRequestStarted();
       await firstRequestGate;
-      return response(providerEvents("messages", "final").join(""));
     }
     return response(providerEvents("messages", "final").join(""));
   };
@@ -2587,13 +2544,11 @@ it("live Skill settings govern future admissions without rewriting captured work
   let notificationsB: ReturnType<typeof notificationReader> | undefined;
   const pendingSubmissions: Promise<Uint8Array>[] = [];
   let pendingMetadata: Promise<RpcEnvelope> | undefined;
-  const pendingTerminalWaits: Promise<{ notification: Notification } | { error: unknown }>[] = [];
   let releaseMetadata!: () => void;
   const metadataGate = new Promise<void>((resolve) => (releaseMetadata = resolve));
   let markMetadataStarted!: () => void;
   const metadataStarted = new Promise<void>((resolve) => (markMetadataStarted = resolve));
-  let bodyError: unknown;
-  let bodyFailed = false;
+
   try {
     const grantsA = [
       { id: "workspace-read-a", directory: "allowed", operations: ["read"] as const },
@@ -2601,50 +2556,42 @@ it("live Skill settings govern future admissions without rewriting captured work
     const grantsB = [
       { id: "workspace-read-b", directory: "allowed", operations: ["read"] as const },
     ];
-    const startedA = await startPrivateRuntimeApplication({
+    const activeApplicationA = await startPrivateRuntimeApplication({
       stateDirectory: stateA,
       workspaceDirectory: workspaceA,
       skillsSettingsRootDirectory: sharedRoot,
       provider: providerA,
       grants: grantsA,
     });
-    applicationA = startedA;
-    const startedB = await startPrivateRuntimeApplication({
+    applicationA = activeApplicationA;
+    const activeApplicationB = await startPrivateRuntimeApplication({
       stateDirectory: stateB,
       workspaceDirectory: workspaceB,
       skillsSettingsRootDirectory: sharedRoot,
       provider: providerB,
       grants: grantsB,
     });
-    applicationB = startedB;
-    const connectedA = await connectPrivateLocalService({
-      socketPath: startedA.socketPath,
-      credentialPath: startedA.credentialPaths.user,
+    applicationB = activeApplicationB;
+    const activeClientA = await connectPrivateLocalService({
+      socketPath: activeApplicationA.socketPath,
+      credentialPath: activeApplicationA.credentialPaths.user,
     });
-    clientA = connectedA;
-    const connectedB = await connectPrivateLocalService({
-      socketPath: startedB.socketPath,
-      credentialPath: startedB.credentialPaths.user,
+    clientA = activeClientA;
+    const activeClientB = await connectPrivateLocalService({
+      socketPath: activeApplicationB.socketPath,
+      credentialPath: activeApplicationB.credentialPaths.user,
     });
-    clientB = connectedB;
-    const connectedModel = await connectPrivateLocalService({
-      socketPath: startedA.socketPath,
-      credentialPath: startedA.credentialPaths.model,
+    clientB = activeClientB;
+    const activeModelClient = await connectPrivateLocalService({
+      socketPath: activeApplicationA.socketPath,
+      credentialPath: activeApplicationA.credentialPaths.model,
     });
-    modelClient = connectedModel;
-    const connectedPlugin = await connectPrivateLocalService({
-      socketPath: startedA.socketPath,
-      credentialPath: startedA.credentialPaths.plugin,
+    modelClient = activeModelClient;
+    const activePluginClient = await connectPrivateLocalService({
+      socketPath: activeApplicationA.socketPath,
+      credentialPath: activeApplicationA.credentialPaths.plugin,
     });
-    pluginClient = connectedPlugin;
-    if (!applicationA || !applicationB || !clientA || !clientB || !modelClient || !pluginClient)
-      throw new Error("live Skills runtime clients were not connected");
-    const activeApplicationA = applicationA;
-    const activeApplicationB = applicationB;
-    const activeClientA = clientA;
-    const activeClientB = clientB;
-    const activeModelClient = modelClient;
-    const activePluginClient = pluginClient;
+    pluginClient = activePluginClient;
     const activeNotificationsA = notificationReader(activeClientA);
     const activeNotificationsB = notificationReader(activeClientB);
     notificationsA = activeNotificationsA;
@@ -2744,7 +2691,7 @@ it("live Skill settings govern future admissions without rewriting captured work
       profileId: profileA,
       discoverSkillIds: ["reader"],
     });
-    await waitForBarrier(metadataStarted, "Skill metadata discovery");
+    await metadataStarted;
     expect(
       object(
         result(
@@ -2810,11 +2757,7 @@ it("live Skill settings govern future admissions without rewriting captured work
       ),
     ).toMatchObject({ status: "updated", revision: 7 });
 
-    const terminalBeforeDisable = activeNotificationsA.wait("runtime.session.terminal").then(
-      (notification) => ({ notification }),
-      (error: unknown) => ({ error }),
-    );
-    pendingTerminalWaits.push(terminalBeforeDisable);
+    const terminalBeforeDisable = activeNotificationsA.wait("runtime.session.terminal");
     const readyA = object(result(await rpc(activeClientA, "client.runtime.open", {})));
     const submissionId = "skill-captured-before-disable";
     const accepted = waitForAdmittedTarget(activeNotificationsA, submissionId);
@@ -2827,7 +2770,7 @@ it("live Skill settings govern future admissions without rewriting captured work
     );
     pendingSubmissions.push(firstSubmission);
     await accepted;
-    await waitForBarrier(firstRequestStarted, "admitted provider request");
+    await firstRequestStarted;
     expect(JSON.stringify(requestsA[0]?.body)).toContain("Workspace A reader instructions.");
     expect(
       object(
@@ -2842,19 +2785,13 @@ it("live Skill settings govern future admissions without rewriting captured work
     ).toMatchObject({ status: "updated", revision: 8 });
     releaseFirstRequest();
     expect(result(parseRpcEnvelope(await firstSubmission))).toMatchObject({ status: "admitted" });
-    const completedTerminal = await terminalBeforeDisable;
-    if ("error" in completedTerminal) throw completedTerminal.error;
-    expect(object(completedTerminal.notification.params)["status"]).toBe("completed");
+    expect(object((await terminalBeforeDisable).params)["status"]).toBe("completed");
     expect(
       object((await settingRead(activeClientA, profileA))["effective"])["disabledSkillIds"],
     ).toEqual(["reader"]);
     expect(requestsA).toHaveLength(1);
 
-    const terminalWhileDisabled = activeNotificationsA.wait("runtime.session.terminal").then(
-      (notification) => ({ notification }),
-      (error: unknown) => ({ error }),
-    );
-    pendingTerminalWaits.push(terminalWhileDisabled);
+    const terminalWhileDisabled = activeNotificationsA.wait("runtime.session.terminal");
     const readyWhileDisabled = object(result(await rpc(activeClientA, "client.runtime.open", {})));
     const disabledId = "skill-disabled-future-admission";
     const disabledAccepted = waitForAdmittedTarget(activeNotificationsA, disabledId);
@@ -2870,9 +2807,7 @@ it("live Skill settings govern future admissions without rewriting captured work
     expect(result(parseRpcEnvelope(await disabledSubmission))).toMatchObject({
       status: "admitted",
     });
-    const failedTerminal = await terminalWhileDisabled;
-    if ("error" in failedTerminal) throw failedTerminal.error;
-    expect(object(failedTerminal.notification.params)["status"]).toBe("failed");
+    expect(object((await terminalWhileDisabled).params)["status"]).toBe("failed");
     expect(requestsA).toHaveLength(1);
 
     const profileList = object(result(await rpc(activeClientA, "client.profile.list", {})))[
@@ -2884,73 +2819,22 @@ it("live Skill settings govern future admissions without rewriting captured work
     ]);
     expect(activeApplicationA.socketPath).toBe(socketA);
     expect(activeApplicationB.socketPath).toBe(socketB);
-  } catch (error) {
-    bodyFailed = true;
-    bodyError = error;
+  } finally {
+    releaseFirstRequest();
+    releaseMetadata();
+    await Promise.allSettled([pendingMetadata, ...pendingSubmissions]);
+    fileGrantStatBarrier.path = undefined;
+    fileGrantStatBarrier.started = undefined;
+    fileGrantStatBarrier.gate = undefined;
+    notificationsA?.close();
+    notificationsB?.close();
+    await Promise.all(
+      [clientA, clientB, modelClient, pluginClient].map(async (connection) => connection?.close()),
+    );
+    await closeRuntimeApplication(applicationA);
+    await closeRuntimeApplication(applicationB);
+    rmSync(temporary, { recursive: true, force: true });
   }
-  releaseFirstRequest();
-  releaseMetadata();
-  const cleanupErrors: unknown[] = [];
-  const pendingResults = await Promise.allSettled([
-    ...(pendingMetadata ? [pendingMetadata] : []),
-    ...pendingSubmissions,
-    ...pendingTerminalWaits,
-  ]);
-  for (const pending of pendingResults) {
-    if (pending.status === "rejected" && pending.reason !== bodyError)
-      cleanupErrors.push(pending.reason);
-  }
-  for (const terminalWait of pendingTerminalWaits) {
-    const terminal = await terminalWait;
-    if ("error" in terminal && terminal.error !== bodyError) cleanupErrors.push(terminal.error);
-  }
-  fileGrantStatBarrier.path = undefined;
-  fileGrantStatBarrier.started = undefined;
-  fileGrantStatBarrier.gate = undefined;
-  for (const notifications of [notificationsA, notificationsB]) {
-    try {
-      notifications?.close();
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-  }
-  const clientResultsA = await Promise.allSettled([
-    clientA?.close(),
-    modelClient?.close(),
-    pluginClient?.close(),
-  ]);
-  const clientResultsB = await Promise.allSettled([clientB?.close()]);
-  let resourcesClosed = true;
-  for (const closeOutcome of [...clientResultsA, ...clientResultsB]) {
-    if (closeOutcome.status === "rejected") {
-      resourcesClosed = false;
-      cleanupErrors.push(closeOutcome.reason);
-    }
-  }
-  const applicationResults = await Promise.allSettled([
-    closeRuntimeApplication(applicationA),
-    closeRuntimeApplication(applicationB),
-  ]);
-  for (const closeOutcome of applicationResults) {
-    if (closeOutcome.status === "rejected") {
-      resourcesClosed = false;
-      cleanupErrors.push(closeOutcome.reason);
-    }
-  }
-  if (resourcesClosed) {
-    try {
-      rmSync(temporary, { recursive: true, force: true });
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-  } else {
-    cleanupErrors.push(new Error("runtime resources did not close; temporary state was retained"));
-  }
-  if (cleanupErrors.length > 0) {
-    if (bodyFailed) cleanupErrors.unshift(bodyError);
-    throw new AggregateError(cleanupErrors, "live Skill settings case cleanup failed");
-  }
-  if (bodyFailed) throw bodyError;
 }, 20_000);
 
 it("admitted requests publish only transient reported usage", async () => {
@@ -3252,13 +3136,7 @@ it("private runtime binds selected native provider and approved file continuatio
         } catch {
           // Keep cleanup bounded after a failed provider or approval wait.
         }
-        await Promise.race([
-          submit.then(
-            () => undefined,
-            () => undefined,
-          ),
-          new Promise<void>((resolve) => setTimeout(resolve, 4_000)),
-        ]);
+        await Promise.allSettled([submit]);
       }
       await closeRuntime(client, approvalClient, notifications, application);
       rmSync(temporary, { recursive: true, force: true });
@@ -3523,8 +3401,6 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
   let otherNotifications: ReturnType<typeof notificationReader> | undefined;
   const submissions: Promise<Uint8Array>[] = [];
   let pendingApproval: ControlObject | undefined;
-  let testFailure: unknown;
-  let testFailed = false;
 
   try {
     const startingApplication = startPrivateRuntimeApplication({
@@ -3734,7 +3610,7 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
       status: "denied",
       reason: "approval",
     });
-    heldRevokedFinal?.release();
+    heldRevokedFinal.release();
     expect(object((await pendingTurn.terminal).params)).toMatchObject({
       status: "completed",
       text: "The pending write was denied.",
@@ -3853,172 +3729,30 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
     expect(readFileSync(createdBeforeRevoke, "utf8")).toBe("created before revocation\n");
     expect(requests).toHaveLength(8);
     expect(otherRequests).toHaveLength(4);
-  } catch (error) {
-    testFailure = error;
-    testFailed = true;
-  }
-
-  const cleanupFailures: unknown[] = [];
-  const cleanupDeadline = process.hrtime.bigint() + 4_000_000_000n;
-  type CleanupOutcome<T> =
-    | { readonly kind: "completed"; readonly value: T }
-    | { readonly kind: "rejected"; readonly error: unknown }
-    | { readonly kind: "timeout" };
-  const withinCleanupDeadline = async <T>(operation: Promise<T>): Promise<CleanupOutcome<T>> => {
-    const remainingMs = Number(cleanupDeadline - process.hrtime.bigint()) / 1_000_000;
-    if (remainingMs <= 0) return { kind: "timeout" };
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        operation.then(
-          (value) => ({ kind: "completed" as const, value }),
-          (error: unknown) => ({ kind: "rejected" as const, error }),
-        ),
-        new Promise<{ readonly kind: "timeout" }>((resolve) => {
-          timer = setTimeout(() => resolve({ kind: "timeout" }), remainingMs);
-        }),
-      ]);
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-    }
-  };
-
-  try {
+  } finally {
     heldRevokedFinal.release();
     releaseTargetStat();
     fileGrantStatBarrier.path = undefined;
     fileGrantStatBarrier.started = undefined;
     fileGrantStatBarrier.gate = undefined;
-  } catch (error) {
-    cleanupFailures.push(error);
-  }
-  for (const connection of [
-    application && approvalClient,
-    otherApplication && otherApprovalClient,
-  ]) {
-    if (!connection) continue;
-    const revoke = await withinCleanupDeadline(
-      Promise.resolve().then(() =>
-        rpc(connection, "client.file.grant.revoke", { grantId: "main" }),
+    // Revoking denies any approval a failed run left pending, so its submission can settle.
+    for (const connection of [approvalClient, otherApprovalClient])
+      if (connection)
+        await rpc(connection, "client.file.grant.revoke", { grantId: "main" }).catch(
+          () => undefined,
+        );
+    await Promise.allSettled(submissions);
+    notifications?.close();
+    otherNotifications?.close();
+    await Promise.all(
+      [client, approvalClient, modelClient, pluginClient, otherClient, otherApprovalClient].map(
+        async (connection) => connection?.close(),
       ),
     );
-    if (revoke.kind === "timeout") {
-      cleanupFailures.push(new Error("file grant revoke exceeded cleanup deadline"));
-    } else if (revoke.kind === "rejected") {
-      cleanupFailures.push(revoke.error);
-    } else {
-      try {
-        if (object(result(revoke.value))["revoked"] !== true)
-          cleanupFailures.push(new Error("cleanup did not revoke the pending file grant"));
-      } catch (error) {
-        cleanupFailures.push(error);
-      }
-    }
+    await closeRuntimeApplication(application);
+    await closeRuntimeApplication(otherApplication);
+    rmSync(temporary, { recursive: true, force: true });
   }
-
-  const settledSubmissions = await withinCleanupDeadline(Promise.allSettled(submissions));
-  let submissionsQuiescent = false;
-  if (settledSubmissions.kind === "timeout") {
-    cleanupFailures.push(new Error("test submissions did not settle before cleanup deadline"));
-  } else if (settledSubmissions.kind === "rejected") {
-    cleanupFailures.push(settledSubmissions.error);
-  } else {
-    submissionsQuiescent = true;
-    for (const submission of settledSubmissions.value) {
-      if (submission.status === "rejected") cleanupFailures.push(submission.reason);
-    }
-  }
-
-  try {
-    notifications?.close();
-  } catch (error) {
-    cleanupFailures.push(error);
-  }
-  try {
-    otherNotifications?.close();
-  } catch (error) {
-    cleanupFailures.push(error);
-  }
-
-  const clientClosures = [
-    client,
-    approvalClient,
-    modelClient,
-    pluginClient,
-    otherClient,
-    otherApprovalClient,
-  ].map((connection) => Promise.resolve().then(() => connection?.close()));
-  const closedClients = await withinCleanupDeadline(Promise.allSettled(clientClosures));
-  let clientsQuiescent = false;
-  if (closedClients.kind === "timeout") {
-    cleanupFailures.push(new Error("client cleanup exceeded cleanup deadline"));
-  } else if (closedClients.kind === "rejected") {
-    cleanupFailures.push(closedClients.error);
-  } else {
-    clientsQuiescent = true;
-    for (const closed of closedClients.value) {
-      if (closed.status === "rejected") {
-        clientsQuiescent = false;
-        cleanupFailures.push(closed.reason);
-      }
-    }
-  }
-
-  const runtimeDrains = [application, otherApplication].map((runtime) =>
-    Promise.resolve().then(() => runtime?.waitForActiveDispatches()),
-  );
-  const drainedRuntimes = await withinCleanupDeadline(Promise.allSettled(runtimeDrains));
-  let runtimesQuiescent = false;
-  if (drainedRuntimes.kind === "timeout") {
-    cleanupFailures.push(new Error("runtime dispatches did not settle before cleanup deadline"));
-  } else if (drainedRuntimes.kind === "rejected") {
-    cleanupFailures.push(drainedRuntimes.error);
-  } else {
-    runtimesQuiescent = true;
-    for (const drain of drainedRuntimes.value) {
-      if (drain.status === "rejected") {
-        runtimesQuiescent = false;
-        cleanupFailures.push(drain.reason);
-      }
-    }
-  }
-
-  const runtimeClosures = [application, otherApplication].map((runtime) =>
-    Promise.resolve().then(() => runtime?.close()),
-  );
-  const closedRuntimes = await withinCleanupDeadline(Promise.allSettled(runtimeClosures));
-  let runtimesClosed = false;
-  if (closedRuntimes.kind === "timeout") {
-    cleanupFailures.push(new Error("runtime shutdown exceeded cleanup deadline"));
-  } else if (closedRuntimes.kind === "rejected") {
-    cleanupFailures.push(closedRuntimes.error);
-  } else {
-    runtimesClosed = true;
-    for (const closed of closedRuntimes.value) {
-      if (closed.status === "rejected") {
-        runtimesClosed = false;
-        cleanupFailures.push(closed.reason);
-      }
-    }
-  }
-
-  if (submissionsQuiescent && clientsQuiescent && runtimesQuiescent && runtimesClosed) {
-    try {
-      rmSync(temporary, { recursive: true, force: true });
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  } else {
-    cleanupFailures.push(new Error(`cleanup incomplete; retained test directory ${temporary}`));
-  }
-
-  if (testFailed) {
-    if (cleanupFailures.length > 0)
-      throw new AggregateError([testFailure, ...cleanupFailures], "test and cleanup failed");
-    throw testFailure;
-  }
-  if (cleanupFailures.length > 0)
-    throw new AggregateError(cleanupFailures, "test cleanup did not complete");
 }, 30_000);
 
 it("deleting an active profile preserves fallback stopped text after late settlement", async () => {
@@ -4216,26 +3950,10 @@ it("deleting an active profile preserves fallback stopped text after late settle
     expect(requests).toHaveLength(2);
   } finally {
     for (const stream of streams) stream.finishAbort();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        Promise.allSettled(submissions),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error("profile deletion submissions did not settle during cleanup")),
-            3000,
-          );
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
-      notices?.close();
-      try {
-        await Promise.all([client?.close(), controlClient?.close(), bystander?.close()]);
-      } finally {
-        await application?.close();
-      }
-    }
+    await Promise.allSettled(submissions);
+    notices?.close();
+    await Promise.all([client?.close(), controlClient?.close(), bystander?.close()]);
+    await application?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
@@ -4830,17 +4548,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
           }).catch(() => undefined);
         }
       }
-      await Promise.all(
-        submissions.map((submission) =>
-          Promise.race([
-            submission.then(
-              () => undefined,
-              () => undefined,
-            ),
-            new Promise<void>((resolve) => setTimeout(resolve, 4_000)),
-          ]),
-        ),
-      );
+      await Promise.allSettled(submissions);
       notifications?.close();
       controlNotifications?.close();
       await Promise.all(
@@ -4848,10 +4556,7 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
           .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
           .map((connection) => connection.close().catch(() => undefined)),
       );
-      if (application) {
-        await application.waitForActiveDispatches();
-        await application.close();
-      }
+      await closeRuntimeApplication(application);
       rmSync(temporary, { recursive: true, force: true });
     }
   }
@@ -5264,15 +4969,16 @@ it("an attached client with no edits follows a profile saved by a second client"
   let client: PrivateLocalConnection | undefined;
   let secondClient: PrivateLocalConnection | undefined;
   try {
-    application = await startPrivateRuntimeApplication({
+    const started = await startPrivateRuntimeApplication({
       stateDirectory,
       workspaceDirectory,
       provider,
     });
+    application = started;
     const connect = () =>
       connectPrivateLocalService({
-        socketPath: (application as PrivateRuntimeApplication).socketPath,
-        credentialPath: (application as PrivateRuntimeApplication).credentialPaths.user,
+        socketPath: started.socketPath,
+        credentialPath: started.credentialPaths.user,
       });
     client = await connect();
     secondClient = await connect();
@@ -5470,12 +5176,8 @@ it("profile rename drafts preserve identity and concurrent edits", async () => {
         .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
         .map((connection) => connection.close().catch(() => undefined)),
     );
-    for (const runtime of [application, reopenedApplication]) {
-      if (runtime) {
-        await runtime.waitForActiveDispatches();
-        await runtime.close();
-      }
-    }
+    await closeRuntimeApplication(application);
+    await closeRuntimeApplication(reopenedApplication);
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
@@ -5742,12 +5444,8 @@ it("optional appearance settings remain user owned and save explicitly", async (
         .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
         .map((connection) => connection.close().catch(() => undefined)),
     );
-    for (const runtime of [application, reopenedApplication]) {
-      if (runtime) {
-        await runtime.waitForActiveDispatches();
-        await runtime.close();
-      }
-    }
+    await closeRuntimeApplication(application);
+    await closeRuntimeApplication(reopenedApplication);
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
@@ -5832,10 +5530,7 @@ it("instructions draft mutations remain bound to the user", async () => {
         .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
         .map((connection) => connection.close().catch(() => undefined)),
     );
-    if (application) {
-      await application.waitForActiveDispatches();
-      await application.close();
-    }
+    await closeRuntimeApplication(application);
     rmSync(temporary, { recursive: true, force: true });
   }
 });
@@ -6555,8 +6250,8 @@ it("next message destination matches configured admission without hidden request
     credentialReference,
     modelReference,
     selection: {
-      accountId: "synthetic-account-237",
-      apiKey: "synthetic-secret-237",
+      accountId: "synthetic-account-id",
+      apiKey: "synthetic-secret",
       model,
     },
     fetcher: async (input, init) => {
@@ -6614,8 +6309,8 @@ it("next message destination matches configured admission without hidden request
     for (const hidden of [
       "credential-destination",
       "model-destination",
-      "synthetic-account-237",
-      "synthetic-secret-237",
+      "synthetic-account-id",
+      "synthetic-secret",
     ])
       expect(projection).not.toContain(hidden);
     expect(requests).toHaveLength(0);
@@ -6708,10 +6403,7 @@ it("next message destination matches configured admission without hidden request
         .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
         .map((connection) => connection.close().catch(() => undefined)),
     );
-    if (application) {
-      await application.waitForActiveDispatches();
-      await application.close();
-    }
+    await closeRuntimeApplication(application);
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
@@ -7007,33 +6699,7 @@ it("private profile binding selection preserves admitted requests and saved choi
       const [frame, notice] = await Promise.all([pending, terminal]);
       expect(result(parseRpcEnvelope(frame))).toMatchObject({ status: "admitted" });
       const terminalParams = object(notice.params);
-      const status = terminalParams["status"];
-      const terminalStatus =
-        status === "completed" || status === "failed" || status === "stopped" ? status : "other";
-      const terminalSnapshot = terminalParams["snapshot"];
-      const terminalTranscript =
-        terminalSnapshot !== null &&
-        typeof terminalSnapshot === "object" &&
-        !Array.isArray(terminalSnapshot)
-          ? Reflect.get(terminalSnapshot, "transcript")
-          : undefined;
-      const lastEntry = Array.isArray(terminalTranscript) ? terminalTranscript.at(-1) : undefined;
-      const lastContent =
-        lastEntry !== null && typeof lastEntry === "object" && !Array.isArray(lastEntry)
-          ? Reflect.get(lastEntry, "content")
-          : undefined;
-      const expectedRefusal =
-        "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying.";
-      expect(
-        notice.params,
-        JSON.stringify({
-          terminalStatus,
-          firstRequestCount: firstRequests.length,
-          alternateRequestCount: alternateRequests.length,
-          providerHistoryRefusalDisplayed:
-            terminalParams["text"] === expectedRefusal || lastContent === expectedRefusal,
-        }),
-      ).toMatchObject({ submissionId, status: "completed" });
+      expect(terminalParams).toMatchObject({ submissionId, status: "completed" });
       expect(JSON.stringify(terminalParams)).not.toContain(firstProvider.selection.apiKey);
       expect(JSON.stringify(terminalParams)).not.toContain(alternateProvider.selection.apiKey);
     };
@@ -7159,14 +6825,7 @@ it("private profile binding selection preserves admitted requests and saved choi
     ]);
   } finally {
     held.release();
-    if (pendingFirstSubmission)
-      await Promise.race([
-        pendingFirstSubmission.then(
-          () => undefined,
-          () => undefined,
-        ),
-        new Promise<void>((resolve) => setTimeout(resolve, 4_000)),
-      ]);
+    await Promise.allSettled([pendingFirstSubmission]);
     notifications?.close();
     profileNotifications?.close();
     reopenedNotifications?.close();
@@ -7175,14 +6834,8 @@ it("private profile binding selection preserves admitted requests and saved choi
         .filter((connection): connection is PrivateLocalConnection => connection !== undefined)
         .map((connection) => connection.close().catch(() => undefined)),
     );
-    if (application) {
-      await application.waitForActiveDispatches();
-      await application.close();
-    }
-    if (reopenedApplication) {
-      await reopenedApplication.waitForActiveDispatches();
-      await reopenedApplication.close();
-    }
+    await closeRuntimeApplication(application);
+    await closeRuntimeApplication(reopenedApplication);
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
@@ -7252,15 +6905,13 @@ it("private Google and Chat bindings continue plaintext history without replay o
       provider: googleProvider,
       additionalProviders: [chatProvider],
     });
-    client = await connectPrivateLocalService({
+    const connection = await connectPrivateLocalService({
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
-    notifications = notificationReader(client);
-    const connection = client;
-    const notificationEvents = notifications;
-    if (!connection || !notificationEvents)
-      throw new Error("private runtime user connection is unavailable");
+    client = connection;
+    const notificationEvents = notificationReader(connection);
+    notifications = notificationEvents;
     const peer = createRemoteProfilePeer(connection);
     const opened = object(result(await rpc(connection, "client.runtime.open", {})));
     const profileId = object(opened["profile"])["id"];
@@ -7327,10 +6978,7 @@ it("private Google and Chat bindings continue plaintext history without replay o
   } finally {
     notifications?.close();
     await client?.close().catch(() => undefined);
-    if (application) {
-      await application.waitForActiveDispatches();
-      await application.close();
-    }
+    await closeRuntimeApplication(application);
     rmSync(temporary, { recursive: true, force: true });
   }
 }, 20_000);
@@ -8188,27 +7836,14 @@ it("profile switches preserve admitted work and approval targets", async () => {
         () => undefined,
       );
     }
-    await Promise.all(
-      submissions.map((submission) =>
-        Promise.race([
-          submission.then(
-            () => undefined,
-            () => undefined,
-          ),
-          new Promise<void>((resolve) => setTimeout(resolve, 4_000)),
-        ]),
-      ),
-    );
+    await Promise.allSettled(submissions);
     notifications?.close();
     controlNotifications?.close();
     await Promise.all([
       client?.close().catch(() => undefined) ?? Promise.resolve(),
       controlClient?.close().catch(() => undefined) ?? Promise.resolve(),
     ]);
-    if (application) {
-      await application.waitForActiveDispatches();
-      await application.close();
-    }
+    await closeRuntimeApplication(application);
     journalSpy.mockRestore();
     rmSync(temporary, { recursive: true, force: true });
   }
@@ -8290,7 +7925,7 @@ it("two clients submit in committed order without overlapping foreground turns",
         }),
       ),
     );
-    await waitForBarrier(firstStarted, "first foreground dispatch");
+    await firstStarted;
     const b = object(
       result(
         await rpc(second, "client.session.submit", {
@@ -8324,7 +7959,7 @@ it("two clients submit in committed order without overlapping foreground turns",
     expect(secondSequence).toBeLessThan(thirdSequence);
     expect(requests).toHaveLength(1);
     releaseFirst();
-    await waitForBarrier(secondStarted, "second foreground dispatch");
+    await secondStarted;
     expect(requests).toHaveLength(2);
     const causalInput = JSON.stringify(requests[1]?.body["messages"]);
     expect(causalInput).toContain("First queued request");

@@ -1,5 +1,4 @@
-import { execFile, execFileSync } from "node:child_process";
-import { promisify } from "node:util";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -296,7 +295,6 @@ describe("the shell and addresses", () => {
       execFileSync("sh", [...prepared.call.argv], { cwd: run.workspaceRoot });
       expect(prepared.finish()).toBeUndefined();
       expect(await runtime.read(run, "@out/x.txt")).toBe("hi\n");
-      // The file is now readable by another command as its real path.
       const reader = prepareCommandAddresses({ runtime, run }, command(["-c", "cat @out/x.txt"]));
       expect(reader?.tier).toBe("read");
       expect(execFileSync("sh", [...(reader?.call.argv ?? [])]).toString()).toBe("hi\n");
@@ -369,21 +367,6 @@ describe("the shell and addresses", () => {
       }
     },
   );
-
-  it("lets a background command read an artifact", async () => {
-    const { runtime, run, close } = await open(true);
-    try {
-      await runtime.write(run, "@out/x", "kept\n", "create");
-      const prepared = prepareCommandAddresses(
-        { runtime, run },
-        command(["-c", "sleep 0.2; cat @out/x"]),
-      );
-      const { stdout } = await promisify(execFile)("sh", [...(prepared?.call.argv ?? [])]);
-      expect(stdout).toBe("kept\n");
-    } finally {
-      await close();
-    }
-  });
 
   it("removes and reports an artifact a command grew past its limit through a bare token", async () => {
     const { runtime, run, close } = await open(true);

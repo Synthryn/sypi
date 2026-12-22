@@ -22,6 +22,7 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
+import { object } from "../../../helpers/service-provider-rpc.ts";
 
 interface Deferred<T> {
   readonly promise: Promise<T>;
@@ -38,11 +39,6 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
-function object(value: unknown): ControlObject {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("expected object");
-  return value as ControlObject;
-}
 function rows(snapshot: ControlObject): ControlObject[] {
   if (!Array.isArray(snapshot["rows"])) throw new Error("missing queue rows");
   return snapshot["rows"].map(object);
@@ -359,7 +355,7 @@ it("queue snapshots bound retired rows without dropping pending work or replay i
   } finally {
     await f.close();
   }
-  // ~260 submit-and-remove round trips against a real runtime: a fixed count, ~3 s alone.
+  // Hundreds of submit-and-remove round trips against a real runtime outlast the default timeout.
 }, 20_000);
 
 it.each([0, 2])(
@@ -410,7 +406,6 @@ it.each([0, 2])(
       await f.close();
     }
   },
-  5_000,
 );
 
 it("head context includes predecessor results but excludes later queued messages", async () => {
@@ -490,7 +485,7 @@ it("removed never-started admission does not block later request cuts", async ()
   }
 });
 
-it("cancel queued races dequeue without cancelling replacement work", async () => {
+it("removing with a stale version is refused and leaves the replacement to run", async () => {
   const f = await fixture();
   const gate = f.hold(0);
   try {
@@ -1027,7 +1022,7 @@ it("full lifecycle capacity refuses before commit and removal permits another ad
   } finally {
     await f.close();
   }
-  // 128 submissions, each a real round trip that persists the row: a fixed count, ~3 s alone.
+  // 128 real round trips, each persisting a row, outlast the default timeout.
 }, 20_000);
 
 it("a stop holds only its own session's queue: a new session sends, and resume releases only that session", async () => {

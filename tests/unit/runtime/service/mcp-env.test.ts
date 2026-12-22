@@ -4,6 +4,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -146,5 +147,6 @@ it("a stdio MCP server is started with its stored secret environment, which neve
     unsubscribe();
     await user.close();
     await application.close();
+    rmSync(root, { recursive: true, force: true });
   }
 }, 30000);

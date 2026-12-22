@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "./harness.tsx";
 import {
   fenced,
@@ -14,15 +14,14 @@ import {
 const paste = (text: string): string => `\u001b[200~${text}\u001b[201~`;
 const text = Array.from({ length: 12 }, (_, i) => `const row${i + 1} = ${i};`).join("\n");
 
-const before = process.env["SYPI_HOME"];
 let home = "";
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "sypi-paste-"));
-  process.env["SYPI_HOME"] = home;
+  vi.stubEnv("SYPI_HOME", home);
 });
 afterEach(() => {
-  if (before === undefined) delete process.env["SYPI_HOME"];
-  else process.env["SYPI_HOME"] = before;
+  vi.unstubAllEnvs();
+  rmSync(home, { recursive: true, force: true });
 });
 
 const scratch = (): string => join(home, "scratch", "s1");
@@ -162,12 +161,11 @@ describe("paste menu in the composer", () => {
     try {
       expect(existsSync(scratch())).toBe(false);
       await m.view.user.keyboard("{Alt>}s{/Alt}");
-      for (let i = 0; i < 20 && !existsSync(scratch()); i += 1) {
-        await new Promise((done) => setTimeout(done, 10));
-      }
-      await m.settle();
       // The draft shows the file's short name as a chip, not the long path; the path goes out on send.
-      expect(m.view.frame()).toContain("Saved paste-");
+      await vi.waitFor(async () => {
+        await m.settle();
+        expect(m.view.frame()).toContain("Saved paste-");
+      });
       expect(m.view.frame()).not.toContain(scratch());
       await m.view.user.keyboard("{Enter}");
       const sent = m.sent[0] ?? "";

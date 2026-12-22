@@ -111,7 +111,6 @@ describe("a job's live output in a native pane", () => {
     const off = rig({ multiplexers: { jobs: "off" } });
     const fallback = vi.fn<() => { ok: true }>(() => ({ ok: true }));
     const { client, control } = jobs("x");
-    off.mux.route("off");
     void createNative({ config: off.config, mux: off.mux, client, control, cwd: () => "/w" }).open(
       "jobs",
       "j1",
@@ -120,8 +119,6 @@ describe("a job's live output in a native pane", () => {
     );
     expect(fallback).toHaveBeenCalledTimes(1);
     expect(off.calls()).toEqual([]);
-    const lone = createStore<SypiConfig>(testConfig({}));
-    const nowhere = createMux({ config: lone, env: () => ({ PATH: "/usr/bin" }) });
     const refused = createStore<SypiConfig>(testConfig({ multiplexers: { jobs: "on" } }));
     const result = await createNative({
       config: refused,
@@ -129,7 +126,6 @@ describe("a job's live output in a native pane", () => {
       cwd: () => "/w",
     }).open("jobs", "j1", "t", fallback);
     expect(result).toMatchObject({ ok: false });
-    expect(nowhere.route("auto").kind).toBe("embedded");
   });
 });
 
@@ -172,14 +168,14 @@ describe("notifications through the multiplexer", () => {
       config,
       actions: createActionRegistry(),
     });
-    const ask = () => {
+    const ask = (approvalId = "a1", seq = 2) => {
       client.push(
         { type: "session.opened", sessionId: "s1", seq: 1, title: "Work" },
-        { type: "approval.requested", sessionId: "s1", seq: 2, approvalId: "a1", prompt: "rm" },
+        { type: "approval.requested", sessionId: "s1", seq, approvalId, prompt: "rm" },
       );
       client.flush();
     };
-    return { ...f, ask, stop };
+    return { ...f, config, ask, stop };
   }
 
   it("shows an approval request on tmux's message line, escaping its format characters", async () => {
@@ -198,10 +194,23 @@ describe("notifications through the multiplexer", () => {
   });
 
   it("off sends nothing to the multiplexer", async () => {
-    const { calls, ask, stop } = mount({ multiplexers: { titles: "off", notices: "off" } });
+    const { calls, config, ask, stop } = mount({ multiplexers: { titles: "off", notices: "off" } });
     ask();
+    // Delivery is deferred a turn and reads the settings then.
     await new Promise((resolve) => setImmediate(resolve));
-    expect(calls()).toEqual([]);
+    config.set(
+      testConfig({
+        multiplexers: { titles: "off" },
+        notifications: {
+          channelTerminal: false,
+          channelNative: false,
+          textApprovalTitle: "Second",
+          textApprovalBody: "sent",
+        },
+      }),
+    );
+    ask("a2", 3);
+    await vi.waitFor(() => expect(calls()).toEqual(["display-message|-d|5000|Second: sent"]));
     stop();
   });
 });

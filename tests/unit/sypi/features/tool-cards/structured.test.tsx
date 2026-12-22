@@ -175,7 +175,6 @@ describe("a package's JSON result", () => {
     expect(names.map(at)).toEqual(names.map(at).toSorted((a, b) => a - b));
     expect(names.every((name) => at(name) > 0)).toBe(true);
     expect(rows.some((row) => row.includes("./"))).toBe(false);
-    // A file sits under the folder it is in: indented one step past it.
     const column = (text: string) => rows[at(text)]?.indexOf(text) ?? -1;
     expect(column("main.ts")).toBeGreaterThan(column("app/"));
     expect(column("app/")).toBeGreaterThan(column("src/"));

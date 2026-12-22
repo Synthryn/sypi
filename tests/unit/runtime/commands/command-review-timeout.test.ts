@@ -1,5 +1,5 @@
 import { setImmediate } from "node:timers/promises";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createCommandApprovalBoundary,
   type CommandApprovalBoundaryPorts,
@@ -136,166 +136,108 @@ const call: CommandApprovalCall = Object.freeze({
 });
 
 describe("command reviewer timeout fallback", () => {
+  let timeout: AbortController;
+  beforeEach(() => {
+    timeout = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout.signal);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
   it("requires the exact human decision after timeout and ignores a late allow", async () => {
-    const timeout = new AbortController();
-    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout.signal);
     const harness = makeHarness();
-    let reviewRequest: ReviewerRequest | undefined;
-    let approvalRequest: CommandUserApprovalRequest | undefined;
-    let pending: Promise<unknown> | undefined;
+    const pending = harness.boundary.execute(call);
+    const reviewRequest = await harness.reviewerStarted.promise;
+    timeout.abort();
+    const approvalRequest = await harness.approvalRequested.promise;
 
-    try {
-      pending = harness.boundary.execute(call);
-      reviewRequest = await harness.reviewerStarted.promise;
-      timeout.abort();
-      approvalRequest = await harness.approvalRequested.promise;
+    expect(approvalRequest).toMatchObject({
+      callId: call.callId,
+      execution,
+      mode: "auto-approve",
+      reason: "review-timeout",
+      action: {
+        executable: "cat",
+        argv: ["notes.txt"],
+        cwd: "/workspace",
+        environment: [{ key: "LANG", value: "C" }],
+      },
+    });
+    expect(approvalRequest.bindings).toEqual(reviewRequest.bindings);
+    expect(harness.effects).toHaveLength(0);
 
-      expect(approvalRequest).toMatchObject({
-        callId: call.callId,
-        execution,
-        mode: "auto-approve",
-        reason: "review-timeout",
-        action: {
-          executable: "cat",
-          argv: ["notes.txt"],
-          cwd: "/workspace",
-          environment: [{ key: "LANG", value: "C" }],
-        },
-      });
-      expect(approvalRequest.bindings).toEqual(reviewRequest.bindings);
-      expect(harness.effects).toHaveLength(0);
+    harness.reviewerResponse.resolve(allowReview(reviewRequest));
+    await harness.reviewerSettled.promise;
+    await setImmediate();
+    expect(harness.effects).toHaveLength(0);
 
-      harness.reviewerResponse.resolve(allowReview(reviewRequest));
-      await harness.reviewerSettled.promise;
-      await setImmediate();
-      expect(harness.effects).toHaveLength(0);
-
-      harness.approvalResponse.resolve({
-        status: "denied",
-        binding: approvalRequest.bindings.decision,
-      });
-      const result = await pending;
-      expect(result).toMatchObject({ status: "denied", reason: "user-denied" });
-      expect(harness.approvals).toHaveLength(1);
-      expect(harness.effects).toHaveLength(0);
-    } finally {
-      timeout.abort();
-      harness.reviewerResponse.resolve(reviewRequest ? allowReview(reviewRequest) : "{}");
-      harness.approvalResponse.resolve({
-        status: "denied",
-        binding: approvalRequest?.bindings.decision ?? "cleanup-only",
-      });
-      try {
-        if (reviewRequest) await harness.reviewerSettled.promise;
-        if (pending) await pending;
-      } finally {
-        timeoutSpy.mockRestore();
-      }
-    }
+    harness.approvalResponse.resolve({
+      status: "denied",
+      binding: approvalRequest.bindings.decision,
+    });
+    expect(await pending).toMatchObject({ status: "denied", reason: "user-denied" });
+    expect(harness.approvals).toHaveLength(1);
+    expect(harness.effects).toHaveLength(0);
   });
 
   it("executes once only after a matching human approval and refreshes authorization", async () => {
-    const timeout = new AbortController();
-    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout.signal);
     const harness = makeHarness();
-    let reviewRequest: ReviewerRequest | undefined;
-    let approvalRequest: CommandUserApprovalRequest | undefined;
-    let pending: Promise<unknown> | undefined;
+    const pending = harness.boundary.execute(call);
+    const reviewRequest = await harness.reviewerStarted.promise;
+    timeout.abort();
+    const approvalRequest = await harness.approvalRequested.promise;
 
-    try {
-      pending = harness.boundary.execute(call);
-      reviewRequest = await harness.reviewerStarted.promise;
-      timeout.abort();
-      approvalRequest = await harness.approvalRequested.promise;
+    expect(approvalRequest.reason).toBe("review-timeout");
+    expect(approvalRequest.callId).toBe(call.callId);
+    expect(approvalRequest.execution).toEqual(execution);
+    expect(approvalRequest.action).toMatchObject({
+      executable: action.executable,
+      argv: action.argv,
+      cwd: action.cwd,
+    });
+    expect(approvalRequest.bindings).toEqual(reviewRequest.bindings);
+    expect(harness.effects).toHaveLength(0);
 
-      expect(approvalRequest.reason).toBe("review-timeout");
-      expect(approvalRequest.callId).toBe(call.callId);
-      expect(approvalRequest.execution).toEqual(execution);
-      expect(approvalRequest.action).toMatchObject({
-        executable: action.executable,
-        argv: action.argv,
-        cwd: action.cwd,
-      });
-      expect(approvalRequest.bindings).toEqual(reviewRequest.bindings);
-      expect(harness.effects).toHaveLength(0);
+    harness.reviewerResponse.resolve(allowReview(reviewRequest));
+    await harness.reviewerSettled.promise;
+    await setImmediate();
+    expect(harness.effects).toHaveLength(0);
+    harness.approvalResponse.resolve({
+      status: "approved",
+      binding: approvalRequest.bindings.decision,
+    });
 
-      harness.reviewerResponse.resolve(allowReview(reviewRequest));
-      await harness.reviewerSettled.promise;
-      await setImmediate();
-      expect(harness.effects).toHaveLength(0);
-      harness.approvalResponse.resolve({
-        status: "approved",
-        binding: approvalRequest.bindings.decision,
-      });
-
-      const result = await pending;
-      expect(result).toMatchObject({
-        status: "executed",
-        decision: { mode: "auto-approve", source: "user" },
-      });
-      expect(harness.effects).toHaveLength(1);
-      expect(harness.effects[0]).toMatchObject({
-        callId: call.callId,
-        execution,
-        action,
-        authorization: allowedAuthorization(),
-        decision: { mode: "auto-approve", source: "user" },
-      });
-      expect(harness.authorizationStages).toContain("before-execute");
-      expect(
-        harness.authorizationStages.filter((stage) => stage === "before-execute"),
-      ).toHaveLength(1);
-    } finally {
-      timeout.abort();
-      harness.reviewerResponse.resolve(reviewRequest ? allowReview(reviewRequest) : "{}");
-      harness.approvalResponse.resolve({
-        status: "denied",
-        binding: approvalRequest?.bindings.decision ?? "cleanup-only",
-      });
-      try {
-        if (reviewRequest) await harness.reviewerSettled.promise;
-        if (pending) await pending;
-      } finally {
-        timeoutSpy.mockRestore();
-      }
-    }
+    expect(await pending).toMatchObject({
+      status: "executed",
+      decision: { mode: "auto-approve", source: "user" },
+    });
+    expect(harness.effects).toHaveLength(1);
+    expect(harness.effects[0]).toMatchObject({
+      callId: call.callId,
+      execution,
+      action,
+      authorization: allowedAuthorization(),
+      decision: { mode: "auto-approve", source: "user" },
+    });
+    expect(harness.authorizationStages.filter((stage) => stage === "before-execute")).toHaveLength(
+      1,
+    );
   });
 
   it("caller abort cancels a hanging review without human fallback or late effects", async () => {
-    const timeout = new AbortController();
-    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout.signal);
     const caller = new AbortController();
     const harness = makeHarness();
-    let reviewRequest: ReviewerRequest | undefined;
-    let pending: Promise<unknown> | undefined;
+    const pending = harness.boundary.execute({ ...call, signal: caller.signal });
+    const reviewRequest = await harness.reviewerStarted.promise;
+    caller.abort();
 
-    try {
-      pending = harness.boundary.execute({ ...call, signal: caller.signal });
-      reviewRequest = await harness.reviewerStarted.promise;
-      caller.abort();
+    expect(await pending).toEqual({ status: "cancelled" });
+    expect(harness.approvals).toHaveLength(0);
+    expect(harness.effects).toHaveLength(0);
 
-      const result = await pending;
-      expect(result).toEqual({ status: "cancelled" });
-      expect(harness.approvals).toHaveLength(0);
-      expect(harness.effects).toHaveLength(0);
-
-      harness.reviewerResponse.resolve(allowReview(reviewRequest));
-      await harness.reviewerSettled.promise;
-      await setImmediate();
-      expect(result).toEqual({ status: "cancelled" });
-      expect(harness.approvals).toHaveLength(0);
-      expect(harness.effects).toHaveLength(0);
-    } finally {
-      caller.abort();
-      timeout.abort();
-      harness.reviewerResponse.resolve(reviewRequest ? allowReview(reviewRequest) : "{}");
-      harness.approvalResponse.resolve({ status: "denied", binding: "cleanup-only" });
-      try {
-        if (reviewRequest) await harness.reviewerSettled.promise;
-        if (pending) await pending;
-      } finally {
-        timeoutSpy.mockRestore();
-      }
-    }
+    harness.reviewerResponse.resolve(allowReview(reviewRequest));
+    await harness.reviewerSettled.promise;
+    await setImmediate();
+    expect(harness.approvals).toHaveLength(0);
+    expect(harness.effects).toHaveLength(0);
   });
 });

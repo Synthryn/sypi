@@ -164,8 +164,7 @@ it("reports failures as typed errors", async () => {
   await assert.rejects(session.answerApproval("nothing", "deny"), {
     code: "unknown-approval",
   });
-  const pending = drive(session, run, () => "stop");
-  await pending;
+  await drive(session, run, () => "stop");
   await session.dispose();
   await assert.rejects(
     session.prompt("late"),

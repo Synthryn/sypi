@@ -83,7 +83,7 @@ describe("statusline settings reach every interface", () => {
   }
 });
 
-describe("the default statusline matches the mock in every interface", () => {
+describe("the default statusline is the same in every interface", () => {
   for (const mode of ["full", "zen", "minimal"]) {
     it(`${mode}: runtime, workspace, then git, model, clock and profile, with no placeholder`, async () => {
       mounted = await mountShell(
@@ -135,7 +135,7 @@ describe("context and host read alike in every interface", () => {
             center: "",
             right: "context,host",
             localHost: "mbp",
-            runtimeHost: "pve1",
+            runtimeHost: "build-host",
           },
         },
         { columns: 120, rows: 34 },
@@ -152,7 +152,7 @@ describe("context and host read alike in every interface", () => {
           .find((line) => line.includes("18%")) ?? "";
       await vi.waitFor(async () => {
         await mounted?.settle();
-        expect(row()).toContain("mbp+pve1");
+        expect(row()).toContain("mbp+build-host");
       });
       expect(row(), row()).toMatch(mode === "minimal" ? /[█▌▏▎▍▋▊▉].*\s18%/u : /ctx 18%/u);
     });

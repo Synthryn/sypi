@@ -141,7 +141,6 @@ async function fixture(
       effect: () => {
         const next = effects.shift();
         if (next) return Promise.resolve(next);
-        // The project targets ES2022, without Promise.withResolvers.
         return new Promise((resolve) => {
           effectWaiters.push(resolve);
         });

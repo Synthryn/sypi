@@ -1,7 +1,7 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { dialectReasoning } from "../../../../../packages/protocol/src/model-controls.ts";
 import { createModelCatalogs } from "../../../../../packages/runtime/src/providers/_catalogs/index.ts";
 
@@ -11,10 +11,21 @@ const URLS = {
   openrouter: "https://openrouter.ai/api/v1/models",
 };
 
+const directories: string[] = [];
+const temporaryDirectory = () => {
+  const directory = mkdtempSync(join(tmpdir(), "thinking-levels-"));
+  directories.push(directory);
+  return directory;
+};
+afterEach(() => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
+
 async function resolve(
   served: Record<string, unknown>,
   sources: ("provider" | "models.dev" | "pi.dev" | "openrouter")[],
-  stateDirectory = mkdtempSync(join(tmpdir(), "thinking-levels-")),
+  stateDirectory = temporaryDirectory(),
   offline = false,
 ) {
   const fetcher = (async (url: string) =>
@@ -47,7 +58,7 @@ const router = (extra: Record<string, unknown>) => ({
 });
 
 describe("thinking levels the catalogs list", () => {
-  it("T1: pi.dev level keys become efforts; null levels and off are not efforts", async () => {
+  it("pi.dev level keys become efforts; null levels and off are not efforts", async () => {
     const reasoning = await resolve(
       {
         [URLS["pi.dev"]]: {
@@ -64,7 +75,7 @@ describe("thinking levels the catalogs list", () => {
     expect(reasoning).toEqual({ efforts: ["low", "high"], thinking: ["on", "off"] });
   });
 
-  it("T2: an OpenRouter reasoning parameter alone offers the levels the dialect can phrase", async () => {
+  it("an OpenRouter reasoning parameter alone offers the levels the dialect can phrase", async () => {
     const reasoning = await resolve(
       { [URLS.openrouter]: router({ supported_parameters: ["reasoning", "include_reasoning"] }) },
       ["provider", "openrouter"],
@@ -78,7 +89,7 @@ describe("thinking levels the catalogs list", () => {
     ]);
   });
 
-  it("T2b: another source's efforts win over the OpenRouter parameter", async () => {
+  it("another source's efforts win over the OpenRouter parameter", async () => {
     const reasoning = await resolve(
       {
         [URLS["models.dev"]]: {
@@ -98,7 +109,7 @@ describe("thinking levels the catalogs list", () => {
     expect(reasoning?.efforts).toEqual(["low", "high"]);
   });
 
-  it("T2c: include_reasoning alone is thinking on/off with no efforts", async () => {
+  it("include_reasoning alone is thinking on/off with no efforts", async () => {
     const reasoning = await resolve(
       { [URLS.openrouter]: router({ supported_parameters: ["include_reasoning"] }) },
       ["provider", "openrouter"],
@@ -106,7 +117,7 @@ describe("thinking levels the catalogs list", () => {
     expect(reasoning).toEqual({ efforts: [], thinking: ["on", "off"] });
   });
 
-  it("T2d: a source saying the model has no reasoning controls beats the OpenRouter parameter", async () => {
+  it("a source saying the model has no reasoning controls beats the OpenRouter parameter", async () => {
     const reasoning = await resolve(
       {
         [URLS["pi.dev"]]: { anthropic: { "claude-x": { reasoning: false } } },
@@ -117,7 +128,7 @@ describe("thinking levels the catalogs list", () => {
     expect(reasoning).toBeNull();
   });
 
-  it("T2e: an OpenRouter reasoning record overrides its parameter list, even when it lists no controls", async () => {
+  it("an OpenRouter reasoning record overrides its parameter list, even when it lists no controls", async () => {
     const reasoning = await resolve(
       {
         [URLS.openrouter]: router({
@@ -130,8 +141,8 @@ describe("thinking levels the catalogs list", () => {
     expect(reasoning).toBeNull();
   });
 
-  it("T2f: the OpenRouter parameter hint survives the catalog cache", async () => {
-    const state = mkdtempSync(join(tmpdir(), "thinking-levels-"));
+  it("the OpenRouter parameter hint survives the catalog cache", async () => {
+    const state = temporaryDirectory();
     const served = { [URLS.openrouter]: router({ supported_parameters: ["include_reasoning"] }) };
     await resolve(served, ["provider", "openrouter"], state);
     const reasoning = await resolve({}, ["provider", "openrouter"], state, true);

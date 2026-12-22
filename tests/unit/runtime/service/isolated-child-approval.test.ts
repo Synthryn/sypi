@@ -7,7 +7,6 @@ import { fixture, sessionAllow } from "./isolated-child.fixture.ts";
 it("an isolated agent's command approval reaches the client, runs once in the copy, and is never allowed for the session", async () => {
   const f = await fixture();
   try {
-    // An isolated child asks to run a command in its own copy.
     f.setChildCommand("allowed");
     const asked = await f.send("Use isolated child");
     expect(asked.raised).not.toHaveProperty("isolatedRoot");
@@ -32,7 +31,6 @@ it("an isolated agent's command approval reaches the client, runs once in the co
     expect(readFileSync(join(copy, "allowed.txt"), "utf8")).toBe("ran");
     expect(existsSync(join(f.workspaceDirectory, "allowed.txt"))).toBe(false);
 
-    // A denied command does not run.
     f.setChildCommand("denied");
     const second = await f.send("Use isolated child");
     await f.rpc("client.command.approval.decide", { target: second.target, decision: "deny" });

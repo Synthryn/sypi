@@ -157,7 +157,6 @@ describe("the chat bubble", () => {
     const userRow = lines.find((line) => line.includes("user-prompt")) ?? "";
     const assistantRow = lines.find((line) => line.includes("assistant-reply")) ?? "";
     const headRow = lines.find((line) => line.includes("\u25c7")) ?? "";
-    // User bubble is right-aligned with inner padding; assistant prose starts at the gutter below the head; the mark is centred in a two-cell box.
     expect(userRow.indexOf("user-prompt")).toBeGreaterThan(30);
     expect(assistantRow.indexOf("assistant-reply")).toBe(headRow.search(/\S/u) - 1);
   });

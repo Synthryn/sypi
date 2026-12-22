@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { updateDefinitions } from "../../../../../apps/sypi/src/config/domains/update.ts";
 import { Settings } from "../../../../../apps/sypi/src/config/settings.ts";
@@ -10,6 +10,10 @@ import { createToastHub } from "../../../../../apps/sypi/src/features/toasts/hub
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 
 const NOW = 10 * 24 * 3600 * 1000;
+
+// The check starts from a timer; faking it lets "nothing happened" be asserted after it has run.
+beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+afterEach(() => vi.useRealTimers());
 
 function setup(options: {
   readonly installed: string;
@@ -70,7 +74,7 @@ describe("update toast", () => {
       tags: { latest: "0.5.1" },
       seed: { "update.lastCheck": NOW - 1000 },
     });
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.runOnlyPendingTimersAsync();
     expect(again.fetchTags).not.toHaveBeenCalled();
     expect(again.shown()).toEqual([]);
     expect(fetchTags).toHaveBeenCalledTimes(1);
@@ -87,13 +91,13 @@ describe("update toast", () => {
 
   it("makes no request when opted out", async () => {
     const off = setup({ installed: "0.5.0", check: false, tags: { latest: "9.0.0" } });
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.runOnlyPendingTimersAsync();
     expect(off.fetchTags).not.toHaveBeenCalled();
   });
 
   it("makes no request in offline mode, and does online", async () => {
     const offline = setup({ installed: "0.5.0", offline: true, tags: { latest: "9.0.0" } });
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.runOnlyPendingTimersAsync();
     expect(offline.fetchTags).not.toHaveBeenCalled();
     const online = setup({ installed: "0.5.0", tags: { latest: "9.0.0" } });
     await vi.waitFor(() => expect(online.fetchTags).toHaveBeenCalled());
@@ -102,7 +106,8 @@ describe("update toast", () => {
   it("stays silent when the server cannot be reached", async () => {
     const failing = setup({ installed: "0.5.0" });
     failing.fetchTags.mockRejectedValueOnce(new Error("offline"));
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.runOnlyPendingTimersAsync();
+    expect(failing.fetchTags).toHaveBeenCalled();
     expect(failing.shown()).toEqual([]);
   });
 });
@@ -123,7 +128,7 @@ describe("release notes toast", () => {
       check: false,
       seed: { "startup.lastVersion": "0.6.0" },
     });
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.runOnlyPendingTimersAsync();
     expect(same.shown()).toEqual([]);
   });
 

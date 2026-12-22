@@ -67,7 +67,6 @@ function profiles(): ProfileDraftCatalog {
   });
 }
 
-/** Runs `body` with one admitted submission over a scratch journal. */
 async function turnOf(
   body: (
     journal: OpenJournal,
@@ -133,7 +132,7 @@ function slow(wait: number, bytes: Uint8Array, contentType: string): Response {
 
 const text = (value: string): Uint8Array => new TextEncoder().encode(value);
 
-/** The first attempt came back empty and was nudged, the second answered, the second answered: each is its own call with its own clock. */
+/** The first attempt came back empty and the retry answered: each call has its own clock. */
 function expectAttempts(seen: readonly UsageObservation[]): void {
   expect(seen).toHaveLength(2);
   const [failed, answered] = seen.map((observation) => observation.call);

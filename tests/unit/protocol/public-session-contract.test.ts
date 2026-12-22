@@ -791,7 +791,7 @@ it("public generic command and contribution methods require explicit selected fe
   ).toThrow(/unsupported-required-feature/);
 });
 
-it("review R1 checks event and replay versions against the negotiated protocol", () => {
+it("checks event and replay versions against the negotiated protocol", () => {
   const context = { protocol: { major: 1, minor: 1 }, features: ["core.events.v1"] };
   const event = {
     kind: "event",
@@ -835,7 +835,7 @@ it("review R1 checks event and replay versions against the negotiated protocol",
   ).toThrow("unsupported-version");
 });
 
-it("review R1 validates command arguments with the host JSON bounds", () => {
+it("validates command arguments with the host JSON bounds", () => {
   const context = { protocol: { major: 1, minor: 1 }, features: ["plugin.commands.v1"] };
   const selected = { ...handshake.limits, collectionEntries: 16, identifierBytes: 32 };
   const params = {
@@ -897,7 +897,7 @@ it("review R1 validates command arguments with the host JSON bounds", () => {
   }
 });
 
-it("review R1 bounds command registration references by the selected identifier limit", () => {
+it("bounds command registration references by the selected identifier limit", () => {
   const context = { protocol: { major: 1, minor: 1 }, features: ["plugin.commands.v1"] };
   const selected = { ...handshake.limits, identifierBytes: 16 };
   const params = {

@@ -4,19 +4,28 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { scanBundles } from "../../../../packages/runtime/src/plugins/bundle-dirs.ts";
 import {
   createBundleHost,
   type BundleMcpSink,
 } from "../../../../packages/runtime/src/plugins/bundle-host.ts";
 
-const temp = () => mkdtempSync(join(realpathSync(tmpdir()), "sypi-bundles-"));
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+const temp = () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-bundles-"));
+  roots.push(root);
+  return root;
+};
 const put = (path: string, content: unknown) => {
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(path, typeof content === "string" ? content : JSON.stringify(content));
@@ -186,11 +195,9 @@ it("keeps a bundle's server only while its folder is loaded and unchanged", asyn
   await first.enable("demo", first.list().bundles[0]?.bundle.fingerprint ?? "");
   expect(saved).toEqual([DEMO_FILES]);
 
-  // Same folder, same contents: kept.
   await launch([dir]).reconcile();
   expect(saved).toEqual([DEMO_FILES]);
 
-  // Changed server arguments: back to needing consent, server gone.
   put(join(dir, ".mcp.json"), { mcpServers: { files: { command: "server-bin", args: ["--y"] } } });
   const changed = launch([dir]);
   await changed.reconcile();
@@ -216,7 +223,7 @@ it("drops a revoked bundle's servers on reconcile even when its folder is not lo
   const kept = fixture(root, "kept").dir;
   const { host: both, saved } = host(root, [dir, kept]);
   for (const { bundle } of both.list().bundles) await both.enable(bundle.id, bundle.fingerprint);
-  const [demoId, keptId] = [...saved];
+  const [, keptId] = [...saved];
   saved.push("bundle-mine", "bundle-0123456789abc-x");
   expect(saved).toHaveLength(4);
 
@@ -239,7 +246,6 @@ it("drops a revoked bundle's servers on reconcile even when its folder is not lo
   delete consent["demo"];
   await view([]).reconcile();
   expect(saved).toEqual([keptId, "bundle-mine", "bundle-0123456789abc-x"]);
-  expect(saved).not.toContain(demoId);
 });
 
 it("disables a bundle that was not loaded this run, removing its servers", async () => {
@@ -249,7 +255,6 @@ it("disables a bundle that was not loaded this run, removing its servers", async
   await loaded.enable("demo", loaded.list().bundles[0]?.bundle.fingerprint ?? "");
   expect(saved).toEqual([DEMO_FILES]);
   saved.push("bundle-mine");
-  // Same sink and consent, but no folder scanned.
   const bin = join(root, "bin");
   const unscanned = createBundleHost({
     directories: () => [],

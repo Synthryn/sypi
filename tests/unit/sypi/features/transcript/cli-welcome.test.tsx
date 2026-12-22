@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
 import { mountFeature } from "../testing.tsx";
 
@@ -12,6 +12,8 @@ const open = (tour: Record<string, unknown>) =>
     rows: 40,
   });
 
+afterEach(() => vi.useRealTimers());
+
 describe("minimal welcome tip", () => {
   it("shows the first tip when tipMode is first", async () => {
     const t = await open({ tipMode: "first" });
@@ -19,9 +21,10 @@ describe("minimal welcome tip", () => {
   });
 
   it("shows the tip of the day, not one that changes by the minute", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(4 * 86_400_000 + 3_600_000);
     const t = await open({ tipMode: "daily" });
-    const day = Math.floor(Date.now() / 86_400_000) % 3;
-    expect(t.view.frame()).toContain(["Alpha tip", "Beta tip", "Gamma tip"][day]);
+    expect(t.view.frame()).toContain("Tip: Beta tip");
   });
 
   it("shows no tip when tips are off", async () => {

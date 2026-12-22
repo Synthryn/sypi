@@ -75,8 +75,9 @@ async function launch(
   const peer = createRemoteProfilePeer(client);
   try {
     const profileId = (await peer.openWorkspace()).runtime.profile.id;
+    let sequence = 0;
     const say = async (): Promise<string> => {
-      const id = `say-${Math.random().toString(36).slice(2)}`;
+      const id = `say-${++sequence}`;
       const done = notification(
         client,
         "runtime.session.terminal",
@@ -132,9 +133,6 @@ const answer = () => {
       }),
   );
 };
-const failures: ReadonlyArray<readonly [string, () => Response]> = [
-  ["an HTTP 400", () => new Response('{"error":{"message":"nope"}}', { status: 400 })],
-];
 /** A stream with no reply in it is nudged twice in the turn, so it takes three to fail the turn. */
 const cut = () => sse(frame("response.created", { response: { id: "x" } }));
 /** Failures before any reply, which the runtime sends the request again after. */
@@ -213,8 +211,8 @@ describe("a failed provider turn", () => {
     );
   });
 
-  it.each(failures)("lets the next message through after %s", async (_name, failure) => {
-    const replies = [failure, answer];
+  it("lets the next message through after an HTTP 400", async () => {
+    const replies = [() => new Response('{"error":{"message":"nope"}}', { status: 400 }), answer];
     await launch(
       directories(),
       async () => (replies.shift() ?? answer)(),

@@ -19,7 +19,6 @@ import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src
 
 const REPLY = "The classified-42 plan is ready.";
 
-/** One streamed reply carrying `REPLY` as the model's final message. */
 function finalReply(): Response {
   const item: ControlObject = {
     type: "message",
@@ -47,14 +46,18 @@ let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await cleanup?.();
   cleanup = undefined;
+  requests.length = 0;
+  roleRequests.length = 0;
+  otherRequests.length = 0;
+  hold = undefined;
 });
 
 /** Every request body the provider received, so a test can read what the model was offered. */
 const requests: string[] = [];
-/** What the second account (the one a model role can bind) received. */
-const roleRequests: string[] = [];
 /** While set, the profile's own model holds its reply, so a later message queues behind it. */
 let hold: Promise<void> | undefined;
+/** What the second account (the one a model role can bind) received. */
+const roleRequests: string[] = [];
 /** What the third account (a second profile's role) received. */
 const otherRequests: string[] = [];
 
@@ -149,7 +152,6 @@ async function start() {
     });
     return { accepted, done };
   }
-  /** Sends one message and returns the assistant's text as the transcript shows it. */
   async function say(images: readonly ControlObject[] = []): Promise<string> {
     const sent = send(images);
     await sent.accepted;
@@ -663,11 +665,12 @@ type Run = Awaited<ReturnType<typeof start>>;
 const bindRoles = (run: Run, profileId: string, roles: Record<string, unknown>) =>
   run.peer.setContextSettings(profileId, { updates: { modelRoles: JSON.stringify(roles) } });
 /** Where a `/side` ask of the profile went: the profile's own model, or each role account. */
+let asks = 0;
 async function side(run: Run, sessionId = run.sessionId) {
   for (const sent of [requests, roleRequests, otherRequests]) sent.length = 0;
   const reply = await run.call("client.side.ask", {
     sessionId,
-    askId: `ask-${Math.random().toString(36).slice(2)}`,
+    askId: `ask-${++asks}`,
     question: "what is 6 times 7?",
   });
   return {
@@ -860,7 +863,6 @@ it("reads the workspace MCP file only when allowed, and saves a server only afte
   expect(by("local")).toMatchObject({ state: "rejected" });
   expect(JSON.stringify(listed)).not.toContain("env-s3cr3t-value");
   expect(JSON.stringify(listed)).not.toContain("hdr-value-123");
-  // Listing saved nothing.
   expect(Object.keys((await peer.getMcpSettings(profileId)).servers)).toEqual([]);
 
   const digest = by("files")?.digest ?? "";

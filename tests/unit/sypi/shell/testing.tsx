@@ -19,6 +19,14 @@ const catalog = buildCatalog(builtinThemes());
 /** What a surface would draw: a labelled line. */
 export const label = (text: string) => (): ReactElement => <span>{text}</span>;
 
+export const lines = (name: string, count: number) => (): ReactElement => (
+  <div className="flex flex-col">
+    {Array.from({ length: count }, (_, i) => (
+      <span key={i}>{`${name}${i}`}</span>
+    ))}
+  </div>
+);
+
 /** The whole app over labelled stand-ins for the surfaces, with `features` installed. */
 export async function mountShell(
   features: readonly Feature[],

@@ -13,11 +13,7 @@ import {
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 
-function object(value: unknown): ControlObject {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("expected runtime object");
-  return value as ControlObject;
-}
+import { object } from "../../../helpers/service-provider-rpc.ts";
 
 /** One reply with the model's final message, so a submitted prompt completes. */
 function finalReply(): Response {
@@ -78,9 +74,7 @@ type Answer = "allow-once" | "allow-session" | "deny" | "none";
 
 interface Harness {
   readonly workspace: string;
-  /** Bodies of the requests the model received. */
   readonly requests: string[];
-  /** The commands the runtime asked approval for. */
   readonly asked: string[];
   /** What the next command approval is answered with; `none` leaves it pending. */
   answer: Answer;
@@ -396,7 +390,6 @@ it("shared shell output rides on the next prompt once; an unshared one never doe
   await run.until((snapshot) => snapshot.transcript.some((entry) => entry.kind === "assistant"));
   await submit(run, "ctx-2", { text: "and now?" });
   await run.until(() => run.requests.length === 2);
-  // The first prompt stays in the history; the block is not attached a second time.
   expect(mentions(run.requests[1])).toBe(mentions(first));
 });
 

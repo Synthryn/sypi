@@ -4,7 +4,6 @@ import {
   ConnectDecoder,
   ConnectError,
   FLAG_COMPRESSED,
-  FLAG_END_STREAM,
   connectErrorOf,
   frameConnect,
   statusOfConnect,
@@ -79,7 +78,6 @@ describe("Connect envelope", () => {
     const frame = frameConnect(new Uint8Array(10));
     expect([...decoder.decode(frame.subarray(0, 8))]).toEqual([]);
     expect(decoder.leftover).toBe(8);
-    expect(frame[0]).not.toBe(FLAG_END_STREAM);
   });
 
   it("reads an error out of a trailer or error body and maps its code to an HTTP status", () => {

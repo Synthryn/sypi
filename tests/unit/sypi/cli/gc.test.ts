@@ -1,7 +1,17 @@
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { run } from "../../../../apps/sypi/src/cli/gc.ts";
 import { runGc, type GcInput } from "../../../../apps/sypi/src/cli/gc-run.ts";
 import {
   openJournal,
@@ -15,6 +25,7 @@ import {
   sessionIdentity,
 } from "../../../../packages/runtime/src/service/application/session-state.ts";
 import { ORIGINAL_DAY_MS } from "../../../../packages/runtime/src/artifacts/retention.ts";
+import { harness } from "./support.ts";
 
 const NOW = 100 * ORIGINAL_DAY_MS;
 
@@ -163,8 +174,6 @@ it("gc archives cold sessions only on --apply, keeping pinned, recent, unfinishe
 });
 
 it("sypi --gc says so when nothing is stored, and refuses stray arguments", async () => {
-  const { run } = await import("../../../../apps/sypi/src/cli/gc.ts");
-  const { harness } = await import("./support.ts");
   const io = harness();
   expect(await run(["--state-directory", join(io.home, "none")], io)).toBe(0);
   expect(io.text()).toContain("Nothing is stored yet");
@@ -172,9 +181,7 @@ it("sypi --gc says so when nothing is stored, and refuses stray arguments", asyn
   expect(io.stderr.join("")).toContain("usage: sypi --gc");
 });
 
-async function journalFingerprint(root: string): Promise<string> {
-  const { createHash } = await import("node:crypto");
-  const { readFileSync } = await import("node:fs");
+function journalFingerprint(root: string): string {
   const hash = createHash("sha256");
   for (const name of ["journal.sqlite", "journal.sqlite-wal"]) {
     const path = join(root, name);
@@ -184,8 +191,6 @@ async function journalFingerprint(root: string): Promise<string> {
 }
 
 it("sypi --gc dry run leaves the journal untouched and is refused while the runtime lives; --apply still runs when it is gone", async () => {
-  const { run } = await import("../../../../apps/sypi/src/cli/gc.ts");
-  const { harness } = await import("./support.ts");
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-gc-"));
   const journal = await openJournal(join(root, "journal.sqlite"));
   const queued = {
@@ -208,23 +213,23 @@ it("sypi --gc dry run leaves the journal untouched and is refused while the runt
     await journal.close();
   }
   try {
-    const before = await journalFingerprint(root);
+    const before = journalFingerprint(root);
     const io = harness();
     expect(await run(["--state-directory", root], io)).toBe(0);
-    expect(await journalFingerprint(root)).toBe(before);
+    expect(journalFingerprint(root)).toBe(before);
     const reopened = await openJournal(join(root, "journal.sqlite"));
     await reopened.close(); // opening suspends queued work: the proof is that gc did not
-    expect(await journalFingerprint(root)).not.toBe(before);
+    expect(journalFingerprint(root)).not.toBe(before);
 
     const live = join(root, "runtime.sock.lock");
     writeFileSync(live, JSON.stringify({ pid: process.pid }));
-    const settled = await journalFingerprint(root);
+    const settled = journalFingerprint(root);
     for (const args of [[], ["--apply"]]) {
       const refused = harness();
       expect(await run(["--state-directory", root, ...args], refused)).toBe(1);
       expect(refused.stderr.join("")).toContain("still running");
     }
-    expect(await journalFingerprint(root)).toBe(settled);
+    expect(journalFingerprint(root)).toBe(settled);
     rmSync(live);
     expect(await run(["--state-directory", root, "--apply"], harness())).toBe(0);
     expect(existsSync(join(root, "runtime-launch.lock"))).toBe(false);
@@ -267,8 +272,6 @@ it("gc keeps an original whose retention record is corrupt, reports it, and stil
 });
 
 it("sypi --gc dry run on a state directory with no journal yet reports and creates none", async () => {
-  const { run } = await import("../../../../apps/sypi/src/cli/gc.ts");
-  const { harness } = await import("./support.ts");
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-gc-"));
   try {
     expect(await run(["--state-directory", root], harness())).toBe(0);

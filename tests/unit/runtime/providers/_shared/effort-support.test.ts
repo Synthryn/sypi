@@ -101,7 +101,7 @@ describe("EffortSupport", () => {
 
 describe("rememberingEffort", () => {
   it("retries once with the nearest accepted value, then sends it first next time", async () => {
-    const support = openEffortSupport(join(mkdtempSync(join(tmpdir(), "effort-")), "e.json"));
+    const support = openEffortSupport(file());
     const { send, bodies } = replying(refusal(openAiChat), new Response("ok"), new Response("ok"));
     const call = rememberingEffort(send, support, "openai", "m");
     const request = JSON.stringify({ model: "m", reasoning_effort: "xhigh" });
@@ -115,7 +115,7 @@ describe("rememberingEffort", () => {
   });
 
   it("clamps reasoning.effort and output_config.effort, and drops an emptied holder", async () => {
-    const support = openEffortSupport(join(mkdtempSync(join(tmpdir(), "effort-")), "e.json"));
+    const support = openEffortSupport(file());
     support.refuse("p", "m", "max", ["low"]);
     const { send, bodies } = replying();
     const call = rememberingEffort(send, support, "p", "m");
@@ -132,7 +132,7 @@ describe("rememberingEffort", () => {
   });
 
   it("returns an unrelated failure untouched and does not retry it", async () => {
-    const support = openEffortSupport(join(mkdtempSync(join(tmpdir(), "effort-")), "e.json"));
+    const support = openEffortSupport(file());
     const { send, bodies } = replying(refusal('{"error":{"message":"bad tools"}}'));
     const reply = await rememberingEffort(
       send,

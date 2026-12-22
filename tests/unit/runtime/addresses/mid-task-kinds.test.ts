@@ -90,7 +90,6 @@ describe("@reply", () => {
     await expect(router.write(run, "@reply", "three", "create")).rejects.toThrow(
       /at most 2 replies/u,
     );
-    // Another run has its own allowance.
     await router.write(makeRun({ runId: "calm" }), "@reply", "one", "create");
     await expect(
       new AddressRuntime([replyKind(() => 0)]).write(run, "@reply", "x", "create"),
@@ -177,7 +176,6 @@ describe("@mcp", () => {
     const refused = ambiguous.read(makeRun(), `@mcp/${bare}`);
     await expect(refused).rejects.toThrow(/advertised by 2 servers/u);
     await expect(refused).rejects.toThrow(`@mcp/more/${bare}`);
-    // Naming the server settles it.
     expect(await ambiguous.read(makeRun(), `@mcp/more/${bare}`)).toBe("from more");
     await expect(
       new AddressRuntime([mcpKind(many(["notes"]))]).read(makeRun(), `@mcp/${bare}`),

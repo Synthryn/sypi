@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  fakeIdToken,
   hangingStream,
   json,
   routeFixture,
@@ -22,7 +21,6 @@ import { imageBlock } from "../../../../../packages/runtime/src/sessions/image-p
 import { parseAnthropicModels } from "../../../../../packages/runtime/src/providers/anthropic/models.ts";
 import { parseAnthropicUsage } from "../../../../../packages/runtime/src/providers/anthropic/usage.ts";
 
-// Synthetic fixtures in the documented response shapes. Route label: offline-tested.
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const bodyText = (init: RequestInit): string => (typeof init.body === "string" ? init.body : "");
 const ACCOUNT = {
@@ -522,10 +520,11 @@ describe("anthropic subscription: streaming", () => {
   });
 
   it("cancels an in-flight stream", async () => {
-    let stream: ReturnType<typeof hangingStream> | undefined;
+    let reached!: () => void;
+    const arrived = new Promise<void>((resolve) => (reached = resolve));
     const box = routeFixture((seen) => {
-      stream = hangingStream('event: ping\r\ndata: {"type":"ping"}\r\n\r\n', seen);
-      return stream.response;
+      reached();
+      return hangingStream('event: ping\r\ndata: {"type":"ping"}\r\n\r\n', seen).response;
     });
     signedIn(box.accounts);
     const provider = box.accounts.providers()[0];
@@ -535,7 +534,8 @@ describe("anthropic subscription: streaming", () => {
       { selection: provider.selection, body: body(), signal: controller.signal },
       provider.fetcher,
     );
-    setTimeout(() => controller.abort(), 30);
+    await arrived;
+    controller.abort();
     const result = await pending;
     expect(result).toMatchObject({ status: "unknown", error: { kind: "cancelled" } });
   });
@@ -566,6 +566,5 @@ describe("probe classification", () => {
     await expect(refused.accounts.limits(signedIn(refused.accounts).id)).rejects.toThrow(
       "Provider token exchange failed",
     );
-    expect(fakeIdToken({ a: 1 }).split(".")).toHaveLength(3);
   });
 });

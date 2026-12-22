@@ -1,5 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
-import { object, result } from "../../../helpers/service-provider-rpc.ts";
+import { notification, object, result } from "../../../helpers/service-provider-rpc.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,37 +42,7 @@ async function rpc(client: PrivateLocalConnection, method: string, params: Contr
   );
 }
 
-function executionFrom(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const state = object(projection["state"]);
-  const submissions = state["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime snapshot omitted a ready execution");
-  }
-  return object(object(submissions.at(-1))["execution"]);
-}
-
 type Notification = Extract<RpcEnvelope, { readonly kind: "notification" }>;
-
-function notification(client: PrivateLocalConnection): Promise<Notification> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error("timed out waiting for runtime.session.terminal"));
-    }, 4_000);
-    unsubscribe = client.onFrame((frame) => {
-      const parsed = parseRpcEnvelope(frame);
-      if (parsed.kind !== "notification" || parsed.method !== "runtime.session.terminal") return;
-      clearTimeout(timer);
-      unsubscribe?.();
-      resolve(parsed);
-    });
-  });
-}
-
 function functionCall(itemId: string, callId: string, name: string, args: string): ControlObject {
   return { id: itemId, type: "function_call", call_id: callId, name, arguments: args };
 }
@@ -212,7 +182,7 @@ function snapshotFrame(snapshot: ControlObject): ControlValue {
   return parseControlFrame(new TextEncoder().encode(frame)).value;
 }
 
-it("private xAI runtime preserves selection streaming receipts and replay", async () => {
+it("an xAI turn keeps its starting selection, records receipts and never replays a send", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-xai-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
@@ -302,9 +272,8 @@ it("private xAI runtime preserves selection streaming receipts and replay", asyn
       providerLabel: "xAI private",
       nextDestination: { status: "configured", family: "responses", model: selectedModel },
     });
-    executionFrom(opened);
 
-    const terminalPromise = notification(client);
+    const terminalPromise = notification(client, "runtime.session.terminal");
     const submissionPromise = client.sendFrame(
       encodeRpcRequest("client.session.submit", "xai-private-submit", {
         sequenceId: "xai-private-sequence",
@@ -402,7 +371,7 @@ it("private xAI runtime preserves selection streaming receipts and replay", asyn
     expect(await journal.lastSequence()).toBe(beforeSequence);
     expect(requests).toHaveLength(2);
 
-    const unknownTerminalPromise = notification(client);
+    const unknownTerminalPromise = notification(client, "runtime.session.terminal");
     const unknownSubmission = client.sendFrame(
       encodeRpcRequest("client.session.submit", "xai-unknown-submit", {
         sequenceId: "xai-unknown-sequence",

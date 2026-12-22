@@ -31,7 +31,6 @@ const CLOCK: ExtensionDetails = {
   surfaces: { statusSegments: [], actions: [] },
 };
 
-/** Yes lets the in-memory runtime remove it; a refusal answers with the runtime's reason. */
 type Reply = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 const TIMER: ExtensionDetails = {

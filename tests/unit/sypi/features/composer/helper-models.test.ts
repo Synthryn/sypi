@@ -66,9 +66,7 @@ it("an approval is sent as the credential and model only, and only for the sessi
   ]);
   expect(approvals.approved("s2")).toEqual([]);
   expect(approvals.sessions()).toEqual(["s1"]);
-  expect({ ...runtimePolicy(config()).childDelegation, allowedModels: [] }).toEqual(
-    runtimePolicy(config()).childDelegation,
-  );
+  expect(runtimePolicy(config()).childDelegation.allowedModels).toEqual([]);
 });
 
 it("picking an approved row again revokes it for that session only, and picking it first approves", async () => {

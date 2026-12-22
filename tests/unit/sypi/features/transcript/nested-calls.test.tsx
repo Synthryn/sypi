@@ -125,7 +125,6 @@ describe("nested tool calls", () => {
     expect(at("codemode_")).toBeGreaterThan(-1);
     expect(at("config.toml")).toBeGreaterThan(at("codemode_"));
     expect(at("rm -rf build")).toBeGreaterThan(at("config.toml"));
-    // Indented below the parent, and each shows once (not again at the top level).
     const indent = (text: string) => (lines[at(text)] ?? "").search(/\S/u);
     expect(indent("config.toml")).toBeGreaterThan(indent("codemode_"));
     expect(frame.match(/config\.toml/gu)).toHaveLength(1);

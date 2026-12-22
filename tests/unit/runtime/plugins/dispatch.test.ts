@@ -65,7 +65,6 @@ it("declared command dispatch preserves owner while stale and undeclared calls r
   await activatePluginFixture(root, instance, [command], [handler], generations);
   let selectedProfile = "original";
   let entered!: (owner: EffectOccurrenceInput) => void;
-  // The project targets ES2022, without Promise.withResolvers.
   const callbackEntered = new Promise<EffectOccurrenceInput>((resolve) => {
     entered = resolve;
   });

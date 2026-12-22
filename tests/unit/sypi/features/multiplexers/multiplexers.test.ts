@@ -294,7 +294,7 @@ const head = (calls: readonly string[]) =>
 
 describe("workspace layout", () => {
   function layout(id: string, values: Values = {}, inside = true) {
-    const f = fakes(id === "zellij" ? [id] : [id], {
+    const f = fakes([id], {
       "split-window": "%8\n",
       "action-new-pane": "terminal_9\n",
     });

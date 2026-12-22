@@ -91,7 +91,6 @@ const run = (profileId: string): AddressRun =>
 
 describe("child agents follow the run's profile", () => {
   it("shows subagent paths only to runs of the profile that enables the package", async () => {
-    // Whichever profile the window has open, each run is answered for its own profile.
     for (const open of ["with", "without"]) {
       const runtime = runtimeFor(open);
       expect(await runtime.read(run("with"), "@agents")).not.toContain("subagents package");
@@ -100,7 +99,6 @@ describe("child agents follow the run's profile", () => {
   });
 
   it("lists a plugin as running only to runs of the profile that enables it", async () => {
-    // One window shows each profile; a run sees the plugins of its own profile, never the other window's.
     for (const open of ["with", "without"]) {
       const runtime = runtimeFor(open);
       expect(await runtime.read(run("with"), "@plugins")).toContain("1.0.0  active  subagents");

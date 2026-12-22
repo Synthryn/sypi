@@ -1,15 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { onFrame } from "../../../../../apps/sypi/src/state/frame.ts";
 import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { mountFeature } from "../testing.tsx";
 import { toolCards } from "../../../../../apps/sypi/src/features/tool-cards/index.tsx";
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
 
-// A turn paused on the user must hold still: no clock or spinner stepping at full speed while
-// nothing can happen until the person answers (S11 D1: a paused ask drew ~40 frames a second).
+// A turn paused on the user holds still: no clock or spinner stepping at full speed while nothing
+// can happen until the person answers.
 const S = "s1";
 let seq = 0;
 let mounted: Awaited<ReturnType<typeof mountFeature>> | undefined;
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** Runs the tickers for `ms`, then draws the frame their steps were scheduled on. */
+async function tick(ms: number) {
+  vi.advanceTimersByTime(ms);
+  await new Promise<void>((resolve) => onFrame(resolve));
+  await mounted?.settle();
+}
 
 async function mount(settings: Record<string, Record<string, unknown>>) {
   mounted = await mountFeature(
@@ -49,7 +56,7 @@ const ask = (askId: string, callId: string): UiEvent => ({
 
 beforeEach(() => {
   seq = 0;
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 0));
 });
 afterEach(async () => {
@@ -65,16 +72,14 @@ describe("a turn waiting on the user", () => {
     await settle();
     expect(view.frame()).toContain("0.0s");
     vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 5));
-    await pause(300);
-    await settle();
+    await tick(300);
     expect(view.frame()).toContain("0.0s");
     expect(view.frame()).not.toContain("5.0s");
 
     emit({ sessionId: S, seq: ++seq, type: "ask.resolved", askId: "q1" });
     await settle();
-    vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 9));
-    await pause(300);
-    await settle();
+    vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 8, 900));
+    await tick(100);
     expect(view.frame()).toContain("9.0s");
   });
 
@@ -99,16 +104,14 @@ describe("a turn waiting on the user", () => {
     await settle();
     const seen = new Set<string>();
     for (let i = 0; i < 8; i += 1) {
-      await pause(30);
-      await settle();
+      await tick(40);
       for (const glyph of view.frame().match(/[\u2460-\u2463]/gu) ?? []) seen.add(glyph);
     }
     expect([...seen]).toEqual(["\u2460"]);
 
     emit({ sessionId: S, seq: ++seq, type: "ask.resolved", askId: "q1" });
     for (let i = 0; i < 8; i += 1) {
-      await pause(30);
-      await settle();
+      await tick(40);
       for (const glyph of view.frame().match(/[\u2460-\u2463]/gu) ?? []) seen.add(glyph);
     }
     expect(seen.size).toBeGreaterThan(1);

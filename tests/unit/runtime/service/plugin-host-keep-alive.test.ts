@@ -43,15 +43,21 @@ const hold = async (host: ProcessPluginHost, reason = "test") =>
   (await ask(host, "host.keepAlive", { reason }))?.result?.holdId ?? "";
 const release = (host: ProcessPluginHost, holdId: string) =>
   ask(host, "host.keepAlive.release", { holdId });
-// One idle check a second: this outlasts the window and two checks.
-const quiet = () => new Promise((resolve) => setTimeout(resolve, 3500));
+/** Outlasts the idle window by two idle checks. */
+async function quiet(host: ProcessPluginHost) {
+  const tick = vi.spyOn(internals(host) as unknown as { tick: () => void }, "tick");
+  await vi.waitFor(() => expect(tick.mock.calls.length).toBeGreaterThanOrEqual(2), {
+    timeout: 8000,
+  });
+  tick.mockRestore();
+}
 
 it("a host with a hold stays up, and parks once the hold is released", async () => {
   await withIdleHosts({}, async ({ hosts, arm }) => {
     const host = hosts[0] as ProcessPluginHost;
     const id = await hold(host);
     arm();
-    await quiet();
+    await quiet(host);
     expect(host.isParked).toBe(false);
     expect((await release(host, id))?.result?.status).toBe("released");
     await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 8000 });
@@ -65,7 +71,7 @@ it("with two holds the host parks only after both are released", async () => {
     const second = await hold(host);
     arm();
     await release(host, first);
-    await quiet();
+    await quiet(host);
     expect(host.isParked).toBe(false);
     await release(host, second);
     await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 8000 });
@@ -81,7 +87,7 @@ it("releasing twice or an unknown hold is harmless and does not cancel another h
     await release(host, gone);
     expect((await release(host, gone))?.result?.status).toBe("already-released");
     expect((await release(host, "never-issued"))?.result?.status).toBe("already-released");
-    await quiet();
+    await quiet(host);
     expect(host.isParked).toBe(false);
     await release(host, kept);
     await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 8000 });
@@ -89,7 +95,7 @@ it("releasing twice or an unknown hold is harmless and does not cancel another h
     await internals(host).resume();
     await release(host, "never-issued");
     await hold(host);
-    await quiet();
+    await quiet(host);
     expect(host.isParked).toBe(false);
   });
 }, 60000);
@@ -107,12 +113,11 @@ it("a crash clears holds, and a late release of an old hold leaves the new worke
     // The old hold was never released, yet the replacement parks.
     await vi.waitFor(() => expect(fresh.isParked).toBe(true), { timeout: 10000 });
     await internals(fresh).resume();
-    // The replacement reports none of the old worker's holds.
     expect((await runtime.resources())[0]?.holds).toBeUndefined();
     const current = await hold(fresh);
     expect(current).not.toBe(stale);
     await release(fresh, stale);
-    await quiet();
+    await quiet(fresh);
     expect(fresh.isParked).toBe(false);
   });
 }, 90000);
@@ -123,14 +128,13 @@ it("takes any number of holds, lists each reason while open, and parks only once
     const reasons = Array.from({ length: 20 }, (_, index) => `listener ${index}`);
     const ids: string[] = [];
     for (const reason of reasons) ids.push(await hold(host, reason));
-    // Every one, the 17th onwards included, is a real hold.
     expect(ids.every((id) => id.length > 0)).toBe(true);
     expect(new Set(ids).size).toBe(20);
     expect((await runtime.resources())[0]?.holds).toEqual(reasons);
     arm();
     for (const id of ids.slice(0, 19)) await release(host, id);
     expect((await runtime.resources())[0]?.holds).toEqual(["listener 19"]);
-    await quiet();
+    await quiet(host);
     expect(host.isParked).toBe(false);
     await release(host, ids[19] ?? "");
     expect((await runtime.resources())[0]?.holds).toBeUndefined();

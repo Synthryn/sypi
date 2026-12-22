@@ -1,14 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { openPage } from "./editor-kit.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
 
 describe("runtime profile editor scrolling", () => {
   it("the list scrolls only when the selected row leaves it, not on every arrow key", async () => {
     const m = await mountProfiles();
-    await m.actions.run("profile.pick");
-    await vi.waitFor(async () => {
-      await m.settle();
-      expect(m.frame()).toContain("Instructions");
-    });
+    await openPage(m);
     m.config.set((c) => ({
       ...c,
       profileEditor: {
@@ -36,11 +33,7 @@ describe("profile editor opening", () => {
     [45, 60],
   ])("shows the top of the list with the first row selected at %ix%i", async (columns, rows) => {
     const m = await mountProfiles(testAdmin(), { columns, rows });
-    await m.actions.run("profile.pick");
-    await vi.waitFor(async () => {
-      await m.settle();
-      expect(m.frame()).toContain("Instructions");
-    });
+    await openPage(m);
     await m.keys("{Tab}");
     const lines = m.frame().split("\n");
     const first = lines.findIndex((line) => line.includes("Name"));
@@ -56,11 +49,7 @@ describe("profile editor opening", () => {
     "keeps the last row on screen when the selection reaches it at %ix%i",
     async (columns, rows) => {
       const m = await mountProfiles(testAdmin(), { columns, rows });
-      await m.actions.run("profile.pick");
-      await vi.waitFor(async () => {
-        await m.settle();
-        expect(m.frame()).toContain("Instructions");
-      });
+      await openPage(m);
       await m.keys(`{Tab}${"{ArrowDown}".repeat(60)}`);
       const last = m
         .frame()

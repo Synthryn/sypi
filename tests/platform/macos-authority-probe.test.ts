@@ -18,7 +18,6 @@ it.skipIf(process.env["SYPI_MACOS_AUTHORITY_PROBE"] === undefined)(
   () => {
     expect(process.platform).toBe("darwin");
     const executable = process.env["SYPI_MACOS_AUTHORITY_PROBE"];
-    expect(executable).toBeDefined();
     if (executable === undefined || !isAbsolute(executable)) {
       throw new Error("prepared macOS authority probe binary is unavailable");
     }

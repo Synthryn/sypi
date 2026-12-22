@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SETTING_CHANGE_CHOICES } from "../../../../../packages/protocol/src/event-contract.ts";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { Settings } from "../../../../../apps/sypi/src/config/settings.ts";
@@ -11,7 +11,10 @@ import { askFeature } from "../../../../../apps/sypi/src/features/ask/index.tsx"
 import { settingChanges } from "../../../../../apps/sypi/src/features/ask/setting-change.ts";
 
 let root = "";
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  vi.useRealTimers();
+  rmSync(root, { recursive: true, force: true });
+});
 
 const timeout = () => {
   const definition = SETTINGS.get("ask.timeoutSeconds");
@@ -20,6 +23,7 @@ const timeout = () => {
 };
 
 async function open(withChanges = true, runtimeAccepts = true) {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   root = mkdtempSync(join(tmpdir(), "sypi-setting-change-"));
   const home = join(root, "home");
   mkdirSync(join(home, "config"), { recursive: true });
@@ -63,7 +67,7 @@ async function open(withChanges = true, runtimeAccepts = true) {
     await m.settle();
   };
   const press = async (name: RegExp) => {
-    await new Promise((done) => setTimeout(done, 1100));
+    await vi.advanceTimersByTimeAsync(1000);
     await m.settle();
     await m.view.user.press(m.view.getByRole("button", { name }));
     await m.settle();
@@ -124,7 +128,7 @@ describe("approving a setting change the agent proposed", () => {
     const t = await open();
     try {
       await t.propose("ask.timeoutSeconds", "30", Date.now() + 1500);
-      await new Promise((done) => setTimeout(done, 1600));
+      await vi.advanceTimersByTimeAsync(1600);
       await t.press(/Until SyPi restarts/u);
       expect(t.view.frame().replace(/[\s│▐▌]+/gu, " ")).toContain("question already timed out");
       expect(t.settings.get(timeout())).toBe(0);

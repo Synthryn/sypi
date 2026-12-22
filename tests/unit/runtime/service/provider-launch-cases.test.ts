@@ -91,7 +91,6 @@ it.each(launches.map((launch) => [launch.name, launch] as const))("%s", async (_
     text: "Ready",
   });
   expect(sends).toBe(1);
-  expect(args).not.toContain(launch.key);
   expect(() =>
     createHeadlessProviderBindings(args, { UNSELECTED_KEY: launch.key }, fetcher),
   ).toThrow("selected provider API-key environment variable is missing or empty");

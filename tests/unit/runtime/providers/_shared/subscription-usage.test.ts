@@ -5,7 +5,6 @@ import {
   subscriptionUsageText,
 } from "../../../../../packages/protocol/src/subscription-usage.ts";
 const now = Date.parse("2026-10-23T12:00:00Z");
-// Synthetic subscription response fixtures; vendor claims remain UNVERIFIED-OFFLINE.
 test("timestamped subscription headers report independent windows without token inference", () => {
   const anthropic = readSubscriptionUsage(
     "anthropic",

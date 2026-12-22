@@ -95,7 +95,7 @@ const planOf = (override: Partial<CompactionPlan>): CompactionPlan =>
 const askedFor = (consented: CompactionPlan | undefined) =>
   replanConsent(new ContextBlockedError("insufficient-reduction", undefined, consented)).consented;
 
-it("a re-plan asks again when the first attempt never received a once from the person", () => {
+it("a re-plan asks again when the person never consented to the first attempt", () => {
   expect(askedFor(undefined)(planOf({}))).toBe(false);
 });
 

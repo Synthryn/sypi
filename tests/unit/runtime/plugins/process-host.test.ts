@@ -451,7 +451,7 @@ it("bidirectional effects complete with 64-byte identifiers and reserved cancell
   }
 }, 5000);
 
-it("review R1 process host omits routes without occurrence capture", async () => {
+it("process host advertises no routes without occurrence capture", async () => {
   const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-capabilities-"));
   const code = `
     const send = value => process.stdout.write(JSON.stringify(value) + "\\n");

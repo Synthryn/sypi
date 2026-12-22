@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   PluginEffectLedger,
   PrivateEffectState,
@@ -237,7 +237,6 @@ function gate() {
   });
   return { promise, resolve };
 }
-/** Real in-process output port, with barriers around acquisition and submission. */
 class DesktopPort implements EffectBackend {
   readonly capMs = 5000;
   readonly submitted: PluginHostEffectSpec[] = [];
@@ -286,7 +285,7 @@ function setup(port = new DesktopPort(), admitted = input) {
   };
 }
 
-it("backend outcomes preserve failure certainty, pre-dispatch cancellation and existing mappings", async () => {
+it("backend failures keep their certainty and pre-dispatch cancellation", async () => {
   for (const [error, status, effects, reason] of [
     [
       new EffectFailure({ effects: "none", reason: "not-delivered" }),
@@ -745,7 +744,6 @@ it("purge retains unattributed legacy state until its authenticated key is read"
       value: legacy,
       mutation: document["mutation"],
     });
-    // Reopening must retain the same value and mutation after attribution.
     const reopened = new PrivateEffectState(root, workspace);
     const read = await reopened.prepare({ kind: "state.read", key: "document" }, context);
     expect(await read.dispatch()).toMatchObject({ value: legacy, mutation: document["mutation"] });
@@ -1257,36 +1255,41 @@ const consentLedger = (answer: (signal: AbortSignal) => Promise<void>) =>
             async dispatch() {
               // The effect's own budget starts after approval.
               await new Promise((resolve) => setTimeout(resolve, 20));
-              return { left: Math.round(context.deadline - performance.now()) > 20 };
+              return { left: context.deadline - Date.now() };
             },
             release() {},
           };
         },
       },
     },
-    () => performance.now(),
+    () => Date.now(),
   );
 const consentRun = (ledger: PluginEffectLedger, occurrenceMs: number, budgetMs: number) =>
   ledger.execute(
     ledger.admit({
       instanceId: input.instance.instanceId,
-      occurrenceId: ledger.issue({ ...input, deadline: performance.now() + occurrenceMs }),
+      occurrenceId: ledger.issue({ ...input, deadline: Date.now() + occurrenceMs }),
       remainingMs: budgetMs,
       effect: desktop,
     }),
   );
 
+afterEach(() => vi.useRealTimers());
+
 it("consent wait does not spend the effect's budget; an approved effect then gets all of it", async () => {
+  vi.useFakeTimers();
   const slow = consentLedger(() => new Promise((resolve) => setTimeout(resolve, 150)));
-  expect(await consentRun(slow, 5000, 100)).toMatchObject({
-    status: "completed",
-    value: { left: true },
-  });
-  const never = consentLedger(() => Promise.resolve());
-  expect(await consentRun(never, 5000, 100)).toMatchObject({ status: "completed" });
+  const waited = consentRun(slow, 5000, 100);
+  await vi.advanceTimersByTimeAsync(170);
+  expect(await waited).toMatchObject({ status: "completed", value: { left: 80 } });
+  const prompt = consentLedger(() => Promise.resolve());
+  const immediate = consentRun(prompt, 5000, 100);
+  await vi.advanceTimersByTimeAsync(20);
+  expect(await immediate).toMatchObject({ status: "completed", value: { left: 80 } });
 });
 
 it("an approval nobody answers ends at the occurrence deadline with the reason, and is aborted", async () => {
+  vi.useFakeTimers();
   let aborted = false;
   const ledger = consentLedger(
     (signal) =>
@@ -1297,7 +1300,9 @@ it("an approval nobody answers ends at the occurrence deadline with the reason, 
         }),
       ),
   );
-  expect(await consentRun(ledger, 80, 30_000)).toMatchObject({
+  const unanswered = consentRun(ledger, 80, 30_000);
+  await vi.advanceTimersByTimeAsync(80);
+  expect(await unanswered).toMatchObject({
     status: "cancelled",
     effects: "none",
     reason: "timed out waiting for approval",

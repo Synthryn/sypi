@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
+import { actionIconId, actionIconOf } from "../../../../../apps/sypi/src/actions/action-icons.ts";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
-import { defaultCatalog } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import {
   commandMetaOf,
@@ -40,9 +40,9 @@ it("an alias another command answers to, or a familiar core alias, stays with th
   ]);
 });
 
-it("a command with no icon shows the generic command glyph through the catalog", () => {
-  const actions = setup(["plain"]);
-  expect(actions.get("plugin.command.pkg.plain")?.icon).toBeUndefined();
-  const [resolved] = defaultCatalog(testConfig()).actions;
-  expect(resolved?.icon).toBeDefined();
+it("a command with no icon is drawn with the generic command glyph", () => {
+  const id = "plugin.command.pkg.plain";
+  const icon = setup(["plain"]).get(id)?.icon;
+  expect(icon).toBeUndefined();
+  expect(actionIconId(actionIconOf(id, icon))).toBe("command");
 });

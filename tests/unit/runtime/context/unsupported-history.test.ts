@@ -675,7 +675,7 @@ it("plain native assistant history crosses configured provider bindings without 
   }
 });
 
-it("remaining native plaintext origins preserve canonical history and refuse opaque content", async () => {
+it("generate-content and chat-completions text history crosses bindings, and opaque content is refused", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-native-plaintext-history-"));
   const workspaceRoot = join(temporary, "workspace");
   mkdirSync(workspaceRoot, { recursive: true, mode: 0o700 });

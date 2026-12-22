@@ -1,23 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { openPage, row } from "./editor-kit.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
 
-type Mounted = Awaited<ReturnType<typeof mountProfiles>>;
-
-async function openPage(m: Mounted): Promise<void> {
-  await m.actions.run("profile.pick");
-  await vi.waitFor(async () => {
-    await m.settle();
-    expect(m.frame()).toContain("Instructions");
-  });
-}
-/** Focus the rows and move to row `n` (0 is the name). */
-async function row(m: Mounted, n: number): Promise<void> {
-  await m.keys("{Tab}");
-  await m.keys("{ArrowDown}".repeat(n));
-}
-
 describe("rule files rows", () => {
-  it("lists one toggle per known source, AGENTS.md on by default, and stores the same comma value", async () => {
+  it("lists one toggle per known source, AGENTS.md on by default, and stores them as one list", async () => {
     const m = await mountProfiles(testAdmin(), { columns: 100 });
     await openPage(m);
     await row(m, 15);

@@ -11,14 +11,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import * as privateFiles from "../../../../packages/runtime/src/storage/private-files.ts";
 import { InstallReceiptStore } from "../../../../packages/runtime/src/plugins/install-receipts.ts";
 
-// Linux overlayfs and ext4 stamp ctime from a coarse clock, so a rewrite or chmod in the same tick
-// as the last stamp keeps it. This fakes that clock for the receipt file: `frozen` replaces its
-// ctime with a fixed value, the way a filesystem whose tick has not advanced reports it.
+// Linux filesystems stamp ctime from a coarse clock, so a rewrite or chmod in the same tick keeps
+// it. `frozen` fakes that for the receipt file.
 let frozen: bigint | undefined;
 vi.mock(import("node:fs"), async (actual) => {
   const real = await actual();
@@ -35,8 +34,13 @@ vi.mock(import("../../../../packages/runtime/src/storage/private-files.ts"), asy
   return { ...real, readPrivateUtf8: vi.fn<typeof real.readPrivateUtf8>(real.readPrivateUtf8) };
 });
 
+// The store compares ctime with Date.now(), so a stalled run must not age a fresh stamp.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+});
 afterEach(() => {
   frozen = undefined;
+  vi.useRealTimers();
 });
 
 const stateFile = (version: number) =>

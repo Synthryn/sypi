@@ -1,5 +1,4 @@
 import { realpathSync } from "node:fs";
-import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,7 +15,6 @@ interface Fixture {
 const fixtures = JSON.parse(
   await readFile(new URL("../../../fixtures/import-discovery.json", import.meta.url), "utf8"),
 ) as Fixture[];
-// Every fixture has an explicit expectation, so a changed fixture cannot silently skip a check.
 const modelMapped = new Set([
   "home:.claude/settings.json",
   "project:.claude/settings.local.json",
@@ -38,9 +36,8 @@ it("previews each product's settings file without leaking values or changing the
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, fixture.source);
       const preview = await previewExternalImport(path);
-      assert.ok(!JSON.stringify(preview).includes("synthetic-private-value"));
-      assert.deepEqual(
-        preview.servers,
+      expect(JSON.stringify(preview)).not.toContain("synthetic-private-value");
+      expect(preview.servers).toStrictEqual(
         fixture.path === ".claude.json"
           ? [
               {
@@ -57,7 +54,7 @@ it("previews each product's settings file without leaking values or changing the
         modelMapped.has(key),
       );
       expect(preview.mapped.join(" ").includes("never executed")).toBe(neverExecuted.has(key));
-      assert.ok(!JSON.stringify(preview).includes("never-run"));
+      expect(JSON.stringify(preview)).not.toContain("never-run");
       expect(hash(await readFile(path, "utf8"))).toBe(hash(fixture.source));
     }
   } finally {

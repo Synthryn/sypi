@@ -64,7 +64,6 @@ describe("a turn on the provider's own agent", () => {
     if (turn.status !== "completed") return;
     expect(turn.text.startsWith("Changing it. Done. RESULTS")).toBe(true);
     expect(progress[0]).toBe("Changing it. ");
-    // The agent's permission request went to SyPi's approval, naming the program, kind and file.
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({ argv: ["edit", "notes.txt"], cwd: "." });
     expect(asked[0]?.executable).toMatch(/agent\.sh$/u);
@@ -95,7 +94,6 @@ describe("a turn on the provider's own agent", () => {
       result: { status: "completed", output: "one\n2\n", exitCode: 0 },
     });
 
-    // Both cards were announced as tool calls and each one finished exactly once.
     const kinds = box.events.map(
       (event) => `${event.kind}:${"callId" in event ? event.callId : ""}`,
     );

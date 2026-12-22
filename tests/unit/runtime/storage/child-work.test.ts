@@ -86,21 +86,13 @@ test("reopen retains child links without resuming queued or running children", a
     ]);
     expect(children.length).toBeGreaterThan(0);
     expect(children.every((child) => child.parent.execution.runId === "parent-run")).toBe(true);
-    expect(
-      (
-        await journal.readQueue({
-          identity: snapshot.child.identity,
-          clientId: "host-child",
-          submissionId: "queued",
-        })
-      )?.state,
-    ).toBe("suspended");
     // The queue row written through the real enqueue path reads back through the stored-row guards.
     const queued = await journal.readQueue({
       identity: snapshot.child.identity,
       clientId: "host-child",
       submissionId: "queued",
     });
+    expect(queued?.state).toBe("suspended");
     expect(queued?.enqueue.child?.snapshot.role).toEqual(snapshot.role);
     expect(queued?.enqueue.references).toEqual({});
   } finally {

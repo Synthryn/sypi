@@ -9,10 +9,6 @@ import {
   runSample,
 } from "../../../bench/task-cost-sample.mjs";
 
-// Defect: stale edits mutate files, or failed attempts and unknown usage disappear from task cost.
-// Entry: packed production file loop and separately compiled unchanged measurement helper.
-// Stimulus: known stale refusal, then a fresh scoped current-revision user admission.
-// Oracle: unchanged first bytes, exact second bytes, both receipts retained, monetary total UNKNOWN.
 void test(
   "packed coding attempts retain known stale refusal and approved edit costs",
   { timeout: 10000 },
@@ -91,9 +87,7 @@ void test(
           }
         } else {
           failures.push(
-            new Error(
-              "temporary retained: journal close not proven; coordinator reconciliation required",
-            ),
+            new Error("temporary retained: journal close not proven; reconcile it by hand"),
           );
           if (report) report.cleanup.temporary = { status: "retained", path: temporary };
         }

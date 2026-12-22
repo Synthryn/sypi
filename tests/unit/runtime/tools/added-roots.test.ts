@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -97,6 +98,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await journal.close();
+  rmSync(base, { recursive: true, force: true });
 });
 
 it("reads, edits and writes in an added root and names that root in the approval", async () => {
@@ -177,7 +179,6 @@ it("denies absolute paths outside every root, including parent segments, and rel
   await expect(rooted.read({ callId: "read-rel", path: "../added/a.txt" })).rejects.toThrow(
     /parent segments/,
   );
-  // No added root: an absolute path is denied the same way, not read.
   const plain = await tools([]);
   await expect(plain.read({ callId: "read-abs", path: join(added, "a.txt") })).resolves.toEqual(
     denied,

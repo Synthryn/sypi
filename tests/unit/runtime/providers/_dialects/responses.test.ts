@@ -217,6 +217,7 @@ it("responses requests preserve fragmented output and explicit account identity"
     tools: [{ type: "function", name: "lookup_weather", parameters: { type: "object" } }],
     reasoning: { effort: "low" },
   };
+  const selected = { ...selection };
   let calls = 0;
   let releaseFetch: (() => void) | undefined;
   const fetchGate = new Promise<void>((resolve) => {
@@ -224,16 +225,16 @@ it("responses requests preserve fragmented output and explicit account identity"
   });
   let observedUrl: Parameters<typeof fetch>[0] | undefined;
   let observedInit: RequestInit | undefined;
-  const pending = requestResponses({ selection, body }, async (url, init) => {
+  const pending = requestResponses({ selection: selected, body }, async (url, init) => {
     calls++;
     observedUrl = url;
     observedInit = init;
     await fetchGate;
     return fixture.response;
   });
-  selection.accountId = "account-mutated-after-admission";
-  selection.apiKey = "replacement-key-must-not-be-used";
-  selection.model = "replacement-model-must-not-be-used";
+  selected.accountId = "account-mutated-after-admission";
+  selected.apiKey = "replacement-key-must-not-be-used";
+  selected.model = "replacement-model-must-not-be-used";
   const firstInput = body.input[0];
   if (!firstInput) throw new Error("test input fixture is missing");
   firstInput.role = "mutated";
@@ -291,7 +292,6 @@ it("responses requests preserve fragmented output and explicit account identity"
   const unauthorized = await requestResponses(
     {
       selection: {
-        ...selection,
         accountId: "account-synthetic-1",
         apiKey: "synthetic-key",
         model: "synthetic-model",

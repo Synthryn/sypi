@@ -36,7 +36,7 @@ it("the icon the row names is drawn from the active pack", () => {
   expect(config.icons[row?.icon ?? ""]).toBe("<");
 });
 
-it("the new familiar commands complete", async () => {
+it("/log completes to /logout", async () => {
   const { view } = await mount();
   try {
     await view.user.keyboard("/log");

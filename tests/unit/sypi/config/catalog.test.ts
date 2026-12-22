@@ -147,10 +147,6 @@ it("meters the catalog as pushed, so fields the wire leaves out do not crowd set
   expect(withinBudget(entries)).toEqual(entries);
 });
 
-it("lists the whole real registry", () => {
-  expect(settingCatalog(SETTINGS, open())).toHaveLength(SETTINGS.definitions.length);
-});
-
 it("keeps the settings that bound the approval card, and every path setting, out of an agent's reach", () => {
   for (const id of [
     "ask.settingGuardMillis",

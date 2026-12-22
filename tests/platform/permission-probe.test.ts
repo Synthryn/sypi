@@ -4,10 +4,6 @@ import { runDarwinPermissionProbe } from "./permission-probe.ts";
 it.skipIf(process.platform !== "darwin")("denied operation has no external effect", () => {
   const report = runDarwinPermissionProbe();
   process.stdout.write(`permission-probe ${JSON.stringify(report)}\n`);
-  if (report.status !== "measured") {
-    throw new Error(`permission probe ${report.status}: ${JSON.stringify(report)}`);
-  }
-
   expect(report).toMatchObject({
     status: "measured",
     capabilities: {

@@ -48,7 +48,7 @@ describe("image tool results", () => {
     expect(cell.view.screen.queryByRole("button", { name: "open" })).not.toBeNull();
   });
 
-  it("renders inline images in Zen+Kitty and pure ASCII placeholder borders in ASCII mode", async () => {
+  it("still draws inline images in zen mode, and boxes the placeholder in ASCII mode", async () => {
     const zenKitty = await open([tool], { ui: { mode: "zen" } }, true);
     expect(zenKitty.view.screen.queryByText("image 1")).not.toBeNull();
     expect(zenKitty.view.screen.queryByRole("button", { name: "open" })).toBeNull();
@@ -139,7 +139,6 @@ describe("image tool results", () => {
         {},
         false,
       );
-      await read.settle();
       await vi.waitFor(async () => {
         await read.settle();
         expect(read.view.frame()).toContain("logo.png");

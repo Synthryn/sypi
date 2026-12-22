@@ -9,10 +9,6 @@ import { portableContributionMode } from "../../../../packages/protocol/src/plug
 import type { PublicResult } from "../../../../packages/protocol/src/public-session-methods.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 
-/**
- * A package settings change saved while the connection holds an edited profile draft must not
- * leave the client without its commands: the client's next replacement and command are admitted.
- */
 it("a package settings change with an edited draft open keeps slash commands working", async () => {
   await managedFixture(async ({ artifactPath, sha256, workspace }) => {
     await withShortStateDirectory("sypi-settings-", async (state) => {

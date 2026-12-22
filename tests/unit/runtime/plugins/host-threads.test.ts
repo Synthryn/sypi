@@ -38,7 +38,7 @@ it.skipIf(process.platform !== "linux")(
   30000,
 );
 
-// Any other entry keeps a process of its own behind a session anchor.
+// A host that is not Node runs as its own process behind a session anchor.
 it.skipIf(process.platform !== "linux")(
   "a session anchor runs at three threads",
   async () => {

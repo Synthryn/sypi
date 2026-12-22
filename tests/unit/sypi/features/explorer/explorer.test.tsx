@@ -41,7 +41,6 @@ async function mount(
   return m;
 }
 
-/** Waits for the tree's asynchronous read: draws until the frame shows `text`. */
 async function until(m: NonNullable<typeof mounted>, text: string): Promise<void> {
   await vi.waitFor(async () => {
     await m.settle();
@@ -281,13 +280,13 @@ describe("settings", () => {
     const frame = () => m.view.frame();
     expect(frame().indexOf("src/")).toBeLessThan(frame().indexOf("README.md"));
     expect(frame()).toContain("\u25c6");
-    const border = () =>
+    const widestLine = () =>
       Math.max(
         ...frame()
           .split("\n")
           .map((line) => line.length),
       );
-    const wide = border();
+    const wide = widestLine();
     m.config.set(
       configWith({
         explorer: {
@@ -305,7 +304,7 @@ describe("settings", () => {
     });
     expect(frame()).toMatch(/src\/\s+\*/u);
     expect(frame()).not.toContain("\u25c6");
-    expect(border()).toBeLessThan(wide);
+    expect(widestLine()).toBeLessThan(wide);
     m.config.set(
       configWith({ explorer: { highlightAgent: false }, progress: { reduceMotion: true } }),
     );

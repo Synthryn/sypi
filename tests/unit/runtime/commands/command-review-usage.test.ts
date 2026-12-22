@@ -152,7 +152,7 @@ async function fixture() {
   return { journal, store, accounting, directory, stateDirectory, workspaceDirectory };
 }
 
-it("actual three native reviewer adapters retain reported counts for allow deny and malformed decisions", async () => {
+it("all three native reviewer adapters retain reported counts for allow, deny and malformed decisions", async () => {
   const f = await fixture();
   try {
     let dispatches = 0;
@@ -330,7 +330,7 @@ it("same reviewer attempt replay counts once distinct retry twice and conflictin
   }
 });
 
-it("actual reviewer transport failure and cancellation leave unknown provider outcomes", async () => {
+it("reviewer transport failure and cancellation leave unknown provider outcomes", async () => {
   const f = await fixture();
   try {
     const backend = createSupportedChatJudgeBackend({

@@ -281,60 +281,42 @@ const insufficient = async (
   );
 };
 
-const answered = (choice: "once") =>
-  withCheckpoint(
-    framesText([frame], "1", SOURCE),
-    true,
-    async (_fields, ctx) => {
-      bindCompactionHost(ctx.journal, {
-        limits: () => ({
-          contextWindow: 20_000,
-          maxInputTokens: null,
-          maxOutputTokens: null,
-          source: "unknown",
-        }),
-        readsImages: () => true,
-        publish: () => undefined,
-        decide: async () => choice,
-      });
-      answer = await insufficient(ctx, false);
-    },
-    { contextWindow: 20_000 },
-  );
-let answer: ContextBlockedError | undefined;
+const bindSmallWindow = (
+  journal: Parameters<typeof bindCompactionHost>[0],
+  decide: () => Promise<"once">,
+) =>
+  bindCompactionHost(journal, {
+    limits: () => ({
+      contextWindow: 20_000,
+      maxInputTokens: null,
+      maxOutputTokens: null,
+      source: "unknown",
+    }),
+    readsImages: () => true,
+    publish: () => undefined,
+    decide,
+  });
 
 it("an insufficient reduction after the person answered once carries the plan", async () => {
-  await answered("once");
-  expect(answer).toMatchObject({ message: "insufficient-reduction" });
-  expect(answer?.consentedPlan?.method).toBeDefined();
+  await withCheckpoint(framesText([frame], "1", SOURCE), true, async (_fields, ctx) => {
+    bindSmallWindow(ctx.journal, async () => "once");
+    const error = await insufficient(ctx, false);
+    expect(error).toMatchObject({ message: "insufficient-reduction" });
+    expect(error?.consentedPlan?.method).toBeDefined();
+  });
 });
 
 it("an insufficient reduction that needed no consent carries no plan", async () => {
-  await withCheckpoint(
-    framesText([frame], "1", SOURCE),
-    true,
-    async (_fields, ctx) => {
-      let asked = 0;
-      // Automatic compaction asks only for an estimated overflow; the provider's refusal is a known one.
-      (ctx.admitted.admission.profile.profile.sections["context"] as { values: object }).values = {
-        compaction: "auto",
-      };
-      bindCompactionHost(ctx.journal, {
-        limits: () => ({
-          contextWindow: 20_000,
-          maxInputTokens: null,
-          maxOutputTokens: null,
-          source: "unknown",
-        }),
-        readsImages: () => true,
-        publish: () => undefined,
-        decide: async () => (asked++, "once"),
-      });
-      const error = await insufficient(ctx, true);
-      expect(error).toMatchObject({ message: "insufficient-reduction" });
-      expect(asked).toBe(0);
-      expect(error?.consentedPlan).toBeUndefined();
-    },
-    { contextWindow: 20_000 },
-  );
+  await withCheckpoint(framesText([frame], "1", SOURCE), true, async (_fields, ctx) => {
+    let asked = 0;
+    // Automatic compaction asks only for an estimated overflow; the provider's refusal is a known one.
+    (ctx.admitted.admission.profile.profile.sections["context"] as { values: object }).values = {
+      compaction: "auto",
+    };
+    bindSmallWindow(ctx.journal, async () => (asked++, "once"));
+    const error = await insufficient(ctx, true);
+    expect(error).toMatchObject({ message: "insufficient-reduction" });
+    expect(asked).toBe(0);
+    expect(error?.consentedPlan).toBeUndefined();
+  });
 });

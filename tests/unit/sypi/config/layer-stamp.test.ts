@@ -2,7 +2,7 @@ import type * as Fs from "node:fs";
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LayerStamp } from "../../../../apps/sypi/src/config/files.ts";
 
 /** Every folder the stamp lists, so a test can tell a cached listing from a fresh one. */
@@ -17,7 +17,13 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 
 const roots: string[] = [];
+/** Whole seconds, held still: whether a folder's time counts as settled must not depend on load. */
+const NOW = 1_700_000_000;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW * 1000 });
+});
 afterEach(() => {
+  vi.useRealTimers();
   listed.dirs.length = 0;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -41,11 +47,10 @@ describe("the layer stamp", () => {
   it("sees a file added in the same clock tick as the folder's last change", () => {
     const { folder, stamp } = workspace();
     // A clock with whole-second ticks: the folder's change and the file added after it share one.
-    const tick = Math.floor(Date.now() / 1000);
-    utimesSync(folder, tick, tick);
+    utimesSync(folder, NOW, NOW);
     const before = stamp();
     writeFileSync(join(folder, "added.toml"), "[labels]\ntitle = 'Added'\n");
-    utimesSync(folder, tick, tick);
+    utimesSync(folder, NOW, NOW);
     const after = stamp();
     expect(after).not.toBe(before);
     expect(after).toContain("added.toml");
@@ -58,15 +63,13 @@ describe("the layer stamp", () => {
     const folder = join(root, "work", ".sypi");
     mkdirSync(parent);
     mkdirSync(folder, { recursive: true });
-    const old = Math.floor(Date.now() / 1000) - 10;
-    utimesSync(parent, old, old);
-    const tick = Math.floor(Date.now() / 1000);
-    utimesSync(folder, tick, tick);
+    utimesSync(parent, NOW - 10, NOW - 10);
+    utimesSync(folder, NOW, NOW);
     const stamps = new LayerStamp();
     const places = { home: join(root, "home"), workspace: join(root, "work"), parents: [parent] };
     const before = stamps.stamp(places);
     writeFileSync(join(folder, "added.toml"), "[labels]\ntitle = 'Added'\n");
-    utimesSync(folder, tick, tick);
+    utimesSync(folder, NOW, NOW);
     const after = stamps.stamp(places);
     expect(after).not.toBe(before);
     expect(after).toContain("added.toml");
@@ -74,8 +77,7 @@ describe("the layer stamp", () => {
 
   it("stops listing a folder once its time is old enough to have caught every change", () => {
     const { folder, stamp, listings } = workspace();
-    const settled = Math.floor(Date.now() / 1000) - 10;
-    utimesSync(folder, settled, settled);
+    utimesSync(folder, NOW - 10, NOW - 10);
     stamp();
     const first = listings();
     expect(first).toBeGreaterThan(0);

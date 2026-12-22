@@ -17,17 +17,6 @@ async function start(settings: Record<string, Record<string, unknown>>) {
     rows: 30,
   });
   mounted = m;
-  let focused = 0;
-  m.actions.register({
-    id: "composer.focus",
-    title: "Focus composer",
-    owner: "core",
-    palette: false,
-    run: () => {
-      focused += 1;
-      return { ok: true };
-    },
-  });
   m.client.switchSession("s1");
   m.client.push(
     { sessionId: "s1", seq: 1, type: "message.started", messageId: "u", role: "user" },
@@ -49,12 +38,12 @@ async function start(settings: Record<string, Record<string, unknown>>) {
   });
   await m.settle();
   await vi.waitFor(() => expect(m.view.frame()).toContain("Run"));
-  return { m, focusRuns: () => focused };
+  return m;
 }
 
 describe("a plugin panel the keyboard is in", () => {
   it("stays above the composer in Full", async () => {
-    const { m } = await start({});
+    const m = await start({});
     const frame = m.view.frame();
     expect(frame).toContain("Run");
     expect(frame).toContain("TRANSCRIPT");

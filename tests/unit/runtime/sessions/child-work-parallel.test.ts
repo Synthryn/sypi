@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import type { ChildExecutionOutcome } from "../../../../packages/runtime/src/sessions/child-work.ts";
 import { DEFAULT_CHILD_DELEGATION } from "../../../../packages/runtime/src/service/application/child-delegation-policy.ts";
-import { caller, fixture, gate, type ChildWorkFixture } from "./child-work.fixture.ts";
+import { aborted, caller, fixture, gate, type ChildWorkFixture } from "./child-work.fixture.ts";
 
 const done: ChildExecutionOutcome = { outcome: "completed", text: "done", retirement: "quiescent" };
 
@@ -133,17 +133,14 @@ test("a running child has no diff to take yet, and a child outside a repository 
 test("Stop cancels every child and removes the worktrees nobody applied", async () => {
   const both = gate<void>();
   let entered = 0;
-  let aborted = 0;
+  let cancelled = 0;
   const f = await fixture({
     git: true,
     active: 2,
     execute: async (_admitted, _role, signal) => {
       if (++entered === 2) both.resolve();
-      const stopped = gate<void>();
-      signal.addEventListener("abort", () => stopped.resolve());
-      if (signal.aborted) stopped.resolve();
-      await stopped.promise;
-      aborted++;
+      await aborted(signal);
+      cancelled++;
       return { outcome: "interrupted", text: null, retirement: "quiescent" };
     },
   });
@@ -154,7 +151,7 @@ test("Stop cancels every child and removes the worktrees nobody applied", async 
     expect(f.worktrees.map((tree) => existsSync(tree.path))).toEqual([true, true]);
     f.children.stop(f.parent.execution.runId);
     await f.children.join(f.parent.execution.runId);
-    expect(aborted).toBe(2);
+    expect(cancelled).toBe(2);
     expect(f.worktrees.map((tree) => existsSync(tree.path))).toEqual([false, false]);
     const results = await f.journal.children.read(f.parent.execution.runId);
     expect(results.map((child) => child.outcome)).toEqual(["interrupted", "interrupted"]);
@@ -245,9 +242,7 @@ test("a child that outruns the longest run is stopped alone", async () => {
   const f = await fixture({
     settings: { ...settings, maxRuntimeMs: 50 },
     execute: async (_admitted, _role, signal) => {
-      const stopped = gate<void>();
-      signal.addEventListener("abort", () => stopped.resolve());
-      await stopped.promise;
+      await aborted(signal);
       return { outcome: "interrupted", text: null, retirement: "quiescent" };
     },
   });

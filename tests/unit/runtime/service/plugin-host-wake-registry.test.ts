@@ -156,7 +156,7 @@ it("a call that arrives while a woken plugin still registers waits for it", asyn
     let late: ReturnType<typeof invoke> | undefined;
     onWake(hosts, (_host, live) => {
       const ready = live.model.ready.bind(live.model);
-      // Ready but not yet active: a hook call in this window used to reach the worker.
+      // Ready but not yet active: a hook call arriving here must not reach the worker.
       vi.spyOn(live.model, "ready").mockImplementation((...args) => {
         const answer = ready(...args);
         late ??= (async () => invoke(runtime, "late"))();

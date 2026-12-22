@@ -8,8 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
-import { ProviderAccounts } from "../../../../packages/runtime/src/service/provider-accounts.ts";
 import { type FakeModel, startFakeOpenRouter } from "../../../helpers/fake-openrouter.ts";
+import { setup } from "./host-accounts-fixtures.ts";
 
 const KEY = "sk-check-0123456789abcdefghij";
 const cleanup: (() => Promise<void> | void)[] = [];
@@ -184,20 +184,9 @@ describe("an OpenRouter key whose account allows fewer models than the router se
   });
 });
 
-describe("each provider is asked in its own way", () => {
-  const asked = (status: number) => {
-    const { state, workspace } = directories();
-    const seen: { url: string; headers: Headers }[] = [];
-    const accounts = new ProviderAccounts(state, workspace, async (input, init) => {
-      seen.push({
-        url: input instanceof Request ? input.url : String(input),
-        headers: new Headers(init?.headers),
-      });
-      return Response.json({ data: [] }, { status });
-    });
-    return { accounts, seen };
-  };
+const asked = (status: number) => setup(() => Response.json({ data: [] }, { status }));
 
+describe("each provider is asked in its own way", () => {
   it("checks an OpenRouter key against its key endpoint with a bearer token", async () => {
     const box = asked(401);
     await expect(box.accounts.verifyKey(accountOf("openrouter"), KEY)).rejects.toThrow(

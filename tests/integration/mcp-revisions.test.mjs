@@ -243,7 +243,6 @@ void test("legacy SSE refuses endpoint origin changes and authenticated endpoint
       }),
       /approved origin/,
     ],
-    // Credentialed endpoints report an explicit authentication failure (SYPI-54).
     [new Response(null, { status: 401 }), /authentication failed \(401\)/],
   ]) {
     await assert.rejects(

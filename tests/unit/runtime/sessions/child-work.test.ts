@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { ProviderPermits } from "../../../../packages/runtime/src/sessions/provider-permits.ts";
 import { captureProviderRequestContext } from "../../../../packages/runtime/src/context/request-context.ts";
 import { appendAdmittedUserMessage } from "../../../../packages/runtime/src/context/request-conversation.ts";
-import { caller, fixture, gate, response, role } from "./child-work.fixture.ts";
+import { aborted, caller, fixture, gate, response, role } from "./child-work.fixture.ts";
 
 test("workspace-search-only children retain read grants without exposing single-file reads", async () => {
   const f = await fixture({ workspaceSearchOnly: true });
@@ -54,7 +54,7 @@ test("two admitted children progress concurrently and retain isolated provider c
   }
 });
 
-test("child authority and depth refusals retain a permitted production control", async () => {
+test("a child cannot exceed its parent's tools or start a grandchild", async () => {
   const f = await fixture({
     roles: [role, { ...role, roleId: "expanded", tools: [{ kind: "core", id: "write" }] }],
   });
@@ -274,7 +274,7 @@ test("a stopped child does not fall back even when its attempt reports a limit",
     execute: async (_admitted, binding, signal) => {
       tried.push(binding.modelReference);
       entered.resolve();
-      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+      await aborted(signal);
       return { outcome: "failed", text: null, retirement: "quiescent", failure: "rate-limit" };
     },
   });
@@ -294,10 +294,7 @@ test("the user's Stop for one child ends only that child", async () => {
   const f = await fixture({
     execute: async (_admitted, _binding, signal) => {
       entered.resolve();
-      const aborted = gate<void>();
-      signal.addEventListener("abort", () => aborted.resolve());
-      if (signal.aborted) aborted.resolve();
-      await aborted.promise;
+      await aborted(signal);
       return { outcome: "interrupted", text: null, retirement: "quiescent" };
     },
   });
@@ -357,8 +354,7 @@ test("a queued child moved to another model runs its attempt there; a finished c
 });
 
 test("a role as the profile configures it round-trips through the stored child snapshot guard", async () => {
-  // resolveChildWork admits exactly the 12 binding fields, so the role the runtime stores is what
-  // the stored-row guard must accept: read back through child list and by child identity.
+  // Read back through both the child list and the child identity, past the stored-row guard.
   const f = await fixture({ roles: [{ ...role, effort: "high", instructions: "multi\nline" }] });
   try {
     await f.children.start(f.start("round trip"), caller, () => {});
@@ -367,7 +363,6 @@ test("a role as the profile configures it round-trips through the stored child s
     const [found] = await f.journal.children.readSession(f.parent.admission.scope.identity);
     expect(listed?.role).toEqual({ ...role, effort: "high", instructions: "multi\nline" });
     expect(found?.role).toEqual(listed?.role);
-    expect(found?.role).toBeDefined();
   } finally {
     await f.close();
   }

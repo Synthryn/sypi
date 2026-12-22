@@ -6,8 +6,6 @@ import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { start } from "../headless/harness.ts";
 import { editor, init, words } from "./editor.ts";
 
-// `session/new` answers first; the editor's MCP servers are attached after, and say so in notices.
-
 async function withMode<T>(
   mode: "remote" | "all",
   body: (config: string, root: string) => Promise<T>,
@@ -25,28 +23,21 @@ async function withMode<T>(
 it("a held command approval does not hold up the session/new reply", async () => {
   await withMode("all", async (config, root) => {
     const runtime = await start();
-    const held = {
-      resolve: (_answer: unknown) => {},
-      promise: Promise.resolve<unknown>(undefined),
-    };
-    held.promise = new Promise<unknown>((resolve) => (held.resolve = resolve));
+    let answer: ((value: unknown) => void) | undefined;
+    const held = new Promise<unknown>((resolve) => (answer = resolve));
     const e = await editor(runtime, {
       args: ["--config-file", config],
       env: { SYPI_HOME: root },
-      permission: () => held.promise,
+      permission: () => held,
     });
     await init(e);
-    const created = e.call<{ sessionId: string }>("session/new", {
+    // The approval is still unanswered, so a reply that waited for it would never come.
+    await e.call("session/new", {
       cwd: e.workspace(),
       mcpServers: [{ name: "fs", command: "/bin/server", args: [], env: [] }],
     });
-    const outcome = await Promise.race([
-      created.then(() => "replied"),
-      new Promise((resolve) => setTimeout(() => resolve("held up"), 5_000)),
-    ]);
-    expect(outcome).toBe("replied");
     await vi.waitFor(() => expect(e.permissions).toHaveLength(1));
-    held.resolve({ outcome: { outcome: "selected", optionId: "deny" } });
+    answer?.({ outcome: { outcome: "selected", optionId: "deny" } });
     await vi.waitFor(() => expect(e.text()).toContain("you refused its command"));
     await e.close();
   });
@@ -107,7 +98,6 @@ it("a fresh connection that session/loads the session the window shows gets its 
       mcpServers: [],
     });
     await first.call("session/prompt", { sessionId, prompt: words("hello") }); // listed once it has text
-    // The window now shows `sessionId`; a second connection loads exactly that session.
     const second = await editor(runtime, { args, env: { SYPI_HOME: root } });
     await init(second);
     await second.call("session/load", {

@@ -60,7 +60,7 @@ describe("modal sheet", () => {
 });
 
 describe("modal sheet scrim", () => {
-  it("dims what is behind the desktop sheet via translucent scrim while centering the card", async () => {
+  it("leaves what is behind a desktop sheet visible around the card", async () => {
     const behind = (
       <>
         <span>behind-the-sheet</span>
@@ -101,13 +101,11 @@ describe("modal sheet focus", () => {
       await t.view.user.keyboard("{Tab}{Enter}");
       expect(t.view.frame()).toContain("Pick one");
       await t.view.user.keyboard("{Escape}");
-      await new Promise((resolve) => setTimeout(resolve, 50));
       expect(t.view.frame()).not.toContain("Pick one");
       await t.view.user.keyboard("{Enter}");
       // Enter on the opener opens the sheet again; on the first control it would count a hit.
       expect(t.view.frame()).toContain("Pick one");
       await t.view.user.keyboard("{Escape}");
-      await new Promise((resolve) => setTimeout(resolve, 50));
       expect(t.view.frame()).toContain("hits:0");
     } finally {
       await t.view.unmount();
@@ -277,7 +275,6 @@ describe("modal sheet escape", () => {
       await new Promise((resolve) => setTimeout(resolve, 700));
       expect(t.view.frame()).not.toContain("Refresh");
       await t.view.user.keyboard("{Escape}");
-      await new Promise((resolve) => setTimeout(resolve, 50));
       expect(t.view.frame()).toContain("closed");
     } finally {
       await t.view.unmount();
@@ -346,8 +343,7 @@ describe("modal sheet list", () => {
     try {
       expect(t.view.frame()).not.toContain("row 29");
       await t.view.user.keyboard("{Enter}");
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(t.view.frame()).toContain("row 29");
+      await vi.waitFor(() => expect(t.view.frame()).toContain("row 29"));
     } finally {
       await t.view.unmount();
     }

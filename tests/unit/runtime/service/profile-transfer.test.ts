@@ -247,9 +247,9 @@ it("import persistence failures are reported as uncertain, not refused", async (
       credentialPath: application.credentialPaths.user,
     });
     connection = opened;
-    const rpc = async (method: string, params: Record<string, unknown>) =>
+    const rpc = async (method: string, params: Parameters<typeof encodeRpcRequest>[2]) =>
       parseRpcEnvelope(
-        await opened.sendFrame(encodeRpcRequest(method, `uncertain-${method}`, params as never)),
+        await opened.sendFrame(encodeRpcRequest(method, `uncertain-${method}`, params)),
       );
     await rpc("client.runtime.open", {});
     const document = {

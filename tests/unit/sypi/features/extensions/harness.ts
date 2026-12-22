@@ -11,7 +11,6 @@ import type { Screen, TestHandle } from "sytui/testing";
 
 const key = (entry: PluginOrderEntry): string => `${entry.origin}/${entry.packageId}`;
 
-/** Plugin choices held in this process. */
 export function inMemoryPluginProfile(
   initial: {
     readonly order?: readonly PluginOrderEntry[];

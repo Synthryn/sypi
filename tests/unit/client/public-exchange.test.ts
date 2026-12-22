@@ -227,7 +227,7 @@ it("public exchange bounds pending requests and fences closed lifetimes without 
   narrow.close();
 });
 
-it("review R1 public 1.0 exchange refuses 1.1 events and retains pending replay", async () => {
+it("a 1.0 public exchange refuses 1.1 events and keeps the replay pending", async () => {
   const exchange = new PublicExchange();
   const identity = { runtimeId: "runtime", historyId: "history", sessionId: "session" };
   const event = {

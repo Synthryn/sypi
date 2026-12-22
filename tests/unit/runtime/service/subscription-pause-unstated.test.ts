@@ -3,33 +3,8 @@ import { limitsFromHeaders } from "../../../../packages/runtime/src/providers/_s
 import {
   setSubscriptionAutoWait,
   SubscriptionPause,
-  type PauseClock,
 } from "../../../../packages/runtime/src/service/subscription-pause.ts";
-
-function fakeClock(start: number): PauseClock & { advance(milliseconds: number): void } {
-  let now = start;
-  let nextId = 0;
-  const timers = new Map<number, { at: number; run: () => void }>();
-  return {
-    now: () => now,
-    setTimeout: (run, milliseconds) => {
-      const id = ++nextId;
-      timers.set(id, { at: now + milliseconds, run });
-      return id;
-    },
-    clearTimeout: (timer) => void timers.delete(timer as number),
-    advance(milliseconds) {
-      now += milliseconds;
-      for (const [id, timer] of [...timers].toSorted((a, b) => a[1].at - b[1].at)) {
-        if (timer.at > now) continue;
-        timers.delete(id);
-        timer.run();
-      }
-    },
-  };
-}
-
-const START = Date.parse("2026-11-22T12:00:00Z");
+import { fakeClock, isSettled, START } from "./subscription-pause-fixtures.ts";
 
 /** One 429 observed the way the account transport does it. */
 function rateLimited(pause: SubscriptionPause, headers: Record<string, string>, now: number) {
@@ -44,13 +19,6 @@ function rateLimited(pause: SubscriptionPause, headers: Record<string, string>, 
   });
   if (!limits) throw new Error("the 429 produced no limits");
   pause.observe(limits);
-}
-
-async function settled(promise: Promise<unknown>): Promise<boolean> {
-  let done = false;
-  void promise.then(() => (done = true));
-  for (let turn = 0; turn < 5; turn++) await Promise.resolve();
-  return done;
 }
 
 describe("with the automatic wait off", () => {
@@ -75,9 +43,9 @@ describe("a rate limit without a stated reset", () => {
     rateLimited(pause, { "retry-after": "45" }, START);
     const gate = pause.gate("kimi-code", "acct");
     clock.advance(44_000);
-    expect(await settled(gate)).toBe(false);
+    expect(await isSettled(gate)).toBe(false);
     clock.advance(1_000);
-    expect(await settled(gate)).toBe(true);
+    expect(await isSettled(gate)).toBe(true);
   });
 
   it("takes the schedule step when nothing at all is stated, and escalates on a repeat", async () => {
@@ -86,16 +54,16 @@ describe("a rate limit without a stated reset", () => {
     rateLimited(pause, {}, START);
     let gate = pause.gate("kimi-code", "acct");
     clock.advance(29_000);
-    expect(await settled(gate)).toBe(false);
+    expect(await isSettled(gate)).toBe(false);
     clock.advance(1_000);
-    expect(await settled(gate)).toBe(true);
+    expect(await isSettled(gate)).toBe(true);
 
     rateLimited(pause, {}, START + 30_000);
     gate = pause.gate("kimi-code", "acct");
     clock.advance(119_000);
-    expect(await settled(gate)).toBe(false);
+    expect(await isSettled(gate)).toBe(false);
     clock.advance(1_000);
-    expect(await settled(gate)).toBe(true);
+    expect(await isSettled(gate)).toBe(true);
 
     // The last step repeats rather than growing without bound.
     rateLimited(pause, {}, START + 150_000);

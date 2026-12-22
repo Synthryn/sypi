@@ -13,7 +13,7 @@ async function ask(session: ReturnType<typeof ndjson>, id: string, message: Fram
 }
 
 describe("sypi --mode ndjson host commands", () => {
-  it("lists the new commands in the ready frame", async () => {
+  it("lists the host commands in the ready frame", async () => {
     const session = ndjson(await start());
     const ready = await session.next({ type: "ready" });
     expect(ready["commands"]).toEqual(

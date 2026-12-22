@@ -32,7 +32,6 @@ interface Notice {
   fenced: boolean;
 }
 
-// Same pipe/exit/readiness pattern as the installed-runtime consumer journey, with IPC barriers.
 function runtime(root: string, boundary: string) {
   const loader = new URL("../fixtures/runtime-kill-loader.mjs", import.meta.url).href;
   const child = spawn(
@@ -123,7 +122,6 @@ function runtime(root: string, boundary: string) {
 
 function notification(connection: PrivateLocalConnection, method: string) {
   return new Promise<unknown>((resolve, reject) => {
-    // Real socket events need a platform-clock watchdog, never a timing sleep.
     const timer = setTimeout(() => {
       unsubscribe();
       reject(new Error(`missing ${method}`));

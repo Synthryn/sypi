@@ -101,10 +101,6 @@ async function setup(
     workspace,
     base,
     run,
-    prepareOnly: (
-      destination: Omit<NetworkDestination, "revision">,
-      extra: Partial<Extract<PluginHostEffectSpec, { kind: "network.request" }>>,
-    ) => run(destination, extra),
     async close() {
       server.closeAllConnections();
       server.close();

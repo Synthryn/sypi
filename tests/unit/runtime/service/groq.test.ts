@@ -1,4 +1,5 @@
-import { object, result } from "../../../helpers/service-provider-rpc.ts";
+import { notification, object, result } from "../../../helpers/service-provider-rpc.ts";
+import { identityOf, readyExecutionOf } from "./ready-snapshot.fixture.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,19 +13,13 @@ import {
   parseRpcEnvelope,
   type RpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
-import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-} from "../../../../packages/protocol/src/session-contract.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { openJournal, type OpenJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
-
-type Notification = Extract<RpcEnvelope, { readonly kind: "notification" }>;
 
 interface CapturedRequest {
   readonly url: string;
@@ -42,124 +37,6 @@ async function rpc(
   return parseRpcEnvelope(
     await client.sendFrame(encodeRpcRequest(method, `groq-private-${++requestId}`, params)),
   );
-}
-
-function executionOf(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const state = object(projection["state"]);
-  const submissions = state["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime snapshot omitted its active execution");
-  }
-  const recent = projection["recent"];
-  if (!Array.isArray(recent) || recent.length === 0) {
-    throw new Error("runtime snapshot omitted its latest event");
-  }
-  const lastEvent = object(object(recent.at(-1))["event"]);
-  if (
-    lastEvent["kind"] !== "submission.accepted" ||
-    lastEvent["disposition"] !== "started" ||
-    lastEvent["execution"] === null
-  ) {
-    throw new Error("runtime snapshot did not end with a ready execution");
-  }
-  const submission = submissions
-    .map(object)
-    .find((item) => item["submissionId"] === lastEvent["submissionId"]);
-  if (
-    !submission ||
-    submission["disposition"] !== "started" ||
-    submission["terminal"] !== null ||
-    submission["execution"] === null
-  ) {
-    throw new Error("runtime snapshot omitted its latest ready submission");
-  }
-  const execution = object(submission["execution"]);
-  const offeredExecution = object(lastEvent["execution"]);
-  if (
-    !["profileId", "runId", "generation", "configRevision"].every(
-      (key) => execution[key] === offeredExecution[key],
-    )
-  ) {
-    throw new Error("runtime snapshot ready execution differs from its latest acceptance");
-  }
-  if (execution["profileId"] !== object(snapshot["profile"])["id"]) {
-    throw new Error("runtime execution does not match its selected profile");
-  }
-  return execution;
-}
-
-function identityOf(snapshot: ControlObject): EventHistoryIdentity {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const recent = projection["recent"];
-  if (!Array.isArray(recent) || recent.length === 0) {
-    throw new Error("runtime snapshot omitted its event identity");
-  }
-  const identity = object(object(recent.at(-1))["identity"]);
-  const { runtimeId, historyId, sessionId } = identity;
-  if (
-    typeof runtimeId !== "string" ||
-    typeof historyId !== "string" ||
-    typeof sessionId !== "string"
-  ) {
-    throw new Error("runtime event omitted its history identity");
-  }
-  return { runtimeId, historyId, sessionId };
-}
-
-function notificationReader(client: PrivateLocalConnection) {
-  const queue: Notification[] = [];
-  const seen: Notification[] = [];
-  const waiting: {
-    readonly method: string;
-    readonly resolve: (value: Notification) => void;
-    readonly timer: ReturnType<typeof setTimeout>;
-  }[] = [];
-  const unsubscribe = client.onFrame((frame) => {
-    const parsed = parseRpcEnvelope(frame);
-    if (parsed.kind !== "notification") return;
-    seen.push(parsed);
-    const index = waiting.findIndex((item) => item.method === parsed.method);
-    if (index < 0) queue.push(parsed);
-    else {
-      const [item] = waiting.splice(index, 1);
-      if (item) {
-        clearTimeout(item.timer);
-        item.resolve(parsed);
-      }
-    }
-  });
-  return {
-    wait(method: string): Promise<Notification> {
-      const index = queue.findIndex((item) => item.method === method);
-      if (index >= 0) return Promise.resolve(queue.splice(index, 1)[0] as Notification);
-      return new Promise((resolve, reject) => {
-        const entry = {
-          method,
-          resolve,
-          timer: setTimeout(() => {
-            const waitingIndex = waiting.findIndex((item) => item.resolve === resolve);
-            if (waitingIndex >= 0) waiting.splice(waitingIndex, 1);
-            reject(new Error(`timed out waiting for ${method}`));
-          }, 4_000),
-        };
-        waiting.push(entry);
-      });
-    },
-    count(method: string): number {
-      return seen.filter((item) => item.method === method).length;
-    },
-    close(): void {
-      unsubscribe();
-      for (const item of waiting) clearTimeout(item.timer);
-      waiting.splice(0);
-      queue.splice(0);
-    },
-  };
 }
 
 function event(value: ControlObject): string {
@@ -229,9 +106,8 @@ it("private groq selection preserves ownership and non-replay", async () => {
 
   let application: PrivateRuntimeApplication | undefined;
   let client: PrivateLocalConnection | undefined;
-  let notifications: ReturnType<typeof notificationReader> | undefined;
+  const terminals: unknown[] = [];
   let journalProbe: OpenJournal | undefined;
-  let testFailure: unknown;
   try {
     application = await startPrivateRuntimeApplication({
       stateDirectory,
@@ -252,9 +128,13 @@ it("private groq selection preserves ownership and non-replay", async () => {
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
-    notifications = notificationReader(client);
+    client.onFrame((frame) => {
+      const parsed = parseRpcEnvelope(frame);
+      if (parsed.kind === "notification" && parsed.method === "runtime.session.terminal")
+        terminals.push(parsed);
+    });
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    executionOf(opened);
+    readyExecutionOf(opened);
     const identity = identityOf(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("runtime profile id was missing");
@@ -269,7 +149,7 @@ it("private groq selection preserves ownership and non-replay", async () => {
     expect(override).toMatchObject({ kind: "response", error: { code: -32602 } });
     expect(requests).toHaveLength(0);
 
-    const terminalPromise = notifications.wait("runtime.session.terminal");
+    const terminalPromise = notification(client, "runtime.session.terminal");
     expect(
       result(
         await rpc(client, "client.session.submit", {
@@ -322,7 +202,7 @@ it("private groq selection preserves ownership and non-replay", async () => {
     );
     expect(duplicate).toMatchObject({ status: "admitted" });
     expect(requests).toHaveLength(1);
-    expect(notifications.count("runtime.session.terminal")).toBe(1);
+    expect(terminals).toHaveLength(1);
     expect(await journalProbe.lastSequence()).toBe(beforeDuplicateSequence);
     expect(JSON.stringify(await journalProbe.readSubmission(scope))).toBe(
       JSON.stringify(beforeDuplicateEntry),
@@ -330,7 +210,7 @@ it("private groq selection preserves ownership and non-replay", async () => {
     await journalProbe.close();
     journalProbe = undefined;
 
-    const laterTerminalPromise = notifications.wait("runtime.session.terminal");
+    const laterTerminalPromise = notification(client, "runtime.session.terminal");
     expect(
       result(
         await rpc(client, "client.session.submit", {
@@ -369,57 +249,13 @@ it("private groq selection preserves ownership and non-replay", async () => {
         opaque: { reasoning: "Private reasoning stays out of the display." },
       },
     });
-  } catch (error) {
-    testFailure = error;
-  }
-
-  const cleanupErrors: unknown[] = [];
-  try {
-    notifications?.close();
-  } catch (error) {
-    cleanupErrors.push(error);
-  }
-  if (client) {
-    try {
-      await client.close();
-      client = undefined;
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-  }
-  if (journalProbe) {
-    try {
-      await journalProbe.close();
-      journalProbe = undefined;
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-  }
-  if (application) {
-    try {
+  } finally {
+    await client?.close();
+    await journalProbe?.close();
+    if (application) {
       await application.waitForActiveDispatches();
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-    try {
       await application.close();
-      application = undefined;
-    } catch (error) {
-      cleanupErrors.push(error);
     }
+    rmSync(temporary, { recursive: true, force: true });
   }
-  if (cleanupErrors.length === 0) {
-    try {
-      rmSync(temporary, { recursive: true, force: true });
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-  }
-  if (cleanupErrors.length > 0) {
-    throw new AggregateError(
-      testFailure === undefined ? cleanupErrors : [testFailure, ...cleanupErrors],
-      `Groq private fixture cleanup is incomplete; reconcile ${temporary}`,
-    );
-  }
-  if (testFailure !== undefined) throw testFailure;
 });

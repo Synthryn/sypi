@@ -18,7 +18,7 @@ function cardBounds(frame: string): { readonly top: number; readonly bottom: num
   };
 }
 
-describe("Command Palette @scope filter chips (R3-016 & R5a)", () => {
+describe("Command Palette @scope filter chips", () => {
   it("toggles and switches scope prefixes while keeping search terms", () => {
     const words = ["@commands", "@sessions", "@settings", "@profiles", "@messages"];
     expect(toggleScopeQuery("", "@sessions", words)).toBe("@sessions ");

@@ -1,5 +1,5 @@
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
-import { call, message, responseParts } from "./private-provider.ts";
+import { call, message, reply, scriptedProvider } from "./private-provider.ts";
 
 /** One scripted question: the arguments of the model's `ask` call, every key present as a strict schema needs. */
 const QUESTIONS: readonly ControlObject[] = [
@@ -34,24 +34,13 @@ const QUESTIONS: readonly ControlObject[] = [
   },
 ];
 
-const reply = (responseId: string, output: readonly ControlObject[]) =>
-  new Response(responseParts(responseId, output).join(""), {
-    headers: { "content-type": "text/event-stream; charset=utf-8" },
-  });
-
 /**
  * Explicit contributor-only model fixture for the question demo. Whatever the person types, the
  * model asks three questions in turn (a single choice, a multiple choice, free text), one per
  * request, and then thanks them with the answers it received. It never uses the network.
  */
 export function createAskProviderFixture() {
-  const credentialReference = "private-fixture-credential";
-  const modelReference = "private-fixture-model";
-  const fetcher: typeof fetch = async (_input, init) => {
-    if (new Headers(init?.headers).get("authorization") !== "Bearer fixture-only-key")
-      throw new Error("fixture request did not use its selected credential");
-    if (typeof init?.body !== "string") throw new Error("fixture request has no body");
-    const text = init.body;
+  return scriptedProvider((text) => {
     const body = JSON.parse(text) as { readonly tools?: readonly ControlObject[] };
     const id = `fixture-ask-${text.length}-${Date.now()}`;
     if (!body.tools?.some((tool) => tool["name"] === "ask"))
@@ -71,20 +60,5 @@ export function createAskProviderFixture() {
       message(`${id}-lead`, asked === 0 ? "Before I start I need a few decisions. " : "One more. "),
       call(`${id}-ask`, `${id}-ask-call`, "ask", JSON.stringify(question)),
     ]);
-  };
-  return {
-    label: "Deterministic private fixture · no network",
-    credentialReference,
-    modelReference,
-    selection: {
-      accountId: "private-fixture-account",
-      apiKey: "fixture-only-key",
-      model: modelReference,
-    },
-    fetcher,
-    requests: () => 0,
-    firstResponseEnded: () => true,
-    releaseFirstResponse: () => undefined,
-    firstRequestStarted: Promise.resolve(),
-  };
+  });
 }

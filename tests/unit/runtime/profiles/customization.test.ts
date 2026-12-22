@@ -298,11 +298,11 @@ it("frozen customization rejects changed package metadata and remaps only runtim
   expect(
     restorePluginCustomization(frozen, resolvePluginCustomization(profile, [])),
   ).toBeUndefined();
-  const legacy = JSON.parse(JSON.stringify(frozen)) as PluginCustomizationResolution;
-  const binding = legacy.bindings[0];
+  const unhashed = JSON.parse(JSON.stringify(frozen)) as PluginCustomizationResolution;
+  const binding = unhashed.bindings[0];
   if (!binding) throw new Error("Missing captured binding");
-  delete (binding as unknown as Record<string, unknown>)["descriptorSha256"];
-  expect(restorePluginCustomization(legacy, current)).toBeUndefined();
+  Reflect.deleteProperty(binding, "descriptorSha256");
+  expect(restorePluginCustomization(unhashed, current)).toBeUndefined();
 });
 it("invalid per-tool projection settings refuse selection capture before admission", () => {
   const record = projectionRecord("current");

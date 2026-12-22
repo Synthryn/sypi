@@ -105,8 +105,7 @@ describe("config hot reload", () => {
     expect(refused).toEqual([]);
     expect(unreflected).toEqual([]);
     expect(leaked).toEqual([]);
-    // Two real file writes and a reload for each of the registry's ~2800 settings: seconds alone,
-    // and the cost grows with the registry, so the bound follows it instead of the default.
+    // Two file writes and a reload per registered setting, so the bound grows with the registry.
   }, 90_000);
 
   it("has no two tabs that differ only in spelling", () => {

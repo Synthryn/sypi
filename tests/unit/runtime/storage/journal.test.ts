@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync as SqliteDatabase, DatabaseSync as QueueDatabase } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { setImmediate as yieldToCheckpoint } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -219,7 +219,7 @@ it.each(["completed", "timed out"] as const)(
       clientId: "client-1",
       submissionId: "submission-1",
     };
-    const blocker = new SqliteDatabase(databasePath);
+    const blocker = new DatabaseSync(databasePath);
     let started!: (terminated: Promise<number>) => void;
     const terminationStarted = new Promise<number>((resolve) => {
       started = resolve;
@@ -701,7 +701,6 @@ it("assistant display reads preserve exact ownership and journal state across re
     });
     const before = await journal.readSubmission(scope);
     const sequence = await journal.lastSequence();
-    const { DatabaseSync } = await import("node:sqlite");
     const metadata = () => {
       const database = new DatabaseSync(path, { readOnly: true });
       try {
@@ -751,8 +750,7 @@ it("assistant display reads preserve exact ownership and journal state across re
   }
 });
 
-// DDL from dev 936db5930 journal-worker.ts, independent of the current schema.
-// Keep baseline constraints and indexes literal so migrations cannot redefine their input.
+// The v1 schema, written out so that migrations cannot redefine their own input.
 const JOURNAL_V1_SCHEMA = `
   CREATE TABLE journal_meta (
     key TEXT PRIMARY KEY,
@@ -885,7 +883,6 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-upgrade-"));
   const sourcePath = join(root, "source.sqlite");
   const path = join(root, "legacy.sqlite");
-  const { DatabaseSync } = await import("node:sqlite");
   const index = "journal_submissions_session_latest_v1";
   let journal: Awaited<ReturnType<typeof openJournal>> | undefined;
   try {
@@ -923,7 +920,7 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
           (parents.indexOf(left.name) === -1 ? 2 : parents.indexOf(left.name)) -
           (parents.indexOf(right.name) === -1 ? 2 : parents.indexOf(right.name)),
       );
-    const snapshot = (database: InstanceType<typeof DatabaseSync>) =>
+    const snapshot = (database: DatabaseSync) =>
       tables.map(({ name }) => ({
         name,
         rows: database.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all(),
@@ -1014,7 +1011,6 @@ it("versioned index upgrade preserves legacy rows and rolls back interruption", 
           detail: expect.stringContaining(`USING INDEX ${index}`),
         }),
       );
-      process.stdout.write(`Latest admission query plan: ${JSON.stringify(plan)}\n`);
     } finally {
       upgraded.close();
     }
@@ -1279,7 +1275,7 @@ it("queue schema upgrade is atomic and newer formats refuse downgrade", async ()
       payload: { text: "ambiguous legacy" },
     });
     await journal.close();
-    const database = new QueueDatabase(path);
+    const database = new DatabaseSync(path);
     try {
       for (const table of GRANT_TABLES) database.exec(`DROP TABLE ${table}`);
       database.exec(`DROP TABLE ${GRANT_SETTINGS_TABLE}`);
@@ -1447,7 +1443,7 @@ it("grant consent and revocation survive reopen without replay or downgrade", as
     await journal.grants.offer(offer);
     await journal.close();
     journal = await openJournal(path);
-    const injector = new QueueDatabase(path);
+    const injector = new DatabaseSync(path);
     // Inject failure after grant insertion but before the consent transaction commits.
     injector.exec(
       `CREATE TRIGGER fail_consent BEFORE INSERT ON authority_consents_v4 BEGIN SELECT RAISE(ABORT, 'injected consent failure'); END`,
@@ -1559,7 +1555,7 @@ it("grant consent and revocation survive reopen without replay or downgrade", as
     };
     await expect(journal.grants.offer(stale)).rejects.toThrow("conflict");
     await journal.close();
-    const legacy = new QueueDatabase(path);
+    const legacy = new DatabaseSync(path);
     for (const table of GRANT_TABLES) legacy.exec(`DROP TABLE ${table}`);
     legacy.exec(`DROP TABLE ${GRANT_SETTINGS_TABLE}`);
     legacy.exec(
@@ -1581,7 +1577,7 @@ it("grant consent and revocation survive reopen without replay or downgrade", as
     expect(() => assertJournalSchemaVersion("journal-candidate-v5-profile-settings", 4)).toThrow(
       "refusing downgrade",
     );
-    const newer = new QueueDatabase(path);
+    const newer = new DatabaseSync(path);
     newer.exec("UPDATE journal_meta SET value = 'journal-candidate-v6' WHERE key = 'format'");
     newer.close();
     await expect(openJournal(path)).rejects.toThrow("refusing downgrade");
@@ -1664,7 +1660,7 @@ import(${JSON.stringify(module)});`,
     const journal = await openJournal(databasePath);
     try {
       expect(await journal.conversation.readLatestAssistantText(scope)).toBe("capacity returned");
-      const database = new SqliteDatabase(databasePath);
+      const database = new DatabaseSync(databasePath);
       try {
         expect(database.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
         expect(
@@ -1692,8 +1688,8 @@ it("reopens consistently after interrupting a reader-blocked WAL checkpoint", as
     submissionId: "earlier",
   };
   let journal = await openJournal(databasePath);
-  const reader = new SqliteDatabase(databasePath);
-  const observer = new SqliteDatabase(databasePath);
+  const reader = new DatabaseSync(databasePath);
+  const observer = new DatabaseSync(databasePath);
   let child: ChildProcess | undefined;
   try {
     await journal.admit({ scope, payload: { text: "earlier" } });
@@ -1731,7 +1727,6 @@ database.close();
       stderr += chunk;
     });
     let status;
-    const deadline = performance.now() + 2000;
     // The start message precedes lock acquisition. Only BUSY proves checkpoint ownership.
     do {
       await yieldToCheckpoint();
@@ -1740,8 +1735,7 @@ database.close();
       (status?.["busy"] !== 1 || !stdout.includes("checkpoint-start\n")) &&
       child.exitCode === null &&
       child.signalCode === null &&
-      !stdout.includes("checkpoint-finished") &&
-      performance.now() < deadline
+      !stdout.includes("checkpoint-finished")
     );
     expect(
       {

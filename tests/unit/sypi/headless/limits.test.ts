@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createGuard } from "../../../../apps/sypi/src/headless/limits.ts";
 
+beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 /** A guard over a cost the test moves by hand. */
@@ -28,7 +29,8 @@ describe("--max-cost", () => {
     const { state, stops, breaches, guard } = setup({ maxCost: 0.5 });
     await guard.begin();
     state.cost = 1.7; // spent 0.7 of 0.5
-    await vi.waitFor(() => expect(breaches).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(breaches).toHaveLength(1);
     expect(stops).toEqual(["stop"]);
     expect(breaches[0]).toMatch(/^max-cost: .*--max-cost/u);
     // A later run is refused: the budget is spent.
@@ -40,7 +42,7 @@ describe("--max-cost", () => {
     const { state, stops, breaches, guard } = setup({ maxCost: 0.5 });
     await guard.begin();
     state.cost = 1.3; // spent 0.3 of 0.5
-    await new Promise((done) => setTimeout(done, 100));
+    await vi.advanceTimersByTimeAsync(100);
     guard.end();
     expect(stops).toEqual([]);
     expect(breaches).toEqual([]);
@@ -52,7 +54,8 @@ describe("--max-cost", () => {
     state.cost = null;
     await guard.begin();
     state.cost = 0.6;
-    await vi.waitFor(() => expect(breaches).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(breaches).toHaveLength(1);
     guard.end();
   });
 });
@@ -62,8 +65,9 @@ describe("--warn-cost", () => {
     const { state, stops, warnings, guard } = setup({ warnCost: 0.1 });
     await guard.begin();
     state.cost = 1.2;
-    await vi.waitFor(() => expect(warnings).toHaveLength(1));
-    await new Promise((done) => setTimeout(done, 60));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(warnings).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(60);
     guard.end();
     expect(warnings).toHaveLength(1);
     expect(stops).toEqual([]);

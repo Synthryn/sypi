@@ -56,7 +56,6 @@ async function mount(
       columns,
     },
   );
-  await vi.waitFor(() => undefined);
   return mounted;
 }
 const flush = async (t: Mounted) => {

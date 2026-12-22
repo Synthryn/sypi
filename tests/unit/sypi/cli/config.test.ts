@@ -11,8 +11,7 @@ describe("sypi --config", () => {
   it("sets a value, then reads it back with where it came from", async () => {
     const io = harness();
     expect(await run(["set", "toasts.max", "7"], io)).toBe(0);
-    const file = join(io.home, "config", "settings.toml");
-    expect(readFileSync(file, "utf8")).toMatch(/max\s*=\s*7/u);
+    expect(readFileSync(settingsFile(io), "utf8")).toMatch(/max\s*=\s*7/u);
 
     io.stdout.length = 0;
     expect(await run(["get", "toasts.max"], io)).toBe(0);
@@ -28,7 +27,7 @@ describe("sypi --config", () => {
     const io = harness();
     expect(await run(["set", "startup.changelog", "nightly"], io)).toBe(2);
     expect(io.stderr.join("")).toContain("once");
-    expect(existsSync(join(io.home, "config", "settings.toml"))).toBe(false);
+    expect(existsSync(settingsFile(io))).toBe(false);
     expect(await run(["set", "toasts.max", "many"], io)).toBe(2);
     // A valid control goes through.
     expect(await run(["set", "startup.changelog", "off"], io)).toBe(0);

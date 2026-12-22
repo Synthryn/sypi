@@ -1,5 +1,6 @@
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { expect, it, vi } from "vitest";
+import { gate } from "../sessions/child-work.fixture.ts";
 import {
   call,
   hostTool,
@@ -162,16 +163,10 @@ it("a new list replaces the connection's earlier one", async () => {
   }
 }, 30_000);
 
-const gate = () => {
-  let release!: () => void;
-  const open = new Promise<void>((resolve) => (release = resolve));
-  return { open, release };
-};
-
 it("a queued run keeps the tools it was admitted with when the host later replaces them", async () => {
-  const held = gate();
+  const held = gate<void>();
   const h = await startHost(async (n) => {
-    if (n === 1) await held.open;
+    if (n === 1) await held.promise;
     return modelReply(undefined);
   });
   try {
@@ -180,21 +175,21 @@ it("a queued run keeps the tools it was admitted with when the host later replac
     await vi.waitFor(() => expect(h.requests).toHaveLength(1));
     await h.submit("second");
     await call(h.host, SET, { tools: [hostTool("replaced_tool")] });
-    held.release();
+    held.resolve();
     await vi.waitFor(() => expect(h.requests).toHaveLength(2));
     const names = toolNames(h.requests[1] ?? "");
     expect(names).toContain("admitted_tool");
     expect(names).not.toContain("replaced_tool");
   } finally {
-    held.release();
+    held.resolve();
     await h.close();
   }
 }, 30_000);
 
 it("a queued run whose host has disconnected fails the call at once with the reason", async () => {
-  const held = gate();
+  const held = gate<void>();
   const h = await startHost(async (n) => {
-    if (n === 1) await held.open;
+    if (n === 1) await held.promise;
     return modelReply(n === 2 ? "admitted_tool" : undefined);
   });
   try {
@@ -203,19 +198,19 @@ it("a queued run whose host has disconnected fails the call at once with the rea
     await vi.waitFor(() => expect(h.requests).toHaveLength(1));
     await h.submit("second");
     await h.host.close();
-    held.release();
+    held.resolve();
     await vi.waitFor(() => expect(h.requests).toHaveLength(3));
     expect(h.requests[2]).toContain("the program that provided this tool is no longer connected");
   } finally {
-    held.release();
+    held.resolve();
     await h.close();
   }
 }, 30_000);
 
 it("a resumed queue row never picks up tools a live connection offers now", async () => {
-  const held = gate();
+  const held = gate<void>();
   const h = await startHost(async (n) => {
-    if (n === 1) await held.open;
+    if (n === 1) await held.promise;
     return modelReply(undefined);
   }, false);
   try {
@@ -225,7 +220,7 @@ it("a resumed queue row never picks up tools a live connection offers now", asyn
     const target = object(result(await call(h.host, "client.runtime.open", {}))["activeStop"]);
     const { status: _status, ...stop } = target;
     await call(h.host, "client.session.stop", stop);
-    held.release();
+    held.resolve();
     await h.reopen();
     // The program that now offers a tool did not exist when the row was queued.
     await call(h.host, SET, { tools: [hostTool("live_tool")] });
@@ -242,7 +237,7 @@ it("a resumed queue row never picks up tools a live connection offers now", asyn
     await vi.waitFor(() => expect(h.requests.length).toBeGreaterThan(before));
     expect(toolNames(h.requests[before] ?? "")).not.toContain("live_tool");
   } finally {
-    held.release();
+    held.resolve();
     await h.close();
   }
 }, 30_000);

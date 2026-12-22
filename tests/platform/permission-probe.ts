@@ -205,10 +205,6 @@ function isInnerResult(value: unknown): value is InnerResult {
   );
 }
 
-function outcome(attempt: WriteAttempt): WriteOutcome {
-  return attempt.outcome;
-}
-
 function permissionError(attempt: WriteAttempt): boolean {
   return (
     attempt.outcome === "denied" &&
@@ -309,10 +305,10 @@ function runProbe(root: string): PermissionProbeReport {
       ? "allowed"
       : raw.allowed.outcome === "allowed"
         ? "other-error"
-        : outcome(raw.allowed),
-    directWrite: outcome(raw.direct),
+        : raw.allowed.outcome,
+    directWrite: raw.direct.outcome,
     directWriteError: raw.direct.errorCode,
-    symlinkWrite: outcome(raw.alias),
+    symlinkWrite: raw.alias.outcome,
     symlinkWriteError: raw.alias.errorCode,
     childStarted,
     childExitCode: raw.childExitCode,
@@ -360,7 +356,6 @@ function runProbe(root: string): PermissionProbeReport {
   return makeReport("unavailable", observations, detail);
 }
 
-/** Test-only evidence probe; it does not define or enable a production policy. */
 export function runDarwinPermissionProbe(): PermissionProbeReport {
   if (process.platform !== "darwin") {
     return makeReport("unavailable", emptyObservations(), "sandbox-exec probe requires Darwin");

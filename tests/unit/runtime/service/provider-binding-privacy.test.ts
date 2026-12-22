@@ -47,7 +47,6 @@ for (const field of fields) {
         throw new Error("unexpected provider request");
       });
       try {
-        // Both the selected provider and a different provider must reject every known key.
         for (const crossProvider of [false, true]) {
           const stateDirectory = join(temporary, crossProvider ? "cross-state" : "own-state");
           const contaminated: PrivateRuntimeProvider = {
@@ -168,7 +167,6 @@ it("safe credential prefixes remain unchanged in user binding and profile RPC pr
           maxOutputTokens: null,
           source: "model limits unavailable",
         },
-        // The displayable destination identifies the model, never its credential.
         family: "responses",
         model: "model-safe",
       },

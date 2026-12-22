@@ -1,5 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
-import { object, result } from "../../../helpers/service-provider-rpc.ts";
+import { notification, object, result } from "../../../helpers/service-provider-rpc.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,6 +17,7 @@ import {
   parseControlFrame,
   type ControlObject,
 } from "../../../../packages/protocol/src/session-contract.ts";
+import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import {
   startPrivateRuntimeApplication,
@@ -68,38 +69,17 @@ function captureRequest(
   };
 }
 
-function executionOf(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const submissions = object(projection["state"])["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime projection omitted the active execution");
-  }
-  return object(object(submissions.at(-1))["execution"]);
-}
-
-function terminalFor(client: PrivateLocalConnection, submissionId: string): Promise<ControlObject> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error("timed out waiting for the private runtime terminal event"));
-    }, 8_000);
-    unsubscribe = client.onFrame((frame) => {
-      const envelope = parseRpcEnvelope(frame);
-      if (
-        envelope.kind !== "notification" ||
-        envelope.method !== "runtime.session.terminal" ||
-        object(envelope.params)["submissionId"] !== submissionId
-      ) {
-        return;
-      }
-      clearTimeout(timer);
-      unsubscribe?.();
-      resolve(object(envelope.params));
-    });
-  });
+async function terminalFor(
+  client: PrivateLocalConnection,
+  submissionId: string,
+): Promise<ControlObject> {
+  const notice = await notification(
+    client,
+    "runtime.session.terminal",
+    (candidate) => object(candidate.params)["submissionId"] === submissionId,
+    8_000,
+  );
+  return object(notice.params);
 }
 
 async function rpc(client: PrivateLocalConnection, method: string, params: ControlObject) {
@@ -108,7 +88,7 @@ async function rpc(client: PrivateLocalConnection, method: string, params: Contr
   );
 }
 
-it("together service preserves selected identity and bounded tool output", async () => {
+it("a Together turn keeps its starting selection, refuses the ungranted edit and never replays", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-together-service-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
@@ -214,8 +194,6 @@ it("together service preserves selected identity and bounded tool output", async
   };
   let application: PrivateRuntimeApplication | undefined;
   let client: PrivateLocalConnection | undefined;
-  let testFailure: unknown;
-  let failed = false;
   try {
     application = await startPrivateRuntimeApplication({
       stateDirectory,
@@ -232,13 +210,11 @@ it("together service preserves selected identity and bounded tool output", async
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
 
     // File reads require explicit consent; configured grants alone do not supply it.
-
     await confirmReadConsent(
       stateDirectory,
       workspaceDirectory,
       object(opened["profile"])["id"] as string,
     );
-    executionOf(opened);
     Reflect.set(provider, "kind", "responses");
     Reflect.set(provider, "service", "openai");
     Reflect.set(provider, "fetcher", async () => {
@@ -327,7 +303,7 @@ it("together service preserves selected identity and bounded tool output", async
 
     const journalPath = join(stateDirectory, "journal.sqlite");
     const journal = await openJournal(journalPath);
-    let identity: ControlObject;
+    let identity: EventHistoryIdentity;
     let profileId: string;
     let successCut: Awaited<ReturnType<typeof journal.conversation.readRequestCut>>;
     try {
@@ -337,16 +313,12 @@ it("together service preserves selected identity and bounded tool output", async
       }
       identity = object(
         object(parseControlFrame(new TextEncoder().encode(successfulFrame)).value)["identity"],
-      );
+      ) as unknown as EventHistoryIdentity;
       const profile = object(successfulSnapshot["profile"]);
       if (typeof profile["id"] !== "string") throw new Error("terminal omitted its profile id");
       profileId = profile["id"];
       const scope = {
-        identity: identity as unknown as {
-          readonly runtimeId: string;
-          readonly historyId: string;
-          readonly sessionId: string;
-        },
+        identity,
         clientId: "private-user",
         submissionId: successfulSubmissionId,
       };
@@ -373,9 +345,6 @@ it("together service preserves selected identity and bounded tool output", async
         { kind: "tool-result", effectId: "together-edit-call" },
       ],
     });
-
-    const afterSuccess = object(result(await rpc(client, "client.runtime.open", {})));
-    executionOf(afterSuccess);
 
     const unknownSubmissionId = "together-unknown-outcome";
     const unknownTerminal = terminalFor(client, unknownSubmissionId);
@@ -431,18 +400,16 @@ it("together service preserves selected identity and bounded tool output", async
     const unknownProjection = object(
       parseControlFrame(new TextEncoder().encode(unknownFrame)).value,
     );
-    const unknownIdentity = object(unknownProjection["identity"]);
+    const unknownIdentity = object(
+      unknownProjection["identity"],
+    ) as unknown as EventHistoryIdentity;
     const profile = object(unknownSnapshot["profile"]);
     if (typeof profile["id"] !== "string") throw new Error("unknown terminal omitted profile id");
     const unknownJournal = await openJournal(journalPath);
     let unknownReceipt: Awaited<ReturnType<typeof unknownJournal.readSubmission>>;
     try {
       const scope = {
-        identity: unknownIdentity as unknown as {
-          readonly runtimeId: string;
-          readonly historyId: string;
-          readonly sessionId: string;
-        },
+        identity: unknownIdentity,
         clientId: "private-user",
         submissionId: unknownSubmissionId,
       };
@@ -493,11 +460,7 @@ it("together service preserves selected identity and bounded tool output", async
     try {
       expect(
         await replayJournal.readSubmission({
-          identity: unknownIdentity as unknown as {
-            readonly runtimeId: string;
-            readonly historyId: string;
-            readonly sessionId: string;
-          },
+          identity: unknownIdentity,
           clientId: "private-user",
           submissionId: unknownSubmissionId,
         }),
@@ -505,41 +468,10 @@ it("together service preserves selected identity and bounded tool output", async
     } finally {
       await replayJournal.close();
     }
-  } catch (error) {
-    failed = true;
-    testFailure = error;
+  } finally {
+    await client?.close();
+    await application?.waitForActiveDispatches();
+    await application?.close();
+    rmSync(temporary, { recursive: true, force: true });
   }
-
-  const cleanupFailures: unknown[] = [];
-  if (client) {
-    try {
-      await client.close();
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  }
-  if (application) {
-    try {
-      await application.waitForActiveDispatches();
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-    try {
-      await application.close();
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  }
-  if (cleanupFailures.length === 0) {
-    try {
-      rmSync(temporary, { recursive: true });
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  }
-  if (cleanupFailures.length > 0) {
-    const failures = failed ? [testFailure, ...cleanupFailures] : cleanupFailures;
-    throw new AggregateError(failures, `private Together cleanup was uncertain at ${temporary}`);
-  }
-  if (failed) throw testFailure;
 }, 15_000);

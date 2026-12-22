@@ -1,5 +1,5 @@
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
-import { call, message, responseParts } from "./private-provider.ts";
+import { call, message, reply, scriptedProvider } from "./private-provider.ts";
 
 /** One scripted child: its role, what it is asked, and the steps it takes; the last step is its answer. */
 interface Child {
@@ -69,15 +69,12 @@ function progress(child: Child, index: number): ControlObject {
     : { ...base, op: "done", task: items[index - 1] ?? null, intent };
 }
 
-const reply = (responseId: string, output: readonly ControlObject[]) =>
-  new Response(
-    responseParts(responseId, output, {
-      input_tokens: 1800 + output.length * 700,
-      output_tokens: 240,
-      input_tokens_details: { cached_tokens: 900 },
-    }).join(""),
-    { headers: { "content-type": "text/event-stream; charset=utf-8" } },
-  );
+const billed = (responseId: string, output: readonly ControlObject[]) =>
+  reply(responseId, output, {
+    input_tokens: 1800 + output.length * 700,
+    output_tokens: 240,
+    input_tokens_details: { cached_tokens: 900 },
+  });
 
 /** The `hostChildWork` of the demo profile: one role per scripted child, all served by this provider. */
 function subagentChildWork(credentialReference: string, modelReference: string) {
@@ -114,13 +111,7 @@ const SUBAGENT_TOOL = {
  */
 export function createSubagentProviderFixture(options: { readonly stepMs?: number } = {}) {
   const stepMs = options.stepMs ?? (Number(process.env["SYPI_FIXTURE_STEP_MS"]) || DEFAULT_STEP_MS);
-  const credentialReference = "private-fixture-credential";
-  const modelReference = "private-fixture-model";
-  const fetcher: typeof fetch = async (_input, init) => {
-    if (new Headers(init?.headers).get("authorization") !== "Bearer fixture-only-key")
-      throw new Error("fixture request did not use its selected credential");
-    if (typeof init?.body !== "string") throw new Error("fixture request has no body");
-    const text = init.body;
+  const provider = scriptedProvider(async (text, signal) => {
     const body = JSON.parse(text) as { readonly tools?: readonly ControlObject[] };
     const id = `fixture-subagents-${text.length}-${Date.now()}`;
     const role = new RegExp(`${MARKER} (\\w+)`, "u").exec(text)?.[1];
@@ -129,9 +120,9 @@ export function createSubagentProviderFixture(options: { readonly stepMs?: numbe
       if (child === undefined) throw new Error(`unknown fixture role ${role}`);
       // Each model request is one step of the child; its tool results so far say which one this is.
       const step = text.split("function_call_output").length - 1;
-      await pause(stepMs, init.signal);
+      await pause(stepMs, signal);
       const last = step >= child.steps.length - 1;
-      return reply(id, [
+      return billed(id, [
         message(`${id}-step`, child.steps[step] ?? ""),
         ...(last
           ? []
@@ -139,14 +130,14 @@ export function createSubagentProviderFixture(options: { readonly stepMs?: numbe
       ]);
     }
     if (text.includes("function_call_output"))
-      return reply(id, [
+      return billed(id, [
         message(`${id}-done`, "All three subagents reported back; their handoffs are above."),
       ]);
     const tool = body.tools?.find((entry) =>
       JSON.stringify(entry["description"]).includes("pre-approved role child"),
     )?.["name"];
     if (typeof tool !== "string") throw new Error("the delegate tool is not offered; install it");
-    return reply(id, [
+    return billed(id, [
       message(`${id}-plan`, "I will hand the work to three subagents, in parallel. "),
       call(
         `${id}-call`,
@@ -157,21 +148,10 @@ export function createSubagentProviderFixture(options: { readonly stepMs?: numbe
         }),
       ),
     ]);
-  };
+  });
+  const { credentialReference, modelReference } = provider;
   return {
-    label: "Deterministic private fixture · no network",
-    credentialReference,
-    modelReference,
-    selection: {
-      accountId: "private-fixture-account",
-      apiKey: "fixture-only-key",
-      model: modelReference,
-    },
-    fetcher,
-    requests: () => 0,
-    firstResponseEnded: () => true,
-    releaseFirstResponse: () => undefined,
-    firstRequestStarted: Promise.resolve(),
+    ...provider,
     /** The profile the runtime creates before it starts: the model tool selected and the child roles bound. */
     profile: {
       id: "fixture-subagents",

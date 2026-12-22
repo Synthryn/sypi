@@ -67,17 +67,6 @@ async function rpc(
   );
 }
 
-function executionOf(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const submissions = object(projection["state"])["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime projection omitted its active execution");
-  }
-  return object(object(submissions.at(-1))["execution"]);
-}
-
 function identityOf(snapshot: ControlObject): {
   readonly runtimeId: string;
   readonly historyId: string;
@@ -99,53 +88,13 @@ function identityOf(snapshot: ControlObject): {
   return { runtimeId, historyId, sessionId };
 }
 
-function notificationReader(client: PrivateLocalConnection) {
-  const queue: Notification[] = [];
-  const waiting: {
-    readonly submissionId: string;
-    readonly resolve: (value: Notification) => void;
-    readonly timer: ReturnType<typeof setTimeout>;
-  }[] = [];
-  const unsubscribe = client.onFrame((frame) => {
-    const parsed = parseRpcEnvelope(frame);
-    if (parsed.kind !== "notification" || parsed.method !== "runtime.session.terminal") return;
-    const params = object(parsed.params);
-    const index = waiting.findIndex((entry) => entry.submissionId === params["submissionId"]);
-    if (index < 0) queue.push(parsed);
-    else {
-      const [entry] = waiting.splice(index, 1);
-      if (entry) {
-        clearTimeout(entry.timer);
-        entry.resolve(parsed);
-      }
-    }
-  });
-  return {
-    wait(submissionId: string): Promise<Notification> {
-      const index = queue.findIndex(
-        (entry) => object(entry.params)["submissionId"] === submissionId,
-      );
-      if (index >= 0) return Promise.resolve(queue.splice(index, 1)[0] as Notification);
-      return new Promise((resolve, reject) => {
-        const entry = {
-          submissionId,
-          resolve,
-          timer: setTimeout(() => {
-            const waitingIndex = waiting.findIndex((item) => item.resolve === resolve);
-            if (waitingIndex >= 0) waiting.splice(waitingIndex, 1);
-            reject(new Error(`timed out waiting for terminal ${submissionId}`));
-          }, 8_000),
-        };
-        waiting.push(entry);
-      });
-    },
-    close(): void {
-      unsubscribe();
-      for (const entry of waiting) clearTimeout(entry.timer);
-      waiting.splice(0);
-      queue.splice(0);
-    },
-  };
+function terminalFor(client: PrivateLocalConnection, submissionId: string): Promise<Notification> {
+  return notification(
+    client,
+    "runtime.session.terminal",
+    (notice) => object(notice.params)["submissionId"] === submissionId,
+    8_000,
+  );
 }
 
 function captureRequest(
@@ -259,9 +208,7 @@ it("mistral service preserves selected identity and bounded tool output", async 
   };
   let application: PrivateRuntimeApplication | undefined;
   let client: PrivateLocalConnection | undefined;
-  let notifications: ReturnType<typeof notificationReader> | undefined;
   let journalProbe: OpenJournal | undefined;
-  let testFailure: unknown;
   try {
     application = await startPrivateRuntimeApplication({
       stateDirectory,
@@ -274,21 +221,13 @@ it("mistral service preserves selected identity and bounded tool output", async 
       socketPath: application.socketPath,
       credentialPath: application.credentialPaths.user,
     });
-    notifications = notificationReader(client);
 
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-
-    // File reads require explicit consent; configured grants alone do not supply it.
-
-    await confirmReadConsent(
-      stateDirectory,
-      workspaceDirectory,
-      object(opened["profile"])["id"] as string,
-    );
-    executionOf(opened);
-    const identity = identityOf(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("runtime profile id was missing");
+    // File reads require explicit consent; configured grants alone do not supply it.
+    await confirmReadConsent(stateDirectory, workspaceDirectory, profileId);
+    const identity = identityOf(opened);
     Reflect.set(provider, "service", "openai");
     Reflect.set(provider, "fetcher", async () => {
       throw new Error("mutated Mistral provider was used");
@@ -308,7 +247,7 @@ it("mistral service preserves selected identity and bounded tool output", async 
     expect(requests).toHaveLength(0);
 
     const successfulSubmissionId = "mistral-permitted-tool-turn";
-    const successfulTerminalPromise = notifications.wait(successfulSubmissionId);
+    const successfulTerminalPromise = terminalFor(client, successfulSubmissionId);
     expect(
       result(
         await rpc(client, "client.session.submit", {
@@ -402,10 +341,9 @@ it("mistral service preserves selected identity and bounded tool output", async 
     });
 
     const afterSuccess = object(result(await rpc(client, "client.runtime.open", {})));
-    executionOf(afterSuccess);
 
     const unknownSubmissionId = "mistral-unknown-eof";
-    const unknownTerminalPromise = notifications.wait(unknownSubmissionId);
+    const unknownTerminalPromise = terminalFor(client, unknownSubmissionId);
     const queue = object(afterSuccess["queue"]);
     await rpc(client, "client.queue.follow", { epoch: queue["epoch"], cursor: queue["cursor"] });
     const queueTerminalPromise = notification(client, "runtime.queue.changed", (notice) => {
@@ -492,57 +430,11 @@ it("mistral service preserves selected identity and bounded tool output", async 
     expect(afterFreshReplay["frame"]).toBe(beforeReplayFrame);
     expect(await journalProbe.readSubmission(unknownScope)).toEqual(unknownReceipt);
     expect(readFileSync(file, "utf8")).toBe(initialText);
-  } catch (error) {
-    testFailure = error;
+  } finally {
+    await client?.close();
+    await journalProbe?.close();
+    await application?.waitForActiveDispatches();
+    await application?.close();
+    rmSync(temporary, { recursive: true, force: true });
   }
-
-  const cleanupErrors: unknown[] = [];
-  try {
-    notifications?.close();
-  } catch (error) {
-    cleanupErrors.push(error);
-  }
-  if (client) {
-    try {
-      await client.close();
-      client = undefined;
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-  }
-  if (journalProbe) {
-    try {
-      await journalProbe.close();
-      journalProbe = undefined;
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-  }
-  if (application) {
-    try {
-      await application.waitForActiveDispatches();
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-    try {
-      await application.close();
-      application = undefined;
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-  }
-  if (cleanupErrors.length === 0) {
-    try {
-      rmSync(temporary, { recursive: true, force: true });
-    } catch (error) {
-      cleanupErrors.push(error);
-    }
-  }
-  if (cleanupErrors.length > 0) {
-    throw new AggregateError(
-      testFailure === undefined ? cleanupErrors : [testFailure, ...cleanupErrors],
-      `private Mistral fixture cleanup is incomplete; reconcile ${temporary}`,
-    );
-  }
-  if (testFailure !== undefined) throw testFailure;
 }, 15_000);

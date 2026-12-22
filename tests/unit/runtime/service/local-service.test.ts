@@ -1030,7 +1030,6 @@ it.each(["permissions", "symlink", "bind-before-listen"] as const)(
     });
     let service: Awaited<ReturnType<typeof startPrivateLocalService>> | undefined;
     try {
-      // Child IPC is the readiness barrier; the selected runner bounds this whole case.
       await new Promise<void>((resolveReady, reject) => {
         child.once("message", () => resolveReady());
         child.once("error", reject);
@@ -1170,12 +1169,19 @@ it("concurrent large responses wait for a slow reader instead of closing the con
     id: `package-${index}`,
     manifest: "m".repeat(7_400),
   }));
+  let dispatched = 0;
+  let signalQueueFull!: () => void;
+  const queueFull = new Promise<void>((resolve) => {
+    signalQueueFull = resolve;
+  });
   const service = await startPrivateLocalService({
     stateDirectory,
     workspaceDirectory,
     dispatch: async (frame) => {
       const call = parseRpcEnvelope(frame);
       if (call.kind !== "request") return undefined;
+      // Two responses fit the write bound, so the third has to wait for the reader.
+      if (++dispatched === 3) setImmediate(signalQueueFull);
       return encodeRpcResponse(call.id, { result: { packages } });
     },
   });
@@ -1187,8 +1193,7 @@ it("concurrent large responses wait for a slow reader instead of closing the con
     socket.pause();
     const ids = ["a", "b", "c", "d"];
     socket.write(Buffer.concat(ids.map((id) => encodeRpcRequest("test.list", id, {}))));
-    // The server cannot observe a paused peer, so the queue only builds after a real settle.
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await queueFull;
     const seen: unknown[] = [];
     const complete = new Promise<string>((resolveComplete) => {
       const reader = createPrivateStreamReader((frame) => {

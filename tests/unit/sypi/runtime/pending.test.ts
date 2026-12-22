@@ -9,88 +9,9 @@ import { createImageIntake } from "../../../../apps/sypi/src/features/images/int
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
 import { samplePng } from "../../../../apps/sypi/src/testing/fixture/png.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
-import type { RuntimePolicy } from "../../../../apps/sypi/src/runtime/connect.ts";
+import { runtimePolicy } from "../../../../apps/sypi/src/runtime/policy.ts";
 
-const POLICY: RuntimePolicy = {
-  resumeJitterSeconds: 3,
-  unstatedBackoffSeconds: [],
-  redaction: { transcript: true, log: true, patterns: [], secretFiles: [] },
-  editFormats: {
-    profiles: {},
-    models: {},
-    readLineNumbers: false,
-    enabled: ["whole"],
-    fuzzy: null,
-    requireRead: false,
-    generatedNudge: "none",
-    generatedBlock: "none",
-  },
-  childFallbacks: {},
-  modelRoles: {},
-  childParallel: 4,
-  childWork: {
-    worktreeBase: "",
-    branchPrefix: "sypi/child-",
-    keepWorktrees: false,
-    isolation: true,
-    autoApply: false,
-    maxRuntimeSeconds: 0,
-  },
-  childDelegation: {
-    delegation: "balanced",
-    structured: true,
-    maxBackground: 3,
-    maxDetached: 0,
-    revive: true,
-    directorMode: false,
-    allowedModels: [],
-    maxEffort: "high",
-    isolatedCommands: "deny",
-    isolationBackend: "git-worktree",
-    ovnfsPath: "",
-    roleDirs: [],
-  },
-  providerRetry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30_000 },
-  providerStall: { firstEventMs: 0, idleMs: 0 },
-  providerMaxInFlight: 2,
-  providerResponsesWebsockets: false,
-  providerMuseCodeStore: false,
-  providerMaxInFlightBy: {},
-  modelRequest: {},
-  modelFallback: { chain: [], revert: "next-turn", on: "all" },
-  disabledProviders: [],
-  modelSources: ["provider"],
-  customProviders: { enabled: false, path: "/nowhere/providers.json" },
-  plugins: { toolDeadlines: { toolMs: 60_000, userWaitMs: 600_000 }, idleStopMinutes: 5 },
-  mcpBudget: { connectMs: 10_000, sessionMs: 1_800_000 },
-  liveTuning: {},
-  mcpClient: {
-    injectInstructions: false,
-    shared: false,
-    namespaceThreshold: 0,
-    roots: "ask",
-    readProjectFile: "off",
-    elicitation: true,
-    elicitationSeconds: 120,
-    idleStopMinutes: 5,
-    notifications: true,
-    notificationDebounceMs: 500,
-  },
-  approvals: { unattendedMinutes: 60 },
-  offline: false,
-  ask: { enabled: true, timeoutSeconds: 0, unattendedMinutes: 10 },
-  addresses: {
-    modelWrites: false,
-    replyPerMinute: 6,
-    settingsWrites: true,
-    settingApprovalSeconds: 600,
-    settingMaxValueChars: 512,
-    privateSessions: false,
-    sessionSearchSessions: 400,
-    sessionSearchRecords: 4000,
-    sessionSearchBudget: 16_384,
-  },
-};
+const POLICY = runtimePolicy(testConfig({}));
 
 describe("a session whose runtime attaches after the screen was drawn", () => {
   it("holds a message sent before the attach and delivers it to the runtime once attached", async () => {
@@ -159,9 +80,7 @@ describe("a session whose runtime attaches after the screen was drawn", () => {
     const runtime = inMemoryModels({ models: listed.ok ? listed.models : [], providers: [] });
     const providers = await catalogue.providers();
     const demo = providers.ok ? providers.providers[0] : undefined;
-    expect(large).toBeDefined();
-    expect(demo).toBeDefined();
-    if (large === undefined || demo === undefined) return;
+    if (large === undefined || demo === undefined) throw new Error("no fixture model");
     const answered: string[] = [];
     const providing = t.switched.models.providers().then((answer) => {
       answered.push("providers");
@@ -197,8 +116,7 @@ describe("a session whose runtime attaches after the screen was drawn", () => {
     const t = lateRuntime("/w");
     const providers = await fixtureModels().providers();
     const demo = providers.ok ? providers.providers[0] : undefined;
-    expect(demo).toBeDefined();
-    if (demo === undefined) return;
+    if (demo === undefined) throw new Error("no fixture provider");
     const signing = t.switched.models.begin(demo, {
       accountId: "work",
       model: "demo-large",

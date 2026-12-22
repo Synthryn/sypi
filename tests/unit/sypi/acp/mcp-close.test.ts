@@ -6,8 +6,6 @@ import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { start } from "../headless/harness.ts";
 import { editor, init } from "./editor.ts";
 
-// `session/close` ends the session's servers on the runtime now, and what the person approved with them.
-
 async function withMode<T>(
   mode: "remote" | "all",
   body: (args: string[], root: string) => Promise<T>,

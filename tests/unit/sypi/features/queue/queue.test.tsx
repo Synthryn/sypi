@@ -301,7 +301,7 @@ function install(initial: TestQueue) {
 }
 
 describe("the queue actions", () => {
-  it("Shift+Escape keeps its declared key and now stops and continues the queue", async () => {
+  it("Shift+Escape stops and continues the queue", async () => {
     const t = install(queueOf([queuedRow(0, "running"), queuedRow(1)]));
     expect(t.actions.get("run.stopContinue")?.keys).toEqual(["shift+escape"]);
     expect(await t.actions.run("run.stopContinue")).toEqual({ ok: true });

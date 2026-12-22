@@ -65,11 +65,6 @@ describe("default keys while the composer has focus", () => {
 });
 
 describe("a declared slash command", () => {
-  it("is a declared name, so it never reads as a prompt", () => {
-    const catalog = defaultCatalog(defaultConfig("/tmp/home"));
-    expect(catalog.bySlash("extensions")?.id).toBe("extensions.open");
-  });
-
   it("refuses until a feature provides its handler", async () => {
     const registry = createActionRegistry(
       () => ({ activeSessionId: "s1" }),

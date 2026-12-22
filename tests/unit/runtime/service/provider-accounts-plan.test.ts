@@ -1,60 +1,33 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { requestChatCompletions } from "../../../../packages/runtime/src/providers/_dialects/chat-completions.ts";
 import { chatProvider } from "../../../../packages/runtime/src/providers/registry.ts";
-import {
-  ProviderAccounts,
-  providerCatalogue,
-} from "../../../../packages/runtime/src/service/provider-accounts.ts";
+import { providerCatalogue } from "../../../../packages/runtime/src/service/provider-accounts.ts";
+import { FAR, setup, signIn, type Box } from "./host-accounts-fixtures.ts";
 
-interface Seen {
-  url: string;
-  headers: Headers;
-  body: string;
-}
+afterEach(() => vi.useRealTimers());
 
-function setup(respond: (seen: Seen, index: number) => Response) {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-plan-accounts-"));
-  const state = join(root, "state");
-  const workspace = join(root, "workspace");
-  mkdirSync(state, { mode: 0o700 });
-  mkdirSync(workspace, { mode: 0o700 });
-  const seen: Seen[] = [];
-  const fetcher = async (input: string | URL | Request, init?: RequestInit) => {
-    const entry = {
-      url: input instanceof Request ? input.url : String(input),
-      headers: new Headers(init?.headers),
-      body: typeof init?.body === "string" ? init.body : "",
-    };
-    seen.push(entry);
-    return respond(entry, seen.length - 1);
-  };
-  return { accounts: new ProviderAccounts(state, workspace, fetcher), seen };
-}
-
-const account = (provider: string) => ({
-  provider,
-  accountId: `${provider}-main`,
-  model: chatProvider(provider)?.defaultModel ?? "",
-  optionsJson: "",
-});
-const sign = (box: ReturnType<typeof setup>, provider: string, expiresAt: number) =>
-  box.accounts.auth.store.save(box.accounts.binding(account(provider)), {
-    type: "oauth",
-    accessToken: "plan-access-token",
-    refreshToken: "plan-refresh-token",
-    expiresAt,
-  });
-const FAR = Date.now() + 86_400_000;
+const sign = (box: Box, provider: string, expiresAt: number) =>
+  signIn(
+    box,
+    {
+      provider,
+      accountId: `${provider}-main`,
+      model: chatProvider(provider)?.defaultModel ?? "",
+    },
+    {
+      type: "oauth",
+      accessToken: "plan-access-token",
+      refreshToken: "plan-refresh-token",
+      expiresAt,
+    },
+  );
 const sse = (text: string) =>
   new Response(
     `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: "m", choices: [{ index: 0, delta: { content: text }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
     { headers: { "content-type": "text/event-stream" } },
   );
 
-async function send(box: ReturnType<typeof setup>) {
+async function send(box: Box) {
   const provider = box.accounts.providers().at(-1);
   if (provider?.kind !== "chat-completions") throw new Error("expected a chat provider");
   return requestChatCompletions(
@@ -122,6 +95,7 @@ describe("plan provider accounts", () => {
   });
 
   it("pauses the account by the backoff schedule when a 429 states nothing, and by Retry-After when it does", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const replies = [
       new Response("{}", { status: 429 }),
       new Response("{}", { status: 429, headers: { "retry-after": "7" } }),
@@ -132,16 +106,11 @@ describe("plan provider accounts", () => {
     sign(box, "kimi-code", FAR);
     await send(box);
     const [first] = box.accounts.pause.pauses();
-    expect(
-      Date.parse(first?.resetsAt ?? "") - Date.parse(first?.pausedAt ?? ""),
-    ).toBeGreaterThanOrEqual(29_000);
-    expect(
-      Date.parse(first?.resetsAt ?? "") - Date.parse(first?.pausedAt ?? ""),
-    ).toBeLessThanOrEqual(31_000);
+    expect(Date.parse(first?.resetsAt ?? "") - Date.now()).toBe(30_000);
     box.accounts.pause.resume(first?.key ?? "");
     await send(box);
     const [second] = box.accounts.pause.pauses();
-    expect(Date.parse(second?.resetsAt ?? "") - Date.now()).toBeLessThanOrEqual(7_100);
-    expect(Date.parse(second?.resetsAt ?? "") - Date.now()).toBeGreaterThan(5_000);
+    expect(Date.parse(second?.resetsAt ?? "") - Date.now()).toBe(7_000);
+    box.accounts.pause.resume(second?.key ?? "");
   });
 });

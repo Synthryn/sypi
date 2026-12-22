@@ -84,7 +84,6 @@ interface MountOptions {
   readonly hars?: boolean;
   readonly graphics?: boolean;
   readonly workspace?: string;
-  /** Window width; the default is a narrow 50. */
   readonly columns?: number;
 }
 

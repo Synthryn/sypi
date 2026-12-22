@@ -140,7 +140,7 @@ export function freshRoot(globalToml = "", motion = false): string {
     : globalToml.includes("[onboarding]\n")
       ? globalToml.replace("[onboarding]\n", `[onboarding]\n${steps}`)
       : `[onboarding]\n${steps}${globalToml}`;
-  // The welcome animation swallows the first key: tests that are not about it run without motion.
+  // Only the welcome tests want the intro animation.
   writeFileSync(
     join(root, "home", "config", "settings.toml"),
     motion ? toml : `${toml}\n[progress]\nreduceMotion = true\n`,
@@ -149,7 +149,6 @@ export function freshRoot(globalToml = "", motion = false): string {
   return root;
 }
 
-/** What `mountOnboarding` returns: the mounted feature, its settings and key helpers. */
 export type Mounted = Awaited<ReturnType<typeof mountOnboarding>>;
 
 /** `models`: also install the model picker and sign-in, which the provider and model steps run. */

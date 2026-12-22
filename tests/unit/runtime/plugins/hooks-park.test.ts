@@ -25,7 +25,6 @@ const record = {
   },
 } as unknown as ContributionRecord;
 
-/** One worker's connection for the same host instance; records deliveries and wake requests. */
 function worker(parking: boolean) {
   const seen: unknown[] = [];
   const wake = vi.fn<() => Promise<void>>(() => new Promise<void>(() => {}));

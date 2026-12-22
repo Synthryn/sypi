@@ -288,6 +288,7 @@ describe("scoped search", () => {
     expect(frame).not.toContain("lazy dog");
     expect(frame).toContain("@say");
   });
+
   it("shows each command as a plain row, with no icon glyph", async () => {
     const m = await mount();
     await m.actions.run(PALETTE_OPEN);

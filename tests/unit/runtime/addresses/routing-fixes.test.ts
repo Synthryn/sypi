@@ -278,7 +278,6 @@ describe("artifacts saved before the per-session folders", () => {
     expect(store.read("key-1", "notes.md")).toBe("kept");
     expect(existsSync(old)).toBe(false);
     expect(existsSync(other)).toBe(true);
-    // A later start finds the moved file and nothing left to move.
     const again = createArtifactStore(() => base);
     expect(again.read("key-1", "notes.md")).toBe("kept");
     expect(readdirSync(join(base, digest("key-1")))).toEqual(["notes.md"]);

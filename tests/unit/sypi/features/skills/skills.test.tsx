@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -22,10 +23,18 @@ import { SKILLS_OPEN, skillsFeature } from "../../../../../apps/sypi/src/feature
 import { createSkills } from "../../../../../apps/sypi/src/features/skills/model.ts";
 
 let unmount: (() => Promise<void>) | undefined;
+const roots: string[] = [];
 afterEach(async () => {
   await unmount?.();
   unmount = undefined;
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+
+function tempDir(prefix: string): string {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  roots.push(root);
+  return root;
+}
 
 const REVIEW: SkillEntry = {
   id: "review",
@@ -167,7 +176,7 @@ describe("skills settings", () => {
 
 describe("skills over the runtime", () => {
   it("joins the runtime's choices with the files, and saves a choice to the runtime", async () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-skills-")));
+    const root = tempDir("sypi-skills-");
     const workspace = join(root, "work");
     mkdirSync(join(workspace, ".agents", "skills", "deploy"), { recursive: true });
     writeFileSync(
@@ -273,7 +282,7 @@ describe("skills model", () => {
 
 describe("removing a skill folder", () => {
   it("deletes a listed skill folder and refuses links, strangers and a bare path", async () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-skill-rm-")));
+    const root = tempDir("sypi-skill-rm-");
     const outside = join(root, "outside");
     mkdirSync(outside);
     writeFileSync(join(outside, "keep.txt"), "x");

@@ -66,7 +66,7 @@ it("session metadata upgrades version seven without changing execution or conver
     const old = new DatabaseSync(path);
     let records: Record<string, SQLOutputValue>[];
     try {
-      // The seven-format fixture retains the unchanged execution/conversation schema and real rows.
+      // Dropping the later tables leaves a genuine version 7 journal with real rows.
       old.exec(
         "DROP INDEX conversation_records_display_sequence_v9; DROP INDEX conversation_records_display_anchor_v9; DROP INDEX journal_queue_events_dispatch_v10; DROP INDEX journal_effects_dispatch_v10; DROP TABLE session_home_v2",
       );
@@ -137,12 +137,11 @@ it("session metadata upgrades version seven without changing execution or conver
   }
 });
 
-it("session catalogue orders and searches300 sessions without loading transcripts", async () => {
+it("session catalogue orders and searches 300 sessions without loading transcripts", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-catalogue-pages-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   try {
-    // One chain per session, all in flight: the worker drains its queue back to back instead of
-    // waiting on a round trip per write, so a loaded runner times the catalogue, not the seeding.
+    // Seeding in parallel keeps the worker's queue full; one write per round trip is too slow.
     await Promise.all(
       Array.from({ length: 300 }, async (_, index) => {
         const target = scope(

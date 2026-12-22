@@ -1,10 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
-import {
-  object,
-  result,
-  executionFrom,
-  notification,
-} from "../../../helpers/service-provider-rpc.ts";
+import { object, result, notification } from "../../../helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -240,15 +235,10 @@ it("private anonymous local profiles preserve receipts and replay", async () => 
       credentialPath: application.credentialPaths.user,
     });
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    // File reads require explicit consent; configured grants alone do not supply it.
-    await confirmReadConsent(
-      stateDirectory,
-      workspaceDirectory,
-      object(opened["profile"])["id"] as string,
-    );
-    executionFrom(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
+    // File reads require explicit consent; configured grants alone do not supply it.
+    await confirmReadConsent(stateDirectory, workspaceDirectory, profileId);
 
     const terminalPromise = notification(client, "runtime.session.terminal");
     const submitted = await client.sendFrame(
@@ -364,7 +354,6 @@ it("private anonymous local profiles preserve receipts and replay", async () => 
     const frame = reopened["frame"];
     if (typeof frame !== "string") throw new Error("runtime snapshot omitted its replay frame");
     const beforeReplay = parseControlFrame(new TextEncoder().encode(frame)).value;
-    executionFrom(reopened);
     const lastSequence = await journal.lastSequence();
     const duplicate = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "anonymous-local-duplicate", {
@@ -491,14 +480,9 @@ it("private local streaming publishes progress before completion and stops effec
     });
     stopClient = controlClient;
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    await confirmReadConsent(
-      stateDirectory,
-      workspaceDirectory,
-      object(opened["profile"])["id"] as string,
-    );
-    executionFrom(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
+    await confirmReadConsent(stateDirectory, workspaceDirectory, profileId);
 
     const targetPromise = admittedTarget(client, submissionId);
     const progressPromise = notification(client, "runtime.session.progress");

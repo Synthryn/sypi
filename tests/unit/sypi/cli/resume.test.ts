@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { resumeHint } from "../../../../apps/sypi/src/features/quit/resume-hint.ts";
 import { resumeRequested } from "../../../../apps/sypi/src/features/session-commands/resume-last.ts";
 import type { LibrarySession } from "../../../../apps/sypi/src/runtime/control.ts";
@@ -19,6 +19,7 @@ describe("resume at launch", () => {
       c: { workspace: "/other", messages: 1, title: undefined, at: 1 },
     }),
   );
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const opened = (resumed: string[]) =>
     ({
       sessionId: "fresh",
@@ -67,7 +68,6 @@ describe("resume at launch", () => {
       'no session "zz" to continue',
       "no earlier session in this workspace to continue",
     ]);
-    rmSync(dir, { recursive: true, force: true });
   });
 });
 

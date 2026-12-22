@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CHECKS, NAME, PACKAGE_MANAGER, mount } from "./harness.tsx";
 import { configWith } from "../testing.tsx";
 
@@ -210,6 +210,7 @@ describe("question card settings", () => {
   });
 
   it("shows a host request as a permission card whose package comes from the origin, not the words", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const t = await mount();
     try {
       await t.ask("q1", {
@@ -236,13 +237,14 @@ describe("question card settings", () => {
       // Typing for the composer right as the card appears answers nothing.
       await t.keys("x{Enter}");
       expect(t.control.answers).toEqual([]);
-      await new Promise((done) => setTimeout(done, 1100));
+      await vi.advanceTimersByTimeAsync(1000);
       await t.settle();
       await t.view.user.press(t.view.getByRole("button", { name: /Allow/u }));
       await t.settle();
       expect(t.control.answers).toEqual([["q1", { selected: ["Allow"], text: "" }]]);
     } finally {
       await t.view.unmount();
+      vi.useRealTimers();
     }
   });
 

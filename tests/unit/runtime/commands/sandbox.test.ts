@@ -34,13 +34,9 @@ mkdirSync(base, { recursive: true });
 const fresh = () => realpathSync(mkdtempSync(join(base, "sandbox-")));
 const available = systemHost.platform === "darwin" || systemHost.tool("bwrap") !== undefined;
 
-async function write(root: string, target: string) {
-  const command = sandboxed(
-    { executable: "/bin/sh", argv: ["-c", 'echo hi > "$1"', "sh", target], cwd: root },
-    root,
-  );
+async function run(root: string, executable: string, argv: string[]) {
   return runOwnedCommand({
-    ...command,
+    ...sandboxed({ executable, argv, cwd: root }, root),
     cwd: root,
     env: {},
     deadlineMs: 20_000,
@@ -48,6 +44,9 @@ async function write(root: string, target: string) {
     maxStderrBytes: 1000,
   });
 }
+
+const write = (root: string, target: string) =>
+  run(root, "/bin/sh", ["-c", 'echo hi > "$1"', "sh", target]);
 
 it.runIf(available)("workspace mode writes inside the workspace and nowhere else", async () => {
   const workspace = fresh();
@@ -419,17 +418,6 @@ it.runIf(systemHost.platform === "darwin")(
     }
   },
 );
-
-async function run(root: string, executable: string, argv: string[]) {
-  return runOwnedCommand({
-    ...sandboxed({ executable, argv, cwd: root }, root),
-    cwd: root,
-    env: {},
-    deadlineMs: 20_000,
-    maxStdoutBytes: 1000,
-    maxStderrBytes: 1000,
-  });
-}
 
 it.runIf(available)(
   "readonly mode refuses a write in the workspace but allows temp files",

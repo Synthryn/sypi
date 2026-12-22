@@ -1,4 +1,4 @@
-import { object, result, executionFrom } from "../../../helpers/service-provider-rpc.ts";
+import { notification, object, result } from "../../../helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,6 @@ import {
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
-  type RpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import {
@@ -36,29 +35,10 @@ interface CapturedRequest {
   readonly body: ControlObject;
 }
 
-type Notification = Extract<RpcEnvelope, { readonly kind: "notification" }>;
-
 async function rpc(client: PrivateLocalConnection, method: string, params: ControlObject) {
   return parseRpcEnvelope(
     await client.sendFrame(encodeRpcRequest(method, `novita-${++nextRequestId}`, params)),
   );
-}
-
-function notification(client: PrivateLocalConnection): Promise<Notification> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error("timed out waiting for runtime.session.terminal"));
-    }, 4_000);
-    unsubscribe = client.onFrame((frame) => {
-      const parsed = parseRpcEnvelope(frame);
-      if (parsed.kind !== "notification" || parsed.method !== "runtime.session.terminal") return;
-      clearTimeout(timer);
-      unsubscribe?.();
-      resolve(parsed);
-    });
-  });
 }
 
 function captureRequest(
@@ -141,8 +121,7 @@ it("private Novita profiles preserve history receipts and replay", async () => {
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
-    executionFrom(opened);
-    const firstTerminalPromise = notification(client);
+    const firstTerminalPromise = notification(client, "runtime.session.terminal");
     const first = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "novita-first-submit", {
         sequenceId: "novita-first-submission",
@@ -154,9 +133,7 @@ it("private Novita profiles preserve history receipts and replay", async () => {
     const firstTerminal = await firstTerminalPromise;
     expect(firstTerminal.params).toMatchObject({ status: "completed", text: "Novita answer 1." });
 
-    const followupOpened = object(result(await rpc(client, "client.runtime.open", {})));
-    executionFrom(followupOpened);
-    const secondTerminalPromise = notification(client);
+    const secondTerminalPromise = notification(client, "runtime.session.terminal");
     const second = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "novita-followup-submit", {
         sequenceId: "novita-followup-submission",
@@ -207,9 +184,6 @@ it("private Novita profiles preserve history receipts and replay", async () => {
     journal = await openJournal(join(stateDirectory, "journal.sqlite"));
     const identityValue = object(secondTerminal.params)["identity"];
     const identityFields = object(identityValue);
-    if (!identityFields) {
-      throw new Error("terminal notification omitted its history identity");
-    }
     const runtimeId = identityFields["runtimeId"];
     const historyId = identityFields["historyId"];
     const sessionId = identityFields["sessionId"];
@@ -262,7 +236,6 @@ it("private Novita profiles preserve history receipts and replay", async () => {
     if (typeof replayFrame !== "string")
       throw new Error("runtime snapshot omitted its replay frame");
     const beforeReplay = parseControlFrame(new TextEncoder().encode(replayFrame)).value;
-    executionFrom(reopened);
     const lastSequence = await journal.lastSequence();
     const duplicate = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "novita-duplicate", {

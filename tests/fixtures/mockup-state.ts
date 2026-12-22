@@ -127,7 +127,6 @@ const accountFetcher: typeof fetch = async (input) => {
   return new Response("not found", { status: 404 });
 };
 
-/** The accounts the picker lists, in its order: provider and the model the account starts on. */
 /** Which account lists a model: each model is kept under it, as the picker keeps them. */
 const providerOf = (model: string): string =>
   model.startsWith("claude")
@@ -138,6 +137,7 @@ const providerOf = (model: string): string =>
         ? "ollama"
         : "responses";
 
+/** The accounts the picker lists, in its order: provider and the model the account starts on. */
 const ACCOUNTS = [
   ["messages", "claude-sonnet-5"],
   ["responses", "gpt-5"],

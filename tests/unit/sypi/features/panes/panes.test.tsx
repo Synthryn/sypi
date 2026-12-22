@@ -22,7 +22,6 @@ describe("panes package", () => {
       await t.settle();
       await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5000 });
       expect(t.view.frame()).not.toContain("MARK-fakegit");
-      // The package's entries leave with it: no palette line, slash name or handler.
       expect(t.actions.get("panes.lazygit.open")).toBeUndefined();
       expect(t.actions.get("split.pick")).toBeUndefined();
 
@@ -234,7 +233,7 @@ describe("panes: exit", () => {
     }
   });
 
-  it("closes any exit when the setting says close, and none when it says keep", async () => {
+  it("closes a failed exit too when the setting says close", async () => {
     const bin = folder();
     const t = await mount(lazygit(script(bin, "fakegit", "sleep 1; exit 5"), { onExit: "close" }));
     try {

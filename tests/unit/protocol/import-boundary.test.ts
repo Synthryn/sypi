@@ -15,9 +15,8 @@ function writeFixture(root: string, path: string, source: string): string {
   return file;
 }
 
-// Hygiene regression for the lint overrides: production imports are checked by
-// no-restricted-imports; these fixtures prove its denied and permitted controls.
-it("import boundary hygiene rejects private presentation imports and permits public controls", () => {
+// Runs the real linter on fixtures: the no-restricted-imports overrides must deny and permit these.
+it("lint rejects private presentation imports and permits public ones", () => {
   const root = resolve(process.cwd());
   const fixtureRoot = mkdtempSync(join(realpathSync(tmpdir()), "sypi-import-boundary-"));
   try {
@@ -71,12 +70,7 @@ it("import boundary hygiene rejects private presentation imports and permits pub
         "1",
         ...fixtureFiles,
       ],
-      {
-        cwd: root,
-        encoding: "utf8",
-        maxBuffer: 1_048_576,
-        timeout: 10_000,
-      },
+      { cwd: root, encoding: "utf8", maxBuffer: 1_048_576 },
     );
 
     expect(result.error).toBeUndefined();

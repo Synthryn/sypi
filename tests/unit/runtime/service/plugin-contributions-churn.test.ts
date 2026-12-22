@@ -31,9 +31,8 @@ const context = {
   contributionMode: mode,
 } as const;
 
-// A package invoked again publishes under a new operation. Earlier operations keep their bound
-// actions, but only a few: an unbounded history made each replacement outgrow one frame, which
-// forced every client to be repaired (a full re-read) after about fifteen publications.
+// Earlier publications keep their bound actions, but only a few: an unbounded history outgrows one
+// frame and forces every client into a full re-read.
 it("50 publications of a panel and a notification never force a repair and stay bounded", async () => {
   const registry = new ContributionRegistry("churn", mode);
   const view: ContributionDescriptor = {

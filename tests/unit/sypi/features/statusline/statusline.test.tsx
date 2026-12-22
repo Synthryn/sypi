@@ -335,18 +335,19 @@ describe("status line styling", () => {
   });
 });
 
+const withPrivacy: Feature = {
+  id: "statusline-with-privacy",
+  install(context) {
+    const stops = [statusline.install(context), privacyIndicator.install(context)];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  },
+};
+
 describe("private and offline notice", () => {
   it("stays on a phone-width status line while lower-ranked segments drop", async () => {
-    const both: Feature = {
-      id: "statusline-with-privacy",
-      install(context) {
-        const stops = [statusline.install(context), privacyIndicator.install(context)];
-        return () => {
-          for (const stop of stops) if (typeof stop === "function") stop();
-        };
-      },
-    };
-    mounted = await mountFeature(both, ["statusline"], {
+    mounted = await mountFeature(withPrivacy, ["statusline"], {
       settings: { privacy: { offline: true } },
       columns: 45,
     });
@@ -357,19 +358,10 @@ describe("private and offline notice", () => {
   });
 
   it("says local only while neither private nor offline, and the flags replace it", async () => {
-    const both: Feature = {
-      id: "statusline-with-privacy",
-      install(context) {
-        const stops = [statusline.install(context), privacyIndicator.install(context)];
-        return () => {
-          for (const stop of stops) if (typeof stop === "function") stop();
-        };
-      },
-    };
-    mounted = await mountFeature(both, ["statusline"], { columns: 200 });
+    mounted = await mountFeature(withPrivacy, ["statusline"], { columns: 200 });
     expect(mounted.view.frame()).toContain("local only");
     await mounted.view.unmount();
-    mounted = await mountFeature(both, ["statusline"], {
+    mounted = await mountFeature(withPrivacy, ["statusline"], {
       settings: { privacy: { offline: true } },
       columns: 200,
     });

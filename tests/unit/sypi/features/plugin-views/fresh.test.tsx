@@ -38,68 +38,58 @@ const form = (staged: boolean): PublicClientNode =>
     group("form", "Form", ...lines("field", 40), send),
   );
 
-async function press(staged: boolean) {
+async function open(rows: number, root: PublicClientNode) {
   const fake = fakeViews();
-  fake.set({ deliveries: [delivery({ packageId: "api", root: form(false) })] });
+  fake.set({ deliveries: [delivery({ packageId: "api", root })] });
   const release = holdBack(fake);
   const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
     columns: 120,
-    rows: 44,
-  });
-  release(m);
-  unmount = () => m.view.unmount();
-  await m.settle();
-  // Scroll to the end, where Send is, by tabbing to it.
-  const button = m.view.getByRole("button", { name: /Send it/u });
-  await m.view.user.press(button);
-  await m.settle();
-  expect(m.view.frame()).not.toContain("STAGED-CARD");
-  fake.set({
-    deliveries: [delivery({ packageId: "api", revision: "r2", root: form(staged) })],
-  });
-  await m.settle();
-  // The card is revealed in the frame after the one that draws it; give it that, whatever the load.
-  await vi
-    .waitFor(
-      async () => {
-        await m.settle();
-        if (m.view.frame().includes("STAGED-CARD") !== staged) throw new Error("not yet");
-      },
-      { timeout: staged ? 2000 : 300 },
-    )
-    .catch(() => undefined);
-  return m.view.frame();
-}
-
-it("shows a card a package adds above the part of the panel on screen when the person pressed in it", async () => {
-  expect(await press(true)).toContain("STAGED-CARD");
-});
-
-it("leaves the panel where it is when nothing new appeared", async () => {
-  expect(await press(false)).not.toContain("STAGED-CARD");
-});
-
-it("shows a whole card that began in view but ran past the panel's bottom edge", async () => {
-  const page = (open: boolean): PublicClientNode =>
-    group(
-      "root",
-      "Try it",
-      send,
-      ...lines("intro", 5),
-      ...(open ? [group("card", "New card", ...lines("card", 9), text("last", "CARD-LAST"))] : []),
-    );
-  const fake = fakeViews();
-  fake.set({ deliveries: [delivery({ packageId: "api", root: page(false) })] });
-  const release = holdBack(fake);
-  const m = await mountFeature(pluginViewsFeature({ views: fake.views }), ["plugin.views"], {
-    columns: 120,
-    rows: 30,
+    rows,
   });
   release(m);
   unmount = () => m.view.unmount();
   await m.settle();
   await m.view.user.press(m.view.getByRole("button", { name: /Send it/u }));
-  fake.set({ deliveries: [delivery({ packageId: "api", revision: "r2", root: page(true) })] });
+  await m.settle();
+  const publish = (next: PublicClientNode) =>
+    fake.set({ deliveries: [delivery({ packageId: "api", revision: "r2", root: next })] });
+  return { m, publish };
+}
+
+it("shows a card a package adds above the part of the panel on screen when the person pressed in it", async () => {
+  const { m, publish } = await open(44, form(false));
+  expect(m.view.frame()).not.toContain("STAGED-CARD");
+  publish(form(true));
+  // The card is revealed in the frame after the one that draws it.
+  await vi.waitFor(
+    async () => {
+      await m.settle();
+      expect(m.view.frame()).toContain("STAGED-CARD");
+    },
+    { timeout: 2000 },
+  );
+});
+
+it("leaves the panel where it is when nothing new appeared", async () => {
+  const { m, publish } = await open(44, form(false));
+  const before = m.view.frame();
+  publish(form(false));
+  await m.settle();
+  await m.settle();
+  expect(m.view.frame()).toBe(before);
+});
+
+it("shows a whole card that began in view but ran past the panel's bottom edge", async () => {
+  const page = (added: boolean): PublicClientNode =>
+    group(
+      "root",
+      "Try it",
+      send,
+      ...lines("intro", 5),
+      ...(added ? [group("card", "New card", ...lines("card", 9), text("last", "CARD-LAST"))] : []),
+    );
+  const { m, publish } = await open(30, page(false));
+  publish(page(true));
   await vi.waitFor(async () => {
     await m.settle();
     expect(m.view.frame()).toContain("CARD-LAST");

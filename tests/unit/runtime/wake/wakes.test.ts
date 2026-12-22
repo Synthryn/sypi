@@ -24,7 +24,7 @@ it("holds no timer while nothing is registered", () => {
   expect(clock.pending).toBe(0);
 });
 
-it("waits with ONE timer for the earliest of many wakes, then for the next", () => {
+it("waits with one timer for the earliest of many wakes, then for the next", () => {
   const { clock, fired, wakes } = setup();
   const start = clock.now();
   wakes.set("late", wake(start + 9000));

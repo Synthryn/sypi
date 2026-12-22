@@ -6,7 +6,6 @@ import {
 
 const none: VimRegister = { text: "", linewise: false };
 
-/** Types `keys` over `draft` with the caret at `at`; returns the draft and register. */
 function run(draft: string, at: number, keys: string, start: VimRegister = none) {
   let text = draft;
   let pending = "";

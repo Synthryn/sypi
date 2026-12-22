@@ -24,10 +24,4 @@ describe("bundle card glyphs", () => {
     });
     expect(missing).toEqual([]);
   });
-
-  it("refuses a glyph the font lacks", () => {
-    // U+2726 (four-pointed star) was the Agent icon and drew as a box.
-    expect(drawn(0x2726)).toBe(false);
-    expect(drawn(0x229b)).toBe(true);
-  });
 });

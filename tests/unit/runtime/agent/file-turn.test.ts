@@ -577,23 +577,15 @@ it("admitted Responses turns execute approved file calls without replay", async 
     const beforeUnknownEdit = readFileSync(file, "utf8");
     const uncertainJournal: OpenJournal = {
       ...openedJournal,
-      build: openedJournal.build,
-      conversation: openedJournal.conversation,
-      admit: (input) => openedJournal.admit(input),
-      recordIntent: (scope, effectId, operation) =>
-        openedJournal.recordIntent(scope, effectId, operation),
       recordResult: (scope, effectId, outcome) => {
         if (effectId === "call-uncertain-edit" && outcome === "completed") {
           throw new Error("synthetic lost result receipt");
         }
         return openedJournal.recordResult(scope, effectId, outcome);
       },
-      readSubmission: (scope) => openedJournal.readSubmission(scope),
       discoverSubmissions: async () => {
         throw new Error("unexpected journal discovery");
       },
-      lastSequence: () => openedJournal.lastSequence(),
-      close: () => openedJournal.close(),
     };
     const uncertainAdmission = await admitWithJournal(
       submitFrame,
@@ -1028,7 +1020,6 @@ it("admitted file writes require scoped approval and unchanged targets", async (
   }
 });
 
-/** Whether the temporary filesystem folds case, so `Note.txt` and `note.txt` name one file. */
 function caseInsensitiveTemporary(): boolean {
   const probe = mkdtempSync(join(realpathSync(tmpdir()), "sypi-case-probe-"));
   try {
@@ -1232,23 +1223,15 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
     }[] = [];
     const observedJournal: OpenJournal = {
       ...openedJournal,
-      build: openedJournal.build,
-      conversation: openedJournal.conversation,
-      admit: (input) => openedJournal.admit(input),
       recordIntent: (scope, effectId, operation) => {
         if (effectId.startsWith("__sypi_file_loop_provider_round_")) {
           capturedProviderIntents.push({ effectId, operation });
         }
         return openedJournal.recordIntent(scope, effectId, operation);
       },
-      recordResult: (scope, effectId, outcome) =>
-        openedJournal.recordResult(scope, effectId, outcome),
-      readSubmission: (scope) => openedJournal.readSubmission(scope),
       discoverSubmissions: async () => {
         throw new Error("unexpected journal discovery");
       },
-      lastSequence: () => openedJournal.lastSequence(),
-      close: () => openedJournal.close(),
     };
     const approvals: ManagedFileApprovalRequest[] = [];
     const owner: ManagedFileOwnerPort = {
@@ -2126,23 +2109,15 @@ it("admitted file loops search authorized bounded ranges", async () => {
 
     const uncertainJournal: OpenJournal = {
       ...openedJournal,
-      build: openedJournal.build,
-      conversation: openedJournal.conversation,
-      admit: (input) => openedJournal.admit(input),
-      recordIntent: (scope, effectId, operation) =>
-        openedJournal.recordIntent(scope, effectId, operation),
       recordResult: (scope, effectId, outcome) => {
         if (effectId === "call-search-unknown" && outcome === "completed") {
           return Promise.reject(new Error("synthetic missing search receipt"));
         }
         return openedJournal.recordResult(scope, effectId, outcome);
       },
-      readSubmission: (scope) => openedJournal.readSubmission(scope),
       discoverSubmissions: async () => {
         throw new Error("unexpected journal discovery");
       },
-      lastSequence: () => openedJournal.lastSequence(),
-      close: () => openedJournal.close(),
     };
     const uncertainAdmission = await admitWithJournal(
       submitFrame,
@@ -2319,23 +2294,15 @@ it("foreground file loops queue captured profiles per session", async () => {
     }[] = [];
     const observedJournal: OpenJournal = {
       ...openedJournal,
-      build: openedJournal.build,
-      conversation: openedJournal.conversation,
-      admit: (input) => openedJournal.admit(input),
       recordIntent: (scope, effectId, operation) => {
         if (effectId.startsWith("__sypi_file_loop_provider_round_")) {
           providerIntents.push({ scope, effectId, operation });
         }
         return openedJournal.recordIntent(scope, effectId, operation);
       },
-      recordResult: (scope, effectId, outcome) =>
-        openedJournal.recordResult(scope, effectId, outcome),
-      readSubmission: (scope) => openedJournal.readSubmission(scope),
       discoverSubmissions: async () => {
         throw new Error("unexpected journal discovery");
       },
-      lastSequence: () => openedJournal.lastSequence(),
-      close: () => openedJournal.close(),
     };
     journal = openedJournal;
 
@@ -3295,6 +3262,7 @@ it("stopping the Responses tool phase keeps paired history for the next message"
       expect(next).toMatchObject({ status: "completed", text: "continued" });
       return nextInput as ControlObject[];
     };
+    const approvalStop = new AbortController();
     const approvalAdmission = await admit("session-approval-stop", "approval-stop", "edit it");
     const approvalRun = runAdmittedResponsesFileLoop({
       admitted: await startAdmitted(stoppingJournal, approvalAdmission),
@@ -3333,7 +3301,7 @@ it("stopping the Responses tool phase keeps paired history for the next message"
     ]);
     expect(approvalsRequested).toBe(1);
 
-    // (b) Stop between calls: the finished read stays real, the calls that never ran are refused.
+    // Stop between calls: the finished read stays real, the calls that never ran are refused.
     const betweenAdmission = await admit("session-between-stop", "between-stop", "read twice");
     const betweenStopped = await runAdmittedResponsesFileLoop({
       admitted: await startAdmitted(stoppingJournal, betweenAdmission),
@@ -3390,6 +3358,3 @@ const callsAndOutputs = (input: ControlObject[]) =>
   input
     .filter((item) => item["type"] === "function_call" || item["type"] === "function_call_output")
     .map((item) => [item["type"], item["call_id"]]);
-
-// (a) Stop while a call waits for approval: the cancelled call and the untouched siblings pair.
-const approvalStop = new AbortController();

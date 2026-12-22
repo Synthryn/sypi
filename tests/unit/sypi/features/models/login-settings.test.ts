@@ -16,6 +16,16 @@ const entry = (requires: string[]): ProviderEntry => ({
   accounts: [],
 });
 
+const WORDS = {
+  defaultAccount: "default",
+  signInModels: {},
+  signInUrls: {},
+  signInAccounts: {},
+  keyMask: "*",
+  keySavedDone: "saved {provider}",
+  signedInDone: "in {provider}",
+};
+
 describe("account settings in the sign-in form", () => {
   it("asks one field per route setting, and a JSON document for anything else", () => {
     expect(routeSettingsOf(entry(["route.account"]))).toEqual(["account"]);
@@ -37,16 +47,7 @@ describe("account settings in the sign-in form", () => {
     } as unknown as ModelsSource;
     const login = createLogin({
       source,
-      config: () =>
-        ({
-          defaultAccount: "default",
-          signInModels: {},
-          signInUrls: {},
-          signInAccounts: {},
-          keyMask: "*",
-          keySavedDone: "saved {provider}",
-          signedInDone: "in {provider}",
-        }) as never,
+      config: () => WORDS as never,
     });
     await login.open({ provider: "scoped" });
     login.setField("model", "some-model");
@@ -77,16 +78,7 @@ describe("account settings in the sign-in form", () => {
     } as unknown as ModelsSource;
     const login = createLogin({
       source,
-      config: () =>
-        ({
-          defaultAccount: "default",
-          signInModels: {},
-          signInUrls: {},
-          signInAccounts: {},
-          keyMask: "*",
-          keySavedDone: "saved {provider}",
-          signedInDone: "in {provider}",
-        }) as never,
+      config: () => WORDS as never,
     });
     await login.open({ provider: "scoped" });
     login.setField("model", "some-model");
@@ -116,16 +108,7 @@ function endpointLogin(provider: ProviderEntry, config: Record<string, unknown> 
       return { ok: true };
     },
   } as unknown as ModelsSource;
-  let current = {
-    defaultAccount: "default",
-    signInModels: {},
-    signInUrls: {},
-    signInAccounts: {},
-    keyMask: "*",
-    keySavedDone: "saved {provider}",
-    signedInDone: "in {provider}",
-    ...config,
-  };
+  let current = { ...WORDS, ...config };
   const login = createLogin({ source, config: () => current as never });
   return {
     login,

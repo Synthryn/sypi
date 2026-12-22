@@ -40,7 +40,7 @@ import {
   type OpenJournal,
 } from "../../../../packages/runtime/src/storage/journal.ts";
 import { runAdmittedResponsesFileLoop } from "../../../../packages/runtime/src/agent/file-turn-loop.ts";
-import { type SelectedMcpTool } from "../../../../packages/runtime/src/agent/file-turn-core.ts";
+import type { SelectedMcpTool } from "../../../../packages/runtime/src/agent/file-turn-core.ts";
 import {
   executeFileToolBatch,
   setParallelReads,
@@ -854,8 +854,7 @@ it("admitted Messages loops preserve native tool pairs", async () => {
   }
 });
 
-// The scenarios run in order, each with provider turns and SQLite journal-worker round trips:
-// about 0.5 s alone, but full-suite CI load slows it past the 5 s default (CI 7013, 7043).
+// Many provider turns and SQLite journal-worker round trips: too slow under load for the default timeout.
 it("Messages MCP calls preserve admitted binding without replay", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admitted-messages-mcp-"));
   const workspace = join(directory, "workspace");
@@ -1653,8 +1652,8 @@ it("stopping the Messages tool phase keeps paired history for the next message",
         },
       })(
         encodeRpcRequest("client.session.submit", "fixture-submit", {
-          sequenceId: sequenceId,
-          payload: { text: text },
+          sequenceId,
+          payload: { text },
           selectionRevision: issueClientSelectionToken({
             identity: { ...identity, sessionId },
             clientId: "client-messages",

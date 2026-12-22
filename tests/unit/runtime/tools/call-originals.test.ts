@@ -72,6 +72,7 @@ it("keeps what a wait reported so the saved transcript shows its card again", as
     });
     expect(JSON.parse(call?.output ?? "{}")).toMatchObject({ jobs: [], unknown: ["ghost"] });
   } finally {
+    await journal.close();
     rmSync(root, { recursive: true, force: true });
   }
 });
@@ -88,7 +89,7 @@ it("keeps a question and its answer, masking the typed text, for the saved trans
     });
     if (!args) throw new Error("arguments rejected");
     let requested!: (event: ActivityEvent) => void;
-    const waiting$ = new Promise<ActivityEvent>((accept) => (requested = accept));
+    const asking = new Promise<ActivityEvent>((accept) => (requested = accept));
     const asked = executeAsk({
       journal,
       scope,
@@ -100,7 +101,7 @@ it("keeps a question and its answer, masking the typed text, for the saved trans
       redact: (text) => text.replaceAll("hunter2", "[redacted]"),
       signal: undefined,
     });
-    const waiting = await waiting$;
+    const waiting = await asking;
     if (waiting.kind !== "ask.requested") throw new Error("no question was asked");
     tools.asks.answer(waiting.askId, { selected: [], text: "it is hunter2" });
     expect(await asked).toMatchObject({ status: "completed", operation: "ask" });
@@ -111,6 +112,7 @@ it("keeps a question and its answer, masking the typed text, for the saved trans
       text: "it is [redacted]",
     });
   } finally {
+    await journal.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

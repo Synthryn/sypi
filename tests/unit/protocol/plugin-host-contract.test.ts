@@ -867,7 +867,7 @@ it("generic effects and event closure reject nested shape and identity substitut
     );
 });
 
-it("review R1 negotiates only locally implemented host capabilities", () => {
+it("negotiates only locally implemented host capabilities", () => {
   const original = handshake();
   const offer = {
     ...original,
@@ -904,7 +904,7 @@ it("review R1 negotiates only locally implemented host capabilities", () => {
   });
 });
 
-it("review R1 preserves overlapping baseline host 1.0 feature offers", () => {
+it("host 1.0 accepts an offer that lists the base feature as both required and optional", () => {
   const request = handshake();
   expect(
     negotiatePluginHost(
@@ -921,7 +921,7 @@ it("review R1 preserves overlapping baseline host 1.0 feature offers", () => {
   });
 });
 
-it("review R1 bounds observation identifiers by the selected limit", () => {
+it("bounds observation identifiers by the selected limit", () => {
   const entry = routeCases.find(([method]) => method === "plugin.observe");
   if (!entry) throw new Error("missing observation fixture");
   const params = entry[1] as Record<string, unknown> & { event: Record<string, unknown> };

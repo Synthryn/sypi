@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { notification } from "../../../helpers/service-provider-rpc.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -118,17 +119,7 @@ it("rule files reach the preview and the next request, follow the setting, and a
       profileId,
       updates: { ruleFiles: "CLAUDE.md" },
     });
-    const terminal = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("terminal unavailable")), 2500);
-      const stop = connection.onFrame((bytes) => {
-        const notice = parseRpcEnvelope(bytes);
-        if (notice.kind === "notification" && notice.method === "runtime.session.terminal") {
-          clearTimeout(timer);
-          stop();
-          resolve();
-        }
-      });
-    });
+    const terminal = notification(connection, "runtime.session.terminal");
     expect(
       await rpc(connection, "client.session.submit", {
         sequenceId: "rules-submit",

@@ -3,8 +3,7 @@ import { selectChanges } from "../../../../../apps/sypi/src/features/changes/mod
 import { selectReview } from "../../../../../apps/sypi/src/features/changes-review/model.ts";
 import { TWO_HUNKS, mountReview, type MountedReview } from "./harness.tsx";
 
-type Review = MountedReview;
-let mounted: Review | undefined;
+let mounted: MountedReview | undefined;
 afterEach(async () => {
   await mounted?.unmount();
   mounted = undefined;

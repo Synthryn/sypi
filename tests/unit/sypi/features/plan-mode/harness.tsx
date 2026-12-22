@@ -183,7 +183,7 @@ export async function mount(
     },
   );
   mounted = m;
-  statusline.install({ ...m });
+  statusline.install(m);
   m.client.switchSession("s1");
   await m.settle();
   const publish = async (...panels: ViewDelivery[]) => {

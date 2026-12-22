@@ -61,7 +61,6 @@ async function mountUsage(control: Partial<RuntimeControl>, mcp?: Pick<McpSource
   unmounts.push(() => m.view.unmount());
   await m.actions.run(USAGE_OPEN);
   await m.settle();
-  /** The screen line holding `label`. */
   const line = (label: string): string =>
     m.view
       .frame()

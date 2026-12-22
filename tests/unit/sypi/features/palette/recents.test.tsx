@@ -14,7 +14,7 @@ const POLICY = { keep: 3, halfLifeDays: 10 };
 const DAY = 86_400_000;
 
 describe("recents memory", () => {
-  it("ranks a often-chosen entry above a single recent one, and lets old uses fade", () => {
+  it("ranks an often-chosen entry above a single recent one, and lets old uses fade", () => {
     let now = 0;
     const recents = createRecents(memoryStorage(), () => now);
     for (let i = 0; i < 4; i += 1) recents.record("p", "commands:often", POLICY);

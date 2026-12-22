@@ -28,7 +28,6 @@ const rootOf = (selectedId: string | null) => ({
   ],
 });
 
-/** Rows between the first two options of a list of four, at `columns` wide. */
 const mountList = async (columns: number, selectedId: string | null) => {
   const fake = fakeViews();
   fake.set({ deliveries: [delivery({ packageId: "docs", root: rootOf(selectedId) })] });
@@ -43,6 +42,7 @@ const mountList = async (columns: number, selectedId: string | null) => {
   return m;
 };
 
+/** Rows between the first two options of a list of four, at `columns` wide. */
 const rowsBetween = async (columns: number): Promise<number> => {
   const m = await mountList(columns, "b");
   const a = m.view.getByRole("button", { name: "Option a" });

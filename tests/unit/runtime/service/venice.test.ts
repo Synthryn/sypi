@@ -1,10 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
-import {
-  object,
-  result,
-  executionFrom,
-  notification,
-} from "../../../helpers/service-provider-rpc.ts";
+import { object, result, notification } from "../../../helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -87,7 +82,7 @@ function completion(id: string, message: ControlObject, finishReason: string): R
   );
 }
 
-it("private Venice choices preserve receipts and replay", async () => {
+it("a Venice turn keeps the provider it started with and a repeated submit sends nothing", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-venice-service-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
@@ -160,7 +155,6 @@ it("private Venice choices preserve receipts and replay", async () => {
       workspaceDirectory,
       object(opened["profile"])["id"] as string,
     );
-    executionFrom(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
     const terminalPromise = notification(client, "runtime.session.terminal");
@@ -257,7 +251,6 @@ it("private Venice choices preserve receipts and replay", async () => {
     const frame = reopened["frame"];
     if (typeof frame !== "string") throw new Error("runtime snapshot omitted its replay frame");
     const beforeReplay = parseControlFrame(new TextEncoder().encode(frame)).value;
-    executionFrom(reopened);
     const lastSequence = await journal.lastSequence();
     const duplicate = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "venice-duplicate", {

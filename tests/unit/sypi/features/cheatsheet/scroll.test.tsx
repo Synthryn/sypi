@@ -11,7 +11,6 @@ afterEach(async () => {
   unmount = undefined;
 });
 
-/** The sheet over thirty actions, in a window too short to show them all. */
 async function openSheet() {
   const m = await mountFeature(cheatsheetFeature, ["palette"], {
     settings: { progress: { reduceMotion: true } },

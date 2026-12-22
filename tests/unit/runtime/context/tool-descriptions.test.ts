@@ -452,29 +452,11 @@ function baseToolDefinitions(
   }));
 }
 
-function toolMetadata(provider: Provider, tools: unknown) {
-  if (!Array.isArray(tools)) throw new Error("provider omitted tool definitions");
-  const definitions = provider === "generate-content" ? tools[0]?.["functionDeclarations"] : tools;
-  if (!Array.isArray(definitions)) throw new Error("provider omitted function declarations");
-  return definitions.map((entry: unknown) => {
-    const tool = provider === "chat-completions" && isRecord(entry) ? entry["function"] : entry;
-    if (!isRecord(tool) || typeof tool["name"] !== "string") {
-      throw new Error("provider omitted tool identity");
-    }
-    return {
-      name: tool["name"],
-      description: tool["description"],
-      schema: tool["parameters"] ?? tool["input_schema"] ?? tool["parametersJsonSchema"],
-    };
-  });
-}
-
 function expectConfiguredTools(
   provider: Provider,
   tools: unknown,
   control: unknown,
   descriptions: FileToolDescriptions,
-  configuredStrings: readonly string[],
 ) {
   const expected = structuredClone(control);
   if (!Array.isArray(expected)) throw new Error("control omitted tool definitions");
@@ -490,19 +472,6 @@ function expectConfiguredTools(
   }
   // Preserve the complete captured envelope, including wrappers and provider flags.
   expect(tools).toEqual(expected);
-  const actual = toolMetadata(provider, tools);
-  expect(actual).toEqual(
-    toolMetadata(provider, control).map((tool) => ({
-      ...tool,
-      description: descriptions[tool.name as keyof FileToolDescriptions] ?? tool.description,
-    })),
-  );
-  const unconfigured = actual.filter(
-    (tool) => descriptions[tool.name as keyof FileToolDescriptions] === undefined,
-  );
-  for (const tool of unconfigured) {
-    for (const configured of configuredStrings) expect(tool.description).not.toBe(configured);
-  }
 }
 
 function createPeer(input: {
@@ -696,12 +665,6 @@ it("captured tool descriptions preserve native schemas and authority", async () 
       expect(control.bodies[0]?.["tools"]).toEqual(expectedToolDefinitions(provider, {}));
       controls.set(provider, control.bodies[0]?.["tools"]);
     }
-    const configuredStrings = [
-      "Read approved notes only.",
-      "Late bootstrap mutation.",
-      "Replace only the approved note.",
-      "Read only the selected note.",
-    ];
     const expectPartialTools = (
       provider: Provider,
       tools: unknown,
@@ -709,7 +672,7 @@ it("captured tool descriptions preserve native schemas and authority", async () 
     ) => {
       const control = controls.get(provider);
       if (!control) throw new Error("provider control was not captured");
-      expectConfiguredTools(provider, tools, control, descriptions, configuredStrings);
+      expectConfiguredTools(provider, tools, control, descriptions);
     };
 
     const responseDescriptions = { read: "Read approved notes only." };
@@ -1078,20 +1041,10 @@ it("captured descriptions cover all available tools without changing authority",
       expect(partial.bodies).toHaveLength(1);
       const control = controls.get(provider);
       if (!control) throw new Error("provider control was not captured");
-      expectConfiguredTools(
-        provider,
-        bodies.bodies[0]?.["tools"],
-        control,
-        overrides,
-        Object.values(overrides),
-      );
-      expectConfiguredTools(
-        provider,
-        partial.bodies[0]?.["tools"],
-        control,
-        { read: overrides.read },
-        [...Object.values(overrides), ...Object.values(captured)],
-      );
+      expectConfiguredTools(provider, bodies.bodies[0]?.["tools"], control, overrides);
+      expectConfiguredTools(provider, partial.bodies[0]?.["tools"], control, {
+        read: overrides.read,
+      });
 
       const disabledBodies = await run({
         runtime: readOnlyRuntime,

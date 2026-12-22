@@ -1,5 +1,10 @@
 import { OUTCOME_UNKNOWN_TITLE } from "../../../../packages/protocol/src/blocked-session.ts";
-import { object, result } from "../../../helpers/service-provider-rpc.ts";
+import {
+  executionFrom,
+  notification,
+  object,
+  result,
+} from "../../../helpers/service-provider-rpc.ts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,46 +69,6 @@ function captureRequest(
   };
 }
 
-function executionOf(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its projection frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const submissions = object(projection["state"])["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime projection omitted the active execution");
-  }
-  const execution = object(object(submissions.at(-1))["execution"]);
-  return {
-    profileId: execution["profileId"],
-    runId: execution["runId"],
-    generation: execution["generation"],
-    configRevision: execution["configRevision"],
-  };
-}
-
-function terminalFor(client: PrivateLocalConnection, submissionId: string): Promise<ControlObject> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error("timed out waiting for the private runtime terminal event"));
-    }, 8_000);
-    unsubscribe = client.onFrame((frame) => {
-      const envelope = parseRpcEnvelope(frame);
-      if (
-        envelope.kind !== "notification" ||
-        envelope.method !== "runtime.session.terminal" ||
-        object(envelope.params)["submissionId"] !== submissionId
-      ) {
-        return;
-      }
-      clearTimeout(timer);
-      unsubscribe?.();
-      resolve(object(envelope.params));
-    });
-  });
-}
-
 async function rpc(client: PrivateLocalConnection, method: string, params: ControlObject) {
   return parseRpcEnvelope(
     await client.sendFrame(encodeRpcRequest(method, `deepinfra-service-${randomUUID()}`, params)),
@@ -163,8 +128,6 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
   };
   let application: PrivateRuntimeApplication | undefined;
   let client: PrivateLocalConnection | undefined;
-  let testFailure: unknown;
-  let failed = false;
   try {
     application = await startPrivateRuntimeApplication({
       stateDirectory,
@@ -179,7 +142,7 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
     });
 
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    const execution = executionOf(opened);
+    const execution = executionFrom(opened);
     const selected = provider.selection;
     Reflect.set(provider, "kind", "responses");
     Reflect.set(provider, "service", "openai");
@@ -201,7 +164,12 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
     expect(requestCount).toBe(0);
 
     const successfulSubmissionId = "deepinfra-independent-success";
-    const successfulTerminal = terminalFor(client, successfulSubmissionId);
+    const successfulTerminal = notification(
+      client,
+      "runtime.session.terminal",
+      (notice) => object(notice.params)["submissionId"] === successfulSubmissionId,
+      8_000,
+    ).then((notice) => object(notice.params));
     void successfulTerminal.catch(() => undefined);
     const successfulSubmit = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "deepinfra-success-submit", {
@@ -230,10 +198,15 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
     expect(readFileSync(file, "utf8")).toBe("synthetic private workspace\n");
 
     const afterSuccessfulTurn = object(result(await rpc(client, "client.runtime.open", {})));
-    executionOf(afterSuccessfulTurn);
+    executionFrom(afterSuccessfulTurn);
 
     const submissionId = "deepinfra-unknown-selection";
-    const terminal = terminalFor(client, submissionId);
+    const terminal = notification(
+      client,
+      "runtime.session.terminal",
+      (notice) => object(notice.params)["submissionId"] === submissionId,
+      8_000,
+    ).then((notice) => object(notice.params));
     void terminal.catch(() => undefined);
     const submitted = await client.sendFrame(
       encodeRpcRequest("client.session.submit", "deepinfra-submit", {
@@ -318,7 +291,7 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
     const afterStaleDuplicate = object(result(await rpc(client, "client.runtime.open", {})));
     expect(afterStaleDuplicate["frame"]).toBe(beforeDuplicate["frame"]);
 
-    executionOf(afterStaleDuplicate);
+    executionFrom(afterStaleDuplicate);
     const freshReplay = await rpc(client, "client.session.submit", {
       sequenceId: submissionId,
       payload: { text: "complete a private DeepInfra request" },
@@ -346,41 +319,12 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
     }
 
     expect(readFileSync(file, "utf8")).toBe("synthetic private workspace\n");
-  } catch (error) {
-    failed = true;
-    testFailure = error;
-  }
-
-  const cleanupFailures: unknown[] = [];
-  if (client) {
-    try {
-      await client.close();
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  }
-  if (application) {
-    try {
+  } finally {
+    await client?.close();
+    if (application) {
       await application.waitForActiveDispatches();
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-    try {
       await application.close();
-    } catch (error) {
-      cleanupFailures.push(error);
     }
+    rmSync(temporary, { recursive: true, force: true });
   }
-  if (cleanupFailures.length === 0) {
-    try {
-      rmSync(temporary, { recursive: true });
-    } catch (error) {
-      cleanupFailures.push(error);
-    }
-  }
-  if (cleanupFailures.length > 0) {
-    const failures = failed ? [testFailure, ...cleanupFailures] : cleanupFailures;
-    throw new AggregateError(failures, `private DeepInfra cleanup was uncertain at ${temporary}`);
-  }
-  if (failed) throw testFailure;
 }, 15_000);

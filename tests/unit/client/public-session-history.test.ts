@@ -321,7 +321,7 @@ it("public session history excludes attachment bindings and fences detached life
   expect(next.receive(notification(event(1), "new-subscription"))).toBe("applied");
 });
 
-it("review R1 public 1.0 history refuses 1.1 without buffering it", () => {
+it("public 1.0 history refuses a 1.1 frame without buffering it", () => {
   const history = new PublicSessionHistory("attachment", "subscription", identity);
   const incompatible = {
     jsonrpc: "2.0",

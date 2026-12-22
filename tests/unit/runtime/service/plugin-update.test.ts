@@ -3,7 +3,7 @@ import { EventEmitter, once } from "node:events";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { pluginManagementMethods } from "../../../../packages/client/src/plugins.ts";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync, mkdirSync, watch } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import type { PluginCommandDispatcher } from "../../../../packages/runtime/src/plugins/dispatch.ts";
@@ -689,13 +689,11 @@ it("pre-drain preserves standalone observer writes and already queued deliveries
         .mockImplementation(async function (this: ProcessPluginHost, ...args) {
           barrier.emit("entered");
           await released;
-          // The held observer is released after the drain starts; the real plugin round trip then needs
-          // load headroom, since a deadline cancellation here stalls the drain until the test times out.
+          // Released mid-drain: a deadline cancellation under load would stall the drain.
           return observe.call(this, { ...args[0], remainingMs: 10000 }, args[1]);
         });
       const entered = once(barrier, "entered");
-      // The plugin subscribes its observers one by one after approval; an event published before its
-      // config.changed observer exists is simply not delivered, which left the held observer never entered.
+      // An event published before the config.changed observer subscribes is never delivered.
       const { subscriptions } = runtime.events as unknown as {
         subscriptions: Map<string, { record: { descriptor: { phase?: string } } }>;
       };
@@ -835,15 +833,6 @@ it.each(["readiness", "receipt", "refusal cleanup"] as const)(
             migration: { kind: "process", command: "node", args: ["peer.mjs", "migrate-held"] },
           });
           const review = await management.review("user", update.artifactPath, update.sha256);
-          const barrier = new EventEmitter();
-          const ready = once(barrier, "ready");
-          const watcher = watch(directory, () => {
-            if (existsSync(join(directory, "migration-ready"))) barrier.emit("ready");
-          });
-          // fs.watch can drop events under heavy host load; the marker file is the authority.
-          const poll = setInterval(() => {
-            if (existsSync(join(directory, "migration-ready"))) barrier.emit("ready");
-          }, 25);
           const commit = Object.getOwnPropertyDescriptor(InstallReceiptStore.prototype, "commit")
             ?.value as InstallReceiptStore["commit"];
           const receipt = vi
@@ -873,7 +862,9 @@ it.each(["readiness", "receipt", "refusal cleanup"] as const)(
           let refreshing: Promise<string> | undefined;
           try {
             await Promise.race([
-              ready,
+              vi.waitFor(() => expect(existsSync(join(directory, "migration-ready"))).toBe(true), {
+                timeout: 10000,
+              }),
               approval.then((error: unknown) => {
                 throw error;
               }),
@@ -906,8 +897,6 @@ it.each(["readiness", "receipt", "refusal cleanup"] as const)(
             expect(management.list().generation).toBe(oldGeneration);
             expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
           } finally {
-            clearInterval(poll);
-            watcher.close();
             writeFileSync(join(directory, "migration-release"), "release");
             // A failed check above must still let the held migration and the queued refresh finish
             // before teardown deletes their directories.

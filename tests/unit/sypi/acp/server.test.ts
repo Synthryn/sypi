@@ -65,7 +65,6 @@ describe("sypi --acp", () => {
     expect(done).toEqual({ stopReason: "end_turn" });
     expect(e.text()).toBe("answer 1");
     expect(runtime.bodies[0]).toContain("hello there");
-    // A session of another directory is refused (the allowed control is the one above).
     await expect(
       e.call("session/new", { cwd: join(e.workspace(), "..", "elsewhere") }),
     ).rejects.toThrow(/works in/);
@@ -124,7 +123,6 @@ describe("sypi --acp", () => {
     );
     e.notify("session/cancel", { sessionId });
     expect(await turn).toEqual({ stopReason: "cancelled" });
-    // The editor can go on in a session of its own.
     const next = await newSession(e);
     expect(await e.call("session/prompt", { sessionId: next, prompt: words("again") })).toEqual({
       stopReason: "end_turn",

@@ -164,7 +164,6 @@ it("refuses the workspace and SyPi's state, allows broad roots with a warning, d
     }
     await expect(peer.workspaceDirectories("list")).resolves.toEqual(ok([]));
 
-    // Broad roots are allowed and flagged.
     const broad: [string, RegExp][] = [
       ["/", /filesystem root/],
       [homedir(), /home directory/],
@@ -181,7 +180,6 @@ it("refuses the workspace and SyPi's state, allows broad roots with a warning, d
       });
       await peer.workspaceDirectories("remove", physical);
     }
-    // An ordinary root carries no warning.
     await expect(peer.workspaceDirectories("add", added)).resolves.toEqual(ok([added]));
 
     // A stored root later replaced by a link to the state directory is dropped when resolved.

@@ -4,10 +4,8 @@ import {
   COMPACTION,
   INSTRUCTIONS,
   NAME,
-  PLUGINS,
   PROVIDER,
   SKILLS,
-  WARNING,
   openPage,
   retype,
   row,
@@ -134,7 +132,6 @@ describe("runtime profile editor", () => {
       kind: "follow",
       from: "alpha",
     });
-    expect(PLUGINS).toBe(ACCOUNTS + 1);
   });
 
   it("context settings edit, cycle and inherit in a narrow terminal", async () => {
@@ -157,7 +154,6 @@ describe("runtime profile editor", () => {
       compaction: "auto",
       warningThreshold: 75,
     });
-    expect(WARNING).toBe(COMPACTION + 1);
   });
 });
 

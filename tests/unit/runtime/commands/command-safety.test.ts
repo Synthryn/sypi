@@ -16,6 +16,8 @@ import {
 
 const critical = (executable: string, ...argv: string[]) =>
   criticalCommandReason(commandPieces(executable, argv));
+const denied = (executable: string, argv: string[], ...patterns: string[]) =>
+  matchedDenyPattern(commandPieces(executable, argv), patterns)?.pattern;
 
 describe("critical commands", () => {
   it.each([
@@ -96,9 +98,6 @@ describe("a deny entry's reason", () => {
     });
   });
 });
-
-const denied = (executable: string, argv: string[], ...patterns: string[]) =>
-  matchedDenyPattern(commandPieces(executable, argv), patterns)?.pattern;
 
 describe("standing deny patterns", () => {
   it("match an argv prefix and nothing looser", () => {

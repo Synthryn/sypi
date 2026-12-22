@@ -77,10 +77,8 @@ test("a child of a read-only run is read-only too", async () => {
 
 test("a child's tool port keeps the exec tier of job stdin writes, so they ask for approval", async () => {
   let tier: string | undefined;
-  let configured = false;
   const f = await fixture({
     execute: async (admitted) => {
-      configured = true;
       tier = admitted.tools.writeTier?.("@jobs/x/stdin");
       return { outcome: "completed", text: "done", retirement: "quiescent" };
     },
@@ -99,7 +97,6 @@ test("a child's tool port keeps the exec tier of job stdin writes, so they ask f
       caller,
       new AbortController().signal,
     );
-    expect(configured).toBe(true);
     expect(tier).toBe("exec");
   } finally {
     await f.close();

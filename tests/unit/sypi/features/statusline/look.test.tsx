@@ -28,7 +28,6 @@ async function mount(
     settings,
     columns,
   });
-  await vi.waitFor(() => undefined);
   return mounted;
 }
 
@@ -104,11 +103,15 @@ describe("usage segments", () => {
 
   it("times the turn and the session, and reports output tokens a second over the turn", async () => {
     let totals = usageOf(1_000, 100, null);
-    const t = await mount({ statusline: { left: "elapsed,rate", right: "" } }, async () => totals);
+    let reads = 0;
+    const t = await mount({ statusline: { left: "elapsed,rate", right: "" } }, async () => {
+      reads++;
+      return totals;
+    });
     t.client.switchSession("a");
     t.emit({ sessionId: "a", seq: 1, type: "session.opened", title: "t" });
     // The output already counted when the turn starts is the baseline for its rate.
-    await vi.waitFor(() => expect(totals.output.value).toBe(100));
+    await vi.waitFor(() => expect(reads).toBeGreaterThan(0));
     t.emit({ sessionId: "a", seq: 2, type: "run.started", runId: "r1" });
     await t.settle();
     expect(t.view.frame()).toContain("turn 0s session 0s");

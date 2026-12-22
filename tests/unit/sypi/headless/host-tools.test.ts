@@ -18,7 +18,7 @@ const allowLookup = async (session: ReturnType<typeof ndjson>): Promise<void> =>
 const asks = (body: string): Response =>
   body.includes('"role":"tool"')
     ? sse({ content: "All done." }, "stop")
-    : toolCall("lookup", { word: "ponytail" });
+    : toolCall("lookup", { word: "otter" });
 
 describe("sypi --mode ndjson host tools", () => {
   it("refuses set_host_tools while headless.hostTools is off and offers the model nothing", async () => {
@@ -47,11 +47,11 @@ describe("sypi --mode ndjson host tools", () => {
     session.input.send({ type: "prompt", text: "define it" });
     await allowLookup(session);
     const call = await session.next({ type: "host_tool_call", toolName: "lookup" }, 30_000);
-    expect(call["arguments"]).toEqual({ word: "ponytail" });
+    expect(call["arguments"]).toEqual({ word: "otter" });
     // The model's own id for the call (see toolCall in the harness), not the runtime's call id.
     expect(call["toolCallId"]).toBe("call-lookup");
     expect(call["id"]).not.toBe("call-lookup");
-    // OMP's frames: a partial result keeps the call alive; the result nests `content` in `result`.
+    // A partial result keeps the call alive; the final one nests `content` in `result`.
     session.input.send({
       type: "host_tool_update",
       id: call["id"],
@@ -70,7 +70,7 @@ describe("sypi --mode ndjson host tools", () => {
     expect(await session.finished).toBe(0);
   }, 60_000);
 
-  it("refuses the old result and update shapes", async () => {
+  it("refuses a result without `result` and a partial result that is not an object", async () => {
     const runtime = await start({ hostTools: true });
     const session = ndjson(runtime);
     await session.next({ type: "ready" });

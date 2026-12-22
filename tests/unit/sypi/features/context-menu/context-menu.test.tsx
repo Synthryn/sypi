@@ -8,7 +8,6 @@ afterEach(unmountMenu);
 
 type Mounted = Awaited<ReturnType<typeof mountMenu>>;
 
-/** Points at some text, opens the menu with its key, and lets the frame settle. */
 async function openOn(m: Mounted, text: string): Promise<void> {
   await m.view.user.hover(m.view.getByText(text, { exact: false }));
   await m.actions.run("contextmenu.open");

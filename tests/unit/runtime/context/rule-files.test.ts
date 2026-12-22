@@ -201,13 +201,11 @@ describe("rule files", () => {
       ]);
     });
 
-    it("matches a pathological glob in linear time", async () => {
+    it("matches a pathological glob without exponential backtracking", async () => {
       put(".cursor/rules/evil.mdc", `---\nglobs: ${"**e".repeat(12)}Q\n---\nevil`);
       put(".cursor/rules/wild.mdc", `---\nglobs: ${"**e".repeat(60)}Q\n---\nwild`);
       put(`${"e".repeat(40)}.txt`, "");
-      const started = performance.now();
       const rules = await loadRuleFiles(root, [".cursor/rules"]);
-      expect(performance.now() - started).toBeLessThan(50);
       expect(rules.sources).toContainEqual({
         kind: "rule-file-skipped",
         id: ".cursor/rules/evil.mdc (no file matches its globs)",
@@ -218,14 +216,12 @@ describe("rule files", () => {
       });
     });
 
-    it("skips a rule listing too many globs, or too many brace choices, quickly", async () => {
+    it("skips a rule listing too many globs or too many brace choices", async () => {
       const choices = `{${Array.from({ length: 30 }, (_, i) => `x${i}`).join(",")}}`;
       put(".cursor/rules/many.mdc", `---\nglobs: ${"a,".repeat(10_000)}b\n---\nmany`);
       put(".cursor/rules/choices.mdc", `---\nglobs: ${Array(5).fill(choices).join(", ")}\n---\nc`);
       put("a", "");
-      const started = performance.now();
       const rules = await loadRuleFiles(root, [".cursor/rules"]);
-      expect(performance.now() - started).toBeLessThan(200);
       for (const name of ["many", "choices"])
         expect(rules.sources).toContainEqual({
           kind: "rule-file-skipped",

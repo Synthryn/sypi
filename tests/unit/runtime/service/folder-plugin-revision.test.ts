@@ -10,11 +10,7 @@ import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src
 import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 
-/**
- * Plugin commands are admitted against the configuration of the folder their window works in, the
- * same revision its runs freeze: a window in /B sees /B's revision, and a command sent from /B with
- * that revision is admitted.
- */
+// Plugin commands are admitted against the same folder's revision that the window's runs freeze.
 it("a window's plugin configuration revision is its folder's", async () => {
   await managedFixture(async ({ artifactPath, sha256 }) => {
     await withShortStateDirectory("sypi-folder-revision-", async (state) => {

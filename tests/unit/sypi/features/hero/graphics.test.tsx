@@ -12,10 +12,10 @@ import { HeroArt } from "../../../../../apps/sypi/src/features/hero/view.tsx";
 const catalog = buildCatalog(builtinThemes());
 const theme = catalog.themes[0];
 
-async function frameOf(render_: "auto" | "image"): Promise<string> {
+async function frameOf(): Promise<string> {
   if (theme === undefined) throw new Error("theme missing");
   await loadMountain();
-  const config = testConfig({ hero: { render: render_ } });
+  const config = testConfig({ hero: { render: "auto" } });
   const element = (
     <EnvironmentProvider value={{ theme, config, actions: createActionRegistry(), graphics: true }}>
       <div className="flex flex-col h-full w-full">
@@ -39,7 +39,7 @@ async function frameOf(render_: "auto" | "image"): Promise<string> {
 
 describe("the landing artwork on a terminal whose graphics no probe has confirmed", () => {
   it("draws braille instead of letting the engine print the picture's name", async () => {
-    const frame = await frameOf("auto");
+    const frame = await frameOf();
     expect(frame).not.toMatch(/\bImage\b/u);
     expect(frame.match(/[\u2801-\u28ff]/gu)?.length ?? 0).toBeGreaterThan(100);
   });

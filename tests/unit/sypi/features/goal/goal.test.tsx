@@ -23,7 +23,7 @@ afterEach(async () => {
   mounted = undefined;
 });
 
-export const paused: GoalView = {
+const paused: GoalView = {
   objective: "Migrate the billing service",
   status: "paused",
   step: 2,
@@ -214,7 +214,7 @@ describe("goal card", () => {
     const runtime = control(goal);
     const m = await mount(runtime);
     const running = m.actions.run("goal.run", "Ship it");
-    await tick(20);
+    await tick(0);
     expect(runtime.send).not.toHaveBeenCalled();
     gate.answer({ ok: true, continuation: "armed" });
     await running;

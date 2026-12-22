@@ -182,10 +182,8 @@ const talk = (t: ReturnType<typeof rig>) =>
   });
 
 describe("resume record (OSC 7577)", () => {
-  const written = (extraEnv: Record<string, string>) => {
-    const t = rig({ busyIndicator: false, programStatus: "off" }, extraEnv, { cwd: "/w" });
-    return t;
-  };
+  const written = (extraEnv: Record<string, string>) =>
+    rig({ busyIndicator: false, programStatus: "off" }, extraEnv, { cwd: "/w" });
 
   it("is silent without OSC7577_TOKEN", () => {
     const t = written({});

@@ -1,4 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
+import { notification } from "../../../helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,10 +13,7 @@ import {
   encodeRpcRequest,
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-} from "../../../../packages/protocol/src/session-contract.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -202,28 +200,11 @@ it("instruction preview uses actual permitted sources without admitting work", a
         "instructions"
       ],
     ).toBe(ready["instructions"]);
-    const frame = object(parseControlFrame(new TextEncoder().encode(before)).value);
-    const submissions = object(frame["state"])["submissions"];
-    if (!Array.isArray(submissions)) throw new Error("missing submissions");
-    object(object(submissions.at(-1))["execution"]);
     // Selected Skill reads require explicit read consent before model consumption.
     await confirmReadConsent(stateDirectory, workspaceDirectory, profileId);
     editAdmittedProfile = () =>
       rpc(user, "client.profile.instructions.set", { profileId, text: "Later draft." });
-    const terminal = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        unsubscribe();
-        reject(new Error("terminal unavailable"));
-      }, 2500);
-      const unsubscribe = otherUser.onFrame((bytes) => {
-        const notice = parseRpcEnvelope(bytes);
-        if (notice.kind === "notification" && notice.method === "runtime.session.terminal") {
-          clearTimeout(timer);
-          unsubscribe();
-          resolve();
-        }
-      });
-    });
+    const terminal = notification(otherUser, "runtime.session.terminal");
     void terminal.catch(() => undefined);
     expect(
       result(
@@ -348,17 +329,7 @@ it("unsaved instruction drafts apply to that client's next admission only", asyn
     );
     await rpc(editor, "client.profile.instructions.set", { profileId, text: "Unsaved guidance." });
     const submit = async (connection: PrivateLocalConnection, sequenceId: string) => {
-      const terminal = new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("terminal unavailable")), 2500);
-        const unsubscribe = connection.onFrame((bytes) => {
-          const notice = parseRpcEnvelope(bytes);
-          if (notice.kind === "notification" && notice.method === "runtime.session.terminal") {
-            clearTimeout(timer);
-            unsubscribe();
-            resolve();
-          }
-        });
-      });
+      const terminal = notification(connection, "runtime.session.terminal");
       expect(
         result(
           await rpc(connection, "client.session.submit", {

@@ -178,8 +178,6 @@ process.on("message", (message) => {
         process.send?.({ event: "migration", graph, candidate, fenced: true });
         await new Promise(() => {});
       },
-    }).catch((error: unknown) => {
-      throw error;
     });
   } else if (message === "inspect") {
     const writer = registry.acquire(graph.revision, "state-writer", "recovered writer", statePath);

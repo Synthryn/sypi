@@ -158,7 +158,7 @@ function terminalNotification(client: PrivateLocalConnection) {
 }
 
 it("private runtime CLI Skill selection replaces shared defaults and supports none", async () => {
-  // Load the CLI graph so the supervisor also fingerprints the child process inputs.
+  // The test runner tracks imports, not spawned scripts: this ties the CLI's sources to this test.
   await import("../../../packages/runtime/src/main.ts");
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-cli-skill-"));
   const workspace = join(temporary, "workspace");

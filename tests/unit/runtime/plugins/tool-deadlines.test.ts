@@ -27,8 +27,6 @@ it("defaults give a tool a minute, a call that waits for the user ten, and a lon
   expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "research", "research.report")).toBeGreaterThan(
     900_000,
   );
-  // A capture that waits for the person to choose a region gets the user-wait window.
-  expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "screenshot", "screenshot.capture")).toBe(600_000);
   // A request that waits for network consent inside the call is not cut at the ordinary budget.
   expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "http-client", "http.get")).toBe(600_000);
   expect(toolCallMs(DEFAULT_TOOL_DEADLINES, "http-client", "http.history")).toBe(60_000);

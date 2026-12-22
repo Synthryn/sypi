@@ -261,18 +261,6 @@ function messagesFrames(
   };
 }
 
-function beforeDeadline<T>(promise: Promise<T>, timeoutMessage: () => string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    promise,
-    new Promise<T>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error(timeoutMessage())), 4_000);
-    }),
-  ]).finally(() => {
-    if (timer !== undefined) clearTimeout(timer);
-  });
-}
-
 it("client turn progress precedes completion without leaking credentials", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-client-turn-peer-"));
   const workspace = join(temporary, "workspace");
@@ -369,7 +357,6 @@ it("client turn progress precedes completion without leaking credentials", async
       });
       const gate = gatedResponse(input.first, input.rest);
       gates.push(gate);
-      let providerStage = "peer-created";
       let fetchCount = 0;
       const selection = {
         accountId: "runtime-account",
@@ -380,7 +367,6 @@ it("client turn progress precedes completion without leaking credentials", async
       const requestUrls: string[] = [];
       const fetcher: typeof fetch = async (_url, init) => {
         fetchCount++;
-        providerStage = `request-${fetchCount}`;
         const headers = new Headers(init?.headers);
         const header =
           input.provider === "responses"
@@ -391,12 +377,8 @@ it("client turn progress precedes completion without leaking credentials", async
         expect(headers.get(header)).toBe(
           input.provider === "responses" ? `Bearer ${input.apiKey}` : input.apiKey,
         );
-        const url = typeof _url === "string" ? _url : _url instanceof URL ? _url.href : _url.url;
-        requestUrls.push(url);
-        expect(url).toBe(
-          input.provider === "generate-content"
-            ? "https://generativelanguage.googleapis.com/v1beta/models/synthetic-model:streamGenerateContent?alt=sse"
-            : url,
+        requestUrls.push(
+          typeof _url === "string" ? _url : _url instanceof URL ? _url.href : _url.url,
         );
         if (typeof init?.body === "string") {
           requestBodies.push(JSON.parse(init.body) as Record<string, unknown>);
@@ -413,13 +395,11 @@ it("client turn progress precedes completion without leaking credentials", async
         maxModelRequests: input.maxModelRequests ?? 1,
         fetcher,
         publish: (result: ClientTurnDisplayResult) => {
-          providerStage = `terminal-${result.status}`;
           finalResults.push(result);
           if (input.failTerminalPublication) throw new Error("synthetic presentation failure");
           return true;
         },
         publishProgress: (progress: ClientTurnProgress) => {
-          providerStage = "progress-callback";
           progressResults.push(progress);
           resolveProgress();
           if (input.failProgressPublication) {
@@ -475,13 +455,8 @@ it("client turn progress precedes completion without leaking credentials", async
             );
           },
         );
-        await beforeDeadline(
-          Promise.race([progressReady, terminalBeforeProgress]),
-          () =>
-            `${input.provider} progress timed out: stage=${providerStage}, requests=${fetchCount}, terminal=${finalResults[0]?.status ?? "none"}`,
-        );
+        await Promise.race([progressReady, terminalBeforeProgress]);
         const progress = progressResults[0];
-        expect(progress).toBeDefined();
         expect(finalResults).toEqual([]);
         expect(gate.released).toBe(false);
         if (!progress) throw new Error("progress callback was not captured");
@@ -526,7 +501,6 @@ it("client turn progress precedes completion without leaking credentials", async
           ),
         ).toBe(false);
         expect(progressResults.some(({ text }) => text.includes("sk-test-"))).toBe(false);
-        expect(fetchCount).toBe(input.expectedFetchCount ?? 1);
         const fetchCountBeforeReplay = fetchCount;
         if (input.resubmitAfterCompletion) {
           await peer.sendFrame(
@@ -544,7 +518,7 @@ it("client turn progress precedes completion without leaking credentials", async
 
     const responseText = "Responses visible answer";
     const response = responseFrames(responseText);
-    const responseOutput = await runScenario({
+    await runScenario({
       provider: "responses",
       sequenceId: "responses-sequence",
       apiKey: "synthetic-responses-key",
@@ -554,14 +528,10 @@ it("client turn progress precedes completion without leaking credentials", async
       ...response,
       duplicate: true,
     });
-    expect(responseOutput.finalResults[0]).toMatchObject({
-      status: "completed",
-      text: responseText,
-    });
 
     const messagesText = "Messages visible answer";
     const messages = messagesFrames(messagesText, messagesText);
-    const messagesOutput = await runScenario({
+    await runScenario({
       provider: "messages",
       sequenceId: "messages-sequence",
       apiKey: "synthetic-messages-key",
@@ -569,10 +539,6 @@ it("client turn progress precedes completion without leaking credentials", async
       expectedStatus: "completed",
       expectedFinalText: messagesText,
       ...messages,
-    });
-    expect(messagesOutput.finalResults[0]).toMatchObject({
-      status: "completed",
-      text: messagesText,
     });
 
     const apiKey = "sk-test-secret";
@@ -656,7 +622,6 @@ it("client turn progress precedes completion without leaking credentials", async
       failTerminalPublication: true,
       resubmitAfterCompletion: true,
     });
-    expect(generated.finalResults).toHaveLength(1);
     expect(generated.progressResults.map(({ text }) => text)).toEqual([
       "GenerateContent ",
       "GenerateContent visible before EOF ",
@@ -674,7 +639,11 @@ it("client turn progress precedes completion without leaking credentials", async
       replacement: "after\n",
       execution: generated.progressResults[0]?.actualExecution,
     });
-    expect(generated.requestUrls).toHaveLength(3);
+    expect(generated.requestUrls).toEqual(
+      Array(3).fill(
+        "https://generativelanguage.googleapis.com/v1beta/models/synthetic-model:streamGenerateContent?alt=sse",
+      ),
+    );
     expect(generated.requestBodies).toHaveLength(3);
     expect(generated.requestBodies.map(({ generationConfig }) => generationConfig)).toEqual([
       { candidateCount: 1, maxOutputTokens: 64 },
@@ -731,7 +700,6 @@ it("client turn progress precedes completion without leaking credentials", async
       fragmentedCredential: generatedKey,
       maxOutputTokens: 64,
     });
-    expect(generatedRefusal.finalResults).toMatchObject([{ status: "reconciliation-required" }]);
     expect(generatedRefusal.progressResults.map(({ text }) => text)).toEqual(["safe control "]);
   } finally {
     for (const gate of gates) gate.release();

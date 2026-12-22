@@ -67,7 +67,6 @@ export const provider = (
   extra: Partial<ProviderEntry> = {},
 ): ProviderEntry => ({ id, flow, label, requires: [], secretOptional: false, accounts, ...extra });
 
-/** Two signed-in providers with models, and one of each way to sign in to the others. */
 const AGENT_RELEASE = {
   version: "1.5.2",
   platform: "darwin-aarch64",
@@ -82,7 +81,10 @@ const AGENT_RELEASE = {
   executes: "The agent edits files and runs commands itself in your working directory.",
 };
 
-/** `staleUpdate`: an agent already installed whose published release changed after it was shown. */
+/**
+ * Two signed-in providers with models, and one of each way to sign in to the others.
+ * `staleUpdate`: an agent already installed whose published release changed after it was shown.
+ */
 export function seededSource(
   refuse: Parameters<typeof inMemoryModels>[0]["refuse"] = {},
   staleUpdate = false,

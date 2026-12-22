@@ -258,17 +258,14 @@ it.each(ALL_KINDS)(
   },
 );
 
-it.each(ALL_KINDS)(
-  "%s: with promotion off an overflow compacts and retries as before",
-  async (kind) => {
-    const run = await start({ kind });
-    const { replies } = await run.say();
-    expect(run.calls).toEqual({ small: 1, big: 0, huge: 0 });
-    expect(replies.join()).toContain(KEPT);
-    expect(replies.join()).not.toContain("Switched to");
-    expect(replies.join()).not.toContain("sent again on");
-  },
-);
+it.each(ALL_KINDS)("%s: with promotion off an overflow stays on the chosen model", async (kind) => {
+  const run = await start({ kind });
+  const { replies } = await run.say();
+  expect(run.calls).toEqual({ small: 1, big: 0, huge: 0 });
+  expect(replies.join()).toContain(KEPT);
+  expect(replies.join()).not.toContain("Switched to");
+  expect(replies.join()).not.toContain("sent again on");
+});
 
 it("with promotion off an overflow compacts and retries the chosen model", async () => {
   const run = await start({ history: true });
@@ -289,7 +286,7 @@ it("a wildcard target serves any model of the family, the exact model first", as
   expect(replies.at(-1)).toContain(NOTICE);
 });
 
-// Each refusal leaves the turn to today's overflow handling on the chosen model.
+// Each refusal leaves the turn to the ordinary overflow handling on the chosen model.
 it.each([
   [
     "a target routing does not admit",

@@ -8,7 +8,7 @@ import {
 import type { RuntimeFileExecutionResult } from "../../packages/runtime/src/sessions/file-execution.ts";
 import type { Journal, QueueJournal } from "../../packages/runtime/src/storage/journal.ts";
 
-/** Direct provider leaves explicitly perform the queue dispatch boundary before effects. */
+/** A caller that drives the provider itself must mark the submission running before any effect. */
 export async function startAdmitted(
   journal: Journal,
   admitted: Extract<RuntimeFileExecutionResult, { readonly status: "admitted" }>,

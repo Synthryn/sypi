@@ -28,14 +28,14 @@ import {
 } from "../../../../apps/sypi/src/config/settings.ts";
 
 const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 describe("setting definitions", () => {
   it("have a table.key id and a default their own parser accepts", () => {
     expect(SETTINGS.definitions.map(checkDefinition).filter((p) => p !== undefined)).toEqual([]);
   });
-});
-
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 function layout() {
@@ -287,7 +287,6 @@ describe("settings layers", () => {
       ["session.compactThresholdTokens", "is no longer a setting; ignored"],
       ["tools.spinnerMs", "is no longer a setting; ignored"],
     ]);
-    // The tool cards' own speed folded into the one spinner interval.
     expect(configFrom(settings, "/home").intent.spinnerMs).toBe(120);
     const { continuity } = configFrom(settings, "/home").session;
     expect(continuity.idleCompactMinutes).toBe(7);

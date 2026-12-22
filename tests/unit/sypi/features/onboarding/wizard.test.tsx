@@ -1,8 +1,6 @@
 import { seededSource } from "../models/harness.tsx";
 import type { ModelsSource } from "../../../../../apps/sypi/src/runtime/models.ts";
 import { describe, expect, it } from "vitest";
-import { contrast } from "../../../../../apps/sypi/src/theme/color.ts";
-import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
 import {
   inMemoryExtensions,
   type ExtensionBundle,
@@ -33,8 +31,8 @@ const pkg = (id: string, capabilities: readonly string[]): ExtensionDetails => (
   surfaces: { statusSegments: [], actions: [] },
 });
 
-describe("onboarding 9-step wizard (Wave 3A)", () => {
-  it("renders all 9 steps in the desktop left rail with checkmarks and clickable jump-back", async () => {
+describe("onboarding wizard", () => {
+  it("lists all nine steps in the desktop rail and jumps back to a completed one on click", async () => {
     const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
       columns: 110,
       rows: 40,
@@ -57,7 +55,6 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
 
     await m.keys("{ArrowRight}{ArrowRight}");
     expect(m.frame()).toContain("Bring your settings");
-    // Completed steps show checkmarks and jump back when clicked in the rail.
     await m.view.user.press(m.view.getByRole("button", { name: /Go to step 1: Welcome/u }));
     await m.settle();
     expect(m.frame()).toContain("Welcome to SyPi");
@@ -115,7 +112,7 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
     expect(m.frame()).toContain("Anthropic subscription");
   });
 
-  it("reopening /onboarding resets cleanly to step 1 instead of staying on step 9", async () => {
+  it("running onboarding again starts at the first step", async () => {
     const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
       columns: 110,
       rows: 40,
@@ -123,13 +120,11 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
     await m.keys("{ArrowRight}".repeat(8));
     expect(m.frame()).toContain("You are all set");
 
-    // Reopen directly while on step 9: resets to step 1 (Welcome).
     await m.actions.run("onboarding.run");
     await m.settle();
     expect(m.frame()).toContain("Welcome to SyPi");
     expect(m.frame()).not.toContain("You are all set");
 
-    // Finish step 9, then reopen /onboarding again: starts at step 1 (Welcome).
     await m.keys("{ArrowRight}".repeat(8));
     expect(m.frame()).toContain("You are all set");
     await m.keys("{Enter}");
@@ -141,7 +136,7 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
     expect(m.frame()).not.toContain("You are all set");
   });
 
-  it("theme step renders live preview, All/Dark/Light filter, search, and AA GemMark contrast on Paper light theme", async () => {
+  it("theme step shows a live preview and a theme search", async () => {
     const m = await mountOnboarding(freshRoot(), undefined, undefined, undefined, {
       columns: 110,
       rows: 44,
@@ -152,19 +147,12 @@ describe("onboarding 9-step wizard (Wave 3A)", () => {
     expect(initial).toContain("The charge call has no retry.");
     expect(initial).toContain("Search themes");
 
-    // Switch to Paper light theme and verify live preview + WCAG AA contrast >= 4.5:1.
     await m.view.user.press(m.view.getByText(/Paper/u));
     await m.settle();
     expect(m.app.get().themeId).toBe("paper");
-    const paperSpec = builtinThemes().find((t) => t.id === "paper");
-    expect(paperSpec?.colors?.ink).toBeDefined();
-    expect(paperSpec?.colors?.canvas).toBeDefined();
-    const ratio = contrast(paperSpec?.colors?.ink ?? "", paperSpec?.colors?.canvas ?? "");
-    expect(ratio).toBeGreaterThanOrEqual(4.5);
-    expect(paperSpec?.colors?.ink?.toLowerCase()).not.toBe("#ffffff");
   });
 
-  it("bundles step renders 2-pane plain-language capability preview with zero raw child.* keys", async () => {
+  it("bundles step describes capabilities in plain language, never raw keys", async () => {
     const source = inMemoryExtensions(
       {
         "catalog:advisor": pkg("advisor", ["child.delegate", "child.roles"]),

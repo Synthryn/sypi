@@ -1,6 +1,3 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   parseProviderAuthRequest,
@@ -9,18 +6,12 @@ import {
 import { ANTHROPIC_PLAN_MODEL } from "../../../../packages/runtime/src/providers/anthropic/models.ts";
 import { CODEX_PLAN_MODEL } from "../../../../packages/runtime/src/providers/openai/models.ts";
 import { chatProvider } from "../../../../packages/runtime/src/providers/registry.ts";
-import { ProviderAccounts } from "../../../../packages/runtime/src/service/provider-accounts.ts";
+import { setup } from "./host-accounts-fixtures.ts";
 
-function accounts(): ProviderAccounts {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-model-accounts-"));
-  const state = join(root, "state");
-  const workspace = join(root, "workspace");
-  mkdirSync(state, { mode: 0o700 });
-  mkdirSync(workspace, { mode: 0o700 });
-  return new ProviderAccounts(state, workspace, () => {
+const accounts = () =>
+  setup(() => {
     throw new Error("no network in this test");
-  });
-}
+  }).accounts;
 
 const first = chatProvider("groq")?.defaultModel ?? "";
 const second = "openai/gpt-oss-20b";

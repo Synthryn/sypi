@@ -37,7 +37,7 @@ function FixedSizeProbe() {
   );
 }
 
-describe("ModalSheet scrim and fixed size (R5a)", () => {
+describe("ModalSheet scrim and fixed size", () => {
   it("uses translucent bg-scrim on desktop so background conversation stays visible beside the centered card", async () => {
     const view = (
       <div className="flex flex-col w-full h-full">

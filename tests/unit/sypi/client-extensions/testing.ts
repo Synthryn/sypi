@@ -11,8 +11,9 @@ import {
 } from "../../../../apps/sypi/src/client-extensions/manager.ts";
 
 /**
- * A feature that runs `module` as the client half of an enabled package that declares `surfaces`
- * (`undefined` for a package whose pages the host draws, or a function that imports it); `setEnabled` turns the package on or off live.
+ * A feature that runs `module` as the client half of an enabled package declaring `surfaces`.
+ * `module` may import it lazily, or be `undefined` when the host draws the pages.
+ * `setEnabled` turns the package on or off live.
  */
 export function moduleFeature(
   module: ClientModule | (() => Promise<ClientModule>) | undefined,

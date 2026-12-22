@@ -16,6 +16,7 @@ import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { tailwindThemeCss } from "../../../../apps/sypi/src/theme/css.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
+import { columnOf } from "./testing.tsx";
 
 const catalog = buildCatalog(builtinThemes());
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -24,7 +25,7 @@ afterEach(async () => {
 });
 
 /** The whole client over the `tools` fixture, which stops at the approval until it is answered. */
-export async function mountLive(
+async function mountLive(
   size: { columns: number; rows: number },
   settings: Record<string, Record<string, unknown>> = {},
 ) {
@@ -78,11 +79,6 @@ export async function mountLive(
 
 const lineOf = (frame: string, text: string): number =>
   frame.split("\n").findIndex((line) => line.includes(text));
-const columnOf = (frame: string, text: string): number =>
-  frame
-    .split("\n")
-    .find((line) => line.includes(text))
-    ?.indexOf(text) ?? -1;
 
 async function waiting(
   size: { columns: number; rows: number },

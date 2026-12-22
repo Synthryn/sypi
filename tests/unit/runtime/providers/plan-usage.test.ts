@@ -9,7 +9,6 @@ import { parseMinimaxUsage } from "../../../../packages/runtime/src/providers/mi
 import { parseZaiUsage } from "../../../../packages/runtime/src/providers/zai/usage.ts";
 import { planUsage, type PlanUsage } from "../../../../packages/runtime/src/service/plan-usage.ts";
 
-// Synthetic fixtures in the shapes the hosts document; endpoint shapes are UNVERIFIED-OFFLINE.
 const NOW = Date.parse("2026-12-20T12:00:00Z");
 const base = (provider: string) => ({ provider, accountId: "work", now: NOW });
 const ids = (limits: ProviderLimits | undefined) =>

@@ -53,7 +53,7 @@ describe("easing", () => {
     }
   });
 
-  it("has the curves' character", () => {
+  it("bends each curve the way its name says", () => {
     expect(ease("ease-in", 0.5)).toBeLessThan(0.5);
     expect(ease("ease-out", 0.5)).toBeGreaterThan(0.5);
     expect(ease("ease-in-out", 0.5)).toBeCloseTo(0.5, 5);

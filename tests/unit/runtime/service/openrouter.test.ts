@@ -1,4 +1,4 @@
-import { object, result } from "../../../helpers/service-provider-rpc.ts";
+import { notification, object, result } from "../../../helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,13 +10,9 @@ import {
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
-  type RpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
-import {
-  parseControlFrame,
-  type ControlObject,
-} from "../../../../packages/protocol/src/session-contract.ts";
+import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { openJournal, type OpenJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import {
   startPrivateRuntimeApplication,
@@ -36,38 +32,6 @@ async function rpc(client: PrivateLocalConnection, method: string, params: Contr
       encodeRpcRequest(method, `openrouter-service-${++nextRequestId}`, params),
     ),
   );
-}
-
-function executionFrom(snapshot: ControlObject): ControlObject {
-  const frame = snapshot["frame"];
-  if (typeof frame !== "string") throw new Error("runtime snapshot omitted its frame");
-  const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-  const state = object(projection["state"]);
-  const submissions = state["submissions"];
-  if (!Array.isArray(submissions) || submissions.length === 0) {
-    throw new Error("runtime snapshot omitted a ready execution");
-  }
-  return object(object(submissions.at(-1))["execution"]);
-}
-
-function notification(
-  client: PrivateLocalConnection,
-  method: string,
-): Promise<Extract<RpcEnvelope, { readonly kind: "notification" }>> {
-  return new Promise((resolve, reject) => {
-    let unsubscribe: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error(`timed out waiting for ${method}`));
-    }, 4_000);
-    unsubscribe = client.onFrame((frame) => {
-      const parsed = parseRpcEnvelope(frame);
-      if (parsed.kind !== "notification" || parsed.method !== method) return;
-      clearTimeout(timer);
-      unsubscribe?.();
-      resolve(parsed);
-    });
-  });
 }
 
 it("private OpenRouter choices preserve receipts and replay", async () => {
@@ -174,7 +138,6 @@ it("private OpenRouter choices preserve receipts and replay", async () => {
       credentialPath: application.credentialPaths.user,
     });
     const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    executionFrom(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
     const terminalPromise = notification(client, "runtime.session.terminal");

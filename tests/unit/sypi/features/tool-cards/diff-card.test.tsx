@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { copySink } from "../../../../../apps/sypi/src/features/tool-cards/copy.ts";
 import { mount, rowWith, unmountCards } from "./harness.tsx";
 
@@ -96,8 +96,7 @@ describe("secret masking in cards", () => {
   it("masks a credential in the drawn diff with the user's mask and leaves the other lines", async () => {
     const m = await mount([edit], { approvals: { redactMask: "<hidden>" } });
     const frame = m.view.frame();
-    expect(frame).toContain("TOKEN=<hidden>");
-    expect(frame).toContain("TOKEN=<hidden>");
+    expect(frame.split("TOKEN=<hidden>")).toHaveLength(3);
     expect(frame).not.toContain("secret-value");
   });
 
@@ -125,7 +124,13 @@ describe("secret masking in cards", () => {
 
 describe("copying a diff", () => {
   const copied: string[] = [];
-  copySink.current = (text) => void copied.push(text);
+  beforeEach(() => {
+    copied.length = 0;
+    copySink.current = (text) => void copied.push(text);
+  });
+  afterEach(() => {
+    copySink.current = undefined;
+  });
   const edit = {
     id: "c1",
     name: "edit",
@@ -134,7 +139,6 @@ describe("copying a diff", () => {
   };
 
   it("copies the whole patch from the button, under the user's label", async () => {
-    copied.length = 0;
     const m = await mount([edit], { diff: { copyLabel: "yank patch" } });
     await m.view.user.press(m.view.getByRole("button", { name: "yank patch" }));
     expect(copied).toEqual(["-const a = 1;\n+const a = 2;"]);
@@ -157,7 +161,6 @@ describe("copying a diff", () => {
   };
 
   it("copies only the chosen hunk's new text, without markers or the other hunks", async () => {
-    copied.length = 0;
     const m = await mount([twoHunks], { copy: { hunk: "copy hunk {n}" } });
     await m.view.user.press(m.view.getByRole("button", { name: "copy hunk 2" }));
     await m.view.user.press(m.view.getByRole("button", { name: "copy hunk 1" }));

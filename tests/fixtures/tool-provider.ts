@@ -1,10 +1,5 @@
 import type { ControlObject } from "../../packages/protocol/src/session-contract.ts";
-import { call, message, responseParts } from "./private-provider.ts";
-
-const reply = (responseId: string, output: readonly ControlObject[]) =>
-  new Response(responseParts(responseId, output).join(""), {
-    headers: { "content-type": "text/event-stream; charset=utf-8" },
-  });
+import { call, message, reply, scriptedProvider } from "./private-provider.ts";
 
 /** What a package tool answered: its `text` when it has one, else its whole value as JSON. */
 function resultText(output: unknown): string {
@@ -45,17 +40,12 @@ interface InputItem {
  * opaque names, so the description is what a person can name. It never uses the network.
  */
 export function createToolProviderFixture() {
-  const credentialReference = "private-fixture-credential";
-  const modelReference = "private-fixture-model";
-  const fetcher: typeof fetch = async (_input, init) => {
-    if (new Headers(init?.headers).get("authorization") !== "Bearer fixture-only-key")
-      throw new Error("fixture request did not use its selected credential");
-    if (typeof init?.body !== "string") throw new Error("fixture request has no body");
-    const body = JSON.parse(init.body) as {
+  return scriptedProvider((text) => {
+    const body = JSON.parse(text) as {
       readonly tools?: readonly ControlObject[];
       readonly input?: readonly InputItem[];
     };
-    const id = `fixture-tools-${init.body.length}-${Date.now()}`;
+    const id = `fixture-tools-${text.length}-${Date.now()}`;
     const items = body.input ?? [];
     const last = items.at(-1);
     if (last?.type === "function_call_output")
@@ -102,20 +92,5 @@ export function createToolProviderFixture() {
       message(`${id}-lead`, `Calling ${tool}. `),
       call(`${id}-call`, `${id}-tool-call`, tool, request[2] ?? "{}"),
     ]);
-  };
-  return {
-    label: "Deterministic private fixture · no network",
-    credentialReference,
-    modelReference,
-    selection: {
-      accountId: "private-fixture-account",
-      apiKey: "fixture-only-key",
-      model: modelReference,
-    },
-    fetcher,
-    requests: () => 0,
-    firstResponseEnded: () => true,
-    releaseFirstResponse: () => undefined,
-    firstRequestStarted: Promise.resolve(),
-  };
+  });
 }

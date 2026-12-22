@@ -88,12 +88,9 @@ void test("readSetupInput rejects a FIFO without blocking", () => {
     assert.equal(result.error, undefined, result.error?.message);
     assert.equal(result.signal, null, "readSetupInput must reject the FIFO instead of hanging");
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /refusing non-regular setup input:/u);
+    // Importing setup must not run its CLI: the refusal is the only output.
+    assert.match(result.stdout, /^refusing non-regular setup input:.*\n$/u);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-});
-
-void test("importing setup does not run its CLI checks", () => {
-  assert.equal(process.exitCode, undefined);
 });

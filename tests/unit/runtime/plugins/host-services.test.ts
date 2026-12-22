@@ -52,7 +52,6 @@ const instance = {
   },
 };
 
-/** Runs one effect through a real ledger with the given backend and returns the settled result. */
 async function run(backend: EffectBackend, effect: PluginHostEffectSpec) {
   const capability = effect.kind as EffectCapability;
   const input: EffectOccurrenceInput = {

@@ -1,5 +1,4 @@
-import { setTimeout as delay } from "node:timers/promises";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useArrival } from "../../../../apps/sypi/src/shell/arrival.ts";
 import type { UiMode } from "../../../../apps/sypi/src/slots/registry.ts";
 import { createAppStore, type AppStore } from "../../../../apps/sypi/src/state/app-state.ts";
@@ -36,9 +35,10 @@ describe("switching between Full and Zen", () => {
     await draw(app, "full");
     const view = await draw(app, "zen");
     expect(view.frame()).toMatch(/faded 0\.\d\d/);
-    await delay(400);
-    await view.settle();
-    expect(view.frame()).toContain("whole");
+    await vi.waitFor(async () => {
+      await view.settle();
+      expect(view.frame()).toContain("whole");
+    });
   });
 
   it("does not fade when the same presentation is drawn again", async () => {

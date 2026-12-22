@@ -1,10 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
-import {
-  object,
-  result,
-  executionFrom,
-  notification,
-} from "../../../helpers/service-provider-rpc.ts";
+import { object, result, notification } from "../../../helpers/service-provider-rpc.ts";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -79,7 +74,7 @@ function completion(id: string, message: ControlObject, finishReason: string): R
   );
 }
 
-it("private SiliconFlow CN completion preserves receipts and replay", async () => {
+it("a SiliconFlow CN read turn records its receipts and a repeated submit sends nothing", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-siliconflow-cn-service-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
@@ -148,7 +143,6 @@ it("private SiliconFlow CN completion preserves receipts and replay", async () =
       workspaceDirectory,
       object(opened["profile"])["id"] as string,
     );
-    executionFrom(opened);
     const profileId = object(opened["profile"])["id"];
     if (typeof profileId !== "string") throw new Error("private runtime profile id was missing");
     const terminalPromise = notification(client, "runtime.session.terminal");
@@ -261,7 +255,6 @@ it("private SiliconFlow CN completion preserves receipts and replay", async () =
     if (typeof beforeReplayFrame !== "string")
       throw new Error("runtime snapshot omitted its replay frame");
     const beforeReplay = parseControlFrame(new TextEncoder().encode(beforeReplayFrame)).value;
-    executionFrom(reopened);
     const journalSequence = await journal.lastSequence();
     const duplicate = parseRpcEnvelope(
       await client.sendFrame(

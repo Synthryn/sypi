@@ -62,7 +62,7 @@ async function mount(
   // These paging tests read lists of same-role messages one item each; grouping has its own tests.
   const own = {
     ...settings,
-    // Spacing 2 keeps the old two-row gap (the action bar row now counts toward the setting), so each page spans as many rows as these paging cases were written for.
+    // Spacing 2 gives each page the row count these paging cases assume.
     transcript: { groupReplies: false, spacing: 2 },
     progress: { smoothJump: false },
   };
@@ -99,10 +99,8 @@ describe("older history", () => {
     expect(history.calls).toEqual([undefined]);
     expect(t.saved()).toHaveLength(PAGE);
     expect(t.saved()[0]).toBe("saved-9992");
-    // The reader still sees the message they were reading, not the new page above it.
     expect(t.view.frame()).toContain("live message 0");
     expect(t.view.frame()).not.toContain("saved message 9999");
-    // Reading upward reaches the page, and the next one loads at its top.
     await t.actions.run(REVEAL_ACTION, "saved-9992");
     await t.settle();
     await t.settle();

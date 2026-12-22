@@ -114,7 +114,6 @@ describe("stats tabs", () => {
     const traces = await m.next();
     expect(traces).toContain("Recent requests");
     expect(traces).not.toContain("secret-model");
-    // And round to the overview again.
     expect(await m.next()).toContain("Requests");
   });
 

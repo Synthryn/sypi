@@ -235,7 +235,6 @@ describe("a form of a one-line and a multi-line field", () => {
       if (request.value.kind === "input") {
         if (request.nodeId === "name" || request.nodeId === "notes")
           values[request.nodeId] = request.value.text;
-        // The package republishes after every change, as an async runtime would.
         setTimeout(publish, 20);
       }
       return sent;

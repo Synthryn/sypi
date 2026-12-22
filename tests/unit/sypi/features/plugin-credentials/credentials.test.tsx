@@ -55,6 +55,18 @@ async function withDestination(): Promise<DestinationsSource> {
   await source.save({ ...FORGEJO, id: "plain", credentialReference: null });
   return source;
 }
+/** `source`, noting each credential it is asked to store. */
+function recording(source: DestinationsSource) {
+  const sent: unknown[] = [];
+  const recorded: DestinationsSource = {
+    ...source,
+    setCredential: (reference, value, scheme) => {
+      sent.push([reference, value, scheme]);
+      return source.setCredential?.(reference, value, scheme) ?? Promise.reject(new Error("none"));
+    },
+  };
+  return { sent, recorded };
+}
 
 describe("plugin tokens", () => {
   it("the sheet opens with the first token field ready for typing", async () => {
@@ -97,17 +109,8 @@ describe("plugin tokens", () => {
   });
 
   it("stores a typed token masked, flips to stored, and clears it again", async () => {
-    const source = await withDestination();
-    const sent: unknown[] = [];
-    const m = await mount({
-      ...source,
-      setCredential: (reference, value, scheme) => {
-        sent.push([reference, value, scheme]);
-        return (
-          source.setCredential?.(reference, value, scheme) ?? Promise.reject(new Error("none"))
-        );
-      },
-    });
+    const { sent, recorded } = recording(await withDestination());
+    const m = await mount(recorded);
     await type(m, "abc123");
     expect(m.view.frame()).not.toContain("abc123");
     expect(m.view.frame()).toContain("••••••");
@@ -124,18 +127,9 @@ describe("plugin tokens", () => {
     expect(m.view.frame()).toContain("Token cleared");
   });
 
-  it("pressing the scheme button walks through token, Bearer, Bot, Token token=, plain and the bare X-API-Key and X-Subscription-Token headers", async () => {
-    const source = await withDestination();
-    const sent: unknown[] = [];
-    const m = await mount({
-      ...source,
-      setCredential: (reference, value, scheme) => {
-        sent.push([reference, value, scheme]);
-        return (
-          source.setCredential?.(reference, value, scheme) ?? Promise.reject(new Error("none"))
-        );
-      },
-    });
+  it("the scheme button cycles through every header form, and the one shown last is sent", async () => {
+    const { sent, recorded } = recording(await withDestination());
+    const m = await mount(recorded);
     await type(m, "abc123");
     await press(m, /Sent as: token/u);
     await press(m, /Sent as: Bearer/u);

@@ -6,19 +6,11 @@ import {
 } from "../../../../packages/runtime/src/service/grants.ts";
 import { grantConsent } from "../../../helpers/grant-consent.ts";
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  watch,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { it } from "vitest";
+import { it, vi } from "vitest";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   encodeRpcRequest,
@@ -57,16 +49,6 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 import type { ManagedFileOwnerPort } from "../../../../packages/runtime/src/tools/managed-files/types.ts";
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
 
 const node = realpathSync(process.execPath);
 const commandFixture = fileURLToPath(
@@ -505,17 +487,6 @@ it("revoking an active command grant preserves partial receipts and prevents rep
       callId: "active-revoked-call",
     };
     const controller = new AbortController();
-    const watcher = watch(workspace, { persistent: false });
-    const { promise: started, resolve: resolveStarted, reject: rejectStarted } = deferred<void>();
-    watcher.on("change", (_event, filename) => {
-      if ((filename === null || filename.toString() === basename(marker)) && existsSync(marker))
-        resolveStarted();
-    });
-    watcher.on("error", rejectStarted);
-    // fs.watch can drop events under heavy host load; the marker file is the authority.
-    const markerPoll = setInterval(() => {
-      if (existsSync(marker)) resolveStarted();
-    }, 25);
     const turnPromise = runAdmittedResponsesFileLoop({
       admitted,
       selection: {
@@ -532,20 +503,8 @@ it("revoking an active command grant preserves partial receipts and prevents rep
         return responsesResponse("active-revocation-tools", [responsesCommand(call)]);
       },
     });
-    // Real child-process readiness needs a platform-clock watchdog, not fake timers.
-    const watchdog = deferred<never>();
-    const timer = setTimeout(
-      () => watchdog.reject(new Error("command did not reach revocation readiness")),
-      10_000,
-    );
     try {
-      await Promise.race([
-        started,
-        turnPromise.then(() => {
-          throw new Error("command finished before revocation readiness");
-        }),
-        watchdog.promise,
-      ]);
+      await vi.waitFor(() => assert.ok(existsSync(marker)), { timeout: 10_000, interval: 25 });
       assert.equal(owner.revokeGrant("node-command"), true);
       const turn = await turnPromise;
       assert.equal(turn.status, "reconciliation-required");
@@ -601,7 +560,7 @@ it("revoking an active command grant preserves partial receipts and prevents rep
         status: "denied",
         reason: "revoked",
       });
-      // A separately trusted synthetic grant still cannot replay the journal's unknown effect.
+      // Even a new owner cannot replay an effect the journal recorded as unknown.
       const replayOwner = commandOwner({ workspace, originals });
       const replayExecutor = replayOwner.createTurnExecutor({
         admitted,
@@ -633,10 +592,7 @@ it("revoking an active command grant preserves partial receipts and prevents rep
         controlReceipt,
       );
     } finally {
-      clearTimeout(timer);
-      clearInterval(markerPoll);
       controller.abort();
-      watcher.close();
       await Promise.allSettled([turnPromise]);
     }
   } finally {
@@ -683,7 +639,6 @@ it("admitted command modes bind decisions and execution", async () => {
       { mode: "auto-approve" },
       "command-user-mode",
     );
-    assert.equal(trustedMode.kind, "response");
     if (trustedMode.kind !== "response" || !("result" in trustedMode))
       throw new Error("trusted command mode selection was rejected");
     assert.deepEqual(JSON.parse(JSON.stringify(trustedMode.result)) as ControlObject, {
@@ -723,7 +678,6 @@ it("admitted command modes bind decisions and execution", async () => {
         ],
       ] as const) {
         const rejected = await sendRpc(nonUser, method, params, `unauthorized-${method}`);
-        assert.equal(rejected.kind, "response");
         if (rejected.kind !== "response" || !("error" in rejected))
           throw new Error("untrusted command RPC unexpectedly succeeded");
         assert.deepEqual(rejected.error, { code: -32001, message: "user principal required" });
@@ -1226,28 +1180,6 @@ it("admitted command modes bind decisions and execution", async () => {
       assert.ok(responseToolNames("responses", requestBody(init)).includes("command"));
       return responsesResponse("live-command-tools", [responsesCommand(activeStopCallWithId)]);
     };
-    // The marker exists from the open, before its write; only the content proves the child got there.
-    const activeStopMarkerWritten = () =>
-      existsSync(activeStopMarker) && readFileSync(activeStopMarker, "utf8") === "started\n";
-    const activeStopWatcher = watch(workspace, { persistent: false });
-    let resolveActiveCommandStarted!: () => void;
-    let rejectActiveCommandStart!: (error: Error) => void;
-    const activeCommandStarted = new Promise<void>((resolve, reject) => {
-      resolveActiveCommandStarted = resolve;
-      rejectActiveCommandStart = reject;
-    });
-    activeStopWatcher.on("change", (_event, filename) => {
-      if (
-        (filename === null || filename.toString() === basename(activeStopMarker)) &&
-        activeStopMarkerWritten()
-      ) {
-        resolveActiveCommandStarted();
-      }
-    });
-    activeStopWatcher.on("error", rejectActiveCommandStart);
-    const activeStopPoll = setInterval(() => {
-      if (activeStopMarkerWritten()) resolveActiveCommandStarted();
-    }, 25);
     const activeStopTurnPromise = runAdmittedResponsesFileLoop({
       admitted: activeStopAdmitted,
       selection: {
@@ -1261,20 +1193,12 @@ it("admitted command modes bind decisions and execution", async () => {
       commandExecutor: activeStopExecutor,
       signal: activeStopController.signal,
     });
-    let activeStopTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await Promise.race([
-        activeCommandStarted,
-        activeStopTurnPromise.then(() => {
-          throw new Error("live command finished before its Stop target became ready");
-        }),
-        new Promise<never>((_resolve, reject) => {
-          activeStopTimer = setTimeout(
-            () => reject(new Error("live command did not reach its readiness receipt")),
-            10_000,
-          );
-        }),
-      ]);
+      // The marker exists from the open, before its write; only the content proves the child got there.
+      await vi.waitFor(() => assert.equal(readFileSync(activeStopMarker, "utf8"), "started\n"), {
+        timeout: 10_000,
+        interval: 25,
+      });
       activeStopController.abort();
       const activeStopTurn = await activeStopTurnPromise;
       assert.equal(activeStopTurn.status, "reconciliation-required");
@@ -1326,10 +1250,7 @@ it("admitted command modes bind decisions and execution", async () => {
       );
       assert.equal(readFileSync(activeStopMarker, "utf8"), "started\n");
     } finally {
-      if (activeStopTimer) clearTimeout(activeStopTimer);
-      clearInterval(activeStopPoll);
       activeStopController.abort();
-      activeStopWatcher.close();
       await Promise.allSettled([activeStopTurnPromise]);
     }
 
@@ -1390,7 +1311,7 @@ it("admitted command modes bind decisions and execution", async () => {
     const revokeReceipt = await opened.readSubmission(revokeAdmitted.admission.scope);
     assert.equal(revokeReceipt?.effects.length, 0);
 
-    // The separate executor replay control still validates an executable action.
+    // Replay still validates the action, so its working directory must exist again.
     mkdirSync(producerDirectory);
     await opened.close();
     journal = await openJournal(journalPath);
@@ -1414,10 +1335,6 @@ it("admitted command modes bind decisions and execution", async () => {
       replayReceipt?.effects.filter((effect) => effect.effectId === responseEffect).length,
       1,
     );
-
-    assert.ok(responseTurn.responses);
-    assert.ok(messagesTurn.messages);
-    assert.ok(generateTurn.responses);
   } finally {
     try {
       await journal?.close();
@@ -1432,7 +1349,7 @@ it("admitted command modes bind decisions and execution", async () => {
   }
 }, 30_000);
 
-it("revocation fences queued command and changed argv beside an allowed exact command", async () => {
+it("revoking a grant stops a queued command, and changed argv is never covered", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-consent-"));
   const workspace = join(temporary, "workspace");
   mkdirSync(workspace);

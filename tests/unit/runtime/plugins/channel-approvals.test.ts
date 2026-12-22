@@ -114,7 +114,6 @@ it("refuses the right code from a sender not enabled for approvals or another co
   // Only the allowed sender U2 is told; the stranger U9 hears nothing.
   const replies = h.notices.filter((n) => n.method === "plugin.channel.reply");
   expect(replies).toHaveLength(2);
-  // The offer survived all of that and still works for its approver.
   h.hub.handle(instance, answer({ nonce: offer.nonce }));
   await flush();
   expect(h.decisions).toEqual([["a1", "approve"]]);

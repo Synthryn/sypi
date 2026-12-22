@@ -17,6 +17,7 @@ import { expect, it, vi } from "vitest";
 import { pluginToolFixture, toolSelector } from "../../../helpers/plugin-tools.ts";
 import { makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts";
 import { notification } from "../../../helpers/service-provider-rpc.ts";
+import { gate } from "../sessions/child-work.fixture.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import {
   createRemoteProfilePeer,
@@ -30,13 +31,6 @@ import type { ControlObject } from "../../../../packages/protocol/src/session-co
 import { openPrivateProfileStore } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 
-function gate() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 function reply(block: ControlObject) {
   const events = [
     {
@@ -176,8 +170,8 @@ async function fixture(
       [],
     ),
   ).toEqual([]);
-  const childrenStarted = gate();
-  const release = gate();
+  const childrenStarted = gate<void>();
+  const release = gate<void>();
   let active = 0;
   let maximum = 0;
   let childRequests = 0;

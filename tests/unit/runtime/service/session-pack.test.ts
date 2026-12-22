@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { Redactor } from "../../../../packages/runtime/src/redaction/redactor.ts";
 import {
   buildPack,
@@ -19,6 +19,17 @@ import { recordedServiceFixture } from "../../../helpers/recorded-service.ts";
 
 const KEY = "AKIAIOSFODNN7EXAMPLE";
 const ENV_VALUE = "hunter2-hunter2";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function tempWorkspace(): string {
+  const root = mkdtempSync(join(tmpdir(), "sypi-pack-"));
+  roots.push(root);
+  return root;
+}
 
 const attach = (path: string, text: string) =>
   `look\n\n<attached-context>\n<attachment path="${path}">\n${text}\n</attachment>\n</attached-context>`;
@@ -45,9 +56,9 @@ const turn = (user: string, answer: string): PackedSubmission => ({
 });
 
 it("packs a session without credentials, keeps an allowed file, and reads it back unchanged", () => {
-  const workspace = mkdtempSync(join(tmpdir(), "sypi-pack-"));
-  writeFileSync(join(workspace, "notes.txt"), "plain notes");
-  writeFileSync(join(workspace, ".env"), `TOKEN=${ENV_VALUE}`);
+  const root = tempWorkspace();
+  writeFileSync(join(root, "notes.txt"), "plain notes");
+  writeFileSync(join(root, ".env"), `TOKEN=${ENV_VALUE}`);
   const built = buildPack({
     sourceSessionId: "source",
     title: "Title",
@@ -57,7 +68,7 @@ it("packs a session without credentials, keeps an allowed file, and reads it bac
       turn(attach(".env", `TOKEN=${ENV_VALUE}`), `your key is ${KEY}`),
     ],
     redactor: new Redactor(),
-    workspace,
+    workspace: root,
     privateRoots: [],
     secretFiles: [".env*"],
     includeFiles: true,
@@ -126,7 +137,6 @@ it("imports a session that is already here as a fork, and a foreign one as a pla
       sourceSessionId: "from-another-machine",
     });
     expect(foreign.forkOf).toBeUndefined();
-    // A repeat of the foreign pack now finds its earlier import.
     expect(await f.journal.findPackedSession(f.identity, "from-another-machine")).toBe("copy-3");
   } finally {
     await f.close();
@@ -173,7 +183,7 @@ it("keeps a tool turn's rounds and card, without provider state or secrets, and 
       ["effect-1", { status: "completed", tool: "read", input: "a.ts", content: `key ${KEY}` }],
     ]),
   };
-  const built = build(mkdtempSync(join(tmpdir(), "sypi-pack-")), [withTool]);
+  const built = build(tempWorkspace(), [withTool]);
   const text = built.bytes.toString("latin1");
   expect(text).not.toContain("private");
   expect(text).not.toContain(KEY);
@@ -224,7 +234,6 @@ const shape = (submissions: readonly PackedSubmission[]) =>
   );
 
 it("round-trips a session of tool turns: every turn and every word comes back after import", async () => {
-  // Shaped like four `chain 1` runs: 16 records, each turn an answer, a tool result and a closing answer.
   const turns: PackedSubmission[] = [1, 2, 3, 4].map((n) => ({
     records: [
       record(`u${n}`, "user-message", `chain ${n}`),
@@ -233,7 +242,7 @@ it("round-trips a session of tool turns: every turn and every word comes back af
       record(`d${n}`, "assistant-message", `Chain ${n} finished.`),
     ],
   }));
-  const back = readPack(build(mkdtempSync(join(tmpdir(), "sypi-pack-")), turns).bytes, 1_000_000);
+  const back = readPack(build(tempWorkspace(), turns).bytes, 1_000_000);
   const f = await recordedServiceFixture("pack-round-trip", "client.session.fork");
   try {
     const profileId = (await f.peer.openWorkspace()).runtime.profile.id;
@@ -249,7 +258,6 @@ it("round-trips a session of tool turns: every turn and every word comes back af
       { ...f.identity, sessionId: "round-trip" },
       profileId,
     );
-    // Every round comes back as it was packed, in order.
     expect(shape(stored.submissions)).toEqual(shape(turns));
   } finally {
     await f.close();
@@ -257,11 +265,11 @@ it("round-trips a session of tool turns: every turn and every word comes back af
 });
 
 it("refuses a credential reached through a link but still packs an ordinary file", () => {
-  const workspace = mkdtempSync(join(tmpdir(), "sypi-pack-"));
-  writeFileSync(join(workspace, ".env"), `TOKEN=${ENV_VALUE}`);
-  writeFileSync(join(workspace, "plain.txt"), "plain notes");
-  symlinkSync(join(workspace, ".env"), join(workspace, "notes.txt"));
-  const built = build(workspace, [
+  const root = tempWorkspace();
+  writeFileSync(join(root, ".env"), `TOKEN=${ENV_VALUE}`);
+  writeFileSync(join(root, "plain.txt"), "plain notes");
+  symlinkSync(join(root, ".env"), join(root, "notes.txt"));
+  const built = build(root, [
     turn(attach("notes.txt", `TOKEN=${ENV_VALUE}`), "ok"),
     turn(attach("plain.txt", "plain notes"), "ok"),
   ]);
@@ -317,8 +325,7 @@ it("forgets an import when its session is deleted, so a repeat is a new session"
 
 // Rebuilds a pack with `listed` as the manifest's file list and `entries` as the tar's files.
 function repack(listed: string[], entries: Record<string, string>): Buffer {
-  const workspace = mkdtempSync(join(tmpdir(), "sypi-pack-"));
-  const base = build(workspace, [turn("q", "a")]).bytes;
+  const base = build(tempWorkspace(), [turn("q", "a")]).bytes;
   const parts = readTar(base, { entries: 10, bytes: 1_000_000 });
   const manifest = JSON.parse((parts.get("manifest.json") as Buffer).toString());
   manifest.files = listed.map((path) => {
@@ -347,7 +354,7 @@ it("refuses packs whose files escape, collide or are unlisted, and reads a sound
 });
 
 it("still imports a pack of the first version, whose tool rounds were folded into the answer", async () => {
-  const base = build(mkdtempSync(join(tmpdir(), "sypi-pack-")), [turn("q", "a")]).bytes;
+  const base = build(tempWorkspace(), [turn("q", "a")]).bytes;
   const parts = readTar(base, { entries: 10, bytes: 1_000_000 });
   const manifest = JSON.parse((parts.get("manifest.json") as Buffer).toString());
   const folded = (records: PackedRecord[]) => {

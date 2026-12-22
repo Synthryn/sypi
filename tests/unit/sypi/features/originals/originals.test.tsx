@@ -51,7 +51,7 @@ describe("original output page", () => {
   it("scrolls to the last line between the shell header and status line", async () => {
     const originals = new FakeOriginals();
     const text = Array.from({ length: 60 }, (_, at) => `line ${at + 1}`).join("\n");
-    originals.onRead = () => Promise.resolve({ ...partial(text, 100, false), pinned: false });
+    originals.onRead = () => Promise.resolve(partial(text, 100, false));
     const m = await mountOriginals(originals, { shellRows: true });
     await m.open();
     await m.keys("{PageDown}{PageDown}{PageDown}{PageDown}");
@@ -90,9 +90,9 @@ describe("original output page", () => {
     originals.onWindow = (offset) =>
       Promise.resolve({
         status: "available",
-        text: offset === 8 ? "bbbbbbbb" : offset === 8200 ? undefined : "cccccccc",
+        text: offset === 8 ? "bbbbbbbb" : "cccccccc",
         base64: "Ynl0ZXM=",
-        byteLength: offset === 8200 ? 8192 : 8,
+        byteLength: 8,
         capture: undefined,
       });
     const m = await mountOriginals(originals);

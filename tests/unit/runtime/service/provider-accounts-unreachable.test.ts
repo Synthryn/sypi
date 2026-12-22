@@ -1,26 +1,13 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { expect, it } from "vitest";
 import { ProxyConnectError } from "../../../../packages/runtime/src/network-proxy.ts";
 import { chatProvider } from "../../../../packages/runtime/src/providers/registry.ts";
 import { connectionNeverMade } from "../../../../packages/runtime/src/service/application/transcript.ts";
-import { ProviderAccounts } from "../../../../packages/runtime/src/service/provider-accounts.ts";
+import { setup } from "./host-accounts-fixtures.ts";
 
-/** What a groq account's transport throws when its send fails with `failure`. */
 async function sendFailing(failure: () => Error): Promise<unknown> {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-unreachable-accounts-"));
-  for (const dir of ["state", "workspace"]) mkdirSync(join(root, dir), { mode: 0o700 });
-  const fetcher = async () => {
+  const { accounts } = setup(() => {
     throw failure();
-  };
-  const accounts = new ProviderAccounts(
-    join(root, "state"),
-    join(root, "workspace"),
-    fetcher,
-    undefined,
-    {},
-  );
+  });
   accounts.saveCredential(
     {
       provider: "groq",

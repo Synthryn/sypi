@@ -1,80 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import {
-  connectPrivateLocalService,
-  type PrivateLocalConnection,
-} from "../../../../packages/client/src/local-connection.ts";
-import {
-  encodeRpcRequest,
-  parseRpcEnvelope,
-} from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
-import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { sessionIdentity } from "../../../../packages/runtime/src/service/application/session-state.ts";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
-
-async function withState(
-  run: (state: {
-    stateDirectory: string;
-    start: () => Promise<{
-      rpc: (method: string, params?: ControlObject) => Promise<ControlObject>;
-      fail: (method: string, params?: ControlObject) => Promise<number>;
-      close: () => Promise<void>;
-    }>;
-  }) => Promise<void>,
-): Promise<void> {
-  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-session-open-")));
-  const stateDirectory = join(root, "state");
-  const workspaceDirectory = join(root, "workspace");
-  mkdirSync(stateDirectory, { mode: 0o700 });
-  mkdirSync(workspaceDirectory);
-  try {
-    await run({
-      stateDirectory,
-      async start() {
-        const application = await startPrivateRuntimeApplication({
-          stateDirectory,
-          workspaceDirectory,
-        });
-        const client: PrivateLocalConnection = await connectPrivateLocalService({
-          socketPath: application.socketPath,
-          credentialPath: application.credentialPaths.user,
-        });
-        let serial = 0;
-        const call = async (method: string, params: ControlObject = {}) =>
-          parseRpcEnvelope(
-            await client.sendFrame(encodeRpcRequest(method, `s-${++serial}`, params)),
-          );
-        return {
-          async rpc(method, params) {
-            const reply = await call(method, params);
-            if (reply.kind !== "response" || "error" in reply)
-              throw new Error(JSON.stringify(reply));
-            return reply.result as ControlObject;
-          },
-          async fail(method, params) {
-            const reply = await call(method, params);
-            if (reply.kind !== "response" || !("error" in reply))
-              throw new Error(`expected a refusal: ${JSON.stringify(reply)}`);
-            return reply.error.code;
-          },
-          async close() {
-            await client.close();
-            await application.close();
-          },
-        };
-      },
-    });
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-}
-
-const field = (value: unknown, key: string): string =>
-  (value as Record<string, string>)[key] as string;
+import { field, withState } from "./stored-runtime-fixtures.ts";
 
 it("a new session is its own record: the profile list is untouched and opening answers per session", async () => {
   await withState(async ({ start }) => {
@@ -93,7 +23,6 @@ it("a new session is its own record: the profile list is untouched and opening a
       expect(field(created["profile"], "id")).toBe(profileId);
       expect((created["profiles"] as unknown[]).length).toBe(profileCount);
 
-      // Going back opens the session by its own id; the profile stays the home of both.
       const back = await runtime.rpc("client.session.open", { sessionId: firstSession });
       expect(field(back["session"], "id")).toBe(firstSession);
       expect((back["profiles"] as unknown[]).length).toBe(profileCount);

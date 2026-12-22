@@ -1,14 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
+import { openPage } from "./editor-kit.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
-
-async function openPage(m: Awaited<ReturnType<typeof mountProfiles>>): Promise<void> {
-  await m.actions.run("profile.pick");
-  await vi.waitFor(async () => {
-    await m.settle();
-    expect(m.frame()).toContain("Instructions");
-  });
-}
 
 describe("profile editor key hints", () => {
   it("keeps the key hints on one row and leaves the least important out, Esc stays", async () => {

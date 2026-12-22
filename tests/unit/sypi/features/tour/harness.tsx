@@ -17,7 +17,6 @@ afterEach(async () => {
   for (const undo of cleanups.splice(0)) await undo();
 });
 
-/** A frame's rows as text lines; `rowOf`/`colOf` find where a text starts. */
 export const rowOf = (frame: string, text: string): number =>
   frame.split("\n").findIndex((line) => line.includes(text));
 export const colOf = (frame: string, text: string): number =>
@@ -76,7 +75,6 @@ export async function mountTour(
       await mounted.view.user.keyboard(text);
       await mounted.settle();
     },
-    /** Change a setting as the user would and let the screen catch up. */
     set: async (id: string, value: unknown): Promise<void> => {
       const definition = SETTINGS.get(id);
       if (definition === undefined) throw new Error(`unknown setting ${id}`);

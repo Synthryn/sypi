@@ -190,7 +190,6 @@ it("owned command cancellation preserves output and unrelated processes", async 
         const match = /parent-pgid:(\d+)/u.exec(observedStdout);
         fixturePgid = match ? Number(match[1]) : undefined;
         if (fixturePgid !== undefined) {
-          process.stderr.write(`fixture-owned-pgid:${fixturePgid}\n`);
           try {
             process.kill(-fixturePgid, 0);
             groupPresentAtReadiness = true;

@@ -143,18 +143,13 @@ function savedReaderHarness() {
     return read({ runtimeId, profileId }, signal);
   }
   function entered(index: number): Promise<(typeof requests)[number]> {
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve) => {
       const listener = (): void => {
         const current = requests[index];
         if (!current) return;
         entries.delete(listener);
-        clearTimeout(timer);
         resolve(current);
       };
-      const timer = setTimeout(() => {
-        entries.delete(listener);
-        reject(new Error(`saved reader request ${index} did not enter`));
-      }, 5000);
       entries.add(listener);
       listener();
     });
@@ -535,8 +530,7 @@ const copied: ControlObject = {
   },
 };
 
-// The opens issued before the copy are stale (a copy is a write); the one issued after is not, and it
-// no longer supersedes the copy.
+// A copy is a write: the opens issued before it are stale, the one issued after it is not.
 it("a copy settles beside an open issued after it, answered in issue order", async () => {
   const f = savedReaderHarness();
   const opens = [f.peer.loadDraft("layout"), f.peer.loadDraft("layout")];

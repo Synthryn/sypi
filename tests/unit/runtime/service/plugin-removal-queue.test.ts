@@ -265,9 +265,6 @@ it.each([
         });
         await stopped;
       }
-      // Rows not restarted or held are trivially in these states; the restarted/held ones prove them.
-      let restoredState: unknown = "suspended";
-      let early: unknown = "pending";
       if (restart) {
         // Startup suspends the queued row; resuming it builds its run from the journal.
         await client.close();
@@ -281,7 +278,8 @@ it.each([
         const rows = snapshot["rows"];
         if (!Array.isArray(rows)) throw new Error("queue rows missing");
         const row = rows.map(object).find((r) => object(r["scope"])["submissionId"] === "queued");
-        restoredState = row?.["state"];
+        if (row?.["state"] !== "suspended")
+          throw new Error(`restored row is ${JSON.stringify(row?.["state"])}`);
         await rpc("client.queue.resume", {
           scope: row?.["scope"],
           expectedVersion: row?.["version"],
@@ -290,7 +288,6 @@ it.each([
           if (requests !== 2) throw new Error("the resumed run has not reached the provider");
         });
       }
-      expect(restoredState).toBe("suspended");
       const before = await rpc("client.queue.snapshot");
       expect(before["pausedSessions"]).toHaveLength(paused && !restart ? 1 : 0);
       expect(requests).toBe(restart ? 2 : 1);
@@ -302,13 +299,14 @@ it.each([
       if (hold) {
         await finalWrite.reached;
         // The owner still holds its generation lease until that write lands.
-        early = await Promise.race([
+        const outcome = await Promise.race([
           removal,
           new Promise<"pending">((resolve) => setTimeout(resolve, 500, "pending")),
         ]);
+        if (outcome !== "pending")
+          throw new Error("removal finished before the final write landed");
         finalWrite.open();
       }
-      expect(early).toBe("pending");
       expect(await removal).toEqual({ status: "removed", remaining: [] });
       const after = await rpc("client.queue.snapshot");
       const rows = after["rows"];

@@ -690,7 +690,7 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
           return new Response("synthetic provider unavailable", { status: 503 });
         },
       };
-      // These native request controls verify dispatch without duplicating each stream codec fixture.
+      // A 503 is enough: only the dispatched request body matters here.
       const peer =
         provider === "responses"
           ? createRuntimeClientPeer(common)

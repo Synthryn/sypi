@@ -7,6 +7,7 @@ import { freshRoot, gate, mountOnboarding, onboardingAdmin, type Mounted } from 
 
 const scratch: string[] = [];
 afterEach(() => {
+  vi.useRealTimers();
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const until = (m: Mounted, text: string): Promise<void> =>
@@ -28,8 +29,9 @@ const rowOf = (frame: string, text: string): number =>
 
 /** A 5 s welcome, started: this terminal never answers the graphics probe, so the intro waits out its 2.5 s grace first. */
 async function playing(): Promise<Mounted> {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const m = await mountOnboarding(freshRoot("[onboarding]\nintroMs = 5000\n", true));
-  await new Promise((done) => setTimeout(done, 2600));
+  await vi.advanceTimersByTimeAsync(2600);
   await m.settle();
   return m;
 }
@@ -51,10 +53,8 @@ describe("onboarding welcome", () => {
   it("nothing moves while the art plays: the title and words sit on the rows the finished welcome uses", async () => {
     const moving = (await playing()).frame();
     const still = (await mountOnboarding(freshRoot())).frame();
-    for (const text of ["Welcome to SyPi"]) {
-      expect(rowOf(still, text)).toBeGreaterThan(0);
-      expect(rowOf(moving, text)).toBe(rowOf(still, text));
-    }
+    expect(rowOf(still, "Welcome to SyPi")).toBeGreaterThan(0);
+    expect(rowOf(moving, "Welcome to SyPi")).toBe(rowOf(still, "Welcome to SyPi"));
   });
 
   it("reduced motion shows the finished welcome and the first key moves on", async () => {
@@ -207,7 +207,7 @@ describe("onboarding import: a tree of what other tools left", () => {
     await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));
     await m.keys("{Enter}");
     await until(m, "Nothing committed");
-    for (const gone of ["Continue"]) expect(m.frame()).not.toContain(gone);
+    expect(m.frame()).not.toContain("Continue");
     const stops: string[] = [];
     for (let i = 0; i < 4; i += 1) {
       await m.keys("{Tab}");

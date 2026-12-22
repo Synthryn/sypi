@@ -9,6 +9,8 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
   mounted.client.switchSession("s1");
   return mounted;
 }
+/** Elapsed times stay what the runtime reported, however long the machine takes to draw them. */
+const EXACT = { progress: { smoothElapsed: false } };
 afterEach(async () => {
   await mounted?.view.unmount();
   mounted = undefined;
@@ -16,7 +18,7 @@ afterEach(async () => {
 
 describe("intent line", () => {
   it("is empty when idle, shows the running tool with elapsed time and clears on finish", async () => {
-    const { view, emit, settle } = await mount();
+    const { view, emit, settle } = await mount(EXACT);
     expect(view.frame().trim()).toBe("");
     emit({
       type: "tool.started",
@@ -44,7 +46,7 @@ describe("intent line", () => {
   });
 
   it("shows the stated intent while a run is active and clears when the run ends", async () => {
-    const { view, emit, settle } = await mount();
+    const { view, emit, settle } = await mount(EXACT);
     emit(
       { type: "run.started", sessionId: "s1", seq: 1, runId: "r1" },
       { type: "run.intent", sessionId: "s1", seq: 2, text: "Reading the config" },
@@ -116,7 +118,7 @@ describe("intent line", () => {
   });
 
   it("leaves a generic tool name out of the line, and the hidden names are a setting", async () => {
-    const { view, emit, config, settle } = await mount();
+    const { view, emit, config, settle } = await mount(EXACT);
     emit(
       { type: "run.started", sessionId: "s1", seq: 1, runId: "r1" },
       { type: "run.intent", sessionId: "s1", seq: 2, text: "Call subagents delegate" },
@@ -191,21 +193,19 @@ describe("intent line", () => {
   });
 
   it("reads plainly as working while a tool waits for approval", async () => {
-    const { view, emit, settle } = await mount({ progress: { tickMs: 50, waitingTickMs: 10_000 } });
+    const { view, emit, settle } = await mount();
     emit(
       { type: "run.started", sessionId: "s1", seq: 1, runId: "r1" },
       { type: "tool.started", sessionId: "s1", seq: 2, callId: "c1", tool: "bash", startedAt: 1 },
       { type: "approval.requested", sessionId: "s1", seq: 3, approvalId: "a1", prompt: "run" },
     );
     await settle();
-    await new Promise((done) => setTimeout(done, 300));
-    await settle();
     expect(view.frame()).toContain("working");
-    expect(view.frame()).not.toContain("bash 0.0s");
+    expect(view.frame()).not.toContain("bash");
   });
 
   it("reads plainly as working while the model waits on a question", async () => {
-    const { view, emit, settle } = await mount({ progress: { tickMs: 50, waitingTickMs: 10_000 } });
+    const { view, emit, settle } = await mount();
     emit(
       { type: "run.started", sessionId: "s1", seq: 1, runId: "r1" },
       { type: "tool.started", sessionId: "s1", seq: 2, callId: "c1", tool: "ask", startedAt: 1 },
@@ -223,9 +223,7 @@ describe("intent line", () => {
       },
     );
     await settle();
-    await new Promise((done) => setTimeout(done, 300));
-    await settle();
     expect(view.frame()).toContain("working");
-    expect(view.frame()).not.toContain("ask 0.0s");
+    expect(view.frame()).not.toMatch(/\bask\b/u);
   });
 });

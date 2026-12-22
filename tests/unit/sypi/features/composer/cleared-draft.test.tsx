@@ -11,7 +11,7 @@ describe("a cleared draft", () => {
       expect(view.frame()).not.toContain("worth keeping");
       await view.user.keyboard("{ArrowUp}");
       expect(view.frame()).toContain("a draft worth keeping");
-      // Cleared again, Up goes on to history as it always did.
+      // Once cleared again, Up moves on to sent history.
       await view.user.keyboard("{Shift>}{Home}{/Shift}{Backspace}{ArrowUp}{ArrowUp}");
       expect(view.frame()).toContain("sent");
     } finally {

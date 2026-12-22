@@ -23,7 +23,6 @@ describe("the change review on a phone-width window", () => {
   it("names each action in words on a row under the heading, not by a bare key", async () => {
     const all = await lines(45);
     const heading = all.findIndex((line) => line.includes("Change 1 of 2"));
-    // The list of files is above the change, so the change has the whole width.
     expect(all.findIndex((line) => line.includes("docs/readme.md"))).toBeLessThan(heading);
     expect(all[heading]).not.toContain("Revert");
     const words = all.slice(heading + 1, heading + 3).join(" ");

@@ -49,7 +49,7 @@ describe("glob arguments", () => {
 
 describe("workspace search arguments", () => {
   const base = { query: "x", excludes: [], maxFiles: 10, maxBytes: 1024, maxResults: 5 };
-  it("takes the new options and still takes the old shape", () => {
+  it("accepts the optional search options and works without them", () => {
     expect(prepare("workspace_search", base)).toMatchObject({ status: "valid" });
     expect(
       prepare("workspace_search", { ...base, regex: true, contextBefore: 2, offset: 5 }),

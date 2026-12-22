@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -105,5 +105,6 @@ it("a remote MCP server's header values stay in the vault, and follow the declar
   } finally {
     await user.close();
     await application.close();
+    rmSync(root, { recursive: true, force: true });
   }
 }, 30000);

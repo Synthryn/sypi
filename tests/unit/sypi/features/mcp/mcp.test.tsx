@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -14,9 +14,11 @@ import {
 } from "../../../../../apps/sypi/src/features/mcp/model.ts";
 
 let unmount: (() => Promise<void>) | undefined;
+const dirs: string[] = [];
 afterEach(async () => {
   await unmount?.();
   unmount = undefined;
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 const DOCS: McpServerView = {
@@ -178,9 +180,7 @@ describe("MCP settings", () => {
       ],
     });
     expect(m.view.frame()).toContain('/opt/notes --root "a b"');
-
     await press(m, /^Show details$/u);
-
     await press(m, /^Edit$/u);
     await next(m, 3);
     await type(m, "2");
@@ -271,6 +271,7 @@ describe("MCP form text", () => {
 /** A peer backed by the runtime's own settings store, as the service answers it. */
 function peer() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "sypi-mcp-")));
+  dirs.push(dir);
   const workspace = join(dir, "work");
   mkdirSync(workspace);
   const store = new McpSettingsStore({ rootDirectory: dir, workspaceDirectory: workspace });

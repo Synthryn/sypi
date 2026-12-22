@@ -7,7 +7,6 @@ import { createToolSurface } from "../../../../packages/runtime/src/agent/nested
 import type { Journal } from "../../../../packages/runtime/src/storage/journal.ts";
 
 const caller = { origin: "local:codemode", packageId: "codemode" };
-/** A plugin tool as the run selects it, enough for the surface to list and match it. */
 const pluginTool = (alias: string, origin: string, packageId: string): SelectedModelTool => {
   const entry = {
     descriptor: {
@@ -73,7 +72,6 @@ it("offers the run's tools to a program, never the calling package's own", async
   expect(
     JSON.parse(seen.tools.find((tool) => tool.name === "read")?.schema ?? "null"),
   ).toMatchObject({ type: "object", properties: { path: { type: "string" } } });
-  // Another package asking sees the first one's tool, and is not "selected".
   const other = await s.catalog({ origin: "local:notes", packageId: "notes" });
   expect(other.selected).toBe(true);
   expect(other.tools.map((tool) => tool.name)).toContain("codemode__run");
@@ -137,7 +135,6 @@ it("sends a command through the run's approval: a person's denial is a denial an
     }),
   ).toEqual({ status: "denied", text: "Not allowed (policy)" });
   expect(asked).toBe(1);
-  // Without a command executor the run does not offer the tool at all.
   const bare = surface();
   expect((await bare.surface.catalog(caller)).tools.map((tool) => tool.name)).not.toContain(
     "command",

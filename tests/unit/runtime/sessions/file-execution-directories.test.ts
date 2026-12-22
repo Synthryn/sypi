@@ -91,7 +91,7 @@ it("a run keeps the roots it was admitted with; removal reaches the next run", a
 
     roots = [];
     const second = await runtime.submit({
-      scope: { ...scope("two"), clientId: "client-1" },
+      scope: scope("two"),
       profileId: "profile-a",
       message: { text: "two" },
     });
