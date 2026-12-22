@@ -337,3 +337,37 @@ describe("channels", () => {
     });
   });
 });
+
+/** A client of a Slack that answers each call from `answer`. */
+const answering = (answer: (method: string, params: Record<string, string>) => object) =>
+  new Slack((request) =>
+    Promise.resolve({
+      status: 200,
+      headers: {},
+      body: JSON.stringify(answer(request.method, request.params)),
+      truncated: false,
+    }),
+  );
+
+describe("channel lookup", () => {
+  it("finds a channel listed on a later page", async () => {
+    const slack = answering((method, params) => {
+      if (method !== "conversations.list") return { ok: true, channels: [] };
+      return params["cursor"] === "two"
+        ? { ok: true, channels: [{ id: "C09LATER000", name: "later" }] }
+        : { ok: true, channels: [], response_metadata: { next_cursor: "two" } };
+    });
+    await expect(slack.resolve("#later", ["public_channel"])).resolves.toMatchObject({
+      id: "C09LATER000",
+    });
+  });
+
+  it("reports a failed id lookup instead of going on without it", async () => {
+    const slack = answering((method) =>
+      method === "conversations.info"
+        ? { ok: false, error: "invalid_auth" }
+        : { ok: true, channels: [] },
+    );
+    await expect(slack.resolve("C09SECRET00", ["public_channel"])).rejects.toThrow("invalid_auth");
+  });
+});

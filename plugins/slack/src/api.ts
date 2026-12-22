@@ -156,17 +156,31 @@ export class Slack {
       };
     });
   }
-  /** Public and private channels of the workspace the token can see, for a channel it is not in. */
-  private workspace(types: readonly string[]): Promise<Channel[]> {
+  /** A public or private channel of the workspace by name, page by page, for one the token is not in. */
+  private async workspace(name: string, types: readonly string[]): Promise<Channel | undefined> {
     const kinds = types.filter((kind) => kind === "public_channel" || kind === "private_channel");
-    return this.once(`workspace:${kinds.join()}`, async () => {
-      const { data } = await this.call("conversations.list", {
-        types: (kinds.length ? kinds : ["public_channel"]).join(","),
-        exclude_archived: "true",
-        limit: "1000",
-      });
-      return list(data["channels"]).map(channel);
-    });
+    const asked = (kinds.length ? kinds : ["public_channel"]).join(",");
+    let cursor = "";
+    do {
+      const from = cursor;
+      const { data, truncated } = await this.once(`workspace:${asked}:${from}`, () =>
+        this.call("conversations.list", {
+          types: asked,
+          exclude_archived: "true",
+          limit: "200",
+          ...(from ? { cursor: from } : {}),
+        }),
+      );
+      const found = list(data["channels"])
+        .map(channel)
+        .find((entry) => entry.name.toLowerCase() === name);
+      if (found) return found;
+      cursor = text(record(data["response_metadata"])["next_cursor"]);
+      // A cut response loses the cursor, so the rest of the list cannot be searched.
+      if (!cursor && truncated)
+        throw new SlackError("The channel list was cut off; pass the channel id instead.");
+    } while (cursor);
+    return undefined;
   }
 
   /** The channel a call means: an id, or a name with or without the #, among the ones the token is in, then the workspace's. */
@@ -178,14 +192,17 @@ export class Slack {
       if (known) return known;
       const info = await this.call("conversations.info", { channel: wanted }).then(
         ({ data }) => channel(data["channel"]),
-        () => undefined,
+        (error: unknown) => {
+          if (error instanceof SlackError && error.code === "channel_not_found") return undefined;
+          throw error;
+        },
       );
       return info?.id ? info : { id: wanted, name: "", private: false, members: 0 };
     }
     const lower = wanted.toLowerCase();
     const found =
       mine.find((entry) => entry.name.toLowerCase() === lower) ??
-      (await this.workspace(types)).find((entry) => entry.name.toLowerCase() === lower);
+      (await this.workspace(lower, types));
     if (!found)
       throw new SlackError(
         `No channel “${ref}”. Yours: ${
