@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import type { JSX } from "sytui/jsx-runtime";
+import type { JSX } from "@synthryn/sytui/jsx-runtime";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "./button.tsx";
 

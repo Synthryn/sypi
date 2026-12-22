@@ -5,7 +5,7 @@ import { useStore } from "../../state/store.ts";
 import type { Store } from "../../state/create-store.ts";
 import { Prose } from "../../text/prose.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Dialog, Menu, MenuItem, Modal, ModalOverlay, useRenderContext } from "sytui";
+import { Dialog, Menu, MenuItem, Modal, ModalOverlay, useRenderContext } from "@synthryn/sytui";
 import type { OutlineConfig } from "../../config/domains/outline.ts";
 import { useModalOpen } from "../../ui/modals-open.ts";
 import { Card } from "../ui.tsx";

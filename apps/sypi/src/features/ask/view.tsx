@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { TextArea, useRenderContext, type DirectHandle } from "sytui";
+import { TextArea, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AskEntity } from "../../state/entities.ts";
 import type { ClientStore } from "../../state/client-store.ts";

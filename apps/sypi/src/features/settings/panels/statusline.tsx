@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import type { DirectHandle, DirectLayoutEvent } from "sytui";
+import type { DirectHandle, DirectLayoutEvent } from "@synthryn/sytui";
 import { revealIn } from "../../extensions/reveal.ts";
 import type { SypiConfig } from "../../../config/schema.ts";
 import { useStore } from "../../../state/store.ts";

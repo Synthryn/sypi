@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefCallback } from "react";
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 import type { PublicView } from "../../../../../packages/protocol/src/public-session-methods.ts";
 import type { PluginViewsModel } from "./model.ts";
 import { REFOCUS_WINDOW_MS, buttonIds, freshTarget, groupIds, refocusTarget } from "./refocus.ts";

@@ -1,4 +1,4 @@
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { createRegistry, type ContextMenuRegistry, type TargetRef } from "./registry.ts";
 

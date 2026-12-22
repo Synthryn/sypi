@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useApp } from "sytui";
+import { useApp } from "@synthryn/sytui";
 import type { ActionRegistry } from "./actions/registry.ts";
 
 export const APP_SUSPEND = "app.suspend";

@@ -1,7 +1,7 @@
 import { testIdKey } from "../../ui/test-id.ts";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { useContext, useRef, useState, type ReactElement, type RefCallback } from "react";
-import { TextArea, useRenderContext, type DirectHandle } from "sytui";
+import { TextArea, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { ICON_IDS, type IconId } from "../../theme/tokens.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";

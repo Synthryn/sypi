@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type ReactElement, type ReactNode } from "react";
-import { Header, ListBox, ListBoxItem, ListBoxSection, useRenderContext } from "sytui";
+import { Header, ListBox, ListBoxItem, ListBoxSection, useRenderContext } from "@synthryn/sytui";
 import { useUiMode } from "../../slots/slot.tsx";
 import { useNarrow } from "../../shell/responsive.ts";
 import { useEnvironment } from "../../theme/context.tsx";

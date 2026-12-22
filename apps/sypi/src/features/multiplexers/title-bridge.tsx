@@ -1,5 +1,5 @@
 import { useEffect, type ReactElement } from "react";
-import { useTerminalTitle, type SytuiTerminalTitle } from "sytui";
+import { useTerminalTitle, type SytuiTerminalTitle } from "@synthryn/sytui";
 
 function useOptionalTitle(): SytuiTerminalTitle | undefined {
   try {

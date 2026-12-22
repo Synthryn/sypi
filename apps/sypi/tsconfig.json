@@ -1,7 +1,7 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "jsxImportSource": "sytui",
+    "jsxImportSource": "@synthryn/sytui",
     "rootDir": "../.."
   },
   "include": [

@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactElement, type ReactNode } from "react";
-import { useEnvironment } from "sytui";
+import { useEnvironment } from "@synthryn/sytui";
 
 const GraphicsContext = createContext(false);
 const ProvenContext = createContext(false);

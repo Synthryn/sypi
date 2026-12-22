@@ -1,5 +1,10 @@
 import { useRef, useState, type ReactElement, type RefObject } from "react";
-import type { DirectHandle, DirectLayoutEvent, DirectScrollEvent, DirectWheelEvent } from "sytui";
+import type {
+  DirectHandle,
+  DirectLayoutEvent,
+  DirectScrollEvent,
+  DirectWheelEvent,
+} from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { Icon } from "./icon.tsx";
 

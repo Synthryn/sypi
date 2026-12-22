@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { regionsFor } from "../../../shell/regions.ts";
 import { fill } from "../../../text/template.ts";
 import { useEnvironment } from "../../../theme/context.tsx";

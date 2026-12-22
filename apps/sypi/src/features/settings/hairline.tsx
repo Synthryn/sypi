@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import type { JSX } from "sytui/jsx-runtime";
+import type { JSX } from "@synthryn/sytui/jsx-runtime";
 import { px } from "../../ui/space.ts";
 
 /**

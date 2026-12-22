@@ -1,6 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
-import type { JSX } from "sytui/jsx-runtime";
-import { Toolbar as Strip } from "sytui";
+import type { JSX } from "@synthryn/sytui/jsx-runtime";
+import { Toolbar as Strip } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { OnCardProvider, useOnCard } from "./ground.ts";

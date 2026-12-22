@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { CliQueue } from "./cli.tsx";
 import { type Store } from "../../state/create-store.ts";

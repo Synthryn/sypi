@@ -1,5 +1,5 @@
 import { useRef, type ReactElement } from "react";
-import { useRenderContext, type DirectHandle } from "sytui";
+import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { ModalSheet, scrollKey } from "../modal-sheet.tsx";
 import { Button, Chip, Notice, Reveal } from "../../ui/index.ts";
 import type { PluginHostValue } from "../../../../../packages/protocol/src/schemas/plugin-manifest.ts";

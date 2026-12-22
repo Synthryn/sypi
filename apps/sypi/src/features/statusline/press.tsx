@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import { Button as Pressable } from "sytui";
+import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import type { Placed } from "./layout.ts";

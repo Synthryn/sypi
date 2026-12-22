@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, type ReactElement } from "react";
-import { useRenderContext, type DirectHandle } from "sytui";
+import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { Reveal } from "../../ui/page-focus.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useStore } from "../../state/store.ts";

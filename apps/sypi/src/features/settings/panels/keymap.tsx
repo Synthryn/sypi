@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { useMetrics } from "../../../ui/metrics.ts";
 import { buildKeymap } from "../../../actions/keymap.ts";
 import { equal } from "../../../config/files.ts";

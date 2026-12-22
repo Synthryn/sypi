@@ -1,5 +1,5 @@
 import { useEffect, type ReactElement } from "react";
-import { Markdown } from "sytui";
+import { Markdown } from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";

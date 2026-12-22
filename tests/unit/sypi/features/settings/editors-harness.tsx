@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { render } from "sytui/testing";
+import { render } from "@synthryn/sytui/testing";
 import { afterEach } from "vitest";
 import { registerDefaultActions } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";

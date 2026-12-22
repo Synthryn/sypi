@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import type { AskEntity } from "../../state/entities.ts";
 import { useStore } from "../../state/store.ts";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { Button } from "../../ui/button.tsx";
 import { DockActions, DockCard, DockHeader } from "../../ui/dock-card.tsx";
 import { useEnvironment } from "../../theme/context.tsx";

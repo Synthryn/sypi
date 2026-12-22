@@ -2,7 +2,7 @@ import { createEffort } from "./features/effort/auto.ts";
 import { realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
-import { detectEnvironment, run, type SytuiHandle } from "sytui";
+import { detectEnvironment, run, type SytuiHandle } from "@synthryn/sytui";
 import { hostname } from "node:os";
 import { registerDefaultActions, shippedCatalog } from "./actions/defaults.ts";
 import { redraw } from "./redraw.ts";

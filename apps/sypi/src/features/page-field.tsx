@@ -1,5 +1,5 @@
 import type { ReactElement, Ref } from "react";
-import { TextArea, type DirectHandle } from "sytui";
+import { TextArea, type DirectHandle } from "@synthryn/sytui";
 import type { IconId } from "../theme/tokens.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { Icon } from "../ui/icon.tsx";

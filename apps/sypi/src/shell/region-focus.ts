@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useFocusManagerRef } from "sytui";
+import { useFocusManagerRef } from "@synthryn/sytui";
 import type { ActionResult } from "../actions/registry.ts";
 import type { Feature } from "../features/feature.ts";
 import { regionRect, regionRef, type TourRegion } from "../features/tour/regions.ts";

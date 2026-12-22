@@ -1,4 +1,4 @@
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 
 interface Span {
   readonly row: number;

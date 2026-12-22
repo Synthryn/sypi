@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { CodeBlock, Markdown } from "sytui";
+import { CodeBlock, Markdown } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip } from "../plugin-views/grid.tsx";
 import type { Notebook, NotebookCell } from "./cells-model.ts";

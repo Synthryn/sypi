@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { parseMetaAddress } from "../../../../../packages/protocol/src/meta-address.ts";
 import { useAddressKinds } from "../addresses/kinds.ts";
-import { CodeBlock, Markdown } from "sytui";
+import { CodeBlock, Markdown } from "@synthryn/sytui";
 import type { ToolKind } from "../../config/domains/tools.ts";
 import {
   maskFileForDisplay,

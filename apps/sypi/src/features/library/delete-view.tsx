@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import type { LibraryConfig } from "../../config/domains/library.ts";
 import type { LibrarySession } from "../../runtime/control.ts";
 import { fill } from "../../text/template.ts";

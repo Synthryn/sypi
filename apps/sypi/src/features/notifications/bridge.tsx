@@ -1,4 +1,4 @@
-import { useNotify, type SytuiEnvironment, type SytuiNotify } from "sytui";
+import { useNotify, type SytuiEnvironment, type SytuiNotify } from "@synthryn/sytui";
 import type { ReactElement } from "react";
 import { useTerminalEnvironment } from "../environment/host.ts";
 

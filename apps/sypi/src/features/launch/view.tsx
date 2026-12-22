@@ -1,5 +1,5 @@
 import { useEffect, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { mix } from "../../theme/color.ts";
 import { useEnvironment } from "../../theme/context.tsx";

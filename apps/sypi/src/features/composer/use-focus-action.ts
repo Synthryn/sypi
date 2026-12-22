@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from "react";
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { COMPOSER_FIELD_ID, modalsOpen } from "../../ui/modals-open.ts";
 

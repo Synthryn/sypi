@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { Markdown } from "sytui";
+import { Markdown } from "@synthryn/sytui";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";

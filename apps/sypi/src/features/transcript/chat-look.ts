@@ -1,4 +1,4 @@
-import { CODE_BLOCK_CLASSES, type CodeBlockProps, type MarkdownProps } from "sytui";
+import { CODE_BLOCK_CLASSES, type CodeBlockProps, type MarkdownProps } from "@synthryn/sytui";
 import type { ChatConfig } from "../../config/domains/chat.ts";
 import type { Theme } from "../../theme/tokens.ts";
 

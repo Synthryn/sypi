@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { useFocusManagerRef, useRenderContext, VirtualFeed, type DirectHandle } from "sytui";
+import {
+  useFocusManagerRef,
+  useRenderContext,
+  VirtualFeed,
+  type DirectHandle,
+} from "@synthryn/sytui";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { Slot } from "../../slots/slot.tsx";
 import { useStore } from "../../state/store.ts";

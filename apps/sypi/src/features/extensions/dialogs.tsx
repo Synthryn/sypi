@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 import type { ExtensionOffer, InstalledExtension } from "../../runtime/extensions.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";

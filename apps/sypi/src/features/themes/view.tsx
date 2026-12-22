@@ -1,5 +1,9 @@
 import { useRef, type ReactElement, type RefObject } from "react";
-import { useRenderContext, type DirectHandle, type KeyboardEvent as KeyEvent } from "sytui";
+import {
+  useRenderContext,
+  type DirectHandle,
+  type KeyboardEvent as KeyEvent,
+} from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MINIMUM_TEXT_CONTRAST } from "../../theme/derive.ts";

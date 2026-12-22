@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { panelRows } from "../../shell/shell-classes.ts";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { useStore } from "../../state/store.ts";

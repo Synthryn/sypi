@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { CodeBlock } from "sytui";
+import { CodeBlock } from "@synthryn/sytui";
 import { PRESSED_ON_CARD } from "../../ui/surfaces.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 

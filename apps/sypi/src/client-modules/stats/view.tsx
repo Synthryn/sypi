@@ -1,5 +1,5 @@
 import { useMemo, type ReactElement } from "react";
-import { Chart, useRenderContext } from "sytui";
+import { Chart, useRenderContext } from "@synthryn/sytui";
 import type { StatsConfig, StatsMetric, StatsRange } from "../../config/domains/stats.ts";
 import { useStore } from "../../state/store.ts";
 import { type Store } from "../../state/create-store.ts";

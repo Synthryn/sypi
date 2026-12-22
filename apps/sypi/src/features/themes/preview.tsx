@@ -1,5 +1,5 @@
 import { useMemo, type ReactElement } from "react";
-import { CodeBlock, ThemeProvider } from "sytui";
+import { CodeBlock, ThemeProvider } from "@synthryn/sytui";
 import type { StudioConfig } from "../../config/domains/studio.ts";
 import { EnvironmentProvider, useEnvironment } from "../../theme/context.tsx";
 import { themeVariables } from "../../theme/css.ts";

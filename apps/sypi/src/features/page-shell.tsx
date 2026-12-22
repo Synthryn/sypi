@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type ReactElement, type ReactNode } from "react";
-import { TextArea, type DirectHandle } from "sytui";
+import { TextArea, type DirectHandle } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "../ui/button.tsx";
 import { useMetrics } from "../ui/metrics.ts";

@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode, RefObject } from "react";
-import { TextArea, type DirectHandle } from "sytui";
+import { TextArea, type DirectHandle } from "@synthryn/sytui";
 import type { AskEntity } from "../../state/entities.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";

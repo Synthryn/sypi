@@ -1,4 +1,4 @@
-import type { CanvasShape } from "sytui";
+import type { CanvasShape } from "@synthryn/sytui";
 import type { IconId } from "../theme/tokens.ts";
 
 /**

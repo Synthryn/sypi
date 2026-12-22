@@ -37,7 +37,7 @@ it("lint rejects private presentation imports and permits public ones", () => {
         [
           'import * as protocol from "../../protocol/src/session-contract.ts";',
           'import * as clientView from "../../../apps/sypi/src/client-view.tsx";',
-          'import * as ui from "sytui/ui";',
+          'import * as ui from "@synthryn/sytui/ui";',
           "export { protocol, clientView, ui };",
         ].join("\n"),
       ),
@@ -50,12 +50,12 @@ it("lint rejects private presentation imports and permits public ones", () => {
         fixtureRoot,
         "apps/sypi/src/client-imports.ts",
         [
-          'import * as framework from "sytui";',
-          'import * as ui from "sytui/ui";',
-          'import * as testing from "sytui/testing";',
-          'import * as privateSurface from "sytui/_private/custom-surface";',
+          'import * as framework from "@synthryn/sytui";',
+          'import * as ui from "@synthryn/sytui/ui";',
+          'import * as testing from "@synthryn/sytui/testing";',
+          'import * as privateSurface from "@synthryn/sytui/_private/custom-surface";',
           "export { framework, ui, testing, privateSurface };",
-          'export * from "sytui/_internal/semantic-projection";',
+          'export * from "@synthryn/sytui/_internal/semantic-projection";',
         ].join("\n"),
       ),
     ];

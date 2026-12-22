@@ -1,4 +1,4 @@
-import type { CanvasShape } from "sytui";
+import type { CanvasShape } from "@synthryn/sytui";
 
 /**
  * The six-facet Synthryn mark, copied from the brand source (synthryn-mark.svg): points are in

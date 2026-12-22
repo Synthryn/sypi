@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { useMemo, type ReactElement } from "react";
-import { Canvas, Image, type MediaSource } from "sytui";
+import { Canvas, Image, type MediaSource } from "@synthryn/sytui";
 import { gemLayout } from "../theme/gem.ts";
 import { useEnvironment } from "../theme/context.tsx";
 

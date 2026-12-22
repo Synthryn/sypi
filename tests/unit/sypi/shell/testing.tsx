@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { render } from "sytui/testing";
+import { render } from "@synthryn/sytui/testing";
 import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { App } from "../../../../apps/sypi/src/app.tsx";
 import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";

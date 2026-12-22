@@ -16,7 +16,7 @@ import {
   type Shrinker,
 } from "./media.ts";
 import { basename, join } from "node:path";
-import type { SytuiPasteReceipt } from "sytui";
+import type { SytuiPasteReceipt } from "@synthryn/sytui";
 import { formatSize } from "../tool-cards/web-model.ts";
 import { fill } from "../../text/template.ts";
 

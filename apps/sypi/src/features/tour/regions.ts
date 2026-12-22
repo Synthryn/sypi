@@ -1,4 +1,4 @@
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 
 export interface RegionRect {
   readonly column: number;

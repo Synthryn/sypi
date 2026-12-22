@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { TextArea, useRenderContext, type DirectHandle } from "sytui";
+import { TextArea, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { FieldFrame } from "../../ui/text-box.tsx";
 import type { ShownHunk } from "../../../../../packages/runtime/src/service/approval-hunks.ts";
 import { useStore } from "../../state/store.ts";

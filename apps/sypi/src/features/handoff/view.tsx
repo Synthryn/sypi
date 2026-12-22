@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { TextArea, useRenderContext } from "sytui";
+import { TextArea, useRenderContext } from "@synthryn/sytui";
 import type { Store } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";

@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Button as Pressable } from "sytui";
+import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { asciiSafe } from "../tool-cards/card.tsx";
 import type { Candidate } from "./providers.ts";

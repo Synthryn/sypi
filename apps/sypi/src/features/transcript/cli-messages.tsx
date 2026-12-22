@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Markdown } from "sytui";
+import { Markdown } from "@synthryn/sytui";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import {

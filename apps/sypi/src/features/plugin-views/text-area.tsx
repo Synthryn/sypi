@@ -1,6 +1,6 @@
 import { testIdKey } from "../../ui/test-id.ts";
 import { useContext, useRef, type ReactElement, type RefCallback } from "react";
-import { TextArea, type DirectHandle } from "sytui";
+import { TextArea, type DirectHandle } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Reveal } from "../../ui/page-focus.ts";
 import { ViewButton } from "./controls.tsx";

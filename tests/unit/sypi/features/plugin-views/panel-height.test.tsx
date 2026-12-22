@@ -1,4 +1,4 @@
-import { render } from "sytui/testing";
+import { render } from "@synthryn/sytui/testing";
 import { describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { registerDefaultActions } from "../../../../../apps/sypi/src/actions/defaults.ts";

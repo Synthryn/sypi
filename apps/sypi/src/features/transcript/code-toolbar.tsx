@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactElement } from "react";
-import { Chart, CodeBlock, Markdown, useRenderContext } from "sytui";
+import { Chart, CodeBlock, Markdown, useRenderContext } from "@synthryn/sytui";
 import { Button } from "../../ui/button.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { codeBlockProps, markdownClasses, markdownGap, showLinkUrls } from "./chat-look.ts";

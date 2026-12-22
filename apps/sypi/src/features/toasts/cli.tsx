@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type ReactElement } from "react";
-import { type ToastQueue, useRenderContext } from "sytui";
+import { type ToastQueue, useRenderContext } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { PRESSED } from "../../ui/surfaces.tsx";
 import { TONE_SOFT, TONE_TEXT } from "../../ui/tone.ts";

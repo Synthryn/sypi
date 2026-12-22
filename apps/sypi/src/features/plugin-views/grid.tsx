@@ -1,5 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from "react";
-import { useRenderContext, type DirectLayoutEvent } from "sytui";
+import { useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import { columnWidths, lineWidth, segmentsOf, type Segment, type Tone } from "./text.ts";
 import { useTones } from "./tones.ts";
 import { TONE } from "../../ui/surfaces.tsx";

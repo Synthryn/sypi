@@ -1,5 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from "react";
-import { Button as Pressable } from "sytui";
+import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { Button } from "./button.tsx";
 import { Chevron, Collapse } from "./collapse.tsx";

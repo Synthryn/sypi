@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, type RefObject } from "react";
-import type { DirectHandle, DirectPointerEvent, DirectStateEvent } from "sytui";
+import type { DirectHandle, DirectPointerEvent, DirectStateEvent } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { contextMenus, type Candidate } from "./controller.ts";
 import type { TargetRef } from "./registry.ts";

@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Link } from "sytui";
+import { Link } from "@synthryn/sytui";
 import { parseMetaAddress } from "../../../../../packages/protocol/src/meta-address.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";

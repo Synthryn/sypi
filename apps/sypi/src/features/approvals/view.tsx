@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import type { AppStore } from "../../state/app-state.ts";
 import { shellLine } from "./shell-line.ts";
 import { useCardRoom } from "./card-room.ts";

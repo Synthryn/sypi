@@ -1,4 +1,4 @@
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 import type { ActionHandler } from "../../actions/defaults.ts";
 import type { ApprovalChoice, RuntimeControl } from "../../runtime/control.ts";
 import type { ApprovalEntity } from "../../state/entities.ts";

@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import { Button as Pressable } from "sytui";
+import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Icon, IconSlot } from "./icon.tsx";

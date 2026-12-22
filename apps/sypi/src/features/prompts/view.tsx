@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { TextArea, type KeyboardEvent as KeyEvent } from "sytui";
+import { TextArea, type KeyboardEvent as KeyEvent } from "@synthryn/sytui";
 import { FieldFrame } from "../../ui/text-box.tsx";
 import { useNarrow } from "../../shell/responsive.ts";
 import { useStore } from "../../state/store.ts";

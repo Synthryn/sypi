@@ -1,5 +1,5 @@
 import { createContext, type ReactElement, type ReactNode } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { runRows } from "./run-rows.ts";

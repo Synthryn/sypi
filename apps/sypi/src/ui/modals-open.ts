@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { type DirectHandle, useFocusManager } from "sytui";
+import { type DirectHandle, useFocusManager } from "@synthryn/sytui";
 import type { ActionRegistry } from "../actions/registry.ts";
 import { createStore } from "../state/create-store.ts";
 

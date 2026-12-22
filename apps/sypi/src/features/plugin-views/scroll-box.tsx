@@ -1,5 +1,5 @@
 import { useRef, type ReactElement, type ReactNode } from "react";
-import { useRenderContext, type DirectHandle, type DirectLayoutEvent } from "sytui";
+import { useRenderContext, type DirectHandle, type DirectLayoutEvent } from "@synthryn/sytui";
 import { panelRows } from "../../shell/shell-classes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";

@@ -190,10 +190,10 @@ export function materialize(bundle, manifest, pin = PINS[0]) {
 }
 
 // pnpm names a tarball dependency's store directory after its path, so the resolved
-// node_modules/sytui records which prepared archive the install actually used.
+// node_modules/@synthryn/sytui records which prepared archive the install actually used.
 function installedSytui(root) {
   try {
-    const path = realpathSync(join(root, "node_modules", "sytui"));
+    const path = realpathSync(join(root, "node_modules", "@synthryn", "sytui"));
     return /\+\.cache\+sytui\+([0-9a-f]{40})\+packages\+/u.exec(path)?.[1] ?? path;
   } catch {
     return "missing";

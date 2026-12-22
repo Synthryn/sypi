@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import type { KeyboardEvent } from "sytui";
+import type { KeyboardEvent } from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";

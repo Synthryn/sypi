@@ -1,5 +1,5 @@
 import { useRef, type ReactElement } from "react";
-import { useRenderContext, type DirectHandle } from "sytui";
+import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { useNarrow } from "../../shell/responsive.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";

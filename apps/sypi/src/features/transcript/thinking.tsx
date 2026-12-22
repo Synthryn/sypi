@@ -1,4 +1,4 @@
-import { Markdown } from "sytui";
+import { Markdown } from "@synthryn/sytui";
 import { Chevron, Collapse } from "../../ui/collapse.tsx";
 import { PRESSED } from "../../ui/surfaces.tsx";
 import type { ReactElement } from "react";

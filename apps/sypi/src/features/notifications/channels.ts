@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import type { SytuiNotify } from "sytui";
+import type { SytuiNotify } from "@synthryn/sytui";
 import type { NotificationsConfig } from "../../config/domains/notifications.ts";
 import type { Channel, Notice } from "./notifier.ts";
 

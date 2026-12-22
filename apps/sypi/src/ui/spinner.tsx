@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { BarTrack, ProgressBar as SytuiProgressBar } from "sytui";
+import { BarTrack, ProgressBar as SytuiProgressBar } from "@synthryn/sytui";
 import { useGraphics } from "../shell/graphics.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { gap } from "./space.ts";

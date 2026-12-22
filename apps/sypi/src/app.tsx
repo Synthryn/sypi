@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
-import { ThemeProvider, useAction, useRenderContext } from "sytui";
+import { ThemeProvider, useAction, useRenderContext } from "@synthryn/sytui";
 import { keyBindings } from "./actions/defaults.ts";
 import type { ActionRegistry } from "./actions/registry.ts";
 import type { SypiConfig } from "./config/schema.ts";

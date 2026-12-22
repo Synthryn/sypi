@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Header, Menu, MenuItem, MenuSection, Popover } from "sytui";
+import { Header, Menu, MenuItem, MenuSection, Popover } from "@synthryn/sytui";
 import { Icon, IconSlot } from "../../ui/icon.tsx";
 import { Appear } from "../../ui/appear.tsx";
 import { useMetrics } from "../../ui/metrics.ts";

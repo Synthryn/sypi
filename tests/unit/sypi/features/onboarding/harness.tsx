@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
-import type { StyleEnvironment } from "sytui";
+import type { StyleEnvironment } from "@synthryn/sytui";
 import { bindSettings } from "../../../../../apps/sypi/src/config/bind.ts";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { configFrom } from "../../../../../apps/sypi/src/config/schema.ts";

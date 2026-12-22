@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactElement } from "react";
-import { TextArea, type DirectHandle, type DirectLayoutEvent } from "sytui";
+import { TextArea, type DirectHandle, type DirectLayoutEvent } from "@synthryn/sytui";
 import type { ActionResult } from "../../actions/registry.ts";
 import { VIM_INSERT, VIM_NORMAL } from "../../actions/preset-meta.ts";
 import type { FeatureContext } from "../feature.ts";

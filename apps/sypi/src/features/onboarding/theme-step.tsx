@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
-import { Separator, useRenderContext, type DirectHandle } from "sytui";
+import { Separator, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";

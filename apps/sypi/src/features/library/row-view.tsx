@@ -1,5 +1,5 @@
 import { memo, type ReactElement } from "react";
-import { Canvas, type CanvasShape } from "sytui";
+import { Canvas, type CanvasShape } from "@synthryn/sytui";
 import type { LibrarySession } from "../../runtime/control.ts";
 import type { SessionForkLink } from "../../runtime/fork-control.ts";
 import { useEnvironment } from "../../theme/context.tsx";

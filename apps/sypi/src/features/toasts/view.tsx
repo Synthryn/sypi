@@ -1,5 +1,11 @@
 import { useContext, useState, type ReactElement } from "react";
-import { Toast, ToastRegion, ToastStateContext, type ToastProps, useRenderContext } from "sytui";
+import {
+  Toast,
+  ToastRegion,
+  ToastStateContext,
+  type ToastProps,
+  useRenderContext,
+} from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Appear } from "../../ui/appear.tsx";
 import { testIdKey } from "../../ui/test-id.ts";

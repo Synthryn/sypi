@@ -1,5 +1,5 @@
 import { useState, type ReactElement, type Ref } from "react";
-import { TextArea, type DirectHandle, type KeyboardEvent as KeyEvent } from "sytui";
+import { TextArea, type DirectHandle, type KeyboardEvent as KeyEvent } from "@synthryn/sytui";
 import { FieldFrame } from "../../ui/text-box.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";

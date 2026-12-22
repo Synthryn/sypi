@@ -9,7 +9,7 @@ import {
   useRenderContext,
   type DirectHandle,
   type KeyboardEvent,
-} from "sytui";
+} from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { useGraphics } from "../shell/graphics.tsx";
 import type { IconId } from "../theme/tokens.ts";

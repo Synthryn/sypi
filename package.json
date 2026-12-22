@@ -94,11 +94,11 @@
     "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check"
   },
   "dependencies": {
+    "@synthryn/sytui": "file:./.cache/sytui/7ce8b2592e5b5d50da70e46fe9d5a374d70a0432/packages/sytui-0.0.0.tgz",
     "eventsource-parser": "3.1.0",
     "react": "19.3.0",
     "react-reconciler": "0.34.0",
     "smol-toml": "1.9.1",
-    "sytui": "file:./.cache/sytui/7ce8b2592e5b5d50da70e46fe9d5a374d70a0432/packages/sytui-0.0.0.tgz",
     "tar": "8.1.12",
     "yaml": "2.9.0"
   },
@@ -115,11 +115,11 @@
     "vitest": "4.1.12"
   },
   "bundleDependencies": [
+    "@synthryn/sytui",
     "eventsource-parser",
     "react",
     "react-reconciler",
     "smol-toml",
-    "sytui",
     "tar",
     "yaml"
   ],

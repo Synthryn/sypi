@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import type { DirectHandle, VirtualFeedHandle } from "sytui";
+import type { DirectHandle, VirtualFeedHandle } from "@synthryn/sytui";
 import type { SypiConfig } from "../../config/schema.ts";
 import { fieldEdit } from "../../ui/index.ts";
 import { matchesChord } from "../composer/model.ts";

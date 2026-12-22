@@ -4,7 +4,7 @@ import {
   type DirectHandle,
   type DirectLayoutEvent,
   type DirectScrollEvent,
-} from "sytui";
+} from "@synthryn/sytui";
 import { useGraphics } from "../shell/graphics.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { IconButton } from "./button.tsx";

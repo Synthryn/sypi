@@ -6,7 +6,7 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
-import { useRenderContext, type DirectHandle } from "sytui";
+import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { PageField } from "../page-field.tsx";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { useStore } from "../../state/store.ts";

@@ -5,7 +5,7 @@ import {
   type DirectHandle,
   type DirectLayoutEvent,
   type DirectScrollEvent,
-} from "sytui";
+} from "@synthryn/sytui";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { SubagentSource, SubagentView } from "../../runtime/subagents.ts";
 import type { ClientStore } from "../../state/client-store.ts";

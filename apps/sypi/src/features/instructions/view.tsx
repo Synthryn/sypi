@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import type { InstructionsConfig } from "../../config/domains/instructions.ts";
 import { maskForDisplay } from "../../redaction.ts";
 import { useStore } from "../../state/store.ts";

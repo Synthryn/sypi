@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { Slot } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { FrameProps } from "./frame.tsx";

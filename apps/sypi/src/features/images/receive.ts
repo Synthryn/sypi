@@ -1,4 +1,4 @@
-import { useClipboard } from "sytui";
+import { useClipboard } from "@synthryn/sytui";
 import type { ReceiveFiles } from "./intake.ts";
 
 /** Where a dropped file's bytes come from when no terminal is running (unit tests); `undefined` asks the terminal. */

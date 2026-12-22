@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { TextArea } from "sytui";
+import { TextArea } from "@synthryn/sytui";
 import type { MemoryItem, PendingReflection } from "../../runtime/memory.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";

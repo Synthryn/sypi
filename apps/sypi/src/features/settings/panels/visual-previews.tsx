@@ -1,5 +1,5 @@
 import { useState, type ComponentType, type ReactElement } from "react";
-import type { DirectLayoutEvent } from "sytui";
+import type { DirectLayoutEvent } from "@synthryn/sytui";
 import type { SettingDefinition } from "../../../config/registry.ts";
 import { statuslineConfig, type StatuslineConfig } from "../../../config/domains/statusline.ts";
 import { useEnvironment } from "../../../theme/context.tsx";

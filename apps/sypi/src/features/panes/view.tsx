@@ -4,7 +4,7 @@ import {
   useRenderContext,
   type DirectHandle,
   type DirectLayoutEvent,
-} from "sytui";
+} from "@synthryn/sytui";
 import { shippedCatalog } from "../../actions/defaults.ts";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { panesBeside } from "../../shell/responsive.ts";

@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { createElement } from "react";
-import type { SytuiTerminalTitle } from "sytui";
+import type { SytuiTerminalTitle } from "@synthryn/sytui";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { ClientState } from "../../state/client-store.ts";

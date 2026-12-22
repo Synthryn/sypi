@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { regionProps } from "./region-focus.ts";
 import type { Feature } from "../features/feature.ts";
 import { useSlots } from "../slots/slot.tsx";

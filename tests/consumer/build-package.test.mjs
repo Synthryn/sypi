@@ -27,7 +27,7 @@ const RUNTIME_PACKAGES = [
   "react",
   "react-reconciler",
   "smol-toml",
-  "sytui",
+  "@synthryn/sytui",
   "tar",
   "yaml",
 ];
@@ -286,7 +286,7 @@ void test("private pack admits a profile from its runtime closure", async () => 
     for (const name of RUNTIME_PACKAGES) {
       const dependency = join(packageRoot, "node_modules", ...name.split("/"));
       assert.ok(existsSync(join(dependency, "package.json")), `missing bundled dependency ${name}`);
-      if (name === "sytui") {
+      if (name === "@synthryn/sytui") {
         assert.ok(existsSync(join(dependency, "LICENSE")), `missing ${name} license`);
         assert.ok(existsSync(join(dependency, "THIRD-PARTY-NOTICES")), `missing ${name} notices`);
       }
@@ -320,7 +320,7 @@ void test("private pack admits a profile from its runtime closure", async () => 
           import { register } from "node:module";
           register("data:text/javascript," + encodeURIComponent(\`
             export async function load(url, context, nextLoad) {
-              if (["sytui", "react", "react-reconciler"].some(
+              if (["@synthryn/sytui", "react", "react-reconciler"].some(
                 (name) => new URL(url).pathname.includes("/node_modules/" + name + "/"),
               ))
                 throw new Error("React entered a headless closure: " + url);
@@ -937,8 +937,8 @@ void test("private package installs its commands and launches the client", async
         `missing bundled dependency ${name}`,
       );
     }
-    assert.ok(existsSync(join(packageRoot, "node_modules/sytui/LICENSE")));
-    assert.ok(existsSync(join(packageRoot, "node_modules/sytui/THIRD-PARTY-NOTICES")));
+    assert.ok(existsSync(join(packageRoot, "node_modules/@synthryn/sytui/LICENSE")));
+    assert.ok(existsSync(join(packageRoot, "node_modules/@synthryn/sytui/THIRD-PARTY-NOTICES")));
     assert.equal(existsSync(join(packageRoot, "node_modules/typescript")), false);
 
     const commandPaths = {

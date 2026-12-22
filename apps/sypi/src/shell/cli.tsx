@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { selectApprovalQueue } from "../features/approvals/model.ts";
 import { selectMessageIds } from "../state/selectors.ts";
 import { Slot, useSlots, useUiMode } from "../slots/slot.tsx";

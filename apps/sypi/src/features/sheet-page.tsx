@@ -1,5 +1,5 @@
 import { useRef, type ReactElement, type ReactNode } from "react";
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { revealIn } from "./extensions/reveal.ts";
 import { HintLine } from "./hint-line.tsx";

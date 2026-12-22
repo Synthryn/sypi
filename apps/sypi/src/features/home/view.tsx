@@ -11,7 +11,7 @@ import {
   useRenderContext,
   type DirectHandle,
   type DirectLayoutEvent,
-} from "sytui";
+} from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { regionsFor } from "../../shell/regions.ts";

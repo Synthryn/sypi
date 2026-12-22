@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { ToggleButton } from "sytui";
+import { ToggleButton } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { gap } from "../../ui/space.ts";
 

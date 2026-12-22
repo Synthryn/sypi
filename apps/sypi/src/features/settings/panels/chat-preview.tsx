@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { createActionRegistry } from "../../../actions/registry.ts";
 import type { SettingDefinition } from "../../../config/registry.ts";
 import { configFromGetter } from "../../../config/schema.ts";

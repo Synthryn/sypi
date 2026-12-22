@@ -1,4 +1,4 @@
-import type { VirtualFeedHandle } from "sytui";
+import type { VirtualFeedHandle } from "@synthryn/sytui";
 import { onFrame } from "../../state/frame.ts";
 import { curve } from "../../ui/motion.ts";
 

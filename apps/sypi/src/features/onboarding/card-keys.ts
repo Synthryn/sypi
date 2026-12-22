@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import type { DirectHandle, useFocusManagerRef } from "sytui";
+import type { DirectHandle, useFocusManagerRef } from "@synthryn/sytui";
 
 export interface KeyEvent {
   readonly key: string;

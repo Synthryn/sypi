@@ -182,6 +182,9 @@ importers:
 
   .:
     dependencies:
+      '@synthryn/sytui':
+        specifier: file:./.cache/sytui/7ce8b2592e5b5d50da70e46fe9d5a374d70a0432/packages/sytui-0.0.0.tgz
+        version: sytui@file:.cache/sytui/7ce8b2592e5b5d50da70e46fe9d5a374d70a0432/packages/sytui-0.0.0.tgz(react@19.3.0)
       eventsource-parser:
         specifier: 3.1.0
         version: 3.1.0
@@ -194,9 +197,6 @@ importers:
       smol-toml:
         specifier: 1.9.1
         version: 1.9.1
-      sytui:
-        specifier: file:./.cache/sytui/7ce8b2592e5b5d50da70e46fe9d5a374d70a0432/packages/sytui-0.0.0.tgz
-        version: file:.cache/sytui/7ce8b2592e5b5d50da70e46fe9d5a374d70a0432/packages/sytui-0.0.0.tgz(react@19.3.0)
       tar:
         specifier: 8.1.12
         version: 8.1.12

@@ -1,5 +1,12 @@
 import { useSyncExternalStore, type ReactElement } from "react";
-import { Button as Pressable, Menu, MenuItem, MenuTrigger, Popover, useRenderContext } from "sytui";
+import {
+  Button as Pressable,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Popover,
+  useRenderContext,
+} from "@synthryn/sytui";
 import { modelParts } from "../features/effort/status.ts";
 import { Slot, useSlots, useUiMode } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";

@@ -1,5 +1,5 @@
 import { useEffect, type ReactElement } from "react";
-import { TextArea } from "sytui";
+import { TextArea } from "@synthryn/sytui";
 import type { PluginSecretRow } from "../../runtime/plugin-secrets.ts";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";

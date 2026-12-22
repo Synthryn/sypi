@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { ThemeProvider } from "sytui";
-import { render } from "sytui/testing";
+import { ThemeProvider } from "@synthryn/sytui";
+import { render } from "@synthryn/sytui/testing";
 import { describe, expect, it, vi } from "vitest";
 import { shippedActionRegistry } from "../../../../helpers/shipped-actions.ts";
 import type { SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";

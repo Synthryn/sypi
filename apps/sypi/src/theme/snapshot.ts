@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { sypiHome } from "../config/home.ts";
-import { parseTailwindSnapshot, tailwindSnapshotKey } from "sytui";
+import { parseTailwindSnapshot, tailwindSnapshotKey } from "@synthryn/sytui";
 
 /** Where the build writes the precompiled stylesheets: `tailwind/` next to the bundle's `chunks/`. */
 const BUILD_DIRECTORY = fileURLToPath(new URL("../tailwind/", import.meta.url));

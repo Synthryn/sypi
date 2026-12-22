@@ -1,4 +1,4 @@
-import { detectEnvironment, useEnvironment, type SytuiEnvironment } from "sytui";
+import { detectEnvironment, useEnvironment, type SytuiEnvironment } from "@synthryn/sytui";
 
 /** What the status line's host segment shows: the SSH host, then the multiplexer (tmux, zellij, herdr...). */
 export function hostSegments(env: SytuiEnvironment, hostname: string, sshLabel: string): string[] {

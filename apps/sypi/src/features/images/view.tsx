@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { Image } from "sytui";
+import { Image } from "@synthryn/sytui";
 import type { ImagesConfig } from "../../config/domains/images.ts";
 import { useGraphics } from "../../shell/graphics.tsx";
 import { useEnvironment } from "../../theme/context.tsx";

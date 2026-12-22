@@ -1,4 +1,4 @@
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import type { SypiConfig } from "../config/schema.ts";
 import { useEnvironment } from "../theme/context.tsx";
 

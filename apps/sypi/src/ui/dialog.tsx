@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import { Sheet as SytuiSheet, useRenderContext, type SheetSide } from "sytui";
+import { Sheet as SytuiSheet, useRenderContext, type SheetSide } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { px, py } from "./space.ts";

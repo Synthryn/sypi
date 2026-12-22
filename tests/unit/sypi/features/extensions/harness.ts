@@ -7,7 +7,7 @@ import type {
   PluginProfileSource,
   ResolvedOrder,
 } from "../../../../../apps/sypi/src/runtime/plugin-profile.ts";
-import type { Screen, TestHandle } from "sytui/testing";
+import type { Screen, TestHandle } from "@synthryn/sytui/testing";
 
 const key = (entry: PluginOrderEntry): string => `${entry.origin}/${entry.packageId}`;
 

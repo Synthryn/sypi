@@ -1,4 +1,4 @@
-import { render } from "sytui/testing";
+import { render } from "@synthryn/sytui/testing";
 import { describe, expect, it } from "vitest";
 import {
   createSlotRegistry,

@@ -1,5 +1,5 @@
 import { useMemo, useRef, type ReactElement } from "react";
-import { CodeBlock, useRenderContext, type DirectHandle } from "sytui";
+import { CodeBlock, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import type { OriginalsConfig } from "../../config/domains/originals.ts";
 import type { CaptureNote } from "../../runtime/originals.ts";
 import { maskForDisplay } from "../../redaction.ts";

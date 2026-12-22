@@ -1,4 +1,4 @@
-import { ToastQueue } from "sytui";
+import { ToastQueue } from "@synthryn/sytui";
 import type { ToastsConfig } from "../../config/domains/toasts.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import { modalsOpen } from "../../ui/modals-open.ts";

@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Switch as SytuiSwitch } from "sytui";
+import { Switch as SytuiSwitch } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { testIdKey } from "./test-id.ts";
 

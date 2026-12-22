@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
-import { ThemeProvider, type StyleEnvironment } from "sytui";
-import { render } from "sytui/testing";
+import { ThemeProvider, type StyleEnvironment } from "@synthryn/sytui";
+import { render } from "@synthryn/sytui/testing";
 import { shippedActionRegistry } from "../../../helpers/shipped-actions.ts";
 import { applyAppearance } from "../../../../apps/sypi/src/theme/appearance.ts";
 import { applyIconPack } from "../../../../apps/sypi/src/theme/icons/apply.ts";

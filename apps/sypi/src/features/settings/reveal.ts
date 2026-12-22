@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
-import type { DirectHandle, VirtualFeedHandle } from "sytui";
+import type { DirectHandle, VirtualFeedHandle } from "@synthryn/sytui";
 
 /**
  * Keeps the selected setting in view: once per move, and again when its own field or error line grows it.

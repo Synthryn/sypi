@@ -5,7 +5,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { compileTailwindSnapshot } from "sytui";
+import { compileTailwindSnapshot } from "@synthryn/sytui";
 
 // A string literal's words that could be a Tailwind class. Over-collecting is harmless (a word
 // that is no class is recorded as "no CSS"); a missed class starts the Tailwind worker thread at
@@ -48,7 +48,7 @@ export async function writeTailwindSnapshots({ clientDirectory, moduleDirectory 
     load("ui/metrics.js"),
   ]);
   const config = tests.testConfig();
-  const sytuiDirectory = dirname(fileURLToPath(import.meta.resolve("sytui")));
+  const sytuiDirectory = dirname(fileURLToPath(import.meta.resolve("@synthryn/sytui")));
   // The default layout's numbers and a control's minimum width (wide window and phone) are part
   // of the first frame but not of any string literal.
   const found = new Set([

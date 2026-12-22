@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { DirectStateEvent } from "sytui";
+import type { DirectStateEvent } from "@synthryn/sytui";
 import type { MessageActionsConfig } from "../../config/domains/message-actions.ts";
 import { useStore } from "../../state/store.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";

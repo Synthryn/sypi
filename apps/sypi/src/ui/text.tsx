@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import { Heading as SytuiHeading } from "sytui";
+import { Heading as SytuiHeading } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { Typography } from "../theme/tokens.ts";
 import { TONE_TEXT, type Tone } from "./tone.ts";

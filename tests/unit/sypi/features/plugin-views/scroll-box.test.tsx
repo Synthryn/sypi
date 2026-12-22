@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from "react";
-import { render } from "sytui/testing";
+import { render } from "@synthryn/sytui/testing";
 import { describe, expect, it } from "vitest";
 import { registerDefaultActions } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";

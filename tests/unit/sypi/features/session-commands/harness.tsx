@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReactElement } from "react";
-import { ThemeProvider } from "sytui";
-import { render } from "sytui/testing";
+import { ThemeProvider } from "@synthryn/sytui";
+import { render } from "@synthryn/sytui/testing";
 import { afterEach } from "vitest";
 import { shippedActionRegistry } from "../../../../helpers/shipped-actions.ts";
 import type {

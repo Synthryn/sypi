@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 import type { SettingDefinition } from "../../../config/registry.ts";
 import { createStore } from "../../../state/create-store.ts";
 import { useStore } from "../../../state/store.ts";

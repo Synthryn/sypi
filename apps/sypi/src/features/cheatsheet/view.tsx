@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { List, ListItem } from "../../ui/list-item.tsx";

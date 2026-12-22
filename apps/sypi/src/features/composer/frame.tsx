@@ -1,5 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from "react";
-import { useRenderContext, type DirectLayoutEvent } from "sytui";
+import { useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import { Slot } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";

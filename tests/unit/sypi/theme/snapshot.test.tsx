@@ -1,8 +1,8 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { compileTailwindSnapshot } from "sytui";
-import { render } from "sytui/testing";
+import { compileTailwindSnapshot } from "@synthryn/sytui";
+import { render } from "@synthryn/sytui/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { tailwindThemeCss } from "../../../../apps/sypi/src/theme/css.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";

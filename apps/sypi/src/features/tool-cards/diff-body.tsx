@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { DiffView, useRenderContext, type DirectLayoutEvent } from "sytui";
+import { DiffView, useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { codeColumns, ellipsize } from "./diff-fit.ts";
 

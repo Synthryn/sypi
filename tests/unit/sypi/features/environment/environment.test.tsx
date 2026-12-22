@@ -1,5 +1,5 @@
 import { hostname } from "node:os";
-import { detectEnvironment } from "sytui";
+import { detectEnvironment } from "@synthryn/sytui";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { statusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";

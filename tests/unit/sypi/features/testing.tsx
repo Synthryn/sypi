@@ -1,6 +1,11 @@
 import { useMemo, type ReactElement } from "react";
-import { type FocusManager, type StyleEnvironment, ThemeProvider, useFocusManager } from "sytui";
-import { render } from "sytui/testing";
+import {
+  type FocusManager,
+  type StyleEnvironment,
+  ThemeProvider,
+  useFocusManager,
+} from "@synthryn/sytui";
+import { render } from "@synthryn/sytui/testing";
 import type { ActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
 import { shippedActionRegistry } from "../../../helpers/shipped-actions.ts";
 import type { SypiConfig } from "../../../../apps/sypi/src/config/schema.ts";

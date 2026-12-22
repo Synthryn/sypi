@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
-import { TextArea, useRenderContext, type DirectHandle } from "sytui";
+import { TextArea, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import type { ModelEntry, ModelsSource, ProviderEntry } from "../../runtime/models.ts";
 import { Slot } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";

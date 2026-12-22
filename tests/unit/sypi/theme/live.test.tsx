@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ReactElement } from "react";
-import { render } from "sytui/testing";
+import { render } from "@synthryn/sytui/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";

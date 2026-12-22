@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useClipboard } from "sytui";
+import { useClipboard } from "@synthryn/sytui";
 
 /** Where copied text goes when no terminal is running (unit tests); `undefined` uses the terminal's clipboard. */
 export const copySink: { current: ((text: string) => void) | undefined } = { current: undefined };

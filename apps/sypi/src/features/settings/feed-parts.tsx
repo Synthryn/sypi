@@ -1,5 +1,5 @@
 import { useEffect, type ReactElement, type ReactNode, type RefObject } from "react";
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 import type { SettingDefinition } from "../../config/registry.ts";
 import { HintLine } from "../hint-line.tsx";
 import type { SettingsKeyEvent } from "./keys.ts";

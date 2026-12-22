@@ -1,4 +1,4 @@
-import { compileKeymap, type SytuiCompiledKeymap } from "sytui";
+import { compileKeymap, type SytuiCompiledKeymap } from "@synthryn/sytui";
 import type { SypiConfig } from "../config/schema.ts";
 import type { ActionOverrides } from "./catalog.ts";
 import { keyBindings } from "./defaults.ts";

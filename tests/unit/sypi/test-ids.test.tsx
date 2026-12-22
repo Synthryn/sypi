@@ -1,4 +1,4 @@
-import type * as JsxRuntime from "sytui/jsx-dev-runtime";
+import type * as JsxRuntime from "@synthryn/sytui/jsx-dev-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mountModels, seededSource } from "./features/models/harness.tsx";
 import { freshRoot, mountOnboarding } from "./features/onboarding/harness.tsx";
@@ -28,9 +28,9 @@ const seen = vi.hoisted(() => ({ ids: [] as string[] }));
 // Every `data-testid` a drawn element is created with; a render pass lists the frame's elements. An
 // id counts where it reaches the screen, on a host element or a SyTUI primitive: an app component
 // (a Capped tab) that hands its id on to its box would otherwise count the one element twice.
-vi.mock("sytui/jsx-dev-runtime", async (original) => {
+vi.mock("@synthryn/sytui/jsx-dev-runtime", async (original) => {
   const real = await original<RealRuntime>();
-  const primitives = new Set<unknown>(Object.values(await import("sytui")));
+  const primitives = new Set<unknown>(Object.values(await import("@synthryn/sytui")));
   return {
     ...real,
     jsxDEV: (type: unknown, props: Record<string, unknown>, ...rest: unknown[]) => {

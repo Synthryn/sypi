@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, type ReactElement } from "react";
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 import type { ExternalItem } from "../../runtime/profile-transfer.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useEnvironment as useTerminal } from "sytui";
+import { useEnvironment as useTerminal } from "@synthryn/sytui";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { mix } from "../../theme/color.ts";
 import { Slot } from "../../slots/slot.tsx";

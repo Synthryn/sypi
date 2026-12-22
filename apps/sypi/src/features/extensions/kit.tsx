@@ -1,5 +1,5 @@
 import { useContext, useState, type ReactElement, type ReactNode } from "react";
-import { TextArea, useRenderContext, type DirectLayoutEvent } from "sytui";
+import { TextArea, useRenderContext, type DirectLayoutEvent } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Leave } from "../../ui/page-focus.ts";
 import { matchesChord } from "../composer/model.ts";

@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { CodeBlock } from "sytui";
+import { CodeBlock } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { PluginDetails } from "../tool-cards/plugin-body.tsx";
 import { pluginText } from "../tool-cards/plugin-text.ts";

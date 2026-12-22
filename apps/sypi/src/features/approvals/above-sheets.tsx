@@ -3,7 +3,7 @@ import type { ApprovalChoice } from "../../runtime/control.ts";
 import { matchesChord } from "../composer/model.ts";
 import { APPROVAL_ACTIONS, type Approvals } from "./model.ts";
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
-import { Dialog, Modal, ModalOverlay, TextArea, type DirectHandle } from "sytui";
+import { Dialog, Modal, ModalOverlay, TextArea, type DirectHandle } from "@synthryn/sytui";
 import { modalsOpen, sheetRefocus } from "../../ui/modals-open.ts";
 
 /** The chords that scroll the card; the page's key bindings do not reach it above a sheet. */

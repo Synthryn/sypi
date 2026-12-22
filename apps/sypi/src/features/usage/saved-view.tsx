@@ -1,5 +1,5 @@
 import { useContext, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import type { ReceiptsConfig } from "../../config/domains/receipts.ts";
 import type { SavedRequest } from "../../runtime/saved-requests.ts";
 import { useStore } from "../../state/store.ts";

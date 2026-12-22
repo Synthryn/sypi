@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
-import { TextArea, useFocusManagerRef, useRenderContext, type DirectHandle } from "sytui";
+import { TextArea, useFocusManagerRef, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";

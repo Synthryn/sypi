@@ -1,5 +1,5 @@
 import { useEffect, type ReactElement } from "react";
-import { TextArea } from "sytui";
+import { TextArea } from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";

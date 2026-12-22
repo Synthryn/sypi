@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import { Canvas, type CanvasShape } from "sytui";
+import { Canvas, type CanvasShape } from "@synthryn/sytui";
 import { useGraphics } from "../shell/graphics.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import type { ColorRole, IconId } from "../theme/tokens.ts";

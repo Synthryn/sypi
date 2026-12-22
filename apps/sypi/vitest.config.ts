@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  oxc: { jsx: { runtime: "automatic", importSource: "sytui" } },
+  oxc: { jsx: { runtime: "automatic", importSource: "@synthryn/sytui" } },
   test: {
     // The tests live in the repository-level tests/ folder; the process still runs from apps/sypi.
     root: fileURLToPath(new URL("../..", import.meta.url)),

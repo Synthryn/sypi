@@ -1,6 +1,6 @@
 import { testIdKey } from "../../ui/test-id.ts";
 import type { ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import type { TodoColor } from "../../config/domains/todos.ts";
 import type { TodoPhase, TodoStatus } from "../../state/entities.ts";
 import type { ClientStore } from "../../state/client-store.ts";

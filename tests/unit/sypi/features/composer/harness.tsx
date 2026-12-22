@@ -2,9 +2,9 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ThemeProvider } from "sytui";
+import { ThemeProvider } from "@synthryn/sytui";
 import { expect, afterAll } from "vitest";
-import { render } from "sytui/testing";
+import { render } from "@synthryn/sytui/testing";
 import { registerDefaultActions } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import {
   createActionRegistry,

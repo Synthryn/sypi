@@ -1,4 +1,4 @@
-import type { DirectLayoutEvent } from "sytui";
+import type { DirectLayoutEvent } from "@synthryn/sytui";
 import { describe, expect, it, vi } from "vitest";
 import { MoreBelow, useMoreBelow } from "../../../../apps/sypi/src/ui/more-below.tsx";
 import { mountKit } from "./testing.tsx";

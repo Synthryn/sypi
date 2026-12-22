@@ -7,7 +7,7 @@ import {
   useFocusManagerRef,
   useRenderContext,
   type DirectHandle,
-} from "sytui";
+} from "@synthryn/sytui";
 import { SheetFrame } from "../ui/sheet.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";

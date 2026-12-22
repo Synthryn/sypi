@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { fitHints, parseHints, type Hint } from "./key-hints.tsx";
 

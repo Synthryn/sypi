@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
-import { Image, type DirectLayoutEvent } from "sytui";
+import { Image, type DirectLayoutEvent } from "@synthryn/sytui";
 import { mix } from "../../theme/color.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useGraphicsProven } from "../../shell/graphics.tsx";

@@ -1,5 +1,5 @@
 import { createContext, useMemo, useRef } from "react";
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 
 /** Gives a page's key field the focus back, so keys keep working after a click on a button. */
 export const Refocus = createContext<() => void>(() => undefined);

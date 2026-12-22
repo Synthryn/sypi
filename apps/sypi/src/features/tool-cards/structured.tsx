@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { CodeBlock } from "sytui";
+import { CodeBlock } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip, Grid } from "../plugin-views/grid.tsx";
 import { NotebookCard } from "./cells.tsx";

@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import { Separator as SytuiSeparator } from "sytui";
+import { Separator as SytuiSeparator } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Button } from "./button.tsx";

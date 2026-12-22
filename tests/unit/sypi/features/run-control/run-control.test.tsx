@@ -1,4 +1,4 @@
-import { render } from "sytui/testing";
+import { render } from "@synthryn/sytui/testing";
 import { describe, expect, it, vi } from "vitest";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
 import { configFrom, type SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";

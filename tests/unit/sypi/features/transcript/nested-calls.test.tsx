@@ -1,5 +1,5 @@
-import { ThemeProvider } from "sytui";
-import { render } from "sytui/testing";
+import { ThemeProvider } from "@synthryn/sytui";
+import { render } from "@synthryn/sytui/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { shippedActionRegistry } from "../../../../helpers/shipped-actions.ts";
 import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";

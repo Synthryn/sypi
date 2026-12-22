@@ -1,5 +1,5 @@
 import { useRef, type ReactElement, type ReactNode } from "react";
-import { Autocomplete, type DirectHandle, type KeyboardEvent } from "sytui";
+import { Autocomplete, type DirectHandle, type KeyboardEvent } from "@synthryn/sytui";
 import { ModalSheet, scrollKey, type SheetKeyEvent } from "../features/modal-sheet.tsx";
 import { SearchField, useSearchRows } from "./list.tsx";
 

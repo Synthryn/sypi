@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { SETTING_CHANGE_CHOICES } from "../../../../../packages/protocol/src/event-contract.ts";
 import type { AskEntity } from "../../state/entities.ts";
 import { useStore } from "../../state/store.ts";

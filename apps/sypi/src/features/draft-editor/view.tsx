@@ -6,7 +6,7 @@ import {
   ModalOverlay,
   TerminalSurface,
   useRenderContext,
-} from "sytui";
+} from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useModalOpen } from "../../ui/modals-open.ts";
 import type { EditSession } from "./model.ts";

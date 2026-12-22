@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { useRenderContext, VirtualFeed, type DirectPointerEvent } from "sytui";
+import { useRenderContext, VirtualFeed, type DirectPointerEvent } from "@synthryn/sytui";
 import type { LibrarySession } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";

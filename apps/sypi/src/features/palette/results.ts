@@ -1,4 +1,4 @@
-import type { CommandPaletteItem } from "sytui";
+import type { CommandPaletteItem } from "@synthryn/sytui";
 import type { IconId } from "../../theme/tokens.ts";
 import { rank } from "./scopes.ts";
 

@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type ReactElement, type ReactNode } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { regionsFor } from "./regions.ts";
 import { cappedClass, panelRows, sidebarClass, transcriptClass } from "./shell-classes.ts";
 import { Slot, useSlots, useUiMode } from "../slots/slot.tsx";

@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { render } from "sytui/testing";
+import { render } from "@synthryn/sytui/testing";
 import { describe, expect, it } from "vitest";
 import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { shippedActionRegistry } from "../../../helpers/shipped-actions.ts";

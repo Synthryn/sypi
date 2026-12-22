@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from "react";
-import { Button, Menu, MenuItem, MenuTrigger, Popover } from "sytui";
+import { Button, Menu, MenuItem, MenuTrigger, Popover } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { Appear } from "./appear.tsx";
 import { testIdKey } from "./test-id.ts";

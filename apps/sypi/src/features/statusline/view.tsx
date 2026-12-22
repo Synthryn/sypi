@@ -1,5 +1,5 @@
 import { useRef, useSyncExternalStore, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import { useHostFacts } from "./host-facts.ts";
 import { Gap } from "./gap.tsx";
 import { useSlots } from "../../slots/slot.tsx";

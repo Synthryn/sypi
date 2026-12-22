@@ -7,5 +7,5 @@ import { createRequire } from "node:module";
  * before the first frame moves that cost to startup; SyTUI's own require then finds it cached.
  */
 export function loadStately(): void {
-  createRequire(import.meta.resolve("sytui"))("react-stately");
+  createRequire(import.meta.resolve("@synthryn/sytui"))("react-stately");
 }

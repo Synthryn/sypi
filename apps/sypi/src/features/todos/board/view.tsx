@@ -1,5 +1,5 @@
 import { useContext, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import type { RuntimeControl } from "../../../runtime/control.ts";
 import type { ClientStore } from "../../../state/client-store.ts";
 import type { Store } from "../../../state/create-store.ts";

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 
 /**
  * Scrolls the row `selected` into view in its nearest scrolling ancestor whenever `key` changes to a

@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Checkbox } from "sytui";
+import { Checkbox } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { fill } from "../../text/template.ts";
 import { RECOMMENDED_MODEL_SOURCES } from "../../../../../packages/runtime/src/providers/_catalogs/types.ts";

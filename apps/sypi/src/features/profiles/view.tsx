@@ -1,6 +1,6 @@
 import { testIdKey } from "../../ui/test-id.ts";
 import { useEffect, useRef, type ReactElement } from "react";
-import { TextArea, type DirectHandle } from "sytui";
+import { TextArea, type DirectHandle } from "@synthryn/sytui";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { show } from "../settings/model.ts";

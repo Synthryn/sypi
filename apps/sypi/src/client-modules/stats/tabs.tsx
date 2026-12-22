@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import type { StatsConfig } from "../../config/domains/stats.ts";
 import { Card } from "../../features/ui.tsx";
 import { formatCost, formatShare, formatTokens } from "../../features/ledger/format.ts";

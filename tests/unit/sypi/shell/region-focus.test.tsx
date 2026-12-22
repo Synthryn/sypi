@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
-import { Button } from "sytui";
-import { render } from "sytui/testing";
+import { Button } from "@synthryn/sytui";
+import { render } from "@synthryn/sytui/testing";
 import { describe, expect, it, vi } from "vitest";
 import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";

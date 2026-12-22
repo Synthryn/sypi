@@ -1,5 +1,12 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { Dialog, Modal, ModalOverlay, TextArea, useRenderContext, type DirectHandle } from "sytui";
+import {
+  Dialog,
+  Modal,
+  ModalOverlay,
+  TextArea,
+  useRenderContext,
+  type DirectHandle,
+} from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { TourConfig } from "../../config/domains/tour.ts";
 import { regionsFor } from "../../shell/regions.ts";

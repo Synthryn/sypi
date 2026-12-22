@@ -1,6 +1,6 @@
 import { useRef, type ReactElement, type ReactNode, type RefObject } from "react";
-import type { JSX } from "sytui/jsx-runtime";
-import { TextArea, type DirectHandle } from "sytui";
+import type { JSX } from "@synthryn/sytui/jsx-runtime";
+import { TextArea, type DirectHandle } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { testIdKey } from "./test-id.ts";
 

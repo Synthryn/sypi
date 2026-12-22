@@ -1,4 +1,4 @@
-import { detectEnvironment } from "sytui";
+import { detectEnvironment } from "@synthryn/sytui";
 import type { RuntimeControl } from "../runtime/control.ts";
 import type { Feature } from "./feature.ts";
 import { addressesFeature } from "./addresses/index.tsx";

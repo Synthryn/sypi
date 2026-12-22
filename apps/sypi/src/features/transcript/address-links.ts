@@ -1,4 +1,4 @@
-import type { MarkdownProps } from "sytui";
+import type { MarkdownProps } from "@synthryn/sytui";
 import {
   META_KIND_NAMES,
   parseMetaAddress,

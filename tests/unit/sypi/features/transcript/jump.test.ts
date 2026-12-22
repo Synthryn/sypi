@@ -1,4 +1,4 @@
-import type { VirtualFeedHandle } from "sytui";
+import type { VirtualFeedHandle } from "@synthryn/sytui";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   glideToTail,

@@ -1,5 +1,5 @@
 import { useContext, type ReactElement, type Ref } from "react";
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 import type { ChangesReviewConfig } from "../../config/domains/changes-review.ts";
 import { columnGap, useNarrow } from "../../shell/responsive.ts";
 import { fill } from "../../text/template.ts";

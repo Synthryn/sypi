@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { detectEnvironment } from "sytui";
+import { detectEnvironment } from "@synthryn/sytui";
 import { isRemote } from "../environment/host.ts";
 import type { Feature } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";

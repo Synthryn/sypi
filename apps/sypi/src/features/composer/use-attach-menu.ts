@@ -1,5 +1,5 @@
 import { useState, type RefObject } from "react";
-import type { DirectHandle } from "sytui";
+import type { DirectHandle } from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { liveSessionId } from "../../runtime/pending.ts";

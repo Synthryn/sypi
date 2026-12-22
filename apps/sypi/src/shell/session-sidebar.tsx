@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { useRenderContext } from "sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import type { LibrarySession } from "../runtime/control.ts";
 import { Slot } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";

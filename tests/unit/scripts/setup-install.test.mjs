@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { installWorkspace } from "../../../scripts/setup.mjs";
 
@@ -33,7 +33,8 @@ function storeDir(root, revision) {
 }
 
 function linkSytui(root, revision) {
-  const link = join(root, "node_modules", "sytui");
+  const link = join(root, "node_modules", "@synthryn", "sytui");
+  mkdirSync(dirname(link), { recursive: true });
   rmSync(link, { force: true });
   symlinkSync(storeDir(root, revision), link);
 }
@@ -46,12 +47,15 @@ function withCheckout(script, run) {
   try {
     writeFileSync(
       join(root, "package.json"),
-      JSON.stringify({ dependencies: { sytui: "x" }, devDependencies: { "@types/node": "x" } }),
+      JSON.stringify({
+        dependencies: { "@synthryn/sytui": "x" },
+        devDependencies: { "@types/node": "x" },
+      }),
     );
     mkdirSync(join(root, "node_modules", "@types", "node"), { recursive: true });
     writeFileSync(
       join(root, "pnpm-lock.yaml"),
-      `sytui:\n  specifier: file:./.cache/sytui/${PIN.revision}/packages/sytui-0.0.0.tgz\n`,
+      `"@synthryn/sytui":\n  specifier: file:./.cache/sytui/${PIN.revision}/packages/sytui-0.0.0.tgz\n`,
     );
     const bin = join(root, "bin");
     mkdirSync(bin);
@@ -66,13 +70,16 @@ function withCheckout(script, run) {
   }
 }
 
-const RELINK = `ln -sfn "$PWD/node_modules/.pnpm/sytui@file+.cache+sytui+${PIN.revision}+packages+sytui-0.0.0.tgz_react@19.3.0/node_modules/sytui" node_modules/sytui`;
+const RELINK = `mkdir -p node_modules/@synthryn && ln -sfn "$PWD/node_modules/.pnpm/sytui@file+.cache+sytui+${PIN.revision}+packages+sytui-0.0.0.tgz_react@19.3.0/node_modules/sytui" node_modules/@synthryn/sytui`;
 
 void test("a stale SyTUI install is replaced, and an up-to-date one is left alone", () => {
   withCheckout(RELINK, (root) => {
     storeDir(root, PIN.revision);
     assert.equal(installWorkspace(PIN, root), true);
-    assert.equal(realpathSync(join(root, "node_modules", "sytui")).includes(PIN.revision), true);
+    assert.equal(
+      realpathSync(join(root, "node_modules", "@synthryn", "sytui")).includes(PIN.revision),
+      true,
+    );
     process.env.PATH = "";
     assert.equal(installWorkspace(PIN, root), false);
   });

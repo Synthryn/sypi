@@ -6,7 +6,7 @@ import {
   type ReactNode,
   type RefCallback,
 } from "react";
-import { Button as Pressable, type DirectHandle } from "sytui";
+import { Button as Pressable, type DirectHandle } from "@synthryn/sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { useOnCard } from "./ground.ts";

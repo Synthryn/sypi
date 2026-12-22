@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore, type ReactElement } from "react";
-import { Button as Pressable, Tab, TabList, Tabs as SytuiTabs } from "sytui";
+import { Button as Pressable, Tab, TabList, Tabs as SytuiTabs } from "@synthryn/sytui";
 import { selectChanges } from "../features/changes/model.ts";
 import { selectJobs } from "../features/jobs/model.ts";
 import { selectPhases } from "../features/todos/view.tsx";
