@@ -190,7 +190,7 @@
       "provenance": "official",
       "description": "Declarative stream rules: remind, hold or stop on matched replies and tool calls",
       "source": "https://github.com/Synthryn/sypi/tree/3fdd3fa0129cf9be18f376f96f46fa0750dadf6a/plugins/stream-rules",
-      "manifestSha256": "sha256:abd940445e2606083a24e2b65ebc60cbdc309199ef80f564a542a5781bb707a2",
+      "manifestSha256": "sha256:723571da4662de14ae2f3743d8ddf204bfdb78572d293b4b4ae19c8ab791aebe",
       "artifactSha256": "sha256:baf20434629d8783a0ba1522965accfabd33f8b7bb4db74a4c4a6b1c74bfb7c5"
     },
     {
