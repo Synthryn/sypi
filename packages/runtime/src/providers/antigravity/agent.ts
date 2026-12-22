@@ -16,7 +16,7 @@ import {
 /** The most agent processes kept running for open sessions; the longest idle one ends first. */
 const MAX_LIVE = 4;
 /** The agent's own sign-in method, the only one SyPi relays. */
-export const SIGN_IN_METHOD = "oauth-personal";
+const SIGN_IN_METHOD = "oauth-personal";
 /** `session/new` answers this when the agent needs a sign-in first. */
 const AUTH_REQUIRED = -32000;
 

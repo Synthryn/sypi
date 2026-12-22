@@ -32,7 +32,7 @@ const MARKER =
 export type GeneratedKinds = "none" | "lockfiles" | "headers" | "both";
 
 /** Why a file counts as generated within the given kinds (a lock file by name, or a generator's header in its first lines); undefined otherwise. */
-export function generatedReason(
+function generatedReason(
   path: string,
   text: string | undefined,
   kinds: GeneratedKinds,
@@ -47,7 +47,7 @@ export function generatedReason(
 }
 
 /** What the model is told when it edits a generated file: the change belongs in the source or the generator. */
-export const generatedNotice = (path: string, reason: string): string =>
+const generatedNotice = (path: string, reason: string): string =>
   `${path} looks generated (${reason}): a change here is lost when the generator runs again; change its source or the generator instead unless you mean to edit this file.`;
 
 /** What a run's guards say about editing this file: refuse it (the block kinds win), flag it to the model, or nothing. */

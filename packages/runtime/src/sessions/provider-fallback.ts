@@ -190,7 +190,7 @@ export const promotionTarget = (
 export const NO_FALLBACK: ModelFallbackPolicy = { chain: [], revert: "next-turn", on: "all" };
 
 /** A turn sent again on `ref` because the models in `tried` failed before replying. */
-export interface FallbackRun {
+interface FallbackRun {
   /** The resend's own submission; a run whose resend never started matches nothing and is replaced by the session's next one. */
   readonly submissionId: string;
   /** The policy of the turn that failed: the resend and the turns after it follow it, not a later edit. */

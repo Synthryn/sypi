@@ -21,7 +21,7 @@ export function clone<T>(value: T, active = new Set<object>()): T {
   return result as T;
 }
 
-export function freeze<T>(value: T, seen = new Set<object>()): T {
+function freeze<T>(value: T, seen = new Set<object>()): T {
   if (value === null || typeof value !== "object" || seen.has(value)) return value;
   seen.add(value);
   for (const child of Object.values(value)) freeze(child, seen);

@@ -59,7 +59,7 @@ const matches = (glob: string, name: string): boolean =>
 const specificity = (glob: string): number => glob.replace(/[*?]/gu, "").length;
 
 /** The mode of the most specific matching rule; a tie goes to the one listed last. */
-export function toolApprovalMode(name: string): ToolApprovalMode | undefined {
+function toolApprovalMode(name: string): ToolApprovalMode | undefined {
   let best: ToolApprovalRule | undefined;
   for (const rule of rules)
     if (

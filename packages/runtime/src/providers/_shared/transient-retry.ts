@@ -94,7 +94,7 @@ const RESET_CODES = new Set([
 const RETRY_STATUSES = new Set([500, 502, 503, 504, 529]);
 
 /** The code of the first transient connection failure in an error's cause chain. */
-export function transientCode(error: unknown): string | undefined {
+function transientCode(error: unknown): string | undefined {
   for (let cause = error; cause instanceof Error; cause = cause.cause) {
     const { code } = cause as NodeJS.ErrnoException;
     if (typeof code === "string" && RESET_CODES.has(code)) return code;

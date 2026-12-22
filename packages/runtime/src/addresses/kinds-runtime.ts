@@ -37,7 +37,7 @@ const ARTIFACT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/u;
 const LOG = /^([1-9]\d{0,8})\.log$/u;
 
 /** One entry of a scratch folder. */
-export interface ArtifactRow {
+interface ArtifactRow {
   readonly name: string;
   readonly folder: boolean;
   readonly bytes: number;

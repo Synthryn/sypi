@@ -1,7 +1,8 @@
 import type { ChildModelRef, ChildRoleBinding } from "../../../protocol/src/child-work-contract.ts";
 import { MODEL_ROLES, type ModelRole } from "../../../protocol/src/model-controls.ts";
 
-export { MODEL_ROLES, type ModelRole };
+export type { ModelRole };
+
 /** A role's model by the runtime's references, and the reasoning effort the person pinned to it. */
 export interface RoleModelRef extends ChildModelRef {
   readonly effort?: string;

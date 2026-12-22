@@ -12,7 +12,6 @@ import { DEFAULT_MASK, redactStructured, type Mask } from "./structured.ts";
  * passes through `SecretVault.reveal` first; a bare `[redacted]` is never executed.
  */
 export type RedactionSurface = "transcript" | "log" | "display";
-export const REDACTION_SURFACES: readonly RedactionSurface[] = ["transcript", "log", "display"];
 
 export interface RedactionOptions {
   /** Surfaces to redact; omitted ones keep their current setting (all on at the start). */

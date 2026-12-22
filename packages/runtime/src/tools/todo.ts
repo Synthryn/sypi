@@ -2,12 +2,11 @@ import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
   EventHistoryIdentity,
-  TodoItem,
   TodoPhase,
   TodoStatus,
 } from "../../../protocol/src/event-contract.ts";
 
-export type { TodoItem, TodoPhase, TodoStatus };
+export type { TodoPhase };
 
 export const TODO_OPERATIONS = ["init", "start", "done", "drop", "rm", "append", "view"] as const;
 type TodoOperation = (typeof TODO_OPERATIONS)[number];

@@ -190,7 +190,7 @@ function macosKeychain(spawn: Spawn, env: NodeJS.ProcessEnv): SecretBackend {
 }
 
 /** Secret Service (GNOME Keyring, KWallet, ...) through `secret-tool`; secret goes on stdin. */
-export function libsecret(spawn: Spawn, env: NodeJS.ProcessEnv): SecretBackend {
+function libsecret(spawn: Spawn, env: NodeJS.ProcessEnv): SecretBackend {
   const tool = (args: readonly string[], input?: string) =>
     run(spawn, env, "secret-tool", args, input);
   const attributes = (name: string) => ["service", KEYCHAIN_SERVICE, "account", account(name)];

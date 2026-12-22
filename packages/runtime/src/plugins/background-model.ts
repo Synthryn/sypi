@@ -3,7 +3,7 @@ import type { PluginHostEffectSpec } from "../../../protocol/src/plugin-host-con
 import { EffectCancellation, EffectFailure, EffectRefusal, type EffectBackend } from "./effects.ts";
 
 /** What the person allows background model calls from packages, as the runtime was launched. */
-export interface BackgroundModelPolicy {
+interface BackgroundModelPolicy {
   /** Largest answer one call may ask for; 0 turns background calls off. */
   readonly maxOutputTokens: number;
   /** Longest one call may take. */

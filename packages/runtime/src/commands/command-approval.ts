@@ -5,7 +5,6 @@ import {
   normalizeCommandReviewerSelection,
   reviewCommand,
   reviewerTimeoutSignal,
-  type ChatReviewerSelection,
   type CommandAction,
   type CommandAuthorizationSnapshot,
   type CommandExecutionIdentity,
@@ -786,14 +785,10 @@ export function createCommandApprovalBoundary<T>(ports: CommandApprovalBoundaryP
 }
 
 export type {
-  ChatReviewerSelection,
   CommandAction,
   CommandAuthorizationSnapshot,
-  CommandExecutionIdentity,
   CommandReviewBackends,
-  CommandReviewBindings,
   CommandReviewContext,
   CommandReviewCriteria,
-  CommandReviewResult,
   CommandReviewerSelection,
 };

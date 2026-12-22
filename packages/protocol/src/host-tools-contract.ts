@@ -1,4 +1,4 @@
-import type { ControlObject, ControlValue } from "./session-contract.ts";
+import type { ControlObject } from "./session-contract.ts";
 
 /** Client to runtime: replaces the tools this connection offers the model. */
 export const HOST_TOOLS_SET = "client.hosttools.set";
@@ -40,18 +40,4 @@ export interface HostToolDeclaration {
   readonly label?: string;
   /** A JSON Schema object for the arguments. */
   readonly parameters: ControlObject;
-}
-
-export interface HostToolCall {
-  readonly callId: string;
-  /** The id the model gave this call, as the provider sent it. */
-  readonly toolCallId: string;
-  readonly name: string;
-  readonly arguments: ControlObject;
-}
-
-export interface HostToolResult {
-  readonly callId: string;
-  readonly content: readonly ControlValue[];
-  readonly isError?: boolean;
 }

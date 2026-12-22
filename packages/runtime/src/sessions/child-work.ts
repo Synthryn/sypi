@@ -32,7 +32,7 @@ import type {
   Family,
 } from "./child-work-types.ts";
 /** How long closing the runtime waits for stopped children to record their end; later ones are recovered as unknown. */
-export const CHILD_STOP_BUDGET_MS = 5_000;
+const CHILD_STOP_BUDGET_MS = 5_000;
 /** Finished children kept per runtime for revival or a late question, oldest first out. */
 const RETAINED_MAX = 32;
 

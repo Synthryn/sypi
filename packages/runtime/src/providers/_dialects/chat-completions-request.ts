@@ -44,7 +44,7 @@ export type DeepSeekReasoningEffort = "low" | "high" | "max";
 export type MoonshotReasoningEffort = "low" | "high" | "max";
 export type CerebrasReasoningEffort = "none" | "low" | "medium" | "high";
 export type GroqReasoningEffort = "none" | "default" | "low" | "medium" | "high";
-export type GroqReasoningFormat = "parsed" | "hidden";
+type GroqReasoningFormat = "parsed" | "hidden";
 export type FireworksReasoningEffort =
   | "none"
   | "low"
@@ -55,7 +55,7 @@ export type FireworksReasoningEffort =
   | "adaptive"
   | boolean
   | number;
-export type FireworksReasoningHistory = "disabled" | "interleaved" | "preserved";
+type FireworksReasoningHistory = "disabled" | "interleaved" | "preserved";
 
 export interface CerebrasChatCompletionsSettings {
   readonly reasoningEffort?: CerebrasReasoningEffort;

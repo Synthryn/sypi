@@ -27,7 +27,7 @@ export interface PackedSubmission {
 }
 
 /** A stored turn, with the ids its tool cards are read under. */
-export interface SourceSubmission extends PackedSubmission {
+interface SourceSubmission extends PackedSubmission {
   readonly clientId: string;
   readonly submissionId: string;
 }

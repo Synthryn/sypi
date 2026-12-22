@@ -28,7 +28,7 @@ export interface BundleHook {
   readonly command: string;
   readonly timeoutSeconds: number;
 }
-export type BundleMcpServer =
+type BundleMcpServer =
   | {
       readonly name: string;
       readonly kind: "stdio";
@@ -38,7 +38,7 @@ export type BundleMcpServer =
       readonly env: Readonly<Record<string, string>>;
     }
   | { readonly name: string; readonly kind: "remote"; readonly url: string };
-export interface BundleSkill {
+interface BundleSkill {
   readonly name: string;
   readonly description: string;
 }

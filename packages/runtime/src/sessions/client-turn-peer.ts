@@ -85,7 +85,6 @@ export type ClientTurnProgress = ClientTurnDisplayIdentity & {
   readonly text: string;
 };
 
-export type { ClientTurnUsageCall } from "../usage/reported.ts";
 export interface ClientTurnUsage {
   readonly identity: EventHistoryIdentity;
   readonly submissionId: string;

@@ -15,7 +15,7 @@ export interface HistoryPort {
 }
 
 /** The journal keeps every message; a compaction only shortens what the model is sent. */
-export interface OwnTranscript {
+interface OwnTranscript {
   readonly turns: readonly TranscriptTurn[];
   /** Compactions of the model's context, oldest first. */
   readonly compactions: readonly { readonly replaced: number; readonly summary: string }[];

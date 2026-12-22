@@ -45,12 +45,7 @@ export interface ContributionRecord {
   readonly state: "described" | "eligible" | "draining" | "detached" | "disposed";
   readonly descriptor: ContributionDescriptor;
 }
-export type {
-  ContributionMutation,
-  ContributionMutationResult,
-  ContributionRegistryError,
-  ContributionRegistryResult,
-} from "../../../protocol/src/plugin-contribution-contract.ts";
+export type { ContributionRegistryResult } from "../../../protocol/src/plugin-contribution-contract.ts";
 
 function rejected(reason: ContributionRegistryError): ContributionRegistryResult {
   return { status: "rejected", reason };

@@ -103,7 +103,7 @@ function parseHistoryText(product: HistoryProduct, text: string): ImportedSessio
  * Names the product of a single-file session from its first records, so the library import
  * needs only the file. Anything that matches no format is refused rather than guessed.
  */
-export function detectHistoryProduct(text: string): HistoryProduct {
+function detectHistoryProduct(text: string): HistoryProduct {
   for (const raw of text.split("\n", 60)) {
     let value: unknown;
     try {

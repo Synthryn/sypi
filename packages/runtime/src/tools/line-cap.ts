@@ -16,10 +16,6 @@ export function setMaxLineChars(chars: number): void {
   maxLine = chars;
 }
 
-export function maxLineChars(): number {
-  return maxLine;
-}
-
 /** One line cut to the limit, ending in a marker that says how many characters were left out. */
 export function capLine(line: string): string {
   if (line.length <= maxLine) return line;

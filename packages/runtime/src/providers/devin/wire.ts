@@ -61,7 +61,7 @@ const object = (value: unknown): Json | undefined =>
 const stringOf = (value: unknown): string => (typeof value === "string" ? value : "");
 
 /** Ids replayed to a model host that caps them: kept inside the allowed alphabet and length. */
-export const toolId = (id: string): string => id.replace(/[^\w-]/gu, "_").slice(0, TOOL_ID_MAX);
+const toolId = (id: string): string => id.replace(/[^\w-]/gu, "_").slice(0, TOOL_ID_MAX);
 
 function uuidFrom(seed: string): string {
   const hex = createHash("sha256").update(seed).digest("hex");

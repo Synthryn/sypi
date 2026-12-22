@@ -1,4 +1,3 @@
-import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { conversationLimits } from "../storage/conversation.ts";
 
 interface TokenObservation {
@@ -66,9 +65,6 @@ export function estimateRequestTokensFromBytes(
     tokens: Math.ceil(bytes / 3),
     source: "local UTF-8 bytes / 3; media and provider framing approximate",
   };
-}
-export function estimateRequestTokens(body: ControlObject): TokenObservation {
-  return estimateRequestTokensFromBytes(Buffer.byteLength(JSON.stringify(body)));
 }
 export function assessContextCapacity(input: {
   readonly observation: TokenObservation;

@@ -288,7 +288,7 @@ function foundNothing(content: ControlValue): boolean {
  * full later, and a result that found nothing once the model has answered after it. Both depend only on
  * later records, so a result once left out stays left out and the sent prefix stays stable.
  */
-export function staleResults(
+function staleResults(
   records: readonly ConversationRecord[],
   projections: StaleProjections,
 ): Map<string, Exclude<StandInReason, "pruned">> {

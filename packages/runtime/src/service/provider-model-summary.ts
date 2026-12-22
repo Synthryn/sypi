@@ -22,7 +22,7 @@ const LONG_OUTPUT_MULTIPLIER = 1.5;
  * The windows a model offers with their prices and the warning to show before a larger one is
  * chosen: the standard one and, on Anthropic's own account, the extended one.
  */
-export function contextWindowOptions(
+function contextWindowOptions(
   model: ProviderModelInfo,
   provider: TierProvider | undefined,
 ): ContextWindowOption[] | undefined {

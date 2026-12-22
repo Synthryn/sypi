@@ -7,7 +7,7 @@ import type {
 } from "../../../protocol/src/meta-address.ts";
 import type { AddressAvailability, AddressEntry, AddressRun } from "./types.ts";
 
-export interface AddressWritePolicy {
+interface AddressWritePolicy {
   /**
    * `handler`: the kind's own `handler` does the write. `located-file`: the address names a real
    * file (`locate`) and the file tools (workspace scope) or the router (sandbox scope) write it.

@@ -322,7 +322,7 @@ export const actionResponse = (requestID: string, text: string, error: boolean) 
   actionResponse: { requestID, plainTextResponse: error ? { error: text } : { response: text } },
 });
 
-export interface CheckpointEntry {
+interface CheckpointEntry {
   readonly kind: "text" | "thinking" | "boundary";
   readonly key: string;
   readonly content: string;

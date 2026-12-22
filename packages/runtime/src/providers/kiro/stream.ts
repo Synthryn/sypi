@@ -9,7 +9,7 @@ import {
 } from "./endpoint.ts";
 import type { KiroGenerateRequest } from "./request.ts";
 
-export interface KiroUsage {
+interface KiroUsage {
   readonly input: number;
   readonly output: number;
   readonly cacheRead: number;

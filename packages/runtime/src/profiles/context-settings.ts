@@ -194,7 +194,7 @@ const isWhole = (value: unknown, min: number, max: number): boolean =>
   Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max;
 
 /** The per-model warning percents of the setting text; `undefined` when it is not `{"model":1..100}`. */
-export function parseModelThresholds(text: string): Readonly<Record<string, number>> | undefined {
+function parseModelThresholds(text: string): Readonly<Record<string, number>> | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);

@@ -33,7 +33,7 @@ import { AddressRuntime, type PluginAddressPort } from "./runtime.ts";
 import type { AddressRun } from "./types.ts";
 
 /** What a run may post when the person's setting has not been pushed yet. */
-export const DEFAULT_REPLIES_PER_MINUTE = 6;
+const DEFAULT_REPLIES_PER_MINUTE = 6;
 
 export interface AddressPorts {
   readonly jobs: JobManager;

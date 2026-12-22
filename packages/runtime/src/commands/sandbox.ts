@@ -94,11 +94,7 @@ export function sandboxRefusal(
  * Folders a sandboxed command may write besides the workspace: temp dirs and the caches package
  * managers and compilers keep in the home folder. Only existing ones are returned.
  */
-export function writableFolders(
-  root: string,
-  on: SandboxHost = host,
-  withRoot: boolean = true,
-): string[] {
+function writableFolders(root: string, on: SandboxHost = host, withRoot: boolean = true): string[] {
   const wanted = [
     ...(withRoot ? [root] : []),
     on.tmp,
@@ -118,7 +114,7 @@ export function writableFolders(
  */
 const GIT_EXEC_VECTORS = ["hooks", "config", "config.worktree", "commondir", "gitdir"];
 
-export interface GitAccess {
+interface GitAccess {
   /** The repository's git directories, parents first: git must write here (index, objects, refs). */
   readonly writable: string[];
   /** What inside them (and the `.git` file itself) stays read-only because git later runs it unsandboxed. */
@@ -186,7 +182,7 @@ function hooksPath(root: string, base: string): string | undefined {
  * The git directories of the repository that holds `root` (the root itself or a parent, as for a
  * subfolder workspace or an isolated worktree), found by reading `.git` rather than running git.
  */
-export function gitAccess(root: string, on: SandboxHost = host): GitAccess {
+function gitAccess(root: string, on: SandboxHost = host): GitAccess {
   const writable: string[] = [];
   const readOnly: string[] = [];
   const pinned: string[] = [];

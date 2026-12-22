@@ -1,5 +1,5 @@
 /** The ways a compaction can replace older history. */
-export const COMPACTION_METHODS = ["summary", "truncate", "snapcompact", "shake"] as const;
+const COMPACTION_METHODS = ["summary", "truncate", "snapcompact", "shake"] as const;
 export type CompactionMethodName = (typeof COMPACTION_METHODS)[number];
 
 /** The names of a `methodOrder` setting, in order; `undefined` when a name is unknown or repeated. */

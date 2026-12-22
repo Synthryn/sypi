@@ -11,7 +11,7 @@ import {
 } from "./child-work-types.ts";
 
 /** What a revived agent is asked when the person pressed Revive without writing anything. */
-export const REVIVE_PROMPT = "Continue where you stopped, and finish the task you were given.";
+const REVIVE_PROMPT = "Continue where you stopped, and finish the task you were given.";
 
 /**
  * Resumes a finished or stopped child as a new child record: a new admission of the same child

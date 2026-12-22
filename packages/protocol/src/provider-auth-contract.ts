@@ -45,10 +45,10 @@ export type ProviderAuthRequest =
       version: string;
       sha256: string;
     };
-export const CUSTOM_FILE_OPERATIONS = ["status", "reload", "open"] as const;
-export type CustomFileOperation = (typeof CUSTOM_FILE_OPERATIONS)[number];
+const CUSTOM_FILE_OPERATIONS = ["status", "reload", "open"] as const;
+type CustomFileOperation = (typeof CUSTOM_FILE_OPERATIONS)[number];
 /** What the providers file currently contributes; nothing here is a secret. */
-export interface CustomFileStatus {
+interface CustomFileStatus {
   enabled: boolean;
   path: string;
   /** Ids of the providers the file defines and the runtime accepted. */
@@ -56,10 +56,10 @@ export interface CustomFileStatus {
   /** Why an entry (or the file) was refused; the others still loaded. */
   problems: string[];
 }
-export const AGENT_OPERATIONS = ["status", "disclose", "install", "update", "remove"] as const;
-export type AgentOperation = (typeof AGENT_OPERATIONS)[number];
+const AGENT_OPERATIONS = ["status", "disclose", "install", "update", "remove"] as const;
+type AgentOperation = (typeof AGENT_OPERATIONS)[number];
 /** What a person is told before a provider's agent program is downloaded and run. */
-export interface AgentDisclosure {
+interface AgentDisclosure {
   version: string;
   platform: string;
   sourceUrl: string;
@@ -72,7 +72,7 @@ export interface AgentDisclosure {
   runs: string;
   executes: string;
 }
-export interface AgentState {
+interface AgentState {
   state: "missing" | "installed";
   /** The installed release. */
   version?: string;

@@ -32,9 +32,3 @@ export function imageMatchesType(bytes: Uint8Array, mimeType: string): boolean {
   // RIFF....WEBP
   return at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50);
 }
-
-/** Whether a `read` of this path names an image file by extension. */
-export function isImagePath(path: string): boolean {
-  const dot = path.lastIndexOf(".");
-  return dot !== -1 && imageMimeType(path.slice(dot)) !== undefined;
-}

@@ -10,7 +10,7 @@ const MAX_FRAME_BYTES = 24 * 1024 * 1024;
 const MAX_HEADER_BYTES = 128 * 1024;
 const DECODER = new TextDecoder();
 
-export class EventStreamError extends Error {
+class EventStreamError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "EventStreamError";

@@ -4,7 +4,7 @@ import type { PrivateRuntimeSnapshot } from "../../runtime/src/service/applicati
 import type { AskActivity, JobActivity } from "./run-activity.ts";
 
 /** One streamed transcript entry, independent of any UI toolkit. */
-export interface StreamEntry {
+interface StreamEntry {
   readonly id: string;
   readonly kind: "assistant" | "tool" | "reasoning" | "system";
   readonly status: "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -14,7 +14,7 @@ export interface StreamEntry {
   readonly error?: string;
 }
 
-export type RuntimeTranscriptEntry = (
+type RuntimeTranscriptEntry = (
   | StreamEntry
   | {
       readonly id: string;

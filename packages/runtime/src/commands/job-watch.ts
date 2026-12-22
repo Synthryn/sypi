@@ -2,7 +2,7 @@ import { StringDecoder } from "node:string_decoder";
 import { safe } from "./job-output.ts";
 
 /** Longest pattern a watch accepts, and the longest stretch of a line it is tried on. */
-export const MAX_WATCH_PATTERN = 120;
+const MAX_WATCH_PATTERN = 120;
 const MAX_WATCH_LINE = 400;
 const QUANTIFIERS = "+*{";
 

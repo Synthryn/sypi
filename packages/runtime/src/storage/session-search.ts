@@ -15,7 +15,7 @@ export interface SessionSearchLimits {
   readonly budget: number;
 }
 /** Most hits a search keeps; the caller pages inside them. */
-export const SESSION_SEARCH_HITS = 2000;
+const SESSION_SEARCH_HITS = 2000;
 const SNIPPET_CHARS = 240;
 
 export interface SessionSearchRequest {
@@ -36,13 +36,13 @@ export interface SessionSearchRequest {
   readonly maxHits?: number;
 }
 
-export interface SessionSearchHit {
+interface SessionSearchHit {
   readonly sessionId: string;
   readonly kind: "user" | "assistant" | "tool";
   readonly text: string;
 }
 
-export interface SessionSearchTotals {
+interface SessionSearchTotals {
   readonly sessions: number;
   readonly messages: number;
   readonly toolCalls: number;

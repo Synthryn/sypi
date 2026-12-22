@@ -122,9 +122,6 @@ export function proxyFor(
   return parseProxy(value, label);
 }
 
-/** Host and port only: safe to log. */
-export const describeProxy = (proxy: URL) => `${proxy.protocol}//${proxy.host}`;
-
 /** Why a connection was never made, from its error code; undefined for any other failure. */
 export function unreachedReason(code: string | undefined): string | undefined {
   return code === "ECONNREFUSED"

@@ -415,7 +415,7 @@ export function decodeConversationRecord(record: StoredConversationRecord): Conv
 }
 
 /** What a tool call and its result said, as text any provider can read. */
-export function toolResultText(content: unknown): string {
+function toolResultText(content: unknown): string {
   // A read image's bytes are not text; the note that it was read stays.
   const shown = !isPlainObject(content)
     ? content

@@ -65,7 +65,7 @@ interface ToolConsentEffect {
   readonly everyCall?: true;
 }
 /** Set only when a person answered "no"; other refusals keep the bare "not-authorized". */
-export const DENIED_BY_PERSON = "denied-by-person";
+const DENIED_BY_PERSON = "denied-by-person";
 const deniedByPerson = new WeakSet<object>();
 export const markDeniedByPerson = (context: object) => void deniedByPerson.add(context);
 

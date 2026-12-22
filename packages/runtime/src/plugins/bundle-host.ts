@@ -34,7 +34,7 @@ export interface BundleMcpSink {
   remove(id: string): Promise<unknown>;
 }
 
-export interface BundleView {
+interface BundleView {
   readonly bundle: Bundle;
   /** `enabled` only while the stored consent matches the bundle's contents exactly. */
   readonly state: "disabled" | "enabled";
@@ -42,7 +42,7 @@ export interface BundleView {
   readonly changed: boolean;
 }
 
-export type BundleResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+type BundleResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 export interface BundleHost {
   /** Reads the folders; runs and connects nothing. */

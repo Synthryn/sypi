@@ -108,10 +108,10 @@ export class KiroAuthError extends Error {
   }
 }
 
-export const KIRO_BUILDER_ID_START_URL = "https://view.awsapps.com/start";
-export const KIRO_BUILDER_ID_REGION = "us-east-1";
+const KIRO_BUILDER_ID_START_URL = "https://view.awsapps.com/start";
+const KIRO_BUILDER_ID_REGION = "us-east-1";
 /** Kiro's auth service behind Google/GitHub sign-in; it needs no client registration. */
-export const KIRO_SOCIAL_AUTH_URL = "https://prod.us-east-1.auth.desktop.kiro.dev";
+const KIRO_SOCIAL_AUTH_URL = "https://prod.us-east-1.auth.desktop.kiro.dev";
 const SOCIAL_CLIENT_ID = "Kiro-CLI";
 /** The profile the Kiro CLI assigns a social account that lists none. */
 export const KIRO_SOCIAL_DEFAULT_PROFILE_ARN =
@@ -191,7 +191,7 @@ const profileHeaders = (token: string): Record<string, string> => ({
 });
 
 /** The region a Kiro profile ARN routes to, or undefined when the value is not a profile ARN. */
-export function kiroProfileRegion(arn: unknown): string | undefined {
+function kiroProfileRegion(arn: unknown): string | undefined {
   return typeof arn === "string" ? PROFILE_ARN.exec(arn)?.[1] : undefined;
 }
 
@@ -384,7 +384,7 @@ export async function beginKiroLogin(
 }
 
 /** Profiles the bearer sees across `regions`, de-duplicated by ARN. */
-export async function listKiroProfiles(
+async function listKiroProfiles(
   token: string,
   regions: readonly string[],
   deps: KiroLoginDeps,

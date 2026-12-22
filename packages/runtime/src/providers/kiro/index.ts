@@ -141,7 +141,7 @@ const STATUS: Readonly<Record<KiroErrorKind, number>> = {
 };
 
 /** The HTTP status a dialect classifies a failed turn by. */
-export function kiroFailure(error: unknown): Response | undefined {
+function kiroFailure(error: unknown): Response | undefined {
   if (error instanceof KiroAuthError) return errorResponse(401, error.message);
   if (!(error instanceof KiroError)) return undefined;
   const status =

@@ -160,7 +160,7 @@ function skipWrapperOptions(words: readonly string[], options: WrapperOptions): 
  * Strips leading `VAR=value` words and wrapper programs, with their options and option values, from
  * one piece. A wrapper option it does not know yields a piece headed `UNRECOGNISED_WRAPPER`.
  */
-export function normalizePiece(piece: readonly string[]): string[] {
+function normalizePiece(piece: readonly string[]): string[] {
   let words = [...piece];
   for (;;) {
     while (words[0] !== undefined && ASSIGNMENT.test(words[0])) words.shift();

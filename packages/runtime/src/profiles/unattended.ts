@@ -13,7 +13,7 @@ export interface UnattendedRuns {
   readonly packages?: readonly string[];
 }
 
-export const MAX_UNATTENDED_GRANTS = 64;
+const MAX_UNATTENDED_GRANTS = 64;
 export const READ_ONLY_RUNS: UnattendedRuns = Object.freeze({
   mode: "read-only",
   grantIds: Object.freeze([]),
@@ -37,7 +37,7 @@ export function isUnattendedRuns(value: unknown): value is UnattendedRuns {
 }
 
 /** The name a package goes by in `UnattendedRuns.packages`. */
-export const unattendedPackageKey = (origin: string, id: string): string => `${origin}/${id}`;
+const unattendedPackageKey = (origin: string, id: string): string => `${origin}/${id}`;
 
 /** Whether a wake from this package may run unattended under `runs`. */
 export const allowsUnattendedPackage = (

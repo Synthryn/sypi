@@ -32,7 +32,7 @@ const TEXT_CHARS = 16_000;
 /** A page with fewer characters of text than this is taken to be a scan. */
 const SCANNED_CHARS = 1;
 
-export interface PdfPageImage {
+interface PdfPageImage {
   readonly page: number;
   readonly mimeType: "image/png";
   /** Base64 PNG bytes. */

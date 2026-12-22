@@ -1,4 +1,4 @@
-export type McpAccess = "off" | "ask" | "on";
+type McpAccess = "off" | "ask" | "on";
 
 /** The user's choices for what an MCP server may reach in the client. */
 export interface McpClientPolicy {

@@ -33,7 +33,7 @@ function record(key: string, revision: string): Seen {
 }
 
 /** The agent has seen lines `from` to `to` (zero-based, `to` exclusive) of the file at this revision. */
-export function noteSeen(key: string, revision: string, from: number, to: number): void {
+function noteSeen(key: string, revision: string, from: number, to: number): void {
   const entry = record(key, revision);
   entry.spans = merge([...entry.spans, [from, to]]);
 }

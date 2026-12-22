@@ -156,7 +156,7 @@ function hasVerifiedPlaintextAssistant(record: ConversationRecord): boolean {
 }
 
 /** What a tool result says in place of an image the provider cannot be given. */
-export const TOOL_IMAGE_NOT_SENT = "not sent: this provider cannot receive images in tool results";
+const TOOL_IMAGE_NOT_SENT = "not sent: this provider cannot receive images in tool results";
 const TOOL_IMAGE_WITHHELD = "not sent: this profile withholds images (context.imageInput)";
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/u;
 

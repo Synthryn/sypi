@@ -68,7 +68,7 @@ export function list(
   }
   return true;
 }
-export function environment(value: unknown): boolean {
+function environment(value: unknown): boolean {
   return (
     object(value) &&
     Object.entries(value).every(

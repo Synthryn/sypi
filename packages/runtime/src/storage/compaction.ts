@@ -252,7 +252,7 @@ function readAttempts(
     .all(...scopeValues(scope), scope.submissionId, requestId) as { payload: string }[];
   return rows.map((row) => decodeAttempt(row.payload));
 }
-export function readLatestCompaction(
+function readLatestCompaction(
   database: DatabaseSync,
   scope: ConversationScope,
 ): CompactionCheckpoint | undefined {

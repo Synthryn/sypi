@@ -8,7 +8,7 @@ import {
 } from "./endpoint.ts";
 import type { KiroThinkingControl } from "./request.ts";
 
-export interface KiroModel extends ProviderModelInfo {
+interface KiroModel extends ProviderModelInfo {
   /** Present when the model takes a thinking effort; feed it to the request builder. */
   readonly thinkingControl?: KiroThinkingControl;
 }

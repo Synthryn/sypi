@@ -42,24 +42,10 @@ export { serializeChatCompletionsRequestBody } from "./chat-completions-body.ts"
 export { validateChatCompletionsOptionsForModel } from "./chat-completions-models.ts";
 export type {
   CapturedChatCompletionsOptions,
-  CerebrasChatCompletionsSettings,
-  CerebrasReasoningEffort,
   ChatCompletionsOptions,
   ChatCompletionsSelection,
-  ChatCompletionsService,
-  CoreWeaveChatCompletionsSettings,
-  DeepSeekReasoningEffort,
   FireworksChatCompletionsSettings,
-  FireworksReasoningEffort,
-  FireworksReasoningHistory,
   GroqChatCompletionsSettings,
-  LocalChatCompletionsSettings,
-  GroqReasoningEffort,
-  GroqReasoningFormat,
-  MoonshotChatCompletionsSettings,
-  MoonshotReasoningEffort,
-  NovitaChatCompletionsSettings,
-  OpenRouterChatCompletionsSettings,
 } from "./chat-completions-request.ts";
 
 const ENDPOINTS: Record<Exclude<ChatCompletionsService, "local" | SimpleChatService>, string> = {

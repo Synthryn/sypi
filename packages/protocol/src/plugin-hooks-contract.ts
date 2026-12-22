@@ -833,8 +833,8 @@ export function capturePluginHookOutput(
 }
 
 /** Copy only already-validated contract values; no plugin object references survive admission. */
-export function copyPluginHookValue<T>(value: T): T;
-export function copyPluginHookValue(value: unknown): unknown {
+function copyPluginHookValue<T>(value: T): T;
+function copyPluginHookValue(value: unknown): unknown {
   if (Array.isArray(value))
     return Object.freeze(value.map((item: unknown) => copyPluginHookValue(item)));
   if (value !== null && typeof value === "object") {

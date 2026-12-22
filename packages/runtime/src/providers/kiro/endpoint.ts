@@ -15,7 +15,7 @@ const TARGETS: Readonly<Record<KiroOperation, string>> = {
   ListAvailableModels: "KiroControlPlaneBearerService.ListAvailableModels",
 };
 
-export function isKiroRegion(value: unknown): value is string {
+function isKiroRegion(value: unknown): value is string {
   return typeof value === "string" && REGION.test(value);
 }
 
@@ -25,7 +25,7 @@ export function kiroRuntimeUrl(region: string): string {
   return `https://runtime.${region}.kiro.dev/`;
 }
 
-export function kiroManagementUrl(region: string): string {
+function kiroManagementUrl(region: string): string {
   if (!isKiroRegion(region))
     throw new KiroError("request", `Invalid Kiro region: ${String(region)}`);
   return `https://management.${region}.kiro.dev/`;
@@ -95,7 +95,7 @@ const str = (value: unknown): string | undefined =>
   typeof value === "string" && value ? value : undefined;
 
 /** Classify a non-2xx response body (AWS JSON error shape) without echoing credentials. */
-export function kiroErrorFromBody(status: number, bodyText: string): KiroError {
+function kiroErrorFromBody(status: number, bodyText: string): KiroError {
   let payload: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(bodyText);

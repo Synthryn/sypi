@@ -40,7 +40,7 @@ export interface SessionCatalogCohort {
   readonly args: readonly (string | number | null)[];
   readonly sequenceCut: string;
 }
-export class SessionCatalogChangedError extends Error {
+class SessionCatalogChangedError extends Error {
   constructor() {
     super("session catalogue changed; refresh required");
     this.name = "SessionCatalogChangedError";

@@ -11,7 +11,7 @@ export interface KiroThinkingControl {
   readonly suppressWhenOff: boolean;
 }
 
-export interface KiroToolUse {
+interface KiroToolUse {
   readonly name: string;
   readonly toolUseId: string;
   readonly input: unknown;
@@ -49,7 +49,7 @@ interface KiroHistoryEntry {
   };
 }
 
-export type KiroModelFields =
+type KiroModelFields =
   | {
       readonly thinking: { readonly type: "adaptive"; readonly display: "summarized" };
       readonly output_config: { readonly effort: string };

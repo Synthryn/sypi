@@ -11,7 +11,7 @@ export const sessionRegistryDirectory = (stateDirectory: string): string =>
   join(stateDirectory, "plugin-hosts");
 
 /** When `pid` started, as `ps` prints it; empty when it is gone. Identifies a process across pid reuse. */
-export function startOf(pid: number): string {
+function startOf(pid: number): string {
   try {
     return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
       encoding: "utf8",

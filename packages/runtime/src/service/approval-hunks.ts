@@ -14,7 +14,7 @@ interface HunkLine {
  * One reviewable change: `before[oldStart, oldEnd)` becomes `after[newStart, newEnd)`. The lines
  * carry the context drawn around it and any unchanged lines between its changes.
  */
-export interface Hunk {
+interface Hunk {
   readonly oldStart: number;
   readonly oldEnd: number;
   readonly newStart: number;

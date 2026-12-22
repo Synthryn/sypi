@@ -8,7 +8,7 @@ const TEN_YEARS_SECONDS = 10 * 365 * 86_400;
 const MAX_BODY = 65_536;
 
 /** Host header the plan's endpoints (sign-in, key, models, responses) ask every client to send. */
-export const MUSE_CODE_HEADERS = { "x-api-version": API_VERSION } as const;
+const MUSE_CODE_HEADERS = { "x-api-version": API_VERSION } as const;
 
 /** Seconds until a JWT key expires; keys that are not JWTs, or carry no expiry, never expire. */
 function keyLifetimeSeconds(key: string, nowMs: number): number {

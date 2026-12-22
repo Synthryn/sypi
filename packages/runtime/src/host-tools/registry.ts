@@ -10,7 +10,7 @@ import { toolCallResult } from "../mcp/catalogue-validation.ts";
 import { notify } from "../service/application/rpc-frames.ts";
 import { parseHostToolDeclarations } from "./validate.ts";
 
-export const HOST_TOOL_GONE = "the program that provided this tool is no longer connected";
+const HOST_TOOL_GONE = "the program that provided this tool is no longer connected";
 
 /** What a settled call gives the model; `cancelled` is a turn abort. */
 export type HostToolOutcome =

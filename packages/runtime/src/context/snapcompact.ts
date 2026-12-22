@@ -44,7 +44,7 @@ export const CELL_WIDTH = 7;
 export const CELL_HEIGHT = 12;
 export const MARGIN = 6;
 /** Base64 characters of all frames of one checkpoint: the whole request must fit one control frame. */
-export const MAX_FRAME_CHARS = 450_000;
+const MAX_FRAME_CHARS = 450_000;
 
 /** The 12 row bytes of each printable ASCII character. */
 export const GLYPHS: ReadonlyMap<string, readonly number[]> = new Map(

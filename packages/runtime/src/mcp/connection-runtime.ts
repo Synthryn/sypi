@@ -113,7 +113,7 @@ const httpLimits = (budget: McpBudget) => ({
   maxLifetimeMs: budget.sessionMs,
 });
 
-/** Only the private user Connect action calls connect. Reading/saving settings never does. */
+/** Reading or saving settings never connects. */
 export class McpConnectionRuntime {
   readonly #connections = new Map<string, Connection>();
   /** This runtime's own client side of each connection it holds. */

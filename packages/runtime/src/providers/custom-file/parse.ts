@@ -5,11 +5,7 @@ import type { ProviderModelInfo } from "../_shared/model-info.ts";
 import { CUSTOM_PRESETS } from "./presets.ts";
 
 /** The wire kinds a custom endpoint may speak; each maps to a dialect the runtime already has. */
-export const CUSTOM_KINDS = [
-  "openai-compatible",
-  "anthropic-compatible",
-  "responses-compatible",
-] as const;
+const CUSTOM_KINDS = ["openai-compatible", "anthropic-compatible", "responses-compatible"] as const;
 export type CustomKind = (typeof CUSTOM_KINDS)[number];
 
 /** Where an entry's key comes from; the file never holds the key itself. */

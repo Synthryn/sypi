@@ -426,7 +426,6 @@ async function loadPrivateFixtureProvider(
 /** A signalled runtime that has not released its socket by then exits anyway; the lease dies with it. */
 const SHUTDOWN_GRACE_MS = 15_000;
 
-/** Before ready only plugin hosts need shutting down, and they die with this process. */
 const abandon = () => process.exit(1);
 
 /**

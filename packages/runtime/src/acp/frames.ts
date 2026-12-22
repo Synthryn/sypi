@@ -30,7 +30,7 @@ export type AcpContent =
     }
   | { readonly type: "terminal"; readonly terminalId: string };
 
-export interface AcpLocation {
+interface AcpLocation {
   readonly path: string;
   readonly line?: number;
 }

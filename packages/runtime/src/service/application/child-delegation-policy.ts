@@ -4,12 +4,12 @@ import { exactKeys, isRecord } from "./rpc-frames.ts";
 
 /** Reasoning efforts from least to most; a per-spawn cap compares positions in this list. */
 export const EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-export type EffortName = (typeof EFFORT_ORDER)[number];
+type EffortName = (typeof EFFORT_ORDER)[number];
 const STRENGTHS = ["low", "balanced", "high"] as const;
 export type DelegationStrength = (typeof STRENGTHS)[number];
 
 /** A model the user approved for agents to pick when delegating. */
-export interface AllowedChildModel extends ChildModelRef {
+interface AllowedChildModel extends ChildModelRef {
   /** Efforts an agent may ask for on it; empty means the role's own effort only. */
   readonly efforts: readonly EffortName[];
 }

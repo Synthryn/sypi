@@ -36,7 +36,7 @@ export interface McpPort {
 }
 
 /** Text as the model reads it; a binary blob is a one-line summary. */
-export function renderResource(contents: readonly McpResourceContent[]): string {
+function renderResource(contents: readonly McpResourceContent[]): string {
   return contents
     .map((part) => {
       if (part.text !== undefined) return part.text;

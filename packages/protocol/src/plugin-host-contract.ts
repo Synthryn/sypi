@@ -299,7 +299,7 @@ export interface PluginHostToolNestedValue {
  * nothing is sent now. `instructions` (up to 1024 characters) steer the summary. Answers `requested`, or
  * `unavailable` when no such session is open.
  */
-export interface PluginHostSessionCompact {
+interface PluginHostSessionCompact {
   readonly kind: "session.compact";
   readonly instructions?: string;
 }
@@ -308,7 +308,7 @@ export interface PluginHostSessionCompact {
  * when untitled); with it the title is replaced and the answer is `requested`, or `unavailable` when the
  * session has no saved messages yet.
  */
-export interface PluginHostSessionName {
+interface PluginHostSessionName {
   readonly kind: "session.name";
   readonly name?: string;
 }

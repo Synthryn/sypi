@@ -49,7 +49,7 @@ export interface PeerInfo {
 }
 
 /** Another SyPi window attached to this runtime. */
-export interface PeerClient {
+interface PeerClient {
   readonly id: string;
   readonly sessionId: string;
   readonly status: "running" | "idle";
@@ -652,9 +652,6 @@ export function renderTranscript(
   return lineRange(fitted, address.range);
 }
 
-/** One past-session search; the port maps it onto the profile's own sessions only. */
-export type { SessionSearchRequest, SessionSearchResult } from "../storage/session-search.ts";
-
 export interface SessionsPort {
   /** Searches the profile's saved sessions, private ones left out; text in the result is masked. */
   search(profileId: string, request: SessionSearchRequest): Promise<SessionSearchResult>;
@@ -679,7 +676,7 @@ const UNIT_MS: Record<string, number> = {
 };
 
 /** A time as an ISO date or date-time, or as how long ago (`90m`, `7d`, `2w`). */
-export function parseWhen(key: string, raw: string, now = Date.now()): number {
+function parseWhen(key: string, raw: string, now = Date.now()): number {
   const relative = RELATIVE.exec(raw);
   const ms = relative
     ? now - Number(relative[1]) * (UNIT_MS[relative[2] as string] as number)

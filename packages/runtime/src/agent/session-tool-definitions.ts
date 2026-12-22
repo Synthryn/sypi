@@ -158,14 +158,14 @@ export const COMMAND_INTERACTIVE_PROPERTY: ControlObject = {
 };
 
 /** The `command` tool's `nonInteractive` property: a per-call choice about the no-prompt environment. */
-export const COMMAND_NON_INTERACTIVE_PROPERTY: ControlObject = {
+const COMMAND_NON_INTERACTIVE_PROPERTY: ControlObject = {
   type: ["boolean", "null"],
   description:
     "false starts this command without the no-pager, no-editor, no-prompt environment (for a tool that needs its own pager or terminal behaviour); true forces it; null uses the configured default.",
 };
 
 /** The `command` tool's `timeoutSeconds` property: a per-call time limit, lowered to the configured ceiling. */
-export const COMMAND_TIMEOUT_PROPERTY: ControlObject = {
+const COMMAND_TIMEOUT_PROPERTY: ControlObject = {
   type: ["integer", "null"],
   minimum: 1,
   description:

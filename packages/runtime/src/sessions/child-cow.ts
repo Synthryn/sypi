@@ -29,7 +29,7 @@ export function ovnfsPath(
 }
 
 /** Why `ovnfsPath` found nothing, naming the configured path when there is one. */
-export const ovnfsMissing = (configured: string): string =>
+const ovnfsMissing = (configured: string): string =>
   configured === ""
     ? "ovnfs is not installed; copy-on-write isolation needs it"
     : `ovnfs.path ${JSON.stringify(configured)} is not an executable file; copy-on-write isolation needs it`;

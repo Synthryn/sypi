@@ -13,13 +13,13 @@ import { storedAttachments } from "./stored-attachments.ts";
  * masked) and, under `files/`, snapshots of the workspace files the turns attached. It carries
  * no credential, account, provider state or id of its source's runtime.
  */
-export const PACK_FORMAT = "sypi-session-pack";
-export const PACK_VERSION = 2;
+const PACK_FORMAT = "sypi-session-pack";
+const PACK_VERSION = 2;
 /** Version 1 folded each turn's tool rounds into one assistant message; it still opens. */
 const FOLDED_VERSION = 1;
 
 /** Paths whose content never enters a pack, besides the user's own secret-file globs. */
-export const CREDENTIAL_GLOBS: readonly string[] = [
+const CREDENTIAL_GLOBS: readonly string[] = [
   ".env*",
   "*.env",
   ".npmrc",
@@ -43,13 +43,13 @@ export const CREDENTIAL_GLOBS: readonly string[] = [
 const MAX_ENTRIES = 5_000;
 const OMITTED = "[omitted: credential file]";
 
-export interface PackFileEntry {
+interface PackFileEntry {
   readonly path: string;
   readonly sha256: string;
   readonly bytes: number;
 }
 
-export interface PackManifest {
+interface PackManifest {
   readonly format: typeof PACK_FORMAT;
   readonly version: typeof PACK_VERSION;
   readonly sourceSessionId: string;
@@ -188,7 +188,7 @@ function maskStrings(redactor: Redactor, value: unknown): unknown {
 }
 
 /** Whether `path` (workspace-relative or absolute) must never be packed. */
-export function isCredentialPath(
+function isCredentialPath(
   path: string,
   secretFiles: readonly string[],
   privateRoots: readonly string[],

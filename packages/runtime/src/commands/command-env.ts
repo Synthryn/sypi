@@ -36,7 +36,7 @@ const NO_EDITOR =
  * credential or ssh prompt, no colour. `CI` is deliberately not set: tools treat it as "warnings are
  * errors" and change what they run, which is not this setting's job.
  */
-export const NON_INTERACTIVE_ENVIRONMENT: Readonly<Record<string, string>> = Object.freeze({
+const NON_INTERACTIVE_ENVIRONMENT: Readonly<Record<string, string>> = Object.freeze({
   PAGER: "cat",
   GIT_PAGER: "cat",
   MANPAGER: "cat",
@@ -68,10 +68,6 @@ let settings: CommandEnvSettings = Object.freeze({ nonInteractive: true, direnv:
 /** Installs the process-wide choices; set once at start. */
 export function setCommandEnvSettings(next: Partial<CommandEnvSettings>): void {
   settings = Object.freeze({ ...settings, ...next });
-}
-
-export function commandEnvSettings(): CommandEnvSettings {
-  return settings;
 }
 
 /** The defaults a command gets: the call's own choice wins over the setting. */
@@ -122,7 +118,7 @@ export const direnvSecrets = new DirenvSecrets();
 export type AgentDirenv = Omit<DirenvPorts, "signal"> & { readonly environment: DirenvEnvironment };
 
 /** The nearest `.envrc` at or above `directory`, the way direnv looks for it. */
-export function findEnvrc(directory: string): string | undefined {
+function findEnvrc(directory: string): string | undefined {
   const root = parse(directory).root;
   for (let dir = directory; ; dir = dirname(dir)) {
     const candidate = join(dir, ".envrc");

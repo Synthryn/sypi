@@ -4,8 +4,8 @@ import type { OutputWindow } from "./job-output.ts";
 import type { LineWatch } from "./job-watch.ts";
 import type { OwnedCommandInput, OwnedCommandResult } from "./process-runner.ts";
 
-export const JOB_STATUSES = ["running", "exited", "failed", "cancelled", "timed_out"] as const;
-export type JobStatus = (typeof JOB_STATUSES)[number];
+const JOB_STATUSES = ["running", "exited", "failed", "cancelled", "timed_out"] as const;
+type JobStatus = (typeof JOB_STATUSES)[number];
 
 /** What a client or the model may read about a job; output only ever leaves redacted. */
 export interface JobSnapshot {

@@ -115,7 +115,7 @@ export function setCommandSafety(settings: Partial<CommandSafetySettings>): void
   commandSafetySettings = Object.freeze({ ...commandSafetySettings, ...settings });
 }
 
-export function commandSplitAnd(): boolean {
+function commandSplitAnd(): boolean {
   return commandSafetySettings.splitAnd;
 }
 

@@ -12,7 +12,7 @@ export interface Ref {
   readonly t: "r";
   readonly n: number;
 }
-export interface Op {
+interface Op {
   readonly t: "o";
   readonly v: string;
 }

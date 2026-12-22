@@ -115,7 +115,7 @@ export function bindCompactionHost(journal: OpenJournal, host: CompactionHost): 
 }
 
 /** Whether `model` is known to read images; `undefined` when no host is bound to the journal. */
-export const modelReadsImages = (journal: OpenJournal, model: string): boolean | undefined =>
+const modelReadsImages = (journal: OpenJournal, model: string): boolean | undefined =>
   hosts.get(journal)?.readsImages?.(model);
 
 /** Whether a snapcompact checkpoint reaches the model as its stored source text rather than as frames; projection and preflight share this. */

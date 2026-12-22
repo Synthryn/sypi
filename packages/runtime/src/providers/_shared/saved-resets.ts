@@ -11,12 +11,7 @@ export interface SavedResets {
   credits: SavedReset[];
 }
 
-export const SPEND_OUTCOMES = [
-  "reset",
-  "already_redeemed",
-  "no_credit",
-  "nothing_to_reset",
-] as const;
+const SPEND_OUTCOMES = ["reset", "already_redeemed", "no_credit", "nothing_to_reset"] as const;
 export type SpendOutcome = (typeof SPEND_OUTCOMES)[number];
 
 /** A provider's spend answer: one of the four known outcomes, or the failure code it gave. */

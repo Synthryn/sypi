@@ -1,7 +1,7 @@
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 
 /** `value` with each string leaf (object keys excepted) replaced by `change`, in document order. */
-export function mapStrings(value: ControlValue, change: (text: string) => string): ControlValue {
+function mapStrings(value: ControlValue, change: (text: string) => string): ControlValue {
   if (typeof value === "string") return change(value);
   if (Array.isArray(value)) return value.map((item) => mapStrings(item, change));
   if (value !== null && typeof value === "object") {

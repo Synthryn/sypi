@@ -24,7 +24,6 @@ export const META_KINDS = {
   reply: "write Markdown to post a progress reply to the user without ending your turn",
   mcp: "MCP resources: @mcp/[<server>/]<percent-encoded uri>; each read needs the server's consent",
 } as const;
-export type MetaKind = keyof typeof META_KINDS;
 export const META_KIND_NAMES: readonly string[] = Object.keys(META_KINDS);
 
 /**
@@ -172,7 +171,7 @@ function decode(text: string): string {
 }
 
 /** The message for a first segment that names no kind. */
-export function unknownKindMessage(name: string, kinds: readonly string[]): string {
+function unknownKindMessage(name: string, kinds: readonly string[]): string {
   return `unknown address kind "${name}"; kinds: ${kinds.join(", ")}. A file named like that is @./${name}`;
 }
 
@@ -241,7 +240,7 @@ export function formatMetaAddress(address: MetaAddress): string {
 }
 
 /** `range` in its `:lines[:raw]` text; empty when it selects nothing. */
-export function formatRange(range: MetaRange): string {
+function formatRange(range: MetaRange): string {
   const lines = range.parts
     .map((part) =>
       "tail" in part

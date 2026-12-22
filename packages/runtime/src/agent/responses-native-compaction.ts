@@ -16,7 +16,7 @@ import { reportedUsage, settleProviderUsage, type RecordUsage } from "../usage/r
 import { timeRequest } from "../usage/request-timing.ts";
 
 /** How long the compact request may run before the local summary takes over. */
-export const NATIVE_COMPACT_DEADLINE_MS = 120_000;
+const NATIVE_COMPACT_DEADLINE_MS = 120_000;
 
 /** Only the API-key OpenAI route has the V1 endpoint; xai, azure, meta and the subscription backend do not. */
 export const supportsNativeCompaction = (selection: ResponsesSelection): boolean =>
@@ -83,7 +83,7 @@ export const replanConsent = (error: ContextBlockedError): ReplanConsent => ({
 });
 
 /** The last `compaction` (with encrypted content) or `compaction_summary` item of a compact reply; anything else is a failure. */
-export function nativeCompactionItem(reply: unknown): ControlObject | undefined {
+function nativeCompactionItem(reply: unknown): ControlObject | undefined {
   const output = (reply as { readonly output?: unknown } | null)?.output;
   if (!Array.isArray(output)) return undefined;
   for (let index = output.length - 1; index >= 0; index--) {
@@ -100,7 +100,7 @@ export function nativeCompactionItem(reply: unknown): ControlObject | undefined 
 }
 
 /** What the checkpoint says in text: the provider holds the history, and a different account or model cannot read it. */
-export const NATIVE_STUB_TEXT =
+const NATIVE_STUB_TEXT =
   "[Older conversation was compacted by the provider. That state is readable only with the account and model that made it, so for any other the user prompts below are what remains.]";
 
 /**

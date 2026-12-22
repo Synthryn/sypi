@@ -1,7 +1,7 @@
 import { finiteNumber, record } from "../_shared/limit-windows.ts";
 
 /** What one catalog says about one model; an absent field means the catalog did not say. */
-export interface CatalogReasoning {
+interface CatalogReasoning {
   efforts: string[];
   thinking: ("on" | "off")[];
   budgetMin?: number;
@@ -26,7 +26,7 @@ export type CatalogBucket = Record<string, CatalogModel>;
 /** Provider key (OpenRouter: vendor prefix) → model id → facts. */
 export type CatalogData = Record<string, CatalogBucket>;
 
-export const MAX_MODELS_PER_PROVIDER = 5000;
+const MAX_MODELS_PER_PROVIDER = 5000;
 const MAX_TOKENS = 10_000_000;
 const MAX_EFFORTS = 16;
 const ID = /^[\x21-\x7e]{1,160}$/u;

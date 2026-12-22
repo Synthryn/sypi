@@ -35,7 +35,7 @@ interface PluginManifestRuntime {
   readonly managed: boolean;
 }
 
-export interface PluginManifestCommand {
+interface PluginManifestCommand {
   readonly id: string;
   readonly name: string;
   readonly description: string;

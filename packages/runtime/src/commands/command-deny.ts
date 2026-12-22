@@ -19,7 +19,7 @@ export function matchesArgvPrefix(piece: readonly string[], pattern: string): bo
 const REASON_SEPARATOR = "=>";
 
 /** One deny entry: `git push` alone, or `git push => use the review branch instead`. */
-export function parseDenyEntry(entry: string): { pattern: string; reason?: string } {
+function parseDenyEntry(entry: string): { pattern: string; reason?: string } {
   const at = entry.indexOf(REASON_SEPARATOR);
   if (at === -1) return { pattern: entry.trim() };
   const reason = entry.slice(at + REASON_SEPARATOR.length).trim();

@@ -8,7 +8,7 @@ import type { CatalogSource } from "./types.ts";
 
 const MiB = 1024 * 1024;
 export const CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
-export const FETCH_DEADLINE_MS = 10_000;
+const FETCH_DEADLINE_MS = 10_000;
 
 interface SourceSpec {
   readonly url: string;
@@ -25,7 +25,7 @@ const SPECS: Record<CatalogSource, SourceSpec> = {
   },
 };
 
-export interface CachedCatalog {
+interface CachedCatalog {
   readonly fetchedAt: number;
   readonly etag?: string;
   readonly data: CatalogData;

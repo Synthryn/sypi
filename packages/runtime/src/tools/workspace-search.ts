@@ -123,7 +123,7 @@ export type WorkspaceSearchResult = {
   readonly nextOffset?: number;
 };
 
-export type SearchMatch = {
+type SearchMatch = {
   readonly path: string;
   readonly offset: number;
   /** Present for regular-expression, case-insensitive and context searches. */

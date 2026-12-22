@@ -56,9 +56,7 @@ const PRIVATE_PATH =
 const SHOWN_PATH = 48;
 
 /** The first private path in `text` and its 1-based line, or undefined when there is none. */
-export function privatePath(
-  text: string,
-): { readonly line: number; readonly path: string } | undefined {
+function privatePath(text: string): { readonly line: number; readonly path: string } | undefined {
   const found = PRIVATE_PATH.exec(text);
   if (found === null) return undefined;
   const path = found[0].replace(/^[\s"'(=@<[`]/u, "");

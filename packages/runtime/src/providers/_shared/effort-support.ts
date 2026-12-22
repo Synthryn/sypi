@@ -191,7 +191,7 @@ export function rememberingEffort(
 const opened = new Map<string, EffortSupport>();
 
 /** The one store of a state directory, shared by every turn of the runtime. */
-export function effortSupportIn(stateDirectory: string): EffortSupport {
+function effortSupportIn(stateDirectory: string): EffortSupport {
   let support = opened.get(stateDirectory);
   if (support === undefined) {
     support = openEffortSupport(join(stateDirectory, "effort-support.json"));
