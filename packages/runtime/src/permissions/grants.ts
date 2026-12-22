@@ -1,4 +1,5 @@
 import { isRecord, oneOf } from "../../../protocol/src/value-guards.ts";
+import { namesInterpreter } from "../commands/compound-command.ts";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { DatabaseSync } from "node:sqlite";
@@ -391,6 +392,8 @@ export function matchesGrant(
         return operation.argv.every((arg) => typeof arg === "string" && !arg.includes("\0"));
       if (selector.argv.length !== operation.argv.length) return false;
       if (selector.mode === "exact") return isDeepStrictEqual(selector.argv, operation.argv);
+      // A saved pattern over what a shell or interpreter runs would admit any code it matches.
+      if (namesInterpreter(operation.executable, operation.argv)) return false;
       return selector.argv.every((arg, i) => {
         const value = operation.argv[i];
         return (

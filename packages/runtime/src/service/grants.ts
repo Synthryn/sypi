@@ -14,6 +14,7 @@ import {
   type GrantOperation,
 } from "../permissions/grants.ts";
 import { approvalDisplayAction, type CommandAction } from "../commands/command-review.ts";
+import { namesInterpreter } from "../commands/compound-command.ts";
 
 export type Starter = "General" | "Review" | "Planning";
 /** What each starter's selectors put at risk, in the words the consent screen shows. */
@@ -141,7 +142,10 @@ export function commandConsentSelectors(
   };
   const selectors: GrantSelector[] = [{ ...base, mode: "exact", argv: [...action.argv] }];
   // Shell/interpreter payloads remain opaque; no per-position widening of code.
-  if (!action.argv.some((arg) => ["-c", "-e", "--eval", "--command"].includes(arg))) {
+  if (
+    !namesInterpreter(action.executable, action.argv) &&
+    !action.argv.some((arg) => ["-c", "-e", "--eval", "--command"].includes(arg))
+  ) {
     for (const [index, arg] of action.argv.entries()) {
       if (
         !arg.includes("/") ||
