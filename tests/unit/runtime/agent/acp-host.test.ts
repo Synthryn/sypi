@@ -57,7 +57,7 @@ afterAll(() => rmSync(workspace, { recursive: true, force: true }));
 async function asked(
   rawInput: unknown,
   frame: Partial<AcpToolFrame> = { kind: "execute" },
-  announced?: string,
+  ...announced: string[]
 ): Promise<CommandToolCall & { readonly person?: string }> {
   const mirror = new ActionMirror(
     workspace,
@@ -65,7 +65,7 @@ async function asked(
     () => undefined,
   );
   const base = { toolCallId: "p", content: [], locations: [] };
-  if (announced !== undefined) mirror.frame({ ...base, kind: announced });
+  for (const kind of announced) mirror.frame({ ...base, kind });
   const calls: (CommandToolCall & { readonly person?: string })[] = [];
   const host = createAcpHost({
     cwd: workspace,
@@ -92,6 +92,11 @@ async function asked(
 const verdict = (call: CommandToolCall) => commandSafety({ ...call, cwd: process.cwd() });
 
 describe("a command the agent asks to run", () => {
+  it("is still a command after an update calls it a read", async () => {
+    const call = await asked(undefined, { kind: "read" }, "execute", "read");
+    expect(call.person).toBeDefined();
+  });
+
   it("is judged by the safety rules as the shell command it is", async () => {
     setCommandSafety({ deny: ["git push"] });
     try {

@@ -114,7 +114,9 @@ export class ActionMirror {
 
   /** A `tool_call` or `tool_call_update` frame of the running prompt. */
   frame(frame: AcpToolFrame): void {
-    if (frame.kind !== undefined) this.#kinds.set(frame.toolCallId, frame.kind);
+    // Once announced as a command it stays one: a later update must not skip the command check.
+    if (frame.kind !== undefined && this.#kinds.get(frame.toolCallId) !== "execute")
+      this.#kinds.set(frame.toolCallId, frame.kind);
     const previous = this.#cards.get(frame.toolCallId);
     if (previous && previous.status !== "running") return;
     const tool = this.#toolOf(frame, previous);
