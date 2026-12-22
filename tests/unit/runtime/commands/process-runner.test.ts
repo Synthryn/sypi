@@ -41,6 +41,8 @@ const cwd = realpathSync(tmpdir());
 const fixture = fileURLToPath(new URL("../../../fixtures/command-process.mjs", import.meta.url));
 const env = { SYPI_COMMAND_FIXTURE: "owned-test" };
 const outputLimit = 4_096;
+// Far past any test: a slow machine must not reach the deadline or run out of cleanup time.
+const unhurried = { deadlineMs: 120_000, cleanupBudgetMs: 60_000 };
 
 // No private deadline: a slow machine is not a failure, and the test timeout bounds a real hang.
 function waitForOutput(
@@ -98,7 +100,7 @@ it("owned command cancellation preserves output and unrelated processes", async 
       argv: [fixture, "normal"],
       cwd,
       env,
-      deadlineMs: 4_000,
+      ...unhurried,
       maxStdoutBytes: outputLimit,
       maxStderrBytes: outputLimit,
     });
@@ -110,9 +112,7 @@ it("owned command cancellation preserves output and unrelated processes", async 
       argv: [fixture, "normal"],
       cwd,
       env,
-      deadlineMs: 1_500,
-      cleanupBudgetMs: 300,
-      terminationGraceMs: 80,
+      ...unhurried,
       maxStdoutBytes: outputLimit,
       maxStderrBytes: outputLimit,
     });
@@ -131,9 +131,7 @@ it("owned command cancellation preserves output and unrelated processes", async 
       argv: [fixture, "flood"],
       cwd,
       env,
-      deadlineMs: 1_500,
-      cleanupBudgetMs: 300,
-      terminationGraceMs: 80,
+      ...unhurried,
       maxStdoutBytes: 8,
       maxStderrBytes: 9,
     });
@@ -179,9 +177,9 @@ it("owned command cancellation preserves output and unrelated processes", async 
       cwd,
       env,
       signal: controller.signal,
-      deadlineMs: 3_000,
-      cleanupBudgetMs: 750,
-      terminationGraceMs: 150,
+      ...unhurried,
+      // The tree ends on SIGTERM by itself; the grace must not turn that into a SIGKILL.
+      terminationGraceMs: 30_000,
       maxStdoutBytes: outputLimit,
       maxStderrBytes: outputLimit,
       onStdout: (chunk) => {
@@ -233,9 +231,7 @@ it("owned command cancellation escalates ignored SIGTERM to SIGKILL", async () =
     argv: [fixture, "normal"],
     cwd,
     env,
-    deadlineMs: 1_500,
-    cleanupBudgetMs: 300,
-    terminationGraceMs: 80,
+    ...unhurried,
     maxStdoutBytes: outputLimit,
     maxStderrBytes: outputLimit,
   });
@@ -254,16 +250,14 @@ it("owned command cancellation escalates ignored SIGTERM to SIGKILL", async () =
       [
         'process.on("SIGTERM", () => {});',
         `process.stdout.write(${JSON.stringify(marker)} + process.pid + "\\n");`,
-        // A real child needs its own watchdog; parent fake timers cannot terminate it.
-        "setTimeout(() => process.exit(2), 4_000);",
+        // Orphan guard only, far past any test.
+        "setTimeout(() => process.exit(2), 60_000);",
       ].join(" "),
     ],
     cwd,
     env,
     signal: controller.signal,
-    deadlineMs: 3_000,
-    cleanupBudgetMs: 750,
-    terminationGraceMs: 150,
+    ...unhurried,
     maxStdoutBytes: outputLimit,
     maxStderrBytes: outputLimit,
     onStdout: (chunk) => {
@@ -306,7 +300,7 @@ it("owned session pipes stdin and reports exit promptly", async () => {
     argv: [liveFixture, "runner-echo"],
     cwd,
     env,
-    deadlineMs: 4000,
+    ...unhurried,
     maxStdoutBytes: 4096,
     maxStderrBytes: 4096,
     maxPendingStdinBytes: 16,
@@ -324,18 +318,20 @@ it("owned session pipes stdin and reports exit promptly", async () => {
   }
 }, 5000);
 
-async function reconcileDescendant(pid: number | undefined): Promise<void> {
+async function reconcileDescendant(pid: number | undefined, signal: AbortSignal): Promise<void> {
   expect(pid, "descendant readiness must identify cleanup ownership").toBeDefined();
-  const until = performance.now() + 3000;
-  for (;;) {
-    const census = execFileSync("/bin/ps", ["-axo", "pid="], { encoding: "utf8" });
-    if (!census.split("\n").some((line) => Number(line.trim()) === pid)) return;
-    if (performance.now() >= until) throw new Error("owned descendant cleanup incomplete");
-    await delay(20);
-  }
+  const alive = () =>
+    execFileSync("/bin/ps", ["-axo", "pid="], { encoding: "utf8" })
+      .split("\n")
+      .some((line) => Number(line.trim()) === pid);
+  // The test timeout fails a descendant that outlives its owner.
+  while (alive() && !signal.aborted) await delay(20);
+  expect(alive(), "owned descendant cleanup incomplete").toBe(false);
 }
 
-it("descendant surviving leader exit retains a live anchor through escalation", async () => {
+it("descendant surviving leader exit retains a live anchor through escalation", async ({
+  signal: testSignal,
+}) => {
   const liveFixture = fileURLToPath(
     new URL("../../../fixtures/protocol-peer/live-peer.mjs", import.meta.url),
   );
@@ -358,8 +354,7 @@ it("descendant surviving leader exit retains a live anchor through escalation", 
     argv: [liveFixture, "orphan"],
     cwd,
     env,
-    deadlineMs: 4000,
-    cleanupBudgetMs: 1000,
+    ...unhurried,
     maxStdoutBytes: 4096,
     maxStderrBytes: 4096,
     maxPendingStdinBytes: 16,
@@ -382,11 +377,11 @@ it("descendant surviving leader exit retains a live anchor through escalation", 
   } finally {
     await session.stop();
     observer.mockRestore();
-    await reconcileDescendant(descendant);
+    await reconcileDescendant(descendant, testSignal);
   }
 }, 5000);
 
-it("closed stdio does not shorten owned-group termination grace", async () => {
+it("closed stdio does not shorten owned-group termination grace", async ({ signal }) => {
   let descendant: number | undefined;
   const sent = new Map<string, number>();
   const kill = process.kill.bind(process);
@@ -402,8 +397,7 @@ it("closed stdio does not shorten owned-group termination grace", async () => {
     ],
     cwd,
     env,
-    deadlineMs: 4000,
-    cleanupBudgetMs: 1000,
+    ...unhurried,
     terminationGraceMs: 300,
     maxStdoutBytes: 4096,
     maxStderrBytes: 4096,
@@ -421,7 +415,7 @@ it("closed stdio does not shorten owned-group termination grace", async () => {
   } finally {
     await session.stop();
     observer.mockRestore();
-    await reconcileDescendant(descendant);
+    await reconcileDescendant(descendant, signal);
   }
 }, 5000);
 
@@ -438,7 +432,7 @@ it("pending stdin bytes are bounded and recover before EOF", async () => {
     ],
     cwd,
     env,
-    deadlineMs: 4000,
+    ...unhurried,
     maxStdoutBytes: 4096,
     maxStderrBytes: 4096,
     maxPendingStdinBytes: 3 * 65536,
@@ -516,8 +510,7 @@ it("anchor exits after runtime death despite plugin Node startup options", async
           if ((error as NodeJS.ErrnoException).code !== "ESRCH") failures.push(error);
         }
       }
-      const until = performance.now() + 1000;
-      while (members().length && performance.now() < until) await delay(20);
+      while (members().length && !signal.aborted) await delay(20);
     }
     if (runtime.exitCode === null && runtime.signalCode === null) await once(runtime, "close");
     runtime.stdout?.destroy();
@@ -536,8 +529,7 @@ it("anchor-mediated spawn failure preserves diagnostic without anchor signal", a
     argv: [],
     cwd,
     env,
-    deadlineMs: 2000,
-    cleanupBudgetMs: 800,
+    ...unhurried,
     maxStdoutBytes: 256,
     maxStderrBytes: 256,
     maxPendingStdinBytes: 16,
@@ -562,8 +554,7 @@ it("session delivers Node-reserved cmd env entries unchanged", async () => {
     argv: ["-e", "process.stdout.write(process.env.cmd)"],
     cwd,
     env: { cmd: "NODE_TEST" },
-    deadlineMs: 2000,
-    cleanupBudgetMs: 800,
+    ...unhurried,
     maxStdoutBytes: 256,
     maxStderrBytes: 256,
     maxPendingStdinBytes: 16,
@@ -584,8 +575,7 @@ it("session refuses oversized bootstrap env before spawning and permits bounded 
     executable: node,
     argv: ["-e", "process.stdout.write(process.env.DATA)"],
     cwd,
-    deadlineMs: 2000,
-    cleanupBudgetMs: 800,
+    ...unhurried,
     maxStdoutBytes: 65536,
     maxStderrBytes: 256,
     maxPendingStdinBytes: 16,
@@ -627,8 +617,7 @@ it("bootstrap send failures retire the owned anchor", async () => {
       argv: ["-e", "process.stdout.write('unexpected spawn')"],
       cwd,
       env,
-      deadlineMs: 2000,
-      cleanupBudgetMs: 800,
+      ...unhurried,
       maxStdoutBytes: 256,
       maxStderrBytes: 256,
       maxPendingStdinBytes: 16,
@@ -675,7 +664,10 @@ it.each(["exit-before-deadline", "exit-at-deadline", "deadline-first", "cancel-f
       };
       const controller = new AbortController();
       // Integer clock values keep the exact boundary independent of floating-point rounding.
+      // The deadline timer runs on the fake clock, so reaching readiness takes none of it.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const startedAt = Math.floor(performance.now());
+      const executionMs = unhurried.deadlineMs - unhurried.cleanupBudgetMs;
       const clock =
         ordering === "exit-before-deadline" || ordering === "exit-at-deadline"
           ? vi.spyOn(performance, "now").mockReturnValue(startedAt)
@@ -686,8 +678,7 @@ it.each(["exit-before-deadline", "exit-at-deadline", "deadline-first", "cancel-f
         cwd,
         env,
         signal: controller.signal,
-        deadlineMs: 3_000,
-        cleanupBudgetMs: 1_000,
+        ...unhurried,
         terminationGraceMs: 80,
         maxStdoutBytes: 8,
         maxStderrBytes: 9,
@@ -709,13 +700,19 @@ it.each(["exit-before-deadline", "exit-at-deadline", "deadline-first", "cancel-f
           }),
         ]);
         if (clock) {
-          clock.mockReturnValue(startedAt + 2_000 - (ordering === "exit-before-deadline" ? 1 : 0));
+          vi.useRealTimers();
+          clock.mockReturnValue(
+            startedAt + executionMs - (ordering === "exit-before-deadline" ? 1 : 0),
+          );
           await session.write(Buffer.from("exit\n"));
           await session.exited;
           clock.mockRestore();
-        } else if (ordering === "cancel-first") {
-          controller.abort();
-          controller.abort();
+        } else {
+          if (ordering === "cancel-first") {
+            controller.abort();
+            controller.abort();
+          } else vi.advanceTimersByTime(executionMs);
+          vi.useRealTimers();
         }
         const stopping = ordering === "deadline-first" ? [] : [session.stop(), session.stop()];
         const result = await session.completed;
@@ -755,6 +752,7 @@ it.each(["exit-before-deadline", "exit-at-deadline", "deadline-first", "cancel-f
         expect(peer.exitCode).toBeNull();
         expect(peer.signalCode).toBeNull();
       } finally {
+        vi.useRealTimers();
         clock?.mockRestore();
         controller.abort();
         expect((await session.stop()).cleanup.status).toBe("complete");

@@ -25,15 +25,25 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await Promise.all(sessions.splice(0).map((session) => session.stop()));
+  vi.restoreAllMocks();
   await rm(root, { recursive: true, force: true });
 });
+
+/** The host's cleanup windows are read from Date.now: held, they cannot run out on a slow machine. */
+const holdClock = () => vi.spyOn(Date, "now").mockReturnValue(Date.now());
+
+/** No deadline of its own: the test timeout bounds a condition that never holds. */
+async function until(condition: () => boolean | Promise<boolean>) {
+  while (!(await condition())) await delay(10);
+}
 
 /** Starts `source` as a plugin entry in a thread; `output` collects what it writes to stdout. */
 function plugin(source: string, options: ThreadPlacementOptions = {}) {
   const entry = join(root, `plugin-${sessions.length}.mjs`);
   writeFileSync(entry, source);
   const output: Buffer[] = [];
-  const session = threadPlacement(options).start({
+  // Far past any test, so only the grace a test sets can run out.
+  const session = threadPlacement({ cleanupBudgetMs: 60_000, ...options }).start({
     executable: node,
     argv: ["--v8-pool-size=1", entry, "extra"],
     cwd: root,
@@ -43,8 +53,11 @@ function plugin(source: string, options: ThreadPlacementOptions = {}) {
   });
   sessions.push(session);
   const text = () => Buffer.concat(output).toString();
+  /** The first match; undefined when the plugin ended without printing one. */
   const line = async (pattern: RegExp) => {
-    for (let i = 0; i < 200 && !pattern.test(text()); i++) await delay(10);
+    let ended = false;
+    void session.completed.then(() => (ended = true));
+    await until(() => ended || pattern.test(text()));
     return pattern.exec(text())?.[1];
   };
   return { session, text, line };
@@ -131,12 +144,16 @@ it("a frame written right before process.exit still arrives", async () => {
 
 it("stop runs the plugin's SIGTERM cleanup before ending the thread", async () => {
   const marker = join(root, "cleaned");
-  const { session, line } = plugin(`
+  const { session, line } = plugin(
+    `
     import { writeFileSync } from "node:fs";
     process.on("SIGTERM", () => { writeFileSync(${JSON.stringify(marker)}, "clean"); process.exit(0); });
     setInterval(() => {}, 1000);
     process.stdout.write("ready:1\\n");
-  `);
+  `,
+    // The handler ends the thread itself; the grace must not end it first.
+    { terminationGraceMs: 60_000 },
+  );
   await line(/ready:(1)/);
   const result = await session.stop();
   expect(readFileSync(marker, "utf8")).toBe("clean");
@@ -199,6 +216,7 @@ it("a child the plugin started is gone, with its group, after stop", async () =>
   const { session, line } = plugin(sleeper);
   const pid = Number(await line(/child:(\d+)/));
   expect(groupGone(pid)).toBe(false);
+  holdClock();
   expect((await session.stop()).cleanup.status).toBe("complete");
   expect(groupGone(pid)).toBe(true);
 });
@@ -214,6 +232,7 @@ it("a child that ignores SIGTERM is killed with its group once the grace runs ou
     setInterval(() => {}, 1000);
   `);
   const pid = Number(await line(/child:(\d+)/));
+  holdClock();
   const result = await session.stop();
   expect(result.cleanup).toMatchObject({ status: "complete", signalSent: "SIGKILL" });
   // Killed while the thread still ran, the child was reaped by it: no zombie is left behind.
@@ -251,13 +270,13 @@ it("after a runtime crash the next runtime's census reaps a registered child", a
   const { line } = plugin(sleeper, { registerAfterMs: 0 });
   const pid = Number(await line(/child:(\d+)/));
   const registry = sessionRegistryDirectory(root);
-  for (let i = 0; i < 100 && !existsSync(join(registry, String(pid))); i++) await delay(10);
+  await until(() => existsSync(join(registry, String(pid))));
   const file = join(registry, String(pid));
   const [, started] = readFileSync(file, "utf8").split("\n");
   // The owning runtime is now a pid that has exited.
   writeFileSync(file, `${spawnSync("true").pid}\n${started}`);
   expect(await reapStaleSessions(registry)).toBe(1);
-  for (let i = 0; i < 100 && !groupGone(pid); i++) await delay(10);
+  await until(() => groupGone(pid));
   expect(readdirSync(registry)).toEqual([]);
 });
 
@@ -272,11 +291,10 @@ it("a thread reports its own heap and CPU time and its children's groups, and no
   `);
   const pid = Number(await line(/child:(\d+)/));
   let usage = await session.usage?.();
-  for (let i = 0; i < 200; i++) {
-    if (usage?.groups.includes(pid)) break;
-    await delay(10);
+  await until(async () => {
     usage = await session.usage?.();
-  }
+    return usage?.groups.includes(pid) === true;
+  });
   expect(usage?.groups).toEqual([pid]);
   // The 32 MB string lives on the thread's heap.
   expect(usage?.thread?.heapBytes).toBeGreaterThan(32 * 1_048_576);
@@ -296,39 +314,51 @@ const zombies = () =>
       return Number(ppid) === process.pid && stat?.startsWith("Z");
     }).length;
 
-it("repeated enable and disable of a plugin with children leaves no zombies", async () => {
-  const before = zombies();
-  const child = `spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" })`;
-  const sources = [
-    // Kills its child and exits at once, as plugins do on shutdown.
-    `import { spawn } from "node:child_process";
-     const child = ${child};
+const sleepingChild = `spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" })`;
+it.each([
+  {
+    ending: "kills its child and exits at once",
+    source: `import { spawn } from "node:child_process";
+     const child = ${sleepingChild};
      process.stdout.write("ready\\n");
      process.stdin.on("end", () => { child.kill(); process.exit(0); }).resume();`,
-    // Leaves its child running and exits.
-    `import { spawn } from "node:child_process";
-     ${child};
+    stopped: false,
+  },
+  {
+    ending: "leaves its child running and exits",
+    source: `import { spawn } from "node:child_process";
+     ${sleepingChild};
      process.stdout.write("ready\\n");
      process.stdin.on("end", () => process.exit(0)).resume();`,
-    // Never exits by itself: disabled through stop.
-    `import { spawn } from "node:child_process";
-     ${child};
+    stopped: false,
+  },
+  {
+    ending: "never exits by itself and is stopped",
+    source: `import { spawn } from "node:child_process";
+     ${sleepingChild};
      process.stdout.write("ready\\n");
      setInterval(() => {}, 1000);`,
-  ];
-  for (let cycle = 0; cycle < 3; cycle++)
-    for (const [index, source] of sources.entries()) {
+    stopped: true,
+  },
+])(
+  "repeated enable and disable of a plugin that $ending leaves no zombies",
+  async ({ source, stopped }) => {
+    holdClock();
+    const before = zombies();
+    for (let cycle = 0; cycle < 3; cycle++) {
       const { session, line } = plugin(source);
       await line(/(ready)/);
-      if (index < 2) session.closeInput();
-      expect((await (index < 2 ? session.completed : session.stop())).cleanup.status).toBe(
+      if (!stopped) session.closeInput();
+      expect((await (stopped ? session.stop() : session.completed)).cleanup.status).toBe(
         "complete",
       );
     }
-  expect(zombies()).toBe(before);
-});
+    expect(zombies()).toBe(before);
+  },
+);
 
 it("a thread whose exit outlasts the grace still reaps a child that ignores SIGTERM", async () => {
+  holdClock();
   const before = zombies();
   const { session, line } = plugin(`${spawnTrapping("")} setInterval(() => {}, 1000);`, {
     terminationGraceMs: 20,

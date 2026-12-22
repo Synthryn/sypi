@@ -18,16 +18,9 @@ import {
 } from "../../../../packages/runtime/src/storage/journal.ts";
 import { createManagedFileTools } from "../../../../packages/runtime/src/tools/managed-files.ts";
 
-it("workspace search rejects directory and FIFO swaps before reading replacement bytes", async () => {
-  for (const mode of [
-    "control",
-    "root",
-    "directory",
-    "symlink",
-    "fifo",
-    "cancel",
-    "deadline",
-  ] as const) {
+it.each(["control", "root", "directory", "symlink", "fifo", "cancel", "deadline"] as const)(
+  "workspace search rejects directory and FIFO swaps before reading replacement bytes: %s",
+  async (mode) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-search-race-"));
     const root = join(temporary, "workspace");
     mkdirSync(join(root, "nested"), { recursive: true });
@@ -40,7 +33,8 @@ it("workspace search rejects directory and FIFO swaps before reading replacement
     const journal = await openJournal(join(temporary, "journal.sqlite"));
     const controller = new AbortController();
     let checks = 0;
-    if (mode === "deadline") vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    // The search's deadline moves only when the deadline case moves it.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       await journal.admit({ scope, payload: { message: "search" } });
       const tools = await createManagedFileTools({
@@ -130,5 +124,5 @@ it("workspace search rejects directory and FIFO swaps before reading replacement
       rmSync(temporary, { recursive: true, force: true });
       vi.useRealTimers();
     }
-  }
-});
+  },
+);
