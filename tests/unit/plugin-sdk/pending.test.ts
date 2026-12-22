@@ -17,14 +17,14 @@ describe("Pending", () => {
   it("cancels an execute that passed its deadline and drops both late replies", async () => {
     vi.useFakeTimers();
     const { sent, pending } = open();
-    const failed = expect(pending.call("p:1", "host.effect.execute", execute, 5)).rejects.toThrow(
-      /deadline/u,
-    );
+    const failed = pending
+      .call("p:1", "host.effect.execute", execute, 5)
+      .then(String, (error: unknown) => String(error));
     // The host may take 1800 s; the plugin's own short limit does not apply to an effect.
     await vi.advanceTimersByTimeAsync(1_800_000);
     expect(sent).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(60_000);
-    await failed;
+    expect(await failed).toContain("deadline");
     vi.useRealTimers();
     expect(sent[1]).toMatchObject({
       method: "host.effect.cancel",
