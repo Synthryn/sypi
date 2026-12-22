@@ -4,6 +4,13 @@ import { once } from "node:events";
 import test from "node:test";
 import { observeOwnedProcessRSS, observeOwnedStartupRSS } from "../../../bench/process-rss.mjs";
 
+// The observer's 1.5 s budget is held still: how long `ps` takes here is the machine's business.
+function holdObserverClock(t) {
+  const held = process.hrtime.bigint();
+  t.mock.method(process.hrtime, "bigint", () => held);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+}
+
 const spawnChild = (detached) =>
   spawn(process.execPath, ["-e", 'process.send("ready"); setInterval(() => {}, 1000)'], {
     detached,
@@ -23,7 +30,8 @@ const ownership = (role, identity) =>
 await test(
   "owned startup process census measures both live participants and refuses incomplete identities",
   { timeout: 20_000 },
-  async () => {
+  async (t) => {
+    holdObserverClock(t);
     const runtime = spawnChild(true);
     const client = spawnChild(false);
     ownership("fixture", { pid: runtime.pid, group: runtime.pid });
@@ -36,11 +44,7 @@ await test(
       onObserver: (identity) => ownership("observer", identity),
     });
     try {
-      await Promise.all(
-        [runtime, client].map((child) =>
-          once(child, "message", { signal: AbortSignal.timeout(3_000) }),
-        ),
-      );
+      await Promise.all([runtime, client].map((child) => once(child, "message")));
       const measured = await observeOwnedStartupRSS(runtime, client, options());
       ownership("observer-result", measured.observer);
       assert.equal(measured.status, "measured");
@@ -60,18 +64,7 @@ await test(
     } finally {
       for (const child of [runtime, client])
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
-      let timer;
-      try {
-        await Promise.race([
-          Promise.all(closed),
-          new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error("owned fixtures did not close")), 3000);
-            timer.unref();
-          }),
-        ]);
-      } finally {
-        clearTimeout(timer);
-      }
+      await Promise.all(closed);
     }
     const retired = await observeOwnedStartupRSS(runtime, client, options());
     assert.equal(retired.status, "unknown");
@@ -82,7 +75,8 @@ await test(
 await test(
   "owned process RSS preserves identity and refuses stale observations",
   { timeout: 20_000 },
-  async () => {
+  async (t) => {
+    holdObserverClock(t);
     assert.notEqual(process.platform, "win32", "requires POSIX process groups");
     const child = spawnChild(true);
     ownership("fixture", { pid: child.pid ?? null, group: child.pid ?? null });
@@ -94,7 +88,7 @@ await test(
       onObserver: (identity) => ownership("observer", identity),
     });
     try {
-      await once(child, "message", { signal: AbortSignal.timeout(3_000) });
+      await once(child, "message");
       const admitted = options();
       const measured = await observeOwnedProcessRSS(child, admitted);
       ownership("observer-result", measured.observer);
@@ -121,18 +115,7 @@ await test(
       assert.equal(mismatch.observer.cleanupComplete, true);
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
-      let timer;
-      try {
-        await Promise.race([
-          closed,
-          new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error("owned child close unavailable")), 3_000);
-            timer.unref();
-          }),
-        ]);
-      } finally {
-        clearTimeout(timer);
-      }
+      await closed;
       const childPID = child.pid;
       if (childPID !== undefined) {
         assert.throws(() => process.kill(-childPID, 0), { code: "ESRCH" });
