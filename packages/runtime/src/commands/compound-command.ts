@@ -13,7 +13,7 @@ const LEADING_KEYWORDS = new Set(
 const RESERVED_WORDS = new Set("if then elif else while until do ! coproc time".split(" "));
 /** Programs that run code they are given, under any version suffix. */
 const INTERPRETER =
-  /^(?:(?:ba|da|z|k|mk|c|tc)?sh|fish|python|pypy|node(?:js)?|deno|bun|ruby|perl|php|lua(?:jit)?|[gmn]?awk|osascript|pwsh|powershell|tclsh|Rscript|julia)(?:-?\d[\d.]*)?$/u;
+  /^(?:(?:ba|da|z|k|mk|c|tc)?sh|fish|python|pypy|node(?:js)?|deno|bun|ruby|perl|php|lua(?:jit)?|[gmn]?awk|osascript|pwsh|powershell|tclsh|Rscript|julia)(?:-?\d[\d.]*)?$/iu;
 /** Shell syntax that changes what a word means; an unquoted one makes a chain too opaque to match. */
 const UNSAFE_UNQUOTED = new Set("<>();`$*?[{~#!\\\n");
 const MAX_DEPTH = 3;
@@ -25,7 +25,7 @@ export function foldCase(name: string): string {
 
 /** Whether a shell or interpreter is the program or one of its words, as in `env bash -lc`. */
 export function namesInterpreter(executable: string, argv: readonly string[]): boolean {
-  return [executable, ...argv].some((word) => INTERPRETER.test(foldCase(basename(word))));
+  return [executable, ...argv].some((word) => INTERPRETER.test(basename(word)));
 }
 
 /** The script of `sh|bash|zsh -c '<script>'`, or undefined for any other command. */
