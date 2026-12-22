@@ -114,8 +114,8 @@ const systemShrinker: Shrinker = async (bytes, side, quality) => {
   }
 };
 
-/** Largest file read when shrinking is on: the shrunk copy, not the original, has to fit `maxBytes`. */
-const SHRINKABLE_READ_BYTES = 25_000_000;
+/** Read limit when shrinking is on. The terminal moves about 0.7 MB/s and gives up after 15 s. */
+const SHRINKABLE_READ_BYTES = 8 * 1024 * 1024;
 
 /** The terminal's answer for a pasted path: the file bytes over the clipboard protocol (SyTUI `receivePaste`). */
 export type ReceiveFiles = (pasted: string, maxBytes: number) => Promise<SytuiPasteReceipt>;
@@ -218,6 +218,10 @@ export function createImageIntake(deps: {
 }): ImageIntake {
   let counter = 0;
   const settings = () => deps.config.get().images;
+  const readLimit = (): number => {
+    const t = settings();
+    return t.autoResize ? Math.max(t.maxBytes, SHRINKABLE_READ_BYTES) : t.maxBytes;
+  };
 
   async function attachable(name: string, bytes: Uint8Array, path: string): Promise<Loaded> {
     const t = settings();
@@ -252,13 +256,10 @@ export function createImageIntake(deps: {
     const t = settings();
     const absolute = absolutePath(path, workspace);
     const name = basename(absolute);
-    const read = await deps.source.read(
-      absolute,
-      t.autoResize ? Math.max(t.maxBytes, SHRINKABLE_READ_BYTES) : t.maxBytes,
-    );
+    const read = await deps.source.read(absolute, readLimit());
     if (!read.ok) {
       const host = deps.remoteHost?.();
-      const limit = formatSize(t.maxBytes);
+      const limit = formatSize(readLimit());
       const message =
         read.reason === "missing"
           ? host === undefined
@@ -288,7 +289,9 @@ export function createImageIntake(deps: {
     move,
     async pasteClipboard(sessionId, receive) {
       const t = settings();
-      const receipt = await receive("", t.maxBytes);
+      const receipt = await receive("", readLimit());
+      if (!receipt.ok && receipt.code === "SYTUI_CLIPBOARD_TOO_LARGE")
+        return fill(t.clipboardTooLarge, { limit: formatSize(readLimit()) });
       const files = receipt.ok ? receipt.files.filter((file) => file.kind === "bytes") : [];
       if (files.length === 0) return t.clipboardEmpty;
       const failures: string[] = [];
@@ -326,7 +329,7 @@ export function createImageIntake(deps: {
         };
         const refused = (path: string): string => fill(t.remoteMissing, { path, host: host ?? "" });
         if (host !== undefined && receive !== undefined) {
-          const receipt = await receive(pasted, t.maxBytes);
+          const receipt = await receive(pasted, readLimit());
           const files = receipt.ok ? receipt.files : [];
           if (files.length === 0) failures.push(...paths.map(refused));
           for (const [at, file] of files.entries()) {

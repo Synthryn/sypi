@@ -119,7 +119,7 @@ const imagesAutoResize = sensitive(
     id: "images.autoResize",
     default: true,
     description:
-      "Shrink an attached image whose longest side is over the maximum dimension, or whose file is over the largest image, to a JPEG before it is attached, using the machine's sips, magick or convert program. Off, or no such program, refuses an image over the limit; an animated GIF keeps only its first frame. Images up to 25 MB are read for shrinking.",
+      "Shrink an attached image whose longest side is over the maximum dimension, or whose file is over the largest image, to a JPEG before it is attached, using the machine's sips, magick or convert program. Off, or no such program, refuses an image over the limit; an animated GIF keeps only its first frame. Images up to 8 MiB are read for shrinking.",
     ui: ui("Attaching", "Shrink large images"),
   }),
 );
@@ -214,6 +214,11 @@ const IMAGES_TEXT = textTable(
       "No image on the clipboard, or your terminal did not send it (that needs the Kitty clipboard protocol).",
       "Empty clipboard",
       "Shown when Paste image finds no image on the clipboard.",
+    ],
+    clipboardTooLarge: [
+      "The image on the clipboard is over the {limit} limit.",
+      "Clipboard image too large",
+      "Shown when the terminal's clipboard holds more than SyPi reads; {limit}.",
     ],
     remoteMissing: [
       "{path} is not on {host}, and your terminal did not send the file (that needs the Kitty clipboard protocol). Copy it over first (scp {path} {host}:) and paste the remote path.",

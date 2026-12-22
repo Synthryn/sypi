@@ -62,3 +62,46 @@ describe("shrinking attached images", () => {
     expect(calls[0]?.side).toBe(160);
   });
 });
+
+describe("images read through the terminal", () => {
+  it("are read up to the same limit as local files", async () => {
+    const limits: number[] = [];
+    const made = createImageIntake({
+      config: createStore(testConfig({ images: { autoResize: true } })),
+      source: {
+        read: (_path, maxBytes) => {
+          limits.push(maxBytes);
+          return Promise.resolve({ ok: false, reason: "missing" });
+        },
+      },
+      remoteHost: () => "devbox",
+    });
+    const receive = (_pasted: string, maxBytes: number) => {
+      limits.push(maxBytes);
+      return Promise.resolve({ ok: true as const, source: "clipboard" as const, files: [] });
+    };
+    await made.load("/tmp/a.png", "/tmp");
+    await made.pasteClipboard("s", receive);
+    await made.paste("s", "/tmp", "/Users/me/a.png", receive);
+    expect(limits).toEqual([8 * 1024 * 1024, 8 * 1024 * 1024, 8 * 1024 * 1024]);
+  });
+
+  it("an image the terminal finds too large is not called an empty clipboard", async () => {
+    const { made } = intake({ autoResize: true }, undefined);
+    const said = await made.pasteClipboard("s", () =>
+      Promise.resolve({ ok: false, code: "SYTUI_CLIPBOARD_TOO_LARGE", message: "too large" }),
+    );
+    expect(said).toBe("The image on the clipboard is over the 8.0 MiB limit.");
+  });
+
+  it("a local file over the read limit is told that limit", async () => {
+    const made = createImageIntake({
+      config: createStore(testConfig({ images: { autoResize: true } })),
+      source: {
+        read: () => Promise.resolve({ ok: false, reason: "too-large", size: 10 * 1024 * 1024 }),
+      },
+    });
+    const loaded = await made.load("/tmp/a.png", "/tmp");
+    expect(loaded).toEqual({ ok: false, reason: "a.png is 10.0 MiB; the limit is 8.0 MiB." });
+  });
+});
