@@ -81,7 +81,6 @@ Settings > Plugins tab > Package settings > Task runner settings; every field is
 ```sh
 pnpm install --force && rm -f pnpm-lock.yaml && pnpm run build && pnpm run pack
 TMPDIR=/private/tmp pnpm exec vitest run --config vitest.base.ts --exclude ".cache/**" plugins/task-runner
-node scripts/qualify/run.mjs task-runner
 ```
 
 ## Services

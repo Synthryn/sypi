@@ -91,5 +91,4 @@ The model's own call can lower `depth`, `breadth` and `maxSources` for one quest
 ```sh
 pnpm install --force && rm -f pnpm-lock.yaml && pnpm run build && pnpm run pack
 TMPDIR=/private/tmp pnpm exec vitest run --config vitest.base.ts --exclude ".cache/**" plugins/research
-node scripts/qualify/run.mjs research
 ```

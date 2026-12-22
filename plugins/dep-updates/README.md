@@ -131,5 +131,4 @@ Default `askPrompt`: `Upgrade {name} ({ecosystem}) from {current} to {latest}: r
 ```sh
 pnpm install --force && rm -f pnpm-lock.yaml && pnpm run build && pnpm run pack
 TMPDIR=/private/tmp pnpm exec vitest run --config vitest.base.ts --exclude ".cache/**" plugins/dep-updates   # from the repository root
-node scripts/qualify/run.mjs dep-updates
 ```

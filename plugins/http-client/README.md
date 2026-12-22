@@ -92,5 +92,4 @@ collection.
 ```sh
 pnpm install --force && rm -f pnpm-lock.yaml && pnpm run build && pnpm run pack
 TMPDIR=/private/tmp pnpm exec vitest run --config vitest.base.ts --exclude ".cache/**" plugins/http-client
-node scripts/qualify/run.mjs http-client
 ```

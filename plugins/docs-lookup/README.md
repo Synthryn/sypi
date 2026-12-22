@@ -79,4 +79,3 @@ message and copy the source path (when the client runs package buttons), reload,
 
 Build core first (`pnpm run build`), then here: `pnpm install --force && rm -f pnpm-lock.yaml &&
 pnpm run build && pnpm run pack`. Tests: `pnpm exec vitest run --config vitest.base.ts plugins/docs-lookup`.
-End to end: `node scripts/qualify/run.mjs docs-lookup`.

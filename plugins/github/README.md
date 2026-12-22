@@ -128,6 +128,5 @@ any card is shown, naming the exact URL to add (for example `…/repos/acme/app/
   work through a token-less destination, with GitHub's low rate limit.
 
 Build as for the other packages: `pnpm install --force && rm -f pnpm-lock.yaml && pnpm run build && pnpm run pack`
-in this directory. Offline fixtures (hand-written from the documented API shapes) cover every call;
-`scripts/qualify/run.mjs github` drives the whole flow through the real runtime and client against a
-fake server. They do not establish compatibility with every GitHub Enterprise release.
+in this directory. Offline fixtures (hand-written from the documented API shapes) cover every call.
+They do not establish compatibility with every GitHub Enterprise release.
