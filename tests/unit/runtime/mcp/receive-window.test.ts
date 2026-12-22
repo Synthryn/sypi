@@ -58,7 +58,7 @@ it("stdio receive allowances renew over time but still stop a flood", async () =
   now += 60_000;
   await receive(16_384);
   push(note);
-  await expect(transport.receive()).rejects.toThrow("excessive protocol output");
+  await expect(transport.receive()).rejects.toThrow("frame count exceeded");
 });
 
 it("stdio byte allowance renews over time", async () => {
@@ -69,6 +69,14 @@ it("stdio byte allowance renews over time", async () => {
     push(large);
     await expect(transport.receive()).resolves.toHaveLength(large.length);
   }
+});
+
+it("stdio failure names what the peer did wrong", async () => {
+  const { transport, push } = await stdio();
+  push(Buffer.from("not protocol\n"));
+  await expect(transport.receive()).rejects.toThrow(
+    /invalid or excessive protocol output: invalid control frame/,
+  );
 });
 
 function stream() {

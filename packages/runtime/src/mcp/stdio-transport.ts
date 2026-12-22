@@ -96,8 +96,13 @@ export function openMcpStdioTransport(input: {
         start = end + 1;
         if (start === chunk.length) break;
       }
-    } catch {
-      fail(new Error("MCP stdio emitted invalid or excessive protocol output"));
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      fail(
+        new Error(`MCP stdio emitted invalid or excessive protocol output: ${reason}`, {
+          cause: error,
+        }),
+      );
     }
   };
   const launched = (async () => {
