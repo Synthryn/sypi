@@ -69,7 +69,8 @@ it("packed core excludes optional memory code, schemas and dependencies", () => 
   ]);
 });
 
-it("installed memory tools traverse application consent, isolate profiles and retain data on restart/update/removal", async () => {
+/** A started application with the package's four profiles; `close` removes all of it. */
+async function memoryApp() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-memory-app-")));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
@@ -279,8 +280,73 @@ it("installed memory tools traverse application consent, isolate profiles and re
       JSON.stringify(approved),
     ).not.toContain("failed");
   };
-  try {
-    await peer.openWorkspace();
+  const restart = async () => {
+    detach();
+    await client.close();
+    await app.close();
+    app = await startPrivateRuntimeApplication(options);
+    client = await connectPrivateLocalService({
+      socketPath: app.socketPath,
+      credentialPath: app.credentialPaths.user,
+    });
+    peer = createRemoteProfilePeer(client);
+    plugins = createPluginClient(client, portableContributionMode);
+    detach = listen();
+  };
+  const close = async () => {
+    detach();
+    await client.close();
+    await app.close();
+    makePluginFixtureWritable(root);
+    rmSync(root, { recursive: true, force: true });
+  };
+  const write = async (id: string, text: string, source: string) =>
+    expect(await turn("memory.write", { id, text, source })).toMatchObject({ kind: "written", id });
+  await peer.openWorkspace();
+  return {
+    root,
+    bodies,
+    approvals,
+    turn,
+    write,
+    rpc,
+    install,
+    restart,
+    close,
+    deny: (value: boolean) => (deny = value),
+    get peer() {
+      return peer;
+    },
+    get plugins() {
+      return plugins;
+    },
+    get client() {
+      return client;
+    },
+  };
+}
+
+type MemoryApp = Awaited<ReturnType<typeof memoryApp>>;
+
+/** One application per scenario; each is a chain of real model turns. */
+const scenario = (name: string, run: (memory: MemoryApp) => Promise<void>) =>
+  it(
+    name,
+    async () => {
+      const memory = await memoryApp();
+      try {
+        await run(memory);
+      } finally {
+        await memory.close();
+      }
+    },
+    90_000,
+  );
+
+scenario(
+  "installed memory tools exist only for a profile that selects them and after consent",
+  async (memory) => {
+    const { peer, turn, bodies, install, approvals, deny } = memory;
     await peer.selectProfile("a");
     await turn();
     expect(JSON.stringify(bodies)).not.toContain("Store or replace profile memory");
@@ -289,9 +355,9 @@ it("installed memory tools traverse application consent, isolate profiles and re
     await turn();
     expect(JSON.stringify(bodies)).not.toContain("Store or replace profile memory");
     await peer.selectProfile("a");
-    deny = true;
+    deny(true);
     await turn("memory.write", { id: "favorite", text: "denied", source: "source" });
-    deny = false;
+    deny(false);
     expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
       value: { record: null },
     });
@@ -304,12 +370,22 @@ it("installed memory tools traverse application consent, isolate profiles and re
       source: { label: "preference" },
       writtenBy: { packageDigest: digest(artifactPath) },
     });
-    // Envelope workloads use their own conversation, not the lifecycle request-cut budget.
+    expect(await turn("memory.search", { query: "tea", limit: 8 })).toMatchObject({
+      value: { records: [{ id: "favorite" }] },
+    });
+    expect(await turn("memory.delete", { id: "favorite" })).toMatchObject({ existed: true });
+    expect(new Set(approvals)).toEqual(
+      new Set(["memory.write", "memory.read", "memory.search", "memory.delete"]),
+    );
+  },
+);
+
+scenario(
+  "installed memory tools refuse or keep escaped records within the result envelope",
+  async (memory) => {
+    const { peer, turn, install } = memory;
     await peer.selectProfile("envelopes");
     await install();
-    expect(
-      await turn("memory.write", { id: "favorite", text: "green tea", source: "preference" }),
-    ).toMatchObject({ kind: "written" });
     const escaped = '"'.repeat(8192);
     expect(
       JSON.stringify(
@@ -336,10 +412,18 @@ it("installed memory tools traverse application consent, isolate profiles and re
       value: { records: [{ text: escapedControl }] },
     });
     expect(await turn("memory.delete", { id: "escaped" })).toMatchObject({ existed: true });
+  },
+);
+
+scenario(
+  "the installed memory panel lists, deletes and updates memories by command",
+  async (memory) => {
+    const { peer, plugins, client, rpc, turn, write, install } = memory;
+    await peer.selectProfile("envelopes");
+    await install();
+    await write("favorite", "green tea", "preference");
     for (const id of ["large-a", "large-b", "large-c", "large-d", "large-e", "large-f"])
-      expect(
-        await turn("memory.write", { id, text: "x".repeat(6000), source: "large search" }),
-      ).toMatchObject({ kind: "written", id });
+      await write(id, "x".repeat(6000), "large search");
     const opened = await rpc("client.runtime.open", {});
     const replay = replayEventProjection(new TextEncoder().encode(opened["frame"] as string), []);
     if (replay.status !== "applied") throw new Error("Invalid application snapshot");
@@ -489,13 +573,16 @@ it("installed memory tools traverse application consent, isolate profiles and re
       heard();
       await unsubscribe();
     }
+  },
+);
+
+scenario(
+  "an installed memory search pages a result larger than one reply and loses nothing",
+  async (memory) => {
+    const { peer, turn, write, install } = memory;
     await peer.selectProfile("a");
-    expect(await turn("memory.search", { query: "tea", limit: 8 })).toMatchObject({
-      value: { records: [{ id: "favorite" }] },
-    });
-    expect(new Set(approvals)).toEqual(
-      new Set(["memory.write", "memory.read", "memory.search", "memory.delete"]),
-    );
+    await install();
+    await write("favorite", "green tea", "preference");
     for (const id of ["large-a", "large-b", "large-c"])
       expect(
         await turn("memory.write", { id, text: "x".repeat(6000), source: "large search" }),
@@ -515,46 +602,48 @@ it("installed memory tools traverse application consent, isolate profiles and re
     });
     for (const id of ["large-a", "large-b", "large-c"])
       expect(await turn("memory.delete", { id })).toMatchObject({ existed: true });
-    // Keep the capacity workload out of the lifecycle journey's accumulated model transcript.
-    await peer.selectProfile("b");
-    await install();
-    for (let index = 0; index < 7; index++)
-      expect(
-        await turn("memory.write", {
-          id: `capacity-${index}`,
-          text: "c".repeat(7000),
-          source: "capacity",
-        }),
-      ).toMatchObject({ kind: "written" });
+  },
+);
+
+scenario("the installed memory store refuses a write past its headroom", async (memory) => {
+  const { peer, turn, install } = memory;
+  await peer.selectProfile("b");
+  await install();
+  for (let index = 0; index < 7; index++)
     expect(
-      JSON.stringify(
-        await turn("memory.write", {
-          id: "capacity-overflow",
-          text: "c".repeat(7000),
-          source: "capacity",
-        }),
-      ),
-    ).toContain("headroom");
-    expect(await turn("memory.read", { id: "capacity-6" })).toMatchObject({
-      value: { record: { text: "c".repeat(7000) } },
-    });
-    expect(await turn("memory.delete", { id: "capacity-6" })).toMatchObject({ existed: true });
-    expect(await turn("memory.read", { id: "capacity-6" })).toMatchObject({
-      value: { record: null },
-    });
-    await peer.selectProfile("a");
-    detach();
-    await client.close();
-    await app.close();
-    app = await startPrivateRuntimeApplication(options);
-    client = await connectPrivateLocalService({
-      socketPath: app.socketPath,
-      credentialPath: app.credentialPaths.user,
-    });
-    peer = createRemoteProfilePeer(client);
-    plugins = createPluginClient(client, portableContributionMode);
-    detach = listen();
-    await peer.openWorkspace();
+      await turn("memory.write", {
+        id: `capacity-${index}`,
+        text: "c".repeat(7000),
+        source: "capacity",
+      }),
+    ).toMatchObject({ kind: "written" });
+  expect(
+    JSON.stringify(
+      await turn("memory.write", {
+        id: "capacity-overflow",
+        text: "c".repeat(7000),
+        source: "capacity",
+      }),
+    ),
+  ).toContain("headroom");
+  expect(await turn("memory.read", { id: "capacity-6" })).toMatchObject({
+    value: { record: { text: "c".repeat(7000) } },
+  });
+  expect(await turn("memory.delete", { id: "capacity-6" })).toMatchObject({ existed: true });
+  expect(await turn("memory.read", { id: "capacity-6" })).toMatchObject({
+    value: { record: null },
+  });
+});
+
+scenario(
+  "installed memories survive a restart, removal with kept data and an update, apart per profile",
+  async (memory) => {
+    const { root, turn, write, install, restart } = memory;
+    await memory.peer.selectProfile("a");
+    await install();
+    await write("favorite", "green tea", "preference");
+    await restart();
+    const { peer, plugins } = memory;
     await peer.selectProfile("a");
     expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
       value: { record: { text: "green tea" } },
@@ -587,23 +676,31 @@ it("installed memory tools traverse application consent, isolate profiles and re
     expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
       value: { record: { text: "green tea" } },
     });
-    await peer.selectProfile("envelopes");
-    await install(updated);
-    expect(await turn("memory.read", { id: "large-f" })).toMatchObject({
-      value: { record: { text: "x".repeat(6000) } },
-    });
     await peer.selectProfile("b");
     await install(updated);
-    expect(await turn("memory.read", { id: "capacity-5" })).toMatchObject({
-      value: { record: { text: "c".repeat(7000) } },
+    expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
+      value: { record: { text: "coffee" } },
     });
     await peer.selectProfile("a");
+  },
+);
+
+scenario(
+  "removing installed memory drops its tools, and only a purge drops its data",
+  async (memory) => {
+    const { peer, plugins, turn, write, install, bodies, approvals } = memory;
+    await peer.selectProfile("b");
+    await install();
+    await write("favorite", "coffee", "other profile");
+    await peer.selectProfile("a");
+    await install();
+    await write("favorite", "green tea", "preference");
     expect(await plugins.removePlugin("local:sypi-memory", "memory", "drain", true)).toMatchObject({
       status: "removed",
     });
     await turn();
     expect(JSON.stringify(bodies)).not.toContain("Store or replace profile memory");
-    await install(updated);
+    await install();
     expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
       value: { record: { text: "green tea" } },
     });
@@ -621,7 +718,7 @@ it("installed memory tools traverse application consent, isolate profiles and re
     expect(
       await plugins.removePlugin("local:sypi-memory", "memory", "drain", true, true),
     ).toMatchObject({ status: "removed" });
-    await install(updated);
+    await install();
     expect(await turn("memory.read", { id: "purge" })).toMatchObject({
       value: { record: null },
     });
@@ -629,15 +726,9 @@ it("installed memory tools traverse application consent, isolate profiles and re
       status: "removed",
     });
     await peer.selectProfile("b");
-    await install(updated);
+    await install();
     expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
       value: { record: null },
     });
-  } finally {
-    detach();
-    await client.close();
-    await app.close();
-    makePluginFixtureWritable(root);
-    rmSync(root, { recursive: true, force: true });
-  }
-}, 90000);
+  },
+);

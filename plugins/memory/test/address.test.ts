@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { STORE_RECORDS } from "../host/shared.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { fakeHost, scope, seed, type FakeHost } from "./fake-host.ts";
 
@@ -49,8 +50,14 @@ it("changes nothing in the store", async () => {
 
 it("pages a memory list larger than one host string and rebuilds it from the continuations", async () => {
   const host = fakeHost();
-  for (let i = 0; i < 128; i++)
-    await host.save(`memory-${i}`, `fact ${i} é ${"x".repeat(110)}`, "notes");
+  await host.save("memory-0", "fact", "notes");
+  // A full store put in place at once: 128 saves would each re-validate every record.
+  const { value } = host.state.get("memories") as { value: { records: { id: string }[] } };
+  value.records = Array.from({ length: STORE_RECORDS }, (_, i) => ({
+    ...value.records[0],
+    id: `memory-${i}`,
+    text: `fact ${i} é ${"x".repeat(110)}`,
+  })).toSorted((a, b) => (a.id < b.id ? -1 : 1));
   let rebuilt = "";
   let query = "";
   let pages = 0;
@@ -63,7 +70,9 @@ it("pages a memory list larger than one host string and rebuilds it from the con
     query = `offset=${cut[1]}`;
   }
   expect(pages).toBeGreaterThan(0);
-  expect(rebuilt).toContain("128 memories");
-  expect(rebuilt.split("\n").filter((line) => line.startsWith("memory-"))).toHaveLength(128);
+  expect(rebuilt).toContain(`${STORE_RECORDS} memories`);
+  expect(rebuilt.split("\n").filter((line) => line.startsWith("memory-"))).toHaveLength(
+    STORE_RECORDS,
+  );
   await expect(read(host, "", scope(), "offset=9999999")).rejects.toThrow(/past the end/u);
-}, 30_000);
+});

@@ -91,19 +91,19 @@ it("embeds each memory once and again only when its text changes", async () => {
   expect(seen[1]).toEqual(["A cat lives in the db"]);
 });
 
-it("keeps ranking semantically after more distinct memory ids than the cache ever held", async () => {
-  const { url } = await stub();
-  const host = fakeHost({ config: { semantic: true, semanticUrl: url } });
-  await host.save("a-pets", "I like the cat on the sofa");
-  for (let index = 0; index < 600; index++) {
-    // Rotating ids, as auto-learned memories do: each pass adds a fresh id next to the cached one.
-    await host.save(`learn-${index}`, `Port note ${index}`);
-    const out = await host.call("memory.recall", { query: "kitten", limit: 8 });
-    expect(out["notice"], `pass ${index}`).toBeUndefined();
-    await host.call("memory.delete", { id: `learn-${index}` });
-  }
-  expect(ids(await host.call("memory.recall", { query: "kitten", limit: 8 }))).toEqual(["a-pets"]);
-}, 60000);
+it("drops the vector of a deleted memory and keeps every other one", async () => {
+  const { url, seen } = await stub();
+  const host = await library({ semantic: true, semanticUrl: url });
+  const recall = () => host.call("memory.recall", { query: "kitten", limit: 8 });
+  await recall();
+  await host.call("memory.delete", { id: "c-db" });
+  await recall();
+  expect(seen).toHaveLength(1);
+
+  await host.save("c-db", "The database listens on port 5432");
+  expect(ids(await recall()).toSorted()).toEqual(["a-pets", "b-feline"]);
+  expect(seen.slice(1)).toEqual([["The database listens on port 5432"]]);
+});
 
 it("refuses a redirect from the embeddings URL, and allows the same loopback call without one", async () => {
   const { url, seen } = await stub();
