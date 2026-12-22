@@ -21,7 +21,7 @@ export interface Attribute {
   readonly value: Record<string, string | boolean | number>;
 }
 
-export const attributes = (attrs: Attrs): Attribute[] =>
+const attributes = (attrs: Attrs): Attribute[] =>
   Object.entries(attrs)
     .filter(
       (entry): entry is [string, string | number | boolean | Double] => entry[1] !== undefined,

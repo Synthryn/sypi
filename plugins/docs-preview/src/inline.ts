@@ -16,7 +16,7 @@ export interface Inline {
 }
 
 export type Refs = ReadonlyMap<string, string>;
-export const MARK = "\uE000";
+const MARK = "\uE000";
 /** Every mark in a text with links. */
 export const MARKS = /\uE000\d+\uE000/gu;
 

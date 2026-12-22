@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Mode, ModePlan } from "./mode.ts";
 import type { Effects } from "./mode-store.ts";
 
-export const DEFAULT_DIR = ".sypi/plans";
+const DEFAULT_DIR = ".sypi/plans";
 
 /** The most one approved `workspace.write` holds. */
 const WRITE_LIMIT = 24 * 1024;
@@ -27,7 +27,7 @@ export function autosaveDir(value: unknown): string {
   return dir;
 }
 
-export function planDocument(mode: Mode, plan: ModePlan): string {
+function planDocument(mode: Mode, plan: ModePlan): string {
   const lines = [`# ${plan.title}`, "", "Status: approved"];
   if (mode.objective) lines.push("", `Objective: ${mode.objective}`);
   lines.push("", "## Steps", "");

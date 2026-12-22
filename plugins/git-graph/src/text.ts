@@ -7,7 +7,6 @@ const UP = 1;
 const DOWN = 2;
 const LEFT = 4;
 const RIGHT = 8;
-/** The box-drawing glyph for the directions a cell connects to. */
 const GLYPHS: Readonly<Record<number, string>> = {
   [UP]: "│",
   [DOWN]: "│",
@@ -26,12 +25,10 @@ const GLYPHS: Readonly<Record<number, string>> = {
   [UP | DOWN | LEFT | RIGHT]: "┼",
 };
 
-/** Lanes drawn: every lane in use, up to the setting. */
 export function lanesShown(rows: readonly Row[], config: Configuration): number {
   return Math.max(1, Math.min(laneCount(rows), config.maxLanes));
 }
 
-/** One row's lanes as box-drawing text, two cells a lane; the node uses the commit or merge glyph. */
 export function laneText(row: Row, shown: number, config: Configuration): string {
   const last = shown - 1;
   const at = (lane: number) => Math.min(lane, last);
@@ -72,7 +69,6 @@ export function refText(refs: readonly Ref[]): string {
     .join(", ");
 }
 
-/** The author and age shown after a subject, as the settings choose. */
 export function byline(row: Row, config: Configuration, nowSeconds: number): string {
   const parts: string[] = [];
   if (config.showAuthor) parts.push(row.commit.author);
@@ -80,7 +76,6 @@ export function byline(row: Row, config: Configuration, nowSeconds: number): str
   return parts.join(" · ");
 }
 
-/** Every commit as one aligned line: lanes, short hash, refs, subject, author and age. */
 export function graphLines(rows: readonly Row[], config: Configuration, nowSeconds: number) {
   const shown = lanesShown(rows, config);
   return rows.map((row) => {

@@ -13,7 +13,7 @@ import type { Card, Panel } from "./panel.ts";
 import { REVIEW_QUESTION, preview, severityOf, wakes } from "./watch.ts";
 import { PROMPT, build, clipBytes, redact, task, type Built, type Recorder } from "./summary.ts";
 
-export const SETUP =
+const SETUP =
   "No advisor model is configured. In the profile editor add a child role for this package " +
   '({"origin":"local:sypi-advisor","packageId":"advisor","contributionId":"consult" (and "advisor" for /advisor ask),' +
   '"roleId":"advisor", plus the credentialReference and modelReference of the model to ask}) under Settings → Child work.';
@@ -28,7 +28,7 @@ interface Invocation {
   readonly invocationId: string;
   readonly remainingMs: number;
 }
-export interface Advice {
+interface Advice {
   readonly type: "advice";
   readonly summary: string;
   readonly text: string;

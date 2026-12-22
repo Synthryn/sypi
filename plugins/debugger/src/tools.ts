@@ -88,7 +88,6 @@ function waitMs(args: Args, call: Call): number {
   return Math.min(asked, call.config.maxTimeoutSeconds, available) * 1000;
 }
 
-/** The stack as table rows, the frame to show the source of, and how many internals were left out. */
 function frameTable(frames: readonly Frame[], call: Call) {
   const { shown, hidden } = visibleFrames(frames, call.config.hideInternalFrames);
   return {
@@ -106,8 +105,7 @@ function frameTable(frames: readonly Frame[], call: Call) {
 }
 const HIDDEN = (count: number) => (count === 0 ? "" : ` (${count} Node.js internal frames hidden)`);
 
-/** Where the program is: a stack excerpt, the source around the stop and the output since last time. */
-export async function report(call: Call, lead: string): Promise<Result> {
+async function report(call: Call, lead: string): Promise<Result> {
   const { session, config, workspace } = call;
   let table: ReturnType<typeof frameTable> | undefined;
   let unavailable = "";
@@ -227,7 +225,6 @@ async function launch(args: Args, call: Call): Promise<Result> {
 
 const ACCESS = ["read", "write", "readWrite"] as const;
 
-/** Makes a watchpoint on `name` (a variable of `variablesReference`, else an expression in a frame). */
 async function watch(args: Args, session: DebugSession): Promise<string> {
   const name = string(args, "name", 500);
   if (name === undefined) throw new DebugError("watch needs name");
@@ -472,7 +469,6 @@ async function evaluate(args: Args, call: Call): Promise<Result> {
 
 const STEPS = { over: "next", in: "stepIn", out: "stepOut" } as const;
 
-/** Runs one tool call; a `DebugError` is an ordinary, explained result. */
 export async function runTool(tool: string, input: PluginHostJson, call: Call): Promise<Result> {
   const allowed = ALLOWED[tool];
   if (

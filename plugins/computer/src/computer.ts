@@ -420,7 +420,7 @@ export class Computer {
   }
 }
 
-export function describeAction(action: Action): string {
+function describeAction(action: Action): string {
   switch (action.type) {
     case "click":
     case "double_click":

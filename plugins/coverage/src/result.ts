@@ -31,7 +31,7 @@ export interface Result {
   readonly refused: boolean;
 }
 
-export const blank = (over: Partial<Result>): Result => {
+const blank = (over: Partial<Result>): Result => {
   const full: Result = {
     type: "coverage",
     status: "ok",
@@ -69,16 +69,15 @@ export const refusal = (reason: string): Result =>
 const cell = (value: string) => clip(value.replaceAll(/\s+/gu, " "), 200);
 const figure = (stats: Stats) => `${percent(stats)}% (${stats.covered}/${stats.total})`;
 
-/** `figure` for a measure that may be absent from the report. */
-export const maybe = (name: string, stats: Stats): string =>
+const maybe = (name: string, stats: Stats): string =>
   stats.total === 0 ? "" : `; ${name} ${figure(stats)}`;
 
-export function fileLine(file: FileCoverage): string {
+function fileLine(file: FileCoverage): string {
   const where = uncovered(file);
   return `${file.path}  ${figure(file.line)}${where.known && where.text !== "" ? `  uncovered ${where.text}` : ""}`;
 }
 
-export function diffText(diff: DiffCoverage, limit: number): string {
+function diffText(diff: DiffCoverage, limit: number): string {
   const head = `Diff coverage against ${diff.base}: ${diff.total.total === 0 ? "no changed line is measured" : `${figure(diff.total)} of the changed lines ran`}`;
   const files = diff.files
     .filter((file) => file.stats.covered < file.stats.total)
@@ -101,7 +100,6 @@ export interface Shown {
   readonly diff: DiffCoverage | string;
 }
 
-/** `coverage.report`: totals, the least covered files, and diff coverage. */
 export function reportResult(loaded: Loaded, config: Configuration, shown: Shown): Result {
   const { line, branch, fn } = loaded.totals;
   const files = sorted(loaded.report.files, shown.sort);
@@ -149,7 +147,6 @@ export function reportResult(loaded: Loaded, config: Configuration, shown: Shown
   });
 }
 
-/** `coverage.uncovered`: the ranges of one file that did not run and the source around them. */
 export function uncoveredResult(
   loaded: Loaded,
   file: FileCoverage,

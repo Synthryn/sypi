@@ -9,7 +9,7 @@ import { DEFAULT_PATH } from "./engine.ts";
  * with their Swift toolchain (Xcode or the Command Line Tools) the first time it is needed.
  * It reads an audio file, sets requiresOnDeviceRecognition (no network) and prints the text.
  */
-export const SWIFT_SOURCE = String.raw`import Foundation
+const SWIFT_SOURCE = String.raw`import Foundation
 import Speech
 
 let args = CommandLine.arguments

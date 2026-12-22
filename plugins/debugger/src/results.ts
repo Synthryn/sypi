@@ -47,7 +47,6 @@ export const shortPath = (workspace: string, file: string): string => {
 export const place = (workspace: string, frame: Frame) =>
   `${shortPath(workspace, frame.source)}:${frame.line}`;
 
-/** A few numbered source lines around `line`, the stopped one marked. */
 export function context(file: string | undefined, line: number, around: number): string {
   if (file === undefined || around < 0) return "";
   try {
@@ -64,7 +63,6 @@ export function context(file: string | undefined, line: number, around: number):
   }
 }
 
-/** Where the program is now, as one sentence. */
 export function whereIs(session: DebugSession, top: Frame | undefined, workspace: string): string {
   if (session.state === "stopped") {
     const why = session.stop?.text
@@ -82,14 +80,12 @@ export function whereIs(session: DebugSession, top: Frame | undefined, workspace
   return "Nothing is being debugged.";
 }
 
-/** The program's output after what a call did, with a note when the start was cut. */
 export function outputText(session: DebugSession, config: Configuration): string {
   const out = session.takeOutput(config.maxOutputBytes);
   if (out.text === "") return "";
   return `[output${out.cut > 0 ? `, ${out.cut} characters dropped before this` : ""}]\n${out.text.replace(/\n$/u, "")}`;
 }
 
-/** The frames a table shows: the program's own, with Node.js internals counted instead of listed. */
 export function visibleFrames(
   frames: readonly Frame[],
   hide: boolean,

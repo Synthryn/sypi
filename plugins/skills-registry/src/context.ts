@@ -4,7 +4,7 @@ import type { Listing } from "./market.ts";
 /** What the panel browses: the installed skills and configured sources, or the public index. */
 export type Mode = "mine" | "market" | "trending";
 
-export interface Detail {
+interface Detail {
   readonly listing: Listing;
   /** The start of the skill's SKILL.md when the index could send it; empty otherwise. */
   readonly preview: string;

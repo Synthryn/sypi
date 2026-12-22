@@ -33,7 +33,6 @@ export function interactionsOf(nodes: readonly Node[]): NodeKind[] {
   return [...kinds];
 }
 
-/** Which of the optional node kinds the client draws; the others become plain text. */
 export interface Drawn {
   readonly badges: boolean;
   readonly table: boolean;

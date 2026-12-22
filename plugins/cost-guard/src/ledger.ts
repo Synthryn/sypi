@@ -78,7 +78,6 @@ const isData = (value: unknown): value is Data =>
   isStrings(value["seen"]) &&
   isStrings(value["alerts"]);
 
-/** Local (or UTC) calendar day of an instant: `YYYY-MM-DD`. */
 const part = (value: number) => String(value).padStart(2, "0");
 export function dayKey(at: number, utc: boolean): string {
   const date = new Date(at);
@@ -95,7 +94,6 @@ function priceOf(prices: readonly Price[], model: string): Price | undefined {
     .toSorted((a, b) => b.model.length - a.model.length)[0];
 }
 
-/** The call's cost in USD: what the provider reported, else the configured price, else null. */
 export function costOf(config: Configuration, model: string, usage: Usage): number | null {
   if (usage.costUsd !== null) return usage.costUsd;
   const price = priceOf(config.prices, model);
@@ -110,7 +108,6 @@ export function costOf(config: Configuration, model: string, usage: Usage): numb
   );
 }
 
-/** The spend ledger: per-day per-model totals, per-session totals and the user's raises, kept in one small file. */
 export class Ledger {
   private data: Data = { v: 1, days: {}, sessions: {}, seen: [], alerts: [] };
   private readonly file: string;
@@ -120,7 +117,7 @@ export class Ledger {
     this.data = this.load() ?? this.data;
   }
 
-  /** The stored ledger; none when there is no file. A file that is not a ledger is set aside as `.bad-<time>` so the next save cannot reset the spend history. */
+  /** A damaged ledger is set aside so the next save cannot reset the spend history. */
   private load(): Data | undefined {
     let text: string;
     try {
@@ -141,7 +138,7 @@ export class Ledger {
   }
 
   private save(): void {
-    mkdirSync(join(this.file, ".."), { recursive: true });
+    mkdirSync(dirname(this.file), { recursive: true });
     const temp = `${this.file}.tmp`;
     writeFileSync(temp, JSON.stringify(this.data));
     renameSync(temp, this.file);
@@ -195,7 +192,6 @@ export class Ledger {
     return this.data.sessions[sessionId] ?? { ...empty(), at: 0, raiseUsd: 0, raiseTokens: 0 };
   }
 
-  /** Grants the session `usd` dollars and `tokens` tokens over every limit. */
   raise(sessionId: string, usd: number, tokens: number, at: number): void {
     const session = (this.data.sessions[sessionId] ??= {
       ...empty(),
@@ -236,7 +232,7 @@ export class Ledger {
   }
 }
 
-/** Takes `held` to a fresh `<file>.bad-<time>` name: a link, which never replaces an earlier copy, or a copy where the filesystem has no hard links. */
+/** A link never replaces an earlier `.bad-` copy; the copy is for filesystems without hard links. */
 function finishSetAside(file: string, held: string): string {
   for (let n = 0; ; n++) {
     const aside = `${file}.bad-${Date.now()}${n === 0 ? "" : `-${n}`}`;
@@ -257,12 +253,11 @@ function finishSetAside(file: string, held: string): string {
 }
 
 /**
- * Moves a damaged file to `<file>.bad-<time>` and returns that path. The file is first taken by an
- * atomic rename to a unique name, so a good file another process writes to the same path afterwards
- * is never removed. A `<file>.held-*` left by a crash between that rename and the final name is
- * finished first.
+ * The file is first taken by an atomic rename to a unique name, so a good file another process
+ * writes to the same path afterwards is never removed. A `<file>.held-*` left by a crash between
+ * that rename and the final name is finished first.
  */
-export function setAside(file: string): string {
+function setAside(file: string): string {
   const prefix = `${basename(file)}.held-`;
   for (const name of readdirSync(dirname(file)))
     if (name.startsWith(prefix)) finishSetAside(file, join(dirname(file), name));

@@ -111,7 +111,6 @@ export class Consumer {
     await this.publish(occurrenceId, scope, session, config).catch(report);
   }
 
-  /** Links the session to an issue (or drops the link) and updates the status line. */
   private async link(
     occurrenceId: string,
     api: Linear,
@@ -149,7 +148,6 @@ export class Consumer {
     };
   }
 
-  /** Runs a tool or the /linear command; the host has already admitted this occurrence. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -198,7 +196,6 @@ export class Consumer {
     return result.output;
   }
 
-  /** `/linear` shows my issues; `/linear ENG-12` opens one; `link` and `unlink` bind it to the session. */
   private async command(
     occurrenceId: string,
     scope: PluginHostScope,

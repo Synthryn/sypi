@@ -2,8 +2,8 @@ import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 export const COMMAND = "reader";
-export const VIEW = "docs";
-export const ACTION = { id: "docs-action", inputContract: "json-v1", outputContract: "json-v1" };
+const VIEW = "docs";
+const ACTION = { id: "docs-action", inputContract: "json-v1", outputContract: "json-v1" };
 
 /** The view is last: the consumer finds its registration by position. */
 export const declarations: readonly ContributionDescriptor[] = [

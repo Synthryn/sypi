@@ -7,7 +7,7 @@ import { readExisting } from "./sample.ts";
 import { ignored } from "./walk.ts";
 
 /** What the repository says about itself; every field is empty when it says nothing. */
-export interface Facts {
+interface Facts {
   readonly name: string;
   readonly description: string;
   /** Commands that set the project up, in order. */

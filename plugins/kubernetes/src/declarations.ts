@@ -1,11 +1,11 @@
 import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
-export const IDLE =
+const IDLE =
   "Use /k8s to see the current context and namespace, its resources as a table, describe an object and diff a manifest.";
-export const ACTION = { id: "k8s-action", inputContract: "json-v1", outputContract: "json-v1" };
+const ACTION = { id: "k8s-action", inputContract: "json-v1", outputContract: "json-v1" };
 export const COMMAND = "k8s";
-export const OBSERVER = {
+const OBSERVER = {
   id: "k8s-committed",
   inputContract: "observer-v1",
   outputContract: "observed-v1",

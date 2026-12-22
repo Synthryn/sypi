@@ -4,8 +4,8 @@ import { list, record, text } from "./models.ts";
 
 /** The channel id this package declares in its manifest. */
 export const CHANNEL = "slack";
-export const APPROVE = "sypi_approve";
-export const DENY = "sypi_deny";
+const APPROVE = "sypi_approve";
+const DENY = "sypi_deny";
 /** Longest message text, in UTF-8 bytes, the host's frame takes. */
 const MAX_TEXT_BYTES = 8192;
 /** Longest escaped summary shown whole in an approval; a longer one is answered on the screen. */
@@ -31,7 +31,7 @@ export interface Offer extends Wake {
   readonly expiresAt: number;
 }
 /** What the package tells the host over the channel; the instance and channel ids are filled in by the caller. */
-export type ChannelCall =
+type ChannelCall =
   | { readonly method: "plugin.channel.connect"; readonly params: { readonly url: string } }
   | { readonly method: "plugin.channel.send"; readonly params: { readonly data: string } }
   | {
@@ -55,11 +55,11 @@ export type ChannelCall =
 export type ToHost = (call: ChannelCall) => void;
 
 /** Slack escapes `&`, `<` and `>` in message text; anything else is shown as typed. */
-export const escape = (value: string): string =>
+const escape = (value: string): string =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /** `value` cut to at most `bytes` UTF-8 bytes on a code-point boundary; a lone surrogate becomes U+FFFD. */
-export const cutBytes = (value: string, bytes: number): string => {
+const cutBytes = (value: string, bytes: number): string => {
   let used = 0;
   let out = "";
   for (const unit of value) {

@@ -10,13 +10,11 @@ export interface JobReport {
   readonly append?: string;
 }
 
-/** The last run of the coverage command, for the panel. */
 export interface Last {
   readonly id: string;
   status: "running" | "exited" | "failed" | "cancelled" | "timed_out";
   exitCode: number | null;
   readonly startedAt: number;
-  /** The end of what it printed. */
   tail: string;
 }
 
@@ -36,7 +34,6 @@ interface Run {
   timedOut: boolean;
 }
 
-/** The coverage command as a job in the host's Jobs tray; one at a time. */
 export class Jobs {
   private readonly runs = new Map<string, Run>();
   private serial = 0;
@@ -133,7 +130,6 @@ export class Jobs {
     if (this.last?.id === id) this.last = undefined;
   }
 
-  /** The person stopped it in the Jobs tray. */
   stop(id: string): boolean {
     const run = this.runs.get(id);
     if (!run || run.ended) return false;

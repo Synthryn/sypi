@@ -82,7 +82,7 @@ export function parseDocument(source: string, json: boolean): unknown {
   return json ? JSON.parse(source) : parseYaml(source, { maxAliasCount: 50 });
 }
 
-export const unescape = (part: string): string => {
+const unescape = (part: string): string => {
   let decoded = part;
   try {
     decoded = decodeURIComponent(part);
@@ -93,7 +93,7 @@ export const unescape = (part: string): string => {
 };
 
 /** The node a `#/a/b` reference names, `undefined` for a missing target or a reference to another document. */
-export function pointer(root: unknown, ref: string): unknown {
+function pointer(root: unknown, ref: string): unknown {
   if (ref === "#") return root;
   if (!ref.startsWith("#/")) return undefined;
   let node: unknown = root;

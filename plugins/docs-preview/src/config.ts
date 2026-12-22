@@ -8,7 +8,6 @@ export interface Destination {
   readonly url: string;
 }
 
-/** Package settings (Settings > Plugins tab > Package settings > Docs preview settings); every field is optional. */
 export interface Configuration {
   readonly enabled: boolean;
   /** Files and folders (below the workspace root) whose Markdown files are the docs. */
@@ -35,7 +34,6 @@ export interface Configuration {
   readonly linkNumbers: boolean;
   readonly linksShown: number;
   readonly externalShown: number;
-  /** One glyph for each heading level, 1 to 6. */
   readonly headingGlyphs: readonly string[];
   readonly bulletGlyph: string;
   readonly taskGlyphs: readonly string[];
@@ -249,8 +247,7 @@ export function configuration(value: unknown): Configuration {
   }
   if (input["destinations"] !== undefined)
     out["destinations"] = destinations(input["destinations"]);
-  const config = out;
-  if (config.docRoots.length === 0) throw fail("docRoots needs at least one file or folder");
-  if (config.extensions.length === 0) throw fail("extensions needs at least one extension");
-  return config;
+  if (out.docRoots.length === 0) throw fail("docRoots needs at least one file or folder");
+  if (out.extensions.length === 0) throw fail("extensions needs at least one extension");
+  return out;
 }

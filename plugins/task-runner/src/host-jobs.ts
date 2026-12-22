@@ -26,8 +26,9 @@ export const jobOf = (hostId: string): string => hostId.split("~", 1)[0] ?? host
 /**
  * The tasks shown in the host's Jobs tray: each is registered with one effect while a call is
  * running, and everything after (output, the end) is reported between calls. A service can have
- * one entry per session that attached to it; each gets the output so far, then the live output. Reports that come before
- * the host has confirmed the registration wait, and are dropped if the host refuses it.
+ * one entry per session that attached to it; each gets the output so far, then the live output.
+ * Reports that come before the host has confirmed the registration wait, and are dropped if the
+ * host refuses it.
  */
 export class HostJobs {
   private readonly waiting = new Map<string, JobReport[] | "confirmed">();
@@ -76,7 +77,7 @@ export class HostJobs {
     this.buffered.delete(id);
   }
 
-  /** The host's name for a task's output, which arrives in bursts: batched, then sent. */
+  /** Output arrives in bursts, so it is batched before it is sent. */
   output(job: string, text: string): void {
     if (text === "") return;
     for (const id of this.entries(job)) this.buffered.set(id, (this.buffered.get(id) ?? "") + text);

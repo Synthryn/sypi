@@ -72,13 +72,12 @@ const fill = (template: string, values: Readonly<Record<string, string>>) =>
   );
 
 /** A button id that puts `text` in the message; too long a text is cut to fit a node id. */
-export function insertId(text: string): string {
+function insertId(text: string): string {
   let kept = text;
   while (Buffer.byteLength(`client:insert:${kept}`) > ID_BYTES) kept = kept.slice(0, -10);
   return `client:insert:${kept}`;
 }
 
-/** The version steps as a person reads them: the wanted version only when it differs. */
 function stepText(item: Pick<Outdated, "current" | "wanted" | "latest">): string {
   const between = item.wanted !== "" && item.wanted !== item.latest && item.wanted !== item.current;
   return between

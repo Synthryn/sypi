@@ -1,4 +1,4 @@
-import type { PluginHostInstance, PluginHostJson, PluginHostScope } from "@synthryn/sypi/sdk/host";
+import type { PluginHostJson, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { Computer } from "./computer.ts";
 import { READ_TOOL, CONTROL_TOOL } from "./declarations.ts";
 import type { Host } from "./host.ts";
@@ -12,10 +12,6 @@ export class Consumer {
     private readonly publisher: Publisher,
   ) {}
 
-  get instance(): PluginHostInstance {
-    return this.host.instance;
-  }
-
   async invoke(
     handler: string,
     occurrenceId: string,
@@ -23,9 +19,8 @@ export class Consumer {
     input: PluginHostJson,
     signal: AbortSignal,
   ): Promise<PluginHostJson> {
-    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.host.settings(occurrenceId, scope);
-    // The visible indicator: one status line in the session panel while an action runs.
     const status = async (text: string | undefined) => {
       if (!config.indicator) return;
       await this.publisher.panel(occurrenceId, scope, {

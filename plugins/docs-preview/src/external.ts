@@ -3,7 +3,7 @@ import type { Host } from "./host.ts";
 import type { Fetch } from "./links.ts";
 
 /** The GET destination that covers `url`: the longest matching prefix wins. */
-export const destinationFor = (config: Configuration, url: string): Destination | undefined =>
+const destinationFor = (config: Configuration, url: string): Destination | undefined =>
   config.destinations
     .filter((entry) => entry.method === "GET" && url.startsWith(entry.url))
     .toSorted((a, b) => b.url.length - a.url.length)[0];

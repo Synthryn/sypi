@@ -18,7 +18,7 @@ export type Node =
     }
   | { kind: "group"; nodeId: string; label: string; children: Node[] };
 
-export interface Waiting {
+interface Waiting {
   readonly id: string;
   readonly action: string;
   readonly target: string;
@@ -29,7 +29,6 @@ export interface View {
   readonly channels: readonly Channel[] | undefined;
   readonly opened: Opened | undefined;
   readonly draft: Draft | undefined;
-  /** What the person has typed in the message field. */
   readonly compose: string;
   readonly waiting: readonly Waiting[];
   readonly config: Pick<
@@ -39,7 +38,7 @@ export interface View {
 }
 
 /** What the panel says until Discord is connected: one action, not the setup steps (the command reports those). */
-export const CONNECT_WHY =
+const CONNECT_WHY =
   "Read channels and post with your approval. Connect with your Discord bot token.";
 export const IDLE =
   "Use /discord to see the channels your bot can read; /discord #channel reads one, /discord post #channel text sends a message after you approve it.";
@@ -95,7 +94,6 @@ function lineNode(opened: Opened, line: Line, at: number, chars: number): Node {
 }
 
 function openedNode(opened: Opened, shown: number, chars: number, compose: string): Node {
-  // The newest messages are the last; keep those.
   const start = Math.max(0, opened.lines.length - shown);
   const kept = opened.lines.slice(start);
   const hidden = start + (opened.more ? 1 : 0);

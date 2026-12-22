@@ -21,7 +21,7 @@ const whole = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
 
 /** The overrides a file's text holds; a mistake is named so the person can fix the file. */
-export function parseOverrides(source: string): Record<string, Override> {
+function parseOverrides(source: string): Record<string, Override> {
   let document: unknown;
   try {
     document = JSON.parse(source);

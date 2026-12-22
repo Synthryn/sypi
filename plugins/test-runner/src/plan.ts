@@ -34,13 +34,13 @@ const anyOf = (names: readonly string[]) => `^(?:${names.map(escapeRegex).join("
 
 /** The framework's own start command: the user's, else the runner found in the project or on PATH. */
 function base(framework: Framework, root: string, config: Settings): string[] {
+  const find = (name: string) => findExecutable(name, root, config.preferLocal, searchPath());
   const own = config.commands[framework];
   if (own) {
-    const exe = findExecutable(own[0] as string, root, config.preferLocal, searchPath());
+    const exe = find(own[0] as string);
     if (exe === undefined) throw new Refusal(`${own[0]} (set for ${framework}) is not installed`);
     return [exe, ...own.slice(1)];
   }
-  const find = (name: string) => findExecutable(name, root, config.preferLocal, searchPath());
   const need = (name: string, ...rest: string[]): string[] => {
     const exe = find(name);
     if (exe === undefined)

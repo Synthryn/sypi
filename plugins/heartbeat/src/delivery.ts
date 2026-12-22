@@ -13,7 +13,6 @@ const target = (scope: PluginHostScope) => ({
   operationId: scope.operationId,
 });
 
-/** The panel publication for one session. */
 export function panelDelivery(
   instance: PluginHostInstance,
   scope: PluginHostScope,
@@ -43,7 +42,6 @@ export function panelDelivery(
   };
 }
 
-/** A reminder: a notification the person sees and `/inbox` keeps. */
 export function noticeDelivery(
   instance: PluginHostInstance,
   scope: PluginHostScope,

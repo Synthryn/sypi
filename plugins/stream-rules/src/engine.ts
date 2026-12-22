@@ -72,7 +72,6 @@ interface Why {
   readonly shown: string;
 }
 
-/** What one session remembers while the process lives. */
 interface Live {
   /** User messages in the latest request: a hold lifts once the user has said something since. */
   users: number;
@@ -127,7 +126,6 @@ export class Engine {
     return live;
   }
 
-  /** The session's rules, built once per configuration revision. */
   async rules(occurrenceId: string, scope: PluginHostScope) {
     const known = this.cache.get(scope.sessionId);
     if (known?.revision === scope.configRevision) return known;
@@ -137,7 +135,6 @@ export class Engine {
     return entry;
   }
 
-  /** Counts hits and keeps the last few. */
   private record(live: Live, hits: readonly Hit[]) {
     for (const hit of hits) live.state.hits[hit.rule] = (live.state.hits[hit.rule] ?? 0) + 1;
     live.state.recent = [...live.state.recent, ...hits].slice(-RECENT);
@@ -263,7 +260,7 @@ export class Engine {
         };
       }
     } catch {
-      // shortcut: unreadable settings leave the stream alone; the request hooks still report them.
+      // Unreadable settings leave the stream alone; the request hooks still report them.
     }
     return allow;
   }
@@ -342,7 +339,6 @@ export class Engine {
           call,
           config.judgeSeconds,
         );
-        // The judge says the call is fine: the rule does not act and the call goes through.
         if (verdict === false) continue;
         if (verdict === undefined) unsure = ` (${JUDGE_UNSURE})`;
       }
@@ -403,7 +399,6 @@ export class Engine {
     return { status: "replaced", value: { instructions: [...input.instructions, text] } };
   }
 
-  /** `/rules`: what is set, how often each rule fired, and the last hits. */
   async command(occurrenceId: string, scope: PluginHostScope, said: string) {
     const word = said.trim().toLowerCase();
     const { state } = this.live(scope.sessionId);

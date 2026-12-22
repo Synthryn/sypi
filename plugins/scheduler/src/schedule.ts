@@ -3,7 +3,7 @@ import { noticeDelivery, panelDelivery } from "./delivery.ts";
 import type { Host } from "./host.ts";
 import { firstRun, nextRun, parseWhen, ScheduleError, whenText, inText } from "./rules.ts";
 import { MAX_JOBS, RESULT_CHARS, TEXT_CHARS, type Data, type Job, type Store } from "./store.ts";
-import { DRAFT_BYTES, earliest, fallbackText, IDLE, panelChildren } from "./view.ts";
+import { DRAFT_BYTES, fallbackText, IDLE, panelChildren } from "./view.ts";
 import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 
 type Params = PluginHostMethodMap["plugin.view.action"]["params"];
@@ -342,10 +342,5 @@ export class Scheduler {
     }
     await this.draw(occurrenceId, scope);
     return clip(session.notice || "ok", 256);
-  }
-
-  /** The earliest time anything fires; for tests and diagnostics. */
-  next(): number | undefined {
-    return earliest(this.store.read().jobs);
   }
 }

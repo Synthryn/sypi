@@ -4,7 +4,7 @@ import type { Compose, OpenPage } from "./session.ts";
 import { MAX_MARKDOWN } from "./writes.ts";
 import { clipLine } from "@synthryn/sypi/sdk/host";
 
-export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
+type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
   | { kind: "button"; nodeId: string; label: string; icon?: string }
@@ -91,7 +91,6 @@ export function interactionsOf(nodes: readonly Node[]): NodeKind[] {
   return [...kinds];
 }
 
-/** The longest prefix of `value` that fits `bytes` bytes. */
 export function fit(value: string, bytes: number): string {
   let out = value;
   while (Buffer.byteLength(out) > bytes) out = out.slice(0, Math.floor(out.length * 0.9));
@@ -119,7 +118,6 @@ function tableNode(
   };
 }
 
-/** A table cut to the rows that fit `TABLE_BYTES`, and how many were left out. */
 function fitTable(
   nodeId: string,
   columns: readonly string[],
@@ -166,7 +164,6 @@ function segmentNode(segment: Segment, nodeId: string, drawn: Drawn): Node {
   return tableNode(nodeId, segment.columns, segment.rows, drawn);
 }
 
-/** A page's content split into parts that each fit one published view. */
 export function parts(segments: readonly Segment[], drawn: Drawn): Segment[][] {
   const flat: Segment[] = [];
   for (const segment of segments) {
@@ -199,7 +196,7 @@ export function parts(segments: readonly Segment[], drawn: Drawn): Segment[][] {
   return out;
 }
 
-export interface Waiting {
+interface Waiting {
   readonly id: string;
   readonly action: string;
   readonly target: string;
@@ -218,7 +215,6 @@ export interface View {
   readonly drawn: Drawn;
 }
 
-/** The buttons that copy the link or open it in the browser, run by the client. */
 function linkButtons(url: string): Node[] {
   const copy = `client:copy:${url}`;
   const open = `client:open:${url}`;

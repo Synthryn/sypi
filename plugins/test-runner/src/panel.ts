@@ -10,9 +10,9 @@ import { failureText, succeeded, summaryLine } from "./report.ts";
 import { earlierLine, type Earlier } from "./state.ts";
 import type { Host } from "./host.ts";
 
-export const VIEW = "tests";
-export const IDLE = "Use /tests, then Run all tests, to run the project's tests.";
-export const ACTION = { id: "tests-action", inputContract: "json-v1", outputContract: "json-v1" };
+const VIEW = "tests";
+const IDLE = "Use /tests, then Run all tests, to run the project's tests.";
+const ACTION = { id: "tests-action", inputContract: "json-v1", outputContract: "json-v1" };
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -42,7 +42,7 @@ const FILE_BUTTONS = 4;
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
 const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
 
-export const root = {
+const root = {
   kind: "group" as const,
   nodeId: "tests",
   label: "Tests",
@@ -143,7 +143,7 @@ function build(view: View, failures: number): Node[] {
 }
 
 /** The panel's tree; the failures shrink until the whole delivery fits one host frame. */
-export function panelChildren(view: View): Node[] {
+function panelChildren(view: View): Node[] {
   let failures = view.config.panelFailures;
   let nodes = build(view, failures);
   while (Buffer.byteLength(JSON.stringify(nodes)) > BUDGET && failures > 0) {
@@ -154,7 +154,7 @@ export function panelChildren(view: View): Node[] {
 }
 
 /** The interaction kinds a tree uses; the host requires a view to declare exactly these. */
-export function interactionsOf(nodes: readonly Node[]): ("text" | "button" | "group")[] {
+function interactionsOf(nodes: readonly Node[]): ("text" | "button" | "group")[] {
   const kinds = new Set<Node["kind"]>(["group"]);
   const walk = (list: readonly Node[]) => {
     for (const node of list) {

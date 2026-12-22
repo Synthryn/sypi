@@ -68,12 +68,11 @@ export class Consumer {
   private api(occurrenceId: string, config: Configuration): Gitlab {
     return new Gitlab((request) => this.host.send(occurrenceId, config, request));
   }
-  /** The checkout's own project, when its origin is on this GitLab. */
   private origin(config: Configuration): string | undefined {
     return originProject(this.environment.workspace, config.baseUrl);
   }
 
-  /** The panel for this session, one publication at a time (each needs the revision the last one made). */
+  /** One publication at a time: each needs the revision the last one made. */
   private publish(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -133,7 +132,6 @@ export class Consumer {
     await this.publish(occurrenceId, scope, session, config).catch(report);
   }
 
-  /** Puts what was read in the panel. */
   private put(session: Session, project: string, opened: Opened) {
     session.project = project;
     session.notice = "";
@@ -146,7 +144,6 @@ export class Consumer {
     else session.what = "pipeline";
   }
 
-  /** Runs a tool or the /gitlab command; the host has already admitted this occurrence. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -172,7 +169,6 @@ export class Consumer {
     return result.output;
   }
 
-  /** `/gitlab [mrs|issues|pipelines] [state] [group/name] [!12|#7|number]`: words in any order. */
   private async command(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -208,7 +204,6 @@ export class Consumer {
     return { status: clipLine(session.notice || "shown", 256) };
   }
 
-  /** Nothing leaves this process from a gitlab write tool until the user presses Post. */
   private async stage(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -270,7 +265,6 @@ export class Consumer {
     session.notice = "";
   }
 
-  /** A press or the comment field in the panel. Post sends exactly the previewed request; Discard drops it. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]): Promise<Json> {
     const { occurrenceId, scope, nodeId, value } = params;
     if (!occurrenceId) throw new Error("Missing admitted occurrence");
@@ -301,7 +295,7 @@ export class Consumer {
     return { status: clipLine(session.notice || "ok", 256) };
   }
 
-  /** The comment field, submitted: staged on the open merge request or issue; a refusal leaves the text in the field. */
+  /** A refusal leaves the text in the field. */
   private async comment(session: Session, api: Gitlab, config: Configuration, body: string) {
     const shown = session.opened;
     if (shown?.kind !== "item") throw new GitlabError("Open a merge request or an issue first.");
@@ -312,7 +306,6 @@ export class Consumer {
       config,
       await describeComment(api, session.project, item.kind, item.iid, body, config.baseUrl),
     );
-    // The text is now on the card.
     session.compose = "";
   }
 

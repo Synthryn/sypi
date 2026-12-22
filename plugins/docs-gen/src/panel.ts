@@ -18,7 +18,6 @@ export interface PanelState {
   readonly config: Configuration;
   readonly notice: string;
   readonly run: Run | undefined;
-  /** The subcommand the choice shows as picked. */
   readonly mode: Mode | undefined;
   readonly pathField: string;
   readonly drawn: Drawn;
@@ -30,12 +29,11 @@ const LABELS: Record<Mode, string> = {
   "changelog-entry": "Changelog entry",
   explain: "Explain folder",
 };
-export const FIELD_BYTES = 400;
+const FIELD_BYTES = 400;
 const COPY_BYTES = 4000;
 
 export const applyId = (index: number) => `apply:${index}`;
 
-/** The /docs-gen panel: the pick of subcommand, the path, then each draft as a diff with its own apply button. */
 export function panelChildren(state: PanelState): Node[] {
   const { config, run, drawn } = state;
   const nodes: Node[] = [];

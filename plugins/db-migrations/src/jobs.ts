@@ -5,7 +5,7 @@ import { launch, type Launched } from "./exec.ts";
 /** A refusal before anything started. */
 export class Refusal extends Error {}
 
-export type Status = "running" | "exited" | "stopped" | "timed_out" | "failed";
+type Status = "running" | "exited" | "stopped" | "timed_out" | "failed";
 
 export interface Job {
   readonly id: string;
@@ -26,8 +26,7 @@ export interface Job {
 
 const KEEP_FINISHED = 20;
 
-/** The command line as a person would type it: parts with anything unusual are quoted. */
-export const displayOf = (argv: readonly string[]): string =>
+const displayOf = (argv: readonly string[]): string =>
   argv.map((part) => (/^[\w@%+=:,./~^-]+$/u.test(part) ? part : JSON.stringify(part))).join(" ");
 
 /** Migration commands started here: they outlive the call that started them and are stopped with the plugin. */
@@ -36,7 +35,6 @@ export class Jobs {
   private readonly running = new Map<string, Launched>();
   private readonly waiters = new Map<string, Set<() => void>>();
   private serial = 0;
-  /** Told of output as it arrives and of each job's end; the plugin shows them in the host's Jobs tray. */
   onOutput: ((job: Job, text: string) => void) | undefined;
   onEnd: ((job: Job) => void) | undefined;
 
@@ -128,14 +126,12 @@ export class Jobs {
     return job;
   }
 
-  /** Asks a running job to stop. Returns false when it was not running. */
   stop(id: string): boolean {
     const launched = this.running.get(id);
     launched?.stop();
     return launched !== undefined;
   }
 
-  /** Resolves when the job has ended, the time is up or the signal fires. */
   wait(id: string, ms: number, signal?: AbortSignal): Promise<void> {
     if (this.jobs.get(id)?.status !== "running" || signal?.aborted) return Promise.resolve();
     const { promise, resolve } = Promise.withResolvers<void>();
@@ -153,7 +149,6 @@ export class Jobs {
     return promise;
   }
 
-  /** Stops everything still running; the plugin is going away. */
   shutdown() {
     for (const launched of this.running.values()) launched.stop();
   }
@@ -186,9 +181,9 @@ const PIECE = 4000;
 const FLUSH_MS = 250;
 
 /**
- * The migration commands shown in the host's Jobs tray: each is registered with one effect while a call is
- * running, and what comes after (output, the end) is reported between calls. Reports made before the
- * host confirmed the registration wait, and are dropped if the host refuses it.
+ * The host's Jobs tray: a job is registered with one effect while a call is running; output and the
+ * end are reported between calls. Reports made before the host confirms the registration wait, and
+ * are dropped if it refuses.
  */
 export class HostJobs {
   private readonly waiting = new Map<string, JobReport[] | "confirmed">();
@@ -197,7 +192,6 @@ export class HostJobs {
 
   constructor(private readonly notify: Notify) {}
 
-  /** The effect that puts a job in the tray. */
   effect(job: Job): PluginHostEffectSpec {
     this.waiting.set(job.id, []);
     return {
@@ -219,7 +213,6 @@ export class HostJobs {
     this.buffered.delete(id);
   }
 
-  /** Output arrives in bursts: batched, then sent. */
   output(id: string, text: string): void {
     if (!this.waiting.has(id) || text === "") return;
     this.buffered.set(id, (this.buffered.get(id) ?? "") + text);

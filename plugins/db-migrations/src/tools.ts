@@ -5,7 +5,6 @@ import { build, type Command, type Scan } from "./scan.ts";
 
 export type Args = { readonly [key: string]: PluginHostJson };
 
-/** A tool call's arguments checked against what its schema allows. */
 export function argumentsOf(input: PluginHostJson, allowed: readonly string[]): Args {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Refusal("Invalid input");
@@ -50,7 +49,6 @@ export function parseApply(args: Args): Request {
 const PROD_HELP =
   "Add confirmProduction (or /migrate <action> --confirm-production) to run it anyway.";
 
-/** The command a request comes to, or a Refusal saying why nothing should run. */
 export function plan(scan: Scan, request: Request, config: Configuration, root: string): Command {
   const { kind, det } = scan;
   if (!kind || !det) throw new Refusal(scan.notes[0] ?? "No migration tool found.");
@@ -73,9 +71,8 @@ export function plan(scan: Scan, request: Request, config: Configuration, root: 
   return build(kind, det, args, scan.target, config, root);
 }
 
-export const COLUMNS = ["migration", "status"];
+const COLUMNS = ["migration", "status"];
 
-/** The scan as the table card reads it: one row per migration, in the order they run. */
 export function statusResult(scan: Scan, config: Configuration): PluginHostJson {
   const applied = scan.migrations.filter((one) => one.state === "applied").length;
   const pending = scan.migrations.filter((one) => one.state === "pending").length;
@@ -96,14 +93,12 @@ export function statusResult(scan: Scan, config: Configuration): PluginHostJson 
   };
 }
 
-/** How long a run took, as people say it: 0.4 s, 12 s, 3 min 5 s. */
-export function span(ms: number): string {
+function span(ms: number): string {
   if (ms < 10_000) return `${(ms / 1000).toFixed(1)} s`;
   const seconds = Math.round(ms / 1000);
   return seconds < 120 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }
 
-/** The result card: one job's state and the end of its output. */
 export function jobResult(job: Job, now: number): PluginHostJson {
   const duration = Math.min((job.endedAt ?? now) - job.startedAt, 86_400_000);
   const how =

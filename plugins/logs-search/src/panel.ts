@@ -57,11 +57,11 @@ const TONES: Readonly<Record<string, Tone>> = {
   debug: "neutral",
 };
 
-export const glyphOf = (level: Level | "", config: Configuration): string =>
+const glyphOf = (level: Level | "", config: Configuration): string =>
   level === "" ? "" : config[`${level}Glyph`];
 
 /** The composer text the ask button inserts, with the message cut so the node id fits. */
-export function question(row: Row, config: Configuration): string {
+function question(row: Row, config: Configuration): string {
   const fill = (message: string) =>
     config.askTemplate
       .replaceAll("{level}", row.level === "" ? "line" : row.level)

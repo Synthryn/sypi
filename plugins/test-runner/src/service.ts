@@ -18,8 +18,6 @@ import { card, modelNote, plain, succeeded, summaryLine } from "./report.ts";
 import { reportFolder, type Tally } from "./run.ts";
 import type { Store } from "./state.ts";
 
-export { Refusal };
-
 export type Outcome =
   | { readonly status: "unchanged" }
   | { readonly status: "replaced"; readonly value: { readonly instructions: readonly string[] } };

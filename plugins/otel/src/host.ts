@@ -11,9 +11,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
-/** A refusal or failure with words the person can act on. */
-class OtelError extends Error {}
-
 /** What the plugin asks the host for: admitted effects, the package settings and the collector requests. */
 export class Host {
   private readonly cache = new Map<string, Configuration>();
@@ -48,7 +45,7 @@ export class Host {
       occurrenceId,
     });
     if (captured.configRevision !== scope.configRevision)
-      throw new OtelError("Admitted configuration revision mismatch");
+      throw new Error("Admitted configuration revision mismatch");
     const parsed = configuration(captured.configuration);
     if (this.cache.size > 16) this.cache.clear();
     this.cache.set(key, parsed);
@@ -58,7 +55,7 @@ export class Host {
   /** POSTs JSON below the consented address; the host adds the API key itself. Resolves with the HTTP status. */
   async post(occurrenceId: string, config: Configuration, path: string, body: string) {
     const { destination } = config;
-    if (!destination) throw new OtelError(SETUP);
+    if (!destination) throw new Error(SETUP);
     const result = await this.effect(
       occurrenceId,
       {
@@ -77,7 +74,7 @@ export class Host {
       config.timeoutSeconds * 1000,
     );
     if (result.status !== "completed")
-      throw new OtelError(
+      throw new Error(
         `the request ${result.status === "failed" ? "failed" : `was ${result.status}`}${result.reason ? ` (${result.reason.slice(0, 80)})` : ""}`,
       );
     const value = result.value;
@@ -85,7 +82,7 @@ export class Host {
       value !== null && typeof value === "object" && "statusCode" in value
         ? value["statusCode"]
         : undefined;
-    if (typeof status !== "number") throw new OtelError("invalid network response");
+    if (typeof status !== "number") throw new Error("invalid network response");
     return status;
   }
 }

@@ -13,13 +13,12 @@ export interface Row {
   readonly title: string;
   readonly priority: string;
 }
-export interface Section {
+interface Section {
   readonly label: string;
   /** Issues in this status, of which `rows` lists the first few. */
   readonly total: number;
   readonly rows: readonly Row[];
 }
-/** What the last query found, grouped by status. */
 export interface Results {
   /** The query's name: a preset, "My open issues", or the JQL itself. */
   readonly label: string;
@@ -28,7 +27,6 @@ export interface Results {
   /** The query matched more issues than were fetched. */
   readonly more: boolean;
 }
-/** An issue the person opened: its fields, description, newest comments and the statuses it can move to. */
 export interface Opened {
   readonly identifier: string;
   readonly title: string;
@@ -41,7 +39,7 @@ export interface Opened {
   readonly comments: readonly string[];
   readonly moves: readonly string[];
 }
-export interface Waiting {
+interface Waiting {
   readonly id: string;
   readonly action: string;
   readonly target: string;
@@ -76,7 +74,6 @@ const group = (nodeId: string, label: string, children: Node[]): Node => ({
   children,
 });
 
-/** The buttons that fill the message or copy the link, for the kinds the person turned on. */
 function clientButtons(view: View, identifier: string, url: string): Node[] {
   const make = (verb: "insert" | "copy", value: string, label: string): Node[] => {
     const nodeId = `client:${verb}:${value}`;
@@ -126,7 +123,6 @@ export const interactionsOf = (children: readonly Node[]): (typeof INTERACTIONS)
   return INTERACTIONS.filter((kind) => used.has(kind));
 };
 
-/** What the panel shows before Jira is connected: the steps, and a button that looks again. */
 export function setupChildren(): Node[] {
   return [
     text("notice", "Jira is not connected."),
@@ -177,7 +173,6 @@ export function panelChildren(view: View): Node[] {
       ]),
     );
   const tail: Node[] = [button("refresh", "Refresh")];
-  // The queries to run: one button each, so a search needs no typing.
   if (view.queries.length > 0)
     head.push(
       group(

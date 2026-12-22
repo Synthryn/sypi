@@ -4,16 +4,15 @@ import type { Host } from "./host.ts";
 import { settingsOf, type Settings } from "./settings.ts";
 import type { Paused, Store } from "./state.ts";
 
-export const DONE = "LOOP_DONE";
+const DONE = "LOOP_DONE";
 export const USAGE = "Use /loop [interval] <prompt>, /loop continue, /loop stop or /loop";
-/** The interval argument: a number with s, m or h, e.g. `30s`, `5m`, `1h`. */
 const INTERVAL = /^(\d{1,5})([smh])\s+(\S[\s\S]*)$/u;
 const MIN_INTERVAL = 10;
 const MAX_INTERVAL = 86_400;
 const UNIT = { s: 1, m: 60, h: 3600 } as const;
 
-/** Splits a leading interval off the prompt; `interval` is in seconds, or undefined without one. */
-export function parseInterval(said: string): { interval?: number; prompt: string } {
+/** `interval` is in seconds. */
+function parseInterval(said: string): { interval?: number; prompt: string } {
   const match = INTERVAL.exec(said);
   if (match === null) return { prompt: said };
   const interval = Number(match[1]) * UNIT[match[2] as keyof typeof UNIT];
@@ -34,8 +33,7 @@ const MODEL_MS = 120_000;
 const REPLY_CHARS = 1500;
 const reported = new RegExp(`^\\W*${DONE}\\W*$`, "mu");
 
-/** True when the reply holds the done word on a line of its own. */
-export const isDone = (reply: string): boolean => reported.test(reply);
+const isDone = (reply: string): boolean => reported.test(reply);
 
 const promptFor = (
   prompt: string,

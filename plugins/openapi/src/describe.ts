@@ -36,14 +36,12 @@ export function exampleText(spec: Spec, content: Content): string {
   return typeof value === "string" && !/json/iu.test(content.type) ? value : json(value);
 }
 
-/** The credentials an operation needs, in words. */
 export const authText = (spec: Spec, op: Operation): string =>
   op.security.map((name) => `${name} (${spec.schemes[name]?.label ?? "not defined"})`).join(", ");
 
 export const heading = (op: Operation, config: Configuration): string =>
   `${op.method} ${op.path}${op.named ? ` (${op.id})` : ""}${op.deprecated ? ` ${config.deprecatedGlyph} deprecated` : ""}`;
 
-/** Everything the model needs to call one operation, as text. */
 export function operationText(spec: Spec, op: Operation, config: Configuration): string {
   const lines: string[] = [heading(op, config)];
   if (op.summary !== "") lines.push(op.summary);

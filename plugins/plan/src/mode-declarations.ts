@@ -14,11 +14,6 @@ export const SUBMIT = "submit";
 export const SETTLE = "plan-settle";
 export const HOOKS = ["plan-before-model", "plan-before-tool", SETTLE];
 
-/**
- * What plan mode adds to the registry, after the checklist's declarations so their positions
- * (the view's registration among them) stay where they were: the mode panel, the `submit` tool
- * the agent hands its plan in with, and the two request hooks that hold changes and pin the plan.
- */
 export const modeDeclarations = (actionHandler: {
   id: string;
   inputContract: string;

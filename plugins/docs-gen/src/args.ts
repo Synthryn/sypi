@@ -3,7 +3,6 @@ import { DocsError } from "./host.ts";
 
 export type Args = { readonly [key: string]: PluginHostJson };
 
-/** The arguments of a call, checked to be an object that names only `allowed` keys. */
 export function argumentsOf(input: PluginHostJson, allowed: readonly string[]): Args {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new DocsError("Invalid input");
@@ -12,7 +11,6 @@ export function argumentsOf(input: PluginHostJson, allowed: readonly string[]): 
   return input as Args;
 }
 
-/** A text argument; undefined when absent. */
 export function text(args: Args, key: string): string | undefined {
   const value = args[key];
   if (value === undefined) return undefined;

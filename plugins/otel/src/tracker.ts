@@ -252,7 +252,7 @@ export class Tracker {
 
   private settle(key: string, event: PluginObserverInput, at: number, config: Configuration): void {
     if (event.context.kind !== "operation") return;
-    const run = this.runs.get(key) ?? this.run(key, event.context.scope.sessionId, at, config);
+    const run = this.run(key, event.context.scope.sessionId, at, config);
     this.runs.delete(key);
     remember(this.settled, event.context.scope.runId, { traceId: run.traceId, spanId: run.rootId });
     if (!run.sampled) return this.sink.finished([]);

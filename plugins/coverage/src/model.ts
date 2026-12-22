@@ -7,14 +7,7 @@ export interface Stats {
 }
 export const zero = (): Stats => ({ total: 0, covered: 0 });
 
-export const FORMATS = [
-  "lcov",
-  "cobertura",
-  "istanbul",
-  "istanbul-summary",
-  "go",
-  "coveragepy",
-] as const;
+const FORMATS = ["lcov", "cobertura", "istanbul", "istanbul-summary", "go", "coveragepy"] as const;
 export type Format = (typeof FORMATS)[number];
 
 export interface FileCoverage {

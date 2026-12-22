@@ -12,14 +12,12 @@ export interface Registration {
 export const VIEWS = { panel: "coverage" } as const;
 const LABEL = "Coverage";
 
-/** Everything the plugin shows: its panel. */
 export class Publisher {
   private readonly revisions = new Map<string, string>();
   private queue: Promise<unknown> = Promise.resolve();
   constructor(
     private readonly host: Host,
     private readonly registrations: { readonly panel: Registration },
-    /** The node kinds the client draws (negotiated). */
     readonly drawn: Drawn,
   ) {}
 

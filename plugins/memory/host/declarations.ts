@@ -7,7 +7,7 @@ import {
 import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 
 /** Observer phases that read the store into the process's copy before the first request needs it. */
-export const PRIMING_PHASES = [
+const PRIMING_PHASES = [
   "plugin.activated",
   "session.opened",
   "session.attached",
@@ -140,16 +140,14 @@ const commandDescriptions: Readonly<Record<string, string>> = {
   accept: "Save a waiting mined memory by id, or all of them ({ text: id|all })",
   reject: "Turn down a waiting mined memory by id, or all of them ({ text: id|all })",
 };
-export const commands = Object.entries(commandDescriptions).map(
-  ([name, description], position) => ({
-    kind: "command" as const,
-    contributionId: `memory-${name}`,
-    name: `memory-${name}`,
-    description,
-    handler: { id: `memory-${name}`, inputContract: "json-v1", outputContract: "json-v1" },
-    placement: { surface: "command-palette" as const, position },
-  }),
-);
+const commands = Object.entries(commandDescriptions).map(([name, description], position) => ({
+  kind: "command" as const,
+  contributionId: `memory-${name}`,
+  name: `memory-${name}`,
+  description,
+  handler: { id: `memory-${name}`, inputContract: "json-v1", outputContract: "json-v1" },
+  placement: { surface: "command-palette" as const, position },
+}));
 const hook = (
   contributionId: string,
   phase: PluginTransformInput["phase"],
@@ -161,7 +159,7 @@ const hook = (
 });
 /** Hook handler ids: the first sees the user's message, the second adds the recalled memories. */
 export const HOOKS = ["memory-recall-message", "memory-recall-request"];
-export const OBSERVER = {
+const OBSERVER = {
   id: "memory-observer",
   inputContract: "observer-v1",
   outputContract: "observed-v1",

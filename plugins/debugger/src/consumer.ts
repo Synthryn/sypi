@@ -171,7 +171,7 @@ export class DebugConsumer {
     }
   }
 
-  /** Runs a tool call. A refusal is an ordinary result, because a failed call reaches the model only as "denied". */
+  /** A refusal is an ordinary result: a failed call reaches the model only as "denied". */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -206,7 +206,6 @@ export class DebugConsumer {
     }
   }
 
-  /** `/debug`: shows the panel. */
   async command(occurrenceId: string, scope: PluginHostScope) {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.settings(occurrenceId, scope);
@@ -217,7 +216,6 @@ export class DebugConsumer {
     return { status: "shown" };
   }
 
-  /** Panel buttons: the run controls and clearing a breakpoint. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     if (params.scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const { occurrenceId, nodeId, value, scope } = params;

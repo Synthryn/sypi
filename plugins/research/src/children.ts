@@ -11,7 +11,7 @@ export type Effect = (spec: PluginHostEffectSpec) => Promise<unknown>;
 /** One `child.await` is capped by the host, so a long child is awaited again this many times. */
 const AWAITS = 20;
 
-export const SETUP =
+const SETUP =
   "Research needs child roles. Enable the research package in a profile (its default roles researcher and planner are then bound to the profile's model), or bind them under Plugins > Child work with the research.report contribution.";
 const ESCAPE =
   "Set requireWebTools to false in the package settings if the role gets its tools another way.";
@@ -73,7 +73,6 @@ export async function offer(
   return { children, planner: planner.roleId, researcher: researcher.roleId };
 }
 
-/** Waits for a child through the host's capped waits. */
 async function settle(effect: Effect, parentRunId: string, childRunId: string) {
   let failure: unknown;
   for (let attempt = 0; attempt < AWAITS; attempt++) {

@@ -2,7 +2,7 @@ import { extname } from "node:path";
 import type { Language } from "./config.ts";
 import { clip } from "@synthryn/sypi/sdk/host";
 
-export type Kind =
+type Kind =
   | "function"
   | "method"
   | "class"
@@ -15,13 +15,12 @@ export type Kind =
   | "var"
   | "module";
 
-export interface Param {
+interface Param {
   readonly name: string;
   /** The declared type, empty when there is none. */
   readonly type: string;
 }
 
-/** A declaration the language lets others use, and whether a doc comment already sits on it. */
 export interface Sym {
   readonly name: string;
   readonly kind: Kind;
@@ -30,13 +29,11 @@ export interface Sym {
   readonly line: number;
   /** 1-based line a new comment goes before (above decorators and attributes; below a Python signature). */
   readonly at: number;
-  /** What the comment's lines start with. */
   readonly indent: string;
   readonly params: readonly Param[];
   /** The return type; empty when the function returns something of unknown type; null when it returns nothing. */
   readonly returns: string | null;
   readonly documented: boolean;
-  /** The declaration as one trimmed line. */
   readonly signature: string;
 }
 
@@ -76,11 +73,7 @@ function closing(text: string, open: number): number {
   let depth = 0;
   for (let at = open; at < text.length; at++) {
     const c = text[at];
-    if (opener === "<" && c === "=" && text[at + 1] === ">") {
-      at++;
-      continue;
-    }
-    if (opener === "<" && c === "-" && text[at + 1] === ">") {
+    if (opener === "<" && (c === "=" || c === "-") && text[at + 1] === ">") {
       at++;
       continue;
     }
@@ -90,7 +83,6 @@ function closing(text: string, open: number): number {
   return -1;
 }
 
-/** `text` split at the commas that are not inside brackets. */
 function splitTop(text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
@@ -98,8 +90,7 @@ function splitTop(text: string): string[] {
   for (let at = 0; at < text.length; at++) {
     const c = text[at];
     if ("([{<".includes(c as string)) depth++;
-    else if (c === ">" && text[at - 1] === "=") continue;
-    else if (c === ">" && text[at - 1] === "-") continue;
+    else if (c === ">" && (text[at - 1] === "=" || text[at - 1] === "-")) continue;
     else if (")]}>".includes(c as string)) depth = Math.max(0, depth - 1);
     else if (c === "," && depth === 0) {
       parts.push(text.slice(from, at));
@@ -153,8 +144,6 @@ const blockDocAbove = (lines: readonly string[], at: number): boolean => {
   }
   return false;
 };
-
-// ---------------------------------------------------------------- TypeScript and JavaScript
 
 const NOTHING = /^(void|never|undefined|Promise<\s*(void|undefined|never)\s*>)$/u;
 
@@ -247,11 +236,13 @@ function scanScript(lines: readonly string[], language: Language): Sym[] {
           params = tsParams(found.inside);
           returns = tsReturns(found.after, lines, end);
         }
-      } else if (/^\s*(?:async\s+)?([\w$]+)\s*=>/u.test(rest)) {
+      } else {
         const one = /^\s*(?:async\s+)?([\w$]+)\s*=>/u.exec(rest);
-        kind = "function";
-        params = [{ name: one?.[1] as string, type: "" }];
-        returns = /=>\s*\{/u.test(rest) ? tsReturns("", lines, end) : "";
+        if (one) {
+          kind = "function";
+          params = [{ name: one[1] as string, type: "" }];
+          returns = /=>\s*\{/u.test(rest) ? tsReturns("", lines, end) : "";
+        }
       }
     }
     if (kind === undefined) continue;
@@ -275,8 +266,6 @@ function scanScript(lines: readonly string[], language: Language): Sym[] {
   }
   return out;
 }
-
-// ---------------------------------------------------------------- Python
 
 function scanPython(lines: readonly string[], includePrivate: boolean): Sym[] {
   const out: Sym[] = [];
@@ -384,8 +373,6 @@ function scanPython(lines: readonly string[], includePrivate: boolean): Sym[] {
   return out;
 }
 
-// ---------------------------------------------------------------- Go
-
 function goParams(inside: string): Param[] {
   const parts = splitTop(inside);
   if (!parts.some((part) => /\s/u.test(part))) return [];
@@ -450,8 +437,6 @@ function scanGo(lines: readonly string[], includePrivate: boolean): Sym[] {
   return out;
 }
 
-// ---------------------------------------------------------------- Rust
-
 function scanRust(lines: readonly string[]): Sym[] {
   const out: Sym[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -512,7 +497,6 @@ function scanRust(lines: readonly string[]): Sym[] {
   return out;
 }
 
-/** Every declaration of a source file the language treats as public, documented or not. */
 export function scan(language: Language, text: string, includePrivate = false): Sym[] {
   const lines = text.split("\n");
   switch (language) {

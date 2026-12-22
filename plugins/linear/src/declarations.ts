@@ -5,7 +5,7 @@ import { IDLE, INTERACTIONS } from "./panel.ts";
 import { STATUS_VIEW } from "./status.ts";
 
 export const VIEW = "linear";
-export const ACTION = { id: "linear-action", inputContract: "json-v1", outputContract: "json-v1" };
+const ACTION = { id: "linear-action", inputContract: "json-v1", outputContract: "json-v1" };
 export const HOOKS = ["linear-message", "linear-model"];
 // A view's required interactions must be exactly the node kinds it draws, so the registered
 // placeholder draws all of them and each publication declares only what it uses.

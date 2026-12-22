@@ -4,7 +4,7 @@ import manifest from "../sypi-plugin.json" with { type: "json" };
 export const VIEW = "code-tour";
 export const IDLE =
   "Use /tour-code to list the guided tours of this codebase, /tour-code <name> to play one, or /tour-code new <topic> to have the agent write one.";
-export const ACTION = {
+const ACTION = {
   id: "code-tour-action",
   inputContract: "json-v1",
   outputContract: "json-v1",

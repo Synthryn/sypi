@@ -36,7 +36,6 @@ export function unified(before: string, after: string): string {
   // Longest common subsequence of lines; descriptions are short, and the table is capped.
   if (a.length * b.length > 250_000)
     return [...a.map((l) => `-${l}`), ...b.map((l) => `+${l}`)].join("\n");
-  // lengths[i][j] is the length of the longest common run of lines of a[i..] and b[j..].
   const lengths = Array.from({ length: a.length + 1 }, () =>
     Array.from({ length: b.length + 1 }, () => 0),
   );

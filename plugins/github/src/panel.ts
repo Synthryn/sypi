@@ -30,7 +30,6 @@ export interface Context {
   pending: Map<string, Pending>;
 }
 
-/** Draws the status line, the cards and every waiting approval into the session panel. */
 export async function publishPanel(
   call: Request,
   instance: PluginHostInstance,

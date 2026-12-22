@@ -30,6 +30,7 @@ function parseEvent(line: string): Event {
     Elapsed: typeof elapsed === "number" ? elapsed : undefined,
   };
 }
+
 const FRAME = /^\s*(?:=== |--- |FAIL$|PASS$|FAIL\t|ok\s|\?\s)/u;
 
 /** Where a package lives under the workspace, from its import path and the module line of go.mod. */

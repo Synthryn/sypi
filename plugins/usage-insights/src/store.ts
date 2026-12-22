@@ -87,7 +87,7 @@ const MODELS = 32;
 const TOOLS = 32;
 /** The file never grows past this: the oldest days go first. */
 export const MAX_BYTES = 1_500_000;
-export const OTHER = "other";
+const OTHER = "other";
 
 export const emptyReq = (provider: string): Req => ({
   p: provider,
@@ -260,7 +260,7 @@ export class Store {
       this.keepNewest(Object.keys(this.data.days).length - 1);
       text = JSON.stringify(this.data);
     }
-    mkdirSync(join(this.file, ".."), { recursive: true });
+    mkdirSync(dirname(this.file), { recursive: true });
     const temp = `${this.file}.tmp`;
     writeFileSync(temp, text);
     renameSync(temp, this.file);
@@ -293,7 +293,7 @@ function finishSetAside(file: string, held: string): string {
  * is never removed. A `<file>.held-*` left by a crash between that rename and the final name is
  * finished first.
  */
-export function setAside(file: string): string {
+function setAside(file: string): string {
   const prefix = `${basename(file)}.held-`;
   for (const name of readdirSync(dirname(file)))
     if (name.startsWith(prefix)) finishSetAside(file, join(dirname(file), name));

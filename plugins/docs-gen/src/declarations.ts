@@ -4,7 +4,7 @@ import manifest from "../sypi-plugin.json" with { type: "json" };
 export const VIEW = "docs-gen";
 export const IDLE =
   "Use /docs-gen readme, /docs-gen api <path>, /docs-gen changelog-entry or /docs-gen explain <path> to draft documentation.";
-export const ACTION = {
+const ACTION = {
   id: "docs-gen-action",
   inputContract: "json-v1",
   outputContract: "json-v1",
@@ -44,5 +44,4 @@ export const declarations: readonly ContributionDescriptor[] = [
     actionHandler: ACTION,
   },
 ];
-/** Where the view registration sits in `declarations`. */
 export const VIEW_AT = manifest.tools.length + manifest.commands.length;

@@ -57,8 +57,7 @@ export class Links {
   }
 }
 
-export const clean = (value: string, max: number) =>
-  value.replaceAll(/\s+/gu, " ").trim().slice(0, max);
+const clean = (value: string, max: number) => value.replaceAll(/\s+/gu, " ").trim().slice(0, max);
 
 export function format(template: string, link: Link): string {
   return clean(

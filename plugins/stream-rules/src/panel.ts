@@ -8,7 +8,7 @@ import type { SessionState } from "./engine.ts";
 import type { Host } from "./host.ts";
 import type { Rule, Settings } from "./rules.ts";
 
-export const VIEW = "stream-rules";
+const VIEW = "stream-rules";
 const IDLE = "Use /rules to see the stream rules and how often each fired.";
 
 interface TextNode {
@@ -42,7 +42,7 @@ export const viewDeclaration: ContributionDescriptor = {
 };
 
 /** The rule in the words the user would write it. */
-export function describe(rule: Rule): string {
+function describe(rule: Rule): string {
   const parts = [
     rule.watch === "text"
       ? "reply"
@@ -84,7 +84,6 @@ export function nodes(config: Settings | undefined, state: SessionState, status:
   return children;
 }
 
-/** Publishes the rules and their hits as the session panel; a later publish of the same operation updates it. */
 export class Panel {
   private readonly revisions = new Map<string, string>();
   constructor(

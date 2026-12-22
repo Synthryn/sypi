@@ -24,7 +24,7 @@ export function interactionsOf(nodes: readonly Node[]): ("text" | "button" | "in
 /** The tree is limited to 128 nodes; a host takes five at most. */
 const MAX_HOSTS_SHOWN = 16;
 
-export function ago(now: number, at: number): string {
+function ago(now: number, at: number): string {
   const seconds = Math.max(0, Math.round((now - at) / 1000));
   if (seconds < 60) return "just now";
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
@@ -68,27 +68,33 @@ function hostGroup(host: Host, state: State, now: number): Node {
   };
 }
 
-const text = (value: string): Node => ({ kind: "text", nodeId: "agent-status", text: value });
+const agentStatus = (value: string): Node => ({
+  kind: "text",
+  nodeId: "agent-status",
+  text: value,
+});
 
 /** The one place the user lets ssh see their SSH agent; off until they press the button. */
 function agentNodes(settings: Settings, offered: boolean): Node[] {
   if (settings.agentSocket !== "")
     return [
-      text("ssh uses the agent socket you set (agentSocket). Clear it to use your own agent."),
+      agentStatus(
+        "ssh uses the agent socket you set (agentSocket). Clear it to use your own agent.",
+      ),
     ];
   if (!offered)
     return [
-      text(
+      agentStatus(
         "SyPi started without an SSH agent (SSH_AUTH_SOCK unset), so keys held only in an agent fail. Set agentSocket to a socket path to use one.",
       ),
     ];
   return settings.useAgent
     ? [
-        text("ssh may use your SSH agent, so keys held only in the agent work."),
+        agentStatus("ssh may use your SSH agent, so keys held only in the agent work."),
         { kind: "button", nodeId: "agent:off", label: "Stop using my SSH agent" },
       ]
     : [
-        text(
+        agentStatus(
           "Off: ssh cannot see your SSH agent, so keys held only in it fail with Permission denied (publickey). Allow it to let ssh sign with your agent's keys.",
         ),
         { kind: "button", nodeId: "agent:on", label: "Use my SSH agent" },
@@ -102,7 +108,7 @@ export function panelChildren(
   now: number,
   filter: string,
   agentOffered: boolean,
-  homeKnown = true,
+  homeKnown: boolean,
 ): Node[] {
   const shown = hosts.filter((host) => host.alias.includes(filter) || host.target.includes(filter));
   const listed = shown.slice(0, MAX_HOSTS_SHOWN);

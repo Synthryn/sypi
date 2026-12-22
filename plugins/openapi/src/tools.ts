@@ -1,6 +1,6 @@
 import type { Configuration } from "./config.ts";
 import { heading, operationText } from "./describe.ts";
-import type { Entry, Fetch, Library } from "./library.ts";
+import type { Fetch, Library } from "./library.ts";
 import { lint, summary as count } from "./lint.ts";
 import { Refusal, type Operation, type Spec } from "./spec.ts";
 import { plural, clip } from "@synthryn/sypi/sdk/host";
@@ -20,7 +20,7 @@ export interface Result {
   readonly refused: boolean;
 }
 
-export const blank = (over: Partial<Result>): Result => ({
+const blank = (over: Partial<Result>): Result => ({
   type: "openapi",
   summary: "",
   spec: "",
@@ -53,7 +53,7 @@ export interface Ask {
 }
 
 /** How well an operation answers the words: 0 when one of them is missing. */
-export function score(op: Operation, words: readonly string[]): number {
+function score(op: Operation, words: readonly string[]): number {
   let total = 0;
   const id = op.id.toLowerCase();
   const path = op.path.toLowerCase();
@@ -102,14 +102,10 @@ export async function specsFor(
   config: Configuration,
   wanted: string | undefined,
   fetch: Fetch | undefined,
-): Promise<{ specs: Spec[]; skipped: string[]; entries: Entry[] }> {
+): Promise<Spec[]> {
   const entries = await library.list(config);
   if (wanted !== undefined)
-    return {
-      specs: [await library.load(library.pick(entries, wanted), config, fetch)],
-      skipped: [],
-      entries,
-    };
+    return [await library.load(library.pick(entries, wanted), config, fetch)];
   const specs: Spec[] = [];
   const skipped: string[] = [];
   for (const entry of entries.slice(0, 16)) {
@@ -130,7 +126,7 @@ export async function specsFor(
         ? skipped.join("\n")
         : "No OpenAPI or Swagger spec was found in the workspace. Name one with the `specs` setting, or add a `remotes` entry for a URL.",
     );
-  return { specs, skipped, entries };
+  return specs;
 }
 
 export function search(specs: readonly Spec[], ask: Ask, config: Configuration): Result {

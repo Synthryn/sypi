@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { Redactor } from "@synthryn/sypi/sdk/redaction";
 
 /** Plugin processes get no inherited environment, so PATH is usually absent. */
-export const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/snap/bin";
+const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/snap/bin";
 /** Each stream is read up to this much; the rest is dropped so a chatty command cannot fill memory. */
 const CAPTURE = 64 * 1024;
 

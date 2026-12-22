@@ -1,10 +1,10 @@
 export const MODES = ["region", "window", "screen"] as const;
 export type Mode = (typeof MODES)[number];
-export const BACKENDS = ["auto", "screencapture", "grim", "gnome-screenshot", "import"] as const;
+const BACKENDS = ["auto", "screencapture", "grim", "gnome-screenshot", "import"] as const;
 type BackendChoice = (typeof BACKENDS)[number];
-export const FORMATS = ["png", "jpg"] as const;
-export const SEND_MODES = ["ask", "never"] as const;
-export type SendMode = (typeof SEND_MODES)[number];
+const FORMATS = ["png", "jpg"] as const;
+const SEND_MODES = ["ask", "never"] as const;
+type SendMode = (typeof SEND_MODES)[number];
 export type Format = (typeof FORMATS)[number];
 
 /** Package settings (Settings > Plugins tab > Package settings > Screenshot settings); every field is optional. */

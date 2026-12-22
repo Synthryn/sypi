@@ -5,14 +5,14 @@ export const COMMAND = "insights";
 export const VIEW = "usage-insights";
 export const VIEW_CONTRIBUTION = "usage-insights-view";
 export const QUOTA_CONTRIBUTION = "usage-insights-quota-view";
-export const IDLE =
+const IDLE =
   "Use /insights to see your usage: tokens, cost, speed, tools and approvals by day, model and project.";
-export const ACTION = {
+const ACTION = {
   id: "usage-insights-action",
   inputContract: "json-v1",
   outputContract: "json-v1",
 };
-export const OBSERVER = {
+const OBSERVER = {
   id: "usage-insights-observer",
   inputContract: "observer-v1",
   outputContract: "observed-v1",
@@ -35,7 +35,6 @@ export const PHASES = [
 
 export const observerId = (phase: (typeof PHASES)[number]) => `insights-${phase}`;
 
-/** The consumer finds a registration by its contribution id. */
 export const declarations: readonly ContributionDescriptor[] = [
   {
     kind: "command",

@@ -2,14 +2,14 @@ import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import { NOTICE, VIEWS } from "./publish.ts";
 
-export const IDLE =
+const IDLE =
   "Use /budget to see what you spent today and this month by model and what is left of your limits; /budget raise lifts this session's limits.";
-export const ACTION = {
+const ACTION = {
   id: "cost-guard-action",
   inputContract: "json-v1",
   outputContract: "json-v1",
 };
-export const OBSERVER = {
+const OBSERVER = {
   id: "cost-guard-usage",
   inputContract: "observer-v1",
   outputContract: "observed-v1",
@@ -24,7 +24,6 @@ const hook = (id: string, phase: PluginTransformInput["phase"]): ContributionDes
   handler: { id, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
 });
 
-/** The consumer finds a registration by its contribution id. */
 export const declarations: readonly ContributionDescriptor[] = [
   {
     kind: "command",

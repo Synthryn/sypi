@@ -15,7 +15,6 @@ export interface FakeHost {
   /** Invokes a tool or command handler; resolves its parsed `result`. */
   call(handler: string, input: unknown, at?: PluginHostScope): Promise<Parsed>;
   hook(input: Record<string, unknown>): Promise<Outcome>;
-  /** The run-end controller for the run `runId`. */
   observe(
     phase: string,
     at?: PluginHostScope,

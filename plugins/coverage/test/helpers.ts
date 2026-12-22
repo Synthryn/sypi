@@ -30,7 +30,6 @@ export const NOW = Date.parse("2026-11-28T12:00:00Z");
 const FIXTURES = join(import.meta.dirname, "fixtures");
 export const fixture = (name: string): string => readFileSync(join(FIXTURES, name), "utf8");
 
-/** The first of a list a test knows is not empty. */
 export function first<T>(list: readonly T[]): T {
   const found = list[0];
   if (found === undefined) throw new Error("expected a first item");
@@ -47,7 +46,6 @@ export interface Box {
   git(...args: string[]): string;
 }
 
-/** A throwaway workspace holding the fixture sources and `reports` (workspace path to fixture name). */
 export function project(
   reports: Record<string, string> = { "coverage/lcov.info": "lcov.info" },
 ): Box {
@@ -110,7 +108,6 @@ type View = {
   fallback: { text: string };
 };
 
-/** A consumer over a fake host: settings come from `config`; every published tree is checked against the host's own node schema. */
 export function app(
   box: Box,
   config: Record<string, unknown> = {},
@@ -200,7 +197,6 @@ export function app(
   };
 }
 
-/** Polls until the condition holds. */
 export async function until(condition: () => boolean, ms = 4000) {
   const end = Date.now() + ms;
   while (!condition()) {

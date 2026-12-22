@@ -53,7 +53,6 @@ export interface Checks {
   readonly checks: readonly Check[];
 }
 
-/** One pull request: state chip, branches, check results, review comments and the changed files. */
 export function pullCard(
   pull: PullDetail,
   files: readonly ChangedFile[],

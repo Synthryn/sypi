@@ -1,7 +1,7 @@
 export const PROVIDERS = ["aws", "gcloud", "az"] as const;
 export type Provider = (typeof PROVIDERS)[number];
-export const MUTATIONS = ["call", "never", "allow"] as const;
-export type MutationPolicy = (typeof MUTATIONS)[number];
+const MUTATIONS = ["call", "never", "allow"] as const;
+type MutationPolicy = (typeof MUTATIONS)[number];
 
 /** Package settings (Settings > Plugins tab > Package settings > Cloud settings); every field is optional. */
 export interface Configuration {

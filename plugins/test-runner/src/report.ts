@@ -8,7 +8,7 @@ const MAX_CARD_BYTES = 48000;
 const MAX_ENTRIES = 120;
 const DETAIL_LINES = 12;
 
-export function duration(ms: number): string {
+function duration(ms: number): string {
   if (ms < 1) return "<1 ms";
   return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)} s`;
 }

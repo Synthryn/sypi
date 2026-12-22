@@ -237,7 +237,7 @@ initialized = (async () => {
   const drawn = (kind: "badges" | "table" | "code") =>
     contributionMode?.interactions.includes(kind) === true;
   const kinds = { badges: drawn("badges"), table: drawn("table"), code: drawn("code") };
-  consumer = new Consumer(host, workspace, new Publisher(host, found, kinds), kinds);
+  consumer = new Consumer(host, workspace, new Publisher(host, found), kinds);
   const owner = handshake.instance.instanceId;
   consumer.attachHost((report) =>
     send({ jsonrpc: "2.0", method: "plugin.job.update", params: { instanceId: owner, ...report } }),

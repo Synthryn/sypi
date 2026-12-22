@@ -21,7 +21,6 @@ const json = (value: Result): PluginHostJson => toHostJson(value);
 /** A published view travels in one 64 KiB frame; stay clear of it. */
 const FRAME = 56000;
 
-/** The tools, the /openapi command and its panel. */
 export class Consumer {
   private readonly sessions = new Map<string, Session>();
 
@@ -56,7 +55,7 @@ export class Consumer {
     if (!config.enabled) return json(refusal("The openapi plugin is turned off in its settings."));
     const ask = (input ?? {}) as Ask;
     try {
-      const { specs } = await specsFor(
+      const specs = await specsFor(
         this.library,
         config,
         ask.spec,
@@ -72,7 +71,6 @@ export class Consumer {
     }
   }
 
-  /** The draft of an operation's form: made once, then edited. */
   private draft(session: Session, spec: Spec, op: Operation, config: Configuration): Draft {
     const key = `${spec.name}|${op.key}`;
     let draft = session.drafts.get(key);
@@ -169,7 +167,6 @@ export class Consumer {
     });
   }
 
-  /** A press, a choice or typed text in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");

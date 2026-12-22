@@ -19,7 +19,6 @@ const TEXT_BUDGET = 52_000;
 
 type Args = { readonly [key: string]: PluginHostJson };
 
-/** A tool call's arguments checked against what its schema allows. */
 function argumentsOf(input: PluginHostJson, allowed: readonly string[]): Args {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Refusal("Invalid input");
@@ -34,7 +33,6 @@ function text(value: unknown, name: string, max: number): string | undefined {
   return value.trim();
 }
 
-/** The tools: the read-only graph and the approved change. */
 export class Graph {
   private serial = 0;
   private notify: Notify | undefined;
@@ -43,7 +41,7 @@ export class Graph {
     readonly host: Host,
     readonly workspace: string,
     private readonly dataDirectory: string,
-    /** Seconds since the epoch; the tests set the clock. */
+    /** Seconds since the epoch. */
     readonly now: () => number = () => Math.floor(Date.now() / 1000),
   ) {}
 
@@ -130,7 +128,6 @@ export class Graph {
     }
   }
 
-  /** Puts the change in the host's Jobs tray; a host that refuses leaves it as it was. */
   private async register(
     occurrenceId: string,
     config: Configuration,
@@ -153,7 +150,6 @@ export class Graph {
     }
   }
 
-  /** Draws the rows into the plugin's data folder; only the newest few pictures stay. */
   picture(rows: readonly Row[], config: Configuration, selected: string | undefined): string {
     const directory = join(this.dataDirectory, "graph");
     mkdirSync(directory, { recursive: true });

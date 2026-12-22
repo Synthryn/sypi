@@ -116,7 +116,7 @@ const verbs = (prefix: string, ...list: string[]) => list.map((verb) => `${prefi
 const SHOW = ["list", "show"];
 
 /** What every client lets `cloud.query` run: operations that only read. */
-export const READS: readonly string[] = [
+const READS: readonly string[] = [
   "aws * describe-*",
   "aws * list-*",
   "aws * get-*",

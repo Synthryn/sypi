@@ -5,7 +5,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
-/** What a nested call came back as, whatever the host did. */
 export interface Outcome {
   readonly status: string;
   readonly text: string;
@@ -13,7 +12,6 @@ export interface Outcome {
 const field = (value: unknown, name: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined;
 
-/** What the plugin asks the host for: its own settings and one nested tool call at a time. */
 export class Host {
   constructor(
     readonly instance: PluginHostInstance,
@@ -28,7 +26,6 @@ export class Host {
     return read.configuration;
   }
 
-  /** One call of a session tool; a stop from `signal` cancels it at the host. */
   async nested(
     occurrenceId: string,
     name: string,

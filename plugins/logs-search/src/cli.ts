@@ -58,7 +58,7 @@ const executable = (path: string) => {
   }
 };
 
-export function findProgram(name: string, config: Configuration): string | undefined {
+function findProgram(name: string, config: Configuration): string | undefined {
   for (const dir of searchPath(config)) {
     const program = join(dir, name);
     if (executable(program)) return program;

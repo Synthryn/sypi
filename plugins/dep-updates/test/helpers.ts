@@ -97,7 +97,6 @@ export const texts = (nodes: readonly Node[]) =>
 
 type Reply = (effect: Record<string, unknown>) => unknown;
 
-/** A consumer over a fake host: settings come from `config`, published panels and effects are collected. */
 export function app(root: string, config: unknown = null, network?: Reply, refuseJobs = false) {
   const panels: { children: Node[]; fallback: string }[] = [];
   const effects: { kind: string; [key: string]: unknown }[] = [];
@@ -181,7 +180,6 @@ export function app(root: string, config: unknown = null, network?: Reply, refus
   };
 }
 
-/** Polls until the condition holds; a slow machine gets the time, a broken one fails the test. */
 export async function until(condition: () => boolean, ms = 4000) {
   const end = Date.now() + ms;
   while (!condition()) {
@@ -193,14 +191,12 @@ export async function until(condition: () => boolean, ms = 4000) {
 export const PACKAGE = JSON.stringify({ name: "app" });
 export type Box = ReturnType<typeof app>;
 const live: Box[] = [];
-/** Every plugin started with `track` has its running commands stopped. */
 export const closeAll = () => live.splice(0).forEach((item) => item.consumer.jobs.shutdown());
 export const track = (box: Box): Box => {
   live.push(box);
   return box;
 };
 
-/** A running plugin over a project with the fake npm; the host's job reports are collected. */
 export function start(config: Record<string, unknown> = {}, npm = fakeNpm()) {
   const { root, bin, log } = project({ "package.json": PACKAGE }, { npm });
   const box = track(app(root, { path: [bin], ...config }));

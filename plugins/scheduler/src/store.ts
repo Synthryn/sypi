@@ -14,7 +14,7 @@ import { basename, dirname, join } from "node:path";
 import type { Rule } from "./rules.ts";
 
 /** What the last run left: the host job it was, whether it worked, and the text it produced. */
-export interface Last {
+interface Last {
   readonly at: number;
   readonly ok: boolean;
   /** The host Jobs tray id of a run; empty for a reminder. */

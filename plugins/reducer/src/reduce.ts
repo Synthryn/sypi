@@ -6,6 +6,12 @@ import type { ResultProjectionInput, ResultProjectionOutput } from "@synthryn/sy
 /** Tells the model the view is partial and where the whole text lives. */
 const NOTICE =
   "[reduced; full output: page @out/<this call's id> with :N-M, or the original-read tool]";
+const TRANSFORM = "selectors-v2";
+const unsupported = (): ResultProjectionOutput => ({
+  supported: false,
+  text: "",
+  transform: TRANSFORM,
+});
 function prefix(text: string, max: number): string {
   const bytes = Buffer.from(text);
   if (bytes.length <= max) return text;
@@ -55,18 +61,16 @@ export function reduce(
       (program !== undefined && except.includes(program)) ||
       (only.length > 0 && (program === undefined || !only.includes(program)))
     )
-      return { supported: false, text: "", transform: "selectors-v2" };
+      return unsupported();
   }
   const raw: unknown = JSON.parse(input.result.join(""));
-  if (!raw || typeof raw !== "object" || Array.isArray(raw))
-    return { supported: false, text: "", transform: "selectors-v2" };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return unsupported();
   const value = raw as Readonly<Record<string, unknown>>;
   const noticeBytes = Buffer.byteLength(NOTICE) + 1;
   // A budget too small for the notice keeps the excerpt instead.
   const noticed = input.maxBytes > noticeBytes;
   const body = noticed ? input.maxBytes - noticeBytes : input.maxBytes;
   let text: string;
-  const transform = "selectors-v2";
   if (
     input.producer === "command" &&
     value["operation"] === "command" &&
@@ -125,6 +129,6 @@ export function reduce(
       }),
       body,
     );
-  } else return { supported: false, text: "", transform: "selectors-v2" };
-  return { supported: true, text: noticed ? `${text}\n${NOTICE}` : text, transform };
+  } else return unsupported();
+  return { supported: true, text: noticed ? `${text}\n${NOTICE}` : text, transform: TRANSFORM };
 }

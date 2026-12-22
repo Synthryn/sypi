@@ -4,7 +4,7 @@ import { IDLE } from "./panel.ts";
 
 export const VIEW = "gitlab";
 export const COMMAND = "gitlab";
-export const ACTION = { id: "gitlab-action", inputContract: "json-v1", outputContract: "json-v1" };
+const ACTION = { id: "gitlab-action", inputContract: "json-v1", outputContract: "json-v1" };
 /** The registered view draws every node kind it declares; each publication declares only what it uses. */
 export const root = {
   kind: "group" as const,

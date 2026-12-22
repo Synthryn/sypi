@@ -2,7 +2,7 @@ import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 export const VIEW = "slack";
-export const IDLE_TEXT = "Use /slack to see your Slack channels.";
+const IDLE_TEXT = "Use /slack to see your Slack channels.";
 export const ACTION = { id: "slack-action", inputContract: "json-v1", outputContract: "json-v1" };
 // A view's required interactions must be exactly the node kinds it draws, so the registered
 // placeholder draws all of them and each publication declares only what it uses.

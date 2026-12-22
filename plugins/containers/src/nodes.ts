@@ -25,13 +25,11 @@ export function interactionsOf(nodes: readonly Node[]): NodeKind[] {
   return [...kinds];
 }
 
-/** Which of the optional node kinds the client draws; the others become plain text. */
 export interface Drawn {
   readonly badges: boolean;
   readonly table: boolean;
   readonly code: boolean;
 }
-export const everything: Drawn = { badges: true, table: true, code: true };
 
 /** At most 8 columns, 64 rows and 1000 bytes a cell, which is what the host takes. */
 export function tableNode(

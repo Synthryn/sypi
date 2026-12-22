@@ -22,7 +22,7 @@ export interface Problem {
   readonly problem: string;
 }
 
-export function wav(pcm: Int16Array): Buffer {
+function wav(pcm: Int16Array): Buffer {
   const data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength);
   const head = Buffer.alloc(44);
   head.write("RIFF", 0);
@@ -41,7 +41,7 @@ export function wav(pcm: Int16Array): Buffer {
 }
 
 /** Cuts a byte stream of 16-bit little-endian samples into frames of FRAME samples. */
-export function framer(onFrame: (frame: Int16Array) => void): (chunk: Buffer) => void {
+function framer(onFrame: (frame: Int16Array) => void): (chunk: Buffer) => void {
   let rest: Buffer = Buffer.alloc(0);
   const bytes = FRAME * 2;
   return (chunk) => {
@@ -56,7 +56,7 @@ export function framer(onFrame: (frame: Int16Array) => void): (chunk: Buffer) =>
 }
 
 /** The recorder's arguments for an endless raw 16 kHz mono 16-bit stream on stdout. */
-export function micArgs(recorder: Recorder, config: Pick<Settings, "dictationDevice">): string[] {
+function micArgs(recorder: Recorder, config: Pick<Settings, "dictationDevice">): string[] {
   const raw = ["-r", "16000", "-c", "1", "-b", "16", "-e", "signed-integer", "-t", "raw", "-"];
   if (recorder.kind === "sox")
     return recorder.path.endsWith("/rec") ? ["-q", ...raw] : ["-q", "-d", ...raw];
@@ -210,7 +210,7 @@ export interface Voice {
 }
 
 /** A loopback OpenAI-compatible `/audio/speech` server plus a local player. */
-export class ServerVoice implements Voice {
+class ServerVoice implements Voice {
   onIdle: (() => void) | undefined;
   private queue: string[] = [];
   private running = false;

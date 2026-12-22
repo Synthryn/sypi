@@ -11,7 +11,6 @@ type Args = { readonly [key: string]: PluginHostJson };
 
 const CONSOLE_BUDGET = 56_000;
 
-/** Page interaction tools: tabs, snapshot, click, type, select, scroll, drag, upload, dialogs, frames, console, wait and eval. */
 const size = (value: PluginHostJson | undefined, min: number, max: number) =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
 

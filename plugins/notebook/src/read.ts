@@ -21,12 +21,11 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
 const joined = (value: unknown): string =>
   Array.isArray(value) ? value.join("") : typeof value === "string" ? value : "";
 
-export interface Picture {
+interface Picture {
   readonly ext: string;
   readonly bytes: Buffer;
 }
 
-/** The text and pictures of one nbformat output. */
 interface Shown {
   readonly kind: "stream" | "result" | "display" | "error";
   readonly text: string;
@@ -197,14 +196,12 @@ export function readResult(
     paths,
   };
   // Long notebooks can outgrow one host frame even under their own caps: drop cells from the end.
-  let shown = cells.length;
-  while (shown > 1 && Buffer.byteLength(JSON.stringify(output)) > FRAME_BUDGET) {
+  while (cells.length > 1 && Buffer.byteLength(JSON.stringify(output)) > FRAME_BUDGET) {
     cells.pop();
     cellPaths.pop();
-    shown--;
   }
   output["paths"] = cellPaths.flat();
-  const last = window.start + shown;
+  const last = window.start + cells.length;
   output["truncated"] = last < all.length;
   if (cells.length > 0 && last < all.length)
     notes.unshift(

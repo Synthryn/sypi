@@ -13,7 +13,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
-/** What the plugin asks the host for: admitted effects, the package settings and network requests. */
 export class Host {
   private readonly cache = new Map<string, Configuration | null>();
   constructor(
@@ -21,7 +20,6 @@ export class Host {
     readonly request: Request,
   ) {}
 
-  /** Admits and runs one effect. */
   async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
@@ -59,14 +57,12 @@ export class Host {
     return config;
   }
 
-  /** The destination that covers `url` for POST: the longest matching prefix wins. */
   static destination(config: Configuration, url: string) {
     return config.destinations
       .filter((entry) => entry.method === "POST" && url.startsWith(entry.url))
       .toSorted((a, b) => b.url.length - a.url.length)[0];
   }
 
-  /** POSTs a GraphQL document to the endpoint through the destination that covers it. */
   async send(
     occurrenceId: string,
     config: Configuration,

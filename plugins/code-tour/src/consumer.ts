@@ -21,7 +21,6 @@ const done = (ok: boolean, summary: string, path = "", stale: Json[] = []): Json
 
 const KEYS = ["id", "title", "description", "steps", "replace"];
 
-/** The /tour-code command and the `code_tour_write` tool; the panel and its buttons are `Panel`'s. */
 export class Consumer {
   constructor(
     private readonly host: Host,
@@ -46,7 +45,6 @@ export class Consumer {
     throw new Error("Unknown handler");
   }
 
-  /** Validates the tour against the code, then saves it through an approved write. */
   private async write(occurrenceId: string, scope: PluginHostScope, input: Json): Promise<Json> {
     const config = await this.host.settings(occurrenceId, scope);
     try {

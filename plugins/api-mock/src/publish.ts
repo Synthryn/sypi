@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { Host } from "./host.ts";
-import { interactionsOf, type Drawn, type Node } from "./nodes.ts";
+import { interactionsOf, type Node } from "./nodes.ts";
 import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 
 export interface Registration {
@@ -18,8 +18,6 @@ export class Publisher {
   constructor(
     private readonly host: Host,
     private readonly registration: Registration,
-    /** The node kinds the client draws (negotiated). */
-    readonly drawn: Drawn,
   ) {}
 
   /** Publications are serial: each one needs the revision the last one returned. */

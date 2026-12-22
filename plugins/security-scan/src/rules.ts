@@ -9,10 +9,7 @@ export interface Rule {
   /** Lowercase extensions (no dot) the rule applies to; undefined means every file. */
   readonly extensions?: readonly string[];
 }
-interface CodeRule extends Rule {
-  readonly pattern: RegExp;
-}
-interface SecretRule extends Rule {
+interface PatternRule extends Rule {
   readonly pattern: RegExp;
 }
 
@@ -20,7 +17,7 @@ const SECRET_FIX =
   "Revoke and rotate it, remove it from the code and git history, and load it from the environment or a secret manager.";
 
 /** The shapes SyPi already redacts from transcripts, so a leak the redactor would hide is also found. */
-const shared: readonly SecretRule[] = BUILTIN_PATTERNS.map((entry) => ({
+const shared: readonly PatternRule[] = BUILTIN_PATTERNS.map((entry) => ({
   id: entry.id,
   title: entry.description,
   severity: entry.id === "env-assignment" ? "medium" : "critical",
@@ -34,10 +31,10 @@ const own = (
   severity: Severity,
   source: string,
   flags = "gu",
-): SecretRule => ({ id, title, severity, fix: SECRET_FIX, pattern: new RegExp(source, flags) });
+): PatternRule => ({ id, title, severity, fix: SECRET_FIX, pattern: new RegExp(source, flags) });
 
 /** Secret shapes beyond the shared redaction set. The whole match is the secret unless a `secret` group says otherwise. */
-const OWN_RULES: readonly SecretRule[] = [
+const OWN_RULES: readonly PatternRule[] = [
   own(
     "private-key",
     "Private key block",
@@ -67,7 +64,7 @@ const OWN_RULES: readonly SecretRule[] = [
 ];
 
 /** Most severe first, so a secret two rules both match is reported under the worse one. */
-export const SECRET_RULES: readonly SecretRule[] = [...shared, ...OWN_RULES].toSorted(
+export const SECRET_RULES: readonly PatternRule[] = [...shared, ...OWN_RULES].toSorted(
   (a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity),
 );
 
@@ -82,7 +79,7 @@ const code = (
   source: string,
   fix: string,
   flags = "u",
-): CodeRule => ({
+): PatternRule => ({
   id,
   title,
   severity,
@@ -99,7 +96,7 @@ const TLS_FIX = "Keep certificate verification on; trust a private CA explicitly
 const EVAL_FIX =
   "Parse data with a real parser (JSON.parse, ast.literal_eval) and call functions directly.";
 
-export const CODE_RULES: readonly CodeRule[] = [
+export const CODE_RULES: readonly PatternRule[] = [
   code(
     "js-eval",
     "eval() or new Function()",
@@ -251,7 +248,6 @@ export const CODE_RULES: readonly CodeRule[] = [
   ),
 ];
 
-/** The ecosystem of a rule file, from its extension. */
 export const extensionOf = (path: string): string => {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const dot = name.lastIndexOf(".");

@@ -9,14 +9,13 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
-/** What the plugin asks the host for: admitted effects and the profile's package settings. */
 export class Host {
   constructor(
     readonly instance: PluginHostInstance,
     readonly request: Request,
   ) {}
 
-  /** Admits and runs one effect; the answer is the host's, whether it completed or refused. */
+  /** Returns the host's result even when the effect did not complete. */
   async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
@@ -33,7 +32,6 @@ export class Host {
     });
   }
 
-  /** The admitted profile's package settings, or null while none are saved. */
   async configuration(occurrenceId: string): Promise<unknown> {
     const read = await this.request("host.configuration.read", {
       instanceId: this.instance.instanceId,

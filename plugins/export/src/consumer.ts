@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, relative } from "node:path";
 import {
   type PluginHostEffectSpec,
   type PluginHostInstance,
@@ -34,7 +34,6 @@ interface Context {
 const PREVIEW_ENTRIES = 24;
 const PREVIEW_LINE = 160;
 
-/** A plain outline of what will be written: one line per entry, the first few only. */
 export function outline(items: readonly Item[]): string {
   const lines = items.slice(0, PREVIEW_ENTRIES).map((item) => {
     if (item.kind === "message")
@@ -177,7 +176,7 @@ export class ExportConsumer {
         const path = confine(pending.path, this.environment.workspace);
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, pending.content, { flag: "wx", mode: 0o600 });
-        context.status = `Wrote ${relative(this.environment.workspace, join(path))}`;
+        context.status = `Wrote ${relative(this.environment.workspace, path)}`;
         context.preview = "";
         context.pending = undefined;
       } catch (error) {

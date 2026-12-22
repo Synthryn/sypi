@@ -217,7 +217,6 @@ export function app(reply: Reply, setup: Setup = {}) {
     panels,
     jobs,
     children,
-    latest,
     call: (input: unknown, remainingMs = 60000, signal?: AbortSignal, run = "run") =>
       consumer.invoke(
         "occ",

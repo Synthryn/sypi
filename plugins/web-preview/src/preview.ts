@@ -18,13 +18,14 @@ import { detectServer, Refusal, serverEnv, words } from "./detect.ts";
 import type { Host } from "./host.ts";
 import type { Notify } from "./host-jobs.ts";
 import { panelChildren, type Drawn } from "./panel.ts";
-import { type Publisher } from "./publish.ts";
+import type { Publisher } from "./publish.ts";
 import { DevServer } from "./server.ts";
 import { capture, detectEngine, newShotPath, pngSize, sizeKilobytes, type Shot } from "./shots.ts";
 
 /** Headroom the host keeps for its own reply, so a waiting call answers before its deadline. */
 const MARGIN_MS = 2000;
 const CAPTURE_MS = 30_000;
+
 /** The dev server, its panel, `/preview` and the screenshot tool. */
 export class Preview {
   readonly server = new DevServer();
@@ -38,7 +39,7 @@ export class Preview {
   private shots: Shot[] = [];
 
   constructor(
-    readonly host: Host,
+    private readonly host: Host,
     private readonly workspace: string,
     private readonly directory: string,
     private readonly publisher: Publisher,

@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 
-export const commandHandler = {
+const commandHandler = {
   id: "security",
   inputContract: "json-v1",
   outputContract: "json-v1",
 };
-export const actionHandler = {
+const actionHandler = {
   id: "security-action",
   inputContract: "json-v1",
   outputContract: "json-v1",

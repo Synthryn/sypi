@@ -1,10 +1,10 @@
 import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
-import type { PluginObserverPhase, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
+import type { PluginObserverPhase } from "@synthryn/sypi/sdk/hooks";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 export const VIEW = "tasks";
 export const IDLE = "Use /tasks to see the project's tasks and run them.";
-export const ACTION = { id: "tasks-action", inputContract: "json-v1", outputContract: "json-v1" };
+const ACTION = { id: "tasks-action", inputContract: "json-v1", outputContract: "json-v1" };
 export const HOOK = "tasks-announce";
 export const COMMAND = "tasks";
 export const OBSERVER = "tasks-session";
@@ -19,8 +19,6 @@ export const root = {
     { kind: "button" as const, nodeId: "refresh", label: "Refresh" },
   ],
 };
-
-const hookPhase: PluginTransformInput["phase"] = "model.before_request";
 
 /** The view is last: the consumer finds its registration by position. */
 export const declarations: readonly ContributionDescriptor[] = [
@@ -37,7 +35,7 @@ export const declarations: readonly ContributionDescriptor[] = [
   {
     kind: "transforming-hook",
     contributionId: HOOK,
-    phase: hookPhase,
+    phase: "model.before_request",
     handler: { id: HOOK, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
   },
   ...OBSERVED.map((phase) => ({

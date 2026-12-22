@@ -61,7 +61,7 @@ export function callOf(tool: PluginHookTool, workspace: string | undefined): Cal
 const escape = (char: string) => char.replace(/[.+^${}()|[\]\\]/gu, "\\$&");
 
 /** `*` stays inside a folder, `**` crosses folders; a glob without `/` matches a name anywhere. */
-export function glob(source: string): RegExp {
+function glob(source: string): RegExp {
   let text = source.replace(/^\.\//u, "");
   if (text.endsWith("/")) text += "**";
   let out = "";

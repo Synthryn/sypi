@@ -4,7 +4,7 @@ import { IDLE } from "./panel.ts";
 
 export const VIEW = "conflicts";
 export const COMMAND = "conflicts";
-export const ACTION = {
+const ACTION = {
   id: "conflicts-action",
   inputContract: "json-v1",
   outputContract: "json-v1",

@@ -11,10 +11,10 @@ import type { Limits } from "./limits.ts";
 import type { Finding } from "./present.ts";
 import { digest, planWrites, type Write } from "./rewrite.ts";
 
-/** Helpers working at once; the host\'s own active limit may lower it. */
+/** Helpers working at once; the host's own active limit may lower it. */
 const FIX_CONCURRENCY = 2;
 
-export const FIXER = "fixer";
+const FIXER = "fixer";
 const WEIGHT: Record<Finding["severity"], number> = { error: 3, warning: 2, info: 1, hint: 1 };
 const AWAITS = 10;
 const MAX_EDITS = 50;
@@ -42,7 +42,7 @@ export function groupByFile(
   return { groups: all.slice(0, max), left: Math.max(0, all.length - max) };
 }
 
-export type Phase = "queued" | "fixing" | "approval" | "fixed" | "refused" | "failed";
+type Phase = "queued" | "fixing" | "approval" | "fixed" | "refused" | "failed";
 export interface Row {
   readonly path: string;
   phase: Phase;
@@ -70,7 +70,7 @@ const reply = (text: string): unknown => {
 };
 
 /** The helper's replacements as offsets into `text`: each `oldText` must occur exactly once and not overlap another. */
-export function editsFrom(path: string, text: string, answer: string): Edit[] | string {
+function editsFrom(path: string, text: string, answer: string): Edit[] | string {
   const parsed = reply(answer);
   const list = isRecord(parsed) ? parsed["edits"] : undefined;
   if (!Array.isArray(list) || list.length === 0 || list.length > MAX_EDITS)

@@ -310,7 +310,7 @@ describe("notebook.run", () => {
     const absent = withTools(["notebook.read"]);
     expect(absent).toMatchObject({ ok: true, kernel: "missing", code: "plt.plot([1, 2])" });
     expect(absent["summary"]).toContain("is not installed");
-    // A host that does not list tools leaves the answer open, as before.
+    // A host that does not list tools leaves the answer open.
     expect(call("notebook.run", { path: "k.ipynb", id: "plot" })).not.toHaveProperty("kernel");
   });
 

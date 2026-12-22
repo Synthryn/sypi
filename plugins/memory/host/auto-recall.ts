@@ -4,6 +4,7 @@ import { rank, type Ranked } from "./rank.ts";
 import { inScope, type Port, type Recall } from "./recall.ts";
 import type { Settings } from "./settings.ts";
 import { CHIP_PHASE } from "./declarations.ts";
+import { bytes, clipBytes } from "./shared.ts";
 
 export type Outcome =
   | { readonly status: "unchanged" }
@@ -14,21 +15,9 @@ const MAX_SESSIONS = 64;
 /** The most user messages `recallContextMessages` can ask for. */
 const MAX_CONTEXT_MESSAGES = 10;
 const MAX_INSTRUCTIONS = 128;
-const encoder = new TextEncoder();
-const bytes = (text: string) => encoder.encode(text).length;
-
-/** Cuts to at most `limit` bytes without splitting a character. */
-function clipBytes(text: string, limit: number): string {
-  let out = "";
-  for (const char of text) {
-    if (bytes(out + char) > limit) break;
-    out += char;
-  }
-  return out;
-}
 
 /** The memories auto-recall adds: best first, together within the token budget. */
-export function inject(
+function inject(
   ranked: readonly Ranked[],
   config: Settings,
 ): { block: string; ids: string[]; tokens: number } {
@@ -65,6 +54,11 @@ export class AutoRecall {
   private readonly added = new Map<string, { runId: string; ids: string[]; tokens: number }>();
   /** The chip last shown per session (run and memories), so a tool loop does not republish it. */
   private readonly shown = new Map<string, string>();
+  constructor(
+    private readonly port: Port,
+    private readonly recall: Recall,
+  ) {}
+
   /** The package's own child runs (a reflection) ask about saved notes and must see no other memories. */
   private ownsChild(run: PluginRunScope): boolean {
     const { package: own } = this.port.instance;
@@ -72,10 +66,6 @@ export class AutoRecall {
       run.kind === "child" && run.owner.origin === own.origin && run.owner.packageId === own.id
     );
   }
-  constructor(
-    private readonly port: Port,
-    private readonly recall: Recall,
-  ) {}
 
   /** Never fails a request: anything unexpected leaves it unchanged. */
   async hook(occurrenceId: string, input: PluginTransformInput): Promise<Outcome> {
@@ -159,7 +149,6 @@ export class AutoRecall {
     await this.chip(occurrenceId, scope, added);
   }
 
-  /** A blue status chip in the memory panel: what was added to the request and what it costs. */
   private async chip(
     occurrenceId: string,
     scope: PluginHostScope,

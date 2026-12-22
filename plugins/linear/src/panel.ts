@@ -20,7 +20,6 @@ export interface Section {
   readonly total: number;
   readonly rows: readonly Row[];
 }
-/** An issue the person opened: its fields, description, newest comments and the states it can move to. */
 export interface Opened {
   readonly identifier: string;
   readonly title: string;
@@ -33,7 +32,7 @@ export interface Opened {
   readonly comments: readonly string[];
   readonly moves: readonly string[];
 }
-export interface Waiting {
+interface Waiting {
   readonly id: string;
   readonly action: string;
   readonly target: string;
@@ -51,7 +50,7 @@ export interface View {
 }
 
 /** What the panel says until Linear is connected: one action, not the setup steps (the command reports those). */
-export const CONNECT_WHY =
+const CONNECT_WHY =
   "See your open issues, link one to a session and change issues with your approval. Connect with your Linear API key.";
 export const IDLE =
   "Use /linear to see your open Linear issues; /linear link ENG-12 links one to this session.";
@@ -70,7 +69,6 @@ const group = (nodeId: string, label: string, children: Node[]): Node => ({
   children,
 });
 
-/** The buttons that fill the message or copy the link, for the kinds the person turned on. */
 function clientButtons(view: View, identifier: string, url: string): Node[] {
   const make = (verb: "insert" | "copy", value: string, label: string): Node[] => {
     const nodeId = `client:${verb}:${value}`;

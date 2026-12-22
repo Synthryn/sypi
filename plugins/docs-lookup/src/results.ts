@@ -15,8 +15,7 @@ const ORIGIN: Record<Loaded["origin"], string> = {
   registry: "registry",
   cache: "registry (cached)",
 };
-/** The line that names a package: `zod 3.22.4 (npm)`. */
-export const named = (target: Target, version: string) =>
+const named = (target: Target, version: string) =>
   `${target.name}${version === "" ? "" : ` ${version}`} (${target.ecosystem})`;
 
 interface Shape {
@@ -60,7 +59,6 @@ const facts = (loaded: Loaded) => [
     .map((doc) => ({ key: clip(doc.label, 60), value: clip(doc.origin, 300) })),
 ];
 
-/** The workspace's dependencies, with what is installed. */
 export function dependencyList(targets: readonly Target[], total: number, config: Configuration) {
   return shaped({
     type: "docs-dependencies",
@@ -86,8 +84,7 @@ export function dependencyList(targets: readonly Target[], total: number, config
   });
 }
 
-/** One package: its exact version and where its documentation is. */
-export function resolved(target: Target, loaded: Loaded | undefined) {
+export function resolved(target: Target) {
   const local = target.installed?.dir !== undefined;
   return shaped({
     type: "docs-package",
@@ -98,7 +95,6 @@ export function resolved(target: Target, loaded: Loaded | undefined) {
           ? "installed without documentation files"
           : "not installed, documentation from the registry"
     }`,
-    count: loaded?.sections.length ?? 0,
     meta: [
       { key: "Package", value: clip(target.name, 300) },
       { key: "Registry", value: target.ecosystem },
@@ -109,13 +105,10 @@ export function resolved(target: Target, loaded: Loaded | undefined) {
       ...(target.installed?.dir === undefined
         ? []
         : [{ key: "Installed at", value: clip(target.installed.dir, 300) }]),
-      ...(loaded ? facts(loaded).slice(1) : []),
     ],
-    notes: loaded?.notes.slice() ?? [],
   });
 }
 
-/** The sections that answer a query, best first. */
 export function searchResult(loaded: Loaded, query: string, hits: readonly Hit[], limit: number) {
   const shown = hits.slice(0, limit);
   return shaped({
@@ -147,7 +140,6 @@ export function searchResult(loaded: Loaded, query: string, hits: readonly Hit[]
   });
 }
 
-/** The package's sections, as an outline. */
 export function outline(loaded: Loaded, config: Configuration) {
   const shown = loaded.sections.slice(0, config.sectionsShown);
   return shaped({
@@ -178,7 +170,6 @@ function sliceEnd(text: string, from: number, chars: number): number {
   return cut > from + chars * 0.7 ? cut + 1 : end;
 }
 
-/** A slice of one section. */
 export function sectionResult(
   loaded: Loaded,
   section: Section,
@@ -212,7 +203,6 @@ export function sectionResult(
   });
 }
 
-/** Several sections match a name: say which. */
 export function ambiguous(name: string, candidates: readonly Section[]): string {
   return candidates.length === 0
     ? `No section matches “${name}”. Use docs.search to find one, or docs.read without a section for the outline.`

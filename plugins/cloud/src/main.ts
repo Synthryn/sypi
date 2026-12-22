@@ -72,7 +72,7 @@ const diagnostic = (error: unknown) => {
 };
 let consumer: Consumer;
 let initialized: Promise<void>;
-// Running calls by invocation id, so plugin.cancel can stop a kubectl a call is waiting for.
+// Running calls by invocation id, so plugin.cancel can stop the client a call is waiting for.
 const running = new Map<string, AbortController>();
 const cancelled = new Set<string>();
 type Invocation = Extract<PluginHostRequest, { method: "plugin.invoke" | "plugin.view.action" }>;

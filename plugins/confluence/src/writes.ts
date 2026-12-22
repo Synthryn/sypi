@@ -59,7 +59,6 @@ const joined = (page: RawPage, storage: string): string => {
   return next;
 };
 
-/** Adds the Markdown after the last block of a page. */
 export async function describeAppend(
   api: Confluence,
   ref: string,
@@ -89,7 +88,6 @@ export async function describeAppend(
   };
 }
 
-/** A new page in a space (the call's, else the package's), under a parent page when one is named. */
 export async function describeCreate(
   api: Confluence,
   config: Configuration,

@@ -9,11 +9,7 @@ type Outcome =
   | { readonly status: "replaced"; readonly value: { readonly instructions: readonly string[] } };
 const UNCHANGED: Outcome = { status: "unchanged" };
 
-/**
- * The request hooks, which never refuse or fail a request. When a message comes in, the status
- * line shows the issue that session is linked to; on each model request the linked issue is noted
- * as one instruction line.
- */
+/** Request hooks never refuse or fail a request. */
 export class Hooks {
   constructor(
     private readonly links: Links,

@@ -64,7 +64,6 @@ function named(path: string, query: URLSearchParams): Named {
   return { args: found };
 }
 
-/** The text of a read result: headline, facts, table, then prose. */
 function text(found: Reading): string {
   const lines = [found.summary, ...found.meta.map(({ key, value }) => `${key}: ${value}`)];
   if (found.rows.length > 0)
@@ -75,7 +74,6 @@ function text(found: Reading): string {
   return lines.join("\n");
 }
 
-/** One file as a git-style unified diff. */
 const whole = (file: FileDiff): string =>
   [
     `diff --git a/${file.oldPath} b/${file.path}`,
@@ -85,7 +83,6 @@ const whole = (file: FileDiff): string =>
     file.text.trimEnd(),
   ].join("\n");
 
-/** The files of a merge request as one unified diff each, numbered from 1. */
 function diffText(
   base: string,
   iid: number,
@@ -121,7 +118,6 @@ function diffText(
   ].join("\n");
 }
 
-/** What `@gitlab` offers for completion and container search: the lists of this checkout's project. */
 export function listAddress(
   config: Configuration,
   origin: string | undefined,
@@ -139,7 +135,6 @@ export function listAddress(
   };
 }
 
-/** `@gitlab/...`: merge requests, issues and pipelines through `gitlab_read`'s reads, consent and destination; paged with `?offset=`. */
 export async function readAddress(
   request: AddressRequest,
   api: Gitlab,

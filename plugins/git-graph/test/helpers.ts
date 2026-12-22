@@ -14,7 +14,7 @@ const boxes: string[] = [];
 export const cleanup = () =>
   boxes.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 
-/** The seconds of the fixture's "now": ten days after the first commit. */
+/** Ten days after the first commit. */
 export const NOW = 1_700_000_000 + 10 * 86_400;
 
 export function git(cwd: string, args: string[], who = "alice", at = 0): string {
@@ -106,7 +106,6 @@ export const scope = {
 export const ALL_DRAWN: Drawn = { badges: true, code: true, image: true, diff: true };
 export const NO_DRAWN: Drawn = { badges: false, code: false, image: false, diff: false };
 
-/** The tools and panel over a fake host: settings come from `config`; effects and job reports are collected. */
 export function app(
   workspace: string,
   data: string,
@@ -131,7 +130,6 @@ export function app(
   const graph = new Graph(host, workspace, data, () => NOW);
   graph.attachHost((report) => jobs.push(report));
   const view = new View(graph, { registrationId: "reg", revision: "r0" }, drawn);
-  /** The newest panel the view published, as its node tree. */
   const panel = () => {
     const published = effects.filter((effect) => effect.kind === "presentation.publish").at(-1) as
       | { delivery: { view: { root: { children: Node[] }; requiredInteractions: string[] } } }
@@ -147,7 +145,6 @@ export interface Node {
   [key: string]: unknown;
 }
 
-/** Every node of a tree, depth first. */
 export function flat(nodes: Node[] | undefined): Node[] {
   return (nodes ?? []).flatMap((node) => [node, ...flat(node["children"] as Node[] | undefined)]);
 }

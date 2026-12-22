@@ -11,9 +11,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
-/** A refusal or failure with words the person can act on. */
-class InsightsError extends Error {}
-
 /** What the plugin asks the host for: admitted effects and the package settings. */
 export class Host {
   private readonly cache = new Map<string, Configuration>();
@@ -48,7 +45,7 @@ export class Host {
       occurrenceId,
     });
     if (captured.configRevision !== scope.configRevision)
-      throw new InsightsError("Admitted configuration revision mismatch");
+      throw new Error("Admitted configuration revision mismatch");
     const parsed = configuration(captured.configuration);
     if (this.cache.size > 16) this.cache.clear();
     this.cache.set(key, parsed);

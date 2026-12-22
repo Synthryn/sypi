@@ -98,7 +98,7 @@ export function prepare(markdown: string, options: Preparation): Spoken {
 }
 
 /** At most `max` characters, cut at the last sentence end or space past the halfway point. */
-export function clipSentence(text: string, max: number): Spoken {
+function clipSentence(text: string, max: number): Spoken {
   if (text.length <= max) return { text, truncated: false };
   const head = text.slice(0, max + 1);
   const sentence = Math.max(...[...head.matchAll(/[.!?](?=\s)/gu)].map((m) => m.index + 1), 0);

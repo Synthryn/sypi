@@ -39,7 +39,7 @@ const patchText = (old: string, replacement: string): string =>
   [...side("-", old), ...side("+", replacement)].join("\n");
 
 /** "3 findings: 1 critical, 2 medium" over the findings not dismissed. */
-export function summary(entries: readonly Entry[]): string {
+function summary(entries: readonly Entry[]): string {
   const live = entries.filter((entry) => entry.state !== "dismissed");
   if (live.length === 0)
     return entries.length === 0 ? "No findings." : "No findings left: all were dismissed.";

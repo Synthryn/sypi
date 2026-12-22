@@ -211,7 +211,7 @@ function operation(
 }
 
 /** A parsed document as a spec; a document that is neither OpenAPI 3 nor Swagger 2 is refused. */
-export function normalize(
+function normalize(
   value: unknown,
   info: { name: string; path: string; origin: string; untagged: string },
 ): Spec {

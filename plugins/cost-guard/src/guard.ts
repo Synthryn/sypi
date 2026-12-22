@@ -22,7 +22,6 @@ const WRAP_UP =
 
 type Observed = PluginHostMethodMap["plugin.observe"]["params"];
 
-/** The budget: counts every finished model call, warns at thresholds, and refuses a request once a limit is reached. */
 export class Guard {
   constructor(
     private readonly host: Host,
@@ -44,7 +43,6 @@ export class Guard {
     );
   }
 
-  /** `message.before_request` keeps the status line current; `model.before_request` refuses once a limit is reached. */
   async hook(occurrenceId: string, input: PluginTransformInput): Promise<Outcome> {
     try {
       const config = await this.host.settings(occurrenceId, input.scope);
@@ -73,7 +71,6 @@ export class Guard {
     return UNCHANGED;
   }
 
-  /** `model.usage`: counts the call, then warns about each threshold it crossed. */
   async observe(params: Observed): Promise<void> {
     const { event } = params;
     if (event.phase !== "model.usage" || !event.usage || event.context.kind !== "operation") return;
@@ -174,7 +171,6 @@ export class Guard {
     return { status: notice === "" ? "shown" : notice.slice(0, 256) };
   }
 
-  /** `/budget` shows the panel; `/budget raise` raises this session's limits first. */
   async command(occurrenceId: string, scope: PluginHostScope, said: string) {
     const config = await this.host.settings(occurrenceId, scope);
     const word = said.trim().toLowerCase();
@@ -188,7 +184,6 @@ export class Guard {
     );
   }
 
-  /** A press in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     const config = await this.host.settings(occurrenceId, scope);

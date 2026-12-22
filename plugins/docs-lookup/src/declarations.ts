@@ -3,8 +3,8 @@ import manifest from "../sypi-plugin.json" with { type: "json" };
 
 export const VIEW = "docs";
 export const IDLE = "Use /docs to look up the documentation of a package your workspace uses.";
-export const ACTION = { id: "docs-action", inputContract: "json-v1", outputContract: "json-v1" };
-export const COMMAND = "docs";
+const ACTION = { id: "docs-action", inputContract: "json-v1", outputContract: "json-v1" };
+const COMMAND = "docs";
 export const root = {
   kind: "group" as const,
   nodeId: "docs",

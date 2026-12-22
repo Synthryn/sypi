@@ -55,7 +55,7 @@ const GOAL_TURNS = 100;
  * is asked for generously; the goal's own `--budget` is what bounds spend.
  */
 const GOAL_TOKENS = 20_000_000;
-/** The host shows this to the person, who may refuse; the package never counts on it being granted. */
+/** The host shows this to the person, who may refuse. */
 const allowance = (): NonNullable<Summary["continuation"]> => ({
   turns: GOAL_TURNS,
   tokens: GOAL_TOKENS,
@@ -93,17 +93,6 @@ export class Engine {
     return run;
   }
 
-  private async write(
-    occ: string,
-    scope: PluginHostScope,
-    from: Goal | null,
-    to: Goal | null,
-  ): Promise<void> {
-    if (to === from) return;
-    await this.io.save(occ, scope, to);
-    this.known.set(scope.sessionId, to);
-  }
-
   /** Saves `to`, shows it, and says so when the status moved somewhere the person should hear about. */
   private async commit(
     occ: string,
@@ -112,7 +101,10 @@ export class Engine {
     to: Goal | null,
     tell = true,
   ) {
-    await this.write(occ, scope, from, to);
+    if (to !== from) {
+      await this.io.save(occ, scope, to);
+      this.known.set(scope.sessionId, to);
+    }
     await this.io.publish(occ, scope, to);
     const notice =
       tell && to !== null && to.status !== from?.status ? NOTICES[to.status] : undefined;
@@ -176,7 +168,6 @@ export class Engine {
     });
   }
 
-  /** `/goal ...` */
   async command(occ: string, scope: PluginHostScope, text: string): Promise<Summary> {
     const word = text.trim();
     const [head = "", ...rest] = word.split(/\s+/u);
@@ -274,7 +265,6 @@ export class Engine {
     });
   }
 
-  /** The two model tools. */
   async tool(
     handler: string,
     occ: string,
@@ -311,7 +301,6 @@ export class Engine {
     );
   }
 
-  /** `run.before_settle`: keep the agent working while the goal is active. */
   settle(occ: string, input: PluginControllerInput): Promise<PluginControllerOutput> {
     const { scope } = input;
     return this.locked(scope.sessionId, async () => {
@@ -333,7 +322,6 @@ export class Engine {
     });
   }
 
-  /** `model.before_request`: the goal rides along with every request of the root run while it is open. */
   async instructions(
     occ: string,
     input: Extract<PluginTransformInput, { phase: "model.before_request" }>,

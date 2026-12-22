@@ -5,10 +5,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Refusal } from "./detect.ts";
 
 export type Phase = "stopped" | "starting" | "ready" | "failed";
-export type Ending = "exited" | "failed" | "cancelled";
+type Ending = "exited" | "failed" | "cancelled";
 
 /** What the server tells whoever watches it (the Jobs tray feed). */
-export interface Hooks {
+interface Hooks {
   readonly output: (text: string) => void;
   readonly end: (status: Ending, code: number | null) => void;
 }

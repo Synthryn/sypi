@@ -12,7 +12,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
-/** What the plugin asks the host for: the run's tools, calls to them, and its own settings. */
 export class Host {
   readonly instance: PluginHostInstance;
   readonly request: Request;
@@ -82,7 +81,6 @@ export class Host {
     };
   }
 
-  /** One nested call: whatever the host did, as an outcome the program can read. */
   async nested(
     occurrenceId: string,
     name: string,

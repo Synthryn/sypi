@@ -1,4 +1,4 @@
-export const SECTIONS = ["overview", "commands", "layout", "conventions", "verification"] as const;
+const SECTIONS = ["overview", "commands", "layout", "conventions", "verification"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export interface Configuration {

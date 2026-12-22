@@ -1,7 +1,8 @@
+import { setImmediate } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import type { PluginObserverInput, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
-import { grantOf, settings, type Settings } from "../src/config.ts";
+import { grantOf, settings } from "../src/config.ts";
 import { Engine, type Reply } from "../src/engine.ts";
 import type { Invocation, Outcome } from "../src/run.ts";
 
@@ -38,18 +39,19 @@ const done = (stdout = "", exit = 0, extra: Partial<Outcome> = {}): Outcome => (
 
 function setup(hooks: Hooks, answer: (call: Invocation) => Outcome, extra: object = {}) {
   const ran: Invocation[] = [];
-  const config: { value: Settings } = { value: settings({ hooks, ...extra }) };
+  const segments: string[] = [];
+  const config = settings({ hooks, ...extra });
   const engine = new Engine({
     workspace: "/work",
-    settings: async () => config.value,
+    settings: async () => config,
     publish: async () => {},
-    segment: async () => {},
+    segment: async (_o, _s, text) => void segments.push(text),
     run: async (call) => {
       ran.push(call);
       return answer(call);
     },
   });
-  return { engine, ran, config };
+  return { engine, ran, segments };
 }
 
 const tool = (callId: string, path: string): PluginTransformInput => ({
@@ -260,7 +262,8 @@ describe("post-tool", () => {
     const { engine } = setup([lint], () => done("late finding"));
     await engine.handle("o", tool("c1", "src/a.ts"));
     const next = engine.handle("o", request("r1"));
-    setTimeout(() => void engine.observe("o", event("tool.completed", "c1")), 20);
+    await setImmediate();
+    await engine.observe("o", event("tool.completed", "c1"));
     expect(instructions(await next)[0]).toContain("late finding");
     const slow = setup([lint], () => done("x"), { settleMs: 0 });
     await slow.engine.handle("o", tool("c1", "src/a.ts"));
@@ -371,26 +374,9 @@ describe("unreadable settings", () => {
   });
 });
 
-function build(hooks: Hooks, answer: (call: Invocation) => Outcome, clock = { at: 0 }) {
-  const ran: Invocation[] = [];
-  const segments: string[] = [];
-  const engine = new Engine({
-    workspace: "/work",
-    settings: async () => settings({ hooks }),
-    publish: async () => {},
-    segment: async (_o, _s, text) => void segments.push(text),
-    now: () => clock.at,
-    run: async (call) => {
-      ran.push(call);
-      return answer(call);
-    },
-  });
-  return { engine, ran, segments, clock };
-}
-
 describe("session-start, approval and status hooks", () => {
   it("runs session-start hooks once, before the first message, and gives the model their output", async () => {
-    const { engine, ran } = build(
+    const { engine, ran } = setup(
       [granted({ id: "begin", event: "session-start", command: ["begin"] })],
       () => done("branch main"),
     );
@@ -402,7 +388,7 @@ describe("session-start, approval and status hooks", () => {
   });
 
   it("runs approval hooks when an approval is waiting, with its id", async () => {
-    const { engine, ran } = build(
+    const { engine, ran } = setup(
       [granted({ id: "ping", event: "approval", command: ["ping"] })],
       () => done(),
     );
@@ -415,7 +401,7 @@ describe("session-start, approval and status hooks", () => {
 
   it("shows the first line of each status hook after a turn, and only when it changed", async () => {
     let line = "3 open\nignored";
-    const { engine, segments } = build(
+    const { engine, segments } = setup(
       [granted({ id: "pr", event: "status", command: ["pr"] })],
       () => done(line),
     );
@@ -427,7 +413,7 @@ describe("session-start, approval and status hooks", () => {
   });
 
   it("does not run an ungranted status hook", async () => {
-    const { engine, ran, segments } = build([{ id: "pr", event: "status", command: ["pr"] }], () =>
+    const { engine, ran, segments } = setup([{ id: "pr", event: "status", command: ["pr"] }], () =>
       done("x"),
     );
     await engine.observe("o", event("run.settled", null));

@@ -5,7 +5,7 @@ import type { Node as PanelNode, Drawn } from "./nodes.ts";
 import { panelChildren, type DocBody } from "./panel.ts";
 import { renderPage, type PageLink } from "./reader.ts";
 
-export interface Entry {
+interface Entry {
   path: string;
   block: number;
 }

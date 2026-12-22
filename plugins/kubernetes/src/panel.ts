@@ -58,7 +58,6 @@ export interface View {
 
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
 
-/** The rows that fit a table's byte budget, and how many were left out. */
 function fitted(grid: Table, config: Configuration): { rows: string[][]; hidden: number } {
   const rows: string[][] = [];
   let used = JSON.stringify(grid.columns).length;

@@ -44,7 +44,6 @@ function fitFrame(children: Node[]): Node[] {
   return children;
 }
 
-/** The `/graph` panel: filters, the graph, a commit's detail and the actions on it. */
 export class View {
   private readonly revisions = new Map<string, string>();
   private readonly states = new Map<string, State>();
@@ -66,7 +65,6 @@ export class View {
     return state;
   }
 
-  /** Reads what the panel shows; a repository problem comes back as the notice. */
   private async read(
     config: Configuration,
     view: State,
@@ -178,7 +176,6 @@ export class View {
     this.revisions.set(key, revision);
   }
 
-  /** Shows the panel again after a tool changed the repository, if the person has it open. */
   async refresh(occurrenceId: string, scope: PluginHostScope): Promise<void> {
     if (!this.opened.has(scope.sessionId)) return;
     try {
@@ -194,10 +191,8 @@ export class View {
   }
 
   /**
-   * `/graph [range] [author:<name>] [path:<file>]` sets the filters and shows the panel;
-   * `/graph show <commit>` opens that commit's detail;
-   * `/graph checkout|cherry-pick|revert <commit>` hands the change to `git.graph.apply`, whose
-   * approval prompt and job apply.
+   * Checkout, cherry-pick and revert are handed to `git.graph.apply`, so its approval prompt
+   * applies.
    */
   async command(occurrenceId: string, scope: PluginHostScope, argument: unknown) {
     if (scope.profileId !== this.graph.host.instance.profileId) throw new Error("Profile mismatch");
@@ -252,7 +247,6 @@ export class View {
     return { status: started ? "started" : "shown" };
   }
 
-  /** A choice, a typed filter, a new branch name or a press in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.graph.host.instance.profileId) throw new Error("Profile mismatch");
@@ -270,7 +264,6 @@ export class View {
     return { status: (notice === "" ? "Shown." : notice).slice(0, 256) };
   }
 
-  /** Changes the panel's state for one action; the returned text is the notice. */
   private async apply(
     config: Configuration,
     view: State,

@@ -23,12 +23,12 @@ export interface AddedHost {
   destination: string;
   port: number | null;
 }
-export interface Approval {
+interface Approval {
   at: number;
   /** The target the user approved; a changed target needs a fresh approval. */
   target: string;
 }
-export interface Usage {
+interface Usage {
   at: number;
   exitCode: number | null;
 }
@@ -38,7 +38,7 @@ interface Reach {
   ms: number;
   note: string;
 }
-export interface Activity {
+interface Activity {
   at: number;
   alias: string;
   tool: string;

@@ -7,7 +7,7 @@ export interface WriteOutcome {
   readonly status: "posted" | "discarded" | "failed" | "expired";
   readonly message: string;
 }
-export interface Pending {
+interface Pending {
   readonly staged: Staged;
   /** Settles the waiting tool call; absent for a change the panel itself proposed. */
   readonly decide: ((outcome: WriteOutcome) => void) | undefined;

@@ -1,16 +1,16 @@
 import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 
-export const commandHandler = {
+const commandHandler = {
   id: "notifications",
   inputContract: "json-v1",
   outputContract: "json-v1",
 };
-export const observerHandler = {
+const observerHandler = {
   id: "notifications-observer",
   inputContract: "observer-v1",
   outputContract: "observed-v1",
 };
-export const actionHandler = {
+const actionHandler = {
   id: "notifications-preferences",
   inputContract: "json-v1",
   outputContract: "json-v1",

@@ -14,7 +14,6 @@ const views = (base: string) =>
     `${base}/pulls/<n>/diff  files a pull request changes; /diff/all the whole unified diff; /diff/<i> one file (1-based)`,
   ].join("\n");
 
-/** `@github` and `@github/<owner>/<repo>`: what can be read, without a request. */
 function listing(repository: string | undefined): string {
   const base = repository === undefined ? "@github/<owner>/<repo>" : `@github/${repository}`;
   return [
@@ -36,7 +35,6 @@ interface DiffFile {
   readonly added: number;
   readonly removed: number;
 }
-/** A unified diff cut at its `diff --git` headers, with the lines each file adds and removes. */
 function diffFiles(diff: string): DiffFile[] {
   return diff
     .split(/^(?=diff --git )/mu)
@@ -88,8 +86,7 @@ function diffText(
   ].join("\n");
 }
 
-/** The text of a read tool's result: headline, facts, table, then prose or diff. */
-export function readingText(found: Reading): string {
+function readingText(found: Reading): string {
   const lines = [found.summary, ...found.meta.map(({ key, value }) => `${key}: ${value}`)];
   if (found.rows.length > 0)
     lines.push("", found.columns.join(" | "), ...found.rows.map((row) => row.join(" | ")));
@@ -99,7 +96,6 @@ export function readingText(found: Reading): string {
   return lines.join("\n");
 }
 
-/** What `@github` offers for completion and container search: the lists of this checkout's repository. */
 export function listAddress(ctx: ToolContext): { entries: { path: string; detail: string }[] } {
   const repository = ctx.fallback;
   return {
@@ -113,7 +109,6 @@ export function listAddress(ctx: ToolContext): { entries: { path: string; detail
   };
 }
 
-/** `@github/...`: issues and pull requests through the same reads, consent and destinations as the tools; paged with `?offset=`. */
 export async function readAddress(request: AddressRequest, ctx: ToolContext): Promise<string> {
   return pageAddressText(await readWhole(request, ctx), request.query);
 }

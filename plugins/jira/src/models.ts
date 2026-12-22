@@ -14,7 +14,7 @@ export interface Person {
   name: string;
   email: string;
 }
-export interface Status {
+interface Status {
   name: string;
   /** The status category key: new, indeterminate or done. */
   category: string;

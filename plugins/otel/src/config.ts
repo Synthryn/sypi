@@ -1,5 +1,5 @@
 /** A consented endpoint: the folder prefix (or exact URL) the collector's POSTs may reach. */
-export interface Destination {
+interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
   readonly url: string;

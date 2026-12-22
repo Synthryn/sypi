@@ -102,7 +102,7 @@ export function diagnosticsChildren(table: Obj, fixable = false): Node[] {
 }
 
 /** What the panel shows while the fix fleet works and after it: one section per file with its state. */
-export function fleetChildren(rows: readonly Row[], notice: string): Node[] {
+function fleetChildren(rows: readonly Row[], notice: string): Node[] {
   const waiting = rows.filter(
     (row) => row.phase === "queued" || row.phase === "fixing" || row.phase === "approval",
   );

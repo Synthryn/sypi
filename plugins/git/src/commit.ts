@@ -36,16 +36,13 @@ interface Context {
   status: string;
   phase: "idle" | "select" | "preview" | "split" | "staging";
   choices: Choice[];
-  /** Staged file lines and totals shown above the message. */
   staged: string;
   message: string;
   /** Tree of the index when the message was proposed; a commit is refused if it moved. */
   tree: string;
-  /** The proposed split into several commits, once requested. */
   split?: { changes: Changes; groups: Group[] } | undefined;
   /** A worktree the session can follow into, offered as a button after `/wt move`. */
   moveTo?: string | undefined;
-  /** The staging screen's state while `phase` is "staging". */
   staging?: Staging | undefined;
 }
 
@@ -212,8 +209,7 @@ export class CommitConsumer {
     );
     return parseStatus(stdout);
   }
-  /** Reads the index, then either offers a stage checklist or proposes a message (or, with `split`, several commits). */
-  async command(occurrenceId: string, scope: PluginHostScope, split = false) {
+  private open(scope: PluginHostScope): Context {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const key = this.key(scope);
     const context: Context = {
@@ -226,6 +222,11 @@ export class CommitConsumer {
       tree: "",
     };
     this.contexts.set(key, context);
+    return context;
+  }
+  /** Offers a stage checklist, or proposes a message (with `split`, several commits). */
+  async command(occurrenceId: string, scope: PluginHostScope, split = false) {
+    const context = this.open(scope);
     try {
       this.workspace = await repoFor(this.base);
       const entries = await this.entries();
@@ -246,20 +247,8 @@ export class CommitConsumer {
     await this.publish(occurrenceId, scope, context);
     return { status: context.status, phase: context.phase };
   }
-  /** `/wt ...`: the answer goes in the same panel as /commit's status line. */
   async worktree(occurrenceId: string, scope: PluginHostScope, input: unknown) {
-    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
-    const key = this.key(scope);
-    const context: Context = {
-      viewRevision: this.contexts.get(key)?.viewRevision ?? this.view.revision,
-      status: "",
-      phase: "idle",
-      choices: [],
-      staged: "",
-      message: "",
-      tree: "",
-    };
-    this.contexts.set(key, context);
+    const context = this.open(scope);
     const said = (input as { arguments?: { text?: unknown } } | null)?.arguments?.text;
     try {
       if (said !== undefined && said !== null && (typeof said !== "string" || said.length > 500))
@@ -394,7 +383,8 @@ export class CommitConsumer {
         context.phase = "idle";
         context.split = undefined;
       } else if (context.phase === "staging") await this.stagingAction(context, params);
-      else if (context.phase === "split" && context.split) await this.splitAction(context, params);
+      else if (context.phase === "split" && context.split)
+        await this.splitAction(context, context.split, params);
       else if (value.kind === "press" && nodeId === "stage" && context.phase === "select")
         await this.stage(context);
       else if (value.kind === "press" && nodeId === "commit" && context.phase === "preview")
@@ -452,9 +442,9 @@ export class CommitConsumer {
   }
   private async splitAction(
     context: Context,
+    { changes, groups }: NonNullable<Context["split"]>,
     { nodeId, value }: PluginHostMethodMap["plugin.view.action"]["params"],
   ) {
-    const { changes, groups } = context.split ?? { changes: { units: [], digest: "" }, groups: [] };
     const at = Number(nodeId.slice(1));
     const group = groups[at];
     if (value.kind === "input" && /^m\d+$/u.test(nodeId) && group) group.message = value.text;
@@ -501,7 +491,6 @@ export class CommitConsumer {
     context.phase = "idle";
     return true;
   }
-  /** Lists the changed files and opens the staging screen on the first one. */
   private async openStaging(context: Context) {
     context.staging = undefined;
     context.message = "";
@@ -510,7 +499,6 @@ export class CommitConsumer {
     context.status =
       "Stage, unstage or discard whole hunks, or pick lines first. Nothing is committed until you choose Commit.";
   }
-  /** Re-reads git and redraws the screen on `wanted` (or the file and side already open). */
   private async refreshStaging(context: Context, wanted?: { path: string; side: Side }) {
     const all = await this.entries();
     if (all.some((entry) => entry.conflicted))
@@ -619,7 +607,7 @@ export class CommitConsumer {
       await this.commitStaged(occurrenceId, context);
     else throw new Error("Unsupported staging action");
   }
-  /** Applies one operation to the chosen lines (`lines`; empty is the whole hunk) after checking the change is still the one shown. */
+  /** Empty `lines` means the whole hunk. */
   private async applyStaging(context: Context, operation: Operation, hunk: number, lines: string) {
     const s = context.staging;
     const entry = s?.entries[s.at];
@@ -643,7 +631,6 @@ export class CommitConsumer {
     if (context.phase === "staging")
       context.status = `${{ stage: "Staged", unstage: "Unstaged", discard: "Discarded" }[operation]} ${what}.`;
   }
-  /** Commits the index; with an empty message the commit model writes one first, shown for edit. */
   private async commitStaged(occurrenceId: string, context: Context) {
     const staged = (await this.entries()).filter(isStaged);
     if (staged.length === 0) throw new GitError("Nothing is staged. Stage hunks or lines first.");

@@ -9,7 +9,7 @@ export const IDLE =
 export const PATH_BYTES = 512;
 
 /** The id of the wake request: the host wakes the package's command at this time (see docs/plugin-sdk.md). */
-export const wakeNodeId = (at: number) => `wake:${at}:${COMMAND}`;
+const wakeNodeId = (at: number) => `wake:${at}:${COMMAND}`;
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -26,8 +26,7 @@ export function whenText(at: number, now: number): string {
   return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/** `in 25 min`, `in 3 h 10 min`, `due now`. */
-export function inText(at: number, now: number): string {
+function inText(at: number, now: number): string {
   const minutes = Math.round((at - now) / 60_000);
   if (minutes <= 0) return "due now";
   if (minutes < 60) return `in ${minutes} min`;
@@ -47,7 +46,6 @@ export interface Shown {
   readonly now: number;
   readonly notice: string;
   readonly draft: string;
-  /** What the checklist lookup found, as one line. */
   readonly checklist: string;
 }
 
@@ -103,7 +101,6 @@ function hoursText({ window }: Settings): string {
   return window === null ? "" : `${at(window.from)}-${at(window.to)}`;
 }
 
-/** The text shown where the panel cannot be drawn. */
 export const fallbackText = (shown: Shown): string =>
   [shown.notice || summary(shown), ...shown.data.history.slice(0, 3).map((e) => line(e, shown.now))]
     .filter(Boolean)

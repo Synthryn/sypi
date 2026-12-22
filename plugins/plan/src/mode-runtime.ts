@@ -43,10 +43,7 @@ const STATUS: Record<Mode["phase"], string> = {
 };
 
 /**
- * Plan mode: the user turns it on, the agent researches and submits a structured plan, the user
- * approves it, sends it back or cancels. While it is on, the request hooks refuse every edit, write
- * and command with a policy denial and tell the agent why on its next request; once approved the
- * plan is added to every request. It is guidance for the agent, not a sandbox: the host's own
+ * The hooks that hold changes are guidance for the agent, not a sandbox: the host's own
  * permission checks and approvals apply to everything the agent does.
  */
 export class PlanMode {
@@ -106,7 +103,6 @@ export class PlanMode {
     }
   }
 
-  /** `/plan` and its words: approve, revise <what>, cancel, status; anything else is what to plan. */
   async command(occurrenceId: string, scope: PluginHostScope, said: string) {
     const line = said.trim();
     const [word = ""] = line.split(/\s+/u);
@@ -128,7 +124,6 @@ export class PlanMode {
     }
   }
 
-  /** A press or a typed value in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     const mode = await this.store.load(occurrenceId, scope.sessionId);

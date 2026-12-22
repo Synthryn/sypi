@@ -55,7 +55,7 @@ const LOCKS: readonly (readonly [string, string])[] = [
 const PORT_FLAG = /(?:--port[= ]|\s-p[= ]?|\bPORT=)(\d{2,5})\b/u;
 
 /** The package manager the project's lock file names; npm otherwise. */
-export function packageManager(workspace: string): string {
+function packageManager(workspace: string): string {
   return LOCKS.find(([file]) => existsSync(join(workspace, file)))?.[1] ?? "npm";
 }
 

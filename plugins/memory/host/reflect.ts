@@ -6,6 +6,7 @@ import {
 } from "@synthryn/sypi/sdk/host";
 import { rank } from "./rank.ts";
 import { inScope, refused, type Fits, type Output, type Port, type Recall } from "./recall.ts";
+import { slug } from "./shared.ts";
 
 const KEY = "reflect-proposal";
 const MAX_SUMMARY = 2000;
@@ -29,14 +30,6 @@ export interface Proposal {
 }
 /** How the reflection model is asked: a user command may delegate; a model tool starts a child. */
 export type Ask = (task: string, config: { reflectRole: string }) => Promise<string>;
-
-const slug = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/gu, "")
-    .slice(0, 40);
-const headOf = (text: string, limit: number) => (text.length > limit ? text.slice(0, limit) : text);
 
 export class Reflection {
   constructor(
@@ -114,15 +107,15 @@ export class Reflection {
       Date.now(),
     ).slice(0, config.reflectMaxMemories);
     if (related.length < 2) return refused("Fewer than two related memories to consolidate");
-    const notes = related.map(({ record }) => `[${record.id}] ${headOf(record.text, 1500)}`);
-    const task = headOf(`${PROMPT}\n\n## Notes\n${notes.join("\n\n")}`, MAX_TASK);
+    const notes = related.map(({ record }) => `[${record.id}] ${record.text.slice(0, 1500)}`);
+    const task = `${PROMPT}\n\n## Notes\n${notes.join("\n\n")}`.slice(0, MAX_TASK);
     let answer: string;
     try {
       answer = await ask(task, config);
     } catch {
       return refused(SETUP);
     }
-    const text = headOf(answer.trim(), MAX_SUMMARY);
+    const text = answer.trim().slice(0, MAX_SUMMARY);
     if (!text) return refused(`The reflection model gave no summary. ${SETUP}`);
     const sources = related.map(({ record }) => record.id);
     const proposal: Proposal = {
@@ -156,7 +149,7 @@ export class Reflection {
       {
         id: proposal.id,
         text: proposal.text,
-        source: headOf(`Consolidated from ${proposal.sources.join(", ")}`, 1024),
+        source: `Consolidated from ${proposal.sources.join(", ")}`.slice(0, 1024),
       },
       fits,
     );

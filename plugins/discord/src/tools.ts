@@ -25,13 +25,11 @@ const integer = (args: Args, key: string, fallback: number): number => {
     throw new DiscordError(`${key} must be a positive integer`);
   return value as number;
 };
-/** `#name`, or the id when the channel has no name. */
 export const label = (found: Channel): string => (found.name === "" ? found.id : `#${found.name}`);
 /** The name with its server, for a card that must say exactly where. */
 export const place = (found: Channel): string =>
   `${label(found)}${found.guildName ? ` in ${found.guildName}` : ""}`;
 
-/** What a message says: its text in plain words, or what it carries instead of text. */
 const body = (entry: Message): string => {
   const said = plain(entry.content, entry.mentions).trim();
   const extras = [
@@ -40,7 +38,7 @@ const body = (entry: Message): string => {
   ].join(" ");
   return [said, extras].filter((part) => part !== "").join(" ") || "(no text)";
 };
-export const lines = (found: readonly Message[], home: Channel): Line[] =>
+const lines = (found: readonly Message[], home: Channel): Line[] =>
   found.map((entry) => ({
     id: entry.id,
     channelId: home.id,
@@ -75,7 +73,6 @@ function table(
   };
 }
 
-/** Without a channel, the channels and threads the bot can see; with one, its recent messages. */
 export async function readTool(
   args: Args,
   api: Discord,

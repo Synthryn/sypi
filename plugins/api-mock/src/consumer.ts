@@ -136,7 +136,6 @@ export class Consumer {
     return "Stopped.";
   }
 
-  /** A tool call. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,

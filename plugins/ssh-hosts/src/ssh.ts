@@ -12,9 +12,8 @@ export class SpawnFailure extends Error {}
 // The plugin does not inherit the shell environment, so ssh gets a fixed, minimal one.
 const SYSTEM_PATH = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
 
-export const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
-export const word = (value: string) =>
-  /^[A-Za-z0-9_./:=@%+,-]+$/u.test(value) ? value : quote(value);
+const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+const word = (value: string) => (/^[A-Za-z0-9_./:=@%+,-]+$/u.test(value) ? value : quote(value));
 
 export interface Remote {
   text: string;

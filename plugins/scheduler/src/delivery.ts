@@ -13,7 +13,6 @@ const target = (scope: PluginHostScope) => ({
   operationId: scope.operationId,
 });
 
-/** The panel publication for one session. */
 export function panelDelivery(
   instance: PluginHostInstance,
   scope: PluginHostScope,

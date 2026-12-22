@@ -18,7 +18,7 @@ export type Node =
     }
   | { kind: "group"; nodeId: string; label: string; children: Node[] };
 
-export interface Waiting {
+interface Waiting {
   readonly id: string;
   readonly action: string;
   readonly target: string;
@@ -29,7 +29,6 @@ export interface View {
   readonly channels: readonly Channel[] | undefined;
   readonly opened: Opened | undefined;
   readonly draft: Draft | undefined;
-  /** What the person has typed in the message field. */
   readonly compose: string;
   readonly waiting: readonly Waiting[];
   readonly config: Pick<
@@ -39,7 +38,7 @@ export interface View {
 }
 
 /** What the panel says until Slack is connected: one action, not the setup steps (the command reports those). */
-export const CONNECT_WHY =
+const CONNECT_WHY =
   "Read channels, search messages and post with your approval. Connect with your Slack token.";
 export const IDLE =
   "Use /slack to see your Slack channels; /slack #channel reads one, /slack search words finds messages, /slack post #channel text sends one after you approve it.";

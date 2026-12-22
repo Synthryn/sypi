@@ -6,11 +6,7 @@ import { record } from "./models.ts";
 
 export const STATUS_VIEW = "jira-status";
 
-/**
- * The status line text of the linked issue, published as a view on the host's status surface
- * (`running-work`): empty text hides it. A tone other than neutral draws it as a coloured chip.
- * Each session has its own latest text, so a session's status line shows that session's link only.
- */
+/** The linked issue on the host's status line (the `running-work` surface); empty text hides it. */
 export class Status {
   private readonly shown = new Map<string, string>();
   private readonly revisions = new Map<string, string>();
@@ -20,7 +16,6 @@ export class Status {
     private readonly view: { registrationId: string; revision: string },
   ) {}
 
-  /** Shows `text` for the session; publishes only when its text or tone differs from the last one. */
   show(occurrenceId: string, scope: PluginHostScope, text: string, tone: Tone = "neutral") {
     const run = this.queue.then(() => this.publish(occurrenceId, scope, text, tone));
     this.queue = run.catch(() => undefined);

@@ -11,7 +11,6 @@ import type { Store } from "./store.ts";
 export interface Call {
   readonly collection: string;
   readonly draft: Draft;
-  /** History key and the name shown for the call. */
   readonly key: string;
   readonly label: string;
   /** A named environment for this call only; absent uses the collection's active one. */
@@ -25,7 +24,6 @@ export interface Done {
   readonly last: Last;
 }
 
-/** Sends one request: variables from the environment, the host's network effect, the run recorded in history. */
 export class Runner {
   constructor(
     private readonly host: Host,

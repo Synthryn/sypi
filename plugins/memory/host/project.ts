@@ -10,6 +10,7 @@ import {
 import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import type { Port } from "./recall.ts";
 import type { Outcome } from "./auto-recall.ts";
+import { bytes, clipBytes, STEP_MS } from "./shared.ts";
 
 const LISTED = 32;
 const TRANSCRIPT_CHARS = 8000;
@@ -22,14 +23,10 @@ const KEEP_IDS = 200;
 const MAX_NEW = 3;
 /** Debounce: a project is refreshed at most this often per process. */
 const MIN_GAP_MS = 5 * 60_000;
-/** Time one model call may need (the runtime's 20 s default cap) with margin. */
-const STEP_MS = 22_000;
 /** Approval time a playbook write needs; the host caps the effect at the occurrence deadline. */
 const APPROVAL_MS = 60_000;
 const NOTHING = "NONE";
 const SKILL_ROOT = ".agents/skills";
-const encoder = new TextEncoder();
-const bytes = (text: string) => encoder.encode(text).length;
 
 const FACT_PROMPT =
   "Below is the text of one earlier coding session in this project. Write short notes (under 600 " +
@@ -89,15 +86,6 @@ const strings = (value: unknown): string[] =>
 /** `project-<hash of the workspace>`: one state key per project, never derived from model input. */
 export const projectKey = (workspace: string) =>
   `project-${createHash("sha256").update(workspace).digest("hex").slice(0, 24)}`;
-
-function clipBytes(text: string, limit: number): string {
-  let out = "";
-  for (const char of text) {
-    if (bytes(out + char) > limit) break;
-    out += char;
-  }
-  return out;
-}
 
 const slug = (text: string) =>
   text
@@ -161,7 +149,6 @@ export class ProjectMemory {
     this.cached = state.summary;
   }
 
-  /** Reads the project's summary into the copy the request hook injects from. */
   async prime(occurrenceId: string): Promise<void> {
     try {
       this.cached = (await this.read(occurrenceId)).state.summary;
@@ -170,7 +157,6 @@ export class ProjectMemory {
     }
   }
 
-  /** Adds the consolidated summary to a root run's request, cut to the token budget. */
   async hook(occurrenceId: string, input: PluginTransformInput): Promise<Outcome> {
     const unchanged: Outcome = { status: "unchanged" };
     try {
@@ -268,7 +254,10 @@ export class ProjectMemory {
     }
   }
 
-  /** Proposes one playbook skill: the file is written through the host's approval dock and is not selected anywhere, so it loads only after the person selects it. A drafted proposal is kept in state until a write is approved, and is offered only where the occurrence leaves time to approve it. */
+  /**
+   * The skill file is written through the host's approval dock and selected nowhere, so it loads
+   * only once the person selects it. A draft stays in state until a write is approved.
+   */
   private async playbook(
     occurrenceId: string,
     state: ProjectState,
@@ -307,9 +296,8 @@ export class ProjectMemory {
       );
     } catch (error) {
       const why = error instanceof Error ? error.message : "";
-      // Only a person's "no" is a decline. A closed session, a cancelled turn, a stopped profile or a
-      // changed file leaves the draft pending for the next offer. The host reports a skill file that
-      // already exists as "file-exists": the write can never succeed, so the draft must not block later ones.
+      // Only a person's "no" is a decline; other failures leave the draft for the next offer.
+      // "file-exists" can never succeed, so that draft must not block later ones.
       const list = why.includes("(denied-by-person)")
         ? state.declined
         : why.includes("(file-exists)")

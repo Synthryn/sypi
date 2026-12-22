@@ -26,7 +26,6 @@ export interface Reply {
 export interface Failure {
   readonly failure: "failed" | "unknown" | "refused";
 }
-/** What a route sees of the request: the query's fields and the JSON body. */
 export interface Asked {
   readonly query: URLSearchParams;
   readonly body: Record<string, unknown>;
@@ -93,7 +92,6 @@ const flatten = (node: Node): string[] => [
   ...(node.children ?? []).flatMap(flatten),
 ];
 const all = (node: Node): Node[] => [node, ...(node.children ?? []).flatMap(all)];
-/** The host takes a view of 16 KiB. */
 const VIEW_BYTES = 16 * 1024;
 
 export interface HarnessOptions {
@@ -102,7 +100,6 @@ export interface HarnessOptions {
   /** Pause before the host executes a network request, so a test can interleave a press. */
   gate?: () => Promise<void>;
 }
-/** A host that serves canned Discord answers and records every effect the plugin asks for. */
 export function createHarness(options: HarnessOptions = {}) {
   const sent: Sent[] = [];
   const panels: { root: Node; required: string[] }[] = [];
@@ -253,7 +250,6 @@ export function createHarness(options: HarnessOptions = {}) {
     panel: () => flatten(latest()).join("\n").replaceAll(/ {2,}/gu, " "),
     nodes: () => all(latest()),
     panelIds: () => all(latest()).map((node) => node.nodeId),
-    /** The requests of one call, "METHOD /path". */
     calls: (call: string) => sent.filter((entry) => entry.call === call),
   };
 }

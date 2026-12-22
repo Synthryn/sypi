@@ -52,6 +52,8 @@ export class Recall {
   snapshot: MemorySnapshot | undefined;
   pinned: ReadonlySet<string> = new Set();
   readonly embedder = new Embedder();
+  /** The read in flight, so a request hook that overtakes its observer waits for it. */
+  priming: Promise<void> | undefined;
   constructor(private readonly port: Port) {}
 
   /** The similarities to blend into a ranking, or why recall falls back to keywords alone. */
@@ -91,10 +93,6 @@ export class Recall {
     return (await this.loadPins(occurrenceId)).ids;
   }
 
-  /** The read in flight, so a request hook that overtakes its observer waits for it. */
-  priming: Promise<void> | undefined;
-
-  /** Reads the store into the copy that auto-recall ranks from. */
   async prime(occurrenceId: string): Promise<void> {
     await this.port.load(occurrenceId);
     await this.loadPins(occurrenceId);

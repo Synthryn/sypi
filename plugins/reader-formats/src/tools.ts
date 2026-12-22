@@ -72,7 +72,7 @@ const optionalString = (value: unknown, name: string, max: number): string | und
 };
 
 /** "3", "2-4", "5-" (to the end) or a comma list; pages are 1-based. */
-export function parsePages(spec: string, count: number, unit = "pages"): number[] {
+function parsePages(spec: string, count: number, unit = "pages"): number[] {
   const wanted = new Set<number>();
   for (const part of spec.split(",")) {
     const m = /^\s*(\d+)?\s*(-)?\s*(\d+)?\s*$/u.exec(part);

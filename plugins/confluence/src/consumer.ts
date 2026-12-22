@@ -107,13 +107,11 @@ export class Consumer {
     await this.publish(occurrenceId, scope, session).catch(report);
   }
 
-  /** Puts a read page in the panel. */
   private open(session: Session, doc: PageDoc) {
     session.compose = undefined;
     session.opened = { doc, parts: parts(doc.segments, this.drawn), part: 0 };
   }
 
-  /** Runs a tool or the /confluence command; the host has already admitted this occurrence. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,

@@ -24,9 +24,9 @@ export const MAP_HOOK = "code-repo-map";
  */
 export const READ_HOOK = "code-watch-reads";
 export const NOTE_HOOK = "code-tool-notes";
-export const OBSERVE = "code-observe-tools";
+const OBSERVE = "code-observe-tools";
 export const OBSERVER = "code-observe-tool-finished";
-export const ACTION = {
+const ACTION = {
   id: "rewrite-action",
   inputContract: "json-v1",
   outputContract: "json-v1",
@@ -44,7 +44,6 @@ export const root = {
 };
 
 // The host validates these declarations against the reviewed manifest before registration.
-// The rewrite view is last: the plugin finds its registration by position.
 export const declarations: readonly ContributionDescriptor[] = [
   ...manifest.tools,
   {

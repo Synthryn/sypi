@@ -8,7 +8,7 @@ export interface Registration {
   readonly registrationId: string;
   readonly revision: string;
 }
-export const TITLE = "Web preview";
+const TITLE = "Web preview";
 
 /** Publishes the panel; each publication needs the revision the last one returned, so they run in turn. */
 export class Publisher {

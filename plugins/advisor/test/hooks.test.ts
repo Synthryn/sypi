@@ -83,7 +83,7 @@ it("holds the first risky call until the advisor was consulted, then explains on
   expect(instructions[1]).toContain("src/auth/login.ts");
   expect(instructions[1]).toContain("advisor.consult");
   expect(await f.model()).toEqual({ status: "unchanged" });
-  // Held once per run: the retry goes through, and so does the retry after a consult.
+  // Held once per run: the retry goes through.
   expect(await f.tool(write("src/auth/login.ts"))).toEqual({ status: "unchanged" });
 });
 

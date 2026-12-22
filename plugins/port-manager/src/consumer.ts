@@ -12,7 +12,6 @@ import { Ports, Refusal, urlOf } from "./ports.ts";
 import { realSystem, type System } from "./system.ts";
 import { describeFate, free, list, protect, refused, terminate } from "./tools.ts";
 
-export type { Registration, Request } from "./host.ts";
 const OFF = "port-manager is turned off in its settings.";
 
 export class Consumer {

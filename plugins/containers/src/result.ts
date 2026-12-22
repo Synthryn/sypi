@@ -1,7 +1,6 @@
 import type { Outcome } from "./cli.ts";
 import { clip, plural } from "@synthryn/sypi/sdk/host";
 
-/** What every tool returns: a table when the call listed something, text when it read or ran something. */
 export interface Result {
   readonly type: string;
   readonly summary: string;
@@ -50,7 +49,6 @@ export const refusal = (reason: string): Result =>
     refused: true,
   });
 
-/** A command that did not succeed: its exit code and what it said. */
 export function failure(command: string, outcome: Outcome): Result {
   const said = (outcome.stderr || outcome.stdout).trim();
   const how = outcome.timedOut
@@ -69,7 +67,6 @@ export function failure(command: string, outcome: Outcome): Result {
   });
 }
 
-/** Rows as a table card, cut to `limit`. */
 export function table(
   type: string,
   noun: string,
@@ -97,7 +94,6 @@ export function table(
   });
 }
 
-/** Text the command printed (logs, exec output, build output). */
 export function printed(
   type: string,
   summary: string,

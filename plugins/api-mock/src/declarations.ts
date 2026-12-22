@@ -2,12 +2,11 @@ import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { VIEW } from "./publish.ts";
 
-export const ACTION = { id: "mock-action", inputContract: "json-v1", outputContract: "json-v1" };
+const ACTION = { id: "mock-action", inputContract: "json-v1", outputContract: "json-v1" };
 export const COMMAND = "mock";
 export const PANEL = "mock-view";
-export const IDLE = "Use /mock start to serve the workspace's API spec as a mock server.";
+const IDLE = "Use /mock start to serve the workspace's API spec as a mock server.";
 
-/** The consumer finds the panel's registration by position: it is last. */
 export const declarations: readonly ContributionDescriptor[] = [
   // Bundled manifest JSON; manifest-contract.ts validates every declaration in the plugin tests.
   ...(manifest.tools as readonly ContributionDescriptor[]),

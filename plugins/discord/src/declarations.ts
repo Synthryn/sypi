@@ -2,8 +2,8 @@ import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 export const VIEW = "discord";
-export const IDLE_TEXT = "Use /discord to see the channels your bot can read.";
-export const ACTION = { id: "discord-action", inputContract: "json-v1", outputContract: "json-v1" };
+const IDLE_TEXT = "Use /discord to see the channels your bot can read.";
+const ACTION = { id: "discord-action", inputContract: "json-v1", outputContract: "json-v1" };
 // A view's required interactions must be exactly the node kinds it draws, so the registered
 // placeholder draws all of them and each publication declares only what it uses.
 export const root = {

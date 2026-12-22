@@ -4,7 +4,7 @@ import { IDLE } from "./panel.ts";
 
 export const VIEW = "confluence";
 export const COMMAND = "confluence";
-export const ACTION = {
+const ACTION = {
   id: "confluence-action",
   inputContract: "json-v1",
   outputContract: "json-v1",

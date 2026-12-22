@@ -41,7 +41,6 @@ const fill = (format: string, counts: Counts) =>
     .replaceAll("{total}", String(counts.total))
     .replaceAll("{unhealthy}", String(counts.unhealthy));
 
-/** The tools, the /containers command and its panel, and the status segment. */
 export class Consumer {
   private readonly sessions = new Map<string, Session>();
 
@@ -144,7 +143,6 @@ export class Consumer {
     return toHostJson(result);
   }
 
-  /** After a call: the status segment (when on) and the panel (when the person has it open) show the new state. */
   private async refresh(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -160,7 +158,6 @@ export class Consumer {
     }
   }
 
-  /** The status segment: running containers, toned while one is unhealthy; hidden when the setting is off. */
   private async status(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -192,7 +189,6 @@ export class Consumer {
     );
   }
 
-  /** `model.before_request`: keeps the status segment current while the person works. */
   async hook(occurrenceId: string, input: PluginTransformInput): Promise<Outcome> {
     if (input.phase !== "model.before_request") return UNCHANGED;
     try {
@@ -311,7 +307,6 @@ export class Consumer {
     return result.status === "ok" ? result.summary : result.summary || result.text;
   }
 
-  /** A press in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");

@@ -135,7 +135,7 @@ async function handle(frame: PluginHostRequest) {
             p.handler.id,
             p.occurrenceId,
             p.scope,
-            frame.params.input,
+            p.input,
             (candidate) => {
               try {
                 encodePluginHostFrame(

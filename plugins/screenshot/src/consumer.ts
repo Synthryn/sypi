@@ -1,12 +1,7 @@
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type {
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
-} from "@synthryn/sypi/sdk/host";
+import type { PluginHostJson, PluginHostMethodMap, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { capture, captureEnv, choose, Refusal } from "./capture.ts";
 import { MODES, type Configuration, type Mode } from "./config.ts";
 import { dimensions, discard, kilobytes, mimeOf, newPath, prune, SHOT, sizeOf } from "./files.ts";
@@ -28,7 +23,6 @@ interface Session extends View {
   busy: boolean;
 }
 
-/** The /shot commands, the capture tool and the panel. */
 export class Consumer {
   private readonly sessions = new Map<string, Session>();
   /** Paths chosen for captures still waiting on the person. */
@@ -39,10 +33,6 @@ export class Consumer {
     private readonly directory: string,
     private readonly publisher: Publisher,
   ) {}
-
-  get instance(): PluginHostInstance {
-    return this.host.instance;
-  }
 
   private session(scope: PluginHostScope): Session {
     let found = this.sessions.get(scope.sessionId);
@@ -139,7 +129,7 @@ export class Consumer {
     remainingMs: number,
     signal?: AbortSignal,
   ): Promise<PluginHostJson> {
-    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.host.settings(occurrenceId, scope);
     const args = (input ?? {}) as { mode?: Mode; delaySeconds?: number };
     const mode = args.mode ?? config.mode;
@@ -199,7 +189,7 @@ export class Consumer {
     remainingMs: number,
     signal?: AbortSignal,
   ) {
-    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
     if (
       argument !== undefined &&
       argument !== null &&
@@ -239,10 +229,9 @@ export class Consumer {
     return { status };
   }
 
-  /** A press in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
-    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.host.settings(occurrenceId, scope);
     const session = this.session(scope);
     const colon = nodeId.indexOf(":");

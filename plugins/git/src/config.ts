@@ -26,7 +26,7 @@ export interface Settings {
   references: string;
 }
 
-export const DEFAULTS: Settings = {
+const DEFAULTS: Settings = {
   timeoutSeconds: 15,
   maxOutputBytes: 32_000,
   commitDiffChars: 8000,

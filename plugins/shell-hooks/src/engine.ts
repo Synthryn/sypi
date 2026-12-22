@@ -156,12 +156,15 @@ export class Engine {
     };
   }
 
-  /** Whether the hook acts on `call` now; an ungranted match is recorded so the panel can say so. */
-  private due(live: Live, hook: Hook, call: Call): boolean {
-    if (!hook.enabled || !matches(hook.matcher, call)) return false;
+  /** An ungranted hook is recorded as skipped so the panel can say so. */
+  private allowed(live: Live, hook: Hook): boolean {
     if (granted(hook)) return true;
     this.note(live, hook.id, "skipped", 0, "not granted");
     return false;
+  }
+
+  private due(live: Live, hook: Hook, call: Call): boolean {
+    return hook.enabled && matches(hook.matcher, call) && this.allowed(live, hook);
   }
 
   /** Runs one hook; `failed` is a crash, timeout or an exit code that is neither success nor refusal. */
@@ -313,11 +316,7 @@ export class Engine {
       const text = bounded(message.text, 8000);
       await this.start(config, input.scope, live);
       for (const hook of config.hooks) {
-        if (hook.event !== "prompt" || !hook.enabled) continue;
-        if (!granted(hook)) {
-          this.note(live, hook.id, "skipped", 0, "not granted");
-          continue;
-        }
+        if (hook.event !== "prompt" || !hook.enabled || !this.allowed(live, hook)) continue;
         const result = await this.execute(live, config, hook, input.scope, { prompt: text });
         if (!result.allow)
           return refuse(
@@ -337,11 +336,7 @@ export class Engine {
     if (live.started) return;
     live.started = true;
     for (const hook of config.hooks) {
-      if (hook.event !== "session-start" || !hook.enabled) continue;
-      if (!granted(hook)) {
-        this.note(live, hook.id, "skipped", 0, "not granted");
-        continue;
-      }
+      if (hook.event !== "session-start" || !hook.enabled || !this.allowed(live, hook)) continue;
       const result = await this.execute(live, config, hook, scope, {});
       if (hook.feedback && result.text)
         live.pending.push(`Hook "${hook.id}" at the start of the session:\n${result.text}`);
@@ -404,11 +399,7 @@ export class Engine {
       }
     } else if (event.phase === "approval.waiting" && config.enabled) {
       for (const hook of config.hooks) {
-        if (hook.event !== "approval" || !hook.enabled) continue;
-        if (!granted(hook)) {
-          this.note(live, hook.id, "skipped", 0, "not granted");
-          continue;
-        }
+        if (hook.event !== "approval" || !hook.enabled || !this.allowed(live, hook)) continue;
         const result = await this.execute(
           live,
           config,
@@ -426,11 +417,7 @@ export class Engine {
       // The settle controller already ran them for a turn that finished normally.
       if (live.handled.delete(scope.runId) && event.outcome === "completed") return;
       for (const hook of config.hooks) {
-        if (hook.event !== "turn-end" || !hook.enabled) continue;
-        if (!granted(hook)) {
-          this.note(live, hook.id, "skipped", 0, "not granted");
-          continue;
-        }
+        if (hook.event !== "turn-end" || !hook.enabled || !this.allowed(live, hook)) continue;
         const result = await this.execute(
           live,
           config,
@@ -458,11 +445,7 @@ export class Engine {
     signal?: AbortSignal,
   ) {
     for (const hook of config.hooks) {
-      if (hook.event !== "status" || !hook.enabled) continue;
-      if (!granted(hook)) {
-        this.note(live, hook.id, "skipped", 0, "not granted");
-        continue;
-      }
+      if (hook.event !== "status" || !hook.enabled || !this.allowed(live, hook)) continue;
       const result = await this.execute(live, config, hook, scope, { outcome }, undefined, signal);
       const line = result.failed === undefined ? (result.text.split("\n")[0] ?? "").trim() : "";
       if (line) live.segments.set(hook.id, Array.from(line).slice(0, 60).join(""));
@@ -493,11 +476,7 @@ export class Engine {
       const live = this.live(input.scope.sessionId);
       live.handled.add(input.scope.runId);
       for (const hook of config.hooks) {
-        if (hook.event !== "turn-end" || !hook.enabled) continue;
-        if (!granted(hook)) {
-          this.note(live, hook.id, "skipped", 0, "not granted");
-          continue;
-        }
+        if (hook.event !== "turn-end" || !hook.enabled || !this.allowed(live, hook)) continue;
         const result = await this.execute(live, config, hook, input.scope, {
           outcome: "completed",
           continuation: input.depth,

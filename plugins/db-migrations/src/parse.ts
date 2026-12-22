@@ -1,7 +1,7 @@
 import type { Entry, State } from "./files.ts";
 
 /** A migration a status output said something about, in the order it said it. */
-export interface Mark {
+interface Mark {
   readonly id: string;
   readonly state: State;
 }
@@ -11,7 +11,7 @@ const EXT = /\.(js|ts|cjs|mjs|sql|py|rb)$/u;
 const digits = (text: string) => /\d{8,}/u.exec(text)?.[0];
 
 /** The migration a name from a status output means: the same name, or the same timestamp. */
-export function find(entries: readonly Entry[], key: string): Entry | undefined {
+function find(entries: readonly Entry[], key: string): Entry | undefined {
   const bare = key.replace(EXT, "").toLowerCase();
   const exact = entries.find((entry) => entry.id.replace(EXT, "").toLowerCase() === bare);
   if (exact) return exact;

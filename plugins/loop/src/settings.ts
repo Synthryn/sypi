@@ -1,4 +1,4 @@
-export type Between = "continue" | "repeat" | "confirm";
+type Between = "continue" | "repeat" | "confirm";
 
 export interface Settings {
   readonly maxRuns: number;

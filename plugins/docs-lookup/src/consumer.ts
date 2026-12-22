@@ -1,8 +1,8 @@
 import type { PluginHostJson, PluginHostMethodMap, PluginHostScope } from "@synthryn/sypi/sdk/host";
-import { SOURCES, type Source } from "./config.ts";
+import { SOURCES } from "./config.ts";
 import { DocsError, type Host } from "./host.ts";
 import type { Library } from "./library.ts";
-import { ECOSYSTEMS, type Ecosystem } from "./manifests.ts";
+import { ECOSYSTEMS } from "./manifests.ts";
 import {
   ambiguous,
   dependencyList,
@@ -17,7 +17,6 @@ import type { Panel } from "./session.ts";
 type Json = PluginHostJson;
 type Args = { readonly [key: string]: Json };
 
-/** The arguments of a call, checked to be an object that names only `allowed` keys. */
 function argumentsOf(input: Json, allowed: readonly string[]): Args {
   if (
     !input ||
@@ -46,7 +45,6 @@ function oneOf<T extends string>(args: Args, key: string, allowed: readonly T[])
   return found;
 }
 
-/** The three tools and the /docs command; the panel and its buttons are `Panel`'s. */
 export class Consumer {
   constructor(
     private readonly host: Host,
@@ -68,12 +66,10 @@ export class Consumer {
         (input as { arguments?: { text?: string } } | null)?.arguments?.text ?? "",
       );
     const config = await this.host.settings(occurrenceId, scope);
-    const ecosystems: readonly Ecosystem[] = ECOSYSTEMS;
-    const sources: readonly Source[] = SOURCES;
     if (handlerId === "docs.resolve") {
       const args = argumentsOf(input, ["package", "ecosystem"]);
       const name = text(args, "package");
-      const ecosystem = oneOf(args, "ecosystem", ecosystems);
+      const ecosystem = oneOf(args, "ecosystem", ECOSYSTEMS);
       if (name === "") {
         const deps = this.library.dependencies(config);
         return dependencyList(
@@ -82,7 +78,7 @@ export class Consumer {
           config,
         );
       }
-      return resolved(this.library.find(config, name, ecosystem), undefined);
+      return resolved(this.library.find(config, name, ecosystem));
     }
     const args = argumentsOf(
       input,
@@ -92,17 +88,19 @@ export class Consumer {
     );
     const loaded = await this.library.load(occurrenceId, config, {
       name: text(args, "package", true),
-      ecosystem: oneOf(args, "ecosystem", ecosystems),
-      source: oneOf(args, "source", sources),
+      ecosystem: oneOf(args, "ecosystem", ECOSYSTEMS),
+      source: oneOf(args, "source", SOURCES),
       refresh: args["refresh"] === true,
     });
-    if (handlerId === "docs.search")
+    if (handlerId === "docs.search") {
+      const query = text(args, "query", true);
       return searchResult(
         loaded,
-        text(args, "query", true),
-        search(loaded.sections, text(args, "query", true), config.snippetChars),
+        query,
+        search(loaded.sections, query, config.snippetChars),
         config.searchResults,
       );
+    }
     const name = text(args, "section");
     if (name === "") return outline(loaded, config);
     const found = pick(loaded.sections, name);

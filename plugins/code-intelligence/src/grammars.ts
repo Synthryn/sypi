@@ -147,7 +147,7 @@ export function grammarOf(name: string | undefined): Grammar | undefined {
 /** `maxBytes` bounds how much of the answer may be read. */
 export type Fetcher = (url: string, signal?: AbortSignal, maxBytes?: number) => Promise<Uint8Array>;
 /** Asked before a download; resolves to the person's answer. */
-export type GrammarConsent = (grammar: Grammar) => Promise<boolean>;
+type GrammarConsent = (grammar: Grammar) => Promise<boolean>;
 
 const MAX_ABOVE = 1024;
 

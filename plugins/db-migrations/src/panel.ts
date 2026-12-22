@@ -29,7 +29,7 @@ const LANGUAGES: Readonly<Record<string, string>> = {
 };
 
 /** A button id that puts `text` in the message; too long a text is cut to fit a node id. */
-export function insertId(text: string): string {
+function insertId(text: string): string {
   let kept = text;
   while (Buffer.byteLength(`client:insert:${kept}`) > ID_BYTES) kept = kept.slice(0, -10);
   return `client:insert:${kept}`;
@@ -37,13 +37,11 @@ export function insertId(text: string): string {
 
 const optionId = (migration: Migration) => clip(migration.id, 120);
 
-/** The first migration shown: the view's, else the newest page. */
-export function startOf(view: View, total: number, rows: number): number {
+function startOf(view: View, total: number, rows: number): number {
   const last = Math.max(0, total - rows);
   return Math.min(view.offset ?? last, last);
 }
 
-/** The migration the view points at: its own choice, else the first pending one, else the newest. */
 function selectedOf(view: View, scan: Scan): Migration | undefined {
   const own = scan.migrations.find((one) => optionId(one) === view.selected);
   return own ?? scan.migrations.find((one) => one.state === "pending") ?? scan.migrations.at(-1);
@@ -79,7 +77,6 @@ function summary({ scan, config, drawn }: PanelInput): Node {
   return badgesNode("summary", items, drawn);
 }
 
-/** The text of the chosen migration: one code block a file. */
 function preview(input: PanelInput): Node[] {
   const chosen = selectedOf(input.view, input.scan);
   if (!chosen) return [];

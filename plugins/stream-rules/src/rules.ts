@@ -52,7 +52,7 @@ export interface Settings {
   readonly rules: readonly Rule[];
 }
 
-export const DEFAULTS: Settings = {
+const DEFAULTS: Settings = {
   enabled: true,
   maxReminderBytes: 1200,
   repeatMode: "every",

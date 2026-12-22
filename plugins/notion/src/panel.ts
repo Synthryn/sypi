@@ -3,7 +3,7 @@ import { toMarkdown, type Segment } from "./markdown.ts";
 import type { Compose, OpenDatabase, OpenPage } from "./session.ts";
 import { clipLine } from "@synthryn/sypi/sdk/host";
 
-export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
+type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
   | { kind: "button"; nodeId: string; label: string; icon?: string }
@@ -198,7 +198,7 @@ export function parts(segments: readonly Segment[], drawn: Drawn): Segment[][] {
   return out;
 }
 
-export interface Waiting {
+interface Waiting {
   readonly id: string;
   readonly action: string;
   readonly target: string;
@@ -218,7 +218,6 @@ export interface View {
   readonly connected: boolean;
 }
 
-/** The buttons that fill the message or copy the link, run by the client. */
 function copyLink(url: string): Node[] {
   const nodeId = `client:copy:${url}`;
   return url !== "" && Buffer.byteLength(nodeId) <= ID_BYTES ? [button(nodeId, "Copy link")] : [];

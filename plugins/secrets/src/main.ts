@@ -73,17 +73,12 @@ const diagnostic = (error: unknown) => {
 let guard: Guard;
 let initialized: Promise<void>;
 const cancelled = new Set<string>();
-const isHook = (frame: PluginHostRequest) =>
-  frame.method === "plugin.invoke" && HOOKS.includes(frame.params.handler.id);
-
-async function handle(frame: PluginHostRequest) {
+async function handle(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
   await initialized;
-  if (frame.method !== "plugin.invoke") return;
   const p = frame.params;
   try {
     if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
     if (cancelled.delete(p.invocationId)) throw new Error("Cancelled");
-    if (!HOOKS.includes(p.handler.id)) throw new Error("Unknown handler");
     const output = await guard.hook(p.occurrenceId, transformInput(p.input));
     send({
       jsonrpc: "2.0",
@@ -165,10 +160,9 @@ process.stdin.on("data", (bytes: Buffer) => {
             status: "accepted",
           },
         });
-      } else if ("id" in frame) {
-        // Hooks run beside each other: the agent's own requests call them.
-        if (isHook(frame)) void handle(frame).catch(diagnostic);
-      }
+      } else if (frame.method === "plugin.invoke" && HOOKS.includes(frame.params.handler.id))
+        // Not queued: the agent's own requests call these hooks, so they run beside each other.
+        void handle(frame).catch(diagnostic);
     }
   } catch (error) {
     diagnostic(error);

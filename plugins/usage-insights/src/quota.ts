@@ -5,20 +5,16 @@ import { tokens } from "./format.ts";
 import type { Host } from "./host.ts";
 import { dayKey, type Store } from "./store.ts";
 
-export const QUOTA_VIEW = "quota";
+const QUOTA_VIEW = "quota";
 
 type Tone = "neutral" | "warning" | "danger";
-export interface QuotaStatus {
+interface QuotaStatus {
   readonly text: string;
   readonly tone: Tone;
 }
 
 /** Today's tokens (input and output, every project and model) against `dailyTokenLimit`; nothing with no limit set. */
-export function quotaStatus(
-  store: Store,
-  config: Configuration,
-  now: number,
-): QuotaStatus | undefined {
+function quotaStatus(store: Store, config: Configuration, now: number): QuotaStatus | undefined {
   if (config.dailyTokenLimit === 0) return undefined;
   let used = 0;
   for (const bucket of Object.values(store.days[dayKey(now, config.utc)] ?? {}))

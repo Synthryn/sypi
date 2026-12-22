@@ -4,7 +4,7 @@ import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 export const VIEW = "checkpoints";
 export const IDLE =
   "Use /rewind to see what the agent changed turn by turn and restore it; /undo reverts the last turn, /redo brings it back.";
-export const ACTION = {
+const ACTION = {
   id: "checkpoints-action",
   inputContract: "json-v1",
   outputContract: "json-v1",
@@ -12,7 +12,7 @@ export const ACTION = {
 export const COMMANDS = ["rewind", "undo", "redo", "changes"] as const;
 export const NOTICE = "checkpoints-notice";
 export const STATUS = "checkpoints-status";
-export const OBSERVER = {
+const OBSERVER = {
   id: "checkpoints-run-settled",
   inputContract: "observer-v1",
   outputContract: "observed-v1",

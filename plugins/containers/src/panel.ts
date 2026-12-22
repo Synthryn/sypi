@@ -40,7 +40,7 @@ const intent = (verb: "insert" | "copy", value: string, label: string): Node[] =
   return Buffer.byteLength(nodeId) > ID_BYTES ? [] : [button(nodeId, label)];
 };
 
-export const glyphOf = (c: Container, config: Configuration): string =>
+const glyphOf = (c: Container, config: Configuration): string =>
   c.unhealthy
     ? config.unhealthyGlyph
     : c.state === "running"

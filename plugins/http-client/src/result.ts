@@ -9,7 +9,6 @@ type Json = PluginHostJson;
 /** A frame holds 64 KiB; the result stays well under. */
 const FRAME_BUDGET = 56_000;
 
-/** The response as people read it: its kind and the body, indented and cut to the configured length. */
 export function shown(reply: Reply, config: Configuration, limit = config.bodyChars) {
   const contentType = reply.headers["content-type"] ?? "";
   const kind: Kind = reply.withheld !== "" ? "empty" : kindOf(contentType, reply.body);
@@ -25,7 +24,6 @@ export function shown(reply: Reply, config: Configuration, limit = config.bodyCh
   };
 }
 
-/** Why a body is missing or short, in words that say what to change. */
 function notesFor(reply: Reply, cutByUs: boolean, config: Configuration): string[] {
   const notes: string[] = [];
   if (reply.withheld.startsWith("redirect"))
@@ -53,7 +51,6 @@ interface CardContext {
   readonly changed: string;
 }
 
-/** A request's response as a reader-shaped result: status chip, timing, headers table and body. */
 export function card(
   reply: Reply,
   context: CardContext,
@@ -104,7 +101,6 @@ export function card(
   return out;
 }
 
-/** What a run stores of a response (the body in its read form, cut to the history length). */
 export function storable(
   reply: Reply,
   sent: Sent,
@@ -141,7 +137,6 @@ const ago = (at: number, now: number) => {
 export const lastLine = (run: Run | undefined, now: number) =>
   run === undefined ? "never run" : `${run.status} · ${span(run.ms)} · ${ago(run.at, now)}`;
 
-/** What differs between two runs: status, size, headers and body. */
 export function compare(older: Run, newer: Run) {
   const body = lineDiff(older.body, newer.body, [`run #${older.n}`, `run #${newer.n}`]);
   const names = [
@@ -161,7 +156,6 @@ export function compare(older: Run, newer: Run) {
   return { body, headers, summary: facts.length === 0 ? "identical" : facts.join(", ") };
 }
 
-/** The saved requests of a collection and its environments, as a table. */
 export function listing(
   name: string,
   collection: Collection,

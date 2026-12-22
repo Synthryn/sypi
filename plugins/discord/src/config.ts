@@ -1,7 +1,7 @@
 import { isPluginHostId } from "@synthryn/sypi/sdk/host";
 
 /** A consented endpoint: the folder prefix (or exact URL) one method may reach. */
-export interface Destination {
+interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -9,20 +9,14 @@ export interface Destination {
 }
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
-/** Package settings: the consented destinations (written by the guided setup) and every choice about what is shown. */
 export interface Configuration {
   readonly destinations: readonly Destination[];
   /** The API root; a GET and a POST destination must cover it. */
   readonly endpoint: string;
-  /** Messages a read returns when the call gives no limit. */
   readonly limit: number;
-  /** Channels the panel lists. */
   readonly panelChannels: number;
-  /** Messages the panel shows of a channel or a thread. */
   readonly panelMessages: number;
-  /** Characters of one message the panel shows. */
   readonly messageChars: number;
-  /** Seconds a request may take. */
   readonly timeoutSeconds: number;
   /** The longest Retry-After, in seconds, the plugin waits out before it gives up. */
   readonly retryWaitSeconds: number;
@@ -30,7 +24,6 @@ export interface Configuration {
   readonly gateway: string;
   /** Guild channel ids where a mention is answered; empty means every channel the bot can see. */
   readonly channels: readonly string[];
-  /** Where a mention is answered: as a reply to the message, or as a plain post in the channel. */
   readonly mentionReply: "reply" | "channel";
   /** Who may answer approvals (the host decides; the package only acknowledges their button presses). */
   readonly approvers: readonly string[];
@@ -54,7 +47,6 @@ const DEFAULTS: Omit<Configuration, "destinations"> = {
   mentionReply: "reply",
   approvers: [],
 };
-/** What the panel draws with while the package has no destination: its notice says how to connect. */
 export const UNCONNECTED: Configuration = { ...DEFAULTS, destinations: [] };
 const RANGES: Readonly<Record<string, readonly [number, number]>> = {
   limit: [1, 50],

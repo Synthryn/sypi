@@ -1,4 +1,4 @@
-export const KINDS = ["sqlite", "postgres", "mysql"] as const;
+const KINDS = ["sqlite", "postgres", "mysql"] as const;
 export type Kind = (typeof KINDS)[number];
 const SSL_MODES = ["default", "require", "disable"] as const;
 type SslMode = (typeof SSL_MODES)[number];
@@ -226,7 +226,7 @@ export function configuration(value: unknown): Configuration {
   return out;
 }
 
-export const SETUP =
+const SETUP =
   'No database is connected. Add one under Settings → Plugins → Package settings, for example {"connections":[{"id":"app","kind":"sqlite","path":"data/app.db"}]} (Postgres and MySQL need host, database and user; enter the password under Settings → Plugins → Package secrets and set passwordSecret, or name a file in passwordFile).';
 
 /** The connection a call names, else the default, else the only one. */

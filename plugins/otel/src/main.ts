@@ -211,8 +211,6 @@ process.stdin.on("data", (bytes: Buffer) => {
               ? { instanceId: frame.params.instanceId, invocationId: id, status: "accepted" }
               : { instanceId: frame.params.instanceId, observationId: id, status: "accepted" },
         });
-      } else if (frame.method === "host.events.closed") {
-        // The observers are the only subscriptions; a closed one is not resubscribed.
       } else if (frame.method === "plugin.observe")
         observing = observing.then(() => observe(frame));
       else if (frame.method === "plugin.view.action" || frame.method === "plugin.invoke")

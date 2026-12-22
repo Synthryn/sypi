@@ -28,7 +28,6 @@ it("tells the person auto mode is off when the settings cannot be read, once per
   expect(await advisor.control("occ", scope)).toMatchObject({ auto: false });
   expect(await advisor.control("occ", scope)).toMatchObject({ auto: false });
   expect(cards).toHaveLength(1);
-  expect(cards[0]?.status).toContain("Auto mode is off");
   expect(cards[0]?.status).toBe("⚠ Auto mode is off: the advisor could not read its settings.");
   await advisor.control("occ", { ...scope, configRevision: "c2" });
   expect(cards).toHaveLength(2);

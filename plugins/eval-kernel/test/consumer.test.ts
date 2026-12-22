@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { configuration, DEFAULTS } from "../src/config.ts";
 import { launchFor, passedEnvironment } from "../src/launch.ts";
@@ -37,9 +37,6 @@ const consumer = new EvalConsumer(
 afterAll(() => {
   consumer.killAll();
   rmSync(workspace, { recursive: true, force: true });
-});
-beforeAll(() => {
-  settings = null;
 });
 
 type Out = Record<string, unknown>;

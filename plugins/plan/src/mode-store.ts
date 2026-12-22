@@ -45,25 +45,24 @@ export class Effects {
       ? (configuration as Record<string, unknown>)[key]
       : undefined;
   }
-  /** Whether a session with no recorded mode starts in plan mode (the package setting). */
-  async startInPlanMode(occurrenceId: string): Promise<boolean> {
-    const value = await this.setting(occurrenceId, "startInPlanMode");
+  private async flag(occurrenceId: string, key: string): Promise<boolean> {
+    const value = await this.setting(occurrenceId, key);
     if (value !== undefined && typeof value !== "boolean")
       throw new Error("Invalid plan configuration");
     return value === true;
+  }
+  /** Whether a session with no recorded mode starts in plan mode (the package setting). */
+  async startInPlanMode(occurrenceId: string): Promise<boolean> {
+    return this.flag(occurrenceId, "startInPlanMode");
   }
   /** Whether a submitted plan is approved at once, without waiting for the user (the `autoApprove` setting). */
   async autoApprove(occurrenceId: string): Promise<boolean> {
-    const value = await this.setting(occurrenceId, "autoApprove");
-    if (value !== undefined && typeof value !== "boolean")
-      throw new Error("Invalid plan configuration");
-    return value === true;
+    return this.flag(occurrenceId, "autoApprove");
   }
   /** The workspace folder plans are saved in while the `autosave` setting is on; `undefined` while it is off. */
   async autosave(occurrenceId: string): Promise<string | undefined> {
-    const on = await this.setting(occurrenceId, "autosave");
-    if (on !== undefined && typeof on !== "boolean") throw new Error("Invalid plan configuration");
-    return on === true ? autosaveDir(await this.setting(occurrenceId, "autosaveDir")) : undefined;
+    if (!(await this.flag(occurrenceId, "autosave"))) return undefined;
+    return autosaveDir(await this.setting(occurrenceId, "autosaveDir"));
   }
 }
 

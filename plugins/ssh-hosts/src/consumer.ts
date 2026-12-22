@@ -320,13 +320,12 @@ export class SshConsumer {
     };
   }
 
-  /** One line per known host: alias, target and whether SyPi may use it. */
-  private async hostList(
+  private async listHosts(
     occurrenceId: string,
     scope: PluginHostScope,
     remainingMs: number,
     signal?: AbortSignal,
-  ): Promise<string> {
+  ): Promise<{ alias: string; target: string; approved: boolean }[]> {
     const { hosts } = (await this.invoke(
       occurrenceId,
       scope,
@@ -334,9 +333,17 @@ export class SshConsumer {
       {},
       remainingMs,
       signal,
-    )) as {
-      hosts: { alias: string; target: string; approved: boolean }[];
-    };
+    )) as { hosts: { alias: string; target: string; approved: boolean }[] };
+    return hosts;
+  }
+
+  private async hostList(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    remainingMs: number,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const hosts = await this.listHosts(occurrenceId, scope, remainingMs, signal);
     if (hosts.length === 0) return "No remote hosts. Add one in /ssh.";
     return hosts
       .map(
@@ -352,14 +359,7 @@ export class SshConsumer {
     remainingMs: number,
     signal?: AbortSignal,
   ): Promise<PluginHostJson> {
-    const { hosts } = (await this.invoke(
-      occurrenceId,
-      scope,
-      "ssh.hosts",
-      {},
-      remainingMs,
-      signal,
-    )) as { hosts: { alias: string; target: string; approved: boolean }[] };
+    const hosts = await this.listHosts(occurrenceId, scope, remainingMs, signal);
     return {
       entries: hosts
         .filter((host) => host.approved)
@@ -498,10 +498,10 @@ export class SshConsumer {
     scope: PluginHostScope,
     state: State,
     host: Host,
-    what: unknown,
+    what: string,
   ): Promise<void> {
     if (isApproved(state, host)) return;
-    const notice = `${host.alias} wants to ${String(what).slice(0, 200)}. Press Approve ${host.alias}, then ask again.`;
+    const notice = `${host.alias} wants to ${what.slice(0, 200)}. Press Approve ${host.alias}, then ask again.`;
     try {
       const context = this.context(scope);
       context.notice = notice;
@@ -514,7 +514,6 @@ export class SshConsumer {
     );
   }
 
-  /** ssh.upload / ssh.download: one scp after the transfer rules in transfer.ts hold. */
   private async transferFile(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -634,7 +633,6 @@ export class SshConsumer {
       : `${host.alias} is unreachable: ${notice}`;
   }
 
-  /** Panel actions: check, approve, revoke, remove, add host, change a setting. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     if (params.scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const context = this.context(params.scope);

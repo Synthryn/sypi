@@ -9,7 +9,7 @@ const str = (value: unknown): string => (typeof value === "string" ? value : "")
 const num = (value: unknown): number => (typeof value === "number" ? value : 0);
 
 /** kubectl's compact age: `45s`, `7m`, `3h`, `12d`. */
-export function ago(since: string, now: number): string {
+function ago(since: string, now: number): string {
   const ms = now - Date.parse(since);
   if (!Number.isFinite(ms)) return "";
   const seconds = Math.max(0, Math.floor(ms / 1000));

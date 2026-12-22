@@ -11,28 +11,18 @@ export interface Destination {
   readonly url: string;
 }
 
-/** Package settings: the consented destinations (written by the guided setup) and every choice about what is shown. */
 export interface Configuration {
   readonly destinations: readonly Destination[];
-  /** Characters of a response body a result returns and the panel shows. */
   readonly bodyChars: number;
-  /** Characters of a response body kept in the run history. */
   readonly historyBodyChars: number;
-  /** Response headers listed in a result. */
   readonly headersShown: number;
-  /** Whether JSON and HTML bodies are re-indented for reading. */
   readonly prettyPrint: boolean;
-  /** Runs kept per request. */
   readonly historyKept: number;
-  /** Runs listed in the panel and in a history result. */
   readonly historyShown: number;
-  /** Saved requests listed in the panel and in a list result. */
   readonly requestsShown: number;
-  /** Seconds a request may take. */
   readonly timeoutSeconds: number;
   /** The User-Agent header sent when a request sets none; empty sends none. */
   readonly userAgent: string;
-  /** The collection used when a call names none. */
   readonly defaultCollection: string;
 }
 

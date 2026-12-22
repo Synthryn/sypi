@@ -8,7 +8,6 @@ interface SessionScope {
   readonly sessionId: string;
 }
 
-/** One stored conversation row, as the journal keeps it (JSON still encoded). */
 export interface StoredRow {
   readonly kind: "user-message" | "assistant-message" | "tool-result";
   readonly effectId: string | null;
@@ -23,7 +22,6 @@ export type Item =
       readonly name: string;
       readonly target: string;
       readonly status: string;
-      /** The call's own input as short lines (command, query...), without file bodies. */
       readonly summary: string;
       readonly output: string;
       readonly diff: string;
@@ -97,10 +95,7 @@ function packageToolOf(result: Record<string, unknown>): string | undefined {
   return tool.startsWith(`${pkg}.`) ? tool : `${pkg}.${tool}`;
 }
 
-/**
- * The conversation as a reader sees it: messages in order, each tool call joined with its result.
- * An edit becomes a diff when an earlier read or write of the same file in this session is known.
- */
+/** An edit becomes a diff when an earlier read or write of the same file is in `rows`. */
 export function buildItems(rows: readonly StoredRow[]): Item[] {
   const calls = new Map<string, Call>();
   const known = new Map<string, string>();
@@ -153,7 +148,6 @@ export function buildItems(rows: readonly StoredRow[]): Item[] {
   return items;
 }
 
-/** Reads one session's conversation straight from the runtime's journal, read-only. */
 export function readSession(journalPath: string, scope: SessionScope): Item[] {
   const database = new DatabaseSync(journalPath, { readOnly: true });
   try {

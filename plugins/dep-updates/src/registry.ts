@@ -14,7 +14,6 @@ export const destinationFor = (config: Configuration, method: string, url: strin
     .filter((entry) => entry.method === method && url.startsWith(entry.url))
     .toSorted((a, b) => b.url.length - a.url.length)[0];
 
-/** The newest release of a crate, asked of crates.io through a consented GET destination. */
 export function crateRegistry(effect: Effect, config: Configuration): Registry {
   return async (name) => {
     const url = `${CRATES}${encodeURIComponent(name)}`;

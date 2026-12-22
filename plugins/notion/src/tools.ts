@@ -17,7 +17,7 @@ export function str(args: Args, key: string): string | undefined {
   if (typeof value !== "string") throw new NotionError(`${key} must be text`);
   return value;
 }
-export function integer(args: Args, key: string, fallback: number, min = 1): number {
+function integer(args: Args, key: string, fallback: number, min = 1): number {
   const value = args[key];
   if (value === undefined) return fallback;
   if (!Number.isSafeInteger(value) || (value as number) < min)
@@ -25,7 +25,6 @@ export function integer(args: Args, key: string, fallback: number, min = 1): num
   return value as number;
 }
 
-/** Search the workspace: a table of pages and databases with the ids the other tools take. */
 export async function searchTool(
   args: Args,
   api: Notion,
@@ -61,7 +60,6 @@ export async function searchTool(
   };
 }
 
-/** Read a page as Markdown, or query a database (optionally narrowed by one property). */
 export async function readTool(
   args: Args,
   api: Notion,

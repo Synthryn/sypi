@@ -138,7 +138,7 @@ interface Published {
 /** POSTs like the host's network backend does: a covering destination, no Authorization, at most 16 KiB. */
 function deliver(effect: Effect, settings: Settings) {
   const destinations = (settings["destinations"] ?? []) as { destinationId: string; url: string }[];
-  const granted = destinations.find((d) => d.destinationId === effect["destinationId"]);
+  const granted = destinations.find((d) => d.destinationId === effect.destinationId);
   const headers = effect.headers ?? {};
   if (!granted || !String(effect.url).startsWith(granted.url))
     throw new Error(`the destination does not cover ${effect.url}`);

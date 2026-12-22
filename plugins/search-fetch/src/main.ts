@@ -27,7 +27,6 @@ const request: Request = <M extends PluginHostMethod>(
   params: PluginHostMethodMap[M]["params"],
 ) =>
   new Promise<PluginHostMethodMap[M]["result"]>((resolve, reject) => {
-    // ES2022 does not expose Promise.withResolvers.
     const id = `p:web-${++serial}`;
     const timer = setTimeout(() => {
       pending.delete(id);

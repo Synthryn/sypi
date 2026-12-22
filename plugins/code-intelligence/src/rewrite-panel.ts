@@ -11,8 +11,7 @@ export type NodeKind = Node["kind"];
 export const IDLE =
   "No rewrite proposed. When the assistant proposes a structural rewrite, its files appear here: pick the ones to change and apply them; each file is shown for your approval before it is written.";
 /** Files drawn per page: each carries a diff, and a published tree stays well inside one host frame. */
-export const PAGE = 5;
-/** What the panel shows for one session. */
+const PAGE = 5;
 export interface View {
   readonly proposal: Proposal | undefined;
   readonly selected: ReadonlySet<string>;
@@ -23,13 +22,11 @@ export interface View {
 const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
 
-/** The files still waiting to be written, in proposal order. */
 export const pending = (proposal: Proposal) =>
   proposal.files.filter((file) => !proposal.applied.has(file.path));
 export const pages = (proposal: Proposal) =>
   Math.max(1, Math.ceil(pending(proposal).length / PAGE));
 
-/** The registered view draws every node kind it declares; each publication declares only what it uses. */
 export function panelChildren({ proposal, selected, page, notice }: View): Node[] {
   const head = notice === "" ? [] : [text("notice", notice)];
   if (!proposal) return [...head, text("status", IDLE)];

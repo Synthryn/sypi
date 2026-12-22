@@ -219,28 +219,17 @@ initialized = (async () => {
     mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
-  const hostInstance = handshake.instance;
+  const host = new Host(handshake.instance, tracker.request);
   const words = described.results[0];
   const status = described.results[1];
   if (!words || !status) throw new Error("Missing spelling view registration");
-  spelling = new Spelling(
-    new Host(hostInstance, tracker.request),
-    words,
-    status,
-    async (occurrenceId) =>
-      (
-        await tracker.request("host.configuration.read", {
-          instanceId: hostInstance.instanceId,
-          occurrenceId,
-        })
-      ).configuration,
-  );
+  spelling = new Spelling(host, words, status, (occurrenceId) => host.configuration(occurrenceId));
   for (const phase of OBSERVED) {
     const index = declarations.findIndex((item) => item.contributionId === `spelling-${phase}`);
     const observer = described.results[index];
     if (!observer) throw new Error(`Missing spelling registration ${phase}`);
     await request("host.events.subscribe", {
-      instanceId: hostInstance.instanceId,
+      instanceId: handshake.instance.instanceId,
       registrationId: observer.registrationId,
       expectedRevision: observer.revision,
       remainingMs: 30000,

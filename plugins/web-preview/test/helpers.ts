@@ -140,7 +140,6 @@ export async function app(
 export const signal = (): AbortSignal => new AbortController().signal;
 export const jobIdOf = (box: Box) => String(box.effects[0]?.["jobId"]);
 
-/** The ids and labels of every node in a panel, flattened. */
 export function flat(nodes: readonly Node[]): Node[] {
   return nodes.flatMap((node) => (node.kind === "group" ? [node, ...flat(node.children)] : [node]));
 }

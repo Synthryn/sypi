@@ -1,5 +1,5 @@
 /** Bytes of one diff part sent to the summarizing model, and the most parts summarized. */
-export const PART_CHARS = 6000;
+const PART_CHARS = 6000;
 export const MAX_PARTS = 12;
 /** Most characters of one part's summary kept for the final prompt. */
 const SUMMARY_CHARS = 600;

@@ -56,8 +56,7 @@ function app(b: Behaviour = {}) {
     }
     if (last["admission"] !== "read-only") throw new Error("a loop run must be read-only");
     prompts.push(last["text"] as string);
-    if (answers.length === 0 && b.answers !== undefined && b.answers.length === 0)
-      await new Promise<void>((resolve) => (release = resolve));
+    if (b.answers?.length === 0) await new Promise<void>((resolve) => (release = resolve));
     if (release !== undefined && cancelled.length > 0)
       return { status: "cancelled", effects: "none", reason: "user", value: null };
     now += b.runMs ?? 1000;

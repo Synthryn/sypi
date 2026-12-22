@@ -12,7 +12,7 @@ import { viewDelivery } from "./delivery.ts";
 import { coverage, Host } from "./host.ts";
 import { record } from "./models.ts";
 import { COMPOSE_BYTES, IDLE, interactionsOf, panelChildren } from "./panel.ts";
-import type { Opened, Session, WriteOutcome } from "./session.ts";
+import type { Session, WriteOutcome } from "./session.ts";
 import { label, readTool, type Args } from "./tools.ts";
 import { describePost } from "./writes.ts";
 
@@ -23,9 +23,7 @@ const THREAD = /^[0-9]{1,10}\.[0-9]{1,6}$/u;
 const USAGE =
   "Use /slack, /slack #channel, /slack search words, /slack post #channel text, /slack reply #channel ts text, /slack share [#channel] text or /slack code [#channel] text";
 const WRITES = ["slack_post"];
-type Json = PluginHostJson;
 
-/** A channel word: #name or an id. */
 const isChannel = (word: string) => word.startsWith("#") || SNOWFLAKE.test(word);
 
 export class Consumer {
@@ -125,14 +123,13 @@ export class Consumer {
     await this.publish(occurrenceId, scope, session, config).catch(report);
   }
 
-  /** Runs a tool or the /slack command; the host has already admitted this occurrence. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,
     handlerId: string,
     input: PluginHostJson,
     remainingMs = 60000,
-  ): Promise<Json> {
+  ): Promise<PluginHostJson> {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     if (handlerId === "slack") return this.command(occurrenceId, scope, input);
     const args = toolArguments(input);
@@ -147,7 +144,6 @@ export class Consumer {
     return result.output;
   }
 
-  /** Reads a channel or a thread into the panel. */
   private async open(
     api: Slack,
     config: Configuration,
@@ -161,13 +157,21 @@ export class Consumer {
   private async channels(api: Slack, config: Configuration, session: Session): Promise<void> {
     session.channels = (await api.channels(config.channelTypes)).items;
   }
+  private async search(
+    api: Slack,
+    config: Configuration,
+    session: Session,
+    query: string | undefined,
+  ): Promise<void> {
+    const args = { query, limit: config.panelMessages };
+    session.opened = (await readTool("slack_search", args, api, config)).opened;
+  }
 
-  /** `/slack` lists channels; `#name` reads one; `search`, `post`, `reply`, `share` and `code` do what they say. */
   private async command(
     occurrenceId: string,
     scope: PluginHostScope,
     input: PluginHostJson,
-  ): Promise<Json> {
+  ): Promise<PluginHostJson> {
     const said = record(record(input)["arguments"])["text"];
     if (said !== undefined && said !== null && (typeof said !== "string" || said.length > 14_000))
       throw new Error(USAGE);
@@ -198,14 +202,7 @@ export class Consumer {
         await this.open(api, config, session, rest[0], rest[1]);
         session.notice = "";
       } else if (first === "search" && rest.length > 0) {
-        session.opened = (
-          await readTool(
-            "slack_search",
-            { query: after(1), limit: config.panelMessages },
-            api,
-            config,
-          )
-        ).opened;
+        await this.search(api, config, session, after(1));
         session.notice = "";
       } else if (first === "post" && rest[0] && rest.length > 1)
         await this.propose(session, api, config, { channel: rest[0], text: after(2) });
@@ -256,7 +253,7 @@ export class Consumer {
     api: Slack,
     config: Configuration,
     remainingMs: number,
-  ): Promise<Json> {
+  ): Promise<PluginHostJson> {
     const staged = await describePost(args, api, config);
     this.covered(config);
     const session = this.session(scope);
@@ -295,7 +292,9 @@ export class Consumer {
   }
 
   /** A press in the panel. Post sends exactly the previewed message; Discard drops it. */
-  async action(params: PluginHostMethodMap["plugin.view.action"]["params"]): Promise<Json> {
+  async action(
+    params: PluginHostMethodMap["plugin.view.action"]["params"],
+  ): Promise<PluginHostJson> {
     const { occurrenceId, scope, nodeId } = params;
     if (!occurrenceId) throw new Error("Missing admitted occurrence");
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
@@ -330,19 +329,10 @@ export class Consumer {
         session.notice = "";
       } else if (nodeId === "close") session.opened = undefined;
       else if (nodeId === "draft-clear") session.draft = undefined;
-      else if (nodeId === "reload" && opened)
-        session.opened =
-          opened.kind === "search"
-            ? (
-                await readTool(
-                  "slack_search",
-                  { query: opened.query, limit: config.panelMessages },
-                  api,
-                  config,
-                )
-              ).opened
-            : await this.reload(api, config, session, opened);
-      else if (nodeId === "back" && opened?.channelId)
+      else if (nodeId === "reload" && opened) {
+        if (opened.kind === "search") await this.search(api, config, session, opened.query);
+        else await this.open(api, config, session, opened.channelId, opened.thread);
+      } else if (nodeId === "back" && opened?.channelId)
         await this.open(api, config, session, opened.channelId);
       else if (kind === "open" && first) await this.open(api, config, session, first);
       else if (kind === "thread" && opened?.channelId) {
@@ -372,11 +362,6 @@ export class Consumer {
       settle?.();
     }
     return { status: clipLine(session.notice || "ok", 256) };
-  }
-
-  private async reload(api: Slack, config: Configuration, session: Session, opened: Opened) {
-    await this.open(api, config, session, opened.channelId, opened.thread);
-    return session.opened as Opened;
   }
 
   /** Sends or drops a pending message; returns what releases the tool call waiting on it. */

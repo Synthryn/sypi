@@ -7,7 +7,6 @@ import { clipLine } from "@synthryn/sypi/sdk/host";
 /** Statuses the panel lists first: work in progress, then to do, then anything else, then done. */
 const RANK: Readonly<Record<string, number>> = { indeterminate: 0, new: 1, done: 3 };
 
-/** The issues a JQL query finds, grouped by status. */
 export async function run(
   api: Jira,
   config: Configuration,
@@ -36,7 +35,6 @@ export async function run(
   };
 }
 
-/** An issue with what the panel shows of it, and the moves open to it. */
 export async function opened(api: Jira, config: Configuration, detail: Detail): Promise<Opened> {
   const { issue } = detail;
   let unavailable: string | undefined;

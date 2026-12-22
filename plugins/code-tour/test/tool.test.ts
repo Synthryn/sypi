@@ -1,4 +1,4 @@
-import { matchesToolSchema, isContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
+import { matchesToolSchema } from "@synthryn/sypi/sdk/contributions";
 import { afterEach, expect, it } from "vitest";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { app, cleanup, folder, LINES } from "./helpers.ts";
@@ -47,7 +47,6 @@ it("writes the tour through a workspace.write bound to no existing file", async 
       { file: "src/a.ts", line: 9, title: "Check" },
     ],
   });
-  // and it plays
   await t.open("auth-flow");
   expect(t.texts()).toContain("1. Entry");
 });
@@ -119,11 +118,10 @@ it("rejects bad arguments as results the model can read", async () => {
   expect(t.writes).toHaveLength(0);
 });
 
-it("declares the command with icon and aliases and a view", () => {
+it("declares the /tour-code command with an icon and aliases", () => {
   expect(manifest.commands[0]).toMatchObject({
     name: "tour-code",
     icon: "book",
     aliases: ["walkthrough", "ct"],
   });
-  expect(typeof isContributionDescriptor).toBe("function");
 });

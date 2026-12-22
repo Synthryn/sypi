@@ -17,7 +17,6 @@ import { renderPage, type PageLink } from "./reader.ts";
 import { goTo, newSession, openDoc, screen, type Session } from "./screen.ts";
 import { check, checkInput } from "./tools.ts";
 
-export type { Registration, Request } from "./host.ts";
 const OFF = "docs-preview is turned off in its settings.";
 const USAGE = "Use /reader [filter or path], or /reader check";
 
@@ -145,7 +144,6 @@ export class Consumer {
     return { status: session.mode === "check" ? "checked" : session.mode };
   }
 
-  /** A pick, a typed filter or a press in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
@@ -210,9 +208,9 @@ export class Consumer {
       case "next": {
         const entry = session.stack[session.at];
         const doc = entry ? this.library.doc(entry.path, config) : undefined;
-        if (doc) {
+        if (entry && doc) {
           const next = renderPage(
-            { config, drawn: this.drawn, library: this.library, path: entry?.path ?? "", doc },
+            { config, drawn: this.drawn, library: this.library, path: entry.path, doc },
             session.block,
           ).next;
           if (next < doc.blocks.length) {
@@ -284,7 +282,6 @@ export class Consumer {
       : `No editor is available in your client: ${to.path}`;
   }
 
-  /** The tool: `docs.check`, read-only. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,

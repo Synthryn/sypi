@@ -25,7 +25,7 @@ export function str(args: Args, key: string): string | undefined {
   if (typeof value !== "string") throw new JiraError(`${key} must be text`);
   return value;
 }
-export const integer = (args: Args, key: string, fallback: number): number => {
+const integer = (args: Args, key: string, fallback: number): number => {
   const value = args[key];
   if (value === undefined) return fallback;
   if (!Number.isSafeInteger(value) || (value as number) < 1)
@@ -64,7 +64,6 @@ function table(
   };
 }
 
-/** The JQL a search call means: its own JQL, a named preset, words in the text, or my open issues. */
 export function jqlOf(config: Configuration, args: Args): { jql: string; label: string } {
   const jql = str(args, "jql")?.trim();
   const preset = str(args, "preset")?.trim();
@@ -91,7 +90,7 @@ export function jqlOf(config: Configuration, args: Args): { jql: string; label: 
 }
 
 const ISSUE_COLUMNS = ["Key", "Summary", "Status", "Priority", "Type", "Assignee", "Labels"];
-export const issueRows = (found: readonly Issue[]) =>
+const issueRows = (found: readonly Issue[]) =>
   found.map((entry) => [
     entry.key,
     entry.summary,
@@ -102,7 +101,6 @@ export const issueRows = (found: readonly Issue[]) =>
     dash(entry.labels.join(", ")),
   ]);
 
-/** An issue with its description and newest comments rendered as markdown. */
 export async function readIssue(
   api: Jira,
   config: Configuration,

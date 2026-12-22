@@ -9,7 +9,6 @@ import { argumentsOf } from "./tools.ts";
 import { FLOORS, vulnPage } from "./vuln-panel.ts";
 import { linkOf, VulnLookup, vulnResult } from "./vulns.ts";
 
-/** What the vulnerability side of the panel and `vulns_check` do; the lookups are cached per lockfile digest. */
 export class VulnSide {
   private readonly lookup: VulnLookup;
 
@@ -17,7 +16,7 @@ export class VulnSide {
     this.lookup = new VulnLookup(workspace);
   }
 
-  /** Looks up (or reuses) the report for the panel; a failure is kept in the view and drawn there. */
+  /** A failure is kept in the view and drawn there. */
   async refresh(
     effect: Effect,
     config: Configuration,
@@ -37,7 +36,6 @@ export class VulnSide {
     }
   }
 
-  /** A press, choice or typed filter in the vulnerability view; answers the notice to draw. */
   async action(
     effect: Effect,
     config: Configuration,
@@ -74,7 +72,6 @@ export class VulnSide {
     return "";
   }
 
-  /** The `vulns_check` tool: the report as a compact table, or why there is none. */
   async check(
     effect: Effect,
     config: Configuration,

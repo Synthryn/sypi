@@ -63,11 +63,9 @@ export function app(root: string, config: Record<string, unknown> = {}, options:
   let revision = 0;
   const panels: { children: Node[]; fallback: string }[] = [];
   const effects: { kind: string; [key: string]: unknown }[] = [];
-  const configReads: unknown[] = [];
   let admitted: { kind: string; saveTo?: string; responseHeaders?: true } = { kind: "" };
   const request = (async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read") {
-      configReads.push(params);
       return {
         configRevision: `rev-${revision}`,
         configuration: current,

@@ -30,7 +30,6 @@ const STOP_MS = 5000;
 const OFF = "Dependency updates are turned off in the package settings.";
 const STILL = "The checks are still running; press Rescan in a moment.";
 
-/** The tools, the /deps command and its panel. */
 export class Consumer {
   private readonly configs = new Map<string, Configuration>();
   private hostJobs: HostJobs | undefined;
@@ -52,23 +51,20 @@ export class Consumer {
     );
     jobs.onOutput = (job, text) => this.hostJobs?.output(job.id, text);
     jobs.onEnd = (job) => {
-      // The tools will say something different now.
       this.scanner.invalidate();
       this.hostJobs?.end(job);
     };
   }
 
-  /** Lets upgrades show in the host's Jobs tray: `notify` sends the host a report on a job. */
   attachHost(notify: Notify): void {
     this.hostJobs = new HostJobs(notify);
   }
 
-  /** The person stopped an upgrade in the host's Jobs tray. */
   stopFromHost(id: string): void {
     this.jobs.stop(id);
   }
 
-  /** Puts a started job in the host's Jobs tray; a host that refuses it leaves the job as it was. */
+  /** A host that refuses the job leaves it running as it was. */
   private async show(occurrenceId: string, id: string, config: Configuration) {
     const host = this.hostJobs;
     const job = this.jobs.get(id);
@@ -81,7 +77,6 @@ export class Consumer {
     }
   }
 
-  /** The package settings admitted for the occurrence, read once per configuration revision. */
   async settings(occurrenceId: string, scope: { readonly configRevision: string }) {
     const known = this.configs.get(scope.configRevision);
     if (known) return known;
@@ -139,7 +134,6 @@ export class Consumer {
     return within(scan, ms);
   }
 
-  /** Draws the panel again after an upgrade changed what it tells, if the person has it open. */
   private async refreshPanel(occurrenceId: string, scope: PluginHostScope, config: Configuration) {
     if (!this.panels.views.has(scope.sessionId)) return;
     try {
@@ -296,7 +290,6 @@ export class Consumer {
     return { status: notice === "" ? "shown" : "started" };
   }
 
-  /** A choice, a typed filter or a press in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");

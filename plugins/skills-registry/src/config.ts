@@ -1,7 +1,7 @@
 import { isPluginHostId } from "@synthryn/sypi/sdk/host";
 
 /** A consented endpoint: the folder prefix (or exact URL) one GET may reach. */
-export interface Destination {
+interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
   readonly method: string;
@@ -33,7 +33,7 @@ export const MARKET_SETUP =
   `The marketplace is not connected. Run the palette action “Connect an HTTP API” for ${DEFAULT_MARKET} ` +
   '(no token needed), or list a consented GET destination under "destinations" in the package settings.';
 
-export const DEFAULT_DIRECTORY = ".agents/skills";
+const DEFAULT_DIRECTORY = ".agents/skills";
 
 const bad = (what: string): never => {
   throw new Error(`Invalid skills-registry settings: ${what}`);

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 
-export interface Run {
+interface Run {
   /** Stdout of a run that exited 0 (the last 64 KiB). */
   readonly output: string;
   /** Why there is no usable output: could not run, non-zero exit, timeout or interrupt. Empty when it ran. */

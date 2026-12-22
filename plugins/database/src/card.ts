@@ -6,7 +6,6 @@ export interface Meta {
   readonly key: string;
   readonly value: string;
 }
-/** A result as the table card draws it: a summary, columns and rows of text, facts and notes. */
 export interface Card {
   readonly type: "rows" | "schema" | "result";
   readonly summary: string;
@@ -18,11 +17,10 @@ export interface Card {
   readonly text: string;
 }
 
-export const MAX_COLUMNS = 40;
+const MAX_COLUMNS = 40;
 export const MAX_ROWS = 200;
 export const MAX_META = 16;
 
-/** One cell as one line of text. */
 const line = (text: string) => text.replaceAll(/[\r\n\t]+/gu, "↵");
 
 export const via = (connection: Connection): Meta => ({
@@ -30,7 +28,6 @@ export const via = (connection: Connection): Meta => ({
   value: `${connection.id} (${connection.kind}${connection.database === "" ? "" : ` ${connection.database}`})`,
 });
 
-/** Cell text for a page: NULL spelled as configured, every cell one clipped line. */
 export function cells(page: Page, config: Configuration) {
   const columns = page.columns.slice(0, MAX_COLUMNS).map((name) => clip(line(name), 64));
   const rows = page.rows.map((row) =>
@@ -41,7 +38,7 @@ export function cells(page: Page, config: Configuration) {
   return { columns, rows, wide: page.columns.length > MAX_COLUMNS };
 }
 
-/** Keeps rows while they fit the character budget; returns how many were kept. */
+/** How many rows fit the character budget; the first one is always kept. */
 export function fit(
   columns: readonly string[],
   rows: readonly (readonly string[])[],
@@ -57,7 +54,6 @@ export function fit(
   return kept;
 }
 
-/** A page of a query as a card; `offset` is where the page starts in the full result. */
 export function pageCard(
   page: Page,
   config: Configuration,

@@ -6,7 +6,8 @@ import {
   toHostJson,
   type PluginHostObserveParams,
 } from "@synthryn/sypi/sdk/host";
-import { type Port } from "./recall.ts";
+import type { Port } from "./recall.ts";
+import { slug, STEP_MS } from "./shared.ts";
 
 const KEY = "summarized-sessions";
 /** Session ids remembered as summarized; the oldest are forgotten first (they are far outside the listing). */
@@ -15,8 +16,6 @@ const KEEP_IDS = 200;
 const LISTED = 32;
 const TRANSCRIPT_CHARS = 8000;
 const MAX_SUMMARY = 1200;
-/** Time one model call may need (the runtime's 20 s default cap) with margin; no new session starts with less left. */
-const STEP_MS = 22_000;
 const NOTHING = "NONE";
 const PROMPT =
   "Below is the text of one earlier coding session between a user and an assistant. Write one short " +
@@ -25,20 +24,10 @@ const PROMPT =
   "out one-off task details and anything secret. If nothing is worth keeping, answer exactly " +
   `${NOTHING}.\n\n## Session`;
 
-const slug = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/gu, "")
-    .slice(0, 40);
-
 /**
- * `autoSummarize` (off by default): once per process, at the first finished run, turns the profile's
- * recent past sessions that were not summarized yet into memories, at most `autoSummarizeMax`, each
- * through one `model.background` call to the `memory` role. Each memory's id and source name the
- * session it came from. A session counts as summarized once its model answered (even `NONE`), and is
- * remembered in managed state, so it is never summarized twice. Any failure ends the pass for this
- * process without marking anything.
+ * `autoSummarize` (off by default): once per process, at the first finished run, turns up to
+ * `autoSummarizeMax` unsummarized past sessions into memories. A session counts as summarized once
+ * its model answered (even `NONE`). Any failure ends the pass without marking anything.
  */
 export class AutoSummarize {
   private done = false;

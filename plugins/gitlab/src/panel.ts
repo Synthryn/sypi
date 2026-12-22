@@ -17,13 +17,12 @@ export type Node =
     }
   | { kind: "group"; nodeId: string; label: string; children: Node[] }
   | { kind: "badges"; nodeId: string; items: { label: string; tone: Tone }[] };
-export type NodeKind = Node["kind"];
+type NodeKind = Node["kind"];
 
-/** Which optional node kinds the client draws; badges become plain text without them. */
 export interface Drawn {
   readonly badges: boolean;
 }
-export interface Waiting {
+interface Waiting {
   readonly id: string;
   readonly action: string;
   readonly target: string;
@@ -34,7 +33,6 @@ export interface View {
   readonly project: string;
   readonly what: What;
   readonly opened: Opened | undefined;
-  /** What the person has typed in the comment field. */
   readonly compose: string;
   readonly waiting: readonly Waiting[];
   readonly drawn: Drawn;
@@ -85,7 +83,6 @@ export function interactionsOf(children: readonly Node[]): NodeKind[] {
   return [...new Set<NodeKind>(["group", ...children.flatMap(kindsOf)])];
 }
 
-/** A button that opens the link in the client's browser; https only, and only when the id is short enough. */
 const browse = (url: string): Node[] => {
   const nodeId = `client:open:${url}`;
   return url.startsWith("https://") && Buffer.byteLength(nodeId) <= ID_BYTES
@@ -316,7 +313,6 @@ function build(view: View, rows: number, comments: number, chars: number): Node[
   return nodes;
 }
 
-/** The panel's nodes, with the lists cut (halving) until the view fits what the host takes. */
 export function panelChildren(view: View): Node[] {
   if (view.config.destinations.length === 0)
     return [

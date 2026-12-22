@@ -14,7 +14,7 @@ const field = (value: string | number): string => {
 };
 
 /** The days and projects a filter keeps, newest day first; a model filter keeps only that model's requests. */
-export function select(store: Store, filter: Filter, now: number, utc: boolean) {
+function select(store: Store, filter: Filter, now: number, utc: boolean) {
   const covered = coveredDays(store, filter.span, now, utc);
   return Object.keys(store.days)
     .filter((day) => covered.has(day))

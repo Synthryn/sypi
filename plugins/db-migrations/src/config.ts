@@ -1,4 +1,4 @@
-export const KINDS = [
+const KINDS = [
   "prisma",
   "drizzle",
   "knex",
@@ -15,7 +15,7 @@ export const KINDS = [
 ] as const;
 export type KindId = (typeof KINDS)[number];
 const GUARDS = ["refuse", "off"] as const;
-export const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
+const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
 export type Tone = (typeof TONES)[number];
 
 /** Package settings (Settings > Plugins tab > Package settings > Database migrations settings); every field is optional. */

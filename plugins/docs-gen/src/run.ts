@@ -10,10 +10,8 @@ import { plural } from "@synthryn/sypi/sdk/host";
 export const MODES = ["readme", "api", "changelog-entry", "explain"] as const;
 export type Mode = (typeof MODES)[number];
 
-/** What one `/docs-gen` subcommand produced: drafts to approve, notes and a one-line summary. */
 export interface Run {
   readonly mode: Mode;
-  /** The path argument the run was made with. */
   readonly arg: string;
   readonly summary: string;
   readonly drafts: readonly Draft[];
@@ -22,7 +20,6 @@ export interface Run {
   readonly symbols: readonly (readonly [string, string, string, string])[];
 }
 
-/** The word a person typed for a mode, or undefined. */
 export const modeOf = (word: string): Mode | undefined =>
   word === "changelog" ? "changelog-entry" : MODES.find((mode) => mode === word);
 

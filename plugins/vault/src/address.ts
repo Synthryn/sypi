@@ -116,10 +116,9 @@ function vaultOp(
         const lower = note.text.toLowerCase();
         if (!terms.every((term) => lower.includes(term) || note.path.toLowerCase().includes(term)))
           return [];
-        const at = note.text
-          .split(/\r?\n/u)
-          .findIndex((line) => terms.some((t) => line.toLowerCase().includes(t)));
-        const line = at < 0 ? "" : (note.text.split(/\r?\n/u)[at] ?? "").trim().slice(0, 160);
+        const body = note.text.split(/\r?\n/u);
+        const at = body.findIndex((line) => terms.some((t) => line.toLowerCase().includes(t)));
+        const line = at < 0 ? "" : (body[at] ?? "").trim().slice(0, 160);
         return [`${note.path}${at < 0 ? "" : `:${at + 1}`}  ${line}`];
       });
       break;

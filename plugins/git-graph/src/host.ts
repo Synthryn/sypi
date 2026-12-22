@@ -11,7 +11,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
-/** What the plugin asks the host for: admitted effects and the package settings. */
 export class Host {
   private readonly cache = new Map<string, Configuration>();
   constructor(
@@ -42,7 +41,6 @@ export class Host {
     return result.value;
   }
 
-  /** The package settings admitted for the occurrence, read once per configuration revision. */
   async settings(
     occurrenceId: string,
     scope: Pick<PluginHostScope, "profileId" | "configRevision">,

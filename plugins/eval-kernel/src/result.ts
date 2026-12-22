@@ -3,14 +3,11 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import { type PluginHostJson, clip } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import type { CellResult, Display, Language } from "./kernel.ts";
+import { LABEL } from "./panel.ts";
 
 /** One host frame is 64 KiB; leave room for the envelope. */
 const FRAME_BUDGET = 56000;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const LABEL: Record<Language, string> = {
-  python: "Python",
-  javascript: "JavaScript",
-};
 
 type Json = { [key: string]: PluginHostJson };
 
@@ -27,13 +24,11 @@ function tableText(columns: readonly string[], rows: readonly (readonly string[]
   return [line(columns), ...rows.map(line)].join("\n");
 }
 
-/** The PNG files a cell produced, and the images that could not be kept (with why). */
 export interface Saved {
   paths: string[];
   skipped: string[];
 }
 
-/** Saves a cell's PNGs under the workspace and returns their workspace-relative paths. */
 export function saveImages(
   workspace: string,
   config: Configuration,
@@ -71,7 +66,6 @@ export function saveImages(
   return { paths, skipped };
 }
 
-/** What the person (and the model) is told about the cell in one line. */
 function summarize(language: Language, result: CellResult, notes: readonly string[]): string {
   const head = `${LABEL[language]}${result.version === "" ? "" : ` ${result.version}`} cell ${result.cell}`;
   const took =
@@ -105,11 +99,7 @@ function summarize(language: Language, result: CellResult, notes: readonly strin
   );
 }
 
-/**
- * The tool result for one cell: the summary and printed text, the first table as columns and rows,
- * PNG file paths, flags. Shaped like a reader result so the generic card draws it as a table with
- * the output below.
- */
+/** Shaped like a reader result so the generic card draws it as a table with the output below. */
 export function shape(
   language: Language,
   result: CellResult,
@@ -168,7 +158,6 @@ export function shape(
   return output;
 }
 
-/** The result of a call that was refused before any code ran. */
 export function refused(language: Language | "", reason: string): Json {
   return {
     type: language === "" ? "eval" : language,

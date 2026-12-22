@@ -13,7 +13,6 @@ const MAX_FILES = 5;
 const CONTEXT = 3;
 const MODEL_MS = 30000;
 
-/** What a repair needs from the host: the fast model's answer and a file write. */
 export interface RepairHost {
   ask(prompt: string, maxOutputTokens: number, ms: number): Promise<string>;
   write(write: Write): Promise<void>;
@@ -32,7 +31,6 @@ const prompt = (
   `Repair ONLY the syntax of the REGION: change as little as possible, keep every identifier and the intent, do not add features. ` +
   `Answer with the complete corrected region in one fenced code block and nothing else; do not repeat the context.\n` +
   `CONTEXT ABOVE:\n${above}\nREGION:\n${region}\nCONTEXT BELOW:\n${below}`;
-/** The code block of an answer, or undefined when the model gave none. */
 const fenced = (answer: string): string | undefined =>
   /```[^\n]*\n([\s\S]*?)\n?```/u.exec(answer)?.[1];
 
@@ -53,7 +51,6 @@ export class SyntaxRepair {
     private readonly store: GrammarStore,
   ) {}
 
-  /** A write or edit about to run: its file's current text, kept when the setting is on. */
   before(scope: PluginHostScope, tool: PluginHookTool, limits: Limits): void {
     if (!limits.syntaxRepair || (tool.kind !== "edit" && tool.kind !== "write")) return;
     const file = resolve(this.workspace, tool.path);

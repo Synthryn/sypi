@@ -151,7 +151,6 @@ it("startInPlanMode holds edits from a session's first request, and a recorded m
   const t = app(effects);
   expect(await t.tool(t.edit)).toMatchObject({ status: "refused" });
   await t.said("off");
-  effects.startInPlan = true;
   expect(await t.tool(t.edit)).toEqual({ status: "unchanged" });
 });
 

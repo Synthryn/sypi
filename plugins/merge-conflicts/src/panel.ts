@@ -70,7 +70,6 @@ const SIDES: Partial<Record<Operation, string>> = {
   revert: "Ours is your branch, theirs is the change being undone.",
 };
 
-/** The nodes of one published tree. */
 export function panelChildren(view: View): Node[] {
   const head = view.notice === "" ? [] : [text("notice", view.notice)];
   if (view.open) return [...head, ...fileNodes(view)];

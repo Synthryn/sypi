@@ -2,39 +2,30 @@ import { isPluginHostId } from "@synthryn/sypi/sdk/host";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import type { CachePolicy } from "./cache.ts";
 
-export interface Destination {
+interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
 }
 interface WriteDestination extends Destination {
   /** The exact URL the user's destination was provisioned for. */
   readonly url: string;
-  /** The one method the destination allows; PATCH and PUT only where the user created such a destination. */
   readonly method: "POST" | "PATCH" | "PUT";
 }
-export type Auth = "auto" | "gh" | "token";
+type Auth = "auto" | "gh" | "token";
 export interface Configuration {
   /** Which way requests leave: the user's `gh` login, a stored token over destinations, or whichever works. */
   readonly auth: Auth;
-  /** Host `gh` talks to, e.g. github.com or an Enterprise server's name. */
   readonly host: string;
-  /** Program that runs as the GitHub CLI. */
   readonly ghCommand: string;
-  /** Program that runs as git for the approved pull request checkout. */
   readonly gitCommand: string;
   /** API root for the token way, e.g. https://api.github.com (no trailing slash). */
   readonly baseUrl: string | undefined;
-  /** Default `owner/name` when a call names none and the workspace remote is not on this host. */
   readonly repository: string | undefined;
-  /** Rows a list returns when the call names no `limit`. */
   readonly pageSize: number;
-  /** Review comments the /pr panel lists. */
   readonly panelComments: number;
   /** Longest a `gh` call may run, so a stuck login prompt or network never holds a tool call. */
   readonly timeoutSeconds: number;
-  /** Most bytes of a job log read before it is cut. */
   readonly logBytes: number;
-  /** How long repeated reads are answered from memory; undefined when the cache is off. */
   readonly cache: CachePolicy | undefined;
   readonly read: Destination | undefined;
   readonly writes: readonly WriteDestination[];
@@ -86,9 +77,8 @@ const range = (
 export const REPOSITORY = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/u;
 const HOST = /^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$/u;
 /** `api.github.com` -> `github.com`; an Enterprise `ghe.example/api/v3` -> `ghe.example`. */
-export const hostOf = (baseUrl: string): string => new URL(baseUrl).host.replace(/^api\./u, "");
+const hostOf = (baseUrl: string): string => new URL(baseUrl).host.replace(/^api\./u, "");
 
-/** Defaults when the package has no settings: `gh` against github.com. */
 export function configuration(value: unknown): Configuration {
   const input = value === null || value === undefined ? {} : record(value, "expected an object");
   only(input, ["read", "writes", ...manifest.settings.map((field) => field.id)], "settings");

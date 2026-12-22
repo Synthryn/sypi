@@ -4,8 +4,8 @@ import manifest from "../sypi-plugin.json" with { type: "json" };
 export const VIEW_ID = "preview";
 export const COMMAND = "preview";
 export const TOOL = "preview.screenshot";
-export const IDLE = "Use /preview to start the project's dev server and take screenshots.";
-export const ACTION = {
+const IDLE = "Use /preview to start the project's dev server and take screenshots.";
+const ACTION = {
   id: "preview-action",
   inputContract: "json-v1",
   outputContract: "json-v1",

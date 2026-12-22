@@ -10,13 +10,13 @@ export const ENGINE_KINDS: readonly EngineKind[] = [
   "piper",
   "custom",
 ];
-export type DictationEngine = "local" | "system";
-export type RecorderChoice = "auto" | "sox" | "ffmpeg";
-export type ToolChoice = "auto" | "whisper-cpp" | "faster-whisper" | "custom";
-export type StopOn = "press" | "silence";
+type DictationEngine = "local" | "system";
+type RecorderChoice = "auto" | "sox" | "ffmpeg";
+type ToolChoice = "auto" | "whisper-cpp" | "faster-whisper" | "custom";
+type StopOn = "press" | "silence";
 export type CodeBlocks = "summarize" | "skip" | "read";
 export type Interrupt = "replace" | "queue";
-export type SpeakMode = "off" | "yield" | "assistant";
+type SpeakMode = "off" | "yield" | "assistant";
 
 /** What the user sets under Settings → Package settings for `voice`; every field is optional. */
 export interface Settings {

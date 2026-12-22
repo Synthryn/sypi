@@ -42,7 +42,7 @@ export const isDir = (root: string, rel: string): boolean => {
 };
 
 const MAX_ENTRIES = 500;
-export const stem = (file: string): string => basename(file, extname(file));
+const stem = (file: string): string => basename(file, extname(file));
 
 /** `0001_init.up.sql` and `0001_init.down.sql` are one migration: the name without direction and extension. */
 const keyOf = (file: string): string =>

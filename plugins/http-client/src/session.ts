@@ -28,7 +28,6 @@ interface Session {
 type Params = PluginHostMethodMap["plugin.view.action"]["params"];
 const MAX_IMPORT_BYTES = 256 * 1024;
 
-/** A .http or .rest file inside the workspace, as text. */
 export function readImportFile(workspace: string, path: string): string {
   const full = resolve(workspace, path);
   let real: string;
@@ -49,7 +48,6 @@ export function readImportFile(workspace: string, path: string): string {
   return readFileSync(real, "utf8");
 }
 
-/** The /http panel: per-session state, the tree it draws and what its buttons and fields do. */
 export class Panel {
   private readonly sessions = new Map<string, Session>();
   private readonly revisions = new Map<string, string>();
@@ -137,7 +135,6 @@ export class Panel {
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);
   }
-  /** A tool call changed what the panel tells: redraw it when the person has it open. */
   async refresh(occurrenceId: string, scope: PluginHostScope, config: Configuration) {
     if (!this.session(scope, config).opened) return;
     await this.publish(occurrenceId, scope, config).catch(
@@ -220,7 +217,6 @@ export class Panel {
         };
   }
 
-  /** A press, a typed field or a choice in the panel. */
   async action(params: Params): Promise<string> {
     const { occurrenceId, scope, nodeId, value } = params;
     if (!occurrenceId) throw new Error("Missing admitted occurrence");
@@ -347,7 +343,6 @@ export class Panel {
     return notice.slice(0, 256) || "ok";
   }
 
-  /** `/http` or `/http <collection>`. */
   async open(occurrenceId: string, scope: PluginHostScope, argument: string): Promise<string> {
     const config = await this.host.settings(occurrenceId, scope);
     const session = this.session(scope, config);

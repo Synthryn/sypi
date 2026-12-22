@@ -20,10 +20,8 @@ import { describePost } from "./writes.ts";
 const APPROVAL_MARGIN_MS = 3000;
 const USAGE =
   "Use /discord, /discord #channel, /discord post #channel text, /discord reply #channel message-id text, /discord share [#channel] text or /discord code [#channel] text. Discord does not let bots search.";
-const WRITES = ["discord_post"];
 type Json = PluginHostJson;
 
-/** A channel word: #name or an id. */
 const isChannel = (word: string) => word.startsWith("#") || SNOWFLAKE.test(word);
 
 export class Consumer {
@@ -110,17 +108,7 @@ export class Consumer {
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
     this.revisions.set(key, revision);
   }
-  /** The panel is a convenience: a failure to draw it never fails the tool that asked. */
-  private async show(
-    occurrenceId: string,
-    scope: PluginHostScope,
-    session: Session,
-    config: Configuration,
-  ) {
-    await this.publish(occurrenceId, scope, session, config).catch(report);
-  }
 
-  /** Runs a tool or the /discord command; the host has already admitted this occurrence. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -134,20 +122,18 @@ export class Consumer {
     const config = await this.host.required(occurrenceId, scope);
     const api = this.api(occurrenceId, config);
     const session = this.session(scope);
-    if (WRITES.includes(handlerId))
+    if (handlerId === "discord_post")
       return this.stage(occurrenceId, scope, args, api, config, remainingMs);
     const result = await readTool(args, api, config);
     if (result.opened) session.opened = result.opened;
-    await this.show(occurrenceId, scope, session, config);
+    await this.publish(occurrenceId, scope, session, config).catch(report);
     return result.output;
   }
 
-  /** Reads a channel or a thread (a channel of its own) into the panel. */
   private async open(api: Discord, config: Configuration, session: Session, channel: string) {
     session.opened = (await readTool({ channel, limit: config.panelMessages }, api, config)).opened;
   }
 
-  /** `/discord` lists channels; `#name` reads one; `post`, `reply`, `share` and `code` do what they say. */
   private async command(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -276,7 +262,6 @@ export class Consumer {
       throw new DiscordError(coverage(config, "POST"));
   }
 
-  /** A press in the panel. Post sends exactly the previewed message; Discard drops it. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]): Promise<Json> {
     const { occurrenceId, scope, nodeId } = params;
     if (!occurrenceId) throw new Error("Missing admitted occurrence");

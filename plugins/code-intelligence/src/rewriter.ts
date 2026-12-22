@@ -34,7 +34,6 @@ interface Session {
 }
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Structural rewrites: a staged proposal the model or the person applies, one approved write at a time. */
 export class Rewriter {
   private readonly sessions = new Map<string, Session>();
   private readonly proposals = new Map<string, Proposal>();
@@ -47,7 +46,6 @@ export class Rewriter {
     private readonly workspace: string,
   ) {}
 
-  /** The host shows the change as a diff and writes it only once the person approves. */
   private writer(occurrenceId: string, remainingMs: number) {
     return hostWriter(this.request, this.instance.instanceId, occurrenceId, remainingMs);
   }
@@ -95,7 +93,6 @@ export class Rewriter {
     }
   }
 
-  /** Runs one of the two tools; the host has already admitted this occurrence. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -167,7 +164,6 @@ export class Rewriter {
     };
   }
 
-  /** A press in the panel. Every file change goes through the host's write approval. */
   async action(
     params: PluginHostMethodMap["plugin.view.action"]["params"],
   ): Promise<PluginHostJson> {

@@ -29,7 +29,6 @@ const interactionsOf = (nodes: readonly Node[]): ("text" | "group" | "button")[]
   return [...kinds];
 };
 
-/** Everything the plugin shows: its panel, its status line segment and its notifications. */
 export class Publisher {
   private readonly revisions = new Map<string, string>();
   private readonly shown = new Map<string, string>();
@@ -117,10 +116,7 @@ export class Publisher {
     );
   }
 
-  /**
-   * Shows `text` in the status line (empty hides it), drawn in the host's colour for `tone` when it
-   * is not neutral; publishes only when the session's text or tone changed.
-   */
+  /** Empty `text` hides the segment. */
   status(occurrenceId: string, scope: PluginHostScope, text: string, tone: Tone = "neutral") {
     return this.enqueue(async () => {
       const shown = text === "" ? "" : `${tone}|${text}`;

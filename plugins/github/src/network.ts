@@ -16,7 +16,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 
 const USER_AGENT = "sypi-github";
 
-/** Sends one request through a network destination the user created and consented to. */
 export async function sendViaDestination(
   call: Request,
   instanceId: string,

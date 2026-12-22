@@ -83,7 +83,6 @@ let instance: PluginHostInstance | undefined;
 let initialized: Promise<void>;
 let contributionMode: ContributionMode | undefined;
 
-/** The text typed after /loop; throws when it is not text. */
 function argumentOf(input: unknown): string {
   const given =
     input !== null && typeof input === "object" && "arguments" in input ? input.arguments : null;

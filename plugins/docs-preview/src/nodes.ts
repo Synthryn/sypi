@@ -55,7 +55,7 @@ export function interactionsOf(nodes: readonly Node[]): NodeKind[] {
 }
 
 /** Node ids are limited to 256 bytes; a button that cannot be named is left out. */
-export const ID_BYTES = 240;
+const ID_BYTES = 240;
 export const intent = (verb: "insert" | "copy", text: string, label: string): Node[] => {
   const nodeId = `client:${verb}:${text}`;
   return Buffer.byteLength(nodeId) > ID_BYTES ? [] : [{ kind: "button", nodeId, label }];

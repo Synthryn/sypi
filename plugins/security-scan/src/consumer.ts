@@ -29,10 +29,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 /** A refusal before any scanning. */
 export class Refusal extends Error {}
 
-interface Context {
-  viewRevision: string;
-}
-
 /** A tool call's arguments checked against what its schema allows. */
 export function checkedInput(input: PluginHostJson): Input {
   if (!input || typeof input !== "object" || Array.isArray(input))
@@ -64,7 +60,7 @@ export function checkedInput(input: PluginHostJson): Input {
 }
 
 export class SecurityConsumer {
-  private readonly contexts = new Map<string, Context>();
+  private readonly revisions = new Map<string, string>();
   private readonly store: ScanStore;
 
   constructor(
@@ -85,16 +81,6 @@ export class SecurityConsumer {
     if (captured.configRevision !== scope.configRevision)
       throw new Error("Admitted configuration revision mismatch");
     return configuration(captured.configuration);
-  }
-
-  private context(scope: PluginHostScope): Context {
-    const key = JSON.stringify([scope.operationId, scope.runId]);
-    let context = this.contexts.get(key);
-    if (!context) {
-      context = { viewRevision: this.view.revision };
-      this.contexts.set(key, context);
-    }
-    return context;
   }
 
   private async effect(occurrenceId: string, effect: PluginHostEffectSpec) {
@@ -128,7 +114,7 @@ export class SecurityConsumer {
     config: Configuration,
     notice: string,
   ) {
-    const context = this.context(scope);
+    const key = JSON.stringify([scope.operationId, scope.runId]);
     let children;
     let fallback = IDLE;
     try {
@@ -172,12 +158,12 @@ export class SecurityConsumer {
     const result = await this.effect(occurrenceId, {
       kind: "presentation.publish",
       registrationId: this.view.registrationId,
-      expectedRevision: context.viewRevision,
+      expectedRevision: this.revisions.get(key) ?? this.view.revision,
       delivery,
     });
     const revision = (result as { revision?: unknown } | null)?.revision;
     if (typeof revision !== "string") throw new Error("Invalid presentation response");
-    context.viewRevision = revision;
+    this.revisions.set(key, revision);
   }
 
   /** `security.scan`: the findings as the typed result the client draws as a card; `address`: the stored scans. */

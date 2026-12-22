@@ -17,7 +17,6 @@ export interface JobReport {
   readonly append?: string;
 }
 
-/** What the plugin asks the host for: admitted effects and job reports. */
 export class Host {
   constructor(
     readonly instance: PluginHostInstance,

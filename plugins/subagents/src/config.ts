@@ -29,7 +29,7 @@ export interface Configuration {
   readonly acpCommand: string;
 }
 
-export const DEFAULTS: Configuration = {
+const DEFAULTS: Configuration = {
   disabledRoles: [],
   maxDepth: 2,
   pendingJobs: "handoff",

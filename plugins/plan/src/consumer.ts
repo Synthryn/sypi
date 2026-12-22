@@ -1,19 +1,14 @@
 import { randomUUID } from "node:crypto";
 import {
-  type PluginHostEffectSpec,
-  type PluginHostInstance,
   type PluginHostMethodMap,
   type PluginHostScope,
   toHostJson,
 } from "@synthryn/sypi/sdk/host";
 import { matchesToolSchema, type ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import { root } from "./declarations.ts";
+import type { Effects } from "./mode-store.ts";
 import { reviewResultSchema, reviewPaths, type Review } from "./review.ts";
 
-export type Request = <M extends keyof PluginHostMethodMap>(
-  method: M,
-  params: PluginHostMethodMap[M]["params"],
-) => Promise<PluginHostMethodMap[M]["result"]>;
 type Plan = {
   id: string;
   text: string;
@@ -47,7 +42,6 @@ function stages(value: unknown): string[] {
     throw new Error("Use 1–16 nonempty stage labels, at most 128 bytes each");
   return value as string[];
 }
-/** Throws unless `value` is a whole, valid plan store; the checks are what make the type true. */
 function assertState(value: unknown): asserts value is State {
   if (
     !record(value) ||
@@ -92,36 +86,17 @@ function assertState(value: unknown): asserts value is State {
 export class PlanConsumer {
   private readonly contexts = new Map<string, Context>();
   constructor(
-    readonly instance: PluginHostInstance,
-    private readonly request: Request,
+    private readonly effects: Effects,
     private readonly view: { registrationId: string; revision: string },
   ) {}
   private key(scope: PluginHostScope) {
     return JSON.stringify([scope.operationId, scope.runId]);
   }
-  private async effect(occurrenceId: string, effect: PluginHostEffectSpec) {
-    const admitted = await this.request("host.effect.admit", {
-      instanceId: this.instance.instanceId,
-      occurrenceId,
-      remainingMs: effect.kind === "model.submit" ? 120000 : 5000,
-      effect,
-    });
-    const result = await this.request("host.effect.execute", {
-      instanceId: this.instance.instanceId,
-      occurrenceId,
-      actionId: admitted.actionId,
-      actionRevision: admitted.actionRevision,
-      remainingMs: admitted.remainingMs,
-    });
-    if (result.status !== "completed")
-      throw new Error(`${effect.kind}: ${result.status} (${result.reason ?? "unknown"})`);
-    return result.value;
-  }
   private async save(occurrenceId: string, context: Context, next: State) {
     assertState(next);
     if (Buffer.byteLength(JSON.stringify(next)) > 48000)
       throw new Error("Plan storage full; existing plans retained");
-    const result = await this.effect(occurrenceId, {
+    const result = await this.effects.run(occurrenceId, {
       kind: "state.compare-exchange",
       key: "plans",
       expectedRevision: context.revision,
@@ -155,8 +130,8 @@ export class PlanConsumer {
           configRevision: scope.configRevision,
         },
         scope: {
-          pluginId: this.instance.package.id,
-          pluginGeneration: this.instance.generation,
+          pluginId: this.effects.instance.package.id,
+          pluginGeneration: this.effects.instance.generation,
           viewId: "plan",
           viewRevision: randomUUID(),
         },
@@ -209,7 +184,7 @@ export class PlanConsumer {
         },
       },
     };
-    const result = await this.effect(occurrenceId, {
+    const result = await this.effects.run(occurrenceId, {
       kind: "presentation.publish",
       registrationId: this.view.registrationId,
       expectedRevision: context.viewRevision,
@@ -220,13 +195,13 @@ export class PlanConsumer {
     context.viewRevision = result["revision"];
   }
   async command(occurrenceId: string, scope: PluginHostScope, text?: unknown) {
-    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    if (scope.profileId !== this.effects.instance.profileId) throw new Error("Profile mismatch");
     if (
       text !== undefined &&
       (typeof text !== "string" || !text.trim() || Buffer.byteLength(text) > 4096)
     )
       throw new Error("Plan text must be 1–4096 bytes");
-    const loaded = await this.effect(occurrenceId, { kind: "state.read", key: "plans" });
+    const loaded = await this.effects.run(occurrenceId, { kind: "state.read", key: "plans" });
     if (!record(loaded) || !(loaded["revision"] === null || typeof loaded["revision"] === "string"))
       throw new Error("Invalid state response");
     let current: State;
@@ -289,19 +264,23 @@ export class PlanConsumer {
     const plan = context.state.plans[context.selected];
     const review = plan?.review;
     if (!plan || !review) throw new Error("Missing review request");
-    const submitted = await this.effect(occurrenceId, {
-      kind: "model.submit",
-      admission: "read-only",
-      role: "plan",
-      text: [
-        "Review the following plan against every requested stage. Read only the named files.",
-        "Return only JSON with files: [{path,text}] and stages: [{stage,findings:[{severity,location,text}]}].",
-        "Use severity info, warning or error; locations must name a requested file, optionally :line.",
-        "Supply all files and stages in the requested order, and an empty findings array when clear.",
-        "This review is advisory, not command approval. Do not modify files or execute commands.",
-        JSON.stringify({ plan: plan.text, paths: review.paths, stages: review.stages }),
-      ].join("\n"),
-    });
+    const submitted = await this.effects.run(
+      occurrenceId,
+      {
+        kind: "model.submit",
+        admission: "read-only",
+        role: "plan",
+        text: [
+          "Review the following plan against every requested stage. Read only the named files.",
+          "Return only JSON with files: [{path,text}] and stages: [{stage,findings:[{severity,location,text}]}].",
+          "Use severity info, warning or error; locations must name a requested file, optionally :line.",
+          "Supply all files and stages in the requested order, and an empty findings array when clear.",
+          "This review is advisory, not command approval. Do not modify files or execute commands.",
+          JSON.stringify({ plan: plan.text, paths: review.paths, stages: review.stages }),
+        ].join("\n"),
+      },
+      120000,
+    );
     if (!record(submitted) || typeof submitted["text"] !== "string")
       throw new Error("Invalid model submission response");
     const reply = submitted["text"];
@@ -350,7 +329,7 @@ export class PlanConsumer {
   }
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const context = this.contexts.get(this.key(params.scope));
-    if (!context || params.scope.profileId !== this.instance.profileId)
+    if (!context || params.scope.profileId !== this.effects.instance.profileId)
       throw new Error("Open /plan checklist first");
     try {
       if (params.nodeId === "stages" && params.value.kind === "input")

@@ -23,7 +23,6 @@ export type Node =
   | { kind: "image"; nodeId: string; path: string; alt: string }
   | { kind: "group"; nodeId: string; label: string; children: Node[] };
 
-/** Which of the optional node kinds the client draws; the others become plainer ones. */
 export interface Drawn {
   readonly badges: boolean;
   readonly code: boolean;
@@ -44,7 +43,6 @@ export function interactionsOf(nodes: readonly Node[]): Node["kind"][] {
   return [...kinds];
 }
 
-/** What the person has chosen in the panel; one per session. */
 export interface View {
   /** "" is the settings' scope, `all` every branch, anything else a branch, tag or range. */
   range: string;
@@ -70,12 +68,11 @@ export interface Shown {
   readonly rows: readonly Row[];
   readonly more: boolean;
   readonly branches: readonly Branch[];
-  /** The graph picture, when one was drawn. */
   readonly picture: string | undefined;
   readonly detail: { readonly detail: Detail; readonly diff: string } | undefined;
 }
 
-export interface PanelInput {
+interface PanelInput {
   readonly view: View;
   readonly config: Configuration;
   readonly drawn: Drawn;
@@ -90,7 +87,6 @@ const ID_BYTES = 250;
 /** Hash length in a `/graph` command the person sends: long enough to stay unique. */
 const COMMAND_HASH = 12;
 
-/** A button id that runs a client verb on `value`; a value too long for a node id is cut. */
 function clientId(verb: "insert" | "copy", value: string): string {
   let kept = value;
   while (Buffer.byteLength(`client:${verb}:${kept}`) > ID_BYTES) kept = kept.slice(0, -10);
@@ -126,7 +122,6 @@ function branchChoice(input: PanelInput, shown: Shown): Node {
   };
 }
 
-/** The filters, below the list so the graph comes first. */
 function filterGroup(input: PanelInput, shown: Shown): Node {
   const { view } = input;
   const listed = shown.branches.some((branch) => branch.name === view.range);

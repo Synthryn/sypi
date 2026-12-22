@@ -39,7 +39,6 @@ export interface Drawn {
   readonly table: boolean;
   readonly code: boolean;
 }
-export const everything: Drawn = { badges: true, table: true, code: true };
 
 /** The host takes a table of at most 8 columns, 64 rows and 16 KiB in all: cells are cut until it fits. */
 function fitted(head: readonly string[], rows: readonly (readonly string[])[], cell: number) {

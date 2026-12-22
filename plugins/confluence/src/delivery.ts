@@ -4,7 +4,6 @@ import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/hos
 
 type View = Extract<ContributionDelivery, { kind: "panel" }>["view"];
 
-/** A panel publication of `viewId` for the session of `scope`; each carries a fresh view revision. */
 export function viewDelivery(
   instance: PluginHostInstance,
   scope: PluginHostScope,

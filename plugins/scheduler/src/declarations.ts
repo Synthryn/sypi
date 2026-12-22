@@ -4,7 +4,7 @@ import { IDLE } from "./view.ts";
 
 export const VIEW = "scheduler";
 export const NOTICE = "scheduler-notice";
-export const ACTION = {
+const ACTION = {
   id: "scheduler-action",
   inputContract: "json-v1",
   outputContract: "json-v1",
@@ -19,7 +19,7 @@ export const root = {
   ],
 };
 
-/** The notice, then the view: the main program finds a registration by its position. */
+/** The view is last: main.ts finds its registration by position. */
 export const declarations: readonly ContributionDescriptor[] = [
   ...manifest.commands.map((command, position): ContributionDescriptor => ({
     kind: "command",

@@ -2,11 +2,9 @@ import type { Configuration } from "./config.ts";
 import type { Found, Group, Hit } from "./search.ts";
 import { clip, plural } from "@synthryn/sypi/sdk/host";
 
-/** What every tool returns: a table of groups or matches, the matches with their context as text. */
 export interface Result {
   readonly type: string;
   readonly summary: string;
-  /** The sources that were read. */
   readonly source: string;
   readonly status: "ok" | "failed" | "refused" | "following";
   readonly columns: string[];
@@ -66,7 +64,6 @@ export const around = (hit: Hit) =>
 const groupHead = (group: Group, at: number) =>
   `#${at + 1} ${group.level || "line"} x${group.count} first ${group.earliest.time || "?"} last ${group.last.time || "?"} [${where(group.labels)}:${group.example.line}]`;
 
-/** Blocks of text, each with its context, until the byte budget is spent. */
 function blocks(parts: readonly string[], budget: number): string {
   const out: string[] = [];
   let used = 0;
@@ -90,7 +87,6 @@ interface Searched {
   readonly truncated: boolean;
 }
 
-/** The result of a search: rows for the card, matches with context for the model. */
 export function shape(done: Searched, config: Configuration): Result {
   const { found, grouped, limit } = done;
   const levels = Object.entries(found.levels)

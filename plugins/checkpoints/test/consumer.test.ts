@@ -21,7 +21,6 @@ const instance = {
 const flat = (nodes: readonly Node[]): Node[] =>
   nodes.flatMap((node) => [node, ...(node.kind === "group" ? flat(node.children) : [])]);
 
-/** A consumer over a fake host: settings come from `config`, published panels are collected. */
 function app(files: Record<string, string>, config: unknown = null) {
   const box = sandbox(files);
   boxes.push(box);

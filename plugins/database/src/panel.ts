@@ -24,7 +24,6 @@ interface TableRow {
   readonly kind: string;
   readonly rows: number | undefined;
 }
-/** Rows as aligned text, one line per row under a header; columns are as wide as their widest cell up to `width`. */
 export interface Grid {
   readonly columns: readonly string[];
   readonly rows: readonly (readonly string[])[];
@@ -32,7 +31,6 @@ export interface Grid {
 export interface View {
   readonly notice: string;
   readonly connections: readonly { id: string; label: string; selected: boolean }[];
-  /** The connection's tables, or why they are not shown. */
   readonly tables: readonly TableRow[];
   readonly hiddenTables: number;
   readonly tablesNote: string;
@@ -50,7 +48,7 @@ export interface View {
     | undefined;
 }
 
-export function render(grid: Grid, width: number): string {
+function render(grid: Grid, width: number): string {
   const widths = grid.columns.map((name, at) =>
     Math.min(width, Math.max(name.length, ...grid.rows.map((row) => (row[at] ?? "").length))),
   );

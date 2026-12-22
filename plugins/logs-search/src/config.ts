@@ -1,4 +1,4 @@
-export const KINDS = ["file", "macos", "journal", "docker", "podman"] as const;
+const KINDS = ["file", "macos", "journal", "docker", "podman"] as const;
 type SourceKind = (typeof KINDS)[number];
 export const LEVELS = ["any", "debug", "info", "warn", "error", "fatal"] as const;
 export type LevelChoice = (typeof LEVELS)[number];
@@ -116,7 +116,7 @@ const TEXTS = {
 } as const satisfies Partial<Record<keyof Configuration, number>>;
 
 /** Whether text is a single printable line (no control characters). */
-export const isSingleLine = (value: string): boolean =>
+const isSingleLine = (value: string): boolean =>
   Array.from({ length: value.length }, (_, at) => value.charCodeAt(at)).every(
     (code) => code >= 32 && code !== 127,
   );

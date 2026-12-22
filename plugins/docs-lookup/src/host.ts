@@ -22,8 +22,7 @@ export interface Page {
   readonly contentType: string;
 }
 
-/** The GET destination that covers `url`: the longest matching prefix wins. */
-export function destinationFor(config: Configuration, url: string): Destination {
+function destinationFor(config: Configuration, url: string): Destination {
   const found = config.destinations
     .filter((entry) => entry.method === "GET" && url.startsWith(entry.url))
     .toSorted((a, b) => b.url.length - a.url.length)[0];
@@ -38,7 +37,6 @@ export function destinationFor(config: Configuration, url: string): Destination 
   );
 }
 
-/** What the plugin asks the host for: the package settings and one GET at a time. */
 export class Host {
   private readonly cache = new Map<string, Configuration>();
   constructor(
@@ -79,7 +77,6 @@ export class Host {
     return parsed;
   }
 
-  /** GETs `url` through the destination that covers it. */
   async get(occurrenceId: string, config: Configuration, url: string): Promise<Page> {
     const destination = destinationFor(config, url);
     const result = await this.effect(

@@ -4,7 +4,6 @@ import { headerList, variableList, type Draft } from "./request.ts";
 
 export type Args = { readonly [key: string]: PluginHostJson };
 
-/** The arguments of a call, checked to be an object that names only `allowed` keys. */
 export function argumentsOf(input: PluginHostJson, allowed: readonly string[]): Args {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new HttpError("Invalid input");
@@ -24,7 +23,7 @@ export function text(args: Args, key: string, required = false): string {
   return value;
 }
 export const flag = (args: Args, key: string): boolean => args[key] === true;
-export function list(args: Args, key: string): string[] {
+function list(args: Args, key: string): string[] {
   const value = args[key];
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string"))

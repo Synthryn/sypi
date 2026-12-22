@@ -57,7 +57,7 @@ const wanted = (args: Args): Wanted => ({
 });
 
 /** Where a result came from: the provider, the account as the client names it, the region. */
-export const via = (target: Target) => [
+const via = (target: Target) => [
   { key: "provider", value: target.where.provider },
   {
     key: NOUN[target.where.provider],

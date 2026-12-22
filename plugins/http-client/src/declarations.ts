@@ -3,8 +3,8 @@ import manifest from "../sypi-plugin.json" with { type: "json" };
 
 export const VIEW = "http";
 export const IDLE = "Use /http to open your saved requests, environments and run history.";
-export const ACTION = { id: "http-action", inputContract: "json-v1", outputContract: "json-v1" };
-export const COMMAND = "http";
+const ACTION = { id: "http-action", inputContract: "json-v1", outputContract: "json-v1" };
+const COMMAND = "http";
 export const root = {
   kind: "group" as const,
   nodeId: "http",

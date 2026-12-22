@@ -72,7 +72,7 @@ describe("staging by hunk and line", () => {
     );
   });
 
-  it("refuses a selection outside the hunk and an empty one, with a valid control", async () => {
+  it("refuses a selection outside the hunk and an empty one", async () => {
     expect(() => parseSelection("6", 5)).toThrow(/not a changed line/u);
     expect(() => parseSelection("3-2", 5)).toThrow(/not a changed line/u);
     expect(parseSelection(" 1-2, 5 ", 5)).toEqual(new Set([1, 2, 5]));
@@ -116,7 +116,6 @@ interface Item {
   children?: Item[];
 }
 
-/** A consumer wired to a fake host: effects are recorded, and the model answers with `reply`. */
 function harness(reply: () => string) {
   const effects: { kind: string; role?: string }[] = [];
   let shown: Shown | undefined;

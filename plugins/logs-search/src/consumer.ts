@@ -1,12 +1,13 @@
-import type {
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  toHostJson,
 } from "@synthryn/sypi/sdk/host";
 import { cliEnv, Refusal } from "./cli.ts";
 import { LEVELS, type Configuration, type LevelChoice } from "./config.ts";
-import { json, type Ask, type Engine } from "./engine.ts";
+import type { Ask, Engine } from "./engine.ts";
 import type { Follows } from "./follow.ts";
 import type { Host } from "./host.ts";
 import { panelChildren, type Row, type View } from "./panel.ts";
@@ -51,7 +52,6 @@ function rowsOf(found: Found, grouped: boolean): Row[] {
     .toReversed();
 }
 
-/** The tools, the /logs command and its panel. */
 export class Consumer {
   private readonly sessions = new Map<string, Session>();
 
@@ -82,7 +82,6 @@ export class Consumer {
     return found;
   }
 
-  /** A tail: a program registered with the host's Jobs tray; the call returns its first lines and the job id. */
   private async followed(occurrenceId: string, config: Configuration, ask: Ask): Promise<Result> {
     if (!config.hostJobs)
       throw new Refusal("A tail shows in the Jobs tray: turn hostJobs on in the plugin settings.");
@@ -134,13 +133,13 @@ export class Consumer {
     const ask = (input ?? {}) as Ask;
     try {
       if (tool === "logs.search")
-        return json((await this.engine.search(config, ask, remainingMs, signal)).result);
-      if (tool === "logs.tail") return json(await this.followed(occurrenceId, config, ask));
-      if (tool === "logs.sources") return json(await this.engine.list(config));
+        return toHostJson((await this.engine.search(config, ask, remainingMs, signal)).result);
+      if (tool === "logs.tail") return toHostJson(await this.followed(occurrenceId, config, ask));
+      if (tool === "logs.sources") return toHostJson(await this.engine.list(config));
       throw new Error("Unknown handler");
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
-      return json(refusal(error.message));
+      return toHostJson(refusal(error.message));
     }
   }
 
@@ -209,7 +208,6 @@ export class Consumer {
     );
   }
 
-  /** `/logs [source] [text]`: shows the panel for that source, searching for the text when there is one. */
   async command(occurrenceId: string, scope: PluginHostScope, argument: unknown) {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     if (
@@ -234,7 +232,6 @@ export class Consumer {
     return { status: "shown" };
   }
 
-  /** A press in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");

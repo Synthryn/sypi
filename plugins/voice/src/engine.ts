@@ -30,7 +30,7 @@ const CANDIDATES: Readonly<Record<string, readonly (readonly [string, EngineKind
   ],
 };
 
-export const INSTALL_HINT: Readonly<Record<string, string>> = {
+const INSTALL_HINT: Readonly<Record<string, string>> = {
   darwin:
     "macOS ships the say program; it was not found. Set command in the voice package settings to its path.",
   linux:

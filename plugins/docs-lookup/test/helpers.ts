@@ -25,7 +25,6 @@ export async function cleanup() {
   await Promise.all(closers.splice(0).map((close) => close()));
 }
 
-/** A temporary folder holding `files`; returns its real path. */
 export function folder(files: Record<string, string> = {}): string {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-docs-lookup-")));
   boxes.push(root);
@@ -66,7 +65,6 @@ const instance = {
   package: { id: "docs-lookup" },
 } as unknown as PluginHostInstance;
 
-/** Destinations covering the five public registries. */
 export const REGISTRIES = [
   "https://registry.npmjs.org/",
   "https://cdn.jsdelivr.net/npm/",
@@ -85,7 +83,6 @@ export const settings = (extra: Record<string, unknown> = {}, urls = REGISTRIES)
 });
 
 export interface Machine {
-  /** The workspace folder. */
   readonly root: string;
   /** The home folder (caches of cargo and Go live here). */
   readonly home: string;
@@ -198,11 +195,9 @@ export function app(
 export const flat = (nodes: readonly Node[]): Node[] =>
   nodes.flatMap((node) => [node, ...(node.kind === "group" ? flat(node.children) : [])]);
 
-/** The rows of a result as `column: value` objects would be: first cells only. */
 export const firstCells = (result: Record<string, unknown>) =>
   (result["rows"] as string[][]).map((row) => row[0]);
 
-/** A workspace with one installed library per ecosystem. */
 export const WORKSPACE: Record<string, string> = {
   "package.json": JSON.stringify({
     dependencies: { zod: "^3.22.0", ms: "2.1.3" },
@@ -312,7 +307,6 @@ export const WORKSPACE: Record<string, string> = {
   ].join("\n"),
 };
 
-/** The cargo and Go caches under `home`. */
 export const homeFiles = (home: string): void => {
   const put = (path: string, text: string) => {
     mkdirSync(dirname(join(home, path)), { recursive: true });

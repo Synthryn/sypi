@@ -3,7 +3,6 @@ import { isSingleLine, Refusal } from "./cli.ts";
 
 export type Args = { readonly [key: string]: PluginHostJson };
 
-/** A tool call's arguments checked against the keys its schema allows. */
 export function argumentsOf(input: PluginHostJson, allowed: readonly string[]): Args {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Refusal("Invalid input");

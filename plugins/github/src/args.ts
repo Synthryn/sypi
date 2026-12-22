@@ -10,22 +10,16 @@ export interface ToolContext {
   readonly api: Github;
   /** Repository used when a call names none. */
   readonly fallback: string | undefined;
-  /** Rows a list returns when the call names no `limit`. */
   readonly pageSize: number;
-  /** Review comments the pull request card lists. */
   readonly panelComments: number;
-  /** Branch the workspace is on, for tools that default to its pull request. */
   readonly branch: string | undefined;
   /** `owner/name` of the workspace's `origin` remote when it is on the configured host. */
   readonly origin: string | undefined;
-  /** The program git steps run (the `gitCommand` setting). */
   readonly gitCommand: string;
 }
 export interface ToolResult {
   readonly output: object;
-  /** A card for the session panel, when the result has one. */
   readonly card?: Node;
-  /** The pull request's state for the status line, when the result is one. */
   readonly status?: PrStatus;
 }
 
@@ -44,7 +38,7 @@ export const integer = (args: Args, key: string): number => {
     throw new GithubError(`${key} must be a positive integer`);
   return value as number;
 };
-export const optional = (args: Args, key: string): number | undefined =>
+const optional = (args: Args, key: string): number | undefined =>
   args[key] === undefined ? undefined : integer(args, key);
 export const word = (
   args: Args,
@@ -86,7 +80,6 @@ export const finish = (value: Reading): Reading => ({
   notes: value.notes.slice(0, MAX_NOTES).map((entry) => clipLine(entry, 300)),
 });
 
-/** The number a call names, else the open pull request of the workspace's branch. */
 export async function pullNumber(
   args: Args,
   ctx: ToolContext,

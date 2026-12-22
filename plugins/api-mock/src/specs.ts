@@ -22,7 +22,7 @@ function skim(path: string): string {
 }
 
 /** A file that stays inside the workspace after links are followed. */
-export async function inside(workspace: string, name: string): Promise<string> {
+async function inside(workspace: string, name: string): Promise<string> {
   const path = isAbsolute(name) ? name : join(workspace, name);
   const real = await realpath(path).catch(() => {
     throw new Refusal(`${name} was not found in the workspace`);
@@ -34,7 +34,7 @@ export async function inside(workspace: string, name: string): Promise<string> {
 }
 
 /** Spec files by relative path, breadth first, bounded in depth and in folders visited. */
-export async function discover(workspace: string, config: Configuration): Promise<string[]> {
+async function discover(workspace: string, config: Configuration): Promise<string[]> {
   const names = new RegExp(config.discoverNames, "iu");
   const found: string[] = [];
   let queue = [{ dir: "", depth: 0 }];

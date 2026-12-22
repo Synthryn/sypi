@@ -57,7 +57,7 @@ export interface Launched {
 const GRACE_MS = 2000;
 
 /** The text of a captured stream: terminal escapes removed, a cut multi-byte start dropped. */
-export const clean = (bytes: Buffer): string =>
+const clean = (bytes: Buffer): string =>
   stripVTControlCharacters(bytes.toString("utf8")).replace(/^\uFFFD+/u, "");
 
 /**

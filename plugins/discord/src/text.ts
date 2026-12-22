@@ -19,7 +19,7 @@ export interface Offer extends Wake {
   readonly expiresAt: number;
 }
 /** What the package tells the host over the channel; the instance and channel ids are filled in by the caller. */
-export type ChannelCall =
+type ChannelCall =
   | { readonly method: "plugin.channel.connect"; readonly params: { readonly url: string } }
   | { readonly method: "plugin.channel.send"; readonly params: { readonly data: string } }
   | {

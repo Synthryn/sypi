@@ -11,7 +11,6 @@ export interface Registration {
 export const VIEW = "openapi";
 const LABEL = "API";
 
-/** Everything the plugin shows: its panel. */
 export class Publisher {
   private readonly revisions = new Map<string, string>();
   private queue: Promise<unknown> = Promise.resolve();

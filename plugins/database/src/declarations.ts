@@ -3,7 +3,7 @@ import manifest from "../sypi-plugin.json" with { type: "json" };
 
 export const VIEW = "db";
 export const IDLE = "Use /db to browse the database's tables and run a read-only query.";
-export const ACTION = { id: "db-action", inputContract: "json-v1", outputContract: "json-v1" };
+const ACTION = { id: "db-action", inputContract: "json-v1", outputContract: "json-v1" };
 export const COMMAND = "db";
 export const root = {
   kind: "group" as const,
@@ -15,7 +15,7 @@ export const root = {
   ],
 };
 
-/** The view is last: the consumer finds its registration by position. */
+/** The view is last: main.ts finds its registration by position. */
 export const declarations: readonly ContributionDescriptor[] = [
   // Bundled manifest JSON; manifest-contract.ts validates every declaration in the plugin tests.
   ...(manifest.tools as readonly ContributionDescriptor[]),

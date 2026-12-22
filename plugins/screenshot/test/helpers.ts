@@ -112,13 +112,11 @@ export function app(
   };
   let revision = 0;
   const panels: View[] = [];
-  const effects: { kind: string }[] = [];
   const request = (async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
       return { configRevision: `rev-${revision}`, configuration: current };
     if (method === "host.effect.admit") {
       const effect = params["effect"] as { kind: string; delivery?: { view: View } };
-      effects.push(effect);
       const view = effect.delivery?.view;
       if (view && !isPublicClientNode(view.root))
         throw new Error(`The host would refuse this tree: ${JSON.stringify(view.root)}`);
@@ -148,8 +146,6 @@ export function app(
   const latest = () => flat(panels.at(-1)?.root.children ?? []);
   return {
     consumer,
-    panels,
-    effects,
     call: (input: unknown = {}, signal?: AbortSignal, remainingMs = 60000) =>
       consumer.invoke("occ", scope(), input as never, remainingMs, signal) as Promise<{
         status: string;

@@ -31,7 +31,7 @@ const COMMANDS: readonly (readonly [string, string])[] = [
   ["Brave", "brave"],
 ];
 /** Plugin processes get no inherited environment, so PATH is usually absent. */
-export const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/snap/bin";
+const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/snap/bin";
 export const INSTALL_HINT =
   "Install Google Chrome, Chromium, Microsoft Edge or Brave, or set engine.executable in the browser package settings. SyPi never downloads a browser.";
 const runnable = (path: string) => {

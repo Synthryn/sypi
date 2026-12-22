@@ -2,21 +2,20 @@ import { isPluginHostId } from "@synthryn/sypi/sdk/host";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 /** A consented endpoint: the folder prefix (or exact URL) one method may reach. */
-export interface Destination {
+interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   readonly url: string;
 }
 /** Jira's status categories: the three colours every workflow status falls into. */
-export const CATEGORIES = ["new", "indeterminate", "done"] as const;
-export const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
+const CATEGORIES = ["new", "indeterminate", "done"] as const;
+const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
 export type Tone = (typeof TONES)[number];
-export const CLIENT_BUTTONS = ["insert", "copy"] as const;
+const CLIENT_BUTTONS = ["insert", "copy"] as const;
 const FLAVORS = ["auto", "cloud", "datacenter"] as const;
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
-/** Package settings: the consented destinations (written by the guided setup) and every choice about what is shown. */
 export interface Configuration {
   readonly destinations: readonly Destination[];
   /** The site root every request goes under, no trailing slash (the setup's address when not set). */

@@ -12,7 +12,6 @@ export interface Registration {
 export const VIEWS = { panel: "containers", status: "containers-status" } as const;
 const LABEL = "Containers";
 
-/** Everything the plugin shows: its panel and its status line segment. */
 export class Publisher {
   private readonly revisions = new Map<string, string>();
   private readonly shown = new Map<string, string>();
@@ -20,7 +19,6 @@ export class Publisher {
   constructor(
     private readonly host: Host,
     private readonly registrations: { readonly panel: Registration; readonly status: Registration },
-    /** The node kinds the client draws (negotiated). */
     readonly drawn: Drawn,
   ) {}
 
@@ -91,7 +89,7 @@ export class Publisher {
     );
   }
 
-  /** Shows `text` in the status line (empty hides it), toned when the client draws badges; only when it changed. */
+  /** Empty `text` hides the segment. */
   status(occurrenceId: string, scope: PluginHostScope, text: string, tone: Tone = "neutral") {
     return this.enqueue(async () => {
       const shown = text === "" ? "" : `${tone}|${text}`;

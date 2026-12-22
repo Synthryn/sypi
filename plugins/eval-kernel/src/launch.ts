@@ -5,7 +5,7 @@ import type { Configuration } from "./config.ts";
 import type { Language, Launch } from "./kernel.ts";
 
 /** Plugin processes get no inherited environment, so PATH is usually absent. */
-export const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/snap/bin";
+const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/snap/bin";
 
 const runnable = (path: string): boolean => {
   try {
@@ -17,7 +17,7 @@ const runnable = (path: string): boolean => {
 };
 
 /** The first directory on `search` that holds an executable `name`, or the path itself when it has one. */
-export function find(name: string, search: string): string | undefined {
+function find(name: string, search: string): string | undefined {
   if (isAbsolute(name) || name.includes("/")) return runnable(name) ? name : undefined;
   for (const directory of search.split(delimiter).filter(Boolean)) {
     const candidate = join(directory, name);
@@ -26,7 +26,7 @@ export function find(name: string, search: string): string | undefined {
   return undefined;
 }
 
-export const INSTALL_HINT: Record<Language, string> = {
+const INSTALL_HINT: Record<Language, string> = {
   python:
     "No python3 found. Install Python 3 or set python in the eval-kernel package settings. SyPi never downloads an interpreter.",
   javascript:

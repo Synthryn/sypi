@@ -4,7 +4,7 @@ import manifest from "../sypi-plugin.json" with { type: "json" };
 import { IDLE } from "./consumer.ts";
 import { VIEWS } from "./publish.ts";
 
-export const ACTION = {
+const ACTION = {
   id: "terraform-action",
   inputContract: "json-v1",
   outputContract: "json-v1",
@@ -14,7 +14,6 @@ export const COMMAND = "tf";
 
 const hookPhase: PluginTransformInput["phase"] = "model.before_request";
 
-/** The consumer finds a registration by its contribution id. */
 export const declarations: readonly ContributionDescriptor[] = [
   // Bundled manifest JSON; manifest-contract.ts validates every declaration in the plugin tests.
   ...(manifest.tools as readonly ContributionDescriptor[]),

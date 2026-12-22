@@ -2,12 +2,12 @@ import { listArchive, NoEntry, readMember } from "./archive.ts";
 import { Unsupported } from "./paths.ts";
 
 /** One readable unit of a document: a page break section, a slide or a sheet. */
-export interface Unit {
+interface Unit {
   readonly label: string;
   readonly text: string;
 }
 
-export type OfficeKind = "docx" | "xlsx" | "pptx";
+type OfficeKind = "docx" | "xlsx" | "pptx";
 export interface Document {
   readonly kind: OfficeKind;
   readonly count: number;

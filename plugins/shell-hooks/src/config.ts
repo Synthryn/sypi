@@ -12,7 +12,7 @@ type HookEvent =
   | "session-start"
   | "approval"
   | "status";
-export const EVENTS: readonly HookEvent[] = [
+const EVENTS: readonly HookEvent[] = [
   "pre-tool",
   "post-tool",
   "prompt",
@@ -79,7 +79,7 @@ export interface Settings {
   readonly hooks: readonly Hook[];
 }
 
-export const DEFAULTS: Settings = {
+const DEFAULTS: Settings = {
   enabled: true,
   maxOutputBytes: 2000,
   maxContextBytes: 4000,

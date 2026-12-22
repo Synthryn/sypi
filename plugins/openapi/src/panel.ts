@@ -21,7 +21,7 @@ import {
   type Node,
   type Tone,
 } from "./nodes.ts";
-import { build, curl, fieldsOf, serversFor, type Built, type Draft } from "./request.ts";
+import { build, curl, fieldsOf, serversFor, type Draft } from "./request.ts";
 import { approvalNodes, replyNodes } from "./reply.ts";
 import type { Entry } from "./library.ts";
 import type { Operation, Spec } from "./spec.ts";
@@ -29,7 +29,6 @@ import { rows, windowed, type Session } from "./tree.ts";
 import { briefType } from "./schema.ts";
 import { clip } from "@synthryn/sypi/sdk/host";
 
-/** Everything the panel draws, gathered by the consumer. */
 export interface View {
   readonly entries: readonly Entry[];
   readonly spec: Spec | undefined;
@@ -229,7 +228,6 @@ function detail(
   return out;
 }
 
-/** The request builder: one field per parameter, the body, and the request as curl. */
 function tryNodes(
   spec: Spec,
   op: Operation,
@@ -271,7 +269,7 @@ function tryNodes(
       ),
     );
   if (op.body) children.push(input("body", `Body (${draft.type || "any type"})`, draft.body, 8192));
-  const built: Built = build(op, draft);
+  const built = build(op, draft);
   const command = curl(built, op, spec, config);
   children.push(
     ...(built.missing.length > 0
@@ -339,12 +337,8 @@ export function panelChildren(view: View, config: Configuration, drawn: Drawn, s
     );
   else {
     const shown = windowed(all, session.offset, config.panelRows);
-    const picked =
-      view.op === undefined
-        ? undefined
-        : shown.find((row) =>
-            row.id.endsWith(`/o${spec.operations.indexOf(view.op as Operation)}`),
-          );
+    const at = view.op ? spec.operations.indexOf(view.op) : -1;
+    const picked = shown.find((row) => row.id.endsWith(`/o${at}`));
     out.push(choice("tree", `Operations (${spec.operations.length})`, shown, picked?.id ?? null));
   }
   if (view.op)

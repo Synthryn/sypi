@@ -1,6 +1,6 @@
-export const SOURCES = ["package.json", "make", "just", "task", "cargo", "python", "mise"] as const;
+const SOURCES = ["package.json", "make", "just", "task", "cargo", "python", "mise"] as const;
 export type Source = (typeof SOURCES)[number];
-export const MANAGERS = ["auto", "npm", "pnpm", "yarn", "bun"] as const;
+const MANAGERS = ["auto", "npm", "pnpm", "yarn", "bun"] as const;
 export type Manager = (typeof MANAGERS)[number];
 
 /** Package settings (Settings > Plugins tab > Package settings > Task runner settings); every field is optional. */

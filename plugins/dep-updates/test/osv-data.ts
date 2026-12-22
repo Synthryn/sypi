@@ -1,5 +1,3 @@
-// Also read by scripts/qualify/fake-osv.mjs.
-
 export const PACKAGE_LOCK = JSON.stringify({
   lockfileVersion: 3,
   packages: {

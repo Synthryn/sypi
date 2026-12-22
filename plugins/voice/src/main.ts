@@ -12,7 +12,7 @@ import {
 } from "@synthryn/sypi/sdk/host";
 import { transformInput } from "@synthryn/sypi/sdk/hooks";
 import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
-import { HOOKS, VIEW, declarations } from "./declarations.ts";
+import { FIRST_OBSERVER, HOOKS, VIEW, declarations } from "./declarations.ts";
 import { handle } from "./hooks.ts";
 import { Dictation } from "./dictation.ts";
 import { Host } from "./host.ts";
@@ -154,18 +154,13 @@ async function work(
   }
 }
 
-function quit(code: number): never {
-  speaker.dispose();
-  dictation.dispose();
-  process.exit(code);
-}
 // Speech processes are this process's children; whatever ends it ends them.
 process.on("exit", () => {
   speaker.dispose();
   dictation.dispose();
 });
-process.on("SIGTERM", () => quit(0));
-process.on("SIGINT", () => quit(0));
+process.on("SIGTERM", () => process.exit(0));
+process.on("SIGINT", () => process.exit(0));
 
 const lines = createInterface({ input: process.stdin });
 lines.on("line", (line) => {
@@ -226,16 +221,16 @@ lines.on("line", (line) => {
         id: frame.id,
         result: { instanceId: frame.params.instanceId, status: "accepted" },
       });
-      quit(0);
+      process.exit(0);
     }
   } catch (error) {
     fatal(error);
   }
 });
-lines.on("close", () => quit(0));
+lines.on("close", () => process.exit(0));
 function fatal(error: unknown): never {
   process.stderr.write(`${String(error).slice(0, 1024)}\n`);
-  return quit(2);
+  process.exit(2);
 }
 
 const initialized = (async () => {
@@ -298,7 +293,7 @@ const initialized = (async () => {
         },
       }),
   );
-  for (const registration of described.results.slice(VIEW + 3))
+  for (const registration of described.results.slice(FIRST_OBSERVER))
     await request("host.events.subscribe", {
       instanceId: instance.instanceId,
       registrationId: registration.registrationId,

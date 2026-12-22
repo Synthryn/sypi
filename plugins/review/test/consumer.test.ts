@@ -45,7 +45,7 @@ const FINDINGS = [
   },
 ];
 
-let repo = makeRepo(BASE);
+let repo: ReturnType<typeof makeRepo>;
 let settings: unknown = null;
 let reply: () => unknown = () => ({ text: JSON.stringify(FINDINGS) });
 let tasks: string[] = [];

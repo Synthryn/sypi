@@ -48,7 +48,6 @@ const INSPECT = JSON.stringify([
   },
 ]);
 
-/** A stand-in for docker: records every call's arguments (`|` after each) and prints fixtures. */
 const script = (log: string) => `#!/bin/sh
 { for a in "$@"; do printf '%s|' "$a"; done; echo; } >> '${log}'
 if [ "$1" = "--context" ]; then shift 2; fi
@@ -96,7 +95,6 @@ export interface Box {
   changes(): string[];
 }
 
-/** A throwaway workspace with a fake `docker` in its bin folder; `calls()` reads what the plugin ran. */
 export function project(
   files: Record<string, string> = { "compose.yaml": "services:\n  web:\n    image: nginx\n" },
 ): Box {
@@ -141,7 +139,6 @@ type View = {
   fallback: { text: string };
 };
 
-/** A consumer over a fake host: settings come from `config` (plus the fake docker's folder as `path`). */
 export function app(
   box: Box,
   config: Record<string, unknown> = {},
@@ -262,7 +259,6 @@ export function app(
   };
 }
 
-/** Polls until the condition holds. */
 export async function until(condition: () => boolean, ms = 4000) {
   const end = Date.now() + ms;
   while (!condition()) {

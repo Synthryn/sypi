@@ -122,13 +122,13 @@ export async function git(
 
 // Revisions and ranges: no option-looking text, no whitespace, no shell or glob characters.
 const REV = /^[A-Za-z0-9_][A-Za-z0-9._/~^@{}+-]{0,199}$/u;
-export function revision(value: unknown, label = "revision"): string {
+function revision(value: unknown, label = "revision"): string {
   if (typeof value !== "string" || !REV.test(value))
     throw new GitError(`Invalid ${label}: use a branch, tag, commit or a..b range`);
   return value;
 }
 /** A workspace-relative path: no absolute path, no `..` segment, no NUL. */
-export function relativePath(value: unknown): string {
+function relativePath(value: unknown): string {
   if (
     typeof value !== "string" ||
     value === "" ||
@@ -159,7 +159,7 @@ const only = (input: Record<string, unknown>, keys: readonly string[]) => {
 const NO_EXTERNAL = ["--no-ext-diff", "--no-textconv", "--no-color"];
 
 /** The fixed read-only argv for one model tool call. */
-export function toolArguments(tool: string, input: Record<string, unknown>): string[] {
+function toolArguments(tool: string, input: Record<string, unknown>): string[] {
   switch (tool) {
     case "git.status":
       only(input, []);

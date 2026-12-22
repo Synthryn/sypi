@@ -45,13 +45,11 @@ export const at = (y: number, mo: number, d: number, h = 0, mi = 0) =>
   new Date(y, mo - 1, d, h, mi).getTime();
 
 interface Behaviour {
-  /** The package settings the host hands over. */
   settings?: Record<string, unknown>;
   /** The model's answers, in order; an Error refuses the submission. */
   answers?: (string | Error)[];
-  /** Write the checklist file (default true). */
+  /** The checklist file's text; null writes no file. */
   checklist?: string | null;
-  /** Sees every presentation the plugin publishes. */
   onPublish?: (delivery: unknown) => void;
 }
 
@@ -134,9 +132,7 @@ export function app(start: number, behaviour: Behaviour = {}) {
     desktop,
     posts,
     prompts,
-    /** Moves the clock. */
     at: (time: number) => void (now = time),
-    /** Replaces the package settings, as saving them in Settings does. */
     configure: (next: Record<string, unknown>) => void (settings = next),
     run: (text: string) => heartbeat.invoke("occ", scope, text),
     press,

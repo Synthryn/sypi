@@ -68,7 +68,7 @@ function exampleBody(spec: Spec, content: Content | undefined): string {
 }
 
 /** The media type the form starts with: JSON when the spec offers it. */
-export const preferred = (op: Operation): Content | undefined =>
+const preferred = (op: Operation): Content | undefined =>
   op.body?.contents.find((content) => isJson(content.type)) ?? op.body?.contents[0];
 
 export function draftFor(op: Operation, spec: Spec, config: Configuration): Draft {

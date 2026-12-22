@@ -58,7 +58,7 @@ export interface Outcome {
   readonly timedOut: boolean;
   readonly aborted: boolean;
 }
-export type Run = (argv: readonly string[]) => Promise<Outcome>;
+type Run = (argv: readonly string[]) => Promise<Outcome>;
 
 const MAX_OUTPUT = 4000;
 

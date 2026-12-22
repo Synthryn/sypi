@@ -118,7 +118,6 @@ export class Consumer {
     await this.publish(occurrenceId, scope, session, config).catch(report);
   }
 
-  /** Puts a read page or database in the panel. */
   private open(session: Session, doc: Doc) {
     session.compose = undefined;
     session.opened =
@@ -127,7 +126,6 @@ export class Consumer {
         : { kind: "database", doc, property: "", value: "" };
   }
 
-  /** Runs a tool or the /notion command; the host has already admitted this occurrence. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,

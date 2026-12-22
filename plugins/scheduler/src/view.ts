@@ -9,15 +9,14 @@ export const IDLE =
 export const DRAFT_BYTES = 2000;
 
 /** The id of the wake request: the host wakes the package's command at this time (see docs/plugin-sdk.md). */
-export const wakeNodeId = (at: number) => `wake:${at}:${COMMAND}`;
+const wakeNodeId = (at: number) => `wake:${at}:${COMMAND}`;
 
 /** The earliest time a schedule that is not paused fires, or `undefined` when none will. */
-export function earliest(jobs: readonly Job[]): number | undefined {
+function earliest(jobs: readonly Job[]): number | undefined {
   const times = jobs.flatMap((job) => (job.paused || job.next === null ? [] : [job.next]));
   return times.length === 0 ? undefined : Math.min(...times);
 }
 
-/** One line on how the last run went. */
 function lastLine(job: Job, now: number): string {
   if (job.last === undefined) return "";
   const mark = job.last.ok ? "Done" : "Failed";

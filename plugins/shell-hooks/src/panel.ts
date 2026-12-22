@@ -8,7 +8,7 @@ import { granted, grantOf, type Hook, type Settings } from "./config.ts";
 import type { RunInfo, SessionState } from "./engine.ts";
 import type { Host } from "./host.ts";
 
-export const VIEW = "shell-hooks";
+const VIEW = "shell-hooks";
 const IDLE = "Use /hooks to see your shell hooks and how their last runs ended.";
 
 interface TextNode {
@@ -41,7 +41,7 @@ export const viewDeclaration: ContributionDescriptor = {
   root: root([text("status", IDLE)]),
 };
 
-export const SEGMENT = "shell-hooks-status";
+const SEGMENT = "shell-hooks-status";
 
 /** The status line segment a status hook feeds; empty until a hook prints something. */
 export const segmentDeclaration: ContributionDescriptor = {
@@ -62,7 +62,7 @@ const when = (at: number) => {
 };
 
 /** One hook as the panel tells it: what triggers it, whether it may run, how it last ended. */
-export function describe(hook: Hook, last: RunInfo | undefined): string {
+function describe(hook: Hook, last: RunInfo | undefined): string {
   const trigger = `${hook.event}${hook.matcher.length > 0 ? ` ${hook.matcher.join(", ")}` : ""}`;
   const mark = !hook.enabled ? "○" : granted(hook) ? "●" : "⚠";
   const state = !hook.enabled
@@ -75,7 +75,7 @@ export function describe(hook: Hook, last: RunInfo | undefined): string {
   return `${mark} ${hook.id} · ${trigger}\n${hook.command.join(" ")}\n${state}`;
 }
 
-export function nodes(config: Settings | undefined, state: SessionState, status: string) {
+function nodes(config: Settings | undefined, state: SessionState, status: string) {
   const children: (TextNode | GroupNode)[] = [text("status", status)];
   if (config?.hooks.length === 0)
     children.push(

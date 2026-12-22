@@ -33,7 +33,6 @@ interface Run {
   timer: NodeJS.Timeout | undefined;
 }
 
-/** Followed logs: each is a client process registered with the host's Jobs tray while it runs. */
 export class Follows {
   private readonly runs = new Map<string, Run>();
   private serial = 0;
@@ -128,7 +127,6 @@ export class Follows {
     }
   }
 
-  /** The person stopped it in the Jobs tray. */
   stop(id: string): boolean {
     const run = this.runs.get(id);
     if (!run || run.ended) return false;

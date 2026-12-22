@@ -46,7 +46,7 @@ export function hunkText(hunk: Hunk): string {
   ].join("\n");
 }
 
-export function parsePatch(path: string, side: Side, text: string): FileDiff {
+function parsePatch(path: string, side: Side, text: string): FileDiff {
   const rows = text.split("\n");
   if (rows.at(-1) === "") rows.pop();
   const first = rows.findIndex((row) => HUNK.test(row));

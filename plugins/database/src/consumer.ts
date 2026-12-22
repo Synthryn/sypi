@@ -45,7 +45,6 @@ export class Consumer {
     private readonly workspace: string,
   ) {}
 
-  /** The package settings admitted for the occurrence, read once per configuration revision. */
   async settings(occurrenceId: string, scope: { readonly configRevision: string }) {
     const known = this.configs.get(scope.configRevision);
     if (known) return known;
@@ -96,8 +95,6 @@ export class Consumer {
     return result.value;
   }
 
-  /** The panel's content for the session's chosen connection; a failure becomes text, not an exception. */
-  /** The password the person entered for `connection` in Settings; the host masks it in everything we publish. */
   private secret(occurrenceId: string) {
     return async (connection: Connection) => {
       const value = (await this.effect(occurrenceId, {
@@ -265,7 +262,6 @@ export class Consumer {
     this.revisions.set(key, revision);
   }
 
-  /** A model tool call: db.schema, db.query or db.execute. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -288,7 +284,6 @@ export class Consumer {
     return toHostJson(card);
   }
 
-  /** `/db`: the panel; `/db <connection>` switches to it; `/db <read statement>` runs it. */
   async command(occurrenceId: string, scope: PluginHostScope, argument: unknown) {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     if (
@@ -318,7 +313,6 @@ export class Consumer {
     session.offset = 0;
   }
 
-  /** A press or a typed query in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");

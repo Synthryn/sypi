@@ -69,7 +69,7 @@ describe("line and symbol positions", () => {
     });
     expect(locate(text, { line: 2, symbol: "count" })).toMatchObject({ line: 1, character: 6 });
     expect(locate("  indented\n", { line: 1 })).toMatchObject({ line: 0, character: 2 });
-    // The same offset the old way of asking gave.
+    // A raw offset is taken as it is.
     expect(locate(text, { position: 14 })).toMatchObject({ line: 0, character: 14 });
   });
   it("says what is wrong instead of guessing", () => {
@@ -125,8 +125,7 @@ describe("a server that only pushes diagnostics", () => {
 describe("starting a server needs consent", () => {
   let bin = "";
   beforeEach(() => {
-    bin = join(root, "..", `bin-${String(Date.now())}-${String(Math.random()).slice(2)}`);
-    mkdirSync(bin);
+    bin = mkdtempSync(join(tmpdir(), "sypi-lsp-bin-"));
     const program = join(bin, "lua-language-server");
     writeFileSync(program, `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "${control}"\n`);
     chmodSync(program, 0o755);
@@ -148,7 +147,6 @@ describe("starting a server needs consent", () => {
       }),
     ).rejects.toThrow("Declined");
     expect(shown).toHaveLength(1);
-    // The question names the program that would run.
     expect(shown[0]?.language).toBe("lua");
     expect(shown[0]?.command.endsWith("lua-language-server")).toBe(true);
     expect(launches()).toBe(0);

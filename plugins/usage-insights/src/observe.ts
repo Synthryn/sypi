@@ -138,7 +138,8 @@ export class Recorder {
       req.timed += 1;
       req.slowest = Math.max(req.slowest, at - began);
     }
-    bucket.hours[hourOf(at, config.utc)] = (bucket.hours[hourOf(at, config.utc)] ?? 0) + 1;
+    const hour = hourOf(at, config.utc);
+    bucket.hours[hour] = (bucket.hours[hour] ?? 0) + 1;
     this.lastModel.set(session, usage.modelId);
     this.store.touch(session, this.project, at, 1);
   }

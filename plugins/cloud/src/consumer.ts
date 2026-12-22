@@ -90,7 +90,6 @@ export class Consumer {
     return { config, signal, identities: this.identities };
   }
 
-  /** The status line segment: the account the next call would act as, toned when it is production. */
   private async status(occurrenceId: string, scope: PluginHostScope, config: Configuration) {
     let shown = "";
     let danger = false;
@@ -114,7 +113,6 @@ export class Consumer {
     await this.publisher.status(occurrenceId, scope, shown, danger ? "danger" : "neutral");
   }
 
-  /** `message.committed` keeps the status line current. */
   async observe(params: PluginHostMethodMap["plugin.observe"]["params"]) {
     const { event } = params;
     if (event.phase !== "message.committed" || event.context.kind !== "operation") return;
@@ -140,7 +138,6 @@ export class Consumer {
     return { status: "unchanged" } as const;
   }
 
-  /** A model tool call. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -155,7 +152,6 @@ export class Consumer {
     return toHostJson(await handler(this.call(config, signal), input));
   }
 
-  /** The profiles, projects or subscriptions the client knows, for the panel's choice. */
   private async accounts(call: Call, provider: Provider): Promise<string[]> {
     const where = {
       provider,
@@ -184,7 +180,6 @@ export class Consumer {
     });
   }
 
-  /** The panel's view for the session's choices; a failure becomes a notice, not an exception. */
   private async build(config: Configuration, session: Session): Promise<View> {
     const call = this.call(config);
     const providers = detected(config);
@@ -272,7 +267,6 @@ export class Consumer {
     return { status: clip(view.notice || "shown", 256) };
   }
 
-  /** `/cloud`: the panel; words pick the provider (aws, gcloud, az) and the resource kind. */
   async command(occurrenceId: string, scope: PluginHostScope, argument: unknown) {
     if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
     if (
@@ -329,7 +323,6 @@ export class Consumer {
     }
   }
 
-  /** A choice, a typed name or a press in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");

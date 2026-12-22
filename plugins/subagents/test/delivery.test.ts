@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { configuration } from "../src/config.ts";
 import { delegate, type DelegateHost, type Task } from "../src/delegate.ts";
 
@@ -48,6 +48,10 @@ const task = (over: Partial<Task> = {}): Task => ({
   context: [],
   background: false,
   ...over,
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 let count = 0;
@@ -124,11 +128,11 @@ it("the default delivery leaves background children to the host's own messages",
   expect(text).toContain("started in the background");
 });
 
-it("a held call waits for a sibling helper still running and restarts the window while siblings finish", async () => {
+it("a held call waits for a sibling helper still running", async () => {
+  vi.useFakeTimers();
   const { hosted } = fakeHost(300);
-  // child-1 is a detached sibling the earlier call started; it ends 150ms after its start.
   await delegate(hosted, "occ", scope, "inv-sibling", [task({ background: true })], () => false);
-  const text = await delegate(
+  const held = delegate(
     hosted,
     "occ",
     scope,
@@ -137,23 +141,25 @@ it("a held call waits for a sibling helper still running and restarts the window
     () => false,
     { holdSeconds: 2 },
   );
-  expect(text).toContain("Sibling helpers that finished while this call held");
+  await vi.advanceTimersByTimeAsync(300);
+  expect(await held).toContain("Sibling helpers that finished while this call held");
 });
 
-it("a zero hold window does not wait for siblings", async () => {
-  const { hosted } = fakeHost(150);
-  const text = await delegate(
+it("a zero hold window does not wait for a sibling helper still running", async () => {
+  vi.useFakeTimers();
+  const { hosted } = fakeHost(300);
+  await delegate(hosted, "occ", scope, "inv-running", [task({ background: true })], () => false);
+  const held = delegate(
     hosted,
     "occ",
     scope,
     "inv-nohold",
     [task({ deliver: "together" })],
     () => false,
-    {
-      holdSeconds: 0,
-    },
+    { holdSeconds: 0 },
   );
-  expect(text).not.toContain("Sibling helpers");
+  await vi.advanceTimersByTimeAsync(5);
+  expect(await held).not.toContain("Sibling helpers");
 });
 
 it("fork is refused while the forkHistory setting is off", async () => {

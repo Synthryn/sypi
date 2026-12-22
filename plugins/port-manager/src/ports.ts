@@ -163,7 +163,7 @@ export class Ports {
   }
 }
 
-export function matches(listener: Listener, text: string): boolean {
+function matches(listener: Listener, text: string): boolean {
   const terms = text
     .toLowerCase()
     .split(/\s+/u)

@@ -43,7 +43,6 @@ const digest = (text: string | undefined) =>
   text === undefined ? "absent" : createHash("sha256").update(text).digest("hex");
 const lines = (text: string) => text.replace(/\n$/u, "").split("\n").length;
 
-/** The file as it is now: `undefined` when absent; a refusal for anything but a plain file. */
 function current(path: string, name: string): string | undefined {
   let stat;
   try {
@@ -188,7 +187,6 @@ export class InitConsumer {
     context.viewRevision = revision;
   }
 
-  /** Scans the workspace, drafts the file (the child role refines it), then shows the diff; nothing is written. */
   async command(occurrenceId: string, scope: PluginHostScope, remainingMs: number) {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.settings(occurrenceId, scope);

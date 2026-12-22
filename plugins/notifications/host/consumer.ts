@@ -28,10 +28,11 @@ export class NotificationConsumer {
   private revision: string | null = null;
   private status = "Ready";
   private readonly models = new Map<string, NotificationDeliveryModel>();
-  // Track whether each pending approval already produced a terminal/native alert.
+  // Whether each pending approval already produced a terminal or native alert.
   private readonly pendingApprovals = new Map<string, boolean>();
   private draft: string | null = null;
   private readonly externalDeliveries = new Set<string>();
+  private readonly viewRevisions = new Map<string, string>();
   constructor(
     readonly instance: PluginHostInstance,
     private readonly request: Request,
@@ -116,7 +117,48 @@ export class NotificationConsumer {
       throw new NotJson();
     }
   }
-  private readonly viewRevisions = new Map<string, string>();
+  private async present(
+    occurrenceId: string,
+    key: string,
+    registration: { registrationId: string; revision: string },
+    delivery: ContributionDelivery,
+  ) {
+    const result = await this.effect(occurrenceId, {
+      kind: "presentation.publish",
+      registrationId: registration.registrationId,
+      expectedRevision: this.viewRevisions.get(key) ?? registration.revision,
+      delivery,
+    });
+    if (
+      !result ||
+      typeof result !== "object" ||
+      Array.isArray(result) ||
+      !("revision" in result) ||
+      typeof result["revision"] !== "string"
+    )
+      throw new Error("Invalid presentation revision");
+    this.viewRevisions.set(key, result["revision"]);
+  }
+  private async save(occurrenceId: string, policy: NotificationPreferences) {
+    const value = await this.effect(occurrenceId, {
+      kind: "state.compare-exchange",
+      key: "preferences",
+      expectedRevision: this.revision,
+      value: policy,
+    });
+    if (
+      value === null ||
+      typeof value !== "object" ||
+      Array.isArray(value) ||
+      !("revision" in value) ||
+      typeof value["revision"] !== "string"
+    )
+      throw new Error("Invalid state publication response");
+    this.revision = value["revision"];
+    this.policy = policy;
+    this.draft = null;
+    this.status = "Preferences saved";
+  }
   private async publish(occurrenceId: string, scope: PluginHostScope) {
     const delivery: ContributionDelivery = {
       kind: "panel",
@@ -169,83 +211,35 @@ export class NotificationConsumer {
       },
     };
     const key = JSON.stringify([scope.operationId, scope.runId]);
-    const result = await this.effect(occurrenceId, {
-      kind: "presentation.publish",
-      registrationId: this.view.registrationId,
-      expectedRevision: this.viewRevisions.get(key) ?? this.view.revision,
-      delivery,
-    });
-    if (
-      !result ||
-      typeof result !== "object" ||
-      Array.isArray(result) ||
-      !("revision" in result) ||
-      typeof result["revision"] !== "string"
-    )
-      throw new Error("Invalid presentation revision");
-    this.viewRevisions.set(key, result["revision"]);
+    await this.present(occurrenceId, key, this.view, delivery);
   }
   private async publishSession(params: PluginHostObserveParams) {
     if (params.event.context.kind !== "session") return;
     const { runtimeId, historyId, sessionId } = params.event.context;
     const key = JSON.stringify([runtimeId, historyId, sessionId]);
-    const value = await this.effect(params.occurrenceId, {
-      kind: "presentation.publish",
-      registrationId: this.sessionStatus.registrationId,
-      expectedRevision: this.viewRevisions.get(key) ?? this.sessionStatus.revision,
-      delivery: {
-        kind: "notification",
-        target: { identity: { runtimeId, historyId, sessionId }, operationId: null },
-        execution: {
-          profileId: params.origin.profileId,
-          configRevision: params.origin.configRevision,
-          generation: this.instance.generation,
-          runId: null,
-        },
-        key: {
-          origin: this.instance.package.origin,
-          packageId: this.instance.package.id,
-          contributionId: "session-status",
-          generation: this.instance.generation,
-        },
-        severity: "info",
-        text: this.status,
+    await this.present(params.occurrenceId, key, this.sessionStatus, {
+      kind: "notification",
+      target: { identity: { runtimeId, historyId, sessionId }, operationId: null },
+      execution: {
+        profileId: params.origin.profileId,
+        configRevision: params.origin.configRevision,
+        generation: this.instance.generation,
+        runId: null,
       },
+      key: {
+        origin: this.instance.package.origin,
+        packageId: this.instance.package.id,
+        contributionId: "session-status",
+        generation: this.instance.generation,
+      },
+      severity: "info",
+      text: this.status,
     });
-    if (
-      !value ||
-      typeof value !== "object" ||
-      Array.isArray(value) ||
-      !("revision" in value) ||
-      typeof value["revision"] !== "string"
-    )
-      throw new Error("Invalid presentation revision");
-    this.viewRevisions.set(key, value["revision"]);
   }
   async command(occurrenceId: string, scope: PluginHostScope, preferences?: unknown) {
     try {
       await this.load(occurrenceId);
-      if (preferences !== undefined) {
-        const policy = this.edited(preferences);
-        const value = await this.effect(occurrenceId, {
-          kind: "state.compare-exchange",
-          key: "preferences",
-          expectedRevision: this.revision,
-          value: policy,
-        });
-        if (
-          value === null ||
-          typeof value !== "object" ||
-          Array.isArray(value) ||
-          !("revision" in value) ||
-          typeof value["revision"] !== "string"
-        )
-          throw new Error("Invalid state publication response");
-        this.revision = value["revision"];
-        this.policy = policy;
-        this.draft = null;
-        this.status = "Preferences saved";
-      }
+      if (preferences !== undefined) await this.save(occurrenceId, this.edited(preferences));
     } catch (error) {
       this.status = this.refusal(error);
     }
@@ -261,25 +255,7 @@ export class NotificationConsumer {
       this.draft = params.value.text;
     else if (params.nodeId === "save" && params.value.kind === "press") {
       try {
-        const policy = this.edited(this.parse(this.draft ?? this.shown()));
-        const value = await this.effect(params.occurrenceId, {
-          kind: "state.compare-exchange",
-          key: "preferences",
-          expectedRevision: this.revision,
-          value: policy,
-        });
-        if (
-          value === null ||
-          typeof value !== "object" ||
-          Array.isArray(value) ||
-          !("revision" in value) ||
-          typeof value["revision"] !== "string"
-        )
-          throw new Error("Invalid state publication response");
-        this.revision = value["revision"];
-        this.policy = policy;
-        this.draft = null;
-        this.status = "Preferences saved";
+        await this.save(params.occurrenceId, this.edited(this.parse(this.draft ?? this.shown())));
       } catch (error) {
         this.status = this.refusal(error);
       }

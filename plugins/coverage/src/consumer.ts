@@ -28,7 +28,6 @@ interface Session {
 
 const json = (value: Result): PluginHostJson => toHostJson(value);
 
-/** A tool call's arguments, checked against what the schema allows. */
 function inputOf(input: PluginHostJson, allowed: readonly string[]): Record<string, unknown> {
   if (input === null || typeof input !== "object" || Array.isArray(input))
     throw new Refusal("Invalid input");
@@ -59,7 +58,6 @@ const whole = (
   return value;
 };
 
-/** The tools, the /coverage command and its panel. */
 export class Consumer {
   private readonly sessions = new Map<string, Session>();
 
@@ -149,7 +147,6 @@ export class Consumer {
     }
   }
 
-  /** Starts the configured command as a job in the host's Jobs tray; the returned text says how it began. */
   private async run(occurrenceId: string, config: Configuration): Promise<string> {
     const [program = "", ...rest] = config.command;
     if (program === "")
@@ -229,7 +226,6 @@ export class Consumer {
     );
   }
 
-  /** `/coverage [run | report <path> | <file>]`: the panel, optionally after starting the command, choosing a report or a file. */
   async command(occurrenceId: string, scope: PluginHostScope, argument: unknown) {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     if (
@@ -260,7 +256,6 @@ export class Consumer {
     return { status: "shown" };
   }
 
-  /** A press in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");

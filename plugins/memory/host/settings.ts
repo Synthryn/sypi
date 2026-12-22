@@ -51,7 +51,7 @@ export interface Settings extends RankSettings {
   readonly semanticMinSimilarity: number;
 }
 
-export const DEFAULTS: Settings = {
+const DEFAULTS: Settings = {
   autoRecall: false,
   scope: "project",
   recallTopK: 3,

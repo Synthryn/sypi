@@ -4,11 +4,11 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { CHOICES, hasMarkers, parse, pick, type Choice, type Parsed } from "./markers.ts";
 
 /** The host's limits on one file write: the text it replaces, the text it puts there, a file it rewrites. */
-export const MAX_OLD = 16_384;
-export const MAX_NEW = 24_576;
-export const MAX_FILE = 1_048_576;
+const MAX_OLD = 16_384;
+const MAX_NEW = 24_576;
+const MAX_FILE = 1_048_576;
 
-export const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
+const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 export interface Loaded {
   readonly path: string;

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { childEnv } from "./check.ts";
 
-export interface Measured {
+interface Measured {
   /** Combined output (the last 64 KiB) when the program ran and exited 0. */
   readonly output: string;
   /** Why there is no output: not run, non-zero exit, timeout or interrupt. Empty when it ran. */

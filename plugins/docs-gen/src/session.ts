@@ -16,7 +16,6 @@ interface Session {
 }
 type Params = PluginHostMethodMap["plugin.view.action"]["params"];
 
-/** The /docs-gen panel: per-session subcommand and path, the tree it draws and what its buttons and fields do. */
 export class Panel {
   private readonly sessions = new Map<string, Session>();
   private readonly revisions = new Map<string, string>();
@@ -76,7 +75,6 @@ export class Panel {
         scope,
         children,
         session.notice || session.run?.summary || IDLE,
-        "Documentation generator",
         interactionsOf(children),
       ),
     });
@@ -106,7 +104,6 @@ export class Panel {
       .join(" ");
   }
 
-  /** A press, a typed field or a choice in the panel. */
   async action(params: Params): Promise<string> {
     const { occurrenceId, scope, nodeId, value } = params;
     if (!occurrenceId) throw new Error("Missing admitted occurrence");
@@ -133,7 +130,6 @@ export class Panel {
       if (chosen.length === 0) session.notice = "That draft is no longer available. Draft again.";
       else {
         session.notice = await this.apply(occurrenceId, chosen);
-        // The files changed: draft again so the panel shows what is left.
         const note = session.notice;
         await this.refresh(session, config);
         session.notice = session.notice || note;
@@ -143,10 +139,7 @@ export class Panel {
     return session.notice.slice(0, 256) || "ok";
   }
 
-  /**
-   * `/docs-gen readme [path]`, `api <path>`, `changelog-entry [path]`, `explain [folder]`. The panel opens in every case,
-   * with what happened as its notice.
-   */
+  /** The panel opens even for an unknown subcommand or a refusal, with that as its notice. */
   async open(occurrenceId: string, scope: PluginHostScope, argument: string): Promise<string> {
     const config = await this.host.settings(occurrenceId, scope);
     const session = this.session(scope);

@@ -159,7 +159,7 @@ function fake(config: Record<string, unknown>, lifetime: number) {
       30000,
       signal,
     ) as Promise<Record<string, unknown>>;
-  return { consumer, js, log, request };
+  return { consumer, js, log };
 }
 
 const four = "(async () => console.log(await Promise.all([1,2,3,4].map((n) => agent('t' + n)))))()";
@@ -222,7 +222,6 @@ describe("background cells", () => {
     const [first, second] = host.log.jobs as [string, string];
     expect(first).not.toBe(second);
     host.consumer.stopFromHost(first);
-    await new Promise((go) => setTimeout(go, 500));
     const state = async (at: PluginHostScope, handle: string) =>
       String(
         (
@@ -232,7 +231,7 @@ describe("background cells", () => {
           >
         )["summary"],
       );
-    expect(await state(a, first)).not.toContain("still running");
+    await expect.poll(() => state(a, first)).not.toContain("still running");
     expect(await state(b, second)).toContain("still running");
   });
 });

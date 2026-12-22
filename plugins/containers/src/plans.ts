@@ -6,7 +6,6 @@ import { containerFacts, masked, scalarFacts, type Doc } from "./inspect.ts";
 import { container, pick, records, text as field } from "./parse.ts";
 import { printed, table, type Result } from "./result.ts";
 
-/** One client invocation a tool call (or a panel button) comes to, checked before anything runs. */
 export interface Plan {
   /** The arguments after the program and the engine selection. */
   readonly args: string[];
@@ -16,10 +15,10 @@ export interface Plan {
   readonly merge: boolean;
   /** A followed log: runs as a host job until it ends or is stopped. */
   readonly follow: boolean;
-  /** The command's output as a result. It runs only after a successful exit. */
+  /** Runs only after a successful exit. */
   readonly shape: (outcome: Outcome, command: string) => Result;
 }
-export interface Ctx {
+interface Ctx {
   readonly config: Configuration;
   readonly workspace: string;
 }
@@ -50,7 +49,6 @@ const size = (value: unknown): string => {
   return `${at === 0 ? n : n.toFixed(1)}${units[at]}`;
 };
 
-/** Rows for one kind of listing, from the client's JSON. */
 function rowsOf(kind: Kind, output: string): { columns: string[]; rows: string[][]; noun: string } {
   const list = records(output);
   if (kind === "containers" || kind === "compose") {

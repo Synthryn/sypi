@@ -6,20 +6,20 @@ import { fileURLToPath } from "node:url";
 import type { Configuration } from "./config.ts";
 
 /** Plugin processes get no inherited environment, so PATH is usually absent. */
-export const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/snap/bin";
-export const ADAPTERS = ["node", "python", "lldb-dap", "gdb", "dlv", "rdbg"] as const;
+const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/snap/bin";
+const ADAPTERS = ["node", "python", "lldb-dap", "gdb", "dlv", "rdbg"] as const;
 const PROBE_TIMEOUT_MS = 15000;
 /** A built-in adapter name or one defined in the workspace's `.sypi/dap.json`. */
 export type AdapterId = string;
 
-export interface Program {
+interface Program {
   readonly program: string;
   readonly args: readonly string[];
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
   readonly stopOnEntry: boolean;
 }
-export interface Target {
+interface Target {
   readonly host: string;
   readonly port: number;
 }
@@ -59,7 +59,7 @@ const runnable = (path: string): boolean => {
 };
 
 /** The first directory on `search` that holds an executable `name`, or the path itself when it has one. */
-export function find(name: string, search: string): string | undefined {
+function find(name: string, search: string): string | undefined {
   if (isAbsolute(name) || name.includes("/")) return runnable(name) ? name : undefined;
   for (const directory of search.split(delimiter).filter(Boolean)) {
     const candidate = join(directory, name);

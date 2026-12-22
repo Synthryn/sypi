@@ -4,7 +4,7 @@ import manifest from "../sypi-plugin.json" with { type: "json" };
 export const VIEW = "graph";
 export const COMMAND = "graph";
 export const IDLE = "Use /graph to see the commit history as branch lanes.";
-export const ACTION = { id: "graph-action", inputContract: "json-v1", outputContract: "json-v1" };
+const ACTION = { id: "graph-action", inputContract: "json-v1", outputContract: "json-v1" };
 export const TOOLS = ["git.graph", "git.graph.apply"] as const;
 
 /** The view is last: the plugin finds its registration by position. */

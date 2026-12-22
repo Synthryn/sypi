@@ -54,8 +54,7 @@ const settled = (goal: Goal, status: Status, now: number, note?: string): Goal =
   updated: now,
 });
 
-export const isOpen = (goal: Goal | null): goal is Goal =>
-  goal !== null && goal.status !== "complete";
+const isOpen = (goal: Goal | null): goal is Goal => goal !== null && goal.status !== "complete";
 
 export function parseBudget(text: string): number | undefined {
   const match = /^(\d+(?:\.\d+)?)\s*([kKmM]?)$/u.exec(text.replace(/[,_]/gu, ""));

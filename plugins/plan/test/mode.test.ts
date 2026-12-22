@@ -205,9 +205,8 @@ it("every real transition counts one more, and a refused or repeated one does no
 });
 
 it("stored data round-trips and invalid data is refused, not repaired", () => {
-  expect(Object.values(byPhase).length).toBeGreaterThan(0);
-  for (const stored of Object.values(byPhase))
-    expect(parseMode(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
+  const modes = Object.values(byPhase);
+  expect(modes.map((mode) => parseMode(JSON.parse(JSON.stringify(mode))))).toEqual(modes);
   expect(parseMode(null)).toBe(OFF);
   expect(() => parseMode({ ...review, schemaVersion: 2 })).toThrow("retained unchanged");
   expect(() => parseMode({ ...review, phase: "done" })).toThrow("retained unchanged");

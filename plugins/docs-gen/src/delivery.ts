@@ -4,13 +4,11 @@ import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/hos
 import { root, VIEW } from "./declarations.ts";
 import type { Node } from "./nodes.ts";
 
-/** The panel publication for one session: the tree, what it needs to draw it and the text shown where it cannot. */
 export function panelDelivery(
   instance: PluginHostInstance,
   scope: PluginHostScope,
   children: Node[],
   fallback: string,
-  label: string,
   interactions: Node["kind"][],
 ): ContributionDelivery {
   return {
@@ -38,7 +36,7 @@ export function panelDelivery(
       },
       requiredInteractions: interactions,
       fallback: { kind: "text", text: fallback.slice(0, 1024) },
-      root: { ...root, label, children },
+      root: { ...root, children },
     },
   };
 }

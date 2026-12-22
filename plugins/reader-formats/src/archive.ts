@@ -21,7 +21,7 @@ const u64 = (buffer: Buffer, at: number): number => {
   return Number(value);
 };
 
-export const MAX_ENTRIES = 100000;
+const MAX_ENTRIES = 100000;
 const MAX_CENTRAL_DIRECTORY = 64 * 1024 * 1024;
 
 export const entryPath = (path: string): string => path.replace(/^\.?\//u, "");

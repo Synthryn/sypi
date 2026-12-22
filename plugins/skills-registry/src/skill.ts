@@ -10,7 +10,7 @@ export const isSkillName = (value: unknown): value is string =>
   value === value.toLowerCase() &&
   NAME.test(value);
 
-export const MAX_FILES = 64;
+const MAX_FILES = 64;
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_PACKAGE_BYTES = 1024 * 1024;
 const MAX_DEPTH = 3;
@@ -35,7 +35,7 @@ export interface Problem {
   readonly reason: string;
 }
 
-export function digestOf(files: readonly PackageFile[]): string {
+function digestOf(files: readonly PackageFile[]): string {
   const hash = createHash("sha256");
   for (const file of files.toSorted((a, b) => (a.path < b.path ? -1 : 1)))
     hash.update(`${file.path}\0${createHash("sha256").update(file.bytes).digest("hex")}\n`);
@@ -55,7 +55,7 @@ export function safeRelative(path: string): boolean {
 }
 
 /** The top-level `key: value` pairs of a SKILL.md header; handles quotes and `>`/`|` blocks. */
-export function frontmatter(text: string): Record<string, string> | undefined {
+function frontmatter(text: string): Record<string, string> | undefined {
   const match = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/u.exec(text);
   if (!match?.[1]) return undefined;
   const out: Record<string, string> = {};

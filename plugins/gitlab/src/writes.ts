@@ -6,19 +6,16 @@ import { clipLine } from "@synthryn/sypi/sdk/host";
 /** A change the user must approve before anything is sent. */
 export interface Staged {
   readonly action: string;
-  /** Where it goes and how: the project, the thing and the request. */
   readonly target: string;
   /** Exactly the text that is sent, or what the request does. */
   readonly preview: string;
-  /** Sends exactly what the preview shows; returns what happened, in words. */
   readonly run: (api: Gitlab) => Promise<string>;
 }
 export const WRITES = ["gitlab_comment", "gitlab_mr_create"];
 /** The longest comment the plugin sends; the host takes a request body of 16 KiB, JSON escapes included. */
-export const MAX_BODY = 8000;
+const MAX_BODY = 8000;
 const BODY_BYTES = 15_000;
 
-/** A comment on a merge request or an issue, after looking the thing up so the card names it. */
 export async function describeComment(
   api: Gitlab,
   project: string,
@@ -40,7 +37,6 @@ export async function describeComment(
   return {
     action: `Comment on ${mark(kind, iid)}`,
     target: `${project} · ${mark(kind, iid)} ${clipLine(found.title, 120)} · POST ${base}/projects/…/${route}/${iid}/notes`,
-    // The exact text GitLab will receive, not a summary.
     preview: text,
     run: async (client) => {
       const id = await client.comment(project, kind, iid, text);
@@ -49,7 +45,6 @@ export async function describeComment(
   };
 }
 
-/** Running a failed job again. */
 export function describeRetry(project: string, pipeline: number, found: Job, base: string): Staged {
   if (found.status !== "failed")
     throw new GitlabError(`Job ${found.id} is ${found.status}; only a failed job is retried.`);
@@ -64,7 +59,6 @@ export function describeRetry(project: string, pipeline: number, found: Job, bas
   };
 }
 
-/** What a merge request needs from the workspace: its branch, its origin project, and a way to run git there. */
 export interface Checkout {
   readonly branch: string | undefined;
   readonly origin: () => string | undefined;
@@ -82,7 +76,7 @@ const branchName = (value: string | undefined, what: string): string | undefined
 };
 
 /** A merge request from a branch; when the branch is not on the remote the card pushes it first. */
-export async function describeMergeRequest(
+async function describeMergeRequest(
   args: Args,
   api: Gitlab,
   project: string,

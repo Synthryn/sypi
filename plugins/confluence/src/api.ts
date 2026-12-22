@@ -59,7 +59,6 @@ export interface Found<T> {
   /** True when the host cut the response at its size cap, so some rows are missing. */
   readonly truncated: boolean;
 }
-/** A page as Confluence sends it: the body in one representation. */
 export interface RawPage {
   readonly id: string;
   readonly title: string;
@@ -100,7 +99,6 @@ export class Confluence {
     private readonly http: Transport,
   ) {}
 
-  /** Runs one request; returns the parsed body, the raw text and whether the response was cut short. */
   async call(
     method: HttpRequest["method"],
     path: string,
@@ -158,7 +156,6 @@ export class Confluence {
     return `${this.site}/wiki${webui || `/pages/viewpage.action?pageId=${id}`}`;
   }
 
-  /** Content matching a CQL query, newest first unless the query orders it. */
   async search(cql: string, limit: number): Promise<Found<Hit>> {
     const { data, truncated } = await this.call(
       "GET",
@@ -196,7 +193,6 @@ export class Confluence {
     };
   }
 
-  /** The spaces the account can see, by name. */
   async listSpaces(limit: number): Promise<Found<Space>> {
     const { data, truncated } = await this.call(
       "GET",

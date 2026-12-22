@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-export type Outcome = "quiet" | "alert" | "failed" | "skipped";
+type Outcome = "quiet" | "alert" | "failed" | "skipped";
 
 export interface Entry {
   readonly at: number;

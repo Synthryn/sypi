@@ -9,7 +9,7 @@ const STYLES: Readonly<Record<Language, readonly string[]>> = {
   go: ["godoc"],
   rust: ["rustdoc"],
 };
-export type Style = Readonly<Record<Language, string>>;
+type Style = Readonly<Record<Language, string>>;
 
 /** Package settings: the comment style of each language, how much one run touches and what the panel says. */
 export interface Configuration {

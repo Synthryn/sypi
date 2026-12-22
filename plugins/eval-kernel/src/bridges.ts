@@ -16,7 +16,6 @@ export interface EffectResult {
 }
 export type Run = (effect: PluginHostEffectSpec, signal: AbortSignal) => Promise<EffectResult>;
 
-/** What a cell's bridge calls used; model calls are the ones that cost tokens. */
 export interface Spend {
   tools: number;
   agents: number;
@@ -60,7 +59,6 @@ const role = (value: unknown, fallback: Role): Role => {
   return found;
 };
 
-/** Runs `work` over `items`, at most `limit` at a time; each result is in its item's place. */
 async function pool<T, R>(
   items: readonly T[],
   limit: number,
@@ -111,7 +109,6 @@ export function createBridge(
   let used = 0;
   let active = 0;
   const waiters: (() => void)[] = [];
-  /** Counts `n` calls against the cell's cap. */
   const count = (n: number) => {
     if (used + n > config.bridgeMaxCalls)
       throw new Error(
@@ -403,7 +400,6 @@ export function createBridge(
   };
 }
 
-/** The value of a completed effect, or a thrown refusal that names why not. */
 function valueOf(done: EffectResult): unknown {
   if (done.status !== "completed") throw new Error(done.reason ?? done.status);
   return done.value;
@@ -413,7 +409,6 @@ const tokens = (s: Spend) => s.inputTokens + s.outputTokens;
 const cost = (s: Spend) => (s.costMicroUsd > 0 ? `, $${(s.costMicroUsd / 1e6).toFixed(4)}` : "");
 const plain = (value: unknown) => (typeof value === "string" ? value : "");
 
-/** One line the cell result carries so the person sees what the calls cost. */
 export function spendLine(spend: Spend, session: Spend): string {
   const calls = spend.tools + spend.agents + spend.modelCalls;
   if (calls === 0) return "";

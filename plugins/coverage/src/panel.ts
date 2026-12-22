@@ -33,7 +33,7 @@ const ID_BYTES = 240;
 const bytes = (value: string) => Buffer.byteLength(value);
 const BUDGET = 56_000;
 
-export const toneOf = (stats: Stats, config: Configuration): Tone =>
+const toneOf = (stats: Stats, config: Configuration): Tone =>
   stats.total === 0
     ? "neutral"
     : stats.covered * 100 >= config.goodPercent * stats.total
@@ -42,7 +42,7 @@ export const toneOf = (stats: Stats, config: Configuration): Tone =>
         ? "warning"
         : "danger";
 
-export const glyphOf = (stats: Stats, config: Configuration): string => {
+const glyphOf = (stats: Stats, config: Configuration): string => {
   const tone = toneOf(stats, config);
   return tone === "success"
     ? config.goodGlyph
@@ -74,7 +74,7 @@ const ago = (ms: number): string => {
 };
 
 /** The composer text of the ask button, the ranges cut so the button's id fits. */
-export function question(file: FileCoverage, config: Configuration): string {
+function question(file: FileCoverage, config: Configuration): string {
   const all = uncovered(file).ranges;
   const make = (ranges: string) =>
     fill(config.askTemplate, {

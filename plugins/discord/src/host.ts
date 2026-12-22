@@ -19,7 +19,6 @@ const USER_AGENT = "DiscordBot (sypi-discord, 0.1.0)";
 const NO_TOKEN =
   "No Discord bot token is stored for receiving messages. Enter it under Settings → Plugins → Package secrets → Discord bot token.";
 
-/** What the plugin asks the host for: admitted effects, the package settings and network requests. */
 export class Host {
   private readonly cache = new Map<string, Configuration | null>();
   constructor(
@@ -27,7 +26,6 @@ export class Host {
     readonly request: Request,
   ) {}
 
-  /** Admits and runs one effect. */
   async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
@@ -89,7 +87,6 @@ export class Host {
     return config;
   }
 
-  /** The destination that covers `url` for `method`: the longest matching prefix wins. */
   static destination(config: Configuration, method: HttpRequest["method"], url: string) {
     return config.destinations
       .filter((entry) => entry.method === method && url.startsWith(entry.url))

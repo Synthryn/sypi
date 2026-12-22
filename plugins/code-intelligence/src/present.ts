@@ -235,7 +235,6 @@ interface Symbol {
   container: string;
 }
 
-/** The workspace's symbols as a file tree: file, then containing symbol, then the symbol itself. */
 function symbols(raw: unknown, ws: Workspace): Obj {
   const found = list(raw).flatMap((item): Symbol[] => {
     const symbol = obj(item);
@@ -289,7 +288,6 @@ function symbols(raw: unknown, ws: Workspace): Obj {
 
 const HOVER_CHARS = 8000;
 
-/** The text of a hover part: a string, marked-up content or a list of either. */
 function hoverText(part: unknown): string {
   if (typeof part === "string") return part;
   if (Array.isArray(part)) return part.map(hoverText).filter(Boolean).join("\n\n");
@@ -297,7 +295,6 @@ function hoverText(part: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-/** A hover from the bundled service (`contents` is already text) or a server's marked-up answer. */
 function hover(raw: unknown): Obj {
   const found = hoverText(obj(raw)?.["contents"]).trim();
   return {
@@ -361,10 +358,9 @@ function refactors(raw: unknown): Obj {
   };
 }
 
-/** A tool's raw answer as the typed result the cards draw (search matches, table, tree or diff). */
 export function present(
   method: string,
-  input: Request & { file?: string },
+  input: Request,
   raw: unknown,
   workspace: string,
   snippetLines = DEFAULT_LIMITS.snippetLines,

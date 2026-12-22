@@ -11,22 +11,18 @@ export interface Destination {
   readonly url: string;
 }
 
-/** Package settings: the consented destinations (written by the guided setup) and every choice about what is shown and kept. */
 export interface Configuration {
   readonly destinations: readonly Destination[];
   /** Where each registry is: the public ones, or a mirror (npm metadata, npm files, docs.rs, PyPI JSON, pkg.go.dev). */
   readonly registries: Registries;
   /** Where documentation comes from: local files first and the registries only when they have none (auto), only local, only registries. */
   readonly source: Source;
-  /** Characters of a section one `docs.read` returns. */
   readonly readChars: number;
-  /** Sections a search lists. */
   readonly searchResults: number;
   /** Characters of the text shown around a match. */
   readonly snippetChars: number;
   /** Sections listed in an outline and in the panel. */
   readonly sectionsShown: number;
-  /** Lines of a section the panel shows. */
   readonly panelLines: number;
   /** Workspace dependencies listed in a resolve result and in the panel. */
   readonly depsShown: number;
@@ -34,15 +30,10 @@ export interface Configuration {
   readonly manifestDepth: number;
   /** Whether type declarations, crate and package docs in source count as documentation besides the README. */
   readonly includeTypes: boolean;
-  /** Bytes read from one local file. */
   readonly localFileBytes: number;
-  /** Bytes the registry cache may hold in the data folder. */
   readonly cacheMaxBytes: number;
-  /** Cached registry answers kept. */
   readonly cacheMaxEntries: number;
-  /** Hours a cached registry answer is used before it is fetched again. */
   readonly cacheTtlHours: number;
-  /** Seconds one registry request may take. */
   readonly timeoutSeconds: number;
 }
 

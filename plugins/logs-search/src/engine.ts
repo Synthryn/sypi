@@ -1,4 +1,3 @@
-import { type PluginHostJson, toHostJson } from "@synthryn/sypi/sdk/host";
 import { display, Refusal, sinceOf } from "./cli.ts";
 import { LEVELS, type Configuration, type Source } from "./config.ts";
 import { parseLine, redactor, type Level } from "./parse.ts";
@@ -6,7 +5,6 @@ import { blank, shape, type Result } from "./result.ts";
 import { admits, matcher, search, type Found } from "./search.ts";
 import { followArgv, gather, filesOf, type Chunk } from "./sources.ts";
 
-/** What a search call says; every field is optional. */
 export interface Ask {
   source?: string;
   query?: string;
@@ -36,14 +34,12 @@ function compile(text: string): RegExp {
   }
 }
 
-/** Reads the configured sources in the workspace and searches them. */
 export class Engine {
   constructor(
     readonly workspace: string,
     private readonly clock: () => number = Date.now,
   ) {}
 
-  /** The sources a call names: one by name, `all`, or the first when it says nothing. */
   pick(config: Configuration, name: string | undefined): Source[] {
     if (!config.enabled) throw new Refusal("The logs-search plugin is turned off in its settings.");
     const [first] = config.sources;
@@ -124,7 +120,6 @@ export class Engine {
     return { result, found, sources: names };
   }
 
-  /** What `logs.sources` lists. */
   async list(config: Configuration): Promise<Result> {
     if (!config.enabled) throw new Refusal("The logs-search plugin is turned off in its settings.");
     const rows: string[][] = [];
@@ -146,7 +141,6 @@ export class Engine {
     });
   }
 
-  /** The command a tail runs and the filter its output passes through. */
   async tail(
     config: Configuration,
     ask: Ask,
@@ -176,5 +170,3 @@ export class Engine {
     return { argv, shown: display(argv), source, filter };
   }
 }
-
-export const json = (value: Result): PluginHostJson => toHostJson(value);

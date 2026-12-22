@@ -39,7 +39,6 @@ const USAGE =
   "Use /migrate, /migrate apply, /migrate rollback or /migrate create <name> (add --confirm-production for a production database)";
 const CONFIRM = "--confirm-production";
 
-/** The tools, the /migrate command and its panel. */
 export class Consumer {
   private readonly configs = new Map<string, Configuration>();
   private readonly revisions = new Map<string, string>();
@@ -59,23 +58,20 @@ export class Consumer {
   ) {
     jobs.onOutput = (job, text) => this.hostJobs?.output(job.id, text);
     jobs.onEnd = (job) => {
-      // The status says something different now.
       this.scanner.invalidate();
       this.hostJobs?.end(job);
     };
   }
 
-  /** Lets runs show in the host's Jobs tray: `notify` sends the host a report on a job. */
   attachHost(notify: Notify): void {
     this.hostJobs = new HostJobs(notify);
   }
 
-  /** The person stopped a run in the host's Jobs tray. */
   stopFromHost(id: string): void {
     this.jobs.stop(id);
   }
 
-  /** Puts a started job in the host's Jobs tray; a host that refuses it leaves the job as it was. */
+  /** A host that refuses the job leaves it running as it was. */
   private async show(occurrenceId: string, id: string, config: Configuration) {
     const host = this.hostJobs;
     const job = this.jobs.get(id);
@@ -88,7 +84,6 @@ export class Consumer {
     }
   }
 
-  /** The package settings admitted for the occurrence, read once per configuration revision. */
   async settings(occurrenceId: string, scope: { readonly configRevision: string }) {
     const known = this.configs.get(scope.configRevision);
     if (known) return known;
@@ -187,8 +182,7 @@ export class Consumer {
     this.revisions.set(key, revision);
   }
 
-  /** The panel's own scan: a failing tool must still draw a panel saying so. */
-  private async show_panel(
+  private async showPanel(
     occurrenceId: string,
     scope: PluginHostScope,
     config: Configuration,
@@ -200,11 +194,10 @@ export class Consumer {
     await this.publish(occurrenceId, scope, config, scan, notice);
   }
 
-  /** Draws the panel again after a run changed what it tells, if the person has it open. */
   private async refreshPanel(occurrenceId: string, scope: PluginHostScope, config: Configuration) {
     if (!this.views.has(scope.sessionId)) return;
     try {
-      await this.show_panel(occurrenceId, scope, config, "");
+      await this.showPanel(occurrenceId, scope, config, "");
     } catch {
       // The command already ran; a stale panel must not turn its result into a failure.
     }
@@ -312,11 +305,10 @@ export class Consumer {
       notice = `Migration ${verb} started: approve it when asked, and its result lands in the conversation.`;
     } else view.offset = null;
     if (!config.enabled) throw new Error(OFF);
-    await this.show_panel(occurrenceId, scope, config, notice);
+    await this.showPanel(occurrenceId, scope, config, notice);
     return { status: notice === "" ? "shown" : "started" };
   }
 
-  /** A choice, a typed name or a press in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
@@ -338,7 +330,7 @@ export class Consumer {
       notice =
         "Your client does not run package buttons for the message: turn on Plugins > Buttons that fill the message.";
     else notice = "That action is no longer available.";
-    await this.show_panel(occurrenceId, scope, config, notice, force);
+    await this.showPanel(occurrenceId, scope, config, notice, force);
     return { status: notice.slice(0, 256) };
   }
 }

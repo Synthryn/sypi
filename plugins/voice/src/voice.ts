@@ -42,6 +42,15 @@ type Cached = Resolved & { readonly configRevision: string; readonly loaded: boo
 export class Voice {
   private readonly cache = new Map<string, Cached>();
   private readonly announced = new Set<string>();
+  /** The last assistant message of each session's running turn, spoken when the run settles in `yield` mode. */
+  private readonly unspoken = new Map<string, string>();
+  private readonly talk: Talk;
+  /** The newest call seen: the panel of a running conversation is redrawn with it. */
+  private current: Invocation | undefined;
+  private dictated = 0;
+  /** The model download in progress, if any; its last outcome stays until the next press. */
+  private fetching = false;
+  private fetched: string | undefined;
 
   constructor(
     private readonly host: Host,
@@ -65,15 +74,6 @@ export class Voice {
       return true;
     };
   }
-
-  private dictated = 0;
-  /** The model download in progress, if any; its last outcome stays until the next press. */
-  private fetching = false;
-  private fetched: string | undefined;
-
-  private readonly talk: Talk;
-  /** The newest call seen: the panel of a running conversation is redrawn with it. */
-  private current: Invocation | undefined;
 
   /** shortcut: redraws with the last occurrence seen, which lapses after about a minute; a later event or command redraws once more. */
   private refresh(): void {
@@ -115,9 +115,6 @@ export class Voice {
     }
     return { config: cached.config, auto: effective(cached.config, cached.state) };
   }
-
-  /** The last assistant message of each session's running turn, spoken when the run settles in `yield` mode. */
-  private readonly unspoken = new Map<string, string>();
 
   private say(
     config: Settings,

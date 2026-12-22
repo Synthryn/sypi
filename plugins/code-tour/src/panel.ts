@@ -38,14 +38,14 @@ export interface PanelState {
 export const FIELD_BYTES = 4000;
 
 /** One dot per step: passed, current, to come, or stale. */
-export function dots(count: number, index: number, stale: readonly string[]): string {
+function dots(count: number, index: number, stale: readonly string[]): string {
   return Array.from({ length: count }, (_, at) =>
     (stale[at] ?? "") !== "" ? "⚠" : at === index ? "◉" : at < index ? "●" : "○",
   ).join(" ");
 }
 
 /** A note's markdown as plain words: the panel draws text, so emphasis marks would show as typed. */
-export const plain = (markdown: string) =>
+const plain = (markdown: string) =>
   markdown
     .replace(/^```.*$/gmu, "")
     .replace(/^#{1,6}\s+/gmu, "")
@@ -172,7 +172,6 @@ function stepNodes(state: PanelState, tour: Tour): Node[] {
   return nodes;
 }
 
-/** The /tour-code panel: the tour list, a step of a tour, or the form that records a step. */
 export function panelChildren(state: PanelState): Node[] {
   const nodes: Node[] = [];
   if (state.notice !== "") nodes.push(text("notice", state.notice));

@@ -22,7 +22,7 @@ afterEach(() => boxes.splice(0).forEach((d) => rmSync(d, { recursive: true, forc
 const instance = { instanceId: "i", profileId: "p" } as unknown as PluginHostInstance;
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/** A workspace whose metric is `node metric.mjs`: it prints the number in score.txt (or what `out` says). */
+/** A workspace whose metric is `node metric.mjs`: it prints the number in score.txt. */
 function app(settings: Record<string, unknown> = {}, files: Record<string, string> = {}) {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-ratchet-")));
   boxes.push(root);
@@ -108,7 +108,7 @@ it("restores a deleted file and reports a new one it cannot delete", async () =>
 
 it("does not restore a file the metric command itself rewrote", async () => {
   const t = app(
-    { ratchetCommand: "node metric.mjs" },
+    {},
     {
       "metric.mjs":
         'import {readFileSync,writeFileSync} from "node:fs"; writeFileSync("cache.txt", String(Math.random())); console.log(readFileSync("score.txt","utf8"));',

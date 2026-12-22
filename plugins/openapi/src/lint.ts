@@ -1,6 +1,6 @@
 import { isObj, pointer, unescape, type Obj, type Spec } from "./spec.ts";
 
-export type Severity = "error" | "warning";
+type Severity = "error" | "warning";
 export interface Issue {
   readonly severity: Severity;
   readonly code: string;

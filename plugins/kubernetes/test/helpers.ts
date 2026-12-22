@@ -16,7 +16,8 @@ import type {
   PluginHostScope,
 } from "@synthryn/sypi/sdk/host";
 import type { Card } from "../src/card.ts";
-import { Consumer, type Request } from "../src/consumer.ts";
+import { Consumer } from "../src/consumer.ts";
+import type { Request } from "../src/host.ts";
 import type { Node } from "../src/panel.ts";
 
 const boxes: string[] = [];
@@ -162,7 +163,6 @@ export const FIXTURES: Record<string, unknown> = {
   current: "dev\n",
 };
 
-/** The workspace folder with the fake kubectl and its fixtures written in. */
 export function cluster(fixtures: Record<string, unknown> = {}): { dir: string; kubectl: string } {
   const dir = folder();
   const bin = join(dir, "bin");
@@ -182,7 +182,6 @@ export function cluster(fixtures: Record<string, unknown> = {}): { dir: string; 
   return { dir, kubectl };
 }
 
-/** Every kubectl call so far, as its argument list. */
 export const calls = (dir: string): string[][] => {
   try {
     return readFileSync(join(dir, "bin", "calls.log"), "utf8")
@@ -294,20 +293,17 @@ export function app(dir: string, kubectl: string, config: Record<string, unknown
     panels,
     statuses,
     latest,
-    /** A tool call; the card it returns, or the refusal as a rejected promise. */
     call: (tool: string, input: unknown, signal?: AbortSignal) =>
       consumer.invoke("occ", scope(), tool, input as never, signal) as unknown as Promise<Card>,
     command: (text?: string) => consumer.command("occ", scope("panel"), text),
     press: (nodeId: string) => act(nodeId, { kind: "press" }),
     choose: (nodeId: string, optionId: string) => act(nodeId, { kind: "choice", optionId }),
     type: (nodeId: string, text: string) => act(nodeId, { kind: "input", text }),
-    /** A committed message: refreshes the status segment. */
     message: () =>
       consumer.observe({
         occurrenceId: "occ",
         event: { phase: "message.committed", context: { kind: "operation", scope: scope() } },
       } as unknown as PluginHostMethodMap["plugin.observe"]["params"]),
-    /** The next model request of a run. */
     request: (run: string) =>
       consumer.hook("occ", {
         phase: "model.before_request",
@@ -325,7 +321,6 @@ export function app(dir: string, kubectl: string, config: Record<string, unknown
 }
 export type Harness = ReturnType<typeof app>;
 
-/** The refusal message of a call that must fail. */
 export async function refusal(call: Promise<unknown>): Promise<string> {
   const failed = await call.then(
     () => undefined,
@@ -335,7 +330,6 @@ export async function refusal(call: Promise<unknown>): Promise<string> {
   return failed.message;
 }
 
-/** A workspace with a manifest file. */
 export function manifest(
   dir: string,
   name = "web.yaml",

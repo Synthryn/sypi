@@ -66,7 +66,6 @@ const exit = (code: number) => {
   process.exit(code);
 };
 let initialized: Promise<void>;
-// Running calls by invocation id, so plugin.cancel can stop the cell.
 const running = new Map<string, AbortController>();
 
 async function handle(frame: PluginHostRequest) {

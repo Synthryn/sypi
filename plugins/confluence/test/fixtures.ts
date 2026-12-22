@@ -1,7 +1,4 @@
-/**
- * A fake Confluence Cloud (REST v2 and v1 search), shared by the unit harness and
- * scripts/qualify/fake-confluence.mjs through `createServer`.
- */
+/** A fake Confluence Cloud (REST v2 and v1 search). */
 export const SITE = "https://acme.atlassian.net";
 export const ENG = "100001";
 export const DOCS = "100002";

@@ -42,7 +42,6 @@ export interface PanelInput {
   readonly progress: Progress | undefined;
   readonly running: boolean;
   readonly elapsedMs: number;
-  /** The finished report. */
   readonly report: Pick<Result, "consolidated" | "summary"> | undefined;
   readonly savedPath: string | undefined;
   readonly saved: readonly Saved[];

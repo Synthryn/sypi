@@ -1,10 +1,9 @@
 import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
-import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { IDLE } from "./consumer.ts";
 import { VIEWS } from "./publish.ts";
 
-export const ACTION = {
+const ACTION = {
   id: "containers-action",
   inputContract: "json-v1",
   outputContract: "json-v1",
@@ -12,9 +11,6 @@ export const ACTION = {
 export const HOOK = "containers-status-hook";
 export const COMMAND = "containers";
 
-const hookPhase: PluginTransformInput["phase"] = "model.before_request";
-
-/** The consumer finds a registration by its contribution id. */
 export const declarations: readonly ContributionDescriptor[] = [
   // Bundled manifest JSON; manifest-contract.ts validates every declaration in the plugin tests.
   ...(manifest.tools as readonly ContributionDescriptor[]),
@@ -29,7 +25,7 @@ export const declarations: readonly ContributionDescriptor[] = [
   {
     kind: "transforming-hook",
     contributionId: HOOK,
-    phase: hookPhase,
+    phase: "model.before_request",
     handler: { id: HOOK, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
   },
   {

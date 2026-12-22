@@ -7,20 +7,19 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
 } from "@synthryn/sypi/sdk/host";
-import { Consumer, type Request } from "../src/consumer.ts";
+import { Consumer } from "../src/consumer.ts";
+import type { Request } from "../src/host.ts";
 import { everything, type Drawn, type Node } from "../src/nodes.ts";
 
 const boxes: string[] = [];
 export const cleanup = () =>
   boxes.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 
-/** A one-pixel PNG. */
 export const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
 );
 
-/** A throwaway workspace holding the given files (text, or bytes). */
 export function project(files: Record<string, string | Buffer>): string {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-docs-preview-")));
   boxes.push(root);
@@ -47,7 +46,6 @@ export interface Options {
   readonly drawn?: Drawn;
 }
 
-/** A consumer over a fake host: settings come from `config`; published panels and effects are collected. */
 export function app(root: string, config: unknown = null, options: Options = {}) {
   const panels: Node[][] = [];
   const fallbacks: string[] = [];

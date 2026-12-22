@@ -5,7 +5,7 @@ import { isRecord } from "@synthryn/sypi/sdk/host";
 export const PROJECT_FILE = ".sypi/lsp.json";
 const MAX_BYTES = 65536;
 
-export interface ProjectServer {
+interface ProjectServer {
   command: string;
   args: string[];
 }

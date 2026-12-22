@@ -9,12 +9,11 @@ import { RANK } from "./semver.ts";
 
 export type Args = { readonly [key: string]: PluginHostJson };
 
-/** A tool call's arguments checked against what its schema allows. */
 export function argumentsOf(input: PluginHostJson, allowed: readonly string[]): Args {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Refusal("Invalid input");
   if (Object.keys(input).some((key) => !allowed.includes(key))) throw new Refusal("Invalid input");
-  // Checked above to be a plain object; `Array.isArray` does not narrow a readonly array away.
+  // `Array.isArray` does not narrow a readonly array away, hence the cast.
   return input as Args;
 }
 
@@ -132,7 +131,6 @@ export const countOf = (items: readonly Outdated[]): Record<Jump, number> => ({
   patch: items.filter((item) => item.jump === "patch").length,
 });
 
-/** The scan as the table card reads it: one row per outdated package, then the audit-only findings. */
 export function listResult(
   scan: Scan,
   query: Query,
@@ -199,14 +197,12 @@ export function resolve(scan: Scan, ref: string): Outdated | undefined {
   return named[0];
 }
 
-/** How long a run took, as people say it: 0.4 s, 12 s, 3 min 5 s. */
-export function span(ms: number): string {
+function span(ms: number): string {
   if (ms < 10_000) return `${(ms / 1000).toFixed(1)} s`;
   const seconds = Math.round(ms / 1000);
   return seconds < 120 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }
 
-/** The upgrade-result card: one job's state and the end of its output. */
 export function jobResult(job: Job, item: Outdated, version: string, now: number): PluginHostJson {
   const duration = Math.min((job.endedAt ?? now) - job.startedAt, 86_400_000);
   const how =

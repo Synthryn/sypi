@@ -38,4 +38,6 @@ export const declarations: readonly ContributionDescriptor[] = [
     ...(phase === "message.committed" ? { includeText: true as const } : {}),
   })),
 ];
+/** Where the view and the first observer sit in `declarations`. */
 export const VIEW = 1 + manifest.commands.length;
+export const FIRST_OBSERVER = VIEW + 1 + HOOKS.length;

@@ -13,7 +13,7 @@ interface Entry {
 }
 
 /** True when the text holds a secret the redactor would hide, or already had one hidden by the host. */
-export const holdsSecret = (text: string): boolean =>
+const holdsSecret = (text: string): boolean =>
   text.includes("[redacted") || redactor.text("log", text) !== text;
 
 /**

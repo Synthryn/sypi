@@ -117,7 +117,6 @@ export class Consumer {
     await this.publish(occurrenceId, scope, session, config).catch(report);
   }
 
-  /** Links the session to an issue (or drops the link) and updates the status line. */
   private async link(
     occurrenceId: string,
     api: Jira,
@@ -157,7 +156,6 @@ export class Consumer {
     };
   }
 
-  /** Runs a query and keeps its results for the panel. */
   private async search(
     api: Jira,
     config: Configuration,
@@ -170,7 +168,6 @@ export class Consumer {
     session.notice = "";
   }
 
-  /** Runs a tool or the /jira command; the host has already admitted this occurrence. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -213,7 +210,6 @@ export class Consumer {
     return result.output;
   }
 
-  /** `/jira` shows my issues; the other forms search, open, change or link (see USAGE). */
   private async command(
     occurrenceId: string,
     scope: PluginHostScope,

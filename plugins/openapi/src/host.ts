@@ -13,7 +13,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
-/** What the plugin asks the host for: admitted effects, the package settings and the installed tools. */
 export class Host {
   private readonly cache = new Map<string, Configuration>();
   constructor(

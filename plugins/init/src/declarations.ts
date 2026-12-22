@@ -1,12 +1,12 @@
 import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 
-export const commandHandler = { id: "init", inputContract: "json-v1", outputContract: "json-v1" };
-export const actionHandler = {
+const commandHandler = { id: "init", inputContract: "json-v1", outputContract: "json-v1" };
+const actionHandler = {
   id: "init-action",
   inputContract: "json-v1",
   outputContract: "json-v1",
 };
-export const IDLE = "Use /init to draft the project instructions file for this workspace.";
+const IDLE = "Use /init to draft the project instructions file for this workspace.";
 // A view's required interactions must be exactly the node kinds it draws, so the registered
 // placeholder draws all five and each published phase declares only what it uses.
 export const INTERACTIONS = ["group", "text", "diff", "input", "button"] as const;

@@ -7,7 +7,7 @@ import { createGunzip } from "node:zlib";
 const BLOCK = 512;
 const PREFIX = "package/lib/";
 /** The compiler is ~26 MB; these caps stop a hostile or corrupt archive long before memory or disk matter. */
-export const EXTRACT_LIMITS = {
+const EXTRACT_LIMITS = {
   entryBytes: 64 * 1024 * 1024,
   totalBytes: 160 * 1024 * 1024,
   entries: 2000,

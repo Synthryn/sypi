@@ -1,12 +1,12 @@
 import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 
-export const commandHandler = { id: "review", inputContract: "json-v1", outputContract: "json-v1" };
-export const actionHandler = {
+const commandHandler = { id: "review", inputContract: "json-v1", outputContract: "json-v1" };
+const actionHandler = {
   id: "review-action",
   inputContract: "json-v1",
   outputContract: "json-v1",
 };
-export const IDLE =
+const IDLE =
   "Use /review to review your uncommitted changes; /review staged, /review commit <rev>, /review <base>, /review <path>, /review <ref1> <ref2> or /review <request> narrow, widen or steer it.";
 export const root = {
   kind: "group" as const,

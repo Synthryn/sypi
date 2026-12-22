@@ -20,7 +20,7 @@ export interface Section {
   readonly text: string;
 }
 
-export const slug = (title: string) =>
+const slug = (title: string) =>
   title
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "-")

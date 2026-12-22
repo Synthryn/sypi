@@ -81,14 +81,11 @@ async function handle(frame: PluginHostRequest) {
   running.set(p.invocationId, controller);
   try {
     if (!p.occurrenceId) throw new Error("Missing admitted occurrence");
+    if (p.handler.id !== RUN && p.handler.id !== INSTRUCTIONS) throw new Error("Unknown handler");
     const output =
       p.handler.id === RUN
         ? await codemode.run(p.occurrenceId, p.input, controller.signal)
-        : p.handler.id === INSTRUCTIONS
-          ? await codemode.instructions(p.occurrenceId, transformInput(p.input))
-          : (() => {
-              throw new Error("Unknown handler");
-            })();
+        : await codemode.instructions(p.occurrenceId, transformInput(p.input));
     send({
       jsonrpc: "2.0",
       id: frame.id,

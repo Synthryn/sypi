@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 
 /** Misspelt words with the checker's suggestions, best first. Correct words are absent. */
-export type Misspelt = Map<string, string[]>;
+type Misspelt = Map<string, string[]>;
 
 export interface Checker {
   readonly name: string;
@@ -42,7 +42,7 @@ for (const word of text.split("\\n")) {
 JSON.stringify(out);
 `;
 
-export const macChecker: Checker = {
+const macChecker: Checker = {
   name: "macOS",
   async check(words) {
     const out = await run("osascript", ["-l", "JavaScript", "-e", JXA], words.join("\n"));

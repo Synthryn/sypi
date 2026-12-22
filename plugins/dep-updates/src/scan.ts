@@ -65,7 +65,7 @@ const firstLine = (text: string) => text.trim().split("\n")[0]?.slice(0, 200) ??
 const globOf = (pattern: string) =>
   new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/gu, "\\$&").replaceAll("*", ".*")}$`, "u");
 
-export function ignored(config: Configuration, name: string): boolean {
+function ignored(config: Configuration, name: string): boolean {
   return config.ignore.some((pattern) => globOf(pattern).test(name));
 }
 

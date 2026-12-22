@@ -3,15 +3,15 @@ import { LEVELS, type Level } from "./cvss.ts";
 
 export const ECOSYSTEMS = ["node", "cargo", "python", "go"] as const;
 export type Ecosystem = (typeof ECOSYSTEMS)[number];
-export const MANAGERS = ["auto", "npm", "pnpm", "yarn"] as const;
+const MANAGERS = ["auto", "npm", "pnpm", "yarn"] as const;
 export const JUMPS = ["patch", "minor", "major"] as const;
 export type Jump = (typeof JUMPS)[number];
-export const TARGETS = ["latest", "wanted"] as const;
-export const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
+const TARGETS = ["latest", "wanted"] as const;
+const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
 export type Tone = (typeof TONES)[number];
 
 /** A consented endpoint: the folder prefix (or exact URL) a GET may reach. */
-export interface Destination {
+interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
   readonly method: string;
@@ -84,7 +84,7 @@ export interface Configuration {
   readonly kevUrl: string;
 }
 
-export const DEFAULTS: Configuration = {
+const DEFAULTS: Configuration = {
   enabled: true,
   ecosystems: ECOSYSTEMS,
   packageManager: "auto",

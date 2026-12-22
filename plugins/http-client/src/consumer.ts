@@ -18,7 +18,6 @@ import { adhocKey, savedKey, StoreError, type Run, type Store } from "./store.ts
 type Json = PluginHostJson;
 const REQUEST = ["url", "headers", "body", "json", "collection", "vars"];
 
-/** The tools and the /http command; the panel and its buttons are `Panel`'s. */
 export class Consumer {
   constructor(
     private readonly host: Host,

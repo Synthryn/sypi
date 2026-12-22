@@ -67,7 +67,6 @@ export interface Box {
   calls(): string[];
 }
 
-/** A throwaway workspace with fixture logs and fake programs in its bin folder. */
 export function project(files: Record<string, string> = {}): Box {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-logs-")));
   boxes.push(root);
@@ -192,7 +191,6 @@ export function app(
   };
 }
 
-/** Polls until the condition holds. */
 export async function until(condition: () => boolean, ms = 4000) {
   const end = Date.now() + ms;
   while (!condition()) {

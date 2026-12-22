@@ -50,7 +50,6 @@ export function approvalNodes(staged: Staged, spec: string, drawn: Drawn): Node 
   ]);
 }
 
-/** What the server answered: status, timing, headers and the body, cut to what fits. */
 export function replyNodes(reply: Reply, config: Configuration, drawn: Drawn, scale: number): Node {
   const phrase = STATUS_CODES[reply.status];
   const headers = Object.entries(reply.headers).slice(0, MAX_HEADERS);

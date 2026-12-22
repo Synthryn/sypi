@@ -14,19 +14,19 @@ import { basename, dirname, join, posix, sep } from "node:path";
 /** A refused or unanswerable request; its message is what the model reads. */
 export class VaultError extends Error {}
 
-export interface Link {
+interface Link {
   /** The target as written, without alias or heading. */
   readonly target: string;
   /** Path of the note it reaches, or undefined when no note matches. */
   readonly to: string | undefined;
   readonly line: number;
 }
-export interface Task {
+interface Task {
   readonly line: number;
   readonly done: boolean;
   readonly text: string;
 }
-export interface Heading {
+interface Heading {
   readonly line: number;
   readonly level: number;
   readonly text: string;
@@ -99,7 +99,7 @@ const TAG = /(?<![\p{L}\p{N}_/#&\\])#([\p{L}\p{N}_\-/]+)/gu;
 const WIKI = /!?\[\[([^\]\n]+?)\]\]/gu;
 const MARKDOWN = /(?<!!)\[[^\]\n]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/gu;
 
-export function parse(path: string, text: string, mtimeMs: number): Note {
+function parse(path: string, text: string, mtimeMs: number): Note {
   const lines = text.split(/\r?\n/u);
   const { properties, end } = front(lines);
   const body = mask(lines, end);

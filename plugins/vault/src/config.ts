@@ -13,7 +13,7 @@ export interface Configuration {
   readonly maxNoteBytes: number;
 }
 
-export const DEFAULTS: Configuration = {
+const DEFAULTS: Configuration = {
   vaults: [],
   dailyFolder: "",
   maxNotes: 20000,

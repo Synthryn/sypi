@@ -19,7 +19,7 @@ export interface Tour {
   readonly steps: readonly Step[];
 }
 
-export const MAX_STEPS = 40;
+const MAX_STEPS = 40;
 /** The most one approved `workspace.write` holds. */
 export const WRITE_LIMIT = 24 * 1024;
 const READ_LIMIT = 1_048_576;
@@ -127,7 +127,7 @@ interface FileText {
 }
 
 /** The text of a regular file that really lies inside the workspace; throws a TourError otherwise. */
-export function readInside(workspace: string, label: string): FileText {
+function readInside(workspace: string, label: string): FileText {
   let real: string;
   try {
     real = realpathSync(resolve(workspace, label));

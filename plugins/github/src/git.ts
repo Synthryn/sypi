@@ -52,7 +52,7 @@ export function originRepository(workspace: string, host: string): string | unde
 }
 
 /** Runs one git command with an argv array (never a shell) in the workspace; the text is git's own words. */
-export function runGit(
+function runGit(
   command: string,
   argv: readonly string[],
   workspace: string,

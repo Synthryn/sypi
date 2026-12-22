@@ -5,11 +5,11 @@ import { promisify } from "node:util";
 import { childEnv } from "./bench.ts";
 
 const run = promisify(execFile);
-export const PREFIX = "autoresearch/";
+const PREFIX = "autoresearch/";
 /** Branch names: what `git check-ref-format` accepts without surprises, kept short. */
 const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/u;
 
-export const nameError = (name: string): string | undefined =>
+const nameError = (name: string): string | undefined =>
   NAME.test(name) ? undefined : "An experiment name is 1-40 characters: a-z, 0-9, - and _.";
 
 async function git(cwd: string, args: readonly string[]): Promise<string> {

@@ -46,6 +46,7 @@ export interface Task {
 
 const MAX_TASKS = 16;
 const PATCH_PREVIEW = 3000;
+const RESULT_PREVIEW = 6000;
 const AWAITS = 10;
 const GUIDANCE = "One level; parent joins; Stop cascades; no automatic resume.";
 /** Tells every child how to answer; kept short because it rides in every spawn. */
@@ -604,10 +605,8 @@ export async function delegate(
       if (probed.note !== "") answer += `\n${probed.note}`;
     }
     report(`${role.label} ${outcome}`);
-    {
-      const note = await pendingJobs(host, occurrenceId, child, config.pendingJobs);
-      if (note !== "") answer += `\n${note}`;
-    }
+    const note = await pendingJobs(host, occurrenceId, child, config.pendingJobs);
+    if (note !== "") answer += `\n${note}`;
     if (single) return `${role.label}: ${outcome}${abortNote(outcome)}; ${disclosure}\n${answer}`;
     let isolated = "";
     if (task.isolate) {
@@ -751,7 +750,6 @@ function describeChild(child: ChildWorkSnapshot, result: boolean): string {
     return `${head}\nNot finished, no result yet; its result arrives on its own. Collect with wait:true only when blocked.`;
   return `${head}\n[Untrusted child result]\n${clipTruncated(child.result?.text ?? "No result", RESULT_PREVIEW)}`;
 }
-const RESULT_PREVIEW = 6000;
 
 /** Reads the host's answer to `child.message`: how it was delivered and the child's state. */
 function expectDelivery(value: unknown): {

@@ -3,7 +3,7 @@ import manifest from "../sypi-plugin.json" with { type: "json" };
 import { IDLE } from "./consumer.ts";
 import { VIEWS } from "./publish.ts";
 
-export const ACTION = {
+const ACTION = {
   id: "logs-action",
   inputContract: "json-v1",
   outputContract: "json-v1",

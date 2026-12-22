@@ -17,7 +17,7 @@ export type Control = (
 const UNCHANGED: Outcome = { status: "unchanged" };
 
 /** One line naming a tool call the way the risky patterns and the advisor's summary read it. */
-export function labelOf(tool: PluginHookTool): string {
+function labelOf(tool: PluginHookTool): string {
   switch (tool.kind) {
     case "command":
       return `command ${[tool.executable, ...tool.argv].join(" ")}`;

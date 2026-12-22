@@ -40,7 +40,7 @@ export interface Asked {
 }
 export type Route = Reply | Failure | ((asked: Asked) => Reply | Failure);
 export interface Sent {
-  /** "GET /channels/1/messages", without the query. */
+  /** "GET /projects/1/issues", without the query. */
   readonly call: string;
   readonly destination: string;
   readonly url: string;
@@ -136,7 +136,6 @@ export interface HarnessOptions {
   /** Whether the client draws badges (default yes). */
   badges?: boolean;
 }
-/** A host that serves canned GitLab answers and records every effect the plugin asks for. */
 export function createHarness(options: HarnessOptions = {}) {
   const sent: Sent[] = [];
   const panels: { root: Node; required: string[] }[] = [];
@@ -295,7 +294,6 @@ export function createHarness(options: HarnessOptions = {}) {
     panel: () => flatten(latest()).join("\n").replaceAll(/ {2,}/gu, " "),
     nodes: () => all(latest()),
     panelIds: () => all(latest()).map((node) => node.nodeId),
-    /** The requests of one call, "METHOD /path". */
     calls: (call: string) => sent.filter((entry) => entry.call === call),
   };
 }

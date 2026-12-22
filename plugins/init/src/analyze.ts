@@ -3,14 +3,13 @@ import { join } from "node:path";
 import type { Configuration } from "./config.ts";
 import { clipLine } from "@synthryn/sypi/sdk/host";
 
-export interface Command {
-  /** What it does: build, test, lint, ... */
+interface Command {
   readonly label: string;
   readonly command: string;
   /** Where it was found (a file name). */
   readonly source: string;
 }
-export interface Folder {
+interface Folder {
   readonly path: string;
   readonly note: string;
 }
@@ -261,7 +260,6 @@ function layout(root: string, config: Configuration): Folder[] {
   return out;
 }
 
-/** A folder's own description: package or crate description, else the first prose line of its README. */
 function note(dir: string): string {
   const own = str(json(read(dir, "package.json"))?.["description"]);
   if (own) return clipLine(own, 100);

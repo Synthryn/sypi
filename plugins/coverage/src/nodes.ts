@@ -26,14 +26,12 @@ export function interactionsOf(nodes: readonly Node[]): NodeKind[] {
   return [...kinds];
 }
 
-/** Which of the optional node kinds the client draws; the others become plain text. */
 export interface Drawn {
   readonly badges: boolean;
   readonly table: boolean;
   readonly code: boolean;
   readonly progress: boolean;
 }
-export const everything: Drawn = { badges: true, table: true, code: true, progress: true };
 
 export const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
 export const button = (nodeId: string, label: string, selected?: boolean): Node => ({

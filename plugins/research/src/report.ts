@@ -13,7 +13,7 @@ export interface Sub {
 }
 export type Stop = "budget" | "cancelled" | "no-web" | "limit";
 
-export interface Section {
+interface Section {
   readonly question: string;
   /** The answer with citations numbered across the whole report. */
   readonly answer: string;

@@ -30,10 +30,8 @@ const part = (
     chars,
   );
 
-/** A request as it arrived. */
 export const requestText = (entry: Logged, chars: number): string =>
   part(`${entry.method} ${entry.path}`, entry.requestHeaders, entry.requestBody, chars);
 
-/** The response the server sent. */
 export const responseText = (entry: Logged, chars: number): string =>
   part(`HTTP ${entry.status}`, entry.responseHeaders, entry.responseBody, chars);

@@ -1,7 +1,7 @@
 import { isPluginHostId } from "@synthryn/sypi/sdk/host";
 
 /** A consented endpoint: the folder prefix (or exact URL) one method may reach. */
-export interface Destination {
+interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -9,22 +9,16 @@ export interface Destination {
 }
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
-/** Package settings: the consented destinations (written by the guided setup) and every choice about what is shown. */
 export interface Configuration {
   readonly destinations: readonly Destination[];
-  /** The REST API root, `https://<host>/api/v4`; every destination must cover it. */
+  /** The REST API root, `https://<host>/api/v4`. */
   readonly baseUrl: string;
   /** `group/project` a call uses when it names none and the checkout's origin is not on this host; empty means none. */
   readonly project: string;
-  /** Rows a list tool returns when the call gives no limit. */
   readonly limit: number;
-  /** Rows the panel lists. */
   readonly panelRows: number;
-  /** Comments an open merge request or issue shows. */
   readonly comments: number;
-  /** Characters of a description or comment the panel shows. */
   readonly textChars: number;
-  /** Seconds a request may take. */
   readonly timeoutSeconds: number;
 }
 

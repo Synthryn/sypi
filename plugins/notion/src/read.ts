@@ -33,7 +33,7 @@ export interface PageDoc {
   /** Not all of the page was read: the block cap, the depth cap or the host's size cap was hit. */
   readonly partial: boolean;
 }
-export interface Row {
+interface Row {
   readonly id: string;
   readonly title: string;
   readonly cells: readonly string[];

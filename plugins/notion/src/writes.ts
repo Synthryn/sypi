@@ -29,7 +29,6 @@ function content(markdown: string | undefined): { blocks: Json[]; count: number 
 const previewOf = (head: string[], markdown: string, count: number) =>
   [...head, `${count} block${count === 1 ? "" : "s"}:`, "", markdown.slice(0, 1500)].join("\n");
 
-/** Adds the Markdown after the last block of a page. */
 export async function describeAppend(api: Notion, ref: string, markdown: string): Promise<Staged> {
   if (markdown.trim() === "") throw new NotionError("markdown is required");
   const found = await api.resolve(ref, "page");
@@ -62,7 +61,6 @@ export async function describeAppend(api: Notion, ref: string, markdown: string)
   };
 }
 
-/** A new page under a page, or a row in a database, with the Markdown as its content. */
 export async function describeCreate(
   api: Notion,
   config: Configuration,

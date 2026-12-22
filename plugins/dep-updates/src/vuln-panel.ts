@@ -13,7 +13,6 @@ export const FLOORS: readonly (readonly [Level, string])[] = [
 const PAGE_MAX = 8;
 const FINDINGS = 2;
 
-/** Packages drawn per page of the vulnerability panel. */
 export const vulnPage = (rowsShown: number) => Math.min(rowsShown, PAGE_MAX);
 
 function findingNodes(finding: Finding, pkg: string, input: PanelInput): Node[] {
@@ -51,7 +50,6 @@ function findingNodes(finding: Finding, pkg: string, input: PanelInput): Node[] 
   ];
 }
 
-/** The vulnerability view of the deps panel: what OSV knows about the lockfile's releases. */
 export function vulnChildren(input: PanelInput): Node[] {
   const { view, config } = input;
   const out: Node[] = [];

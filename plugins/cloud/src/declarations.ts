@@ -1,11 +1,11 @@
 import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
-export const IDLE =
+const IDLE =
   "Use /cloud to see who the cloud clients act as, resources as a table, describe one and read recent logs.";
-export const ACTION = { id: "cloud-action", inputContract: "json-v1", outputContract: "json-v1" };
+const ACTION = { id: "cloud-action", inputContract: "json-v1", outputContract: "json-v1" };
 export const COMMAND = "cloud";
-export const OBSERVER = {
+const OBSERVER = {
   id: "cloud-committed",
   inputContract: "observer-v1",
   outputContract: "observed-v1",
@@ -15,7 +15,6 @@ export const HOOK = "cloud-model";
 export const PANEL = "cloud-view";
 export const STATUS = "cloud-status-view";
 
-/** The consumer finds a registration by its contribution id. */
 export const declarations: readonly ContributionDescriptor[] = [
   // Bundled manifest JSON; manifest-contract.ts validates every declaration in the plugin tests.
   ...(manifest.tools as readonly ContributionDescriptor[]),

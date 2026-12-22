@@ -96,7 +96,7 @@ export class WebConsumer {
     destination: Destination,
     request: { method: "GET" | "POST"; url: string; headers: Record<string, string>; body: string },
     timeoutMs = 10000,
-  ): Promise<Response & { status: number; sourceUrl: string }> {
+  ): Promise<Response & { sourceUrl: string }> {
     const effect: PluginHostEffectSpec = {
       kind: "network.request",
       destinationId: destination.destinationId,
@@ -135,7 +135,6 @@ export class WebConsumer {
     }
     if (statusCode < 200 || statusCode >= 300) throw new Error(`HTTP ${statusCode}`);
     return {
-      status: statusCode,
       sourceUrl: request.url,
       body,
       contentType: typeof value["contentType"] === "string" ? value["contentType"] : "",

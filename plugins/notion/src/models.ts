@@ -5,7 +5,7 @@ export const record = (value: unknown): Json =>
 export const text = (value: unknown): string => (typeof value === "string" ? value : "");
 export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-export const plain = (rich: unknown): string =>
+const plain = (rich: unknown): string =>
   list(rich)
     .map((item) => text(record(item)["plain_text"]))
     .join("");

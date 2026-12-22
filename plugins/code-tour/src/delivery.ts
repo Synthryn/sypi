@@ -4,7 +4,6 @@ import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/hos
 import { root, VIEW } from "./declarations.ts";
 import type { Node } from "./nodes.ts";
 
-/** The panel publication for one session: the tree, what it needs to draw it and the text shown where it cannot. */
 export function panelDelivery(
   instance: PluginHostInstance,
   scope: PluginHostScope,

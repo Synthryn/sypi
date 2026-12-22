@@ -55,7 +55,6 @@ export class Consumer {
     );
   }
 
-  /** Admits and runs one effect. */
   private async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs: number) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
@@ -152,7 +151,6 @@ export class Consumer {
     session.open = await this.service.show(info.path, 0, session.at + 1);
   }
 
-  /** Runs a tool or the /conflicts command; the host has already admitted this occurrence. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,

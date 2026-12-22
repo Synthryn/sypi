@@ -16,7 +16,7 @@ export const WRITES = [
 
 type Args = Readonly<Record<string, unknown>>;
 /** One thing Post does: an API request, or the git checkout of a pull request (argv arrays, no shell). */
-export type Step =
+type Step =
   | {
       readonly kind: "http";
       readonly method: "POST" | "PATCH" | "PUT";
@@ -81,7 +81,6 @@ const names = (args: Args, key: string): string[] | undefined => {
   return value as string[];
 };
 
-/** Title, body, base and state go in one PATCH; reviewers and labels are their own requests. */
 async function describeUpdate(
   args: Args,
   repository: Repository,

@@ -8,7 +8,8 @@ import {
   hostFrameId,
 } from "@synthryn/sypi/sdk/host";
 import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
-import { Consumer, type Request } from "./consumer.ts";
+import { Consumer } from "./consumer.ts";
+import type { Request } from "./host.ts";
 import { OPTIONAL, type NodeKind } from "./nodes.ts";
 import { COMMAND, declarations } from "./declarations.ts";
 

@@ -17,7 +17,6 @@ export interface Registration {
   readonly registrationId: string;
   readonly revision: string;
 }
-/** The host calls a package makes: managed effects, and published views, one at a time. */
 export class Host {
   private readonly revisions = new Map<string, string>();
   private queue: Promise<unknown> = Promise.resolve();

@@ -7,7 +7,7 @@ import { globMatcher, type Settings } from "./config.ts";
 import { choose, DEFAULT_PATH, type Plan } from "./detect.ts";
 import { unifiedDiff } from "./diff.ts";
 
-export type Status = "formatted" | "unchanged" | "failed" | "skipped";
+type Status = "formatted" | "unchanged" | "failed" | "skipped";
 
 export interface FileResult {
   /** Workspace-relative, `/` separators. */

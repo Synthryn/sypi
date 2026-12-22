@@ -1,6 +1,6 @@
 export type Id = string;
 export type Rev = string;
-export type MemorySource = { kind: "user" | "artifact"; label: string; reference: Id | null };
+type MemorySource = { kind: "user" | "artifact"; label: string; reference: Id | null };
 export type MemoryRecord = {
   id: Id;
   text: string;

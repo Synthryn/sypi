@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { ContributionDescriptor } from "@synthryn/sypi/sdk/contributions";
 
-export const commandHandler = { id: "eval", inputContract: "json-v1", outputContract: "json-v1" };
-export const actionHandler = {
+const commandHandler = { id: "eval", inputContract: "json-v1", outputContract: "json-v1" };
+const actionHandler = {
   id: "eval-action",
   inputContract: "json-v1",
   outputContract: "json-v1",
@@ -19,7 +19,6 @@ export const root = {
   children: [{ kind: "text" as const, nodeId: "status", text: IDLE }],
 };
 
-// The host validates tool declarations against the reviewed manifest before registering them.
 export const declarations: readonly ContributionDescriptor[] = [
   ...manifest.tools,
   {

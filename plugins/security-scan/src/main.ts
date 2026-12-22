@@ -57,9 +57,7 @@ const diagnostic = (error: unknown) => {
     });
 };
 let consumer: SecurityConsumer | undefined;
-const exit = (code: number) => process.exit(code);
 let initialized: Promise<void>;
-// Running calls by invocation id, so plugin.cancel can stop the cell.
 const running = new Map<string, AbortController>();
 
 async function handle(frame: PluginHostRequest) {
@@ -164,7 +162,7 @@ process.stdin.on("data", (bytes: Buffer) => {
           id: frame.id,
           result: { instanceId: frame.params.instanceId, status: "accepted" },
         });
-        exit(0);
+        process.exit(0);
       } else if (frame.method === "plugin.cancel") {
         const id = frame.params.invocationId;
         running.get(id)?.abort();
@@ -177,12 +175,12 @@ process.stdin.on("data", (bytes: Buffer) => {
     }
   } catch (error) {
     diagnostic(error);
-    exit(2);
+    process.exit(2);
   }
 });
-process.stdin.on("end", () => exit(0));
-process.on("SIGTERM", () => exit(0));
-process.on("SIGINT", () => exit(0));
+process.stdin.on("end", () => process.exit(0));
+process.on("SIGTERM", () => process.exit(0));
+process.on("SIGINT", () => process.exit(0));
 initialized = (async () => {
   const pkg = JSON.parse(process.env["SYPI_PLUGIN_PACKAGE"] ?? "null");
   const revision = process.env["SYPI_PLUGIN_REGISTRY_REVISION"];
@@ -232,5 +230,5 @@ initialized = (async () => {
 })();
 void initialized.catch((error) => {
   diagnostic(error);
-  exit(2);
+  process.exit(2);
 });

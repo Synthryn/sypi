@@ -96,7 +96,6 @@ interface Cluster {
   edits: Edit[];
 }
 
-/** One file's edits as hunks: nearby edits share a hunk, each hunk carries a little context. */
 function hunksOf(source: Source, edits: Edit[]): string[] {
   const rows = source.rows.at(-1) === "" ? source.rows.length - 1 : source.rows.length;
   const clusters: Cluster[] = [];
@@ -151,7 +150,6 @@ function hunksOf(source: Source, edits: Edit[]): string[] {
   return hunks;
 }
 
-/** A unified diff of the edits, cut at a hunk boundary once it would exceed `limit` characters. */
 export function diffOf(
   edits: Edit[],
   source: (path: string) => Source,

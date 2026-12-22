@@ -10,7 +10,7 @@ export interface Rich {
   readonly links: Found[];
 }
 type Align = "left" | "right" | "center";
-export interface Item {
+interface Item {
   readonly depth: number;
   /** `-` for a bullet, `3.` for a numbered item. */
   readonly marker: string;

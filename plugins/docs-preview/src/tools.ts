@@ -38,7 +38,6 @@ export function checkInput(input: PluginHostJson, config: Configuration): CheckI
   };
 }
 
-/** `docs.check`: the totals and one row for each broken link. */
 export function check(report: Report, limit: number) {
   const shown = report.broken.slice(0, limit);
   const summary =

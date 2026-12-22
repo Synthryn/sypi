@@ -6,7 +6,6 @@ export interface Meta {
   readonly key: string;
   readonly value: string;
 }
-/** A result as the table card draws it: a summary, columns and rows of text, facts and notes. */
 export interface Card {
   readonly type: string;
   readonly summary: string;
@@ -20,7 +19,6 @@ export interface Card {
 
 export const MAX_ROWS = 200;
 
-/** A table result: at most `limit` rows, every cell one clipped line. */
 export function tableCard(
   type: string,
   noun: string,
@@ -76,7 +74,6 @@ export function textCard(
 
 export type Args = Record<string, unknown>;
 
-/** The arguments of a call: an object with only the named keys. */
 export function argumentsOf(input: unknown, allowed: readonly string[]): Args {
   if (input === null || typeof input !== "object" || Array.isArray(input))
     throw new KubeError("Invalid input");

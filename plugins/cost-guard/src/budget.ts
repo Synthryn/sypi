@@ -2,7 +2,7 @@ import type { Configuration } from "./config.ts";
 import { dayKey, type Ledger } from "./ledger.ts";
 
 export type Period = "session" | "day" | "month";
-export type Level = "ok" | "warn" | "stop";
+type Level = "ok" | "warn" | "stop";
 export interface Meter {
   readonly period: Period;
   readonly kind: "money" | "tokens";

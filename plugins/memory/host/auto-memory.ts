@@ -1,10 +1,9 @@
 import type { PluginHostObserveParams } from "@synthryn/sypi/sdk/host";
 import type { Port } from "./recall.ts";
+import { STORE_RECORDS } from "./shared.ts";
 
 /** Ids of notes saved by auto-retain; these, and only these, are evicted to make room. */
-export const AUTO_PREFIX = "auto-";
-/** The store holds at most this many records. */
-const STORE_RECORDS = 128;
+const AUTO_PREFIX = "auto-";
 const MAX_SESSIONS = 64;
 const fits = () => true;
 const USER_CHARS = 160;
@@ -18,14 +17,12 @@ const clip = (text: string, limit: number) => {
 
 /**
  * `autoRetain` (on by default) saves a short note every `autoRetainEvery` finished turns, covering
- * the asks since the last note. Retained notes carry the `auto-` id prefix so the store's 128
- * records never make room by evicting a note the user or the agent saved on purpose.
+ * the asks since the last note.
  */
 export class AutoMemory {
   private readonly last = new Map<string, Turns>();
   constructor(private readonly port: Port) {}
 
-  /** `message.committed` keeps the turn's text; `run.settled` saves the note when the turn finished. */
   async observe(params: PluginHostObserveParams): Promise<void> {
     const { event, origin, occurrenceId } = params;
     if (origin.profileId !== this.port.instance.profileId || event.context.kind !== "operation")

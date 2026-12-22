@@ -3,7 +3,7 @@ import { STATUS_VIEW } from "./status.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 const handler = (id: string) => ({ id, inputContract: "json-v1", outputContract: "json-v1" });
-export const actionHandler = handler("github-action");
+const actionHandler = handler("github-action");
 export const IDLE = "Use /pr for this branch's pull request, or /runs to see GitHub Actions runs.";
 export const root = {
   kind: "group" as const,

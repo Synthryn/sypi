@@ -58,7 +58,6 @@ const diagnostic = (error: unknown) => {
     });
 };
 
-/** The package setting; on unless switched off. */
 async function enabled(occurrenceId: string): Promise<boolean> {
   const settings = await host.configuration(occurrenceId);
   return !(
@@ -78,16 +77,13 @@ async function handle(frame: PluginHostRequest) {
     const occurrenceId = p.occurrenceId;
     if (!occurrenceId) throw new Error("Missing admitted occurrence");
     const on = await enabled(occurrenceId);
+    if (p.handler.id !== LIST && p.handler.id !== RUN) throw new Error("Unknown handler");
     const output =
       p.handler.id === LIST
         ? listTools(where, on)
-        : p.handler.id === RUN
-          ? await runCustom(where, on, p.input, (name, json) =>
-              host.nested(occurrenceId, name, json, controller.signal),
-            )
-          : (() => {
-              throw new Error("Unknown handler");
-            })();
+        : await runCustom(where, on, p.input, (name, json) =>
+            host.nested(occurrenceId, name, json, controller.signal),
+          );
     send({
       jsonrpc: "2.0",
       id: frame.id,

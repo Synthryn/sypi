@@ -163,7 +163,7 @@ const relation: Record<string, (a: number | string, b: number | string) => boole
   "<=": (a, b) => a <= b,
   ">=": (a, b) => a >= b,
 };
-export function binary(op: string, a: Value, b: Value): Value {
+function binary(op: string, a: Value, b: Value): Value {
   switch (op) {
     case "+":
       if (typeof a === "number" && typeof b === "number") return a + b;

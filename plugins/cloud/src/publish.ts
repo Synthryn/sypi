@@ -8,9 +8,8 @@ export interface Registration {
   readonly registrationId: string;
   readonly revision: string;
 }
-export const VIEWS = { panel: "cloud", status: "cloud-status" } as const;
+const VIEWS = { panel: "cloud", status: "cloud-status" } as const;
 
-/** Everything the plugin shows: its panel and its status line segment. */
 export class Publisher {
   private readonly revisions = new Map<string, string>();
   private readonly shown = new Map<string, string>();

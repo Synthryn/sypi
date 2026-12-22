@@ -64,16 +64,16 @@ export const SHOW = JSON.stringify({
       { replace_paths: [["name"]] },
     ),
     change("aws_vpc.main", ["no-op"], { cidr: "10.0.0.0/16" }, { cidr: "10.0.0.0/16" }),
-    { ...change("data.aws_ami.base", ["read"], null, { id: "ami-9" }) },
+    change("data.aws_ami.base", ["read"], null, { id: "ami-9" }),
   ],
   output_changes: { url: { actions: ["create"] } },
 });
 
-/** `show -json` output for `count` resources, each with enough attributes that the whole is far past 48 KB. */
 const attrs = (tag: string) =>
   Object.fromEntries(
     Array.from({ length: 6 }, (_, k) => [`attr${k}`, `${tag}-${"x".repeat(100)}`]),
   );
+/** `show -json` output for `count` resources, each with enough attributes that the whole is far past 48 KB. */
 export function bigShow(count: number, destroyEvery = 10): string {
   return JSON.stringify({
     format_version: "1.2",

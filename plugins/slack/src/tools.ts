@@ -2,12 +2,11 @@ import { SlackError, type Slack } from "./api.ts";
 import type { Configuration } from "./config.ts";
 import { mentioned, plain, when, type Channel, type Message } from "./models.ts";
 import type { Line, Opened } from "./session.ts";
-import { clipLine, plural } from "@synthryn/sypi/sdk/host";
+import { clipLine, plural, type PluginHostJson } from "@synthryn/sypi/sdk/host";
 
-type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;
 export interface ToolResult {
-  readonly output: { [key: string]: Json };
+  readonly output: { [key: string]: PluginHostJson };
   /** What the call found, so the panel can show what the tool just read. */
   readonly opened: Opened;
 }
@@ -25,12 +24,11 @@ const integer = (args: Args, key: string, fallback: number): number => {
     throw new SlackError(`${key} must be a positive integer`);
   return value as number;
 };
-/** `#name`, or the name alone for a direct message; the id when the name is unknown. */
 export const label = (found: Channel): string =>
   found.name === "" ? found.id : found.name.startsWith("dm-") ? found.name : `#${found.name}`;
 
 /** Messages as plain lines: user ids and mentions replaced by names (the ones that could be looked up). */
-export async function lines(
+async function lines(
   api: Slack,
   found: readonly Message[],
   home: Channel | undefined,

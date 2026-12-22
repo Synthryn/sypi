@@ -16,7 +16,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 const NO_TOKEN =
   "No Slack token is stored. Enter it under Settings → Plugins → Package secrets → Slack token (a bot token xoxb-… or a user token xoxp-…; search needs a user token).";
 
-/** What the plugin asks the host for: admitted effects, the package settings, the token and network requests. */
 export class Host {
   private readonly cache = new Map<string, Configuration | null>();
   /** The token read for an occurrence; an occurrence is one call or press, so a rotated token is picked up. */
@@ -26,7 +25,6 @@ export class Host {
     readonly request: Request,
   ) {}
 
-  /** Admits and runs one effect. */
   async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,

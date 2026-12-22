@@ -34,7 +34,7 @@ function environment(): NodeJS.ProcessEnv {
 const exec = promisify(execFile);
 
 /** Runs one git subcommand with an argv array (never a shell) in `cwd`; resolves its stdout. */
-export async function git(cwd: string, args: readonly string[]): Promise<string> {
+async function git(cwd: string, args: readonly string[]): Promise<string> {
   try {
     const { stdout } = await exec("git", [...SAFE, ...args], {
       cwd,

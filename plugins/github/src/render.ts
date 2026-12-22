@@ -15,11 +15,7 @@ import { clipLine } from "@synthryn/sypi/sdk/host";
 
 export const day = (stamp: string): string => stamp.slice(0, 10);
 
-/**
- * The shape every read tool returns. Its `type`, `summary`, `meta`, `columns` and `rows` are what
- * the session's structured card draws as a headline, key/value grid and table; `text` is a diff or
- * prose. Fields a tool has nothing for stay empty so the shape never changes.
- */
+/** `type`, `summary`, `meta`, `columns` and `rows` are what the session's structured card draws. */
 export interface Reading {
   type: string;
   repository: string;
@@ -120,7 +116,6 @@ export const runRows = (runs: readonly Run[]) => ({
   ]),
 });
 const FAILING = ["failure", "timed_out", "cancelled", "startup_failure", "action_required"];
-/** `7 ok` plus the names of the steps that failed. */
 const stepSummary = (job: Job): string => {
   const failed = job.steps.filter((s) => FAILING.includes(s.status));
   const ok = job.steps.filter((s) => s.status === "success").length;

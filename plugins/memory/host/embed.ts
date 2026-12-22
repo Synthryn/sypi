@@ -18,11 +18,11 @@ const TOOL_TIMEOUT_MS = 8000;
 const HOOK_TIMEOUT_MS = 2500;
 
 const IPV4_LOOPBACK = /^127(?:\.\d{1,3}){3}$/u;
-export const isLoopback = (hostname: string) =>
+const isLoopback = (hostname: string) =>
   hostname === "localhost" || hostname === "[::1]" || IPV4_LOOPBACK.test(hostname);
 
 /** The embeddings endpoint, refused unless it is on this machine or the user allowed other hosts. */
-export function endpoint(value: string, allowRemote: boolean): URL {
+function endpoint(value: string, allowRemote: boolean): URL {
   const url = new URL(value);
   if (url.protocol !== "http:" && url.protocol !== "https:")
     throw new Error("the embeddings URL must be http or https");

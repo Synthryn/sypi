@@ -6,7 +6,7 @@ import { clip } from "@synthryn/sypi/sdk/host";
 export const FILTER_BYTES = 120;
 
 /** A stop waiting for Confirm (`confirmPanelActions`). */
-export interface Pending {
+interface Pending {
   readonly key: string;
   readonly force: boolean;
 }
@@ -31,7 +31,7 @@ export const newSession = (config: Configuration): Session => ({
   known: [],
 });
 
-export const label = (listener: Listener) =>
+const label = (listener: Listener) =>
   `${listener.name || "unknown"} (pid ${listener.pid ?? "?"}) on port ${listener.port}`;
 
 const COLUMNS = [

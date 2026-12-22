@@ -22,7 +22,7 @@ export function str(args: Args, key: string): string | undefined {
   if (typeof value !== "string") throw new LinearError(`${key} must be text`);
   return value;
 }
-export const integer = (args: Args, key: string, fallback: number): number => {
+const integer = (args: Args, key: string, fallback: number): number => {
   const value = args[key];
   if (value === undefined) return fallback;
   if (!Number.isSafeInteger(value) || (value as number) < 1)
@@ -37,7 +37,6 @@ export function names(args: Args, key: string): string[] | undefined {
   return value as string[];
 }
 
-/** The team a call means: named, else the configured one, else the only team there is. */
 export async function teamOf(api: Linear, config: Configuration, args: Args): Promise<Team> {
   const ref = str(args, "team") || config.team;
   if (ref) return api.resolveTeam(ref);

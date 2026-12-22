@@ -24,7 +24,7 @@ export interface SessionState {
 const count = (value: unknown): number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 
-export function parseSession(value: unknown): SessionState {
+function parseSession(value: unknown): SessionState {
   const entry =
     value !== null && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)

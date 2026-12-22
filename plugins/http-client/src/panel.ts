@@ -39,7 +39,6 @@ export function interactionsOf(
   return [...kinds];
 }
 
-/** The last response, as the panel shows it. */
 export interface Last {
   readonly title: string;
   readonly status: string;
@@ -47,7 +46,6 @@ export interface Last {
   readonly headers: readonly string[];
   readonly body: string;
 }
-/** A request being written: the lines of its headers are edited one at a time. */
 export interface Editor {
   readonly original: string;
   readonly name: string;

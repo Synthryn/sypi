@@ -1,4 +1,13 @@
-import { badgesNode, codeNode, tableNode, type Drawn, type Node, type Tone } from "./nodes.ts";
+import {
+  badgesNode,
+  button,
+  codeNode,
+  tableNode,
+  text,
+  type Drawn,
+  type Node,
+  type Tone,
+} from "./nodes.ts";
 import type { Configuration } from "./config.ts";
 import { requestText, responseText } from "./log.ts";
 import type { Logged } from "./server.ts";
@@ -17,12 +26,10 @@ export interface View {
   readonly overrides: { file: string; count: number; error: string };
 }
 
-const text = (nodeId: string, value: string): Node => ({ kind: "text", nodeId, text: value });
-const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });
 const ID_BYTES = 240;
 
 /** The tone of a status: success, redirect, client error, server error. */
-export const toneOf = (status: number): Tone =>
+const toneOf = (status: number): Tone =>
   status < 300 ? "success" : status < 400 ? "info" : status < 500 ? "warning" : "danger";
 
 function detail(entry: Logged, config: Configuration, drawn: Drawn): Node {

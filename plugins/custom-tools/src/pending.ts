@@ -26,7 +26,6 @@ export class Pending {
     });
   }
 
-  /** The method a reply to `id` answers, whether it is still awaited or late. */
   method(id: string | undefined): PluginHostMethod | undefined {
     return id === undefined ? undefined : (this.#live.get(id)?.method ?? this.#late.get(id));
   }

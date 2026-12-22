@@ -3,13 +3,13 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** A file as the ratchet saw it; `text` is absent for files it could not restore (binary, over 1 MiB). */
-export interface Entry {
+interface Entry {
   readonly digest: string;
   readonly text?: string;
 }
 export type Snapshot = Map<string, Entry>;
 
-export const WRITE_LIMIT = 1_048_576;
+const WRITE_LIMIT = 1_048_576;
 const MAX_FILES = 5000;
 const MAX_BYTES = 128 * 1024 * 1024;
 /** Folders that hold other tools' output; the ratchet neither saves nor restores what is inside. */

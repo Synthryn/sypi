@@ -47,7 +47,7 @@ export const DEFAULTS: Configuration = {
 type NumberKey = {
   [K in keyof Configuration]: Configuration[K] extends number ? K : never;
 }[keyof Configuration];
-export const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
+const RANGES: Readonly<Record<NumberKey, readonly [number, number]>> = {
   maxActions: [1, 50],
   pauseMs: [0, 5000],
   maxTextChars: [1, 10_000],

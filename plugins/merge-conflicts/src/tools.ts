@@ -11,8 +11,6 @@ import type { Conflicts } from "./service.ts";
 
 export type Args = Readonly<Record<string, unknown>>;
 
-const headOf = (value: string, max: number) => value.slice(0, max);
-
 function path(args: Args): string {
   const value = args["path"];
   if (typeof value !== "string" || value === "" || value.length > 512)
@@ -41,7 +39,6 @@ function resolutions(args: Args): Resolution[] {
   });
 }
 
-/** Runs one of the three tools and shapes its answer to the manifest's output schema. */
 export async function toolOutput(
   service: Conflicts,
   occurrenceId: string,
@@ -59,10 +56,10 @@ export async function toolOutput(
     return {
       operation,
       files: files.slice(0, 100).map((file) => ({
-        path: headOf(file.path, 512),
+        path: file.path.slice(0, 512),
         state: file.state,
         hunks: file.hunks,
-        note: headOf(file.note, 500),
+        note: file.note.slice(0, 500),
       })),
       summary:
         files.length === 0
@@ -81,13 +78,13 @@ export async function toolOutput(
     // A two-way conflict has no `base`; host JSON carries no `undefined`, so the key is left out.
     return toHostJson({
       ...shown,
-      path: headOf(shown.path, 512),
+      path: shown.path.slice(0, 512),
       hunks: shown.hunks.map(({ base, ...hunk }) => ({
         ...hunk,
         ...(base === undefined ? {} : { base }),
-        oursLabel: headOf(hunk.oursLabel, 200),
-        theirsLabel: headOf(hunk.theirsLabel, 200),
-        baseLabel: headOf(hunk.baseLabel, 200),
+        oursLabel: hunk.oursLabel.slice(0, 200),
+        theirsLabel: hunk.theirsLabel.slice(0, 200),
+        baseLabel: hunk.baseLabel.slice(0, 200),
       })),
     });
   }
@@ -105,7 +102,7 @@ export async function toolOutput(
     });
     return {
       status: done.remaining === 0 ? "resolved" : "partial",
-      path: headOf(file, 512),
+      path: file.slice(0, 512),
       applied: done.applied,
       remaining: done.remaining,
       note:

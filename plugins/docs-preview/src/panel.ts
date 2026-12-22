@@ -8,11 +8,7 @@ import { clip } from "@synthryn/sypi/sdk/host";
 export const FILTER_BYTES = 128;
 const INDENT = "\u2003\u2003";
 
-export interface Body {
-  /** What the panel shows: the list of docs, one document, or the link check. */
-  readonly kind: "index" | "doc" | "check";
-}
-interface IndexBody extends Body {
+interface IndexBody {
   readonly kind: "index";
   readonly docs: readonly { path: string; title: string }[];
   readonly total: number;
@@ -20,7 +16,7 @@ interface IndexBody extends Body {
   readonly filter: string;
   readonly offset: number;
 }
-export interface DocBody extends Body {
+export interface DocBody {
   readonly kind: "doc";
   readonly path: string;
   readonly title: string;
@@ -30,7 +26,7 @@ export interface DocBody extends Body {
   readonly blocks: number;
   readonly page: Page;
 }
-interface CheckBody extends Body {
+interface CheckBody {
   readonly kind: "check";
   readonly report: Report;
   readonly offset: number;
@@ -207,12 +203,6 @@ function docNodes(input: PanelInput, body: DocBody): Node[] {
   return out;
 }
 
-const TONES: Readonly<Record<"ok" | "bad" | "note", Tone>> = {
-  ok: "success",
-  bad: "danger",
-  note: "warning",
-};
-
 function checkNodes(input: PanelInput, body: CheckBody): Node[] {
   const { config, drawn } = input;
   const { report } = body;
@@ -220,13 +210,13 @@ function checkNodes(input: PanelInput, body: CheckBody): Node[] {
     { label: `${report.files} documents`, tone: "info" },
     { label: `${report.links} links`, tone: "info" },
     report.broken.length === 0
-      ? { label: "no broken links", tone: TONES.ok }
-      : { label: `${report.broken.length} broken`, tone: TONES.bad },
+      ? { label: "no broken links", tone: "success" }
+      : { label: `${report.broken.length} broken`, tone: "danger" },
     ...(report.unchecked > 0
       ? [
           {
             label: `${report.unchecked} external not fetched`,
-            tone: config.checkExternal ? TONES.note : "neutral",
+            tone: config.checkExternal ? ("warning" as const) : ("neutral" as const),
           },
         ]
       : []),

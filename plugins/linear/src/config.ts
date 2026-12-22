@@ -1,7 +1,7 @@
 import { isPluginHostId } from "@synthryn/sypi/sdk/host";
 
 /** A consented endpoint: the folder prefix (or exact URL) one method may reach. */
-export interface Destination {
+interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -15,12 +15,11 @@ export const TYPES = [
   "completed",
   "canceled",
 ] as const;
-export const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
+const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
 export type Tone = (typeof TONES)[number];
-export const CLIENT_BUTTONS = ["insert", "copy"] as const;
+const CLIENT_BUTTONS = ["insert", "copy"] as const;
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
-/** Package settings: the consented destinations (written by the guided setup) and every choice about what is shown. */
 export interface Configuration {
   readonly destinations: readonly Destination[];
   /** The GraphQL endpoint every request goes to; a POST destination must cover it. */

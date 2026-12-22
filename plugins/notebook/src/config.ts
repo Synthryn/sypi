@@ -46,7 +46,7 @@ const FLAGS = ["includeOutputs", "clearOutputsOnEdit"] as const;
 const fail = (why: string) => new Error(`Invalid notebook configuration: ${why}`);
 
 /** A folder under the workspace: relative, no `..`, no dot-only or empty parts. */
-export function validFolder(value: string): boolean {
+function validFolder(value: string): boolean {
   if (value === "" || value.length > 256 || value.includes("\0") || value.startsWith("/"))
     return false;
   return value.split("/").every((part) => part !== "" && part !== "." && part !== "..");

@@ -13,7 +13,6 @@ export interface Locations {
 type Result = { readonly ok: boolean; readonly status: string; readonly text: string };
 const failed = (text: string): Result => ({ ok: false, status: "invalid", text });
 
-/** `custom.list`: every tool the files define now, the files that were refused and the clashes. */
 export function listTools(where: Locations, enabled: boolean): PluginHostJson {
   const found = enabled ? discoverTools(where.workspace, where.home) : empty;
   return {
@@ -34,7 +33,7 @@ export function listTools(where: Locations, enabled: boolean): PluginHostJson {
 }
 const empty: Discovery = { tools: [], errors: [], shadowed: [] };
 
-/** `custom.run`: validates the arguments and runs the definition's command through the session's `command` tool, so its approval applies to the real argv. */
+/** Runs through the session's `command` tool, so its approval applies to the real argv. */
 export async function runCustom(
   where: Locations,
   enabled: boolean,

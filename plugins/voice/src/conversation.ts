@@ -1,6 +1,6 @@
 /** Samples per frame: 30 ms of 16 kHz mono. */
 export const FRAME = 480;
-export const FRAME_MS = 30;
+const FRAME_MS = 30;
 
 export type Phase = "off" | "listening" | "thinking" | "speaking";
 
@@ -31,7 +31,7 @@ const ECHO_FACTOR = 2.5;
 const MIN_VOICED = 6;
 const MAX_FRAMES = Math.floor(30_000 / FRAME_MS);
 
-export const rms = (frame: Int16Array): number => {
+const rms = (frame: Int16Array): number => {
   let sum = 0;
   for (const sample of frame) sum += sample * sample;
   return Math.sqrt(sum / Math.max(1, frame.length));

@@ -84,7 +84,7 @@ const executable = (value: unknown, name: string): string => {
 };
 
 /** A folder under the workspace: relative, no `..`, no dot-only or empty parts. */
-export function validFolder(value: string): boolean {
+function validFolder(value: string): boolean {
   if (value === "" || value.length > 256 || value.includes("\0") || value.startsWith("/"))
     return false;
   const parts = value.split("/");

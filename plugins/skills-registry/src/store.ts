@@ -43,11 +43,11 @@ export interface Entry {
   readonly record?: Install;
 }
 
-const isText = (value: unknown) => typeof value === "string";
+const isString = (value: unknown) => typeof value === "string";
 const isInstall = (value: unknown): value is Install =>
   isRecord(value) &&
-  ["name", "source", "digest", "installedAt"].every((key) => isText(value[key])) &&
-  ["origin", "commit"].every((key) => value[key] === undefined || isText(value[key]));
+  ["name", "source", "digest", "installedAt"].every((key) => isString(value[key])) &&
+  ["origin", "commit"].every((key) => value[key] === undefined || isString(value[key]));
 const isRegistry = (value: unknown): value is Registry =>
   isRecord(value) &&
   value["version"] === 1 &&
@@ -158,7 +158,6 @@ export class Store {
       },
     });
   }
-  /** Deletes a skill this plugin installed. */
   remove(root: string, name: string): void {
     if (!this.record(root, name))
       throw new Error(`${name} was not installed by the skills registry`);
@@ -218,7 +217,7 @@ function finishSetAside(file: string, held: string): string {
  * is never removed. A `<file>.held-*` left by a crash between that rename and the final name is
  * finished first.
  */
-export function setAside(file: string): string {
+function setAside(file: string): string {
   const prefix = `${basename(file)}.held-`;
   for (const name of readdirSync(dirname(file)))
     if (name.startsWith(prefix)) finishSetAside(file, join(dirname(file), name));

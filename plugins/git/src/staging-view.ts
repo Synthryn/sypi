@@ -2,7 +2,7 @@ import { settings } from "./config.ts";
 import { hunkText, type FileDiff, type Hunk, type Side } from "./staging.ts";
 import { isStaged, type Entry } from "./status.ts";
 
-export type View = "split" | "inline" | "hunks";
+type View = "split" | "inline" | "hunks";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }

@@ -22,7 +22,6 @@ function preview(description: string, array: boolean, p: Preview): string {
   return `${description} ${array ? "[" : "{"}${items.join(", ")}${more}${array ? "]" : "}"}`;
 }
 
-/** One line for a value: strings quoted, objects with a short preview of their contents. */
 export function describe(object: RemoteObject): string {
   switch (object.type) {
     case "undefined":

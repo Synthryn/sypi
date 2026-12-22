@@ -18,7 +18,7 @@ export interface Recent {
 export const MAX_RECENT = 8;
 export const LABEL: Record<Language, string> = { python: "Python", javascript: "JavaScript" };
 
-export function ago(now: number, at: number): string {
+function ago(now: number, at: number): string {
   const seconds = Math.max(0, Math.round((now - at) / 1000));
   if (seconds < 60) return "just now";
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;

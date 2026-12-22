@@ -14,9 +14,9 @@ const searchOf = (searchPath: string | undefined) =>
   [searchPath, DEFAULT_PATH].filter(Boolean).join(delimiter);
 
 /** What to install, per platform, when nothing records or transcribes. Nothing is downloaded. */
-export const RECORDER_HINT =
+const RECORDER_HINT =
   "Install a recorder: sox (brew install sox / sudo apt install sox) or ffmpeg, or choose one with dictationRecorder.";
-export const TRANSCRIBER_HINT =
+const TRANSCRIBER_HINT =
   "Install whisper.cpp (whisper-cli) or whisper-ctranslate2 (faster-whisper) with a model file you downloaded yourself, or set dictationCommand. SyPi never downloads a model.";
 
 /** The recorder to use: `rec`/`sox` first, then ffmpeg, unless the setting names one. */

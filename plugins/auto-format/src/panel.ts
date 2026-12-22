@@ -8,7 +8,7 @@ import { fit, lineOf, summaryLine } from "./report.ts";
 import type { Host } from "./host.ts";
 import type { Run } from "./session.ts";
 
-export const IDLE = "Use /format to format the files the agent changed in this session.";
+const IDLE = "Use /format to format the files the agent changed in this session.";
 
 interface TextNode {
   readonly kind: "text";
@@ -44,7 +44,7 @@ const MAX_TEXT = 12_000;
 const clock = (at: number) => new Date(at).toISOString().slice(11, 19);
 
 /** The panel: the newest run's summary, files and diff, then one line for each earlier run. */
-export function nodes(history: readonly Run[], note: string): (TextNode | GroupNode)[] {
+function nodes(history: readonly Run[], note: string): (TextNode | GroupNode)[] {
   const [latest, ...earlier] = history;
   if (!latest) return [textNode("status", note === "" ? IDLE : note)];
   const children: (TextNode | GroupNode)[] = [

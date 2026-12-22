@@ -8,7 +8,7 @@ export type Node =
   | { kind: "button"; nodeId: string; label: string }
   | { kind: "group"; nodeId: string; label: string; children: Node[] };
 
-export interface Period {
+interface Period {
   readonly label: string;
   readonly total: Totals;
   readonly models: ReadonlyMap<string, Totals>;

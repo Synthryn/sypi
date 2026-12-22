@@ -16,7 +16,6 @@ const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, te
 const when = (ms: number | null) =>
   ms === null ? "never" : `${new Date(ms).toISOString().slice(0, 19).replace("T", " ")} UTC`;
 
-/** The status lines of one profile's export. */
 export function statusLines(config: Configuration, exporter: Exporter, metrics: Metrics): string[] {
   const { destination } = config;
   if (!destination) return [SETUP];
@@ -32,7 +31,11 @@ export function statusLines(config: Configuration, exporter: Exporter, metrics: 
   ];
 }
 
-export function panelChildren(lines: readonly string[], notice: string, connected = true): Node[] {
+export function panelChildren(
+  lines: readonly string[],
+  notice: string,
+  connected: boolean,
+): Node[] {
   return [
     ...(notice === "" ? [] : [text("notice", notice)]),
     ...lines.map((line, index) => text(`status-${index}`, line)),

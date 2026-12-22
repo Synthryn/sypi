@@ -24,7 +24,6 @@ const boxes: string[] = [];
 export const cleanup = () =>
   boxes.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 
-/** A throwaway folder holding fake clients next to their fixtures and call log. */
 export function folder(): string {
   const dir = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-cloud-")));
   boxes.push(dir);
@@ -56,7 +55,6 @@ process.exit(hit.code ?? 0);
 
 export { REPLIES, type Replies } from "./replies.ts";
 
-/** The workspace folder with the fake clients (those named in `replies`) and their fixtures written in. */
 export function clients(replies: Replies = REPLIES): {
   dir: string;
   paths: Record<string, string>;
@@ -80,7 +78,6 @@ export interface Logged {
   args: string[];
   env: Record<string, string>;
 }
-/** Every client call so far. */
 export const calls = (dir: string): Logged[] => {
   try {
     return readFileSync(join(dir, "bin", "calls.log"), "utf8")
@@ -92,7 +89,6 @@ export const calls = (dir: string): Logged[] => {
     return [];
   }
 };
-/** The calls as `prog args` text. */
 export const lines = (dir: string) =>
   calls(dir).map((call) => `${call.prog} ${call.args.join(" ")}`);
 
@@ -108,7 +104,6 @@ const instance = {
   package: { id: "cloud" },
 } as unknown as PluginHostInstance;
 
-/** A consumer over a fake host: settings come from `config`, published panels and status are collected. */
 export function app(
   paths: Record<string, string>,
   config: Record<string, unknown> = {},
@@ -195,7 +190,6 @@ export function app(
     panels,
     statuses,
     latest,
-    /** A tool call; the card it returns, or the refusal as a rejected promise. */
     call: (tool: string, input: unknown, signal?: AbortSignal) =>
       consumer.invoke("occ", scope(), tool, input as never, signal) as unknown as Promise<Card>,
     command: (text?: string) => consumer.command("occ", scope("panel"), text),
@@ -226,7 +220,6 @@ export function app(
 }
 export type Harness = ReturnType<typeof app>;
 
-/** The refusal message of a call that must fail. */
 export async function refusal(call: Promise<unknown>): Promise<string> {
   const failed = await call.then(
     () => undefined,

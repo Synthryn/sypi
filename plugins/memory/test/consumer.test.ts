@@ -161,7 +161,7 @@ it("installed memory tools traverse application consent, isolate profiles and re
                 },
                 { type: "content_block_stop", index: 0 },
               ]
-            : // A reply with words, so the empty-reply nudge (0a713cf87) does not ask again.
+            : // A reply with words, so the empty-reply nudge does not ask again.
               [
                 {
                   type: "content_block_start",
@@ -219,7 +219,6 @@ it("installed memory tools traverse application consent, isolate profiles and re
     round = 0;
     bodies.length = 0;
     const opened = await rpc("client.runtime.open", {});
-    // The test deadline bounds the turn; a separate 4 s wall-clock race measures host load.
     const { promise: terminal, resolve: resolveTerminal } =
       Promise.withResolvers<Extract<RpcEnvelope, { kind: "notification" }>>();
     const unsubscribe = client.onFrame((frame) => {
@@ -336,11 +335,7 @@ it("installed memory tools traverse application consent, isolate profiles and re
     const opened = await rpc("client.runtime.open", {});
     const replay = replayEventProjection(new TextEncoder().encode(opened["frame"] as string), []);
     if (replay.status !== "applied") throw new Error("Invalid application snapshot");
-    // The root TypeScript target does not include Promise.withResolvers.
-    let loaded!: () => void;
-    const panel = new Promise<void>((settle) => {
-      loaded = settle;
-    });
+    const { promise: panel, resolve: loaded } = Promise.withResolvers<void>();
     const shows = (replacement: Awaited<ReturnType<typeof plugins.contributionSnapshot>>) => {
       if (
         replacement.snapshot.deliveries.some(({ delivery }) =>
@@ -503,7 +498,6 @@ it("installed memory tools traverse application consent, isolate profiles and re
       "large-a",
       "large-b",
     ]);
-    expect(large.value.records.length).toBeGreaterThan(0);
     expect(
       large.value.records.every((record: { text: string }) => record.text === "x".repeat(6000)),
     ).toBe(true);

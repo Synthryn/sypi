@@ -7,7 +7,7 @@ export interface Outcome {
   readonly timedOut: boolean;
   readonly aborted: boolean;
 }
-export interface RunOptions {
+interface RunOptions {
   readonly timeoutMs: number;
   readonly signal?: AbortSignal | undefined;
   /** Written to the program's standard input. */

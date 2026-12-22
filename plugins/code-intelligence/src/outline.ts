@@ -39,8 +39,6 @@ import { BUDGET, size, type Obj } from "./shape.ts";
 import { plural } from "@synthryn/sypi/sdk/host";
 import { SCANNED, scanSymbols, type Symbol } from "./scan.ts";
 
-export type { Symbol };
-
 const SIGNATURE_CHARS = 160;
 const BY_EXTENSION: Record<string, string> = {};
 for (const [language, extensions] of Object.entries({

@@ -6,7 +6,6 @@ import type { Host } from "./host.ts";
 import { instructionText, RULES } from "./instructions.ts";
 import { runSandboxed } from "./sandbox.ts";
 
-/** Shapes an outcome as the tool's declared output: fixed keys, bounded lists. */
 export function toOutput(outcome: Outcome): PluginHostJson {
   return {
     ok: outcome.ok,
@@ -56,7 +55,6 @@ export class CodeMode {
     return toOutput(outcome);
   }
 
-  /** `model.before_request`: the rules and the budgeted catalog join the instructions while the tool is part of the run. */
   async instructions(occurrenceId: string, input: PluginTransformInput): Promise<PluginHostJson> {
     if (
       input.phase !== "model.before_request" ||

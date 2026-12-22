@@ -14,9 +14,8 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
 /** Every request pins this API version, so Notion's later changes never reach the package. */
-export const NOTION_VERSION = "2022-06-28";
+const NOTION_VERSION = "2022-06-28";
 
-/** What the plugin asks the host for: admitted effects, the package settings and network requests. */
 export class Host {
   private readonly cache = new Map<string, Configuration | null>();
   constructor(
@@ -24,7 +23,6 @@ export class Host {
     readonly request: Request,
   ) {}
 
-  /** Admits and runs one effect. */
   async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,

@@ -40,7 +40,6 @@ export interface Drawn {
   readonly table: boolean;
   readonly code: boolean;
 }
-export const everything: Drawn = { badges: true, table: true, code: true };
 
 /** The host takes a table of at most 8 columns, 64 rows and 16 KiB in all: cells are cut until it fits. */
 function fitted(head: readonly string[], rows: readonly (readonly string[])[], cell: number) {
@@ -97,15 +96,4 @@ export const codeNode = (nodeId: string, language: string, text: string, drawn: 
   drawn.code ? { kind: "code", nodeId, language, text } : { kind: "text", nodeId, text };
 
 export const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-export const button = (nodeId: string, label: string, icon?: string): Node => ({
-  kind: "button",
-  nodeId,
-  label,
-  ...(icon === undefined ? {} : { icon }),
-});
-export const group = (nodeId: string, label: string, children: Node[]): Node => ({
-  kind: "group",
-  nodeId,
-  label,
-  children,
-});
+export const button = (nodeId: string, label: string): Node => ({ kind: "button", nodeId, label });

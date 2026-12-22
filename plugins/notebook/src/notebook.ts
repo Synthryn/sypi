@@ -40,7 +40,7 @@ export const sourceOf = (cell: RawCell): string =>
 export const linesOf = (text: string): string[] => text.split(/(?<=\n)/u).filter((l) => l !== "");
 
 /** The workspace-relative path and real file of a notebook; symlinks are followed before the containment check. */
-export function locate(workspace: string, input: unknown, maxBytes: number) {
+function locate(workspace: string, input: unknown, maxBytes: number) {
   if (typeof input !== "string" || input === "" || input.length > 4096 || input.includes("\0"))
     throw new Refusal("path must be a non-empty string");
   if (!input.toLowerCase().endsWith(".ipynb")) throw new Refusal("path must be a .ipynb file");

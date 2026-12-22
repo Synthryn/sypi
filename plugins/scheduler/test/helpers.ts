@@ -111,12 +111,10 @@ export function app(dir: string, start: number, behaviour: Behaviour = {}) {
       value,
     } as PluginHostMethodMap["plugin.view.action"]["params"]);
   return {
-    store,
     effects,
     reports,
     notices,
     panels,
-    /** Moves the clock. */
     at: (time: number) => void (now = time),
     run: (text: string) => scheduler.invoke("occ", scope, text),
     press: (nodeId: string) => action(nodeId, { kind: "press" }),

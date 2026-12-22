@@ -1,19 +1,15 @@
 import type { PluginHostObserveParams } from "@synthryn/sypi/sdk/host";
 import type { Port } from "./recall.ts";
 import type { Review } from "./review.ts";
+import { STEP_MS, STORE_RECORDS } from "./shared.ts";
 
 /** Id prefix of lessons saved by auto-learn; only the oldest of these is evicted, past `LEARN_MAX`. */
-export const LEARN_PREFIX = "learn-";
+const LEARN_PREFIX = "learn-";
 /** Runs whose text is buffered at once; the oldest is forgotten first. */
 const MAX_RUNS = 64;
-/** At most this many `learn-` lessons are kept; the oldest is removed to make room. */
-export const LEARN_MAX = 32;
-const STORE_RECORDS = 128;
-/** The newest this many characters of the run's text are shown to the model. */
+const LEARN_MAX = 32;
 const RUN_CHARS = 6000;
 const MAX_LESSON = 600;
-/** Time one model call may need (the runtime's 20 s default cap) with margin. */
-const STEP_MS = 22_000;
 const NOTHING = "NONE";
 /** "None.", "no durable lesson" and the like all mean there is nothing to save. */
 const isNothing = (answer: string) =>
@@ -31,12 +27,9 @@ const PROMPT =
   `details and anything secret. If there is none, answer exactly ${NOTHING}.\n\n## Run`;
 
 /**
- * `autoLearn` (off by default): when a run ends, makes one tool-less `model.background` call to the
- * `memory` role over the run's user and assistant text and saves at most one lesson from it. The
- * run itself is untouched: nothing is added to its requests or its output, and an answer meaning
- * "none" stores nothing. Text is buffered per run id, so only a run that itself committed messages
- * (the user's own run) is learned from. Lessons are capped at `LEARN_MAX`, oldest evicted first.
- * Runs that did not complete are not learned from.
+ * `autoLearn` (off by default): when a run ends, one tool-less background model call over its user
+ * and assistant text saves at most one lesson; the run itself is untouched. Text is buffered per
+ * run id, so only a run that itself committed messages (the user's own run) is learned from.
  */
 export class AutoLearn {
   private readonly text = new Map<string, string>();

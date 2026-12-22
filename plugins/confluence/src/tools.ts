@@ -18,7 +18,7 @@ export function str(args: Args, key: string): string | undefined {
   if (typeof value !== "string") throw new ConfluenceError(`${key} must be text`);
   return value;
 }
-export function integer(args: Args, key: string, fallback: number, min = 1): number {
+function integer(args: Args, key: string, fallback: number, min = 1): number {
   const value = args[key];
   if (value === undefined) return fallback;
   if (!Number.isSafeInteger(value) || (value as number) < min)
@@ -27,7 +27,6 @@ export function integer(args: Args, key: string, fallback: number, min = 1): num
 }
 const quoted = (value: string) => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 
-/** The CQL for words: text search over pages, in one space when given; no words lists the latest edits. */
 function cqlFor(words: string, space: string): string {
   if (space !== "" && !SPACE_KEY.test(space))
     throw new ConfluenceError(`“${space}” is not a space key such as ENG.`);
@@ -50,7 +49,6 @@ export function searchPages(
   return api.search(cqlFor(words.trim(), space), limit);
 }
 
-/** Search pages by words, or by a CQL query: a table with the ids `confluence_read` and `confluence_write` take. */
 export async function searchTool(
   args: Args,
   api: Confluence,
@@ -88,7 +86,6 @@ export async function searchTool(
   };
 }
 
-/** Read a page (by id or link) as Markdown, from `offset` for at most `readChars` characters. */
 export async function readTool(
   args: Args,
   api: Confluence,

@@ -2,7 +2,6 @@ import { addressRequest, pageAddressText, type AddressReply } from "@synthryn/sy
 import { clipLine } from "@synthryn/sypi/sdk/host";
 import type { MemorySnapshot } from "./state-model.ts";
 
-/** Most memories a bare `@memory` lists. */
 const LIST_ROWS = 200;
 
 /** `@memory` lists the profile's memories; `@memory/<id>` reads one with its source; both page with `?offset=`. */

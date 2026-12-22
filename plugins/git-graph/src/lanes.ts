@@ -1,7 +1,7 @@
 import type { Commit } from "./log.ts";
 
 /** A line in one lane, with the colour index of the branch it belongs to. */
-export interface Segment {
+interface Segment {
   readonly lane: number;
   readonly color: number;
 }

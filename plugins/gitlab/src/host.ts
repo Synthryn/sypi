@@ -16,7 +16,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 /** Sent with every request; some GitLab servers refuse a client that names none. */
 const USER_AGENT = "sypi-gitlab";
 
-/** What the plugin asks the host for: admitted effects, the package settings and network requests. */
 export class Host {
   private readonly cache = new Map<string, Configuration | null>();
   constructor(
@@ -24,7 +23,6 @@ export class Host {
     readonly request: Request,
   ) {}
 
-  /** Admits and runs one effect. */
   async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
@@ -62,14 +60,13 @@ export class Host {
     return config;
   }
 
-  /** The destination that covers `url` for `method`: the longest matching prefix wins. */
   static destination(config: Configuration, method: HttpRequest["method"], url: string) {
     return config.destinations
       .filter((entry) => entry.method === method && url.startsWith(entry.url))
       .toSorted((a, b) => b.url.length - a.url.length)[0];
   }
 
-  /** Sends one request through the destination that covers it; the host adds the token itself. */
+  /** The host adds the token itself. */
   async send(
     occurrenceId: string,
     config: Configuration,

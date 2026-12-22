@@ -4,7 +4,6 @@ import type { Opened, Row, Section } from "./panel.ts";
 import { readTool, type Detail } from "./tools.ts";
 import { clipLine } from "@synthryn/sypi/sdk/host";
 
-/** My open issues grouped by state, the states ordered by the configured open types. */
 export async function mine(api: Linear, config: Configuration): Promise<Section[]> {
   const found = await api.assigned(config.openTypes, config.panelFetch);
   const groups = new Map<string, { order: number; rows: Row[] }>();
@@ -30,7 +29,6 @@ export async function mine(api: Linear, config: Configuration): Promise<Section[
     }));
 }
 
-/** An issue with what the panel shows of it, and the states it can move to. */
 export async function opened(api: Linear, config: Configuration, detail: Detail): Promise<Opened> {
   const { issue } = detail;
   let unavailable: string | undefined;

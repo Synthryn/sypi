@@ -97,7 +97,7 @@ function collect(path: string, out: Block[], depth: number, seen: Set<string>, h
 export const configFile = (configPath: string, home: string) =>
   configPath !== "" ? configPath : home === "" ? "" : join(home, ".ssh", "config");
 
-export const targetOf = (user: string | undefined, host: string, port: number | null | undefined) =>
+const targetOf = (user: string | undefined, host: string, port: number | null | undefined) =>
   `${user ? `${user}@` : ""}${host}${port ? `:${port}` : ""}`;
 
 export function configHosts(configPath: string, home = ""): Host[] {

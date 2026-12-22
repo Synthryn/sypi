@@ -5,7 +5,7 @@ import type { Request } from "./network.ts";
 
 export const STATUS_VIEW = "pr";
 
-export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
+type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export interface PrStatus {
   readonly text: string;
   readonly tone: Tone;
@@ -18,7 +18,6 @@ const CHECKS: Record<CheckState, PrStatus> = {
   failure: { text: "checks failing", tone: "danger" },
 };
 
-/** The one-line state of a pull request: its number, then merged, closed, draft or how its checks stand. */
 export function prStatus(
   pull: Pick<PullDetail, "number" | "state">,
   checks: CheckState | null,

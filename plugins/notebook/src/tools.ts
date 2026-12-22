@@ -6,10 +6,8 @@ import { readResult } from "./read.ts";
 
 type Json = { [key: string]: PluginHostJson };
 
-export const TOOLS = ["notebook.read", "notebook.edit", "notebook.run"] as const;
 /** Languages the code-kernel package runs. */
 const RUNNABLE = ["python", "javascript"];
-/** The tool of the code-kernel package that runs a cell. */
 const KERNEL_TOOL = "eval.run";
 const MAX_CODE = 40000;
 

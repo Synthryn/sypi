@@ -165,11 +165,7 @@ async function fixture(
     return response.result as ControlObject;
   };
   const opened = await rpc("client.runtime.open", {});
-  // The repository targets ES2022, which lacks Promise.withResolvers.
-  let finish!: () => void;
-  const terminal = new Promise<void>((settle) => {
-    finish = settle;
-  });
+  const { promise: terminal, resolve: finish } = Promise.withResolvers<void>();
   const detach = client.onFrame((frame) => {
     const notice = parseRpcEnvelope(frame);
     if (notice.kind === "notification" && notice.method === "runtime.session.terminal") finish();
@@ -385,12 +381,11 @@ async function fixture(
         }
       },
       observe: async (phase, eventId, relatedId = "approval") => {
-        let complete!: (value: unknown) => void;
-        let fail!: (error: unknown) => void;
-        const delivered = new Promise<unknown>((settle, reject) => {
-          complete = settle;
-          fail = reject;
-        });
+        const {
+          promise: delivered,
+          resolve: complete,
+          reject: fail,
+        } = Promise.withResolvers<unknown>();
         const observe = peer.observe.bind(peer);
         const observation = vi.spyOn(peer, "observe").mockImplementation(async (params) => {
           try {
@@ -673,11 +668,7 @@ it("contribution notices outlive the authenticated subscription request", async 
     });
     // This completed round trip proves the subscription request scope has ended.
     await rpc("client.contributions.snapshot", { attachmentId: "notifications" });
-    let settleNotice!: () => void;
-    // ES2022 does not expose Promise.withResolvers.
-    const notice = new Promise<void>((settle) => {
-      settleNotice = settle;
-    });
+    const { promise: notice, resolve: settleNotice } = Promise.withResolvers<void>();
     const unlisten = client.onFrame((frame) => {
       const decoded = parseRpcEnvelope(frame);
       if (decoded.kind === "notification" && decoded.method === "runtime.contributions.changed")

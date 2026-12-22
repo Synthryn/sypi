@@ -157,7 +157,7 @@ export class FrameReader {
 
 const LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
 /** Only a Host that names this machine and this port: a rebinding page reaches us under its own name. */
-export function loopbackHost(host: string | undefined, port: number): boolean {
+function loopbackHost(host: string | undefined, port: number): boolean {
   if (!host) return false;
   const at = host.lastIndexOf(":");
   const name = at > host.lastIndexOf("]") ? host.slice(0, at) : host;
@@ -165,7 +165,7 @@ export function loopbackHost(host: string | undefined, port: number): boolean {
   return LOOPBACK.includes(name) && given === String(port);
 }
 /** A web page always sends its own Origin; only an extension may connect. Returns its id. */
-export const extensionId = (origin: string | undefined): string | undefined =>
+const extensionId = (origin: string | undefined): string | undefined =>
   /^chrome-extension:\/\/([a-p]{32})$/u.exec(origin ?? "")?.[1];
 
 type Listener = (event: Json) => void;

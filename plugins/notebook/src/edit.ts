@@ -15,8 +15,8 @@ import {
 
 type Json = { [key: string]: PluginHostJson };
 
-export const ACTIONS = ["replace", "insert", "delete"] as const;
-export type Action = (typeof ACTIONS)[number];
+const ACTIONS = ["replace", "insert", "delete"] as const;
+type Action = (typeof ACTIONS)[number];
 const KINDS = ["code", "markdown", "raw"] as const;
 type Kind = (typeof KINDS)[number];
 
@@ -33,7 +33,6 @@ interface EditInput {
 
 const MAX_TEXT = 40000;
 
-/** Checks a notebook.edit call's arguments against what its schema allows. */
 export function checkedEdit(value: unknown): EditInput {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Refusal("Invalid input");
@@ -140,8 +139,7 @@ function cellDiff(label: string, before: string | undefined, after: string | und
 const same = (given: string | undefined, actual: string): boolean =>
   given !== undefined && given.replace(/\r\n/gu, "\n") === actual.replace(/\r\n/gu, "\n");
 
-/** Changes one cell of the parsed notebook in place and describes the change. */
-export function applyEdit(nb: Notebook, input: EditInput, config: Configuration) {
+function applyEdit(nb: Notebook, input: EditInput, config: Configuration) {
   const cells = nb.document.cells;
   const { action } = input;
   if (action === "insert") {
@@ -236,7 +234,7 @@ export function editNotebook(workspace: string, input: EditInput, config: Config
     path: nb.path,
     action: input.action,
     index: done.index,
-    ...(done.id === undefined || typeof done.id !== "string" ? {} : { id: done.id }),
+    ...(typeof done.id === "string" ? { id: done.id } : {}),
     revision,
     summary: `${done.summary} in ${nb.path}. New revision ${revision}.`,
     text: done.diff,

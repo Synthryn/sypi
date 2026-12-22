@@ -95,7 +95,7 @@ function preview(file: PackageFile | undefined): string {
 }
 
 /** A readable diff of two versions of a package: changed, added and removed files. */
-export function changes(before: readonly PackageFile[], after: readonly PackageFile[]): string {
+function changes(before: readonly PackageFile[], after: readonly PackageFile[]): string {
   const old = new Map(before.map((file) => [file.path, file.bytes.toString("utf8")]));
   const next = new Map(after.map((file) => [file.path, file.bytes.toString("utf8")]));
   const paths = [...new Set([...old.keys(), ...next.keys()])].toSorted();

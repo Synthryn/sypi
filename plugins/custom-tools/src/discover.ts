@@ -8,8 +8,8 @@ export const MAX_ENTRIES = 48;
 /** The limits `custom.list` declares for its output; a longer value would fail the whole call at the host. */
 export const MAX_SHADOWED = 32;
 const MAX_TEXT = 300;
-export type Source = "workspace" | "home";
-export interface FoundTool extends ToolDefinition {
+type Source = "workspace" | "home";
+interface FoundTool extends ToolDefinition {
   readonly source: Source;
   readonly file: string;
 }

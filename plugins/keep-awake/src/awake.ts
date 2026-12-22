@@ -2,7 +2,6 @@ import type { PluginObserverInput } from "@synthryn/sypi/sdk/hooks";
 import { inhibitorArgv, type Inhibitor, type Start } from "./inhibit.ts";
 import { settingsOf } from "./settings.ts";
 
-/** Holds the system awake while any run is active, and only when the person turned it on. */
 export class Awake {
   private readonly runs = new Set<string>();
   private hold: Inhibitor | undefined;
@@ -47,7 +46,6 @@ export class Awake {
     this.timer.unref();
   }
 
-  /** Lets the system sleep again; safe to call when nothing is held. */
   release(): void {
     clearTimeout(this.timer);
     this.hold?.stop();

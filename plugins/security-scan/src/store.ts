@@ -42,9 +42,9 @@ export interface StoredScan {
 }
 
 /** Scans kept; the oldest go first. */
-export const KEEP = 20;
+const KEEP = 20;
 /** Findings kept per scan, so one noisy tree cannot fill the disk. */
-export const KEEP_FINDINGS = 5000;
+const KEEP_FINDINGS = 5000;
 const ID = /^s[1-9]\d{0,8}$/u;
 const number = (id: string) => Number(id.slice(1));
 

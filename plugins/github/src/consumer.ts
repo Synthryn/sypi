@@ -139,7 +139,6 @@ export class GithubConsumer {
     return run;
   }
 
-  /** Runs a tool or a slash command; the host has already admitted this occurrence. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -228,7 +227,6 @@ export class GithubConsumer {
     return { status: context.status };
   }
 
-  /** The named pull request, or the workspace branch's; `undefined` when the branch has none. */
   private async currentPull(
     repository: Repository,
     id: string | undefined,
@@ -305,7 +303,6 @@ export class GithubConsumer {
     };
   }
 
-  /** The approval: Post sends exactly the previewed request; Discard drops it. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]): Promise<Json> {
     const occurrenceId = params.occurrenceId;
     if (!occurrenceId) throw new Error("Missing admitted occurrence");
@@ -336,7 +333,6 @@ export class GithubConsumer {
     return { status: context.status };
   }
 
-  /** Runs the previewed steps in order; the first failure stops the rest and says what already happened. */
   private async perform(occurrenceId: string, pending: Pending): Promise<WriteOutcome> {
     const done: string[] = [];
     try {

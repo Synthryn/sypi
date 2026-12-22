@@ -4,7 +4,6 @@ import { plural } from "@synthryn/sypi/sdk/host";
 /** An inspect document: whatever the engine printed, read by path. */
 export type Doc = Record<string, unknown>;
 
-/** The value at `path` below `doc`, or undefined when any step is missing. */
 function dig(doc: unknown, ...path: string[]): unknown {
   let at = doc;
   for (const key of path) {
@@ -17,7 +16,6 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const keys = (value: unknown): string[] =>
   value && typeof value === "object" ? Object.keys(value) : [];
 
-/** The facts of an inspected container that people look for first. */
 export function containerFacts(doc: Doc, showEnv: boolean): [string, string][] {
   const health = show(dig(doc, "State", "Health", "Status"));
   const ports = Object.entries((dig(doc, "NetworkSettings", "Ports") ?? {}) as Doc).map(
@@ -57,7 +55,6 @@ export function containerFacts(doc: Doc, showEnv: boolean): [string, string][] {
   return facts.filter(([, value]) => value !== "");
 }
 
-/** The facts of anything else: its scalar fields and lists of scalars. */
 export const scalarFacts = (doc: Doc): [string, string][] =>
   Object.entries(doc).flatMap(([key, value]): [string, string][] => {
     const one = Array.isArray(value) ? value.map(show).join(", ") : show(value);

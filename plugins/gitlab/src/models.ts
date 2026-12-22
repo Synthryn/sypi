@@ -15,7 +15,7 @@ const count = (value: unknown): number => {
 export const cut = (value: string, max: number): string =>
   value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
 /** "2026-11-20" from an ISO timestamp. */
-export const day = (value: unknown): string => text(value).slice(0, 10);
+const day = (value: unknown): string => text(value).slice(0, 10);
 
 export interface Pipeline {
   id: number;

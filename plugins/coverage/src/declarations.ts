@@ -4,7 +4,7 @@ import { VIEWS } from "./publish.ts";
 
 export const IDLE =
   "Use /coverage to see which lines your tests do not run, and ask the agent to cover them.";
-export const ACTION = {
+const ACTION = {
   id: "coverage-action",
   inputContract: "json-v1",
   outputContract: "json-v1",
@@ -12,7 +12,6 @@ export const ACTION = {
 export const COMMAND = "coverage";
 export const PANEL = "coverage-view";
 
-/** The consumer finds a registration by its contribution id. */
 export const declarations: readonly ContributionDescriptor[] = [
   // Bundled manifest JSON; manifest-contract.ts validates every declaration in the plugin tests.
   ...(manifest.tools as readonly ContributionDescriptor[]),

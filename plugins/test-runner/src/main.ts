@@ -15,7 +15,8 @@ import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { HOOK, declarations } from "./declarations.ts";
 import { Host } from "./host.ts";
 import { Panel } from "./panel.ts";
-import { Refusal, TestRunner } from "./service.ts";
+import { Refusal } from "./plan.ts";
+import { TestRunner } from "./service.ts";
 import { Store } from "./state.ts";
 
 const FEATURES = [
@@ -84,27 +85,23 @@ async function handle(frame: Invocation) {
       const id = frame.params.handler.id;
       const said = (frame.params.input as { arguments?: { text?: unknown } } | null)?.arguments
         ?.text;
-      output =
-        id === HOOK
-          ? await app.hook(transformInput(frame.params.input))
-          : id === "tests"
-            ? await app.command(
-                p.occurrenceId,
-                p.scope,
-                typeof said === "string" ? said : "",
-                frame.params.remainingMs,
-              )
-            : id === "tests.run"
-              ? await app.invoke(
-                  p.occurrenceId,
-                  p.scope,
-                  frame.params.input,
-                  frame.params.remainingMs,
-                  controller.signal,
-                )
-              : (() => {
-                  throw new Refusal("Unknown handler");
-                })();
+      if (id === HOOK) output = await app.hook(transformInput(frame.params.input));
+      else if (id === "tests")
+        output = await app.command(
+          p.occurrenceId,
+          p.scope,
+          typeof said === "string" ? said : "",
+          frame.params.remainingMs,
+        );
+      else if (id === "tests.run")
+        output = await app.invoke(
+          p.occurrenceId,
+          p.scope,
+          frame.params.input,
+          frame.params.remainingMs,
+          controller.signal,
+        );
+      else throw new Refusal("Unknown handler");
     }
     send({
       jsonrpc: "2.0",

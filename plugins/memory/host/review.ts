@@ -3,7 +3,7 @@ import { refused, type Fits, type Output, type Port } from "./recall.ts";
 
 const KEY = "review";
 /** Facts waiting for the user; past this the oldest is dropped. */
-export const REVIEW_MAX = 32;
+const REVIEW_MAX = 32;
 
 export interface Mined {
   id: string;

@@ -18,11 +18,7 @@ const HISTORY = 10;
 const FILE = /^=== FILE: (.+) ===\n([\s\S]*?)\n=== END ===$/gmu;
 
 /** What the model is asked: the goal, how the runs went, and the files it may rewrite. */
-export function promptFor(
-  context: Context,
-  files: ReadonlyMap<string, string>,
-  listed: string[],
-): string {
+function promptFor(context: Context, files: ReadonlyMap<string, string>, listed: string[]): string {
   const { goal, direction, iteration, best, history } = context;
   const shown = [...files].map(([path, text]) => `=== FILE: ${path} ===\n${text}\n=== END ===`);
   return (

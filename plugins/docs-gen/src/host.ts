@@ -15,7 +15,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 /** A refusal or failure with words the person or the model can act on. */
 export class DocsError extends Error {}
 
-/** What the plugin asks the host for: admitted effects and the package settings. */
 export class Host {
   private readonly cache = new Map<string, Configuration>();
   constructor(

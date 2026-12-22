@@ -373,7 +373,6 @@ export class MemoryConsumer implements Port {
     return (await this.read(occurrenceId)).snapshot;
   }
 
-  /** The admitted profile's package settings; a mismatch with the run's revision is refused. */
   async settings(occurrenceId: string, scope: PluginHostScope): Promise<Settings> {
     const captured = await this.request("host.configuration.read", {
       instanceId: this.instance.instanceId,
@@ -436,7 +435,7 @@ export class MemoryConsumer implements Port {
     return this.remove(occurrenceId, scope, input.id, fits);
   }
 
-  /** The handlers that rank, pin and reflect; undefined for the original ones. */
+  /** Handlers `invoke` does not treat as a store action; undefined for the rest. */
   private async route(
     handlerId: string,
     occurrenceId: string,
@@ -491,7 +490,6 @@ export class MemoryConsumer implements Port {
     }
   }
 
-  /** The request hooks: only the profile that owns this consumer may be answered. */
   async hook(occurrenceId: string, input: PluginTransformInput): Promise<Outcome> {
     if (
       input.scope.profileId !== this.instance.profileId ||

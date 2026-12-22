@@ -44,11 +44,7 @@ export function classify(target: string, from: string): Target {
 type Existence = "yes" | "no" | { readonly differs: string };
 
 /** Whether a workspace-relative path exists with exactly this letter case; directories are listed once per run. */
-export function existence(
-  workspace: string,
-  path: string,
-  listed: Map<string, string[]>,
-): Existence {
+function existence(workspace: string, path: string, listed: Map<string, string[]>): Existence {
   if (path === ".") return "yes";
   let here = "";
   let differs = false;
@@ -100,7 +96,7 @@ export function inspect(
     : undefined;
 }
 
-export interface Broken {
+interface Broken {
   readonly file: string;
   readonly line: number;
   readonly target: string;

@@ -1,7 +1,7 @@
 import { matches, type Action, type Configuration } from "./config.ts";
 
 /** One attribute whose value differs between the state and the plan. */
-export interface Attribute {
+interface Attribute {
   readonly path: string;
   readonly before: string | undefined;
   readonly after: string | undefined;

@@ -32,7 +32,6 @@ type Params = PluginHostMethodMap["plugin.view.action"]["params"];
 const SHOWN_CHARS = 8000;
 const ORIGIN_TONE = { local: "success", registry: "info", cache: "neutral" } as const;
 
-/** The /docs panel: per-session state, the tree it draws and what its buttons and fields do. */
 export class Panel {
   private readonly sessions = new Map<string, Session>();
   private readonly revisions = new Map<string, string>();
@@ -95,7 +94,7 @@ export class Panel {
           : {
               title: clip(section.title, 80),
               language: section.doc.language,
-              text: shown.length > SHOWN_CHARS ? shown.slice(0, SHOWN_CHARS) : shown,
+              text: shown.slice(0, SHOWN_CHARS),
               more: session.line + config.panelLines < lines.length,
               less: session.line > 0,
               origin: section.doc.origin,
@@ -150,7 +149,6 @@ export class Panel {
           scope,
           children,
           session.notice === "" ? IDLE : session.notice,
-          "Documentation",
         ),
       },
       5000,
@@ -178,7 +176,6 @@ export class Panel {
     session.line = 0;
   }
 
-  /** A press, a typed field or a choice in the panel. */
   async action(params: Params): Promise<string> {
     const { occurrenceId, scope, nodeId, value } = params;
     if (!occurrenceId) throw new Error("Missing admitted occurrence");
@@ -244,7 +241,6 @@ export class Panel {
     return notice.slice(0, 256) || "ok";
   }
 
-  /** `/docs` or `/docs <package>`. */
   async command(occurrenceId: string, scope: PluginHostScope, argument: string): Promise<string> {
     const config = await this.host.settings(occurrenceId, scope);
     const session = this.session(scope);

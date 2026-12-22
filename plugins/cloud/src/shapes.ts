@@ -8,7 +8,7 @@ const obj = (value: unknown): Raw =>
   typeof value === "object" && value !== null ? (value as Raw) : {};
 const list = (value: unknown): Raw[] => (Array.isArray(value) ? value.map(obj) : []);
 /** A value of a nested object by dotted path (`a.b`) or index (`a.0`), as text. */
-export function at(value: unknown, path: string): string {
+function at(value: unknown, path: string): string {
   let here: unknown = value;
   for (const step of path.split("."))
     here = obj(here)[step] ?? (Array.isArray(here) ? here[Number(step)] : undefined);

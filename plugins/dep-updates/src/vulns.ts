@@ -17,12 +17,10 @@ export interface Hit {
 }
 export interface Report {
   readonly files: readonly string[];
-  /** Releases asked about. */
   readonly checked: number;
   /** Packages with at least one advisory, worst first. */
   readonly hits: readonly Hit[];
   readonly notes: readonly string[];
-  /** More releases were locked than vulnPackages allows. */
   readonly truncated: boolean;
   readonly kev: boolean;
 }
@@ -82,7 +80,6 @@ export class VulnLookup {
       };
 
     const listed = await queryBatch(effect, config, packages, signal);
-    // Each advisory is read once, for the first package that has it; later packages reuse the record.
     const wanted = [...new Set(listed.flatMap((ids) => [...ids]))];
     const fetched = wanted.slice(0, config.vulnDetails);
     if (wanted.length > fetched.length)
@@ -161,7 +158,6 @@ export function filtered(report: Report, floor: Level, text = ""): Hit[] {
 export const scoreText = (finding: Finding) =>
   finding.score === undefined ? finding.level : `${finding.level} ${finding.score.toFixed(1)}`;
 
-/** The compact answer of `vulns_check`: one row per package and advisory. */
 export function vulnResult(report: Report, floor: Level, limit: number, text = ""): PluginHostJson {
   const hits = filtered(report, floor, text);
   const rows = hits.flatMap((hit) =>

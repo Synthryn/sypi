@@ -1,4 +1,4 @@
-export interface Property {
+interface Property {
   readonly type: "string" | "integer" | "number" | "boolean";
   readonly description?: string;
   readonly enum?: readonly (string | number | boolean)[];
@@ -21,9 +21,9 @@ export const MAX_FILE_BYTES = 8 * 1024;
  * The host ends a nested call 120 s after it is admitted, and the person's approval of the command
  * waits inside that budget. Half is left for the approval, so a command may run for 60 s at most.
  */
-export const MAX_TIMEOUT_SECONDS = 60;
-export const DEFAULT_TIMEOUT_SECONDS = 30;
-export const MAX_REQUIRED = 64;
+const MAX_TIMEOUT_SECONDS = 60;
+const DEFAULT_TIMEOUT_SECONDS = 30;
+const MAX_REQUIRED = 64;
 const MAX_DESCRIPTION = 512;
 const DEFAULT_MAX_LENGTH = 4096;
 const NAME = /^[a-z][a-z0-9_-]{0,63}$/u;

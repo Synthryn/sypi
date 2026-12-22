@@ -19,7 +19,6 @@ export const countOf = (list: readonly Container[]): Counts => ({
   unhealthy: list.filter((c) => c.unhealthy).length,
 });
 
-/** Runs container client commands in the workspace. */
 export class Engine {
   constructor(readonly workspace: string) {}
 
@@ -31,7 +30,6 @@ export class Engine {
     return planner(input, { config, workspace: this.workspace });
   }
 
-  /** The complete command line of a plan, as it will run and as it is shown. */
   command(plan: Plan, config: Configuration): { argv: string[]; shown: string } {
     const argv = argvOf(findRuntime(config), config, plan.args);
     return { argv, shown: display(argv) };
@@ -89,7 +87,6 @@ export class Engine {
     }
   }
 
-  /** Every container (stopped ones too), or why they cannot be listed. */
   async snapshot(config: Configuration, signal?: AbortSignal): Promise<Container[]> {
     const argv = argvOf(findRuntime(config), config, ["ps", "-a", "--format", "{{json .}}"]);
     const outcome = await this.raw(argv, config, { change: false, merge: false, signal });

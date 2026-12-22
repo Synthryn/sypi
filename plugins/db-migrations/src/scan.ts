@@ -6,7 +6,6 @@ import { Refusal } from "./jobs.ts";
 import { ALL, kindOf, URL_ARG, type Detection, type Kind, type Migration } from "./kinds.ts";
 import { clip } from "@synthryn/sypi/sdk/host";
 
-/** What the files and the tool say about the project's migrations. */
 export interface Scan {
   readonly kind: Kind | undefined;
   readonly det: Detection | undefined;
@@ -26,7 +25,6 @@ export interface Command {
   readonly env: NodeJS.ProcessEnv;
 }
 
-/** The text with the database address (and its password) hidden. */
 export function mask(text: string, target: Target | undefined): string {
   if (!target) return text;
   const password = /:\/\/[^:/@]*:([^@/]+)@/u.exec(target.url)?.[1];
@@ -61,7 +59,6 @@ export function build(
   };
 }
 
-/** The tool the project uses: the one the setting names, else the first whose files show up. */
 export function detect(root: string, config: Configuration) {
   const found = ALL.flatMap((kind) => {
     if (config.tool !== "auto" && kind.id !== config.tool) return [];
@@ -121,7 +118,7 @@ async function states(
   };
 }
 
-/** Looks at the workspace; a scan is reused for `cacheSeconds` and shared by calls made meanwhile. */
+/** A scan is reused for `cacheSeconds` and shared by calls made meanwhile. */
 export class Scanner {
   private cached: { at: number; key: string; scan: Scan } | undefined;
   private inflight: { key: string; scan: Promise<Scan> } | undefined;

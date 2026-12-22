@@ -1,5 +1,3 @@
-// The charts are drawn with the client's diagram canvas (anti-aliased shapes, built-in font, PNG
-// encoder): nothing is downloaded and no image library is needed.
 import { ADVANCE, Canvas, GLYPH_HEIGHT, box, ellipse } from "@synthryn/sypi/sdk/draw";
 import { duration, money, percent, tokens } from "./format.ts";
 import type { DayPoint } from "./query.ts";
@@ -30,6 +28,13 @@ const THEMES = {
 export type Theme = keyof typeof THEMES;
 
 const PAD = 14;
+const TEXT = 2;
+const TITLE_ROW = 34;
+const ROW = 30;
+const PLOT = 110;
+const cw = TEXT * ADVANCE;
+const capital = TEXT * GLYPH_HEIGHT;
+
 /** Day labels under the bars, the newest always shown and every few before it; kept inside the picture. */
 function dayLabels(
   canvas: Canvas,
@@ -48,11 +53,6 @@ function dayLabels(
   });
 }
 
-const TEXT = 2;
-const TITLE_ROW = 34;
-const ROW = 30;
-const PLOT = 110;
-
 export interface Picture {
   readonly png: Buffer;
   readonly width: number;
@@ -64,9 +64,6 @@ export interface Row {
   /** Right-hand text, such as "45% - 1.2M". */
   readonly note: string;
 }
-
-const cw = TEXT * ADVANCE;
-const capital = TEXT * GLYPH_HEIGHT;
 
 function start(theme: Theme, width: number, height: number, title: string, subtitle: string) {
   const colors = THEMES[theme];

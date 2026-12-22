@@ -220,21 +220,11 @@ initialized = (async () => {
   });
   if (described.status !== "described") throw new Error(described.reason);
   const hostInstance = handshake.instance;
+  const host = new Host(hostInstance, tracker.request);
   const view = described.results[0];
   const words = described.results[1];
   if (!view || !words) throw new Error("Missing prompt-suggest view registration");
-  suggest = new Suggest(
-    new Host(hostInstance, tracker.request),
-    view,
-    words,
-    async (occurrenceId) =>
-      (
-        await tracker.request("host.configuration.read", {
-          instanceId: hostInstance.instanceId,
-          occurrenceId,
-        })
-      ).configuration,
-  );
+  suggest = new Suggest(host, view, words, (occurrenceId) => host.configuration(occurrenceId));
   for (const phase of OBSERVED) {
     const index = declarations.findIndex(
       (item) => item.contributionId === `prompt-suggest-${phase}`,

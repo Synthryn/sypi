@@ -19,7 +19,7 @@ import {
   type RetrieveAction,
   type Rev,
 } from "../src/protocol.ts";
-export type MutationEvidence = {
+type MutationEvidence = {
   occurrenceId: Id;
   actionDigest: string;
   beforeRevision: Rev | null;

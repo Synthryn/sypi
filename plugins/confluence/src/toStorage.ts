@@ -18,7 +18,7 @@ const ALIASES: Readonly<Record<string, string>> = {
 const INLINE =
   /`([^`\n]+)`|\*\*(.+?)\*\*|~~(.+?)~~|!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+|page:[^)\n]+)\)|\*([^*\n]+)\*/gsu;
 
-export function inline(source: string): string {
+function inline(source: string): string {
   let out = "";
   let at = 0;
   for (const found of source.matchAll(INLINE)) {

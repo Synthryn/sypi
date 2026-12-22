@@ -10,7 +10,6 @@ import type { LaunchConsent } from "./backend.ts";
 import type { Write } from "./rewrite.ts";
 import type { GrammarStore } from "./grammars.ts";
 
-/** Admits one host effect and executes it. */
 export async function hostEffect(
   request: Request,
   instanceId: string,
@@ -54,7 +53,6 @@ export function hostWriter(
   };
 }
 
-/** Asks the person, naming the exact command, before a language server is started. */
 export function launchConsent(
   request: Request,
   instanceId: string,
@@ -81,10 +79,6 @@ export function launchConsent(
   };
 }
 
-/**
- * Where grammars are kept (the package's data folder) and the question asked before one is
- * downloaded: its address, size and checksum, so the person sees exactly what is fetched.
- */
 export function grammarStore(
   request: Request,
   instanceId: string,

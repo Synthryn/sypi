@@ -19,7 +19,6 @@ const boxes: string[] = [];
 export const cleanup = () =>
   boxes.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 
-/** A throwaway folder (the workspace, a place for fake programs and files). */
 export function folder(): string {
   const dir = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-database-")));
   boxes.push(dir);
@@ -76,7 +75,6 @@ const instance = {
   package: { id: "database" },
 } as unknown as PluginHostInstance;
 
-/** A consumer over a fake host: settings come from `config`, published panels are collected. */
 export function app(
   workspace: string,
   config: unknown,
@@ -146,7 +144,6 @@ export function app(
     consumer,
     panels,
     latest,
-    /** A tool call; the card it returns, or the refusal as a rejected promise. */
     call: (tool: string, input: unknown, signal?: AbortSignal) =>
       consumer.invoke(
         "occ",
@@ -180,7 +177,6 @@ export function app(
 
 export type Harness = ReturnType<typeof app>;
 
-/** The refusal message of a call that must fail. */
 export async function refusal(call: Promise<unknown>): Promise<string> {
   const failed = await call.then(
     () => undefined,

@@ -26,7 +26,7 @@ export const resolveAddresses: Resolver = async (hostname) =>
   (await lookup(hostname, { all: true })).map((record) => record.address);
 
 /** True for loopback, link-local, private, shared and other non-public addresses (IPv4-mapped IPv6 included). */
-export function internalAddress(address: string): boolean {
+function internalAddress(address: string): boolean {
   const family = isIP(address);
   return family === 0 || internal.check(address, family === 4 ? "ipv4" : "ipv6");
 }

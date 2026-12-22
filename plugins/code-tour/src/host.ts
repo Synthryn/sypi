@@ -14,7 +14,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
 /** A refusal or failure with words the person or the model can act on. */
 export class TourError extends Error {}
 
-/** What the plugin asks the host for: admitted effects and the package settings. */
 export class Host {
   private readonly cache = new Map<string, Configuration>();
   constructor(
@@ -38,7 +37,6 @@ export class Host {
     });
   }
 
-  /** The admitted profile's package settings, read once per configuration revision. */
   async settings(occurrenceId: string, scope: PluginHostScope): Promise<Configuration> {
     const key = JSON.stringify([scope.profileId, scope.configRevision]);
     const known = this.cache.get(key);

@@ -103,16 +103,25 @@ function renamedPackage(directory: string, id: string): [string, string] {
   return [file, `sha256:${createHash("sha256").update(readFileSync(file)).digest("hex")}`];
 }
 
-async function fixture(
+async function fixture({
   block = false,
   delayed = false,
   cancelOnAdmission = false,
   executeCommand = false,
   invalidCodeConfig = false,
   childFailure = false,
-  modelInput: ControlObject = { role: "review", task: "Model delegated sentinel" },
+  modelInput = { role: "review", task: "Model delegated sentinel" },
   repository = false,
-) {
+}: {
+  block?: boolean;
+  delayed?: boolean;
+  cancelOnAdmission?: boolean;
+  executeCommand?: boolean;
+  invalidCodeConfig?: boolean;
+  childFailure?: boolean;
+  modelInput?: ControlObject;
+  repository?: boolean;
+} = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-subagents-package-")));
   const workspaceDirectory = join(root, "workspace");
   const stateDirectory = join(root, "state");
@@ -584,7 +593,7 @@ async function fixture(
 it.each([false, true])(
   "host publishes one parent-owned child terminal observer event (failure=%s)",
   async (failed) => {
-    const f = await fixture(false, false, false, false, false, failed);
+    const f = await fixture({ childFailure: failed });
     const received: ControlObject[] = [];
     const delivered = gate();
     const server = createServer((request, response) => {
@@ -763,7 +772,7 @@ it("model tool requires consent and cannot invoke command-only delegation", asyn
 }, 20000);
 
 it("delegate Stop cascades and restart retains stopped children without resume", async () => {
-  const f = await fixture(true);
+  const f = await fixture({ block: true });
   try {
     const command = await f.command("review Wait for Stop");
     await f.started.promise;
@@ -789,7 +798,7 @@ it("delegate Stop cascades and restart retains stopped children without resume",
 }, 20000);
 
 it("delayed delegate retains the exact role binding captured before an edit", async () => {
-  const f = await fixture(false, true, false, true);
+  const f = await fixture({ delayed: true, executeCommand: true });
   try {
     const command = await f.command("review Frozen command task");
     await f.commandEntered.promise;
@@ -834,7 +843,7 @@ it("delayed delegate retains the exact role binding captured before an edit", as
 }, 20000);
 
 it("cancelling delegate during root promotion joins the exact stopped execution", async () => {
-  const f = await fixture(true, false, true);
+  const f = await fixture({ block: true, cancelOnAdmission: true });
   try {
     const command = await f.command("review Cancel while promoting");
     expect(await command.completed).toMatchObject({ status: "unknown", effects: "unknown" });
@@ -856,7 +865,7 @@ it("cancelling delegate during root promotion joins the exact stopped execution"
 }, 20000);
 
 it("cancel-removal retires an active delegation without treating cancellation as cleanup failure", async () => {
-  const f = await fixture(true);
+  const f = await fixture({ block: true });
   try {
     const command = await f.command("review Cancel for removal");
     await f.started.promise;
@@ -879,7 +888,7 @@ it("cancel-removal retires an active delegation without treating cancellation as
 }, 20000);
 
 it("cancel-removal retains a delegation whose family retirement is unknown", async () => {
-  const f = await fixture(true);
+  const f = await fixture({ block: true });
   const work = mkdtempSync(join(tmpdir(), "sypi-subagents-control-"));
   // A missing terminal execution view cannot confirm that the delegated child retired.
   const retirement = vi.spyOn(SessionViewStore.prototype, "loadSessionView").mockReturnValue([]);
@@ -925,7 +934,7 @@ it("cancel-removal retains a delegation whose family retirement is unknown", asy
 }, 20000);
 
 it("unrelated package activates despite invalid code-intelligence configuration", async () => {
-  const f = await fixture(false, false, false, false, true);
+  const f = await fixture({ invalidCodeConfig: true });
   try {
     expect(await (await f.command("review Unrelated activation")).completed).toMatchObject({
       status: "completed",
@@ -970,7 +979,7 @@ it("disable reports unresolved process cleanup instead of clean disabled status"
 }, 20000);
 
 it("disabling during delegate waits for the admitted child before switching", async () => {
-  const f = await fixture(true);
+  const f = await fixture({ block: true });
   try {
     const command = await f.command("review Finish before disable");
     await f.started.promise;
@@ -1038,8 +1047,11 @@ const waitFor = async (check: () => boolean) => {
 };
 
 it("one call runs several children through a pool bounded by the active limit", async () => {
-  const f = await fixture(true, false, false, false, false, false, {
-    tasks: ["Task A", "Task B", "Task C"].map((task) => ({ role: "review", task })),
+  const f = await fixture({
+    block: true,
+    modelInput: {
+      tasks: ["Task A", "Task B", "Task C"].map((task) => ({ role: "review", task })),
+    },
   });
   try {
     const turn = await f.submit("Use child model tool");
@@ -1065,8 +1077,11 @@ it("one call runs several children through a pool bounded by the active limit", 
 }, 30000);
 
 it("Stop cancels every child of a parallel call and starts no more", async () => {
-  const f = await fixture(true, false, false, false, false, false, {
-    tasks: ["Task A", "Task B", "Task C"].map((task) => ({ role: "review", task })),
+  const f = await fixture({
+    block: true,
+    modelInput: {
+      tasks: ["Task A", "Task B", "Task C"].map((task) => ({ role: "review", task })),
+    },
   });
   try {
     await f.submit("Use child model tool");
@@ -1086,8 +1101,10 @@ it("Stop cancels every child of a parallel call and starts no more", async () =>
 }, 30000);
 
 it("an isolated child needs a git workspace and works in its own worktree there", async () => {
-  const plain = await fixture(false, false, false, false, false, false, {
-    tasks: [{ role: "review", task: "Isolated task", isolate: true }],
+  const plain = await fixture({
+    modelInput: {
+      tasks: [{ role: "review", task: "Isolated task", isolate: true }],
+    },
   });
   try {
     await (
@@ -1098,16 +1115,10 @@ it("an isolated child needs a git workspace and works in its own worktree there"
   } finally {
     await plain.close();
   }
-  const repo = await fixture(
-    false,
-    false,
-    false,
-    false,
-    false,
-    false,
-    { tasks: [{ role: "review", task: "Isolated task", isolate: true }] },
-    true,
-  );
+  const repo = await fixture({
+    modelInput: { tasks: [{ role: "review", task: "Isolated task", isolate: true }] },
+    repository: true,
+  });
   try {
     await (
       await repo.submit("Use child model tool")
@@ -1121,9 +1132,11 @@ it("an isolated child needs a git workspace and works in its own worktree there"
 }, 30000);
 
 it("applying a child that does not exist is a plain tool error and the session goes on", async () => {
-  const f = await fixture(false, false, false, false, false, false, {
-    child: "none",
-    action: "apply",
+  const f = await fixture({
+    modelInput: {
+      child: "none",
+      action: "apply",
+    },
   });
   try {
     expect(await (await f.submit("Use apply tool")).terminal).toMatchObject({
@@ -1157,10 +1170,13 @@ const collectRejection = (error: unknown) => void unhandled.push(error);
 const unhandled: unknown[] = [];
 
 it("closing the runtime stops a running detached worker and records how it ended", async () => {
-  const f = await fixture(true, false, false, false, false, false, {
-    role: "review",
-    task: "Detached task",
-    detached: true,
+  const f = await fixture({
+    block: true,
+    modelInput: {
+      role: "review",
+      task: "Detached task",
+      detached: true,
+    },
   });
   unhandled.length = 0;
   process.on("unhandledRejection", collectRejection);

@@ -31,7 +31,6 @@ export interface Drawn {
   readonly table: boolean;
   readonly code: boolean;
 }
-export const everything: Drawn = { badges: true, table: true, code: true };
 
 /** At most 8 columns, 64 rows and 1000 bytes a cell, which is what the host takes. */
 export function tableNode(

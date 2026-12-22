@@ -4,9 +4,9 @@ export interface Window {
   readonly to: number;
 }
 
-export type Notify = "inbox" | "desktop" | "both" | "none";
+type Notify = "inbox" | "desktop" | "both" | "none";
 
-export interface Destination {
+interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
   readonly url: string;

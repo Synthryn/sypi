@@ -91,7 +91,6 @@ export class Publisher {
     this.revisions.set(this.key(scope), published["revision"]);
   }
 
-  /** One panel of text lines, published in one step. */
   show(occurrenceId: string, scope: PluginHostScope, label: string, lines: readonly string[]) {
     return this.publish(
       occurrenceId,

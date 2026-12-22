@@ -43,7 +43,6 @@ export function folder(files: Record<string, string> = {}): string {
   return root;
 }
 
-/** A local API: `handler` answers each request, every request is kept in `seen`. */
 export async function api(handler: Handler) {
   const seen: Seen[] = [];
   const server = createServer((req: IncomingMessage, res) => {
@@ -218,7 +217,6 @@ export function app(
 export const flat = (nodes: readonly Node[]): Node[] =>
   nodes.flatMap((node) => [node, ...(node.kind === "group" ? flat(node.children) : [])]);
 
-/** The settings that cover every method of an API at `base`. */
 export const settings = (base: string, extra: Record<string, unknown> = {}) => ({
   destinations: ["GET", "POST", "PUT", "PATCH", "DELETE"].map((method) => ({
     destinationId: `api-${method.toLowerCase()}`,

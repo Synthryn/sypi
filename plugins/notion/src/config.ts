@@ -3,7 +3,7 @@ import manifest from "../sypi-plugin.json" with { type: "json" };
 import { idOf } from "./models.ts";
 
 /** A consented endpoint: the folder prefix (or exact URL) one method may reach. */
-export interface Destination {
+interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";

@@ -5,8 +5,8 @@ import { IDLE } from "./panel.ts";
 export const COMMAND = "otel";
 export const VIEW = "otel";
 export const VIEW_CONTRIBUTION = "otel-view";
-export const ACTION = { id: "otel-action", inputContract: "json-v1", outputContract: "json-v1" };
-export const OBSERVER = {
+const ACTION = { id: "otel-action", inputContract: "json-v1", outputContract: "json-v1" };
+const OBSERVER = {
   id: "otel-observer",
   inputContract: "observer-v1",
   outputContract: "observed-v1",
@@ -28,7 +28,6 @@ export const PHASES = [
 
 export const observerId = (phase: (typeof PHASES)[number]) => `otel-${phase}`;
 
-/** The consumer finds a registration by its contribution id. */
 export const declarations: readonly ContributionDescriptor[] = [
   {
     kind: "command",

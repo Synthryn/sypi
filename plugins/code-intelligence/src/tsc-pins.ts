@@ -13,7 +13,7 @@ export interface TscPin {
   readonly bytes: number;
 }
 
-export const TYPESCRIPT_VERSION = "7.1.2";
+const TYPESCRIPT_VERSION = "7.1.2";
 
 const pin = (platform: TscPlatform, sha256: string, bytes: number): TscPin => ({
   platform,

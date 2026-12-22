@@ -30,9 +30,10 @@ function find(blocks: readonly Block[], segment: string): Block {
 function listing(blocks: readonly Block[]): string {
   if (blocks.length === 0) return "No conflict blocks in the workspace.";
   return blocks
-    .map(({ n, hunk, ...block }) => {
+    .map((block) => {
+      const { n, hunk } = block;
       const labels = [hunk.oursLabel, hunk.theirsLabel].filter((label) => label !== "").join(" | ");
-      return `${n}  ${place({ n, hunk, ...block })}${labels === "" ? "" : `  ${labels}`}`;
+      return `${n}  ${place(block)}${labels === "" ? "" : `  ${labels}`}`;
     })
     .join("\n");
 }

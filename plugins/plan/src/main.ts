@@ -9,14 +9,20 @@ import {
 } from "@synthryn/sypi/sdk/host";
 import { controllerInput, transformInput } from "@synthryn/sypi/sdk/hooks";
 import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
-import { PlanConsumer, type Request } from "./consumer.ts";
+import { PlanConsumer } from "./consumer.ts";
 import { Autosaver } from "./autosave.ts";
 import { declarations } from "./declarations.ts";
 import { HOOKS, SETTLE, SUBMIT } from "./mode-declarations.ts";
 import { PlanMode } from "./mode-runtime.ts";
-import { Effects, ModeStore } from "./mode-store.ts";
+import { Effects, ModeStore, type Request } from "./mode-store.ts";
 import { MODE_VIEW, ModePanel } from "./mode-view.ts";
 
+const FEATURES = [
+  "host.supervision.v1",
+  "host.effects.v1",
+  "host.contributions.v1",
+  "host.configuration.v1",
+] as const;
 const pending = new Map<
   string,
   {
@@ -168,12 +174,7 @@ process.stdin.on("data", (bytes: Buffer) => {
         direction: "host-to-plugin",
         responseMethod: waiter?.method,
         protocol: { major: 1, minor: 1 },
-        features: [
-          "host.supervision.v1",
-          "host.effects.v1",
-          "host.contributions.v1",
-          "host.configuration.v1",
-        ],
+        features: [...FEATURES],
         contributionMode,
       });
       if (!("method" in frame)) {
@@ -227,12 +228,7 @@ initialized = (async () => {
     protocols: [{ major: 1, minor: 1 }],
     applicationVersion: { major: 0, minor: 1, patch: 0 },
     package: pkg,
-    requiredFeatures: [
-      "host.supervision.v1",
-      "host.effects.v1",
-      "host.contributions.v1",
-      "host.configuration.v1",
-    ],
+    requiredFeatures: [...FEATURES],
     optionalFeatures: [],
     limits: { frameBytes: 65536, nesting: 16, identifierBytes: 256, collectionEntries: 128 },
   });
@@ -264,10 +260,10 @@ initialized = (async () => {
   const view = described.results[1];
   const modeView = described.results[3];
   if (!view || !modeView) throw new Error("Missing plan view registration");
-  consumer = new PlanConsumer(handshake.instance, tracker.request, view);
+  const effects = new Effects(handshake.instance, tracker.request);
+  consumer = new PlanConsumer(effects, view);
   const workspace = process.env["SYPI_PLUGIN_WORKSPACE"];
   if (!workspace) throw new Error("Missing plugin workspace location");
-  const effects = new Effects(handshake.instance, tracker.request);
   planMode = new PlanMode(
     new ModeStore(effects),
     new ModePanel(effects, modeView),

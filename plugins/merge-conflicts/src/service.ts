@@ -25,7 +25,7 @@ export interface Listing {
   readonly operation: Operation;
   readonly files: readonly FileInfo[];
 }
-export interface ShownHunk {
+interface ShownHunk {
   readonly hunk: number;
   readonly startLine: number;
   readonly endLine: number;

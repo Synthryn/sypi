@@ -218,7 +218,6 @@ function parseValidate(stdout: string): ValidateReport {
   };
 }
 
-/** tf.validate: `validate -json`, the diagnostics as a table. */
 export const validate: Tool = async (input, ctx) => {
   const target = targetOf(ctx, argumentsOf(input, ["dir"]));
   const argv = ["validate", "-json", "-no-color"];
@@ -306,10 +305,8 @@ export const fmt: Tool = async (input, ctx) => {
   });
 };
 
-/** One resource address as `address · type · kind`. */
 const ADDRESS_PARTS = /(?:^|\.)(data\.)?([a-z][a-z0-9_]*)\.[^.[\]]+(?:\[.*\])?$/u;
 
-/** tf.state.list */
 export const stateList: Tool = async (input, ctx) => {
   const args = argumentsOf(input, ["dir", "workspace", "filter"]);
   const target = targetOf(ctx, args);

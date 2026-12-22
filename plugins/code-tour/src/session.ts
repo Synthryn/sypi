@@ -51,7 +51,6 @@ const MAX_ID = 250;
 /** `file`, `file:12` or `file:12-30`. */
 const LOCATION = /^(.+?)(?::(\d+)(?:-(\d+))?)?$/u;
 
-/** The step a `file:lines` text names, with its title; throws a TourError when it does not parse. */
 function stepOf(location: string, title: string, note: string): Step {
   const found = LOCATION.exec(location.trim());
   if (found === null) throw new TourError("Name a file and lines, like src/app.ts:10-24.");
@@ -73,7 +72,6 @@ function askNodeId(topic: string): string {
   return "";
 }
 
-/** Saves a tour file through an approved `workspace.write`; `replace` allows overwriting one that exists. */
 export async function saveTour(
   host: Host,
   occurrenceId: string,
@@ -109,7 +107,6 @@ export async function saveTour(
   return label;
 }
 
-/** The /tour-code panel: per-session state, the tree it draws and what its buttons and fields do. */
 export class Panel {
   private readonly sessions = new Map<string, Session>();
   private readonly revisions = new Map<string, string>();
@@ -139,7 +136,6 @@ export class Panel {
     return found;
   }
 
-  /** Opens a tour by file stem and checks every step against the code. */
   private load(session: Session, config: Configuration, id: string) {
     const { tour } = loadTour(this.workspace, config.toursFolder, id);
     session.id = id;
@@ -229,7 +225,6 @@ export class Panel {
     this.revisions.set(key, revision);
   }
 
-  /** Adds a step to the open tour (or to the recorded one), writes the file and shows the step. */
   private async record(
     occurrenceId: string,
     session: Session,
@@ -265,7 +260,6 @@ export class Panel {
     session.index = Math.max(0, Math.min(count - 1, to));
   }
 
-  /** A press, a typed field or a choice in the panel. */
   async action(params: Params): Promise<string> {
     const { occurrenceId, scope, nodeId, value } = params;
     if (!occurrenceId) throw new Error("Missing admitted occurrence");
@@ -319,7 +313,6 @@ export class Panel {
     return notice.slice(0, 256) || "ok";
   }
 
-  /** Asks the client to show the step's file in the editor pane, at the first highlighted line. */
   private async openStep(occurrenceId: string, session: Session): Promise<string> {
     const step = session.tour?.steps[session.index];
     if (step === undefined) return "";

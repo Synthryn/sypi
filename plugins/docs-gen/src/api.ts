@@ -6,7 +6,7 @@ import { locate, readSample, type Sample } from "./sample.ts";
 import { languageOf, scan, type Sym } from "./scan.ts";
 import { walk } from "./walk.ts";
 
-export interface Found {
+interface Found {
   readonly sample: Sample;
   /** Every public symbol of the file. */
   readonly syms: readonly Sym[];

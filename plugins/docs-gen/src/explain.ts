@@ -14,9 +14,7 @@ export interface Module {
   readonly lines: number;
   /** The file's own words about itself: its header comment or module docstring. */
   readonly summary: string;
-  /** The folder's files it imports. */
   readonly imports: readonly string[];
-  /** The files that import it. */
   readonly usedBy: readonly string[];
 }
 
@@ -40,22 +38,18 @@ export function summaryOfFile(language: string, text: string): string {
     if (language === "go") {
       const pkg = lines.findIndex((line) => line.startsWith("package "));
       let k = pkg - 1;
-      const found: string[] = [];
       while (k >= 0 && (lines[k] as string).startsWith("//"))
-        found.unshift((lines[k--] as string).slice(2));
-      body = found;
+        body.unshift((lines[k--] as string).slice(2));
     } else if ((lines[at] ?? "").trim().startsWith("/*")) {
-      const block: string[] = [];
       for (let k = at; k < lines.length; k++) {
-        block.push((lines[k] as string).replace(/^\s*\/?\*+\/?\s?/u, "").replace(/\*\/\s*$/u, ""));
+        body.push((lines[k] as string).replace(/^\s*\/?\*+\/?\s?/u, "").replace(/\*\/\s*$/u, ""));
         if ((lines[k] as string).includes("*/")) break;
       }
-      body = block;
     } else
       while (at < lines.length && (lines[at] as string).trim().startsWith("//"))
         body.push((lines[at++] as string).replace(/^\s*\/\/\/?\s?/u, ""));
   }
-  const text1 = body
+  const joined = body
     .map((line) => line.trim())
     .filter(
       (line) =>
@@ -64,7 +58,7 @@ export function summaryOfFile(language: string, text: string): string {
         !/^@\w/u.test(line),
     )
     .join(" ");
-  const sentence = /^(.*?[.!?])(\s|$)/u.exec(text1)?.[1] ?? text1;
+  const sentence = /^(.*?[.!?])(\s|$)/u.exec(joined)?.[1] ?? joined;
   return clip(sentence, 120);
 }
 
@@ -123,7 +117,6 @@ export function importsOf(
   return [...out];
 }
 
-/** The source files of a folder as modules with what they import and who imports them. */
 function modulesOf(
   workspace: string,
   folder: string,
@@ -195,8 +188,7 @@ const list = (paths: readonly string[], max: number) =>
         .map((path) => `\`${path}\``)
         .join(", ") + (paths.length > max ? `, … ${paths.length - max} more` : "");
 
-/** The Markdown overview of a folder's structure. */
-export function overview(folder: string, modules: readonly Module[], truncated: boolean): string {
+function overview(folder: string, modules: readonly Module[], truncated: boolean): string {
   const title = folder === "" || folder === "." ? "the workspace" : `\`${folder}\``;
   const out = [
     `# Architecture of ${folder === "" || folder === "." ? "the workspace" : folder}`,
@@ -265,10 +257,8 @@ export function overview(folder: string, modules: readonly Module[], truncated: 
   const folders = new Map<string, Module[]>();
   for (const module of modules) {
     const dir = posix.dirname(module.path);
-    folders.set(dir === "." ? "" : (dir.split("/")[0] as string), [
-      ...(folders.get(dir === "." ? "" : (dir.split("/")[0] as string)) ?? []),
-      module,
-    ]);
+    const top = dir === "." ? "" : (dir.split("/")[0] as string);
+    folders.set(top, [...(folders.get(top) ?? []), module]);
   }
   const named = [...folders].filter(([dir]) => dir !== "");
   if (named.length > 0)
@@ -296,7 +286,6 @@ export function overview(folder: string, modules: readonly Module[], truncated: 
   return out.join("\n");
 }
 
-/** `ARCHITECTURE.md` of a folder, drafted from its files. */
 export function draftExplain(
   workspace: string,
   folder: string,

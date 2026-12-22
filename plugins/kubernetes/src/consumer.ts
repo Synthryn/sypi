@@ -27,8 +27,6 @@ import {
   type Call,
 } from "./tools.ts";
 
-export type { Request };
-
 const TOOLS: Record<string, (call: Call, input: unknown) => Promise<Card>> = {
   "k8s.contexts": contexts,
   "k8s.namespaces": namespaces,
@@ -95,7 +93,6 @@ export class Consumer {
     return { config, workspace: this.workspace, signal, now: this.now };
   }
 
-  /** The status line segment: the context kubectl would use now, toned when it is protected. */
   private async status(occurrenceId: string, scope: PluginHostScope, config: Configuration) {
     let text = "";
     let danger = false;
@@ -121,7 +118,6 @@ export class Consumer {
     await this.publisher.status(occurrenceId, scope, text, danger ? "danger" : "neutral");
   }
 
-  /** `message.committed` keeps the status line current. */
   async observe(params: PluginHostMethodMap["plugin.observe"]["params"]) {
     const { event } = params;
     if (event.phase !== "message.committed" || event.context.kind !== "operation") return;
@@ -150,7 +146,6 @@ export class Consumer {
     return { status: "unchanged" } as const;
   }
 
-  /** A model tool call. */
   async invoke(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -248,7 +243,6 @@ export class Consumer {
     return { status: clip(view.notice || "shown", 256) };
   }
 
-  /** `/k8s`: the panel; `/k8s <kind>` picks the resource; `/k8s diff <manifest>` shows what an apply would change. */
   async command(occurrenceId: string, scope: PluginHostScope, argument: unknown) {
     if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
     if (
@@ -314,7 +308,6 @@ export class Consumer {
     }
   }
 
-  /** A choice, a typed name or a press in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");

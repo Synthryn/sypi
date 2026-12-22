@@ -16,6 +16,5 @@ export const declarations: readonly ContributionDescriptor[] = [
   })),
 ];
 
-/** The ratchet tool is declared only when the package starts with it enabled. */
 export const declarationsFor = (ratchet: boolean): readonly ContributionDescriptor[] =>
   declarations.filter((item) => ratchet || item.kind !== "tool");

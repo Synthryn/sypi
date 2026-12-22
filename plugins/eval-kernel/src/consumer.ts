@@ -46,7 +46,6 @@ interface Background {
 interface Session {
   readonly kernels: Record<Language, Kernel>;
   recent: Recent[];
-  /** What this session's bridge calls have used so far. */
   readonly spend: Spend;
   readonly background: Map<string, Background>;
 }
@@ -55,7 +54,6 @@ type Json = PluginHostJson;
 const isLanguage = (value: unknown): value is Language =>
   value === "python" || value === "javascript";
 
-/** Checks a tool call's arguments against what its schema allows. */
 function checkedArguments(tool: string, input: PluginHostJson): Args {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Refusal("Invalid input");
@@ -84,7 +82,6 @@ export class EvalConsumer {
   ) {}
 
   private notify: ((report: JobReport) => void) | undefined;
-  /** Where background cells report their end. */
   attachHost(notify: (report: JobReport) => void): void {
     this.notify = notify;
   }
@@ -247,7 +244,6 @@ export class EvalConsumer {
     context.viewRevision = revision;
   }
 
-  /** Shows the panel again with what this call changed, if the person has it open. */
   private async refreshPanel(occurrenceId: string, scope: PluginHostScope, config: Configuration) {
     if (!this.opened.has(scope.sessionId)) return;
     try {
@@ -368,7 +364,6 @@ export class EvalConsumer {
     return shaped;
   }
 
-  /** Records a finished cell and shapes what the model gets back. */
   private finish(
     session: Session,
     language: Language,
@@ -480,7 +475,6 @@ export class EvalConsumer {
     };
   }
 
-  /** `eval.result`: what a background cell has produced so far. */
   private result(scope: PluginHostScope, args: Args): Json {
     const handle = args["handle"];
     const job = typeof handle === "string" ? this.session(scope).background.get(handle) : undefined;
@@ -519,7 +513,6 @@ export class EvalConsumer {
     };
   }
 
-  /** `/eval`: shows the panel. */
   async command(occurrenceId: string, scope: PluginHostScope) {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.settings(occurrenceId, scope);
@@ -530,7 +523,6 @@ export class EvalConsumer {
     return { status: "shown" };
   }
 
-  /** Panel actions: reset one kernel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     if (params.scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const { occurrenceId, nodeId, value, scope } = params;

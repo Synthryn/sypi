@@ -27,7 +27,7 @@ export const root = {
     { kind: "button" as const, nodeId: "save", label: "Save stages" },
   ],
 };
-/** The checklist's declarations come first so their positions stay where they were. */
+/** main.ts finds the two view registrations by position, so keep this order. */
 export const declarations: readonly ContributionDescriptor[] = [
   {
     kind: "command",

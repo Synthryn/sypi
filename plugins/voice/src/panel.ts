@@ -9,7 +9,7 @@ import type { VoiceInfo } from "./engine.ts";
 import type { Host } from "./host.ts";
 import { talkStatus, type TalkView } from "./talk.ts";
 
-export const IDLE =
+const IDLE =
   "Use /dictate to speak a message, /speak to read something aloud, /voice for settings and status.";
 
 export type Node =

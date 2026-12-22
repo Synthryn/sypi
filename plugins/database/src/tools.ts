@@ -5,17 +5,16 @@ import { findTable, type Engine } from "./engine.ts";
 import { open } from "./engines.ts";
 import { clip, plural } from "@synthryn/sypi/sdk/host";
 
-export type Args = Record<string, unknown>;
+type Args = Record<string, unknown>;
 
-/** The arguments of a call: an object with only the named keys. */
-export function argumentsOf(input: unknown, allowed: readonly string[]): Args {
+function argumentsOf(input: unknown, allowed: readonly string[]): Args {
   if (input === null || typeof input !== "object" || Array.isArray(input))
     throw new DbError("Invalid input");
   for (const key of Object.keys(input))
     if (!allowed.includes(key)) throw new DbError(`Unknown argument ${key}`);
   return input as Args;
 }
-export function text(args: Args, key: string, max: number, required = false): string | undefined {
+function text(args: Args, key: string, max: number, required = false): string | undefined {
   const value = args[key];
   if (value === undefined) {
     if (required) throw new DbError(`${key} is required`);
@@ -25,7 +24,7 @@ export function text(args: Args, key: string, max: number, required = false): st
     throw new DbError(`${key} must be non-empty text of at most ${max} characters`);
   return value;
 }
-export function whole(args: Args, key: string, min: number, max: number): number | undefined {
+function whole(args: Args, key: string, min: number, max: number): number | undefined {
   const value = args[key];
   if (value === undefined) return undefined;
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max)
@@ -40,11 +39,11 @@ export interface Call {
   /** The password the host keeps for a connection that asks for it; undefined when none is stored. */
   readonly secret?: (connection: Connection) => Promise<string | undefined>;
 }
-export interface Opened {
+interface Opened {
   readonly connection: Connection;
   readonly engine: Engine;
 }
-export async function connect(call: Call, args: Args): Promise<Opened> {
+async function connect(call: Call, args: Args): Promise<Opened> {
   const connection = pick(call.config, text(args, "connection", 40));
   const secret = connection.passwordSecret ? await call.secret?.(connection) : undefined;
   return {
@@ -58,9 +57,7 @@ export async function connect(call: Call, args: Args): Promise<Opened> {
   };
 }
 const SQL_MAX = 8000;
-const noun = { table: "table", view: "view" } as Record<string, string>;
 
-/** db.query: one read statement, a page of its rows. */
 export async function query(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, ["connection", "sql", "limit", "offset"]);
   const { connection, engine } = await connect(call, args);
@@ -72,7 +69,6 @@ export async function query(call: Call, input: unknown): Promise<Card> {
   return pageCard(page, call.config, connection, offset, Date.now() - started);
 }
 
-/** db.execute: one statement the user has approved; refused on a read-only connection. */
 export async function execute(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, ["connection", "sql"]);
   const { connection, engine } = await connect(call, args);
@@ -105,7 +101,6 @@ export async function execute(call: Call, input: unknown): Promise<Card> {
   };
 }
 
-/** db.schema: the tables (with their columns), or one table's columns, indexes and keys. */
 export async function schema(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, ["connection", "table", "filter", "limit", "offset"]);
   const { connection, engine } = await connect(call, args);
@@ -139,7 +134,7 @@ export async function schema(call: Call, input: unknown): Promise<Card> {
     ]);
     return {
       type: "schema",
-      summary: `${found.name}: ${noun[found.kind] ?? found.kind} with ${plural(columns.length, "column")}`,
+      summary: `${found.name}: ${found.kind} with ${plural(columns.length, "column")}`,
       count: columns.length,
       truncated: columns.length > 200 || extras.length > MAX_META,
       columns: ["Column", "Type", "Null", "Default", "Key"],
@@ -167,7 +162,7 @@ export async function schema(call: Call, input: unknown): Promise<Card> {
         entry.columns
           .map((column) => `${column.name} ${column.type}${column.key === "" ? "" : " PK"}`)
           .join(", "),
-        call.config.cellChars * 2 > 300 ? 300 : call.config.cellChars * 2,
+        Math.min(300, call.config.cellChars * 2),
       ),
     ]);
   const more = offset + rows.length < listed.length;

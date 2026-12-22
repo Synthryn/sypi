@@ -1,5 +1,3 @@
-// The graph is drawn with the client's diagram canvas (anti-aliased shapes, built-in font, PNG
-// encoder): nothing is downloaded and no image library is needed.
 import { ADVANCE, Canvas, GLYPH_HEIGHT, box, ellipse } from "@synthryn/sypi/sdk/draw";
 import type { Configuration } from "./config.ts";
 import type { Row } from "./lanes.ts";
@@ -34,7 +32,6 @@ const PAD = 10;
 const GAP = 12;
 const MIN_SUBJECT = 12;
 
-/** Text that fits `room` characters, cut with two dots. */
 function fit(text: string, room: number): string {
   if (text.length <= room) return text;
   return room < 4 ? text.slice(0, Math.max(0, room)) : `${text.slice(0, room - 2)}..`;
@@ -46,7 +43,6 @@ export interface Picture {
   readonly height: number;
 }
 
-/** The commit graph as a PNG: lanes on the left, then hash, refs as chips, subject, author and age. */
 export function graphPicture(
   rows: readonly Row[],
   config: Configuration,

@@ -97,7 +97,7 @@ const TEXTS = ["spec", "discoverNames", "host", "overridesFile"] as const;
 const fail = (why: string) => new Error(`Invalid api-mock configuration: ${why}`);
 const isSingleLine = (value: string) => !/[\p{Cc}]/u.test(value);
 /** A path that stays inside the workspace: relative, no `..`, one line. */
-export const relativePath = (value: unknown): value is string =>
+const relativePath = (value: unknown): value is string =>
   typeof value === "string" &&
   value !== "" &&
   value.length <= 512 &&

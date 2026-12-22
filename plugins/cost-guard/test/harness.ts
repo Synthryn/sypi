@@ -24,32 +24,29 @@ export const scopeOf = (sessionId = "session-1", runId = "run-1"): PluginHostSco
 
 export const DAY = new Date(2026, 10, 28, 12, 0, 0).getTime();
 
+interface Published {
+  registrationId: string;
+  delivery: Record<string, unknown>;
+}
+
 /** A guard over the real host/publisher code with the host's end faked: effects are recorded. */
 export function rig(over: Partial<Configuration> = {}, at = DAY) {
   const directory = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-cost-guard-")));
-  let config: Configuration = { ...DEFAULTS, ...over };
+  const config: Configuration = { ...DEFAULTS, ...over };
   let clock = at;
   let revisions = 0;
-  const published: { registrationId: string; delivery: Record<string, unknown> }[] = [];
+  const published: Published[] = [];
+  let admitted: Published | undefined;
   const request = ((method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
       return Promise.resolve({ configRevision: "config", configuration: config });
-    if (method === "host.effect.admit")
+    if (method === "host.effect.admit") {
+      admitted = params["effect"] as Published;
       return Promise.resolve({ actionId: "a", actionRevision: "r", remainingMs: 5000 });
-    const effect = (params as { effect?: unknown }).effect;
-    return Promise.resolve({
-      status: "completed",
-      value: { revision: `rev-${++revisions}` },
-      effect,
-    });
-  }) as unknown as Request;
-  // The execute step carries no effect: remember it from the admit step.
-  let lastEffect: { registrationId: string; delivery: Record<string, unknown> } | undefined;
-  const wrapped = ((method: string, params: Record<string, unknown>) => {
-    if (method === "host.effect.admit")
-      lastEffect = (params as unknown as { effect: typeof lastEffect }).effect;
-    if (method === "host.effect.execute" && lastEffect) published.push(lastEffect);
-    return (request as unknown as (m: string, p: unknown) => Promise<unknown>)(method, params);
+    }
+    // The execute step carries no effect, so the admitted one is recorded.
+    if (method === "host.effect.execute" && admitted) published.push(admitted);
+    return Promise.resolve({ status: "completed", value: { revision: `rev-${++revisions}` } });
   }) as unknown as Request;
   const instance = {
     instanceId: "instance",
@@ -58,7 +55,7 @@ export function rig(over: Partial<Configuration> = {}, at = DAY) {
     runtimeId: "runtime",
     package: { id: "cost-guard", origin: "origin" },
   } as unknown as PluginHostInstance;
-  const host = new Host(instance, wrapped);
+  const host = new Host(instance, request);
   const ledger = new Ledger(directory);
   const publisher = new Publisher(host, {
     panel: reg("panel"),
@@ -130,7 +127,6 @@ export const statusText = (box: ReturnType<typeof rig>) => {
   )?.view.root;
   return root?.text ?? root?.items?.[0]?.label;
 };
-/** The tone of the newest status publication; a plain text root is neutral. */
 export const statusTone = (box: ReturnType<typeof rig>) => {
   const last = box.published.filter((item) => item.registrationId === "status").at(-1);
   const root = (last?.delivery as { view: { root: { items?: { tone: string }[] } } } | undefined)

@@ -37,7 +37,6 @@ const MAX_ANNOUNCED = 8;
 /** Headroom the host keeps for its own reply, so a waiting call answers before its deadline. */
 const MARGIN_MS = 2000;
 
-/** The tools, the /tasks command and its panel, and the request hook. */
 export class Consumer {
   private readonly revisions = new Map<string, string>();
   private readonly configs = new Map<string, Configuration>();
@@ -215,7 +214,6 @@ export class Consumer {
     }
   }
 
-  /** The tasks a call may name, or the reason it may not run anything. */
   private find(config: Configuration, name: string): Task {
     if (!config.enabled) throw new Refusal("The task runner is turned off in its settings.");
     const found = resolve(discover(this.workspace, config), name);
@@ -420,7 +418,6 @@ export class Consumer {
     return { status: "shown" };
   }
 
-  /** A press or a typed search in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");

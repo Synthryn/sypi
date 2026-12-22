@@ -14,13 +14,12 @@ export interface Meta {
 
 export interface Rendered {
   readonly content: string;
-  /** Messages, tool calls and diffs hidden by the redaction service (strings that changed). */
+  /** How many strings the redaction changed. */
   readonly redactions: number;
 }
 
 const redactor = new Redactor();
 
-/** The items with every secret masked by the runtime's redaction service, and how many strings changed. */
 function redactItems(items: readonly Item[]): { items: Item[]; redactions: number } {
   let redactions = 0;
   const clean = (value: string): string => {
@@ -42,9 +41,13 @@ function redactItems(items: readonly Item[]): { items: Item[]; redactions: numbe
   return { items: out, redactions };
 }
 
-/** A backtick fence longer than any run of backticks in `body`. */
-const fence = (body: string): string =>
-  "`".repeat(Math.max(3, ...Array.from(body.matchAll(/`+/gu), (run) => run[0].length + 1)));
+/** Fenced with more backticks than any run inside `body`. */
+function fenced(body: string, language = ""): string {
+  const fence = "`".repeat(
+    Math.max(3, ...Array.from(body.matchAll(/`+/gu), (run) => run[0].length + 1)),
+  );
+  return `${fence}${language}\n${body}\n${fence}`;
+}
 
 const toolTitle = (item: Extract<Item, { kind: "tool" }>): string =>
   [item.name, item.target, item.status === "completed" ? "" : item.status]
@@ -53,13 +56,9 @@ const toolTitle = (item: Extract<Item, { kind: "tool" }>): string =>
 
 function markdownTool(item: Extract<Item, { kind: "tool" }>): string {
   const blocks = [
-    item.summary === ""
-      ? ""
-      : `${fence(item.summary)}text\n${item.summary}\n${fence(item.summary)}`,
-    item.diff === "" ? "" : `${fence(item.diff)}diff\n${item.diff}\n${fence(item.diff)}`,
-    item.output === "" || item.diff !== ""
-      ? ""
-      : `${fence(item.output)}\n${item.output}\n${fence(item.output)}`,
+    item.summary === "" ? "" : fenced(item.summary, "text"),
+    item.diff === "" ? "" : fenced(item.diff, "diff"),
+    item.output === "" || item.diff !== "" ? "" : fenced(item.output),
   ].filter((block) => block !== "");
   return `<details>\n<summary>${escapeHtml(toolTitle(item))}</summary>\n\n${blocks.join("\n\n")}\n\n</details>`;
 }

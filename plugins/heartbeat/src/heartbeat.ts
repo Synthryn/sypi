@@ -13,7 +13,6 @@ interface Session {
   notice: string;
   draft: string;
 }
-/** What the person-facing outcome of one check-in was. */
 interface Finished {
   readonly entry: Entry;
   readonly message: string;
@@ -110,7 +109,6 @@ export class Heartbeat {
       : "";
   }
 
-  /** One check-in: what it found, and the message to raise when that needs the person. */
   private async check(
     occurrenceId: string,
     settings: Settings,
@@ -143,7 +141,6 @@ export class Heartbeat {
     }
   }
 
-  /** Runs one check-in, tells the person when it needs them, records it and moves the next due time. */
   private async beat(
     occurrenceId: string,
     scope: PluginHostScope,

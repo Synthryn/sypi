@@ -22,7 +22,7 @@ const VERBS = new Set(
 );
 
 /** The lower-case words of an identifier: `getUserByID`, `get_user_by_id` and `GetUserById` alike. */
-export function words(name: string): string[] {
+function words(name: string): string[] {
   return name
     .replace(/([a-z\d])([A-Z])/gu, "$1 $2")
     .replace(/([A-Z]+)([A-Z][a-z])/gu, "$1 $2")

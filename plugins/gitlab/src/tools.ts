@@ -7,7 +7,7 @@ import { plural, clipLine } from "@synthryn/sypi/sdk/host";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Args = Readonly<Record<string, unknown>>;
-export interface ToolResult {
+interface ToolResult {
   readonly output: { [key: string]: Json };
   /** What the call read, so the panel can show it. */
   readonly opened: Opened;
@@ -15,9 +15,8 @@ export interface ToolResult {
 }
 
 const WHATS: readonly What[] = ["merge_request", "issue", "pipeline"];
-export const STATES = ["opened", "closed", "merged", "all"];
+const STATES = ["opened", "closed", "merged", "all"];
 const AUTHOR = /^[A-Za-z0-9_.-]{1,255}$/u;
-/** The most characters of description and comments one tool result holds. */
 const TEXT_CHARS = 12_000;
 
 export function str(args: Args, key: string): string | undefined {
@@ -55,7 +54,6 @@ export function projectOf(
   return project;
 }
 
-/** The kind of thing a call reads, validated. */
 export function whatOf(value: string | undefined): What {
   const found = WHATS.find((what) => what === value);
   if (!found) throw new GitlabError("kind is merge_request, issue or pipeline");
@@ -65,8 +63,8 @@ export function whatOf(value: string | undefined): What {
 const status = (value: string | undefined, fallback = "–") => value || fallback;
 
 function listOutput(view: ListView, project: string): { [key: string]: Json } {
-  const named = view.pipelines.length > 0 || view.what === "pipeline";
-  const rows: string[][] = named
+  const pipelines = view.pipelines.length > 0 || view.what === "pipeline";
+  const rows: string[][] = pipelines
     ? view.pipelines.map((p) => [`${p.id}`, status(p.status), p.ref, p.sha, p.created])
     : view.items.map((entry) => [
         mark(entry.kind, entry.iid),
@@ -85,7 +83,7 @@ function listOutput(view: ListView, project: string): { [key: string]: Json } {
       500,
     ),
     meta: [],
-    columns: named
+    columns: pipelines
       ? ["Id", "Status", "Ref", "Commit", "Created"]
       : [
           "Number",
@@ -191,7 +189,6 @@ function pipelineOutput(view: PipelineView, project: string): { [key: string]: J
   };
 }
 
-/** gitlab_read: a list when no number is given, else one merge request, issue or pipeline. */
 export async function readTool(
   args: Args,
   api: Gitlab,

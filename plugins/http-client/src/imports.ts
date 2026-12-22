@@ -1,6 +1,6 @@
 import { METHODS } from "./config.ts";
 
-export interface Imported {
+interface Imported {
   readonly name: string;
   readonly method: string;
   readonly url: string;

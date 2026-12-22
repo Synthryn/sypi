@@ -71,7 +71,6 @@ const instance = {
 export const flat = (nodes: readonly Node[]): Node[] =>
   nodes.flatMap((node) => [node, ...(node.kind === "group" ? flat(node.children) : [])]);
 
-/** A consumer over a fake host: settings come from `config`, published panels and effects are collected. */
 export function app(root: string, config: unknown = null, refuseJobs = false) {
   const panels: { children: Node[]; fallback: string }[] = [];
   const effects: { kind: string; [key: string]: unknown }[] = [];
@@ -147,7 +146,6 @@ export function app(root: string, config: unknown = null, refuseJobs = false) {
   };
 }
 
-/** Polls until the condition holds; a slow machine gets the time, a broken one fails the test. */
 export async function until(condition: () => boolean, ms = 4000) {
   const end = Date.now() + ms;
   while (!condition()) {
@@ -158,7 +156,6 @@ export async function until(condition: () => boolean, ms = 4000) {
 
 export type Box = ReturnType<typeof app>;
 const live: Box[] = [];
-/** Every plugin started with `track` has its running commands stopped. */
 export const closeAll = () => live.splice(0).forEach((item) => item.consumer.jobs.shutdown());
 export const track = (box: Box): Box => {
   live.push(box);

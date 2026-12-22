@@ -70,7 +70,6 @@ const isHistory = (value: unknown): value is History =>
 const LIMITS = { collections: 32, requests: 200, environments: 16, variables: 64, keys: 60 };
 export class StoreError extends Error {}
 
-/** Collections, environments and run history in two small JSON files in the package's data folder. */
 export class Store {
   constructor(private readonly dir: string) {
     mkdirSync(dir, { recursive: true });

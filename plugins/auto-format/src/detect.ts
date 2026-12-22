@@ -45,7 +45,7 @@ function ancestors(file: string, root: string): string[] {
 }
 
 /** Where to find an executable: the project's own `node_modules/.bin` first when preferred, then PATH. */
-export function findExecutable(
+function findExecutable(
   name: string,
   file: string,
   root: string,

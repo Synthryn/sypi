@@ -1,6 +1,5 @@
 import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import {
-  type PluginHostInstance,
   type PluginHostJson,
   type PluginHostMethodMap,
   type PluginHostScope,
@@ -64,10 +63,6 @@ export class Consumer {
     private readonly root: string,
   ) {}
 
-  get instance(): PluginHostInstance {
-    return this.host.instance;
-  }
-
   private session(scope: PluginHostScope): Session {
     let found = this.sessions.get(scope.sessionId);
     if (!found) {
@@ -126,7 +121,7 @@ export class Consumer {
     remainingMs: number,
     signal?: AbortSignal,
   ): Promise<PluginHostJson> {
-    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.host.settings(occurrenceId, scope);
     const run = TOOLS[tool];
     if (!run) throw new Error("Unknown handler");
@@ -199,7 +194,6 @@ export class Consumer {
     const roots = config.enabled ? findRoots(this.root, ROOT_DEPTH) : [];
     const base = {
       notice: session.notice,
-      // Untouched settings on a workspace whose only root module is below it: start there.
       dir: this.dirOf(config, session, roots),
       planned: session.planned,
       selected: session.selected,
@@ -260,7 +254,7 @@ export class Consumer {
 
   /** `/tf [directory]`: shows the panel, for the directory when one is named. */
   async command(occurrenceId: string, scope: PluginHostScope, argument: unknown) {
-    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
     if (
       argument !== undefined &&
       argument !== null &&
@@ -316,7 +310,7 @@ export class Consumer {
   /** A press or a typed directory in the panel. */
   async action(params: PluginHostMethodMap["plugin.view.action"]["params"]) {
     const { occurrenceId, scope, nodeId, value } = params;
-    if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
+    if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.host.settings(occurrenceId, scope);
     const session = this.session(scope);
     session.notice = "";

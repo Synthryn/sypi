@@ -17,7 +17,6 @@ import type { Plans } from "./store.ts";
 
 export type Args = { readonly [key: string]: PluginHostJson };
 
-/** Everything a call runs against. */
 export interface Ctx {
   readonly config: Configuration;
   /** The workspace root (the folder the session works in). */
@@ -128,7 +127,6 @@ export function targetOf(ctx: Ctx, args: Args): Target {
   };
 }
 
-/** The facts every result carries about where it ran. */
 export const where = (target: Target) => ({
   tool: target.program.name,
   dir: target.dir,

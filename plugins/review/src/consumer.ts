@@ -115,7 +115,6 @@ export class ReviewConsumer {
     context.viewRevision = revision;
   }
 
-  /** `/review [--ci] [base|staged|commit <rev>|<ref1> <ref2> [request]|custom <request>|path|request]`: collects the diff, asks the reviewer role, shows the findings. */
   async command(
     occurrenceId: string,
     scope: PluginHostScope,
@@ -125,6 +124,7 @@ export class ReviewConsumer {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.settings(occurrenceId, scope);
     const key = this.key(scope);
+    const ci = /^--ci(?:\s+|$)/u.exec(argument);
     const context: Context = {
       viewRevision: this.contexts.get(key)?.viewRevision ?? this.view.revision,
       status: "",
@@ -132,11 +132,9 @@ export class ReviewConsumer {
       entries: [],
       unreviewed: [],
       config,
-      headless: false,
+      headless: ci !== null,
       revisions: new Map(),
     };
-    const ci = /^--ci(?:\s+|$)/u.exec(argument);
-    context.headless = ci !== null;
     let failed = false;
     this.contexts.set(key, context);
     try {

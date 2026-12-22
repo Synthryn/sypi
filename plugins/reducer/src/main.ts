@@ -58,7 +58,6 @@ function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ): Promise<PluginHostMethodMap[M]["result"]> {
-  // ES2022 lacks Promise.withResolvers, matching the other process packages.
   return new Promise((resolve, reject) => {
     const id = `p:reducer-${++serial}`;
     const timer = setTimeout(() => {

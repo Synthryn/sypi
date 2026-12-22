@@ -9,7 +9,7 @@ export interface AcpResult {
 const MAX_TEXT = 64 * 1024;
 
 /** Splits a command line on spaces, honouring double quotes; no shell is involved. */
-export function splitCommand(line: string): string[] {
+function splitCommand(line: string): string[] {
   return [...line.matchAll(/"([^"]*)"|(\S+)/gu)].map((part) => part[1] ?? part[2] ?? "");
 }
 

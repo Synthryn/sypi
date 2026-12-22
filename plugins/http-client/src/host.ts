@@ -17,7 +17,6 @@ export type Request = <M extends keyof PluginHostMethodMap>(
   params: PluginHostMethodMap[M]["params"],
 ) => Promise<PluginHostMethodMap[M]["result"]>;
 
-/** A refusal or failure with words the person or the model can act on. */
 export class HttpError extends Error {}
 
 export interface Sent {
@@ -42,8 +41,7 @@ const record = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : {};
 
-/** The destination that covers `method` + `url`: the longest matching prefix wins. */
-export function destinationFor(config: Configuration, method: Method, url: string): Destination {
+function destinationFor(config: Configuration, method: Method, url: string): Destination {
   const found = config.destinations
     .filter((entry) => entry.method === method && url.startsWith(entry.url))
     .toSorted((a, b) => b.url.length - a.url.length)[0];
@@ -58,7 +56,6 @@ export function destinationFor(config: Configuration, method: Method, url: strin
   );
 }
 
-/** What the plugin asks the host for: the package settings and one network request at a time. */
 export class Host {
   private readonly cache = new Map<string, Configuration>();
   constructor(
@@ -82,7 +79,6 @@ export class Host {
     });
   }
 
-  /** The admitted profile's package settings (defaults while nothing is connected). */
   async settings(occurrenceId: string, scope: PluginHostScope): Promise<Configuration> {
     const key = JSON.stringify([scope.profileId, scope.configRevision]);
     const known = this.cache.get(key);
@@ -99,7 +95,6 @@ export class Host {
     return parsed;
   }
 
-  /** Sends the request through the destination that covers it and times the host's work. */
   async send(occurrenceId: string, config: Configuration, sent: Sent): Promise<Reply> {
     const destination = destinationFor(config, sent.method, sent.url);
     const limit = config.timeoutSeconds * 1000;

@@ -7,7 +7,6 @@ import { interactionsOf, panelChildren, type View } from "./panel.ts";
 import type { Effect } from "./registry.ts";
 import type { Scan } from "./scan.ts";
 
-/** What each session's panel shows, and how it is drawn through the host. */
 export class Panels {
   /** Sessions whose person opened /deps, with what they chose: the panel follows the tool calls. */
   readonly views = new Map<string, View>();

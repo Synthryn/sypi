@@ -76,7 +76,6 @@ let instance: PluginHostInstance | undefined;
 let initialized: Promise<void>;
 type Invocation = Extract<PluginHostRequest, { method: "plugin.invoke" | "plugin.view.action" }>;
 
-/** The text typed after /heartbeat; throws when it is not text. */
 function argumentOf(input: unknown): string {
   const given =
     input !== null && typeof input === "object" && "arguments" in input ? input.arguments : null;

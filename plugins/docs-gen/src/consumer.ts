@@ -24,7 +24,6 @@ function failed(type: string, message: string, extra: Record<string, Json>): Jso
   };
 }
 
-/** The entries of a `docs_gen_apply` call, checked for shape. */
 function entriesOf(value: Json | undefined): Entry[] {
   if (!Array.isArray(value) || value.length === 0 || value.length > 50)
     throw new DocsError("entries must be a list of 1 to 50 symbols.");
@@ -60,7 +59,6 @@ function entriesOf(value: Json | undefined): Entry[] {
   });
 }
 
-/** The tools and the /docs-gen command; the panel and its buttons are `Panel`'s. */
 export class Consumer {
   constructor(
     private readonly host: Host,
