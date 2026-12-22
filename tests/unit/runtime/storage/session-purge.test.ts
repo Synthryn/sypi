@@ -37,7 +37,9 @@ function tablesHolding(text: string): string[] {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all()
       .map((row) => String(row["name"]))
-      .filter((name) => JSON.stringify(database.prepare(`SELECT * FROM ${name}`).all()).includes(text))
+      .filter((name) =>
+        JSON.stringify(database.prepare(`SELECT * FROM ${name}`).all()).includes(text),
+      )
       .toSorted();
   } finally {
     database.close();

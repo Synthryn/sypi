@@ -328,11 +328,7 @@ export function PaletteSheet({
           />
         ) : hints === "" ? null : (
           <MinimalInset on={mode === "minimal"}>
-            <PaletteHints
-              hints={hints}
-              scopes={scopeWordsList}
-              quiet={spotlight !== undefined}
-            />
+            <PaletteHints hints={hints} scopes={scopeWordsList} quiet={spotlight !== undefined} />
           </MinimalInset>
         )}
         {footer}

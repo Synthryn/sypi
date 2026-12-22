@@ -213,9 +213,7 @@ async function openDatabaseOnce(
         throw new Error(`invalid SQLite journal schema for version ${schemaVersion}`);
       const lastSequence = values.get("last_sequence");
       if (!lastSequence || !validSequenceCut(lastSequence)) {
-        throw new Error(
-          "invalid SQLite journal sequence metadata; refusing to open it",
-        );
+        throw new Error("invalid SQLite journal sequence metadata; refusing to open it");
       }
       const lastEvent = database
         .prepare(
