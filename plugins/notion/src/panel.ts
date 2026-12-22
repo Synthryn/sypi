@@ -2,6 +2,7 @@ import type { Hit } from "./api.ts";
 import { pieces, toMarkdown, type Segment } from "./markdown.ts";
 import type { Compose, OpenDatabase, OpenPage } from "./session.ts";
 import { clipLine } from "@synthryn/sypi/sdk/host";
+import { MAX_MARKDOWN } from "./writes.ts";
 
 type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
@@ -36,8 +37,8 @@ export interface Drawn {
 
 export const IDLE =
   "Search Notion with /notion <words>, open a page or database with /notion <link>, query one with /notion db <link> <property>=<value>.";
-/** The Markdown a draft may hold in the panel; longer content goes through the model's tools. */
-export const DRAFT_BYTES = 8000;
+/** The Markdown a draft may hold: what one approval card shows whole; longer content goes through the model's tools in parts. */
+export const DRAFT_BYTES = MAX_MARKDOWN;
 /** A published view stays well under the 16 KiB the host allows a table, and so under every other cap. */
 const PART_BYTES = 12000;
 const PIECE_CHARS = 2500;
@@ -331,15 +332,19 @@ export function panelChildren(view: View): Node[] {
     ];
   const nodes: Node[] = [];
   if (view.notice !== "") nodes.push(text("notice", clipLine(view.notice, 600)));
-  for (const entry of view.waiting.slice(0, 4))
+  // One card at a time: two cards of the largest text would not fit the view.
+  for (const entry of view.waiting.slice(0, 1))
     nodes.push(
       group(`write-${entry.id}`, `Approve: ${entry.action}`, [
         text(`write-${entry.id}-target`, entry.target),
-        text(`write-${entry.id}-preview`, entry.preview.slice(0, 1500)),
+        text(`write-${entry.id}-preview`, entry.preview),
         button(`approve-${entry.id}`, "Post", "success"),
         button(`discard-${entry.id}`, "Discard", "close"),
       ]),
     );
+  if (view.waiting.length > 1)
+    nodes.push(text("more-waiting", `${view.waiting.length - 1} more changes wait for an answer.`));
+  const head = nodes.length;
   // A draft that was just previewed leaves the view: the form's height would keep the card off screen in a scrolled
   // dock. The draft stays in the session and comes back when the card is answered.
   if (view.compose && view.waiting.length > 0)
@@ -383,5 +388,10 @@ export function panelChildren(view: View): Node[] {
       button("client:insert:Save a summary of this conversation to Notion", "Save conversation"),
     );
   }
-  return nodes.slice(0, 32);
+  // A waiting approval outranks everything else: when the page behind it would not fit the view, it is left out.
+  const all = nodes.slice(0, 32);
+  return view.waiting.length > 0 &&
+    bytes({ kind: "group", nodeId: "n", label: "", children: all }) > 15000
+    ? all.slice(0, head)
+    : all;
 }

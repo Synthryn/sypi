@@ -123,6 +123,19 @@ describe("approval-gated writes through the GitHub CLI", () => {
     });
   });
 
+  it("shows a long line comment whole before Post", async () => {
+    const h = harness();
+    const body = `${"word ".repeat(100)}\nThe last line.`;
+    const call = h.invoke("github.pr.review", {
+      number: 7,
+      comments: [{ path: "src/cache.ts", line: 12, body }],
+    });
+    await ready(h);
+    expect(h.panel()).toContain(body);
+    await h.press("discard-w1");
+    await call;
+  });
+
   it("refuses an empty review and a bad verdict before any card", async () => {
     const h = harness();
     await expect(h.invoke("github.pr.review", { number: 7 })).rejects.toThrow(
@@ -527,5 +540,46 @@ describe("github.pr.checkout", () => {
     ).rejects.toThrow("not other/repo");
     expect(h.panels).toEqual([]);
     expect(h.gitCalls()).toEqual([]);
+  });
+});
+
+const comment = (h: Harness, body: string) => h.invoke("github.issue.comment", { number: 9, body });
+const shown = (h: Harness, id: string) => vi.waitFor(() => expect(h.panelIds()).toContain(id));
+
+describe("a card too large for a plugin frame", () => {
+  /** The next change still gets a card and is posted. */
+  const next = async (h: Harness) => {
+    const call = comment(h, "Short");
+    await vi.waitFor(() => expect(h.panel()).toContain("Short"));
+    await h.press(h.panelIds().find((id) => id.startsWith("approve-")) ?? "");
+    expect(await call).toMatchObject({ status: "posted" });
+  };
+
+  it("is refused without staging, and the next change still works", async () => {
+    const h = harness();
+    await expect(comment(h, "long line\n".repeat(7000))).rejects.toThrow(
+      "too long to show, split it",
+    );
+    await next(h);
+  });
+
+  it("is dropped when the host refuses the publication", async () => {
+    const h = harness({ frameBytes: 10_000 });
+    await expect(comment(h, "x".repeat(20_000))).rejects.toThrow("too long to show, split it");
+    await next(h);
+  });
+
+  it("shows large cards that wait together one after the other", async () => {
+    const h = harness();
+    const calls = [comment(h, "a".repeat(30_000)), comment(h, "b".repeat(30_000))];
+    await shown(h, "more-waiting");
+    for (let left = 2; left > 0; left--) {
+      const id = h.panelIds().find((entry) => entry.startsWith("discard-")) ?? "";
+      await h.press(id);
+    }
+    expect(await Promise.all(calls)).toMatchObject([
+      { status: "discarded" },
+      { status: "discarded" },
+    ]);
   });
 });

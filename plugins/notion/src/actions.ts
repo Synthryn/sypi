@@ -22,7 +22,7 @@ export function addToDraft(session: Session, more: string) {
   const next = draft.body === "" ? more : `${draft.body}\n\n${more}`;
   if (Buffer.byteLength(next) > DRAFT_BYTES)
     throw new NotionError(
-      `That is more than ${DRAFT_BYTES} bytes; ask the agent to write it with notion_append or notion_create instead.`,
+      `That is more than ${DRAFT_BYTES} bytes; ask the agent to write it with notion_append or notion_create in parts instead.`,
     );
   draft.body = next;
 }

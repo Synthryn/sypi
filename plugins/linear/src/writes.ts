@@ -129,7 +129,7 @@ async function updateIssue(api: Linear, _config: Configuration, args: Args): Pro
   const title = str(args, "title");
   if (title !== undefined && title !== issue.title) {
     input["title"] = title;
-    preview.push(line("Title", `${clipLine(issue.title, 80)} → ${clipLine(title, 80)}`));
+    preview.push(line("Title", `${clipLine(issue.title, 80)} → ${title}`));
   }
   const description = str(args, "description");
   if (description !== undefined && description !== issue.description) {

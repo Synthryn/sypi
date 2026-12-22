@@ -69,6 +69,28 @@ describe("changes need the user's word", () => {
     expect(h.panel()).toContain("Done: Create issue (created ENG-9)");
   });
 
+  it("shows a long description and a long new title whole before Post", async () => {
+    const h = start();
+    const description = `${"A paragraph.\n\n".repeat(200)}The last paragraph.`;
+    const create = h.invoke("linear.issue.create", { team: "ENG", title: "Long", description });
+    await until(() => button(h, "approve"));
+    expect(h.panel()).toContain(description);
+    await h.press(button(h, "discard") ?? "");
+    await create;
+    const title = `${"word ".repeat(40)}end of title`;
+    const update = h.invoke("linear.issue.update", {
+      identifier: "ENG-1",
+      title,
+      description: `${"changed line\n".repeat(900)}The last line.`,
+    });
+    await until(() => button(h, "approve"));
+    expect(h.panel()).toContain(title);
+    expect(h.panelNodes("diff")[0]?.text).toContain("+The last line.");
+    await h.press(button(h, "discard") ?? "");
+    await update;
+    expect(h.mutations()).toEqual([]);
+  });
+
   it("Discard sends nothing and tells the model so", async () => {
     const h = start();
     const outcome = await decide(
@@ -230,5 +252,46 @@ describe("the description diff", () => {
     expect(unified("", "one\ntwo")).toBe("+one\n+two");
     expect(unified("one", "")).toBe("-one");
     expect(unified("same", "same")).toBe(" same");
+  });
+});
+
+describe("a card too large for a plugin frame", () => {
+  const comment = (h: H, body: string) =>
+    h.invoke("linear.issue.comment", {
+      identifier: "ENG-1",
+      body,
+    }) as Promise<unknown> as Promise<Outcome>;
+  const short = { identifier: "ENG-1", body: "Short" };
+
+  it("is refused without staging when a rewrite doubles in the diff, and the next change still works", async () => {
+    const h = start();
+    const description = "rewritten line\n".repeat(2500);
+    await expect(
+      h.invoke("linear.issue.update", { identifier: "ENG-1", description }),
+    ).rejects.toThrow("too long to show, split it");
+    expect(await decide(h, "linear.issue.comment", short, "approve")).toMatchObject({
+      status: "posted",
+    });
+  });
+
+  it("is dropped when the host refuses the publication", async () => {
+    harness = createHarness({ settings: SETTINGS, frameBytes: 10_000 });
+    const h = harness;
+    await expect(comment(h, "x".repeat(20_000))).rejects.toThrow("too long to show, split it");
+    expect(await decide(h, "linear.issue.comment", short, "approve")).toMatchObject({
+      status: "posted",
+    });
+  });
+
+  it("shows large cards that wait together one after the other", async () => {
+    const h = start();
+    const calls = [comment(h, "a".repeat(30_000)), comment(h, "b".repeat(30_000))];
+    await until(() => (h.panelIds().includes("more-waiting") ? true : undefined));
+    await h.press(button(h, "discard") ?? "");
+    await h.press(await until(() => button(h, "discard")));
+    expect((await Promise.all(calls)).map((outcome) => outcome.status)).toEqual([
+      "discarded",
+      "discarded",
+    ]);
   });
 });

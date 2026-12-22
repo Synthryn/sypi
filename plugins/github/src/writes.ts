@@ -1,7 +1,6 @@
 import type { Repository } from "./api.ts";
 import { GithubError } from "./http.ts";
 import { integer, pullNumber, type ToolContext } from "./args.ts";
-import { clipLine } from "@synthryn/sypi/sdk/host";
 
 export const WRITES = [
   "github.pr.update",
@@ -256,7 +255,7 @@ export async function describeWrite(
       action: `${EVENT_LABEL[event]} pull request #${number}`,
       target: `${repository}#${number}`,
       preview:
-        [body, ...comments.map((c) => `${c.path}:${c.line}  ${clipLine(c.body, 300)}`)]
+        [body, ...comments.map((c) => `${c.path}:${c.line}  ${c.body}`)]
           .filter((part) => part)
           .join("\n\n") || event,
       steps: [

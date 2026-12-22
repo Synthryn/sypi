@@ -392,7 +392,7 @@ describe("drafting from the panel", () => {
     expect(h.panel()).toContain("That text is too long.");
     expect(h.panelNodes("input").find((node) => node.nodeId === "c-body")?.value).toBe("small");
     await h.command("y".repeat(8000));
-    expect(h.panel()).toContain("notion_append or notion_create");
+    expect(h.panel()).toContain("notion_append or notion_create in parts");
     const [draft] = h.panelNodes("input").filter((node) => node.nodeId === "c-body");
     expect(Buffer.byteLength(draft?.value ?? "")).toBeLessThanOrEqual(8000);
   });

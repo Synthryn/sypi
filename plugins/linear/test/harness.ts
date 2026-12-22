@@ -121,6 +121,8 @@ const find = (node: Node, kind: string): Node[] => [
 ];
 
 export interface HarnessOptions {
+  /** The largest publication the host accepts; a real plugin frame is 64 KiB. */
+  frameBytes?: number;
   settings?: Settings;
   routes?: Route[];
   /** Pause before the host executes a network request, so a test can interleave a press. */
@@ -144,6 +146,8 @@ export function createHarness(options: HarnessOptions = {}) {
         configuration: options.settings === undefined ? SETTINGS : options.settings,
       };
     if (method === "host.effect.admit") {
+      if (Buffer.byteLength(JSON.stringify(params)) > (options.frameBytes ?? 65_536))
+        throw new Error("Host frame refused before sending");
       const actionId = `a${++serial}`;
       pending.set(actionId, params["effect"] as Record<string, unknown>);
       return { actionId, actionRevision: "ar", remainingMs: 5000 };

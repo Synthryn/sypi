@@ -98,6 +98,17 @@ describe("changes need the user's word", () => {
     },
   );
 
+  it("shows a long comment whole, to its last paragraph, before Post", async () => {
+    const h = start();
+    const body = `${"A paragraph.\n\n".repeat(200)}The last paragraph.`;
+    const call = h.invoke("jira_comment", { key: "ENG-1", body });
+    await until(() => button(h, "approve"));
+    expect(h.panel()).toContain(body);
+    expect(h.mutations()).toEqual([]);
+    await h.press(button(h, "discard") ?? "");
+    await call;
+  });
+
   it("an unanswered proposal expires without sending, and its buttons are gone", async () => {
     const h = start();
     const outcome = (await h.invoke(
@@ -319,5 +330,41 @@ describe("changes need the user's word", () => {
     expect(h.mutations()).toEqual([]);
     await h.press(button(h, "approve") ?? "");
     expect(h.mutations()[0]?.body).toEqual({ transition: { id: "31" } });
+  });
+});
+
+describe("a card too large for a plugin frame", () => {
+  const comment = (h: H, body: string) =>
+    h.invoke("jira_comment", { key: "ENG-1", body }) as Promise<unknown> as Promise<Outcome>;
+
+  it("is refused without staging, and the next change still works", async () => {
+    const h = start();
+    await expect(comment(h, "long line\n".repeat(7000))).rejects.toThrow(
+      "too long to show, split it",
+    );
+    expect(
+      await decide(h, "jira_comment", { key: "ENG-1", body: "Short" }, "approve"),
+    ).toMatchObject({ status: "posted" });
+  });
+
+  it("is dropped when the host refuses the publication", async () => {
+    harness = createHarness({ flavor: "cloud", frameBytes: 10_000 });
+    const h = harness;
+    await expect(comment(h, "x".repeat(20_000))).rejects.toThrow("too long to show, split it");
+    expect(
+      await decide(h, "jira_comment", { key: "ENG-1", body: "Short" }, "approve"),
+    ).toMatchObject({ status: "posted" });
+  });
+
+  it("shows large cards that wait together one after the other", async () => {
+    const h = start();
+    const calls = [comment(h, "a".repeat(30_000)), comment(h, "b".repeat(30_000))];
+    await until(() => (h.panelIds().includes("more-waiting") ? true : undefined));
+    await h.press(button(h, "discard") ?? "");
+    await h.press(await until(() => button(h, "discard")));
+    expect((await Promise.all(calls)).map((outcome) => outcome.status)).toEqual([
+      "discarded",
+      "discarded",
+    ]);
   });
 });

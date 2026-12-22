@@ -18,8 +18,14 @@ export interface Staged {
 export const WRITES = ["notion_append", "notion_create"];
 /** The most blocks one proposal may add. */
 const MAX_BLOCKS = 300;
+/** The Markdown one proposal holds, in bytes: the whole of it fits the approval card. */
+export const MAX_MARKDOWN = 8000;
 
 function content(markdown: string | undefined): { blocks: Json[]; count: number } {
+  if (Buffer.byteLength(markdown ?? "") > MAX_MARKDOWN)
+    throw new NotionError(
+      `That is more than ${MAX_MARKDOWN} bytes of Markdown; one proposal holds at most that, so the card can show all of it. Split it.`,
+    );
   const blocks = toBlocks(markdown ?? "");
   const count = blockCount(blocks);
   if (count > MAX_BLOCKS)
@@ -27,7 +33,7 @@ function content(markdown: string | undefined): { blocks: Json[]; count: number 
   return { blocks, count };
 }
 const previewOf = (head: string[], markdown: string, count: number) =>
-  [...head, `${plural(count, "block")}:`, "", markdown.slice(0, 1500)].join("\n");
+  [...head, `${plural(count, "block")}:`, "", markdown].join("\n");
 
 export async function describeAppend(api: Notion, ref: string, markdown: string): Promise<Staged> {
   if (markdown.trim() === "") throw new NotionError("markdown is required");

@@ -54,6 +54,11 @@ const CONNECT_WHY =
   "See your open issues, link one to a session and change issues with your approval. Connect with your Linear API key.";
 export const IDLE =
   "Use /linear to see your open Linear issues; /linear link ENG-12 links one to this session.";
+/** Card text shown together, as encoded: a plugin frame is 64 KiB and the rest of the panel needs room. */
+export const CARD_BYTES = 40_000;
+export const cardBytes = (preview: string, diff?: string) =>
+  Buffer.byteLength(JSON.stringify([preview, diff]));
+export const TOO_LONG = "Nothing was sent: the change is too long to show, split it.";
 const ID_BYTES = 240;
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
 const button = (nodeId: string, label: string, icon?: string): Node => ({
@@ -150,24 +155,34 @@ export function panelChildren(view: View): Node[] {
       ]),
     );
   if (view.opened) head.push(openedNode(view.opened, view));
-  for (const entry of view.waiting.slice(0, 8))
+  let shown = 0;
+  let used = 0;
+  for (const entry of view.waiting.slice(0, 8)) {
+    used += cardBytes(entry.preview, entry.diff);
+    if (used > CARD_BYTES) break;
+    shown++;
     head.push(
       group(`write-${entry.id}`, `Approve: ${entry.action}`, [
         text(`write-${entry.id}-target`, entry.target),
-        text(`write-${entry.id}-preview`, clipLine(entry.preview, 1500)),
+        text(`write-${entry.id}-preview`, entry.preview),
         ...(entry.diff
           ? [
               {
                 kind: "diff" as const,
                 nodeId: `write-${entry.id}-diff`,
                 label: "Description",
-                text: entry.diff.slice(0, 8000),
+                text: entry.diff,
               },
             ]
           : []),
         button(`approve-${entry.id}`, "Post"),
         button(`discard-${entry.id}`, "Discard"),
       ]),
+    );
+  }
+  if (view.waiting.length > shown)
+    head.push(
+      text("more-waiting", `${view.waiting.length - shown} more changes wait for an answer.`),
     );
   const tail: Node[] = [button("refresh", "Refresh")];
   let room = BUDGET - [...head, ...tail].reduce((sum, node) => sum + count(node), 0);

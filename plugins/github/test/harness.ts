@@ -114,6 +114,8 @@ if (state.gitFail === args[0]) { process.stderr.write("fatal: refused"); process
 `;
 
 export interface HarnessOptions {
+  /** The largest publication the host accepts; a real plugin frame is 64 KiB. */
+  frameBytes?: number;
   /** Makes the fake git fail this subcommand. */
   gitFail?: string;
   /** Canned answers for exact git argv lines (joined by spaces): stdout, stderr and exit code; anything else succeeds silently. */
@@ -168,6 +170,8 @@ export function createHarness(options: HarnessOptions) {
     if (method === "host.configuration.read")
       return { ...params, configRevision: scope.configRevision, configuration: settings };
     if (method === "host.effect.admit") {
+      if (Buffer.byteLength(JSON.stringify(params)) > (options.frameBytes ?? 65_536))
+        throw new Error("Host frame refused before sending");
       const actionId = `a${++serial}`;
       pending.set(actionId, params["effect"] as Record<string, unknown>);
       return { actionId, actionRevision: "ar", remainingMs: 5000 };

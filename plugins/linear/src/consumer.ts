@@ -13,7 +13,7 @@ import { coverage, Host } from "./host.ts";
 import { format, toneOf, type Links } from "./links.ts";
 import { record } from "./models.ts";
 import { mine, opened, read } from "./overview.ts";
-import { IDLE, interactionsOf, panelChildren } from "./panel.ts";
+import { CARD_BYTES, TOO_LONG, cardBytes, IDLE, interactionsOf, panelChildren } from "./panel.ts";
 import type { Session, WriteOutcome } from "./session.ts";
 import type { Status } from "./status.ts";
 import { readTool, str, type Args } from "./tools.ts";
@@ -247,13 +247,19 @@ export class Consumer {
     const staged = await describeWrite(tool, args, api, config);
     this.covered(config);
     const session = this.session(scope);
+    if (cardBytes(staged.preview, staged.diff) > CARD_BYTES) throw new LinearError(TOO_LONG);
     const id = `w${++this.serial}`;
     // The tool call waits for the user: the run is still active, so the host can consent to the
     // request that Post triggers. Nothing is sent unless Post is pressed before the deadline.
     const decided = new Promise<WriteOutcome>((resolve) => {
       session.pending.set(id, { staged, config, decide: resolve });
     });
-    await this.publish(occurrenceId, scope, session, config);
+    try {
+      await this.publish(occurrenceId, scope, session, config);
+    } catch (error) {
+      session.pending.delete(id);
+      throw new LinearError(`${TOO_LONG} (${String(error)})`);
+    }
     let timer: NodeJS.Timeout | undefined;
     const expired = new Promise<WriteOutcome>((resolve) => {
       timer = setTimeout(

@@ -13,7 +13,15 @@ import { coverage, Host } from "./host.ts";
 import { branchName, format, toneOf, type Links } from "./links.ts";
 import { record } from "./models.ts";
 import { opened, read, run } from "./overview.ts";
-import { IDLE, interactionsOf, panelChildren, setupChildren } from "./panel.ts";
+import {
+  CARD_BYTES,
+  TOO_LONG,
+  cardBytes,
+  IDLE,
+  interactionsOf,
+  panelChildren,
+  setupChildren,
+} from "./panel.ts";
 import type { Session, WriteOutcome } from "./session.ts";
 import type { Status } from "./status.ts";
 import { jqlOf, readTool, str, type Args } from "./tools.ts";
@@ -301,13 +309,19 @@ export class Consumer {
     const staged = await describeWrite(tool, args, api, config);
     this.covered(config, staged);
     const session = this.session(scope);
+    if (cardBytes(staged.preview) > CARD_BYTES) throw new JiraError(TOO_LONG);
     const id = `w${++this.serial}`;
     // The tool call waits for the user: the run is still active, so the host can consent to the
     // request that Post triggers. Nothing is sent unless Post is pressed before the deadline.
     const decided = new Promise<WriteOutcome>((resolve) => {
       session.pending.set(id, { staged, config, decide: resolve });
     });
-    await this.publish(occurrenceId, scope, session, config);
+    try {
+      await this.publish(occurrenceId, scope, session, config);
+    } catch (error) {
+      session.pending.delete(id);
+      throw new JiraError(`${TOO_LONG} (${String(error)})`);
+    }
     let timer: NodeJS.Timeout | undefined;
     const expired = new Promise<WriteOutcome>((resolve) => {
       timer = setTimeout(

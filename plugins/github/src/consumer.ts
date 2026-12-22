@@ -20,7 +20,15 @@ import { GithubError, NoPullRequest, noDestination, type Transport } from "./htt
 import { ReadCache } from "./cache.ts";
 import { record } from "./models.ts";
 import { sendViaDestination, type Request } from "./network.ts";
-import { publishPanel, type Context, type Pending, type WriteOutcome } from "./panel.ts";
+import {
+  CARD_BYTES,
+  TOO_LONG,
+  cardBytes,
+  publishPanel,
+  type Context,
+  type Pending,
+  type WriteOutcome,
+} from "./panel.ts";
 import { greenStep } from "./green.ts";
 import { pullChecks, readTool } from "./tools.ts";
 import { Status } from "./status.ts";
@@ -268,6 +276,7 @@ export class GithubConsumer {
         if (!config.writes.some((e) => e.method === step.method && new URL(e.url).href === url))
           throw new GithubError(noDestination(step.method, url));
       }
+    if (cardBytes(staged.preview) > CARD_BYTES) throw new GithubError(TOO_LONG);
     const context = this.context(scope);
     const id = `w${++this.serial}`;
     // The tool call waits for the user: the run is still active, so the host can consent to the
@@ -275,7 +284,12 @@ export class GithubConsumer {
     const decided = new Promise<WriteOutcome>((resolve) => {
       context.pending.set(id, { ...staged, config, mode: gateway.mode, decide: resolve });
     });
-    await this.publish(occurrenceId, scope, context);
+    try {
+      await this.publish(occurrenceId, scope, context);
+    } catch (error) {
+      context.pending.delete(id);
+      throw new GithubError(`${TOO_LONG} (${String(error)})`);
+    }
     let timer: NodeJS.Timeout | undefined;
     const expired = new Promise<WriteOutcome>((resolve) => {
       timer = setTimeout(

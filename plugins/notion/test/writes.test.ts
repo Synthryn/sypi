@@ -16,6 +16,28 @@ const propose = (h: H, id: string, input: unknown) => {
 describe("notion_append", () => {
   const input = { id: PAGE, markdown: "## Notes\n\n- one\n- two\n\n```ts\nlet a = 1;\n```" };
 
+  const long = `${"A paragraph.\n\n".repeat(200)}The last paragraph.`;
+
+  it("shows a long text whole, to its last paragraph, before Post", async () => {
+    const h = createHarness();
+    const { done, approved } = propose(h, "notion_append", { id: PAGE, markdown: long });
+    await approved;
+    expect(h.panel()).toContain(long);
+    expect(h.writes()).toEqual([]);
+    await h.press("discard-w1");
+    await done;
+  });
+
+  it("refuses text the card could not show whole, before anything is shown or sent", async () => {
+    const h = createHarness();
+    const markdown = `${"word ".repeat(1600)}end`;
+    await expect(h.invoke("notion_append", { id: PAGE, markdown })).rejects.toThrow(
+      /more than 8000 bytes of Markdown/u,
+    );
+    expect(h.panelIds()).not.toContain("approve-w1");
+    expect(h.writes()).toEqual([]);
+  });
+
   it("sends nothing until Post, shows what will be added, then PATCHes exactly that", async () => {
     const h = createHarness();
     const { done, approved } = propose(h, "notion_append", input);

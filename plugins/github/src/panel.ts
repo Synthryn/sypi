@@ -30,6 +30,12 @@ export interface Context {
   pending: Map<string, Pending>;
 }
 
+/** Card text shown together, as encoded: a plugin frame is 64 KiB and the rest of the panel needs room. */
+export const CARD_BYTES = 40_000;
+export const cardBytes = (preview: string, diff?: string) =>
+  Buffer.byteLength(JSON.stringify([preview, diff]));
+export const TOO_LONG = "Nothing was sent: the change is too long to show, split it.";
+
 export async function publishPanel(
   call: Request,
   instance: PluginHostInstance,
@@ -39,6 +45,13 @@ export async function publishPanel(
   context: Context,
 ): Promise<void> {
   const pending = [...context.pending.entries()];
+  let used = 0;
+  let shown = 0;
+  for (const [, entry] of pending) {
+    used += cardBytes(entry.preview);
+    if (used > CARD_BYTES) break;
+    shown++;
+  }
   const children: Node[] = [
     ...(context.status === ""
       ? []
@@ -48,7 +61,7 @@ export async function publishPanel(
       : []),
     ...context.cards,
     ...(context.intent ? [context.intent] : []),
-    ...pending.map(([id, entry]): Node => ({
+    ...pending.slice(0, shown).map(([id, entry]): Node => ({
       kind: "group",
       nodeId: `write-${id}`,
       label: `Approve: ${clipLine(entry.action, 200)}`,
@@ -63,6 +76,15 @@ export async function publishPanel(
         { kind: "button", nodeId: `discard-${id}`, label: "Discard" },
       ],
     })),
+    ...(pending.length > shown
+      ? [
+          {
+            kind: "text" as const,
+            nodeId: "more-waiting",
+            text: `${pending.length - shown} more changes wait for an answer.`,
+          },
+        ]
+      : []),
   ];
   const delivery: ContributionDelivery = {
     kind: "panel",
