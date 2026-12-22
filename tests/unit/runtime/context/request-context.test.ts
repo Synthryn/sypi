@@ -473,17 +473,26 @@ async function readReceipts(
   identity: EventHistoryIdentity,
   submissionIds: readonly string[],
 ) {
-  const receipts = [];
-  for (const submissionId of submissionIds) {
-    const submission = await readJournalSubmission(stateDirectory, identity, submissionId);
-    receipts.push({
-      submissionId,
-      found: submission !== undefined,
-      effectIds: (submission?.effects ?? []).map(({ effectId }) => effectId).toSorted(),
-      outcomes: (submission?.effects ?? []).map(({ outcome }) => outcome),
-    });
+  const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+  try {
+    const receipts = [];
+    for (const submissionId of submissionIds) {
+      const submission = await journal.readSubmission({
+        identity,
+        clientId: "private-user",
+        submissionId,
+      });
+      receipts.push({
+        submissionId,
+        found: submission !== undefined,
+        effectIds: (submission?.effects ?? []).map(({ effectId }) => effectId).toSorted(),
+        outcomes: (submission?.effects ?? []).map(({ outcome }) => outcome),
+      });
+    }
+    return receipts;
+  } finally {
+    await journal.close();
   }
-  return receipts;
 }
 
 function firstReceipt(format: Format) {
