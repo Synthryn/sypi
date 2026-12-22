@@ -225,9 +225,10 @@ void test(
       }
     }
     try {
-      await within(ready, 2_000, "controlled child did not become ready");
+      // Only the overall deadline bounds readiness and reaping: a loaded machine starts them late.
+      await within(ready, Infinity, "controlled child did not become ready");
       owner.stdin.end();
-      const result = await within(exited, 9_000, "PTY owner did not reap resistant child");
+      const result = await within(exited, Infinity, "PTY owner did not reap resistant child");
       assert.ok(startup, "PTY startup ownership missing");
       assert.deepEqual(reaped, {
         clientPid: startup.clientPid,

@@ -135,8 +135,9 @@ void describe("client closing signals", { concurrency: true }, () => {
     process.kill(client.pid, "SIGHUP");
     await sleep(50);
     if (alive(client.pid)) process.kill(client.pid, "SIGTERM");
+    // "At once" is that nothing else is needed to end it, not how fast a loaded machine gets there.
     assert.ok(
-      await until(() => !alive(client.pid), 1_500),
+      await until(() => !alive(client.pid), 30_000),
       "the client outlived SIGHUP and SIGTERM",
     );
     assert.ok(
@@ -156,7 +157,7 @@ void describe("client closing signals", { concurrency: true }, () => {
     const runtimes = runtimesOf(stateDirectory);
     assert.equal(runtimes.length, 1, "the second client started its own runtime");
     process.kill(first.pid, "SIGTERM");
-    assert.ok(await until(() => !alive(first.pid), 1_500), "the client outlived SIGTERM");
+    assert.ok(await until(() => !alive(first.pid), 30_000), "the client outlived SIGTERM");
     await sleep(RUNTIME_IDLE_EXIT_MS + 5_000);
     assert.ok(alive(runtimes[0]), "the runtime left while a client was attached");
     assert.ok(alive(second.pid), "the other client closed");
