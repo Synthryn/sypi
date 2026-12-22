@@ -56,7 +56,7 @@ async function frameIds(redraw: () => Promise<void>): Promise<string[]> {
 
 /**
  * `frameIds` of a redraw that can be repeated, once two in a row draw the same list. A window
- * also takes in any render an async load (onboarding's import scan) lands in, listing every element
+ * also takes in any render an async load (an import scan, a package inspect) lands in, listing every element
  * twice; the next window draws the surface once.
  */
 async function steadyIds(redraw: () => Promise<void>): Promise<string[]> {
@@ -81,7 +81,7 @@ describe("data-testid", () => {
       const setting = SETTINGS.definitions.find((definition) => definition.ui.tab === tab);
       await m.open(setting?.id);
       expect(m.frame()).toContain(setting?.ui.label);
-      const ids = await frameIds(m.settle);
+      const ids = await steadyIds(m.settle);
       expect(ids).toContain("settings-tab-keys");
       expect(duplicates(ids)).toEqual([]);
     },
@@ -101,7 +101,7 @@ describe("data-testid", () => {
     const m = await mountModels(seededSource());
     await m.actions.run("model.pick");
     await m.settle();
-    const ids = await frameIds(m.settle);
+    const ids = await steadyIds(m.settle);
     expect(ids).toContain("modal-close");
     expect(ids.some((id) => id.startsWith("model-row-"))).toBe(true);
     expect(duplicates(ids)).toEqual([]);
@@ -112,7 +112,7 @@ describe("data-testid", () => {
     cleanups.push(() => m.view.unmount());
     // The meter belongs to a conversation with a measured context, on a row wide enough for it.
     m.context.app.set((s) => ({ ...s, context: { percent: 42, certainty: "known" } }));
-    const ids = await frameIds(async () => {
+    const ids = await steadyIds(async () => {
       m.configStore.set((current) => ({ ...current }));
       await m.settle();
     });
@@ -129,7 +129,7 @@ describe("data-testid", () => {
     m.actions.register({ id: "theme.next", title: "Next theme", run: () => {} });
     await m.actions.run(PALETTE_OPEN);
     await m.settle();
-    const ids = await frameIds(m.settle);
+    const ids = await steadyIds(m.settle);
     expect(ids).toEqual(expect.arrayContaining(["palette-search", "palette-item-model.pick"]));
     expect(duplicates(ids)).toEqual([]);
   });
@@ -138,7 +138,7 @@ describe("data-testid", () => {
     const m = await mountApprovals({}, 16, 70);
     cleanups.push(() => m.view.unmount());
     await m.ask("a1", COMMAND);
-    const ids = await frameIds(() => m.ask("a1", COMMAND));
+    const ids = await steadyIds(() => m.ask("a1", COMMAND));
     expect(ids).toEqual(
       expect.arrayContaining(["approval-once", "approval-deny", "approval-more"]),
     );
@@ -148,7 +148,7 @@ describe("data-testid", () => {
     const roomy = await mountApprovals({ approvals: { inlineColumns: 60 } }, 16, 160);
     cleanups.push(() => roomy.view.unmount());
     await roomy.ask("a2", COMMAND);
-    const inline = await frameIds(() => roomy.ask("a2", COMMAND));
+    const inline = await steadyIds(() => roomy.ask("a2", COMMAND));
     expect(inline).toEqual(expect.arrayContaining(["approval-session", "approval-always"]));
     expect(duplicates(inline)).toEqual([]);
   });
@@ -189,7 +189,7 @@ describe("data-testid", () => {
     cleanups.push(() => m.view.unmount());
     await m.actions.run(EXTENSIONS_OPEN);
     await m.settle();
-    const opened = await frameIds(m.settle);
+    const opened = await steadyIds(m.settle);
     expect(opened).toEqual(
       expect.arrayContaining(["extensions-path-disclosure", "extensions-search"]),
     );
@@ -198,12 +198,12 @@ describe("data-testid", () => {
     await m.settle();
     await m.view.user.keyboard("/ext/clock{Enter}");
     await m.settle();
-    const review = await frameIds(m.settle);
+    const review = await steadyIds(m.settle);
     expect(review).toContain("extension-review-confirm");
     expect(duplicates(review)).toEqual([]);
     await m.view.user.press(m.view.getByRole("button", { name: /^Install and enable$/u }));
     await m.settle();
-    const installed = await frameIds(m.settle);
+    const installed = await steadyIds(m.settle);
     expect(installed.some((id) => id.startsWith("extension-toggle-"))).toBe(true);
     expect(duplicates(installed)).toEqual([]);
   });
@@ -216,15 +216,15 @@ describe("data-testid", () => {
     );
     await m.actions.run("provider.login");
     await m.settle();
-    const list = await frameIds(m.settle);
+    const list = await steadyIds(m.settle);
     expect(list.some((id) => id.startsWith("provider-row-"))).toBe(true);
     expect(duplicates(list)).toEqual([]);
     await m.keys("Copilot{Enter}");
-    const form = await frameIds(m.settle);
+    const form = await steadyIds(m.settle);
     expect(form).toEqual(expect.arrayContaining(["login-start", "login-cancel"]));
     expect(duplicates(form)).toEqual([]);
     await m.press(/Start sign-in/u);
-    const challenge = await frameIds(m.settle);
+    const challenge = await steadyIds(m.settle);
     expect(challenge).toEqual(expect.arrayContaining(["login-address", "login-user-code"]));
     expect(duplicates(challenge)).toEqual([]);
   });
