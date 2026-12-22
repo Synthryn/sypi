@@ -97,17 +97,26 @@ function string(schema: Obj, rand: () => number): string {
 }
 
 function number(schema: Obj, rand: () => number, whole: boolean): number {
-  let low = numeric(schema["minimum"]) ?? 0;
-  let high = numeric(schema["maximum"]) ?? Math.max(low + 100, 100);
-  if (schema["exclusiveMinimum"] === true) low += 1;
-  else if (numeric(schema["exclusiveMinimum"]) !== undefined)
-    low = Number(schema["exclusiveMinimum"]) + 1;
-  if (schema["exclusiveMaximum"] === true) high -= 1;
-  else if (numeric(schema["exclusiveMaximum"]) !== undefined)
-    high = Number(schema["exclusiveMaximum"]) - 1;
-  if (high < low) high = low;
-  const raw = low + rand() * (high - low);
-  return whole ? Math.round(raw) : Math.round(raw * 100) / 100;
+  // `exclusive*` is a flag on the bound (OpenAPI 3.0) or the bound itself (3.1).
+  const minimum = numeric(schema["minimum"]);
+  const maximum = numeric(schema["maximum"]);
+  const above = numeric(schema["exclusiveMinimum"]);
+  const below = numeric(schema["exclusiveMaximum"]);
+  const openLow = above !== undefined || schema["exclusiveMinimum"] === true;
+  const openHigh = below !== undefined || schema["exclusiveMaximum"] === true;
+  const most = below ?? maximum;
+  const low = above ?? minimum ?? Math.min(0, (most ?? 100) - 100);
+  const high = most ?? Math.max(low + 100, 100);
+  if (whole) {
+    const first = openLow ? Math.floor(low) + 1 : Math.ceil(low);
+    const last = openHigh ? Math.ceil(high) - 1 : Math.floor(high);
+    return Math.round(first + rand() * Math.max(0, last - first));
+  }
+  const value = Math.round((low + rand() * (high - low)) * 100) / 100;
+  const outside =
+    value < low || value > high || (openLow && value === low) || (openHigh && value === high);
+  // Two decimals can leave a narrow range; its middle is inside.
+  return outside ? (low + high) / 2 : value;
 }
 
 /** A value for a schema; the same options (seed included) always give the same value. */
@@ -137,6 +146,9 @@ export function generate(
   if (choices.length > 0) return pick(rand, choices);
   const parts = list(schema["allOf"]).map((part) => generate(options, part, depth, seen));
   if (parts.length > 0) {
+    // Properties written beside `allOf` belong to the same object.
+    const { allOf: _, ...beside } = schema;
+    if (isObj(beside["properties"])) parts.push(generate(options, beside, depth, seen));
     const objects = parts.filter(isObj);
     return objects.length === parts.length ? Object.assign({}, ...objects) : parts[0];
   }
