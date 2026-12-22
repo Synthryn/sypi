@@ -14,7 +14,9 @@ export type TablePiece =
   | { readonly kind: "chart"; readonly chart: TableChart };
 
 const SEPARATOR = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/u;
-const NUMBER = /^[-+]?[$€£]?\s*\d[\d,]*(\.\d+)?\s*(%|[kKmMbB]|[a-zA-Zµ/]{1,4})?$/u;
+const NUMBER = /^[-+]?([$€£]?)\s*\d[\d,]*(?:\.\d+)?(\s*(?:%|[a-zA-Zµ/]{1,4}))?$/u;
+// Attached only: `5 m` or `2m` may be metres or minutes.
+const SCALE: Readonly<Record<string, number>> = { k: 1e3, K: 1e3, M: 1e6, B: 1e9 };
 
 const cells = (line: string): string[] =>
   line
@@ -23,10 +25,14 @@ const cells = (line: string): string[] =>
     .split("|")
     .map((cell) => cell.trim().replace(/[*_`]/gu, ""));
 
-const numberOf = (cell: string): number | undefined => {
-  if (!NUMBER.test(cell)) return undefined;
-  const value = Number(cell.replace(/[^\d.+-]/gu, ""));
-  return Number.isFinite(value) ? value : undefined;
+const numberOf = (cell: string) => {
+  const match = NUMBER.exec(cell);
+  if (match === null) return undefined;
+  const [, currency = "", suffix = ""] = match;
+  const scale = SCALE[suffix];
+  const value = Number(cell.replace(/[^\d.+-]/gu, "")) * (scale ?? 1);
+  if (!Number.isFinite(value)) return undefined;
+  return { value, currency, unit: scale === undefined ? suffix.trim() : "" };
 };
 
 /** The first all-numeric column after the label column, or nothing when the table says no chart. */
@@ -36,14 +42,17 @@ function chartOf(header: string[], rows: string[][], maxRows: number): TableChar
   if (width < 2 || rows.some((row) => row.length !== width)) return undefined;
   for (let column = 1; column < width; column++) {
     const values = rows.map((row) => numberOf(row[column] ?? ""));
-    if (!values.every((value): value is number => value !== undefined)) continue;
-    if (values.every((value) => value === values[0])) return undefined;
+    if (!values.every((cell) => cell !== undefined)) continue;
+    const units = new Set(values.map((cell) => cell.unit));
+    const currencies = new Set(values.map((cell) => cell.currency).filter(Boolean));
+    if (units.size > 1 || currencies.size > 1) return undefined;
+    if (values.every((cell) => cell.value === values[0]?.value)) return undefined;
     return {
       title: header[column] ?? "",
       points: rows.map((row, at) => ({
         id: String(at),
         label: row[0] ?? "",
-        value: values[at] ?? 0,
+        value: values[at]?.value ?? 0,
       })),
     };
   }

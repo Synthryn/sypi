@@ -40,3 +40,28 @@ describe("chartTables", () => {
     expect(pieces[1]).toMatchObject({ chart: { title: "cost" } });
   });
 });
+
+const table = (first: string, second: string): string =>
+  `| n | v |\n| - | - |\n| a | ${first} |\n| b | ${second} |`;
+
+describe("chartTables units", () => {
+  it("scales K, M and B", () => {
+    expect(chartTables(table("900K", "$2M"), 12)[1]).toMatchObject({
+      chart: { points: [{ value: 900_000 }, { value: 2_000_000 }] },
+    });
+    expect(chartTables(table("900M", "1.5B"), 12)[1]).toMatchObject({
+      chart: { points: [{ value: 900_000_000 }, { value: 1_500_000_000 }] },
+    });
+  });
+
+  it.each([
+    ["900 ms", "2 s"],
+    ["900 KB", "2 MB"],
+    ["50%", "70"],
+    ["$5", "€7"],
+  ])("leaves mixed units %s and %s as a table", (first, second) => {
+    expect(chartTables(table(first, second), 12)).toEqual([
+      { kind: "prose", text: table(first, second) },
+    ]);
+  });
+});
