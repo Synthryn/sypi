@@ -52,21 +52,46 @@ function findRun(workflow, job, command) {
   return workflow.jobs[job].steps.find((step) => step.run === command);
 }
 
+const REGISTRY = "https://registry.example";
+const PACKAGE_PATH = "/api/packages/Synthryn/generic/sytui-sdk/pinned/";
+
 void test("refuses untrusted SDK locations before transmitting credentials", async () => {
-  for (const url of [
-    "https://example.com/",
-    "http://git.jarodschupp.com/",
-    "https://user:pass@git.jarodschupp.com/",
-    "https://git.jarodschupp.com/?token=x",
-    "https://git.jarodschupp.com/api/packages/Other/generic/sytui-sdk/v1/",
-    "https://api.github.com/repos/Other/sytui/releases/tags/v1",
-    "https://api.github.com/repos/Synthryn/sypi/releases/tags/v1",
-    "https://api.github.com/repos/Synthryn/sytui/releases/tags/v1?token=x",
+  for (const [url, origin = REGISTRY] of [
+    ["https://example.com/"],
+    ["https://user:pass@registry.example" + PACKAGE_PATH],
+    [REGISTRY + PACKAGE_PATH + "?token=x"],
+    [REGISTRY + PACKAGE_PATH + "#x"],
+    [REGISTRY + "/api/packages/Other/generic/sytui-sdk/v1/"],
+    [REGISTRY + PACKAGE_PATH, ""],
+    [REGISTRY + PACKAGE_PATH, "https://other.example"],
+    [REGISTRY + PACKAGE_PATH, REGISTRY + "/"],
+    [REGISTRY + ":8443" + PACKAGE_PATH],
+    ["http://registry.example" + PACKAGE_PATH],
+    ["http://registry.example" + PACKAGE_PATH, "http://registry.example"],
+    ["https://api.github.com/repos/Other/sytui/releases/tags/v1"],
+    ["https://api.github.com/repos/Synthryn/sypi/releases/tags/v1"],
+    ["https://api.github.com/repos/Synthryn/sytui/releases/tags/v1?token=x"],
   ]) {
     await assert.rejects(
-      downloadBundle("unused", url, "synthetic", () => assert.fail("network must not run")),
+      downloadBundle(
+        "unused",
+        url,
+        "synthetic",
+        () => assert.fail("network must not run"),
+        undefined,
+        origin,
+      ),
+      /SDK bundle (?:URL must not|requires)/u,
+      url + " " + origin,
     );
   }
+  // Unset: GitHub releases only.
+  await assert.rejects(
+    downloadBundle("unused", REGISTRY + PACKAGE_PATH, "synthetic", () =>
+      assert.fail("network must not run"),
+    ),
+    /SDK bundle requires/u,
+  );
 });
 
 void test("refuses a changed Forgejo manifest and disables authenticated redirects", async () => {
@@ -74,18 +99,17 @@ void test("refuses a changed Forgejo manifest and disables authenticated redirec
   await assert.rejects(
     downloadBundle(
       "unused",
-      "https://git.jarodschupp.com/api/packages/Synthryn/generic/sytui-sdk/pinned/",
+      REGISTRY + PACKAGE_PATH,
       "synthetic",
       async (url, options) => {
         calls++;
-        assert.equal(
-          url.href,
-          "https://git.jarodschupp.com/api/packages/Synthryn/generic/sytui-sdk/pinned/manifest.json",
-        );
+        assert.equal(url.href, REGISTRY + PACKAGE_PATH + "manifest.json");
         assert.equal(options.redirect, "error");
         assert.equal(options.headers.Authorization, "Bearer synthetic");
         return new Response("{}");
       },
+      undefined,
+      REGISTRY,
     ),
     /manifest does not match/,
   );
@@ -93,89 +117,98 @@ void test("refuses a changed Forgejo manifest and disables authenticated redirec
 });
 
 // Workflow hygiene: exercise parsed configuration, not YAML spelling.
-void test("Forgejo retains bounded Linux checks", () => {
+void test("the workflow retains bounded Linux checks", () => {
   const parse = createRequire(import.meta.url)("yaml").parse;
-  const forgejo = parse(
-    readFileSync(new URL("../../../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
+  const github = parse(
+    readFileSync(new URL("../../../.github/workflows/ci.yml", import.meta.url), "utf8"),
   );
-  assert.deepEqual(forgejo.jobs.package.needs, ["history", "check"]);
-  assert.deepEqual(forgejo.jobs.check.needs, ["history"]);
-  assert.deepEqual(forgejo.jobs.gate.needs, [
+  assert.deepEqual(github.jobs.package.needs, ["history", "check"]);
+  assert.deepEqual(github.jobs.check.needs, ["history"]);
+  assert.deepEqual(github.jobs.gate.needs, [
     "history",
     "check",
     "package",
     "unit",
     "node-tests",
     "docs",
+    "node-compat",
   ]);
-  assert.equal(forgejo.jobs.gate.if, "always()");
-  assert.equal(Object.hasOwn(forgejo.on, "pull_request"), true);
-  assert.equal(Object.hasOwn(forgejo.on, "workflow_dispatch"), true);
-  assert.deepEqual(forgejo.on.push.branches, ["dev", "staging", "master"]);
+  assert.equal(github.jobs.gate.if, "always()");
+  assert.equal(Object.hasOwn(github.on, "pull_request"), true);
+  assert.equal(Object.hasOwn(github.on, "workflow_dispatch"), true);
+  assert.deepEqual(github.on.push.branches, ["dev", "staging", "master"]);
   // Affected-only dev pushes rely on a nightly full suite on the dev tip.
-  assert.equal(forgejo.on.schedule.length, 1);
-  assert.equal(forgejo.on.workflow_dispatch.inputs.tier.default, "dev");
-  assert.deepEqual(forgejo.on.workflow_dispatch.inputs.tier.options, ["dev", "staging", "master"]);
-  assert.equal(forgejo.permissions.contents, "read");
-  assert.match(forgejo.concurrency.group, /forgejo[.]event[.]number/);
-  const cancellation = forgejo.concurrency["cancel-in-progress"];
+  assert.equal(github.on.schedule.length, 1);
+  assert.equal(github.on.workflow_dispatch.inputs.tier.default, "dev");
+  assert.deepEqual(github.on.workflow_dispatch.inputs.tier.options, ["dev", "staging", "master"]);
+  assert.equal(github.permissions.contents, "read");
+  assert.match(github.concurrency.group, /github[.]event[.]number/);
+  const cancellation = github.concurrency["cancel-in-progress"];
   assert.match(cancellation, /event_name == 'push'.*refs\/heads\/dev/u);
   assert.match(cancellation, /event_name == 'pull_request'.*base_ref == 'dev'/u);
   assert.match(cancellation, /event_name == 'workflow_dispatch'.*inputs[.]tier == 'dev'/u);
   assert.doesNotMatch(cancellation, /staging|master/u);
-  assert.equal(forgejo.env.NODE_VERSION, "22.23.2");
-  assert.equal(forgejo.env.CARGO_BUILD_JOBS, "1");
-  assert.equal(forgejo.env.npm_config_jobs, "1");
+  assert.equal(github.env.NODE_VERSION, "22.23.2");
+  assert.equal(github.env.CARGO_BUILD_JOBS, "1");
+  assert.equal(github.env.npm_config_jobs, "1");
 
-  const jobs = Object.values(forgejo.jobs);
-  assert.equal(jobs.length, 7);
-  assert.deepEqual(Object.keys(forgejo.jobs).toSorted(), [
+  const jobs = Object.values(github.jobs);
+  assert.equal(jobs.length, 8);
+  assert.deepEqual(Object.keys(github.jobs).toSorted(), [
     "check",
     "docs",
     "gate",
     "history",
+    "node-compat",
     "node-tests",
     "package",
     "unit",
   ]);
   // The unit job must never cut its lane steps short: their limits plus setup fit inside it.
-  const laneSeconds = forgejo.jobs.unit.steps
+  const laneSeconds = github.jobs.unit.steps
     .map((step) => /timeout --signal=TERM --kill-after=10s (\d+)s/u.exec(step.run ?? "")?.[1])
     .filter((seconds) => seconds !== undefined)
     .reduce((sum, seconds) => sum + Number(seconds), 0);
   assert.equal(laneSeconds, 1800);
-  assert.ok(forgejo.jobs.unit["timeout-minutes"] * 60 >= laneSeconds + 300);
+  assert.ok(github.jobs.unit["timeout-minutes"] * 60 >= laneSeconds + 300);
   for (const job of jobs) {
-    assert.equal(job["runs-on"], "homelab");
-    assert.ok(job["timeout-minutes"] <= (job === forgejo.jobs.unit ? 40 : 20));
-    assert.ok(job.container.image);
-    assert.equal(job.strategy?.matrix, undefined);
+    assert.equal(job["runs-on"], "ubuntu-24.04");
+    assert.ok(job["timeout-minutes"] <= (job === github.jobs.unit ? 40 : 20));
+    // Only the engine-range job fans out.
+    if (job !== github.jobs["node-compat"]) assert.equal(job.strategy?.matrix, undefined);
     assert.equal(
       job.steps.some((step) => step.uses?.includes("/cache@")),
       false,
     );
   }
-  for (const jobName of ["history", "check", "package", "unit", "node-tests", "docs"]) {
-    const checkout = forgejo.jobs[jobName].steps.find((step) => step.uses);
-    assert.equal(
-      checkout.uses,
-      "https://github.com/actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+  for (const jobName of [
+    "history",
+    "check",
+    "package",
+    "unit",
+    "node-tests",
+    "docs",
+    "node-compat",
+  ]) {
+    const checkout = github.jobs[jobName].steps.find((step) =>
+      step.uses?.startsWith("actions/checkout@"),
     );
+    assert.equal(checkout.uses, "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683");
     assert.equal(checkout.with["persist-credentials"], false);
   }
 
-  assert.ok(findNamed(forgejo, "history", "validate actual pull request history").run);
-  assert.equal(forgejo.jobs.check.outputs.tier, "${{ steps.tier.outputs.tier }}");
-  assert.match(findNamed(forgejo, "check", "select fixed branch tier").run, /PR_BASE_REF/u);
-  assert.match(findNamed(forgejo, "check", "select fixed branch tier").run, /EVENT_REF/u);
-  assert.match(findNamed(forgejo, "check", "select fixed branch tier").run, /REQUESTED_TIER/u);
+  assert.ok(findNamed(github, "history", "validate actual pull request history").run);
+  assert.equal(github.jobs.check.outputs.tier, "${{ steps.tier.outputs.tier }}");
+  assert.match(findNamed(github, "check", "select fixed branch tier").run, /PR_BASE_REF/u);
+  assert.match(findNamed(github, "check", "select fixed branch tier").run, /EVENT_REF/u);
+  assert.match(findNamed(github, "check", "select fixed branch tier").run, /REQUESTED_TIER/u);
   assert.equal(
-    findNamed(forgejo, "check", "verify fixed branch tier routing").run,
+    findNamed(github, "check", "verify fixed branch tier routing").run,
     "timeout --signal=TERM 240s node --test --test-concurrency=1 tests/unit/scripts/ci-tier.test.mjs tests/unit/scripts/install-git-hooks.test.mjs tests/unit/scripts/affected-tests.test.mjs tests/unit/scripts/ci-profiles.test.mjs tests/unit/scripts/ci-test-summary.test.mjs tests/unit/scripts/start.test.mjs tests/unit/scripts/catalog-drift.test.mjs",
   );
-  assert.ok(findNamed(forgejo, "check", "prepare the pinned private SDK bundle").run);
-  assert.equal(findRun(forgejo, "check", "pnpm run check").run, "pnpm run check");
-  assert.match(forgejo.jobs.package.if, /needs[.]check[.]outputs[.]tier != 'dev'/u);
+  assert.ok(findNamed(github, "check", "prepare the pinned private SDK bundle").run);
+  assert.equal(findRun(github, "check", "pnpm run check").run, "pnpm run check");
+  assert.match(github.jobs.package.if, /needs[.]check[.]outputs[.]tier != 'dev'/u);
   for (const name of [
     "run maintained protocol and measurement tests",
     "run cross-layer integration journeys",
@@ -190,13 +223,13 @@ void test("Forgejo retains bounded Linux checks", () => {
     "prepare the notifications local SDK and archive",
     "qualify packed runtime closure and installed client",
   ]) {
-    assert.ok(findNamed(forgejo, "package", name).run);
+    assert.ok(findNamed(github, "package", name).run);
     assert.equal(
-      forgejo.jobs.check.steps.some((step) => step.name === name),
+      github.jobs.check.steps.some((step) => step.name === name),
       false,
     );
   }
-  const selections = forgejo.jobs.package.steps.filter((step) =>
+  const selections = github.jobs.package.steps.filter((step) =>
     step.run?.startsWith("node scripts/test.mjs "),
   );
   assert.equal(selections.length, 10);
@@ -205,12 +238,12 @@ void test("Forgejo retains bounded Linux checks", () => {
     assert.match(step.run, /--deadline-ms 120000/u);
     assert.match(step.run, /--external-inputs "\$RUNNER_TEMP\/sypi-vitest-inputs.json"/u);
   }
-  assert.ok(findNamed(forgejo, "package", "prepare clean pinned dependencies").run);
+  assert.ok(findNamed(github, "package", "prepare clean pinned dependencies").run);
 });
 
 void test("prepared ordinary closure excludes bundled dependencies and native artifacts", async () => {
   const workflow = createRequire(import.meta.url)("yaml").parse(
-    readFileSync(new URL("../../../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
+    readFileSync(new URL("../../../.github/workflows/ci.yml", import.meta.url), "utf8"),
   );
   const directory = await mkdtemp(join(tmpdir(), "sypi-ci-inputs-"));
   async function file(path, content = "export {};") {
@@ -225,10 +258,10 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
     );
     // The script reads the workflow's selections and the tests they name.
     const workflowText = readFileSync(
-      new URL("../../../.forgejo/workflows/ci.yml", import.meta.url),
+      new URL("../../../.github/workflows/ci.yml", import.meta.url),
       "utf8",
     );
-    await file(".forgejo/workflows/ci.yml", workflowText);
+    await file(".github/workflows/ci.yml", workflowText);
     for (const [, selected] of workflowText.matchAll(
       /--files ((?:tests|apps|packages|plugins)\/\S+)/gu,
     ))
@@ -410,15 +443,15 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
   }
 });
 
-void test("Forgejo PR concurrency groups do not collide after a cross-base retarget", () => {
+void test("PR concurrency groups do not collide after a cross-base retarget", () => {
   const parse = createRequire(import.meta.url)("yaml").parse;
-  const forgejo = parse(
-    readFileSync(new URL("../../../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
+  const github = parse(
+    readFileSync(new URL("../../../.github/workflows/ci.yml", import.meta.url), "utf8"),
   );
-  const group = forgejo.concurrency.group;
-  const baseRef = "${{ forgejo.base_ref || 'no-base' }}";
+  const group = github.concurrency.group;
+  const baseRef = "${{ github.base_ref || 'no-base' }}";
 
-  assert.match(group, /forgejo[.]event[.]number \|\| forgejo[.]ref/u);
+  assert.match(group, /github[.]event[.]number \|\| github[.]ref/u);
   assert.match(group, /inputs[.]tier/u);
   assert.ok(group.includes(baseRef));
   assert.notEqual(group.replace(baseRef, "staging"), group.replace(baseRef, "dev"));
@@ -431,7 +464,7 @@ void test("downloads an authenticated pinned Forgejo bundle into a new directory
   try {
     await downloadBundle(
       directory,
-      "https://git.jarodschupp.com/api/packages/Synthryn/generic/sytui-sdk/pinned/",
+      REGISTRY + PACKAGE_PATH,
       "synthetic",
       async (url, options) => {
         assert.equal(options.headers.Authorization, "Bearer synthetic");
@@ -442,14 +475,11 @@ void test("downloads an authenticated pinned Forgejo bundle into a new directory
         );
       },
       bundle.digest,
+      REGISTRY,
     );
     assert.deepEqual(paths, [
-      "/api/packages/Synthryn/generic/sytui-sdk/pinned/manifest.json",
-      ...bundle.packages.map(
-        (entry) =>
-          "/api/packages/Synthryn/generic/sytui-sdk/pinned/" +
-          entry.archive.slice("packages/".length),
-      ),
+      PACKAGE_PATH + "manifest.json",
+      ...bundle.packages.map((entry) => PACKAGE_PATH + entry.archive.slice("packages/".length)),
     ]);
     assert.equal(
       await readFile(join(directory, "manifest.json"), "utf8"),
@@ -467,13 +497,14 @@ void test("downloads an authenticated pinned Forgejo bundle into a new directory
     await assert.rejects(
       downloadBundle(
         join(directory, "oversized"),
-        "https://git.jarodschupp.com/api/packages/Synthryn/generic/sytui-sdk/pinned/",
+        REGISTRY + PACKAGE_PATH,
         "synthetic",
         async (url) =>
           new Response(
             url.pathname.endsWith("manifest.json") ? bundle.manifest : "oversized fixture archive",
           ),
         bundle.digest,
+        REGISTRY,
       ),
       /exceeds pinned size/,
     );

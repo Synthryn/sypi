@@ -8,21 +8,21 @@ import { PINS } from "./setup.mjs";
 
 // Keep the transport input bound to the same manifest as the local setup loader.
 const MANIFEST_SHA256 = PINS[0].manifestSha256;
-const FORGEJO_ORIGIN = "https://git.jarodschupp.com";
 const GITHUB_API_ORIGIN = "https://api.github.com";
 const GITHUB_ASSET_ORIGIN = "https://release-assets.githubusercontent.com";
 const GITHUB_API_VERSION = "2022-11-28";
 const MAX_MANIFEST_BYTES = 1_048_576;
 const REQUEST_TIMEOUT_MS = 30_000;
 
-function resolveBundleLocation(base) {
+function resolveBundleLocation(base, registryOrigin) {
   const url = new URL(base);
   if (url.username || url.password || url.search || url.hash) {
     throw new Error("SDK bundle URL must not contain credentials, query, or fragment");
   }
 
   if (
-    url.origin === FORGEJO_ORIGIN &&
+    url.protocol === "https:" &&
+    url.origin === registryOrigin &&
     /^\/api\/packages\/Synthryn\/generic\/sytui-sdk\/[A-Za-z0-9][A-Za-z0-9_.-]*\/$/u.test(
       url.pathname,
     )
@@ -36,7 +36,7 @@ function resolveBundleLocation(base) {
   if (url.origin === GITHUB_API_ORIGIN && tag) return { provider: "github", url, tag };
 
   throw new Error(
-    "SDK bundle requires the pinned Forgejo package or Synthryn/sytui GitHub release URL",
+    "SDK bundle requires a Synthryn/sytui GitHub release URL or a package on the configured registry",
   );
 }
 
@@ -162,8 +162,9 @@ export async function downloadBundle(
   token,
   request = fetch,
   expectedManifestSha256 = MANIFEST_SHA256,
+  registryOrigin,
 ) {
-  const location = resolveBundleLocation(base);
+  const location = resolveBundleLocation(base, registryOrigin);
   if (typeof token !== "string" || token.trim().length === 0) {
     throw new Error("SDK bundle requires a read-only token");
   }
@@ -243,6 +244,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       process.argv[2],
       process.env.SYTUI_BUNDLE_URL,
       process.env.SYTUI_BUNDLE_TOKEN,
+      fetch,
+      MANIFEST_SHA256,
+      // The only self-hosted Forgejo registry the token may be sent to; unset means GitHub only.
+      process.env.SYPI_SDK_REGISTRY_ORIGIN,
     );
   } catch {
     // Network errors can contain request details; never log authentication input.
