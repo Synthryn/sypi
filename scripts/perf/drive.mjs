@@ -1,4 +1,6 @@
-import { bursts, percentile, sample, scratch, sleep, stopRuntimes } from "./lib.mjs";
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { bursts, percentile, ROOT, sample, scratch, sleep, stopRuntimes } from "./lib.mjs";
 import { stripped } from "./pty.mjs";
 import { launch } from "./scenarios.mjs";
 
@@ -56,15 +58,39 @@ export async function calm(pty, dirs, limitMs = 60000) {
   }
 }
 
-export async function session(extra, body) {
+const MOCKUP_RUNTIME = join(ROOT, "tests", "fixtures", "mockup-runtime.ts");
+
+/** Starts the seeded mockup runtime for `dirs`; `stopRuntimes` ends it. */
+function startMockupRuntime(dirs) {
+  const child = spawn(
+    process.execPath,
+    ["--max-semi-space-size=1", MOCKUP_RUNTIME, dirs.state, dirs.workspace],
+    {
+      env: { ...process.env, SYPI_HOME: dirs.home, SYPI_CREDENTIAL_STORE: "file" },
+      stdio: ["ignore", "pipe", "inherit"],
+    },
+  );
+  return new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("exit", (code) => reject(new Error(`mockup runtime exited ${code}`)));
+    child.stdout.once("data", resolve);
+  });
+}
+
+/** A `session` whose client attaches to the mockup runtime, started first. */
+export const mockupSession = (body) => session([], body, startMockupRuntime);
+
+export async function session(extra, body, prepare) {
   const dirs = scratch("surf");
-  const pty = launch(dirs, extra);
+  let pty;
   try {
+    await prepare?.(dirs);
+    pty = launch(dirs, extra);
     await ready(pty);
     await calm(pty, dirs);
     return await body(pty, dirs);
   } finally {
-    await pty.stop();
+    await pty?.stop();
     await stopRuntimes(dirs.state);
     dirs.remove();
   }

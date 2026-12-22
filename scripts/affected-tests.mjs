@@ -272,16 +272,17 @@ export function runBounded(command, args, options = {}) {
   });
   if (result.error || result.signal || result.status !== 0) {
     throw new Error(
-      `command failed: ${command}; status=${result.status}; signal=${result.signal}; error=${result.error?.message ?? "none"}\n${(result.stderr ?? "").slice(-8192)}`,
+      `command failed: ${command}; status=${result.status}; signal=${result.signal}; error=${result.error?.message ?? "none"}\n${`${result.stdout ?? ""}${result.stderr ?? ""}`.slice(-8192)}`,
     );
   }
   return result.stdout;
 }
 
 // The existing selected-test runner owns its deadline and detached children; never kill its cleanup owner.
-export function runSelectedSupervisor(command, args, cwd) {
+export function runSelectedSupervisor(command, args, cwd, timeout) {
   const result = spawnSync(command, args, {
     cwd,
+    timeout,
     env: process.env,
     stdio: "inherit",
     shell: false,

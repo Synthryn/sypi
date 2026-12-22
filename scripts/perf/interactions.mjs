@@ -1,8 +1,7 @@
 import { percentile, sleep } from "./lib.mjs";
-import { hold, react, resources, session, spread } from "./drive.mjs";
+import { hold, mockupSession, react, resources, session, spread } from "./drive.mjs";
 import { context, echo } from "./scenarios.mjs";
 
-const MOCKUP = ["--fixture-provider", "--fixture-scenario", "mockup"];
 const DOWN = "\x1b[B";
 const UP = "\x1b[A";
 const LEFT = "\x1b[D";
@@ -36,7 +35,7 @@ async function scroll(pty, dirs, name, open, marker, presses = 24) {
 }
 
 export async function heldKeys() {
-  return session(MOCKUP, async (pty, dirs) => {
+  return mockupSession(async (pty, dirs) => {
     const out = {};
     Object.assign(
       out,
@@ -70,7 +69,7 @@ export async function heldKeys() {
 }
 
 export async function settingsChange() {
-  return session(MOCKUP, async (pty) => {
+  return mockupSession(async (pty) => {
     await react(pty, "\x13", SETTINGS[context.layout]);
     await react(pty, DOWN); // the first settings page: a number row, then a toggle
     // Number edit: Enter opens the field, digits echo, Enter commits.
@@ -145,7 +144,7 @@ export async function idleCpu() {
     out[`${name}CpuPercent`] = cpuPercent;
     out[`${name}RssMb`] = rssMb;
   };
-  await session(MOCKUP, async (pty, dirs) => {
+  await mockupSession(async (pty, dirs) => {
     await window(pty, dirs, "idleHome");
     await react(pty, "\x13", SETTINGS[context.layout]);
     await window(pty, dirs, "idleSettings");

@@ -14,6 +14,7 @@ import {
   selectTests,
   sourceFiles,
 } from "./affected-tests.mjs";
+import { selectUnitTests } from "./unit-selection.mjs";
 
 const ROOT = realpathSync(
   execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 5000 }).trim(),
@@ -30,6 +31,9 @@ const TEST_ROOTS = [
   "tests/platform/",
   "bench/",
 ];
+function inClient(path) {
+  return path.startsWith("tests/unit/sypi/");
+}
 function git(args) {
   return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", timeout: 5000 });
 }
@@ -129,12 +133,35 @@ function planFor(paths) {
       reasons.push(`Related-test resolution unavailable: ${error.message}`);
     }
   }
+  const related = existing.filter((path) => /^(?:apps|plugins|tests\/unit\/sypi)\//u.test(path));
+  let relatedFiles = [];
+  if (related.length) {
+    try {
+      const result = selectUnitTests(
+        ROOT,
+        related.map((path) => ({ status: "M", path })),
+      );
+      if (result.scope === "affected")
+        relatedFiles = result.files.filter((path) => !selected.includes(path));
+      else reasons.push(...result.reasons);
+    } catch (error) {
+      reasons.push(`Related-test resolution unavailable: ${error.message}`);
+    }
+  }
   const lint = existing.filter(
     (path) =>
       /\.(?:[cm]?js|jsx|ts|tsx)$/u.test(path) &&
-      ["packages/", "apps/sypi/src/", "bench/", "scripts/", "tests/unit/", "tests/helpers/"].some(
-        (root) => path.startsWith(root),
-      ),
+      [
+        "packages/",
+        "apps/sypi/src/",
+        "plugins/",
+        "bench/",
+        "scripts/",
+        "tests/unit/",
+        "tests/helpers/",
+        "tests/integration/",
+        "tests/consumer/",
+      ].some((root) => path.startsWith(root)),
   );
   const format = existing.filter((path) =>
     /\.(?:[cm]?js|jsx|ts|tsx|json|jsonc|md|yaml|yml|toml)$/u.test(path),
@@ -147,6 +174,7 @@ function planFor(paths) {
           join(ROOT, "node_modules/oxlint/bin/oxlint"),
           "--type-aware",
           "--deny-warnings",
+          "--no-error-on-unmatched-pattern",
           ...lint.map((p) => join(ROOT, p)),
         ],
         "lint",
@@ -158,18 +186,26 @@ function planFor(paths) {
         [
           join(ROOT, "node_modules/oxfmt/bin/oxfmt"),
           "--check",
+          "--no-error-on-unmatched-pattern",
           ...format.map((p) => join(ROOT, p)),
         ],
         "format",
       ),
     );
-  if (sources.length || tests.length || broad)
-    commands.push(
-      command(
-        [join(ROOT, "node_modules/typescript/bin/tsc"), "-p", "tsconfig.json", "--noEmit"],
-        "typecheck",
-      ),
-    );
+  const contracts = /^packages\/(?:protocol|plugin-sdk)\//u;
+  const projects = [
+    ["tsconfig.json", /./u],
+    ["apps/sypi/tsconfig.json", /^(?:apps|tests\/unit\/sypi)\//u],
+    ["plugins/tsconfig.json", /^(?:plugins|tests\/(?:fixtures|integration))\//u],
+  ];
+  for (const [project, area] of projects)
+    if (paths.some((path) => area.test(path) || contracts.test(path)))
+      commands.push(
+        command(
+          [join(ROOT, "node_modules/typescript/bin/tsc"), "-p", project, "--noEmit"],
+          "typecheck",
+        ),
+      );
   for (const path of selected) {
     const args = [
       join(ROOT, "scripts/test.mjs"),
@@ -184,10 +220,28 @@ function planFor(paths) {
       args.push("--external-inputs", process.env.SYPI_TEST_EXTERNAL_INPUTS);
     commands.push(command(args, "selected-test"));
   }
+  for (const [config, cwd, files] of [
+    ["vitest.base.ts", ".", relatedFiles.filter((path) => !inClient(path))],
+    ["apps/sypi/vitest.config.ts", "apps/sypi", relatedFiles.filter(inClient)],
+  ])
+    if (files.length)
+      commands.push({
+        ...command(
+          [
+            join(ROOT, "node_modules/vitest/vitest.mjs"),
+            "run",
+            "--config",
+            join(ROOT, config),
+            ...files,
+          ],
+          "related-test",
+        ),
+        cwd: join(ROOT, cwd),
+      });
   return {
     preparationDurationMs: Date.now() - preparationStarted,
     paths,
-    selectedTests: selected,
+    selectedTests: [...selected, ...relatedFiles].toSorted(compare),
     commands,
     reasons,
     broaderQualificationRequired: broad,
@@ -200,12 +254,15 @@ try {
   const plan = planFor(changes(option));
   if (option.plan) console.log(JSON.stringify(plan, null, 2));
   else {
-    if (plan.broaderQualificationRequired) throw new Error(JSON.stringify(plan));
     const started = Date.now();
     for (const command of plan.commands) {
       for (const path of plan.paths) safePath(ROOT, path);
       const remaining = 300000 - plan.preparationDurationMs - (Date.now() - started);
       if (remaining <= 0) throw new Error("changed-check phase budget exhausted");
+      if (command.kind === "related-test") {
+        runSelectedSupervisor(command.command, command.args, command.cwd, remaining);
+        continue;
+      }
       if (command.kind === "selected-test") {
         if (remaining < 120000)
           throw new Error(
@@ -219,6 +276,12 @@ try {
         timeout: Math.min(120000, remaining),
       });
       if (output) process.stdout.write(output);
+    }
+    if (plan.broaderQualificationRequired) {
+      const more = plan.reasons.length > 1 ? ` (+${plan.reasons.length - 1} more, see --plan)` : "";
+      throw new Error(
+        `the checks above passed, but this change needs the full suite: run pnpm run check and pnpm run test:unit. ${plan.reasons[0].split("\n")[0]}${more}`,
+      );
     }
     console.log(
       JSON.stringify({ ...plan, outcome: plan.commands.length ? "passed" : "no-changes" }),

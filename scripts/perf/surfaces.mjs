@@ -1,8 +1,7 @@
 import { median, percentile, scratch, sleep } from "./lib.mjs";
-import { react, session } from "./drive.mjs";
+import { mockupSession, react, session } from "./drive.mjs";
 import { context, echo, launch } from "./scenarios.mjs";
 
-const MOCKUP = ["--fixture-provider", "--fixture-scenario", "mockup"];
 // Each layout's palette and settings sheet draw different text; minimal's palette is its slash menu.
 const MARKERS = {
   full: { palette: ["\x0b", "Type a command"], settings: "Search settings" },
@@ -28,7 +27,7 @@ async function cycle(pty, open, marker, close = ESC, between) {
 }
 
 export async function surfaces() {
-  return session(MOCKUP, async (pty) => {
+  return mockupSession(async (pty) => {
     const out = {};
     const marks = MARKERS[context.layout];
     const palette = await cycle(pty, ...marks.palette);

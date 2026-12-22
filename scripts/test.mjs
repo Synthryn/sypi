@@ -65,8 +65,8 @@ function parseArgs(args) {
       fail(`unsupported option ${option}`);
     }
   }
-  if (processScope !== "group")
-    fail("--process-scope group is required; other process boundaries are unsupported");
+  processScope ??= "group";
+  if (processScope !== "group") fail("--process-scope supports only group");
   if (files.length === 0) fail("at least one --files selection is required");
   return { files, caseName, deadlineMs, processScope, externalInputsFile };
 }
@@ -76,99 +76,19 @@ function isWithin(root, path) {
   return pathFromRoot === "" || (!pathFromRoot.startsWith(`..${sep}`) && pathFromRoot !== "..");
 }
 
+const BASE_TESTS =
+  /^tests\/(?:unit\/(?:protocol|runtime|client|plugin-sdk|bench)|consumer|platform|integration)\//u;
+
+function isPluginTest(pathFromRoot) {
+  const plugin = /^(plugins\/[a-z0-9-]+)\/test\//u.exec(pathFromRoot)?.[1];
+  return plugin !== undefined && existsSync(join(ROOT, plugin, "sypi-plugin.json"));
+}
+
 function configFor(pathFromRoot) {
   if (pathFromRoot.startsWith("tests/helpers/")) {
     return { id: "root", root: ROOT, config: join(ROOT, "vitest.config.ts"), runner: VITEST };
   }
-  if (
-    [
-      "tests/unit/protocol/",
-      "tests/unit/runtime/",
-      "tests/unit/client/",
-      "tests/unit/plugin-sdk/",
-      "tests/unit/bench/",
-      "tests/consumer/",
-      "tests/platform/",
-      "tests/integration/",
-      "plugins/memory/test/",
-      "plugins/notifications/test/",
-      "plugins/goal/test/",
-      "plugins/plan/test/",
-      "plugins/browser/test/",
-      "plugins/search-fetch/test/",
-      "plugins/subagents/test/",
-      "plugins/code-intelligence/test/",
-      "plugins/reducer/test/",
-      "plugins/otel/test/",
-      "plugins/db-migrations/test/",
-      "plugins/port-manager/test/",
-      "plugins/docs-preview/test/",
-      "plugins/code-tour/test/",
-      "plugins/scheduler/test/",
-      "plugins/heartbeat/test/",
-      "plugins/loop/test/",
-      "plugins/autoresearch/test/",
-      "plugins/keep-awake/test/",
-      "plugins/computer/test/",
-      "plugins/prompt-suggest/test/",
-      "plugins/spelling/test/",
-      "plugins/codemode/test/",
-      "plugins/custom-tools/test/",
-      "plugins/mcp-market/test/",
-      "plugins/docs-gen/test/",
-      "plugins/api-mock/test/",
-      "plugins/git-graph/test/",
-      "plugins/openapi/test/",
-      "plugins/web-preview/test/",
-      "plugins/merge-conflicts/test/",
-      "plugins/coverage/test/",
-      "plugins/cloud/test/",
-      "plugins/terraform/test/",
-      "plugins/logs-search/test/",
-      "plugins/screenshot/test/",
-      "plugins/dep-updates/test/",
-      "plugins/research/test/",
-      "plugins/docs-lookup/test/",
-      "plugins/linear/test/",
-      "plugins/slack/test/",
-      "plugins/discord/test/",
-      "plugins/notion/test/",
-      "plugins/gitlab/test/",
-      "plugins/confluence/test/",
-      "plugins/jira/test/",
-      "plugins/kubernetes/test/",
-      "plugins/containers/test/",
-      "plugins/cost-guard/test/",
-      "plugins/stats/test/",
-      "plugins/panes/test/",
-      "plugins/usage-insights/test/",
-      "plugins/database/test/",
-      "plugins/http-client/test/",
-      "plugins/task-runner/test/",
-      "plugins/test-runner/test/",
-      "plugins/review/test/",
-      "plugins/github/test/",
-      "plugins/voice/test/",
-      "plugins/notebook/test/",
-      "plugins/init/test/",
-      "plugins/auto-format/test/",
-      "plugins/shell-hooks/test/",
-      "plugins/checkpoints/test/",
-      "plugins/stream-rules/test/",
-      "plugins/debugger/test/",
-      "plugins/security-scan/test/",
-      "plugins/vault/test/",
-      "plugins/eval-kernel/test/",
-      "plugins/skills-registry/test/",
-      "plugins/advisor/test/",
-      "plugins/ssh-hosts/test/",
-      "plugins/reader-formats/test/",
-      "plugins/git/test/",
-      "plugins/export/test/",
-      "plugins/theme-pack/test/",
-      "plugins/status-styles/test/",
-    ].some((root) => pathFromRoot.startsWith(root))
-  ) {
+  if (BASE_TESTS.test(pathFromRoot) || isPluginTest(pathFromRoot)) {
     return { id: "s00", root: ROOT, config: join(ROOT, "vitest.base.ts"), runner: VITEST };
   }
   fail(`test root is not approved: ${pathFromRoot}`);

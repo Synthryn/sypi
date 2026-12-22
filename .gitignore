@@ -1,72 +1,23 @@
 node_modules
-*.log
-.DS_Store
-dist/
-# credentials and env files are never committed
-.env*
-key.env
-# Ignored compiler state and generated local SDK, build, and package artifacts.
-.cache/
-.pi-test-home/
-site/site/
-
-# Local tool files. Backstop only; do not create these in repository work.
-tasks/
-# Local planning ledger; kept task-local rather than shipped documentation.
-tasks/core-absorption-ledger.md
-.ordna/
-.sypi/
-QUESTIONS.md
-QUESTIONS-NOW.md
-.agent/
-.agents/
-.claude/
-.claude.json
-skills-lock.json
-CLAUDE.local.md
-.cursor/
-.cursorrules
-.aider*
-.continue/
-.windsurf/
-.codeium/
-.serena/
-.crush/
-.opencode/
-.goose/
-.ai/
-scratchpad/
-*.session.json
-*-last-session-*-socket.txt
-__pycache__/
-
-# reference material and docs about it are never committed
-docs/reference-material.md
-
-AGENTS.md
-CLAUDE.md
-.codegraph/
-.mcp.json
-opencode.jsonc
-
-/test/bench/
-vitest.bench.config.ts
-Dockerfile.bench
-
-# Magic Context plugin working dir
-.cortexkit/
-
-# Private benchmark harness, corpus, and results (never committed)
-benchmarks/
-plugins/*/pnpm-lock.yaml
 .pnpm-store/
-
-# NFS silly-rename files from network checkouts
-.nfs*
-# Docs site build output and cache (web/, docs/.vitepress).
+dist/
+.cache/
 web/dist/
 web/.wrangler/
-
-# Test coverage output (plugins/coverage is a package, not output).
+plugins/*/pnpm-lock.yaml
+# Test output; plugins/coverage is a package.
 coverage/
 !plugins/coverage/
+*.log
+.DS_Store
+__pycache__/
+
+# Credentials.
+.env*
+key.env
+
+# SyPi's own per-project folder.
+.sypi/
+
+# NFS silly-rename files from network checkouts.
+.nfs*

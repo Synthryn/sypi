@@ -32,6 +32,7 @@
     "tests/unit/protocol/**/*.ts",
     "tests/unit/runtime/**/*.ts",
     "tests/unit/client/**/*.ts",
+    "tests/unit/plugin-sdk/**/*.ts",
     "tests/unit/bench/**/*.ts",
     "tests/helpers/**/*.ts",
     "tests/platform/**/*.ts"
