@@ -26,6 +26,7 @@
     "dist",
     "docs",
     "README.md",
+    "!docs/media-src",
     "!docs/.vitepress",
     "!docs/public"
   ],
