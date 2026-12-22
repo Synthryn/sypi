@@ -2,15 +2,12 @@ import { META_KIND_NAMES } from "../../../../../packages/protocol/src/meta-addre
 import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import { createStore } from "../../state/create-store.ts";
-import { useStore } from "../../state/store.ts";
 import type { Feature } from "../feature.ts";
 
 /** The kinds an address in a reply may name: the core's until the runtime says what is enabled. */
-const kinds = createStore<readonly string[]>(META_KIND_NAMES);
+export const addressKinds = createStore<readonly string[]>(META_KIND_NAMES);
 
-export const currentAddressKinds = (): readonly string[] => kinds.get();
-
-export const useAddressKinds = (): readonly string[] => useStore(kinds, (value) => value);
+export const currentAddressKinds = (): readonly string[] => addressKinds.get();
 
 /**
  * Asks the runtime for the enabled kinds when the session changes and when its packages change,
@@ -31,9 +28,9 @@ export function addressKindsFeature(deps: {
         const mine = (asked += 1);
         const found = await deps.control.addressKinds?.();
         if (mine !== asked || found === undefined) return;
-        const current = kinds.get();
+        const current = addressKinds.get();
         if (found.length !== current.length || found.some((kind, at) => kind !== current[at])) {
-          kinds.set(found);
+          addressKinds.set(found);
         }
       };
       void refresh();
@@ -50,7 +47,7 @@ export function addressKindsFeature(deps: {
         asked += 1;
         for (const stop of stops) stop();
         stopExtensions?.();
-        kinds.set(META_KIND_NAMES);
+        addressKinds.set(META_KIND_NAMES);
       };
     },
   };

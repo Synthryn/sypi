@@ -10,7 +10,7 @@ import { useCopy } from "../tool-cards/copy.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { segments, type CodeBlock as Block } from "./code-blocks.ts";
 import { chartTables, type TablePiece } from "./table-chart.ts";
-import { useAddressKinds } from "../addresses/kinds.ts";
+import { useAddressKinds } from "../addresses/use-kinds.ts";
 import { ADDRESS_VIEW } from "../addresses/model.ts";
 import {
   ADDRESS_SCHEMES,

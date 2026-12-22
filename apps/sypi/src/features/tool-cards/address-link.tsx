@@ -3,7 +3,7 @@ import { Link } from "@synthryn/sytui";
 import { parseMetaAddress } from "../../../../../packages/protocol/src/meta-address.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useAddressKinds } from "../addresses/kinds.ts";
+import { useAddressKinds } from "../addresses/use-kinds.ts";
 import { ADDRESS_VIEW } from "../addresses/model.ts";
 import { linkClass } from "../transcript/address-links.ts";
 
