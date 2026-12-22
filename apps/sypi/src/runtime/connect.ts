@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import {
   createRemoteProfilePeer,
@@ -102,12 +103,13 @@ export async function connectRuntime(
     const adapter = createRuntimeAdapter(client, systemText === undefined ? {} : { systemText });
     let pending: PrivateRuntimeApproval | undefined;
     let pendingCommand: PrivateRuntimeCommandApproval | undefined;
+    let root = workspace;
     const approvals = approvalDescriber(() => resync());
     const commandPatternCache = new Map<string, CommandOffered>();
     let followedQueue: RuntimeClientSnapshot["queue"];
     const feed = (snapshot: RuntimeClientSnapshot): void => {
       const details = {
-        ...openApprovalDetails(pending, pendingCommand, commandPatternCache),
+        ...openApprovalDetails(pending, pendingCommand, commandPatternCache, root),
         ...consent.waiting(),
       };
       const inProjection = snapshot.projection.waitingApprovals.some(
@@ -194,6 +196,7 @@ export async function connectRuntime(
     const queue = peerQueue(peer, subagents, () => activeTarget(), { clientId: WINDOW_ID });
     // Only the first open names the folder: a resync must not fail because it was since removed.
     const [opened, openCommand] = await read(workspace);
+    root = realpathSync(workspace);
     if (opened.runtime.selectionRevision !== undefined)
       await peer.loadDraft(opened.runtime.profile.id);
     session.setConnection("connected");

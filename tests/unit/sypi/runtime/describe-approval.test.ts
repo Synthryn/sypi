@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
@@ -7,6 +10,7 @@ import {
   describeApproval,
   describeCommandApproval,
 } from "../../../../apps/sypi/src/runtime/approval-details.ts";
+import { commandPatterns } from "../../../../apps/sypi/src/runtime/approval-patterns.ts";
 
 const approval = (operation: PrivateRuntimeApproval["operation"], replacement: string) =>
   ({
@@ -71,28 +75,93 @@ const command = (executable: string, argv: string[]) =>
 
 describe("describing a command approval", () => {
   it("marks a command the runtime treats as critical, and offers no grant that would skip it", () => {
-    const critical = describeCommandApproval(command("rm", ["-rf", "/"]));
+    const critical = describeCommandApproval(command("rm", ["-rf", "/"]), "/work");
     expect(critical.critical).toBe("recursively deletes a system or home directory");
     expect(critical.everyCall).toBe(true);
     expect(critical.session).toBeUndefined();
-    const nested = describeCommandApproval(command("sh", ["-c", "echo hi && git push --force"]));
+    const nested = describeCommandApproval(
+      command("sh", ["-c", "echo hi && git push --force"]),
+      "/work",
+    );
     expect(nested.critical).toBe("force-pushes git history");
   });
 
   it("leaves an ordinary command unmarked, with its session grant", () => {
-    const plain = describeCommandApproval(command("rm", ["-rf", "build"]));
+    const plain = describeCommandApproval(command("rm", ["-rf", "build"]), "/work");
     expect(plain.critical).toBeUndefined();
     expect(plain.session).toBe(true);
-    expect(describeCommandApproval(command("npm", ["test"])).critical).toBeUndefined();
+    expect(describeCommandApproval(command("npm", ["test"]), "/work").critical).toBeUndefined();
   });
 
   it("when the runtime gives a reason no grant is possible, offers only once and keeps the reason", () => {
     const reason = "An isolated agent's commands always ask.";
-    const detail = describeCommandApproval(command("npm", ["test"]), {
+    const detail = describeCommandApproval(command("npm", ["test"]), "/work", {
       patterns: [],
       unavailable: reason,
     });
     expect(detail).toMatchObject({ everyCall: true, unavailable: reason });
     expect(detail.session).toBeUndefined();
+  });
+});
+
+describe("naming the program a command approval would run", () => {
+  let root = "";
+  const program = (...parts: string[]) => {
+    const path = join(root, ...parts);
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, "#!/bin/sh\n");
+    chmodSync(path, 0o755);
+    return path;
+  };
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-approval-")));
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const line = (executable: string, argv: string[] = ["status"]) =>
+    describeCommandApproval(command(executable, argv), join(root, "work")).arguments.split("\n")[0];
+
+  it("uses the plain name only for what that name runs on PATH", () => {
+    const installed = program("bin", "git");
+    const planted = program("elsewhere", "git");
+    vi.stubEnv("PATH", join(root, "bin"));
+    expect(line(installed)).toBe("command: git status");
+    expect(line(planted)).toBe(`command: ${planted} status`);
+  });
+
+  it("shows a workspace program's path even when PATH leads to it", () => {
+    const committed = program("work", "tools", "git");
+    vi.stubEnv("PATH", join(root, "work", "tools"));
+    expect(line(committed)).toBe(`command: ${committed} status`);
+  });
+
+  it("quotes so that each argument reads as one", () => {
+    const spaced = program("my tools", "git");
+    vi.stubEnv("PATH", join(root, "bin"));
+    expect(line(spaced, ["commit", "-m", "two words", ""])).toBe(
+      `command: '${spaced}' commit -m 'two words' ''`,
+    );
+  });
+
+  it("words a remembered grant with the same path and quoting", () => {
+    const spaced = program("my tools", "git");
+    const [exact] = commandPatterns({
+      offers: [
+        {
+          scope: { kind: "workspace" },
+          selector: {
+            family: "command",
+            mode: "exact",
+            executable: spaced,
+            cwd: { kind: "exact", path: "." },
+            argv: ["two words"],
+          },
+        },
+      ] as never,
+    });
+    expect(exact?.pattern.scope).toBe(`'${spaced}' 'two words', in the workspace folder`);
   });
 });

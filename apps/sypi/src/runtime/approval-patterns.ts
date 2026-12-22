@@ -1,3 +1,4 @@
+import { shellWord } from "../../../../packages/runtime/src/commands/command-summary.ts";
 import type {
   ApprovalOffers,
   SelectorOffer,
@@ -14,8 +15,8 @@ const place = (cwd: unknown): string => {
 
 /** One argument of a positions grant: a fixed word, or the glob that may vary. */
 function position(argument: unknown): string {
-  if (typeof argument !== "object" || argument === null) return String(argument);
-  if ("value" in argument) return String(argument.value);
+  if (typeof argument !== "object" || argument === null) return shellWord(String(argument));
+  if ("value" in argument) return shellWord(String(argument.value));
   const pattern = "pattern" in argument ? argument.pattern : undefined;
   return typeof pattern === "object" && pattern !== null && "path" in pattern
     ? `<${String(pattern.path)}>`
@@ -25,10 +26,11 @@ function position(argument: unknown): string {
 /** The exact words for what a grant would cover, from the selector the runtime offered. */
 function describeSelector(selector: CommandSelector): string {
   const where = place(selector.cwd);
+  const program = shellWord(selector.executable);
   if (selector.mode === "program-in-folder") {
-    return `${selector.executable} with any arguments, in ${where}`;
+    return `${program} with any arguments, in ${where}`;
   }
-  const line = [selector.executable, ...selector.argv.map(position)].join(" ");
+  const line = [program, ...selector.argv.map(position)].join(" ");
   return selector.mode === "positions"
     ? `${line} (the <...> positions may be any path matching it), in ${where}`
     : `${line}, in ${where}`;

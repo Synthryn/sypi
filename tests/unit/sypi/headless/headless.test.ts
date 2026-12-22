@@ -90,6 +90,17 @@ describe("sypi --print", () => {
     expect(again.err).toContain("approval needed");
   }, 60_000);
 
+  it("names every argument of the command it refuses to approve, however long", async () => {
+    const name = `${"long-name-".repeat(10)}end.txt`;
+    const runtime = await start({
+      command: ["/usr/bin/touch"],
+      fetcher: () => Promise.resolve(asksToRun(["/usr/bin/touch", name])),
+    });
+    const streams = io();
+    expect(await run(runtime, ["--print", "please run it"], streams)).toBe(1);
+    expect(streams.err).toContain(name);
+  }, 60_000);
+
   it("lets --allow read list the workspace root, then runs the command --allow command gave", async () => {
     const steps = [
       toolCall("read", { path: ".", range: null }),

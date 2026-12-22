@@ -18,7 +18,10 @@ type Approval = Extract<HeadlessEvent, { type: "approval_request" }>;
 /** The one-line reason a run stops at an approval it may not answer. */
 function approvalRefusal(approval: Approval): string {
   const first = approval.arguments.split("\n", 1)[0] ?? "";
-  const detail = first === "" ? "" : ` (${first.length > 80 ? `${first.slice(0, 77)}...` : first})`;
+  // A command is never cut short: what is left out could be the part that matters.
+  const clipped =
+    first.length > 80 && approval.tool !== "command" ? `${first.slice(0, 77)}...` : first;
+  const detail = first === "" ? "" : ` (${clipped})`;
   if (approval.critical !== undefined)
     return (
       `critical command refused${detail}: it ${approval.critical}; a critical command always goes ` +
