@@ -104,6 +104,31 @@ describe("describing a command approval", () => {
   });
 });
 
+describe("describing a command the person cannot see whole", () => {
+  it("says part is hidden and offers only once or deny", () => {
+    for (const flag of ["redacted", "truncated"]) {
+      const shown = command("npm", ["test"]);
+      const detail = describeCommandApproval(
+        { ...shown, action: { ...shown.action, [flag]: true } },
+        "/work",
+        { patterns: [] },
+      );
+      expect(detail).toMatchObject({ everyCall: true });
+      expect(detail.unavailable).toContain("hidden");
+      expect(detail.session).toBeUndefined();
+    }
+  });
+
+  it("keeps the runtime's demand for a person as the critical reason", () => {
+    const detail = describeCommandApproval(
+      { ...command("npm", ["test"]), personMustDecide: "cannot be read" },
+      "/work",
+    );
+    expect(detail).toMatchObject({ everyCall: true, critical: "cannot be read" });
+    expect(detail.session).toBeUndefined();
+  });
+});
+
 describe("naming the program a command approval would run", () => {
   let root = "";
   const program = (...parts: string[]) => {

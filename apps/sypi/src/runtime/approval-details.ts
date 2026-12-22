@@ -29,6 +29,8 @@ export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDeta
   };
 }
 
+const HIDDEN_PART = "Part of this command is hidden, so it can only be allowed once or denied.";
+
 /** What a command approval asks for, in the words the approval dock shows. `workspace` is a real path. */
 export function describeCommandApproval(
   approval: PrivateRuntimeCommandApproval,
@@ -53,6 +55,13 @@ export function describeCommandApproval(
     arguments: [`command: ${line}`, `directory: ${String(cwd)}`].join("\n"),
     scope: "this exact command",
   };
+  if (approval.action["redacted"] || approval.action["truncated"])
+    return {
+      ...base,
+      everyCall: true,
+      unavailable: HIDDEN_PART,
+      ...(critical === undefined ? {} : { critical }),
+    };
   if (critical !== undefined) return { ...base, everyCall: true, critical };
   // The runtime refuses a session or lasting grant when it gives a reason: only allow once or deny remain.
   if (offered.unavailable !== undefined)
