@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -74,6 +83,7 @@ type Answer = "allow-once" | "allow-session" | "deny" | "none";
 
 interface Harness {
   readonly workspace: string;
+  readonly stateDirectory: string;
   readonly requests: string[];
   readonly asked: string[];
   /** What the next command approval is answered with; `none` leaves it pending. */
@@ -141,6 +151,7 @@ async function start(modelCall?: ControlObject): Promise<Harness> {
   const waiting: (() => void)[] = [];
   const harness: Harness = {
     workspace,
+    stateDirectory,
     requests,
     asked: [],
     answer: "allow-once",
@@ -412,4 +423,35 @@ it("a saved command tool call carries its arguments, exit code and readable outp
     argv: args.argv,
     cwd: ".",
   });
+});
+
+it("deleting a session erases the shell commands run in it", async () => {
+  const run = await start();
+  const opened = (await run.call("client.runtime.open", {})) as { result: ControlObject };
+  const profileId = object(opened.result["profile"])["id"];
+  const first = object(opened.result["session"])["id"];
+  await run.call("client.session.shell", { command: "echo shell-secret", addToContext: false });
+  await run.until((snapshot) => shellEntry(snapshot)?.status === "completed");
+  await run.call("client.session.create", { profileId });
+
+  expect(await run.call("client.session.delete", { sessionId: first })).toMatchObject({
+    result: { status: "deleted" },
+  });
+  const files = readdirSync(run.stateDirectory, { recursive: true, encoding: "utf8" });
+  const journalFile = files.find((name) => name.endsWith(".sqlite"));
+  const database = new DatabaseSync(join(run.stateDirectory, journalFile ?? ""), {
+    readOnly: true,
+  });
+  try {
+    const holding = database
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .all()
+      .map((row) => String(row["name"]))
+      .filter((name) =>
+        JSON.stringify(database.prepare(`SELECT * FROM ${name}`).all()).includes("shell-secret"),
+      );
+    expect(holding).toEqual([]);
+  } finally {
+    database.close();
+  }
 });

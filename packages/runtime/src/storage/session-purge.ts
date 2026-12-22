@@ -12,29 +12,59 @@ import type { SessionDeleteResult } from "../../../protocol/src/session-catalog.
 
 const SESSION_ADMISSIONS = `SELECT sequence FROM journal_events
   WHERE runtime_id = ? AND history_id = ? AND session_id = ?`;
+const CHILDREN_OF = `FROM journal_children_v7
+  WHERE json_extract(snapshot_json, '$.parent.identity.runtimeId') = ?
+    AND json_extract(snapshot_json, '$.parent.identity.historyId') = ?
+    AND json_extract(snapshot_json, '$.parent.identity.sessionId') = ?`;
+const SESSION_APPROVALS = `SELECT approval_id FROM journal_approvals_v3
+  WHERE admission_sequence IN (${SESSION_ADMISSIONS})`;
+
+type SessionKey = [string, string, string];
+
+/** A `!` command is journaled apart from the chat; its history id is what ties it to the chat. */
+export const shellHistoryId = (sessionId: string): string => `user-shell:${sessionId}`;
+
+/** The session and, after it, the helper agents it or its helpers started. */
+function ownedSessions(database: DatabaseSync, key: SessionKey): SessionKey[] {
+  const owned = [key];
+  const children = database.prepare(
+    `SELECT DISTINCT json_extract(snapshot_json, '$.child.identity.sessionId') AS id ${CHILDREN_OF}`,
+  );
+  for (const parent of owned)
+    for (const row of children.all(...parent))
+      owned.push([parent[0], parent[1], String(row["id"])]);
+  return owned;
+}
+
+const SCOPED = "runtime_id = ? AND history_id = ? AND session_id = ?";
+
+/** Whether an action of this session may still change something without a record of it. */
+function unrecordedEffect(database: DatabaseSync, key: SessionKey): boolean {
+  return (
+    database
+      .prepare(`SELECT 1 FROM journal_effects WHERE ${SCOPED} AND result_sequence IS NULL LIMIT 1`)
+      .get(...key) !== undefined
+  );
+}
 
 /**
  * Why `identity` cannot be erased right now, or `undefined`: work another runtime sharing this
  * journal may still be doing, or an effect whose outcome is not yet recorded.
  */
-function unfinishedWork(database: DatabaseSync, key: string[]): string | undefined {
-  const scoped = "runtime_id = ? AND history_id = ? AND session_id = ?";
+function unfinishedWork(database: DatabaseSync, key: SessionKey): string | undefined {
   const found = (sql: string): boolean => database.prepare(sql).get(...key) !== undefined;
   if (
     found(`SELECT 1 FROM journal_queue_v3 WHERE state IN ('queued', 'running', 'suspended')
-      AND admission_sequence IN (SELECT sequence FROM journal_events WHERE ${scoped}) LIMIT 1`)
+      AND admission_sequence IN (SELECT sequence FROM journal_events WHERE ${SCOPED}) LIMIT 1`)
   )
     return "it still has queued, running or paused work; finish or remove that first";
-  if (found(`SELECT 1 FROM journal_effects WHERE ${scoped} AND result_sequence IS NULL LIMIT 1`))
-    return "an action in it has no recorded result yet";
-  if (found(`SELECT 1 FROM conversation_submissions_v1 WHERE ${scoped} AND completed = 0 LIMIT 1`))
+  if (unrecordedEffect(database, key)) return "an action in it has no recorded result yet";
+  if (found(`SELECT 1 FROM conversation_submissions_v1 WHERE ${SCOPED} AND completed = 0 LIMIT 1`))
     return "a turn in it is not finished";
   if (
-    found(`SELECT 1 FROM journal_children_v7
-      WHERE json_extract(snapshot_json, '$.parent.identity.runtimeId') = ?
-        AND json_extract(snapshot_json, '$.parent.identity.historyId') = ?
-        AND json_extract(snapshot_json, '$.parent.identity.sessionId') = ?
-        AND json_extract(snapshot_json, '$.lifecycle') != 'terminal' LIMIT 1`)
+    found(
+      `SELECT 1 ${CHILDREN_OF} AND json_extract(snapshot_json, '$.lifecycle') != 'terminal' LIMIT 1`,
+    )
   )
     return "a helper agent it started is still running";
   return undefined;
@@ -42,49 +72,94 @@ function unfinishedWork(database: DatabaseSync, key: string[]): string | undefin
 
 /**
  * Erases one session's own stored data: its messages, requests, queue, approvals, summaries,
- * helper-agent records, metadata and markers. Nothing shared is touched (stored originals, usage receipts, other
- * sessions, profiles). The caller refuses the session being served. Caller holds the transaction.
+ * helper-agent records, metadata and markers. The caller refuses the session being served. Caller
+ * holds the transaction.
+ *
+ * Kept, because they are not this session's own or cannot be tied to it:
+ * - a permission it gave that is still active: the person chose a standing rule, and matching it
+ *   needs its program, arguments and folder (its receipt is not needed and is erased);
+ * - package permission receipts, which have no journal approval: they name a package, capability
+ *   and target, never command arguments;
+ * - MCP server launch and MCP context records, journaled under ids that name no chat;
+ * - stored originals, usage receipts, other sessions and profiles.
  */
 export function purgeSession(
   database: DatabaseSync,
   identity: EventHistoryIdentity,
 ): SessionDeleteResult {
-  const key: [string, string, string] = [
-    identity.runtimeId,
-    identity.historyId,
-    identity.sessionId,
-  ];
-  const exists = database
+  const key: SessionKey = [identity.runtimeId, identity.historyId, identity.sessionId];
+  const shellHistory = shellHistoryId(identity.sessionId);
+  const shells = database
     .prepare(
-      `SELECT 1 FROM journal_submissions WHERE runtime_id = ? AND history_id = ? AND session_id = ? LIMIT 1`,
+      "SELECT DISTINCT session_id AS id FROM journal_submissions WHERE runtime_id = ? AND history_id = ?",
     )
+    .all(identity.runtimeId, shellHistory)
+    .map((row): SessionKey => [identity.runtimeId, shellHistory, String(row["id"])]);
+  const exists = database
+    .prepare(`SELECT 1 FROM journal_submissions WHERE ${SCOPED} LIMIT 1`)
     .get(...key);
-  if (!exists) return { status: "not-found" };
+  if (!exists && shells.length === 0) return { status: "not-found" };
   const busy = unfinishedWork(database, key);
   if (busy !== undefined) return { status: "refused", reason: busy };
-  const run = (sql: string, ...args: (string | number)[]): void => {
-    database.prepare(sql).run(...args);
-  };
-  const scoped = "runtime_id = ? AND history_id = ? AND session_id = ?";
+  const others = [...ownedSessions(database, key).slice(1), ...shells];
+  // A failed helper or shell command keeps an unfinished turn for good, so only unrecorded effects
+  // block on those.
+  if (others.some((other) => unrecordedEffect(database, other)))
+    return { status: "refused", reason: "an action in it has no recorded result yet" };
+  for (const owned of [key, ...others]) eraseRows(database, owned);
   run(
+    database,
+    "DELETE FROM journal_meta WHERE key IN (?, ?)",
+    `fork:${identity.sessionId}`,
+    `import:${identity.sessionId}`,
+  );
+  recordPurgedTail(database);
+  bumpSessionCatalogRevision(database);
+  return { status: "deleted" };
+}
+
+function run(database: DatabaseSync, sql: string, ...args: string[]): void {
+  database.prepare(sql).run(...args);
+}
+
+function eraseRows(database: DatabaseSync, key: SessionKey): void {
+  const identity = { runtimeId: key[0], historyId: key[1], sessionId: key[2] };
+  run(
+    database,
     `DELETE FROM context_projections_v6 WHERE checkpoint_id IN
-       (SELECT plan_id FROM context_checkpoints_v6 WHERE ${scoped})
+       (SELECT plan_id FROM context_checkpoints_v6 WHERE ${SCOPED})
      OR (json_valid(projection_key) AND json_extract(projection_key, '$[0]') = ?
        AND json_extract(projection_key, '$[1]') = ? AND json_extract(projection_key, '$[2]') = ?)`,
     ...key,
     ...key,
   );
-  run(`DELETE FROM context_checkpoints_v6 WHERE ${scoped}`, ...key);
-  run(`DELETE FROM context_attempts_v6 WHERE ${scoped}`, ...key);
+  run(database, `DELETE FROM context_checkpoints_v6 WHERE ${SCOPED}`, ...key);
+  run(database, `DELETE FROM context_attempts_v6 WHERE ${SCOPED}`, ...key);
+  // Before the journal approvals, which are what ties a decision to this session.
   run(
+    database,
+    `DELETE FROM authority_grants_v4 WHERE json_extract(record_json, '$.status') = 'revoked'
+       AND id IN (SELECT json_extract(receipt_json, '$.grant.id') FROM authority_consents_v4
+         WHERE approval_id IN (${SESSION_APPROVALS}))`,
+    ...key,
+  );
+  for (const table of ["authority_consents_v4", "authority_pending_v4"])
+    run(database, `DELETE FROM ${table} WHERE approval_id IN (${SESSION_APPROVALS})`, ...key);
+  run(
+    database,
     `DELETE FROM journal_approvals_v3 WHERE admission_sequence IN (${SESSION_ADMISSIONS})`,
     ...key,
   );
   run(
+    database,
     `DELETE FROM journal_queue_events_v3 WHERE admission_sequence IN (${SESSION_ADMISSIONS})`,
     ...key,
   );
-  run(`DELETE FROM journal_queue_v3 WHERE admission_sequence IN (${SESSION_ADMISSIONS})`, ...key);
+  run(
+    database,
+    `DELETE FROM journal_queue_v3 WHERE admission_sequence IN (${SESSION_ADMISSIONS})`,
+    ...key,
+  );
   for (const table of [
     "conversation_cuts_v1",
     "conversation_records_v1",
@@ -95,27 +170,17 @@ export function purgeSession(
     "session_home_v2",
     "session_catalogue_v1",
   ])
-    run(`DELETE FROM ${table} WHERE ${scoped}`, ...key);
+    run(database, `DELETE FROM ${table} WHERE ${SCOPED}`, ...key);
   // Every helper-agent record is finished here (unfinished ones refused above).
+  run(database, `DELETE ${CHILDREN_OF}`, ...key);
   run(
-    `DELETE FROM journal_children_v7
-     WHERE json_extract(snapshot_json, '$.parent.identity.runtimeId') = ?
-       AND json_extract(snapshot_json, '$.parent.identity.historyId') = ?
-       AND json_extract(snapshot_json, '$.parent.identity.sessionId') = ?`,
-    ...key,
-  );
-  run(
-    "DELETE FROM journal_meta WHERE key IN (?, ?, ?, ?, ?, ?)",
+    database,
+    "DELETE FROM journal_meta WHERE key IN (?, ?, ?, ?)",
     droppedKey(identity),
     requestedAtKey(identity),
     clearedKey(identity),
     summaryOffKey(identity),
-    `fork:${identity.sessionId}`,
-    `import:${identity.sessionId}`,
   );
-  recordPurgedTail(database);
-  bumpSessionCatalogRevision(database);
-  return { status: "deleted" };
 }
 
 /** Writes the markers `open` needs when the delete removed the newest event or record. */

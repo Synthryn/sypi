@@ -8,6 +8,7 @@ import { initialSession, appendEvent } from "./session-state.ts";
 import type { PrivateRuntimeSnapshot } from "./types.ts";
 import type { RuntimeContext } from "./context.ts";
 import { approveCommandsIn, ownersOf, type FolderOwners } from "./folder-owners.ts";
+import { shellHistoryId } from "../../storage/session-purge.ts";
 
 const refusedShell = (reason: string) => ({ status: "refused" as const, reason });
 
@@ -71,7 +72,7 @@ export function installUserShell(ctx: RuntimeContext): void {
     try {
       const identity = {
         runtimeId: current.identity.runtimeId,
-        historyId: `user-shell:${randomUUID()}`,
+        historyId: shellHistoryId(sessionId),
         sessionId: randomUUID(),
       };
       const scope = { identity, clientId: "user-shell", submissionId: id };
