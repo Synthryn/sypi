@@ -1,5 +1,6 @@
+import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   encodeRpcRequest,
   encodeRpcResponse,
@@ -121,10 +122,12 @@ class Wire implements CurrentMcpTransport {
   readonly #queue: Uint8Array[] = [];
   readonly #waiting: ((frame: Uint8Array) => void)[] = [];
   onSend: (message: RpcEnvelope) => void = () => {};
+  readonly #watchers = new Set<() => void>();
   send(frame: Uint8Array): Promise<void> {
     const message = parseRpcEnvelope(frame);
     this.sent.push(message);
     this.onSend(message);
+    for (const look of this.#watchers) look();
     return Promise.resolve();
   }
   receive(): Promise<Uint8Array> {
@@ -138,17 +141,22 @@ class Wire implements CurrentMcpTransport {
     if (waiter) waiter(frame);
     else this.#queue.push(frame);
   }
-  async sentWhere(predicate: (message: RpcEnvelope) => boolean, from = 0): Promise<RpcEnvelope> {
-    for (let attempt = 0; attempt < 200; attempt++) {
+  sentWhere(predicate: (message: RpcEnvelope) => boolean, from = 0): Promise<RpcEnvelope> {
+    const { promise, resolve } = Promise.withResolvers<RpcEnvelope>();
+    const look = () => {
       const found = this.sent.slice(from).find(predicate);
-      if (found) return found;
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    throw new Error("the client never sent it");
+      if (!found) return;
+      this.#watchers.delete(look);
+      resolve(found);
+    };
+    this.#watchers.add(look);
+    look();
+    return promise;
   }
 }
 
-async function connected(client: ReturnType<typeof createMcpClientHandlers>, timeoutMs: number) {
+// The longest the catalogue allows: an in-memory peer must not be timed out by a slow machine.
+async function connected(client: ReturnType<typeof createMcpClientHandlers>, timeoutMs = 30_000) {
   const wire = new Wire();
   let lists = 0;
   wire.onSend = (message) => {
@@ -185,10 +193,7 @@ async function connected(client: ReturnType<typeof createMcpClientHandlers>, tim
 
 it("advertises roots at initialize, answers roots/list on the wire and announces a change", async () => {
   const run = services({ roots: "on" }, []);
-  const { wire, catalogue } = await connected(
-    createMcpClientHandlers("p", server, run.value),
-    1000,
-  );
+  const { wire, catalogue } = await connected(createMcpClientHandlers("p", server, run.value));
   const init = wire.sent.find((m) => m.kind === "request" && m.method === "initialize");
   expect(init).toMatchObject({ params: { capabilities: { roots: { listChanged: true } } } });
   wire.push(encodeRpcRequest("roots/list", "r1"));
@@ -201,10 +206,7 @@ it("advertises roots at initialize, answers roots/list on the wire and announces
 
 it("a server that sends a request nobody answers gets the standard refusal", async () => {
   const run = services({ roots: "off" }, []);
-  const { wire, catalogue } = await connected(
-    createMcpClientHandlers("p", server, run.value),
-    1000,
-  );
+  const { wire, catalogue } = await connected(createMcpClientHandlers("p", server, run.value));
   const init = wire.sent.find((m) => m.kind === "request" && m.method === "initialize");
   expect(init).toMatchObject({ params: { capabilities: {} } });
   wire.push(encodeRpcRequest("roots/list", "r2"));
@@ -214,26 +216,41 @@ it("a server that sends a request nobody answers gets the standard refusal", asy
 });
 
 it("the time a person takes to answer is not the server's delay, but plain silence still times out", async () => {
-  const run = services({ roots: "ask" }, [yes], 150);
-  const { wire, catalogue } = await connected(createMcpClientHandlers("p", server, run.value), 60);
-  // The server asks for the folders in the middle of listing its tools, then finishes listing.
-  const before = wire.sent.length;
-  const listing = catalogue.refresh();
-  const request = await wire.sentWhere(
-    (m) => m.kind === "request" && m.method === "tools/list",
-    before,
-  );
-  if (request.kind !== "request") throw new Error("tools/list missing");
-  wire.push(encodeRpcRequest("roots/list", "r3"));
-  wire.push(encodeRpcResponse(request.id, { result: { tools: [] } }));
-  await expect(listing).resolves.toEqual([]);
-  expect(run.asked).toHaveLength(1);
+  // Only the advances below move the catalogue's deadlines and the person's answer.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.spyOn(performance, "now").mockReturnValue(performance.now());
+  try {
+    const run = services({ roots: "ask" }, [yes], 150);
+    const { wire, catalogue } = await connected(
+      createMcpClientHandlers("p", server, run.value),
+      60,
+    );
+    // The server asks for the folders in the middle of listing its tools, then finishes listing.
+    const before = wire.sent.length;
+    const listing = catalogue.refresh();
+    const request = await wire.sentWhere(
+      (m) => m.kind === "request" && m.method === "tools/list",
+      before,
+    );
+    if (request.kind !== "request") throw new Error("tools/list missing");
+    wire.push(encodeRpcRequest("roots/list", "r3"));
+    // Well past the 60 ms deadline, all of it spent by the person.
+    await vi.advanceTimersByTimeAsync(150);
+    wire.push(encodeRpcResponse(request.id, { result: { tools: [] } }));
+    await expect(listing).resolves.toEqual([]);
+    expect(run.asked).toHaveLength(1);
 
-  const silent = await connected(
-    createMcpClientHandlers("p", server, services({ roots: "on" }, []).value),
-    60,
-  );
-  await expect(silent.catalogue.refresh()).rejects.toThrow("timed out");
+    const silent = await connected(
+      createMcpClientHandlers("p", server, services({ roots: "on" }, []).value),
+      60,
+    );
+    const refused = expect(silent.catalogue.refresh()).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(60);
+    await refused;
+  } finally {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  }
 });
 
 const form = {
