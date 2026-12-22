@@ -51,12 +51,7 @@ function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ): Promise<PluginHostMethodMap[M]["result"]> {
-  return pending.call(
-    `p:reducer-${++serial}`,
-    method,
-    params,
-    method === "host.effect.execute" ? 130000 : 10000,
-  );
+  return pending.call(`p:reducer-${++serial}`, method, params, 10000);
 }
 async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
   const p = frame.params;

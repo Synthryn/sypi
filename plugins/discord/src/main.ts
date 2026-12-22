@@ -27,13 +27,7 @@ const pending = new Pending(send);
 const request: Request = <M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
-) =>
-  pending.call(
-    `p:discord-${++serial}`,
-    method,
-    params,
-    method === "host.effect.execute" ? 120000 : 10000,
-  );
+) => pending.call(`p:discord-${++serial}`, method, params, 10000);
 const diagnostic = (error: unknown) => {
   const message = String(error).slice(0, 1024);
   process.stderr.write(`${message}\n`);

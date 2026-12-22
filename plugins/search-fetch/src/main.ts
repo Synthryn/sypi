@@ -18,13 +18,7 @@ const pending = new Pending(send);
 const request: Request = <M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
-) =>
-  pending.call(
-    `p:web-${++serial}`,
-    method,
-    params,
-    method === "host.effect.execute" ? 130000 : 15000,
-  );
+) => pending.call(`p:web-${++serial}`, method, params, 15000);
 const cancelled = new Set<string>();
 let work = Promise.resolve();
 async function invoke(frame: PluginHostRequest) {

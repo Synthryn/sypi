@@ -28,13 +28,7 @@ const pending = new Pending(send);
 const request: Request = <M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
-) =>
-  pending.call(
-    `p:otel-${++serial}`,
-    method,
-    params,
-    method === "host.effect.execute" ? 120000 : 10000,
-  );
+) => pending.call(`p:otel-${++serial}`, method, params, 10000);
 const tracker = trackEffects(request);
 const report = (severity: "warning" | "error", message: string) => {
   process.stderr.write(`${message.slice(0, 1024)}\n`);

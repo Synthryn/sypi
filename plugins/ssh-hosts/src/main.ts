@@ -19,13 +19,7 @@ const pending = new Pending(send);
 const request: Request = <M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
-) =>
-  pending.call(
-    `p:ssh-${++serial}`,
-    method,
-    params,
-    method === "host.effect.execute" ? 640000 : 15000,
-  );
+) => pending.call(`p:ssh-${++serial}`, method, params, 15000);
 const diagnostic = (error: unknown) => {
   const message = String(error).slice(0, 1024);
   process.stderr.write(`${message}\n`);

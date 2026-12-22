@@ -33,12 +33,7 @@ const request: Request = <M extends PluginHostMethod>(
   params: PluginHostMethodMap[M]["params"],
 ) =>
   // The host settles an effect itself within 120 s, so 130 s only guards a host that went silent.
-  pending.call(
-    `p:custom-tools-${++serial}`,
-    method,
-    params,
-    method === "host.effect.execute" ? 130000 : 10000,
-  );
+  pending.call(`p:custom-tools-${++serial}`, method, params, 10000);
 const diagnostic = (error: unknown) => {
   const message = String(error).slice(0, 1024);
   process.stderr.write(`${message}\n`);

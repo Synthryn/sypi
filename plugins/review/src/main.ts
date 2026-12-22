@@ -19,13 +19,7 @@ const pending = new Pending(send);
 const request: Request = <M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
-) =>
-  pending.call(
-    `p:review-${++serial}`,
-    method,
-    params,
-    method === "host.effect.execute" ? 120000 : 10000,
-  );
+) => pending.call(`p:review-${++serial}`, method, params, 10000);
 const tracker = trackEffects(request);
 const FEATURES = [
   "host.supervision.v1",

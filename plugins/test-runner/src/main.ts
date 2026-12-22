@@ -39,12 +39,7 @@ function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ): Promise<PluginHostMethodMap[M]["result"]> {
-  return pending.call(
-    `p:tests-${++serial}`,
-    method,
-    params,
-    method === "host.effect.execute" ? 940000 : 15000,
-  );
+  return pending.call(`p:tests-${++serial}`, method, params, 15000);
 }
 const tracker = trackEffects(request);
 

@@ -1,7 +1,8 @@
-import type {
-  PluginHostMethod,
-  PluginHostMethodMap,
-  PluginHostOccurrenceReference,
+import {
+  PLUGIN_HOST_MAX_DEADLINE_MS,
+  type PluginHostMethod,
+  type PluginHostMethodMap,
+  type PluginHostOccurrenceReference,
 } from "../../protocol/src/plugin-host-contract.ts";
 
 import type { HostRequestFrame } from "./send.ts";
@@ -13,6 +14,8 @@ interface Waiter {
   readonly timer: NodeJS.Timeout;
 }
 const MAX_LATE = 256;
+// The host bounds every effect, approval wait included; this only outlasts its longest deadline.
+const EFFECT_WAIT_MS = PLUGIN_HOST_MAX_DEADLINE_MS + 60_000;
 
 /** Requests to the host awaiting an answer. A reply that arrives after its deadline is dropped, never fatal. */
 export class Pending {
@@ -25,7 +28,7 @@ export class Pending {
     this.#send = send;
   }
 
-  /** Sends one request and resolves with its reply, or rejects after `ms`. */
+  /** Sends one request and resolves with its reply, or rejects after `ms` (effects: `EFFECT_WAIT_MS`). */
   call<M extends PluginHostMethod>(
     id: string,
     method: M,
@@ -33,13 +36,16 @@ export class Pending {
     ms: number,
   ): Promise<PluginHostMethodMap[M]["result"]> {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#live.delete(id);
-        this.#expired(id, method);
-        reject(new Error(`${method}: deadline`));
-        // The host may still be waiting for approval: stop the action so it cannot run after this failure.
-        if (method === "host.effect.execute" && "actionId" in params) this.#cancel(id, params);
-      }, ms);
+      const timer = setTimeout(
+        () => {
+          this.#live.delete(id);
+          this.#expired(id, method);
+          reject(new Error(`${method}: deadline`));
+          // The host may still be waiting for approval: stop the action so it cannot run after this failure.
+          if (method === "host.effect.execute" && "actionId" in params) this.#cancel(id, params);
+        },
+        method === "host.effect.execute" ? EFFECT_WAIT_MS : ms,
+      );
       this.#live.set(id, { method, resolve, reject, timer });
       try {
         this.#send({ jsonrpc: "2.0", id, method, params });

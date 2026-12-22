@@ -37,12 +37,7 @@ function start(): void {
     method: M,
     params: PluginHostMethodMap[M]["params"],
   ): Promise<PluginHostMethodMap[M]["result"]> =>
-    pending.call(
-      `p:reader-${++serial}`,
-      method,
-      params,
-      method === "host.effect.execute" ? 130000 : 15000,
-    );
+    pending.call(`p:reader-${++serial}`, method, params, 15000);
   const workspace = process.env["SYPI_PLUGIN_WORKSPACE"];
   const context: Context = {
     workspace: workspace ?? "",

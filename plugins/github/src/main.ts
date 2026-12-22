@@ -33,12 +33,7 @@ function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ): Promise<PluginHostMethodMap[M]["result"]> {
-  return pending.call(
-    `p:github-${++serial}`,
-    method,
-    params,
-    method === "host.effect.execute" ? 120000 : 10000,
-  );
+  return pending.call(`p:github-${++serial}`, method, params, 10000);
 }
 const diagnostic = (error: unknown) => {
   const message = String(error).slice(0, 1024);

@@ -18,13 +18,7 @@ const pending = new Pending(send);
 const request: Request = <M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
-) =>
-  pending.call(
-    `p:eval-${++serial}`,
-    method,
-    params,
-    "remainingMs" in params ? Math.min(params.remainingMs, 600000) + 5000 : 15000,
-  );
+) => pending.call(`p:eval-${++serial}`, method, params, 15000);
 const diagnostic = (error: unknown) => {
   const message = String(error).slice(0, 1024);
   process.stderr.write(`${message}\n`);

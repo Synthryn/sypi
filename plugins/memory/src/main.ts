@@ -50,16 +50,7 @@ const request: Request = <M extends PluginHostMethod>(
   } catch (error) {
     return Promise.reject(error instanceof Error ? error : new Error(String(error)));
   }
-  // An effect runs for the time the host admitted it for (a background model answer may take
-  // longer than a state read); the host enforces that deadline, this timer only backs it.
-  return pending.call(
-    `p:memory-${++serial}`,
-    method,
-    params,
-    method === "host.effect.execute"
-      ? (params as PluginHostMethodMap["host.effect.execute"]["params"]).remainingMs + 2000
-      : 10000,
-  );
+  return pending.call(`p:memory-${++serial}`, method, params, 10000);
 };
 const tracker = trackEffects(request);
 const diagnostic = (error: unknown) => {
