@@ -37,6 +37,8 @@ const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, 
 export function sytuiDependency(dependencies, version) {
   const key = Object.hasOwn(dependencies, SYTUI) ? SYTUI : "sytui";
   if (!Object.hasOwn(dependencies, key)) throw new Error("package.json does not depend on SyTUI");
+  if (!/^\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?$/u.test(version ?? ""))
+    throw new Error(`SyTUI needs a version such as 1.2.3, got ${version ?? "none"}`);
   return [key, key === SYTUI ? version : `npm:${SYTUI}@${version}`];
 }
 
