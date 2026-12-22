@@ -20,6 +20,8 @@ const MAX_DEPTH = 3;
 /** Characters one `commandPieces` call may scan: many passes over the longest command action. */
 const MAX_WORK = 1_000_000;
 const MAX_NESTING = 64;
+/** A `name=` or `name+=` word that an array list may follow. */
+const ARRAY_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=$/u;
 
 /** What one `commandPieces` call has left to scan, and how deep in itself the parser is. */
 export interface ParseBudget {
@@ -281,8 +283,8 @@ function looseWords(
     // The next word is a redirection's target, or a here-string, not part of the command.
     let redirected: "target" | "text" | undefined;
     let input: string[] = [];
-    // Open parentheses, true for the inner one of `((`.
-    const parens: boolean[] = [];
+    // Open parentheses: the inner one of `((`, an array list, and all inside either, hold values.
+    const parens: ("arithmetic" | "list" | "group")[] = [];
     // Open `case` statements, whose patterns end in an unpaired `)`.
     let cases = 0;
     // The word's unquoted characters, `_` standing for each other part.
@@ -348,7 +350,7 @@ function looseWords(
         }
       }
       reserved &&= plain && RESERVED_WORDS.has(text);
-      if (!inTest && expands(seen)) opaque.add(text);
+      if (!inTest && (parens.at(-1) ?? "group") === "group" && expands(seen)) opaque.add(text);
       words.push(text);
       if (closes) flush();
     };
@@ -391,7 +393,7 @@ function looseWords(
           " \t\n;&|)".includes(script[i - 1] as string) ||
           // `(# note`, but not the zsh glob flag `(#i)`.
           (script[i - 1] === "(" && /\s/u.test(next ?? ""))) &&
-        !parens.includes(true)
+        parens.at(-1) !== "arithmetic"
       ) {
         const newline = script.indexOf("\n", i);
         i = (newline < 0 ? script.length : newline) - 1;
@@ -407,7 +409,7 @@ function looseWords(
         reserved = false;
         const heredoc = /^<<(?!<)(-?)[ \t]*((?:\\.|'[^']*'|"[^"]*"|[^ \t\n;&|<>()'"\\])+)/u;
         const match =
-          char === "<" && next === "<" && !parens.includes(true)
+          char === "<" && next === "<" && parens.at(-1) !== "arithmetic"
             ? heredoc.exec(script.slice(i))
             : null;
         if (script.startsWith("<<<", i)) {
@@ -429,8 +431,16 @@ function looseWords(
       } else if (char === "&" && next === ">" && !dialect.posix) {
         endWord();
       } else if (char === "(") {
+        const list = ARRAY_ASSIGNMENT.test(bare);
         endPiece();
-        parens.push(script[i - 1] === "(");
+        const outer = parens.at(-1);
+        parens.push(
+          outer === "arithmetic" || script[i - 1] === "("
+            ? "arithmetic"
+            : list
+              ? "list"
+              : (outer ?? "group"),
+        );
       } else if (char === ")") {
         endPiece();
         if (parens.length > 0) parens.pop();

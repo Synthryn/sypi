@@ -283,6 +283,19 @@ describe("everyday commands stay silent", () => {
     "sed -i '' 's/a/b/g' \"${file%.*}.txt\"",
     "cat > notes.md <<'EOF'\nIt's {done}\nEOF",
     "sh -c 'wc -l \"$1\"' sh file.txt",
+    "if (( (n % 2) == 0 )); then echo even; fi",
+    "files=(src/{a,b}.ts)",
+    'files+=(docs/{x,y}.md "$f")',
+    "(( total = (a + b) * 2 ))",
+    "(( (x) == (y) )) || echo differ",
+    'for ((i = 0; i < 10; i++)); do echo "$i"; done',
+    "x=$(( (1 << 4) | (n % 3) ))",
+    'arr=(one two three); echo "${#arr[@]} ${arr[@]:1}"',
+    "declare -a pids=({1..4})",
+    '[ "$a" = "$b" ] || [ -n "$c" ] && echo ok',
+    "test -d dir -a ! -f x && mkdir -p dir",
+    "if [[ $n =~ ^[0-9]{1,3}$ ]]; then echo n; fi",
+    "git add src/{a,b}.ts && git diff HEAD -- {src,tests}/x",
   ];
 
   it.each(scripts.flatMap((script) => ["/bin/bash", "/bin/zsh"].map((shell) => [shell, script])))(
