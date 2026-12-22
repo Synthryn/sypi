@@ -50,6 +50,8 @@ export function publishedManifest(root, sytuiSpec, commit) {
     description: "SyPi: a coding agent for your terminal",
     type: root.type,
     homepage: "https://synthryn.com/sypi/docs/",
+    bugs: root.bugs,
+    keywords: root.keywords,
     repository: REPOSITORY,
     bin: root.bin,
     exports: root.exports,

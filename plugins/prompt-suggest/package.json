@@ -2,7 +2,21 @@
   "name": "@synthryn/sypi-prompt-suggest",
   "version": "0.1.0-alpha.1",
   "private": true,
+  "keywords": [
+    "prompt-suggest",
+    "sypi",
+    "sypi-plugin"
+  ],
+  "homepage": "https://synthryn.com/sypi/docs/",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Synthryn/sypi.git",
+    "directory": "plugins/prompt-suggest"
+  },
   "files": [
     "dist/main.js",
     "sypi-plugin.json",

@@ -2,7 +2,21 @@
   "name": "@synthryn/sypi-plugin-sdk",
   "version": "0.1.0-alpha.1",
   "description": "Types and helpers for writing SyPi plugins",
+  "keywords": [
+    "sdk",
+    "sypi",
+    "sypi-plugin"
+  ],
+  "homepage": "https://synthryn.com/sypi/docs/",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Synthryn/sypi.git",
+    "directory": "packages/plugin-sdk"
+  },
   "type": "module",
   "exports": {
     "./protocol": {

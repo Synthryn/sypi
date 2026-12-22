@@ -2,7 +2,21 @@
   "name": "@synthryn/sypi-voice",
   "version": "0.1.0-alpha.1",
   "private": true,
+  "keywords": [
+    "sypi",
+    "sypi-plugin",
+    "voice"
+  ],
+  "homepage": "https://synthryn.com/sypi/docs/",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Synthryn/sypi.git",
+    "directory": "plugins/voice"
+  },
   "files": [
     "dist/main.js",
     "sypi-plugin.json",

@@ -2,7 +2,22 @@
   "name": "@synthryn/sypi",
   "version": "0.1.0-alpha.1",
   "private": true,
+  "keywords": [
+    "ai",
+    "cli",
+    "coding-agent",
+    "sypi",
+    "terminal"
+  ],
+  "homepage": "https://synthryn.com/sypi/docs/",
+  "bugs": {
+    "url": "https://github.com/Synthryn/sypi/issues"
+  },
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Synthryn/sypi.git"
+  },
   "bin": {
     "sypi": "./dist/apps/sypi/src/main.js",
     "sypi-runtime": "./dist/packages/runtime/src/main.js"
