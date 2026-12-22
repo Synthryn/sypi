@@ -18,6 +18,7 @@ import {
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+import { ProviderAccounts } from "../../../../packages/runtime/src/service/provider-accounts.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
 import {
@@ -438,6 +439,131 @@ it("snapcompact skips a model not known to read images and summarizes instead", 
     await f.close();
   }
 });
+
+for (const [asked, method] of [
+  ["together", "snapcompact"],
+  ["mistral", "summary"],
+] as const) {
+  it(`a ${asked} turn takes image support from its own listing of a shared model id`, async () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-context-shared-"));
+    const state = join(root, "state");
+    const workspace = join(root, "workspace");
+    mkdirSync(state, { mode: 0o700 });
+    mkdirSync(workspace);
+    let turns = 0;
+    const fetcher = async (input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.endsWith("/models")) return reply(turns++ === 0 ? older : "Continued.");
+      const model = { id: "shared", context_window: 200_000 };
+      return Response.json({
+        object: "list",
+        data: [{ ...model, supports_image_input: url.includes("together") }],
+      });
+    };
+    const accounts = new ProviderAccounts(state, workspace, fetcher);
+    const saved = ["together", "mistral"].map((provider) =>
+      accounts.saveCredential(
+        { provider, accountId: `${provider}-main`, model: "shared", optionsJson: "" },
+        `sk-live-${provider}-0123456789`,
+      ),
+    );
+    const application = await startPrivateRuntimeApplication({
+      stateDirectory: state,
+      workspaceDirectory: workspace,
+      accountFetcher: fetcher,
+      provider: {
+        kind: "chat-completions",
+        label: "Unused",
+        credentialReference: "unused-credential",
+        modelReference: "unused-reference",
+        selection: { accountId: "unused", apiKey: "unused-key", model: "unused-model" },
+        fetcher,
+      },
+    });
+    const client = await connectPrivateLocalService({
+      socketPath: application.socketPath,
+      credentialPath: application.credentialPaths.user,
+    });
+    try {
+      const peer = createRemoteProfilePeer(client);
+      let id = 0;
+      const rpc = async (rpcMethod: string, params: ControlObject) =>
+        result(
+          parseRpcEnvelope(
+            await client.sendFrame(encodeRpcRequest(rpcMethod, `shared-${++id}`, params)),
+          ),
+        );
+      const profileId = (await peer.openWorkspace()).runtime.profile.id;
+      for (const account of saved)
+        await rpc("client.provider.auth", { action: "models", credentialId: account.id });
+      const bindings = await peer.listProviderBindings();
+      const chosen = bindings.find(
+        (binding) => binding.credentialReference === saved[asked === "together" ? 0 : 1]?.id,
+      );
+      if (!chosen) throw new Error("Missing saved binding");
+      await peer.selectProviderBinding(
+        profileId,
+        chosen.credentialReference,
+        chosen.modelReference,
+      );
+      await peer.loadDraft(profileId);
+      await peer.setContextSettings(profileId, {
+        updates: {
+          compaction: "auto",
+          method: "snapcompact",
+          warningThreshold: 100,
+          keepRecentTokens: 0,
+          summaryPrompt: customPrompt,
+        },
+      });
+      const submit = async (text: string) => {
+        const terminal = notification(client, "runtime.session.terminal");
+        await rpc("client.session.submit", {
+          sequenceId: `shared-submission-${++id}`,
+          payload: { text },
+          selectionRevision: peer.getSelectionRevision?.(profileId),
+        });
+        return (await terminal).params;
+      };
+      expect(await submit("Establish previous conversation.")).toMatchObject({
+        status: "completed",
+      });
+      const sessionId = (await peer.openWorkspace()).runtime.session.id;
+      await peer.requestCompaction(sessionId, {});
+      const terminal = object(await submit("Newest stays verbatim."));
+      expect(terminal).toMatchObject({ status: "completed" });
+      expect((await peer.getContextState(sessionId))?.offer?.plan.method).toBe(method);
+    } finally {
+      await client.close();
+      await application.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}
+
+// The tool list is most of a request: with it the summary request is about 10k tokens, without it about 5.5k.
+for (const [fits, contextWindow] of [
+  [true, 200_000],
+  [false, 8000],
+] as const) {
+  it(`a summary request ${fits ? "that fits keeps" : "that only fits without them drops"} the tool list`, async () => {
+    const f = await fixture({
+      limits: { contextWindow, maxInputTokens: null, maxOutputTokens: null, source: "test limit" },
+      settings: { warningThreshold: 100 },
+    });
+    try {
+      await f.peer.requestCompaction(f.sessionId, {});
+      expect((await f.submit("Newest stays verbatim.")).params).toMatchObject({
+        status: "completed",
+      });
+      const summary = f.requests.find((body) => JSON.stringify(body).includes(customPrompt));
+      expect(summary).toBeDefined();
+      expect(summary?.["tools"] !== undefined).toBe(fits);
+    } finally {
+      await f.close();
+    }
+  });
+}
 
 for (const decision of ["once", "decline", "auto"] as const) {
   it(`conversation record limit ${decision} preserves history and permits approved continuation`, async () => {

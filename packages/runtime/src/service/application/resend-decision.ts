@@ -112,8 +112,9 @@ export function promotionOffer(
         ctx.providers,
       );
     // The provider's own largest window for each model, as listed.
-    const from = ctx.accounts.supportedWindow(primary.selection.model);
-    const to = provider && ctx.accounts.supportedWindow(provider.selection.model);
+    const from = ctx.accounts.supportedWindow(primary.providerId, primary.selection.model);
+    const to =
+      provider && ctx.accounts.supportedWindow(provider.providerId, provider.selection.model);
     return !target ||
       !accountRouting(policy, ctx.providers, primary).allows(target) ||
       ctx.accounts.isDisabled(target.credentialReference) ||

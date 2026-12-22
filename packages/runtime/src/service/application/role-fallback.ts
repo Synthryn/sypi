@@ -42,7 +42,9 @@ export async function askRoleChain(
     );
     if (bound)
       candidates.push(
-        withRequestTuning(bound, ctx.requestTuning, (model) => ctx.accounts.supportedWindow(model)),
+        withRequestTuning(bound, ctx.requestTuning, (model) =>
+          ctx.accounts.supportedWindow(bound.providerId, model),
+        ),
       );
   }
   let answer: SideAnswer = { status: "failed", reason: "no model is selected" };

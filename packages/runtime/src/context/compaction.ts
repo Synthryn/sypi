@@ -102,7 +102,7 @@ export type CompactionChoice = "once" | "decline" | "send-unchanged" | "settings
 interface CompactionHost {
   limits(providerId: string, model: string, admitted: Admitted): ModelContextLimits;
   /** Whether `model` is known to read images; snapcompact needs it. */
-  readsImages?(model: string): boolean;
+  readsImages?(model: string, admitted: Admitted): boolean;
   publish(state: ContextReadback): void;
   decide(offer: CompactionOffer, signal?: AbortSignal): Promise<CompactionChoice>;
   originals?(records: readonly ConversationRecord[]): Promise<readonly CompactionOriginal[]>;
@@ -115,16 +115,21 @@ export function bindCompactionHost(journal: OpenJournal, host: CompactionHost): 
 }
 
 /** Whether `model` is known to read images; `undefined` when no host is bound to the journal. */
-const modelReadsImages = (journal: OpenJournal, model: string): boolean | undefined =>
-  hosts.get(journal)?.readsImages?.(model);
+const modelReadsImages = (
+  journal: OpenJournal,
+  admitted: Admitted,
+  model: string,
+): boolean | undefined => hosts.get(journal)?.readsImages?.(model, admitted);
 
 /** Whether a snapcompact checkpoint reaches the model as its stored source text rather than as frames; projection and preflight share this. */
 export const projectsSnapSource = (
   journal: OpenJournal,
+  admitted: Admitted,
   model: string | undefined,
   imageInput: ContextSettings["imageInput"],
 ): boolean =>
-  imageInput === "withhold" || (model !== undefined && modelReadsImages(journal, model) === false);
+  imageInput === "withhold" ||
+  (model !== undefined && modelReadsImages(journal, admitted, model) === false);
 
 /** Unknown model limits: the most prior snapcompact source a summary prompt embeds. */
 const UNKNOWN_PRIOR_SOURCE_BYTES = 200_000;
@@ -286,7 +291,7 @@ export async function preflightCompaction(input: {
     bytes: cut.records.reduce((bytes, record) => bytes + recordBytes(record), 0),
   };
   // Frames are only credited when they are what the request carries; the text path carries the source in full.
-  let credit = projectsSnapSource(journal, model, settings.imageInput)
+  let credit = projectsSnapSource(journal, admitted, model, settings.imageInput)
     ? 0
     : frameCredit(cut.checkpoint?.text ?? "", cut.checkpoint?.plan.method ?? "");
   const assess = (body: ControlObject) =>
@@ -470,6 +475,11 @@ export async function preflightCompaction(input: {
           : provider === "messages"
             ? [{ role: "user", content: [{ type: "text", text: prompt }] }]
             : [{ role: "user", content: prompt }];
+    // A request that does not fit gives up the cached prefix rather than the compaction.
+    if (overflows(assess(summaryBody))) {
+      delete summaryBody["tools"];
+      delete summaryBody["toolConfig"];
+    }
     return summaryBody;
   };
 
@@ -529,7 +539,7 @@ export async function preflightCompaction(input: {
   const snapText =
     order.includes("snapcompact") &&
     settings.imageInput !== "withhold" &&
-    host?.readsImages?.(model) === true
+    host?.readsImages?.(model, admitted) === true
       ? snapSource(cut, removed)
       : undefined;
   const { columns, rows: perFrame } = frameGrid(settings.snapFrameSize);

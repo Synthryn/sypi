@@ -236,10 +236,14 @@ export function chosenContextWindow(
 export function contextWindowNotice(
   provider: PrivateRuntimeProvider | undefined,
   tuning: RequestTuning | undefined,
-  windows: { supportedWindow(model: string): number | null | undefined },
+  windows: {
+    supportedWindow(providerId: string | undefined, model: string): number | null | undefined;
+  },
 ): string {
   const refused =
-    provider && chosenContextWindow(provider, tuning, (m) => windows.supportedWindow(m)).refused;
+    provider &&
+    chosenContextWindow(provider, tuning, (m) => windows.supportedWindow(provider.providerId, m))
+      .refused;
   return !provider || !refused
     ? ""
     : `[SyPi warning] Context window not applied for ${provider.selection.model}: ${refused}.\n`;

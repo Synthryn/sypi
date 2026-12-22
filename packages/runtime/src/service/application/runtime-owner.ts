@@ -140,7 +140,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
         withRequestTuning(
           account,
           ctx.requestTuning,
-          (model) => ctx.accounts.supportedWindow(model),
+          (model) => ctx.accounts.supportedWindow(account.providerId, model),
           serviceTier,
         ),
         ctx.stateDirectory,

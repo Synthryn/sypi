@@ -18,6 +18,7 @@ import {
   type PruneReport,
   type PruneRequest,
 } from "../context/prune.ts";
+import type { ClientSubmitResult } from "../sessions/client-submit.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 import type { PrivateRuntimeProvider } from "./application/types.ts";
@@ -49,7 +50,10 @@ export function createContextControl(input: {
   /** The context window the person chose for a model, when it applies. */
   readonly chosenWindow?: (provider: PrivateRuntimeProvider) => number | undefined;
   /** Whether a provider listing said the model reads images. */
-  readonly readsImages?: (model: string) => boolean;
+  readonly readsImages?: (
+    model: string,
+    admitted: NonNullable<ClientSubmitResult["admitted"]>,
+  ) => boolean;
 }) {
   const states = new Map<string, ContextReadback>();
   const manual = new Map<string, ManualCompaction>();

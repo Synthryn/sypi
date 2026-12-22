@@ -12,7 +12,7 @@ afterAll(() => {
   for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function setup() {
+function setup(respond?: typeof fetch) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-disabled-"));
   temporaryRoots.push(root);
   const state = join(root, "state");
@@ -22,7 +22,7 @@ function setup() {
   const asked: string[] = [];
   const fetcher = async (input: string | URL | Request) => {
     asked.push(input instanceof Request ? input.url : String(input));
-    return Response.json({ object: "list", data: [{ id: "listed" }] });
+    return respond?.(input) ?? Response.json({ object: "list", data: [{ id: "listed" }] });
   };
   return { accounts: new ProviderAccounts(state, workspace, fetcher), asked };
 }
@@ -118,4 +118,22 @@ it("a model lists the windows it offers with prices, and a chosen long window ca
     expect.objectContaining({ tokens: 128_000, inputPricePerMTok: null, verified: false }),
   ]);
   expect(modelSummary({ ...model, contextWindow: null }, {}).contextWindowOptions).toBeUndefined();
+});
+
+const listingWithDifferentLimits = async (input: string | URL | Request) => {
+  const groq = String(input instanceof Request ? input.url : input).includes("groq");
+  return Response.json({
+    object: "list",
+    data: [{ id: "shared", context_window: groq ? 200_000 : 50_000, supports_image_input: groq }],
+  });
+};
+
+it("two providers listing the same model id keep their own window and image support", async () => {
+  const { accounts } = setup(listingWithDifferentLimits);
+  for (const provider of ["groq", "deepseek"])
+    await accounts.models(accounts.saveCredential(account(provider), "sk-live-0123456789").id);
+  expect(accounts.supportedWindow("groq", "shared")).toBe(200_000);
+  expect(accounts.supportedWindow("deepseek", "shared")).toBe(50_000);
+  expect(accounts.readsImages("groq", "shared")).toBe(true);
+  expect(accounts.readsImages("deepseek", "shared")).toBe(false);
 });

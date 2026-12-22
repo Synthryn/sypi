@@ -117,7 +117,7 @@ async function start(options: Options = {}) {
   let refusedSize: number | undefined;
   let beforeSmall: (() => Promise<void>) | undefined;
   vi.spyOn(ProviderAccounts.prototype, "supportedWindow").mockImplementation(
-    (model) => windows[model],
+    (_provider, model) => windows[model],
   );
   vi.spyOn(ProviderAccounts.prototype, "isDisabled").mockImplementation(
     (id) => options.unavailable?.includes(id) ?? false,

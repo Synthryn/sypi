@@ -499,7 +499,7 @@ export class ProviderAccounts {
   }
   /** Provider ids the person turned off: none of their models is listed and none is asked for. */
   disabledProviders: ReadonlySet<string> = new Set();
-  /** Largest context window each listed model reported, by model id. */
+  /** Largest context window each listed model reported, by provider and model id. */
   private readonly windows = new Map<string, number>();
   private readonly imageModels = new Set<string>();
   private readonly live = new Set<string>();
@@ -525,13 +525,13 @@ export class ProviderAccounts {
   isDisabled(credentialId: string): boolean {
     return this.disabledCredentials().has(credentialId);
   }
-  /** The largest window the provider reported for `model`, once it has been listed. */
-  supportedWindow(model: string): number | undefined {
-    return this.windows.get(model);
+  /** The largest window `provider` reported for `model`, once it has been listed. */
+  supportedWindow(provider: string | undefined, model: string): number | undefined {
+    return this.windows.get(`${provider}\0${model}`);
   }
-  /** Whether a listing said `model` reads images; unlisted or unstated models are not assumed to. */
-  readsImages(model: string): boolean {
-    return this.imageModels.has(model);
+  /** Whether `provider` listed `model` as reading images; unlisted or unstated models are not assumed to. */
+  readsImages(provider: string | undefined, model: string): boolean {
+    return this.imageModels.has(`${provider}\0${model}`);
   }
   /** Whether the account's last listing came from the provider itself, not a declared fallback. */
   listedByProvider(id: string): boolean {
@@ -560,9 +560,10 @@ export class ProviderAccounts {
   }
   private remember(provider: string, models: readonly ProviderModelInfo[]): void {
     for (const { id: model, contextWindow, vision, reasoning } of models) {
-      this.reasoning.set(`${provider}\0${model}`, reasoning);
-      if (contextWindow !== null) this.windows.set(model, contextWindow);
-      if (vision === true) this.imageModels.add(model);
+      const key = `${provider}\0${model}`;
+      this.reasoning.set(key, reasoning);
+      if (contextWindow !== null) this.windows.set(key, contextWindow);
+      if (vision === true) this.imageModels.add(key);
     }
   }
   private async discoverModels(

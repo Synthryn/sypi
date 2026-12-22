@@ -794,7 +794,7 @@ export async function captureProviderRequestContext(input: {
     // A model that cannot read the frames gets the history they hold as text instead.
     const source =
       checkpoint.plan.method === "snapcompact" &&
-      projectsSnapSource(input.journal, input.model, imageInput)
+      projectsSnapSource(input.journal, input.admitted, input.model, imageInput)
         ? checkpointSource(checkpoint.text)
         : undefined;
     const replay = replayableOpaque(checkpoint, {

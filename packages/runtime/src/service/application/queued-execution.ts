@@ -222,11 +222,13 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       asked,
       images: wantsImages,
       visionBound: rolesOf(admittedProfile).vision !== undefined,
-      askedReadsImages: () =>
-        ctx.accounts.readsImages(
-          ctx.providerForRole(admittedProfile, asked, undefined, { key: sessionKey, peek: true })
-            ?.selection.model ?? "",
-        ),
+      askedReadsImages: () => {
+        const bound = ctx.providerForRole(admittedProfile, asked, undefined, {
+          key: sessionKey,
+          peek: true,
+        });
+        return ctx.accounts.readsImages(bound?.providerId, bound?.selection.model ?? "");
+      },
     });
     const rolled = ctx.providerForRole(admittedProfile, turnRole, serviceTier, { key: sessionKey });
     const fallback = ctx.modelFallback;
@@ -262,7 +264,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       ? withRequestTuning(
           standInProvider,
           ctx.requestTuning,
-          (model) => ctx.accounts.supportedWindow(model),
+          (model) => ctx.accounts.supportedWindow(standInProvider.providerId, model),
           serviceTier,
         )
       : rolled;
