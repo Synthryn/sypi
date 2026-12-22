@@ -328,407 +328,427 @@ async function memoryApp() {
 
 type MemoryApp = Awaited<ReturnType<typeof memoryApp>>;
 
-/** One application per scenario; each is a chain of real model turns. */
-const scenario = (name: string, run: (memory: MemoryApp) => Promise<void>) =>
-  it(
-    name,
-    async () => {
-      const memory = await memoryApp();
-      try {
-        await run(memory);
-      } finally {
-        await memory.close();
-      }
-    },
-    90_000,
-  );
+/** Runs one scenario in its own application; each scenario is a chain of real model turns. */
+async function withMemory(run: (memory: MemoryApp) => Promise<void>) {
+  const memory = await memoryApp();
+  try {
+    await run(memory);
+  } finally {
+    await memory.close();
+  }
+}
 
-scenario(
+it(
   "installed memory tools exist only for a profile that selects them and after consent",
-  async (memory) => {
-    const { peer, turn, bodies, install, approvals, deny } = memory;
-    await peer.selectProfile("a");
-    await turn();
-    expect(JSON.stringify(bodies)).not.toContain("Store or replace profile memory");
-    await install();
-    await peer.selectProfile("unselected");
-    await turn();
-    expect(JSON.stringify(bodies)).not.toContain("Store or replace profile memory");
-    await peer.selectProfile("a");
-    deny(true);
-    await turn("memory.write", { id: "favorite", text: "denied", source: "source" });
-    deny(false);
-    expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
-      value: { record: null },
-    });
-    expect(
-      await turn("memory.write", { id: "favorite", text: "green tea", source: "preference" }),
-    ).toMatchObject({ kind: "written", id: "favorite" });
-    const read = await turn("memory.read", { id: "favorite" });
-    expect(read.value.record).toMatchObject({
-      text: "green tea",
-      source: { label: "preference" },
-      writtenBy: { packageDigest: digest(artifactPath) },
-    });
-    expect(await turn("memory.search", { query: "tea", limit: 8 })).toMatchObject({
-      value: { records: [{ id: "favorite" }] },
-    });
-    expect(await turn("memory.delete", { id: "favorite" })).toMatchObject({ existed: true });
-    expect(new Set(approvals)).toEqual(
-      new Set(["memory.write", "memory.read", "memory.search", "memory.delete"]),
-    );
-  },
-);
-
-scenario(
-  "installed memory tools refuse or keep escaped records within the result envelope",
-  async (memory) => {
-    const { peer, turn, install } = memory;
-    await peer.selectProfile("envelopes");
-    await install();
-    const escaped = '"'.repeat(8192);
-    expect(
-      JSON.stringify(
-        await turn("memory.write", {
-          id: "escaped",
-          text: escaped,
-          source: "escaped regression",
-        }),
-      ),
-    ).toContain("read/search result envelope");
-    expect(await turn("memory.read", { id: "escaped" })).toMatchObject({ value: { record: null } });
-    const escapedControl = '"'.repeat(4000);
-    expect(
-      await turn("memory.write", {
-        id: "escaped",
-        text: escapedControl,
-        source: "escaped regression",
-      }),
-    ).toMatchObject({ kind: "written" });
-    expect(await turn("memory.read", { id: "escaped" })).toMatchObject({
-      value: { record: { text: escapedControl } },
-    });
-    expect(await turn("memory.search", { query: "escaped regression", limit: 1 })).toMatchObject({
-      value: { records: [{ text: escapedControl }] },
-    });
-    expect(await turn("memory.delete", { id: "escaped" })).toMatchObject({ existed: true });
-  },
-);
-
-scenario(
-  "the installed memory panel lists, deletes and updates memories by command",
-  async (memory) => {
-    const { peer, plugins, client, rpc, turn, write, install } = memory;
-    await peer.selectProfile("envelopes");
-    await install();
-    await write("favorite", "green tea", "preference");
-    for (const id of ["large-a", "large-b", "large-c", "large-d", "large-e", "large-f"])
-      await write(id, "x".repeat(6000), "large search");
-    const opened = await rpc("client.runtime.open", {});
-    const replay = replayEventProjection(new TextEncoder().encode(opened["frame"] as string), []);
-    if (replay.status !== "applied") throw new Error("Invalid application snapshot");
-    const { promise: panel, resolve: loaded } = Promise.withResolvers<void>();
-    const shows = (replacement: Awaited<ReturnType<typeof plugins.contributionSnapshot>>) => {
-      if (
-        replacement.snapshot.deliveries.some(({ delivery }) =>
-          JSON.stringify(delivery).includes("green tea"),
-        )
-      )
-        loaded();
-    };
-    let failed: unknown;
-    const repairs: string[] = [];
-    // A registry plus panel past one frame is announced stale, not repaired; the client re-reads
-    // the paged snapshot under the same subscription and hands it to the listener.
-    let stale = 0;
-    const heard = client.onFrame((frame) => {
-      if (new TextDecoder().decode(frame).includes('"method":"runtime.contributions.stale"'))
-        stale++;
-    });
-    const reread = async () => {
-      try {
-        shows(await plugins.contributionSnapshot("memory-panel"));
-      } catch (error) {
-        failed = error;
-        loaded();
-      }
-    };
-    const unsubscribe = await plugins.subscribeContributions(
-      { attachmentId: "memory-panel", identity: replay.projection.identity, afterCursor: "0" },
-      shows,
-      (error) => {
-        repairs.push(String(error));
-        void reread();
-      },
-    );
-    const invoked = vi.spyOn(PluginCommandDispatcher.prototype, "invoke");
-    try {
-      const snapshot = await plugins.contributionSnapshot("memory-panel");
-      const list = snapshot.snapshot.records.find(
-        ({ descriptor }) => descriptor.contributionId === "memory-list",
-      );
-      if (!list) throw new Error("Memory list command missing");
-      expect(
-        await plugins.invokePluginCommand({
-          attachmentId: "memory-panel",
-          command: { registrationId: list.registrationId, expectedRevision: list.revision },
-          profileId: "envelopes",
-          expectedConfigRevision: snapshot.snapshot.configRevision,
-          submissionId: "memory-list",
-          arguments: null,
-        }),
-      ).toMatchObject({ status: "admitted" });
-      await panel;
-      if (failed) throw failed;
-      expect(stale).toBeGreaterThan(0);
-      expect(repairs).toEqual([]);
-      expect(await invoked.mock.results.at(-1)?.value.completed).toMatchObject({
-        status: "completed",
-      });
-      expect(
-        JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
-      ).not.toContain("Written by:");
-      // The delivery envelope names its operation in `target`; the panel's own text must not.
-      expect(
-        JSON.stringify(
-          (await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries,
-          (key, value: unknown) => (key === "target" ? undefined : value),
-        ),
-      ).not.toContain("operationId");
-      expect(
-        JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
-      ).toMatch(/Saved \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/u);
-      expect(
-        JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
-      ).toContain("Showing 7 of 7 memories");
-      expect(
-        await turn("memory.write", { id: "temporary", text: "discard", source: "command test" }),
-      ).toMatchObject({ kind: "written" });
-      const remove = snapshot.snapshot.records.find(
-        ({ descriptor }) => descriptor.contributionId === "memory-delete",
-      );
-      if (!remove) throw new Error("Memory delete command missing");
-      expect(
-        await plugins.invokePluginCommand({
-          attachmentId: "memory-panel",
-          command: { registrationId: remove.registrationId, expectedRevision: remove.revision },
-          profileId: "envelopes",
-          expectedConfigRevision: snapshot.snapshot.configRevision,
-          submissionId: "memory-delete",
-          arguments: { text: "temporary" },
-        }),
-      ).toMatchObject({ status: "admitted" });
-      const removed = await invoked.mock.results.at(-1)?.value.completed;
-      expect(removed, JSON.stringify(removed)).toMatchObject({ status: "completed" });
-      expect(await turn("memory.read", { id: "temporary" })).toMatchObject({
+  () =>
+    withMemory(async (memory) => {
+      const { peer, turn, bodies, install, approvals, deny } = memory;
+      await peer.selectProfile("a");
+      await turn();
+      expect(JSON.stringify(bodies)).not.toContain("Store or replace profile memory");
+      await install();
+      await peer.selectProfile("unselected");
+      await turn();
+      expect(JSON.stringify(bodies)).not.toContain("Store or replace profile memory");
+      await peer.selectProfile("a");
+      deny(true);
+      await turn("memory.write", { id: "favorite", text: "denied", source: "source" });
+      deny(false);
+      expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
         value: { record: null },
       });
-      const listed = (await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries
-        .flatMap(({ delivery }) =>
-          delivery.kind === "panel" && delivery.view.scope.viewId === "memory"
-            ? [delivery.view.root]
-            : [],
-        )
-        .at(-1);
-      if (!listed) throw new Error("Memory panel missing");
-      const favorite = parseMemoryPanel(listed).find((item) => item.id === "favorite");
-      expect(favorite).toMatchObject({ text: "green tea", source: "preference" });
-      expect(favorite?.learnedAt).toBeGreaterThan(0);
-      const update = snapshot.snapshot.records.find(
-        ({ descriptor }) => descriptor.contributionId === "memory-update",
-      );
-      if (!update) throw new Error("Memory update command missing");
-      const updateCall = {
-        attachmentId: "memory-panel",
-        command: { registrationId: update.registrationId, expectedRevision: update.revision },
-        profileId: "envelopes",
-        expectedConfigRevision: snapshot.snapshot.configRevision,
-        arguments: { id: "favorite", text: "oolong" },
-      };
-      await expect(
-        plugins.invokePluginCommand({
-          ...updateCall,
-          command: { ...updateCall.command, expectedRevision: "stale-revision" },
-          submissionId: "memory-update-stale",
-        }),
-      ).rejects.toThrow(/./u);
-      const beforeUpdate = await turn("memory.read", { id: "favorite" });
-      expect(beforeUpdate.value.record).toMatchObject({ text: "green tea" });
-      const { writtenAt } = beforeUpdate.value.record.writtenBy;
-      // The panel shows the save time to the minute.
-      expect(favorite?.learnedAt).toBe(Math.floor(writtenAt / 60000) * 60000);
       expect(
-        await plugins.invokePluginCommand({ ...updateCall, submissionId: "memory-update" }),
-      ).toMatchObject({ status: "admitted" });
-      const updated = await invoked.mock.results.at(-1)?.value.completed;
-      expect(updated, JSON.stringify(updated)).toMatchObject({ status: "completed" });
-      const afterUpdate = await turn("memory.read", { id: "favorite" });
-      expect(afterUpdate.value.record).toMatchObject({
-        text: "oolong",
+        await turn("memory.write", { id: "favorite", text: "green tea", source: "preference" }),
+      ).toMatchObject({ kind: "written", id: "favorite" });
+      const read = await turn("memory.read", { id: "favorite" });
+      expect(read.value.record).toMatchObject({
+        text: "green tea",
         source: { label: "preference" },
-        writtenBy: beforeUpdate.value.record.writtenBy,
+        writtenBy: { packageDigest: digest(artifactPath) },
       });
-    } finally {
-      invoked.mockRestore();
-      heard();
-      await unsubscribe();
-    }
-  },
+      expect(await turn("memory.search", { query: "tea", limit: 8 })).toMatchObject({
+        value: { records: [{ id: "favorite" }] },
+      });
+      expect(await turn("memory.delete", { id: "favorite" })).toMatchObject({ existed: true });
+      expect(new Set(approvals)).toEqual(
+        new Set(["memory.write", "memory.read", "memory.search", "memory.delete"]),
+      );
+    }),
+  90_000,
 );
 
-scenario(
-  "an installed memory search pages a result larger than one reply and loses nothing",
-  async (memory) => {
-    const { peer, turn, write, install } = memory;
-    await peer.selectProfile("a");
-    await install();
-    await write("favorite", "green tea", "preference");
-    for (const id of ["large-a", "large-b", "large-c"])
+it(
+  "installed memory tools refuse or keep escaped records within the result envelope",
+  () =>
+    withMemory(async (memory) => {
+      const { peer, turn, install } = memory;
+      await peer.selectProfile("envelopes");
+      await install();
+      const escaped = '"'.repeat(8192);
       expect(
-        await turn("memory.write", { id, text: "x".repeat(6000), source: "large search" }),
-      ).toMatchObject({ kind: "written", id });
-    const large = await turn("memory.search", { query: "large search", limit: 32 });
-    expect(large.value.more).toBe(true);
-    expect(large.value.records.map((record: { id: string }) => record.id)).toEqual([
-      "large-a",
-      "large-b",
-    ]);
-    expect(
-      large.value.records.every((record: { text: string }) => record.text === "x".repeat(6000)),
-    ).toBe(true);
-    // A valid bounded result must not fence the process or lose the remaining record.
-    expect(await turn("memory.read", { id: "large-c" })).toMatchObject({
-      value: { record: { text: "x".repeat(6000) } },
-    });
-    for (const id of ["large-a", "large-b", "large-c"])
-      expect(await turn("memory.delete", { id })).toMatchObject({ existed: true });
-  },
+        JSON.stringify(
+          await turn("memory.write", {
+            id: "escaped",
+            text: escaped,
+            source: "escaped regression",
+          }),
+        ),
+      ).toContain("read/search result envelope");
+      expect(await turn("memory.read", { id: "escaped" })).toMatchObject({
+        value: { record: null },
+      });
+      const escapedControl = '"'.repeat(4000);
+      expect(
+        await turn("memory.write", {
+          id: "escaped",
+          text: escapedControl,
+          source: "escaped regression",
+        }),
+      ).toMatchObject({ kind: "written" });
+      expect(await turn("memory.read", { id: "escaped" })).toMatchObject({
+        value: { record: { text: escapedControl } },
+      });
+      expect(await turn("memory.search", { query: "escaped regression", limit: 1 })).toMatchObject({
+        value: { records: [{ text: escapedControl }] },
+      });
+      expect(await turn("memory.delete", { id: "escaped" })).toMatchObject({ existed: true });
+    }),
+  90_000,
 );
 
-scenario("the installed memory store refuses a write past its headroom", async (memory) => {
-  const { peer, turn, install } = memory;
-  await peer.selectProfile("b");
-  await install();
-  for (let index = 0; index < 7; index++)
-    expect(
-      await turn("memory.write", {
-        id: `capacity-${index}`,
-        text: "c".repeat(7000),
-        source: "capacity",
-      }),
-    ).toMatchObject({ kind: "written" });
-  expect(
-    JSON.stringify(
-      await turn("memory.write", {
-        id: "capacity-overflow",
-        text: "c".repeat(7000),
-        source: "capacity",
-      }),
-    ),
-  ).toContain("headroom");
-  expect(await turn("memory.read", { id: "capacity-6" })).toMatchObject({
-    value: { record: { text: "c".repeat(7000) } },
-  });
-  expect(await turn("memory.delete", { id: "capacity-6" })).toMatchObject({ existed: true });
-  expect(await turn("memory.read", { id: "capacity-6" })).toMatchObject({
-    value: { record: null },
-  });
-});
+it(
+  "the installed memory panel lists, deletes and updates memories by command",
+  () =>
+    withMemory(async (memory) => {
+      const { peer, plugins, client, rpc, turn, write, install } = memory;
+      await peer.selectProfile("envelopes");
+      await install();
+      await write("favorite", "green tea", "preference");
+      for (const id of ["large-a", "large-b", "large-c", "large-d", "large-e", "large-f"])
+        await write(id, "x".repeat(6000), "large search");
+      const opened = await rpc("client.runtime.open", {});
+      const replay = replayEventProjection(new TextEncoder().encode(opened["frame"] as string), []);
+      if (replay.status !== "applied") throw new Error("Invalid application snapshot");
+      const { promise: panel, resolve: loaded } = Promise.withResolvers<void>();
+      const shows = (replacement: Awaited<ReturnType<typeof plugins.contributionSnapshot>>) => {
+        if (
+          replacement.snapshot.deliveries.some(({ delivery }) =>
+            JSON.stringify(delivery).includes("green tea"),
+          )
+        )
+          loaded();
+      };
+      let failed: unknown;
+      const repairs: string[] = [];
+      // A registry plus panel past one frame is announced stale, not repaired; the client re-reads
+      // the paged snapshot under the same subscription and hands it to the listener.
+      let stale = 0;
+      const heard = client.onFrame((frame) => {
+        if (new TextDecoder().decode(frame).includes('"method":"runtime.contributions.stale"'))
+          stale++;
+      });
+      const reread = async () => {
+        try {
+          shows(await plugins.contributionSnapshot("memory-panel"));
+        } catch (error) {
+          failed = error;
+          loaded();
+        }
+      };
+      const unsubscribe = await plugins.subscribeContributions(
+        { attachmentId: "memory-panel", identity: replay.projection.identity, afterCursor: "0" },
+        shows,
+        (error) => {
+          repairs.push(String(error));
+          void reread();
+        },
+      );
+      const invoked = vi.spyOn(PluginCommandDispatcher.prototype, "invoke");
+      try {
+        const snapshot = await plugins.contributionSnapshot("memory-panel");
+        const list = snapshot.snapshot.records.find(
+          ({ descriptor }) => descriptor.contributionId === "memory-list",
+        );
+        if (!list) throw new Error("Memory list command missing");
+        expect(
+          await plugins.invokePluginCommand({
+            attachmentId: "memory-panel",
+            command: { registrationId: list.registrationId, expectedRevision: list.revision },
+            profileId: "envelopes",
+            expectedConfigRevision: snapshot.snapshot.configRevision,
+            submissionId: "memory-list",
+            arguments: null,
+          }),
+        ).toMatchObject({ status: "admitted" });
+        await panel;
+        if (failed) throw failed;
+        expect(stale).toBeGreaterThan(0);
+        expect(repairs).toEqual([]);
+        expect(await invoked.mock.results.at(-1)?.value.completed).toMatchObject({
+          status: "completed",
+        });
+        expect(
+          JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
+        ).not.toContain("Written by:");
+        // The delivery envelope names its operation in `target`; the panel's own text must not.
+        expect(
+          JSON.stringify(
+            (await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries,
+            (key, value: unknown) => (key === "target" ? undefined : value),
+          ),
+        ).not.toContain("operationId");
+        expect(
+          JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
+        ).toMatch(/Saved \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/u);
+        expect(
+          JSON.stringify((await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries),
+        ).toContain("Showing 7 of 7 memories");
+        expect(
+          await turn("memory.write", { id: "temporary", text: "discard", source: "command test" }),
+        ).toMatchObject({ kind: "written" });
+        const remove = snapshot.snapshot.records.find(
+          ({ descriptor }) => descriptor.contributionId === "memory-delete",
+        );
+        if (!remove) throw new Error("Memory delete command missing");
+        expect(
+          await plugins.invokePluginCommand({
+            attachmentId: "memory-panel",
+            command: { registrationId: remove.registrationId, expectedRevision: remove.revision },
+            profileId: "envelopes",
+            expectedConfigRevision: snapshot.snapshot.configRevision,
+            submissionId: "memory-delete",
+            arguments: { text: "temporary" },
+          }),
+        ).toMatchObject({ status: "admitted" });
+        const removed = await invoked.mock.results.at(-1)?.value.completed;
+        expect(removed, JSON.stringify(removed)).toMatchObject({ status: "completed" });
+        expect(await turn("memory.read", { id: "temporary" })).toMatchObject({
+          value: { record: null },
+        });
+        const listed = (await plugins.contributionSnapshot("memory-panel")).snapshot.deliveries
+          .flatMap(({ delivery }) =>
+            delivery.kind === "panel" && delivery.view.scope.viewId === "memory"
+              ? [delivery.view.root]
+              : [],
+          )
+          .at(-1);
+        if (!listed) throw new Error("Memory panel missing");
+        const favorite = parseMemoryPanel(listed).find((item) => item.id === "favorite");
+        expect(favorite).toMatchObject({ text: "green tea", source: "preference" });
+        expect(favorite?.learnedAt).toBeGreaterThan(0);
+        const update = snapshot.snapshot.records.find(
+          ({ descriptor }) => descriptor.contributionId === "memory-update",
+        );
+        if (!update) throw new Error("Memory update command missing");
+        const updateCall = {
+          attachmentId: "memory-panel",
+          command: { registrationId: update.registrationId, expectedRevision: update.revision },
+          profileId: "envelopes",
+          expectedConfigRevision: snapshot.snapshot.configRevision,
+          arguments: { id: "favorite", text: "oolong" },
+        };
+        await expect(
+          plugins.invokePluginCommand({
+            ...updateCall,
+            command: { ...updateCall.command, expectedRevision: "stale-revision" },
+            submissionId: "memory-update-stale",
+          }),
+        ).rejects.toThrow(/./u);
+        const beforeUpdate = await turn("memory.read", { id: "favorite" });
+        expect(beforeUpdate.value.record).toMatchObject({ text: "green tea" });
+        const { writtenAt } = beforeUpdate.value.record.writtenBy;
+        // The panel shows the save time to the minute.
+        expect(favorite?.learnedAt).toBe(Math.floor(writtenAt / 60000) * 60000);
+        expect(
+          await plugins.invokePluginCommand({ ...updateCall, submissionId: "memory-update" }),
+        ).toMatchObject({ status: "admitted" });
+        const updated = await invoked.mock.results.at(-1)?.value.completed;
+        expect(updated, JSON.stringify(updated)).toMatchObject({ status: "completed" });
+        const afterUpdate = await turn("memory.read", { id: "favorite" });
+        expect(afterUpdate.value.record).toMatchObject({
+          text: "oolong",
+          source: { label: "preference" },
+          writtenBy: beforeUpdate.value.record.writtenBy,
+        });
+      } finally {
+        invoked.mockRestore();
+        heard();
+        await unsubscribe();
+      }
+    }),
+  90_000,
+);
 
-scenario(
+it(
+  "an installed memory search pages a result larger than one reply and loses nothing",
+  () =>
+    withMemory(async (memory) => {
+      const { peer, turn, write, install } = memory;
+      await peer.selectProfile("a");
+      await install();
+      await write("favorite", "green tea", "preference");
+      for (const id of ["large-a", "large-b", "large-c"])
+        expect(
+          await turn("memory.write", { id, text: "x".repeat(6000), source: "large search" }),
+        ).toMatchObject({ kind: "written", id });
+      const large = await turn("memory.search", { query: "large search", limit: 32 });
+      expect(large.value.more).toBe(true);
+      expect(large.value.records.map((record: { id: string }) => record.id)).toEqual([
+        "large-a",
+        "large-b",
+      ]);
+      expect(
+        large.value.records.every((record: { text: string }) => record.text === "x".repeat(6000)),
+      ).toBe(true);
+      // A valid bounded result must not fence the process or lose the remaining record.
+      expect(await turn("memory.read", { id: "large-c" })).toMatchObject({
+        value: { record: { text: "x".repeat(6000) } },
+      });
+      for (const id of ["large-a", "large-b", "large-c"])
+        expect(await turn("memory.delete", { id })).toMatchObject({ existed: true });
+    }),
+  90_000,
+);
+
+it(
+  "the installed memory store refuses a write past its headroom",
+  () =>
+    withMemory(async (memory) => {
+      const { peer, turn, install } = memory;
+      await peer.selectProfile("b");
+      await install();
+      for (let index = 0; index < 7; index++)
+        expect(
+          await turn("memory.write", {
+            id: `capacity-${index}`,
+            text: "c".repeat(7000),
+            source: "capacity",
+          }),
+        ).toMatchObject({ kind: "written" });
+      expect(
+        JSON.stringify(
+          await turn("memory.write", {
+            id: "capacity-overflow",
+            text: "c".repeat(7000),
+            source: "capacity",
+          }),
+        ),
+      ).toContain("headroom");
+      expect(await turn("memory.read", { id: "capacity-6" })).toMatchObject({
+        value: { record: { text: "c".repeat(7000) } },
+      });
+      expect(await turn("memory.delete", { id: "capacity-6" })).toMatchObject({ existed: true });
+      expect(await turn("memory.read", { id: "capacity-6" })).toMatchObject({
+        value: { record: null },
+      });
+    }),
+  90_000,
+);
+
+it(
   "installed memories survive a restart, removal with kept data and an update, apart per profile",
-  async (memory) => {
-    const { root, turn, write, install, restart } = memory;
-    await memory.peer.selectProfile("a");
-    await install();
-    await write("favorite", "green tea", "preference");
-    await restart();
-    const { peer, plugins } = memory;
-    await peer.selectProfile("a");
-    expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
-      value: { record: { text: "green tea" } },
-    });
-    expect(await plugins.removePlugin("local:sypi-memory", "memory", "drain", true)).toMatchObject({
-      status: "removed",
-    });
-    await peer.selectProfile("b");
-    await install();
-    expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
-      value: { record: null },
-    });
-    expect(
-      await turn("memory.write", { id: "favorite", text: "coffee", source: "other profile" }),
-    ).toMatchObject({ kind: "written" });
-    await peer.selectProfile("a");
-    const updateDir = join(root, "update");
-    mkdirSync(updateDir);
-    extractSync({ file: artifactPath, cwd: updateDir });
-    writeFileSync(join(updateDir, "README.md"), "Memory package update\n");
-    const updated = join(root, "updated.tgz");
-    createSync({ file: updated, cwd: updateDir, portable: true, gzip: true }, [
-      "package.json",
-      "sypi-plugin.json",
-      "plugin-manifest.json",
-      "README.md",
-      "dist/main.js",
-    ]);
-    await install(updated);
-    expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
-      value: { record: { text: "green tea" } },
-    });
-    await peer.selectProfile("b");
-    await install(updated);
-    expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
-      value: { record: { text: "coffee" } },
-    });
-    await peer.selectProfile("a");
-  },
+  () =>
+    withMemory(async (memory) => {
+      const { root, turn, write, install, restart } = memory;
+      await memory.peer.selectProfile("a");
+      await install();
+      await write("favorite", "green tea", "preference");
+      await restart();
+      const { peer, plugins } = memory;
+      await peer.selectProfile("a");
+      expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
+        value: { record: { text: "green tea" } },
+      });
+      expect(
+        await plugins.removePlugin("local:sypi-memory", "memory", "drain", true),
+      ).toMatchObject({
+        status: "removed",
+      });
+      await peer.selectProfile("b");
+      await install();
+      expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
+        value: { record: null },
+      });
+      expect(
+        await turn("memory.write", { id: "favorite", text: "coffee", source: "other profile" }),
+      ).toMatchObject({ kind: "written" });
+      await peer.selectProfile("a");
+      const updateDir = join(root, "update");
+      mkdirSync(updateDir);
+      extractSync({ file: artifactPath, cwd: updateDir });
+      writeFileSync(join(updateDir, "README.md"), "Memory package update\n");
+      const updated = join(root, "updated.tgz");
+      createSync({ file: updated, cwd: updateDir, portable: true, gzip: true }, [
+        "package.json",
+        "sypi-plugin.json",
+        "plugin-manifest.json",
+        "README.md",
+        "dist/main.js",
+      ]);
+      await install(updated);
+      expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
+        value: { record: { text: "green tea" } },
+      });
+      await peer.selectProfile("b");
+      await install(updated);
+      expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
+        value: { record: { text: "coffee" } },
+      });
+      await peer.selectProfile("a");
+    }),
+  90_000,
 );
 
-scenario(
+it(
   "removing installed memory drops its tools, and only a purge drops its data",
-  async (memory) => {
-    const { peer, plugins, turn, write, install, bodies, approvals } = memory;
-    await peer.selectProfile("b");
-    await install();
-    await write("favorite", "coffee", "other profile");
-    await peer.selectProfile("a");
-    await install();
-    await write("favorite", "green tea", "preference");
-    expect(await plugins.removePlugin("local:sypi-memory", "memory", "drain", true)).toMatchObject({
-      status: "removed",
-    });
-    await turn();
-    expect(JSON.stringify(bodies)).not.toContain("Store or replace profile memory");
-    await install();
-    expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
-      value: { record: { text: "green tea" } },
-    });
-    expect(await turn("memory.delete", { id: "favorite" })).toMatchObject({
-      kind: "deleted",
-      existed: true,
-    });
-    expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
-      value: { record: null },
-    });
-    expect(approvals).toContain("memory.delete");
-    expect(
-      await turn("memory.write", { id: "purge", text: "remove this data", source: "purge test" }),
-    ).toMatchObject({ kind: "written" });
-    expect(
-      await plugins.removePlugin("local:sypi-memory", "memory", "drain", true, true),
-    ).toMatchObject({ status: "removed" });
-    await install();
-    expect(await turn("memory.read", { id: "purge" })).toMatchObject({
-      value: { record: null },
-    });
-    expect(await plugins.removePlugin("local:sypi-memory", "memory", "drain", true)).toMatchObject({
-      status: "removed",
-    });
-    await peer.selectProfile("b");
-    await install();
-    expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
-      value: { record: null },
-    });
-  },
+  () =>
+    withMemory(async (memory) => {
+      const { peer, plugins, turn, write, install, bodies, approvals } = memory;
+      await peer.selectProfile("b");
+      await install();
+      await write("favorite", "coffee", "other profile");
+      await peer.selectProfile("a");
+      await install();
+      await write("favorite", "green tea", "preference");
+      expect(
+        await plugins.removePlugin("local:sypi-memory", "memory", "drain", true),
+      ).toMatchObject({
+        status: "removed",
+      });
+      await turn();
+      expect(JSON.stringify(bodies)).not.toContain("Store or replace profile memory");
+      await install();
+      expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
+        value: { record: { text: "green tea" } },
+      });
+      expect(await turn("memory.delete", { id: "favorite" })).toMatchObject({
+        kind: "deleted",
+        existed: true,
+      });
+      expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
+        value: { record: null },
+      });
+      expect(approvals).toContain("memory.delete");
+      expect(
+        await turn("memory.write", { id: "purge", text: "remove this data", source: "purge test" }),
+      ).toMatchObject({ kind: "written" });
+      expect(
+        await plugins.removePlugin("local:sypi-memory", "memory", "drain", true, true),
+      ).toMatchObject({ status: "removed" });
+      await install();
+      expect(await turn("memory.read", { id: "purge" })).toMatchObject({
+        value: { record: null },
+      });
+      expect(
+        await plugins.removePlugin("local:sypi-memory", "memory", "drain", true),
+      ).toMatchObject({
+        status: "removed",
+      });
+      await peer.selectProfile("b");
+      await install();
+      expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
+        value: { record: null },
+      });
+    }),
+  90_000,
 );
