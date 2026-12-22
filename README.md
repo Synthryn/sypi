@@ -5,8 +5,8 @@ command palette and a settings page, drawn by the SyTUI engine.
 
 ![SyPi working through a task: a todo list, a tool call, an edit approval and the test run](docs/public/media/hero.gif)
 
-SyPi is in alpha. See the [capability inventory](docs/capability-support.md) for what is supported,
-partial or open. Its permission prompts are not an OS sandbox.
+SyPi is in alpha. [What works](docs/capability-support.md) lists what is supported, partial or
+not supported. Its permission prompts are not an OS sandbox.
 
 ## Install
 
