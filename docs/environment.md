@@ -99,10 +99,11 @@ button labels. A pane is a slot (`pane.<id>`), so a package can add another.
 
 ## Images over SSH
 
-SyPi runs where the runtime runs, so on an SSH session paths mean paths on the remote machine. A
-file dragged from your own computer into the terminal arrives as a path that does not exist there;
-SyPi says so (`images.remoteMissing`, with `{path}` and `{host}`) and does not attach it. Attach
-an image that is on the remote machine, or copy the file there first.
+SyPi runs where the runtime runs, so on an SSH session paths mean paths on the remote machine. When
+you drag a file from your own computer into the terminal, SyPi asks the terminal for the file's
+bytes and attaches them. If the terminal cannot send them, the path does not exist on the remote
+machine: SyPi says so (`images.remoteMissing`, with `{path}` and `{host}`) and does not attach it.
+Then attach an image that is on the remote machine, or copy the file there first.
 
 Inline drawing needs a graphics route through the connection. Where there is none, or for formats
 the terminal route cannot draw (only PNG and JPEG are; `images.whyFormat`), the tool card shows a
