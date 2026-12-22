@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { eventually } from "./eventually.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Button, IconButton } from "../../../../apps/sypi/src/ui/button.tsx";
 import { ListRow } from "../../../../apps/sypi/src/ui/list.tsx";
@@ -244,12 +245,13 @@ describe("modal sheet focus hand-back", () => {
     const t = await mountKit(<DraftPage />, settings, { columns: 120, rows: 30 });
     unmount = () => t.view.unmount();
     await t.view.user.keyboard("{Enter}");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await t.view.user.keyboard("{Enter}");
     expect(t.view.frame()).toContain("Second sheet");
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The first sheet's deferred focus hand-back runs now.
+    await vi.advanceTimersByTimeAsync(0);
     // The keys stayed in the second sheet, not the draft behind it: Enter counts there.
     await t.view.user.keyboard("{Enter}");
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await t.view.user.keyboard("{Escape}hi");
     await t.redraw(<DraftPage />);
     expect(t.view.frame()).toContain("draft:hi hits:1");
@@ -270,14 +272,17 @@ function IconSheetPage() {
 describe("modal sheet escape", () => {
   it("shows no tooltip over a hovered icon button, and one Escape closes the sheet", async () => {
     const t = await mountKit(<IconSheetPage />, settings, { columns: 120, rows: 30 });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       await t.view.user.hover(t.view.getByRole("button", { name: "Refresh" }));
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      await vi.advanceTimersByTimeAsync(700);
+      await t.redraw(<IconSheetPage />);
       expect(t.view.frame()).not.toContain("Refresh");
       await t.view.user.keyboard("{Escape}");
       expect(t.view.frame()).toContain("closed");
     } finally {
       await t.view.unmount();
+      vi.useRealTimers();
     }
   });
 });
@@ -343,7 +348,7 @@ describe("modal sheet list", () => {
     try {
       expect(t.view.frame()).not.toContain("row 29");
       await t.view.user.keyboard("{Enter}");
-      await vi.waitFor(() => expect(t.view.frame()).toContain("row 29"));
+      await eventually(() => expect(t.view.frame()).toContain("row 29"));
     } finally {
       await t.view.unmount();
     }

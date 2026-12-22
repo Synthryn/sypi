@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { configWith, mountFeature } from "../testing.tsx";
 import { cleanup, project } from "../explorer/fixture.ts";
 import { explorerFeature } from "../../../../../apps/sypi/src/features/explorer/index.tsx";
@@ -49,14 +50,14 @@ describe("git.enabled", () => {
     expect(mounted.view.frame()).not.toContain("feat/x");
 
     mounted.config.set(configWith({ ...settings, git: { enabled: true } }));
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await mounted?.settle();
       expect(mounted?.view.frame()).toContain("feat/x");
     });
     expect(reads).toBe(1);
 
     mounted.config.set(configWith({ ...settings, git: { enabled: false } }));
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await mounted?.settle();
       expect(mounted?.view.frame()).not.toContain("feat/x");
     });
@@ -76,7 +77,7 @@ describe("git.enabled", () => {
       mounted.emit({ sessionId: "s1", seq: 1, type: "session.opened", title: "t" });
       await mounted.settle();
       await mounted.actions.run(EXPLORER_OPEN);
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await mounted?.settle();
         expect(mounted?.view.frame()).toContain("README.md");
       });

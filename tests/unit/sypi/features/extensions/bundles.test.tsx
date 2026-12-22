@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { eventually } from "../eventually.ts";
 import {
   inMemoryExtensions,
   type ExtensionBundle,
@@ -279,7 +280,7 @@ describe("extension manager tab strip while the bundles load", () => {
     // Not awaited: opening waits for the first listing, which the test holds back.
     void m.actions.run(EXTENSIONS_OPEN);
     // A cold first render takes longer than one settle.
-    await vi.waitFor(() => expect(m.view.frame()).toContain("Plugins"), { timeout: 10_000 });
+    await eventually(() => expect(m.view.frame()).toContain("Plugins"));
     return m;
   };
 

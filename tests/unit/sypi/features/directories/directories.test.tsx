@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
 import type { DirectoriesResult } from "../../../../../apps/sypi/src/runtime/directories-control.ts";
 import { mountFeature } from "../testing.tsx";
@@ -129,13 +130,13 @@ describe("/add-dir and /dirs", () => {
     const m = await mount(runtime, workspace);
     await m.actions.run(DIRS_ADD, other);
     await m.actions.run(DIRS_OPEN);
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).toContain("other-repo");
     });
     expect(m.view.frame()).toContain("workspace");
     await m.view.user.press(m.view.getByRole("button", { name: `Remove ${other}` }));
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).not.toContain("other-repo");
     });
@@ -153,7 +154,7 @@ describe("/add-dir and /dirs", () => {
     expect(await m.actions.run(DIRS_ADD, other)).toEqual({ ok: true });
     expect(m.notices()).toContain(`Warning: ${other} is your home directory`);
     await m.actions.run(DIRS_OPEN);
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).toContain("Warning:");
     });
@@ -171,7 +172,7 @@ describe("/add-dir and /dirs", () => {
     await m.actions.run(DIRS_ADD, other);
     expect(m.notices()).toContain(`Linked ${other}`);
     await m.actions.run(DIRS_OPEN);
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).toContain("Roots");
     });
@@ -182,7 +183,7 @@ describe("/add-dir and /dirs", () => {
     const runtime = new FakeDirectories();
     runtime.held = [other];
     const m = await mount(runtime, workspace);
-    await vi.waitFor(() => expect(m.app.get().directories).toEqual([other]));
+    await eventually(() => expect(m.app.get().directories).toEqual([other]));
     const bare = await mount({ control: {} as RuntimeControl } as FakeDirectories, workspace);
     expect(await bare.actions.run(DIRS_ADD, other)).toMatchObject({ ok: false });
     expect(bare.notices()).toContain("This runtime cannot hold added directories");

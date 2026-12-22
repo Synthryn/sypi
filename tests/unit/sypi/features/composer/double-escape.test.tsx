@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount } from "./harness.tsx";
+
+// The double-press window is wall time: it stands still, so two presses are always "quick".
+beforeEach(() => vi.useFakeTimers({ toFake: ["Date"] }));
+afterEach(() => vi.useRealTimers());
 
 describe("composer.doubleEscape", () => {
   it("opens the session tree on two quick Escapes of an empty composer only", async () => {

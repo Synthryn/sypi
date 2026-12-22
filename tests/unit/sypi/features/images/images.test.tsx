@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { samplePng } from "../../../../../apps/sypi/src/testing/fixture/png.ts";
 import { mount, toggle, unmountCards } from "../tool-cards/harness.tsx";
 import { fitBox } from "../../../../../apps/sypi/src/features/images/view.tsx";
@@ -139,7 +140,7 @@ describe("image tool results", () => {
         {},
         false,
       );
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await read.settle();
         expect(read.view.frame()).toContain("logo.png");
       });

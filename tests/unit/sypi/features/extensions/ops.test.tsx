@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { eventually } from "../eventually.ts";
 import {
   inMemoryExtensions,
   type ExtensionData,
@@ -173,13 +174,10 @@ describe("update progress", () => {
     held.changed();
     await m.settle();
     held.extras.update = { state: "done", runs: 0, writers: 0, reason: "cleanup failed" };
-    await vi.waitFor(
-      async () => {
-        await m.settle();
-        expect(m.view.frame()).toContain("Committed cleanup: cleanup failed");
-      },
-      { timeout: 10_000 },
-    );
+    await eventually(async () => {
+      await m.settle();
+      expect(m.view.frame()).toContain("Committed cleanup: cleanup failed");
+    });
     expect(m.view.frame()).not.toContain("Drain old work");
   });
 

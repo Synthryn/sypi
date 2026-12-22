@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -62,11 +63,10 @@ describe("a paste made against the connecting stand-in", () => {
       m.client.switchSession("other");
       await m.settle();
       release();
-      for (let i = 0; i < 100 && m.intake?.drafts.get()["real"] === undefined; i += 1) {
-        await new Promise((done) => setTimeout(done, 20));
+      await eventually(async () => {
         await m.settle();
-      }
-      expect(m.intake?.drafts.get()["real"]?.length).toBe(1);
+        expect(m.intake?.drafts.get()["real"]?.length).toBe(1);
+      });
       expect(selectDraft(m.client.get(), "other")).toBe(`keep ${path}`);
     } finally {
       await m.view.unmount();

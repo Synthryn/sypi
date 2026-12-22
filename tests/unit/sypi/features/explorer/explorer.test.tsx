@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { configWith, mountFeature } from "../testing.tsx";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { CHANGES_REVIEW_OPEN } from "../../../../../apps/sypi/src/features/changes-review/index.tsx";
@@ -42,7 +43,7 @@ async function mount(
 }
 
 async function until(m: NonNullable<typeof mounted>, text: string): Promise<void> {
-  await vi.waitFor(async () => {
+  await eventually(async () => {
     await m.settle();
     expect(m.view.frame()).toContain(text);
   });
@@ -72,7 +73,7 @@ describe("the file tree", () => {
     await m.view.user.press(m.view.getByText("src/"));
     await until(m, "a.ts");
     await m.view.user.press(m.view.getByText("src/"));
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).not.toContain("a.ts");
     });
@@ -80,7 +81,7 @@ describe("the file tree", () => {
     await m.view.user.keyboard("{ArrowRight}");
     await until(m, "a.ts");
     await m.view.user.keyboard("{ArrowLeft}");
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).not.toContain("a.ts");
     });
@@ -145,7 +146,7 @@ describe("the file tree", () => {
     expect(selectDraft(m.client.get(), "s1")).toBe(`@${join(added, "note.md")} `);
     // Taking the directory away drops its rows.
     m.app.set((state) => ({ ...state, directories: [] }));
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).not.toContain("note.md");
     });
@@ -164,7 +165,7 @@ describe("the file tree", () => {
     await m.view.user.press(m.view.getByText("README.md"));
     await until(m, "Open");
     await m.view.user.press(m.view.getByRole("button", { name: "Open" }));
-    await vi.waitFor(() => expect(opened).toEqual(["README.md"]));
+    await eventually(() => expect(opened).toEqual(["README.md"]));
   });
 
   it("Open starts a real editor pane in the app layout and closes the sheet", async () => {
@@ -178,19 +179,19 @@ describe("the file tree", () => {
     try {
       t.client.switchSession("s1");
       await t.actions.run(EXPLORER_OPEN);
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await t.settle();
         expect(t.view.frame()).toContain("README.md");
       });
       // A press landing before the new rows are placed misses; press again until the file's card shows.
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await t.settle();
         await t.view.user.press(t.view.getByText("README.md"));
         await t.settle();
         expect(t.view.frame()).toContain("Open");
       });
       await t.view.user.press(t.view.getByRole("button", { name: "Open" }));
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await t.settle();
         expect(unwrapped(t.view.frame())).toContain("args=README.md");
       });
@@ -226,7 +227,7 @@ describe("the file tree", () => {
     await m.view.user.press(m.view.getByText("README.md"));
     await until(m, "Review");
     await m.view.user.press(m.view.getByRole("button", { name: "Review" }));
-    await vi.waitFor(() => expect(revealed).toEqual(["README.md"]));
+    await eventually(() => expect(revealed).toEqual(["README.md"]));
   });
 
   it("reads again when a run ends, with no timer", async () => {
@@ -298,7 +299,7 @@ describe("settings", () => {
         progress: { reduceMotion: true },
       }),
     );
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(frame().indexOf("src/")).toBeGreaterThan(frame().indexOf("README.md"));
     });

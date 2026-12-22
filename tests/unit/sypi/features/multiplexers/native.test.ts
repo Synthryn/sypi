@@ -1,4 +1,5 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -103,7 +104,7 @@ describe("a job's live output in a native pane", () => {
     expect(fallback).not.toHaveBeenCalled();
     expect(calls()[0]).toContain("split-window|-h|-l|50%|-t|%3|-c|/work");
     const file = followed(calls()[0]);
-    await vi.waitFor(() => expect(readFileSync(file, "utf8")).toBe("compiling a\ncompiling b\n"));
+    await eventually(() => expect(readFileSync(file, "utf8")).toBe("compiling a\ncompiling b\n"));
     native.dispose();
   });
 
@@ -137,7 +138,7 @@ describe("a child agent's transcript in a native pane", () => {
     const native = createNative({ config, mux, source, cwd: () => "/work" });
     await native.open("agents", "run-1", "Reviewer", () => ({ ok: true }));
     const file = followed(calls()[0]);
-    await vi.waitFor(() => expect(readFileSync(file, "utf8")).toContain("reading the diff"));
+    await eventually(() => expect(readFileSync(file, "utf8")).toContain("reading the diff"));
     source.agents.set([agent({ transcript: [said("e1", "reading the diff and tests")] })]);
     expect(readFileSync(file, "utf8")).toBe("\n── assistant ──\nreading the diff and tests");
     native.dispose();
@@ -188,7 +189,7 @@ describe("notifications through the multiplexer", () => {
       },
     });
     ask();
-    await vi.waitFor(() => expect(calls()).toHaveLength(1));
+    await eventually(() => expect(calls()).toHaveLength(1));
     expect(calls()[0]).toBe("display-message|-d|5000|Approve ##1: needs you");
     stop();
   });
@@ -210,7 +211,7 @@ describe("notifications through the multiplexer", () => {
       }),
     );
     ask("a2", 3);
-    await vi.waitFor(() => expect(calls()).toEqual(["display-message|-d|5000|Second: sent"]));
+    await eventually(() => expect(calls()).toEqual(["display-message|-d|5000|Second: sent"]));
     stop();
   });
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { eventually } from "../eventually.ts";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { mount } from "./harness.tsx";
 
@@ -145,8 +146,10 @@ describe("composer slash commands", () => {
         run: () => void ran.push("pr"),
       });
       finish();
-      for (let i = 0; i < 5 && ran.length === 0; i += 1) await m.settle();
-      expect(ran).toEqual(["pr"]);
+      await eventually(async () => {
+        await m.settle();
+        expect(ran).toEqual(["pr"]);
+      });
       // Once the lists are in, Enter completes a partial name again.
       await m.view.user.keyboard("/profil{Enter}");
       await m.settle();

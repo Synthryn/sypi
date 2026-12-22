@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { eventually } from "../eventually.ts";
 import { samplePng } from "../../../../../apps/sypi/src/testing/fixture/png.ts";
 import { mountFeature } from "../testing.tsx";
 import { ImageView } from "../../../../../apps/sypi/src/features/images/view.tsx";
@@ -32,7 +33,7 @@ async function captionRow(columns: number): Promise<number> {
       slots.declare("probe", () => <ImageView image={picture} columns={128} rows={40} />),
   });
   unmount = () => m.view.unmount();
-  return vi.waitFor(() => {
+  return eventually(() => {
     const at = m.view
       .frame()
       .split("\n")

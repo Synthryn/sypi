@@ -169,7 +169,6 @@ function step() {
   const s = net.connect(80, "1.1.1.1");
   s.on("connect", () => { out.net = "allowed"; done(); });
   s.on("error", () => { out.net = "denied"; done(); });
-  setTimeout(() => { out.net = "timeout"; done(); }, 4000);
 }`,
       );
       const listener = net.createServer().listen(sock);

@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { eventually } from "../eventually.ts";
 import { createElement } from "react";
 import { mountShell } from "../../shell/testing.tsx";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
@@ -95,7 +96,7 @@ const artRows = (frame: string): number =>
 describe("the landing in the shell", () => {
   it("draws the artwork above a composer pinned near the bottom", async () => {
     const { shell } = await landing({ hero: { belowShare: 5 } });
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await shell.settle();
       expect(art(shell.view.frame())).toBeGreaterThan(100);
     });
@@ -110,6 +111,11 @@ describe("the landing in the shell", () => {
   it("lets a press through the artwork to what is under it", async () => {
     const pressed: string[] = [];
     const { shell } = await landing();
+    // The artwork is read on demand: wait for its first draw.
+    await eventually(async () => {
+      await shell.settle();
+      expect(art(shell.view.frame())).toBeGreaterThan(0);
+    });
     shell.slots.register({
       slot: "transcript",
       owner: "test",
@@ -124,11 +130,6 @@ describe("the landing in the shell", () => {
           "UNDER",
         ),
     });
-    // The artwork is read on demand: wait for its first draw.
-    for (let tries = 0; tries < 50 && art(shell.view.frame()) === 0; tries += 1) {
-      await new Promise((done) => setTimeout(done, 20));
-      await shell.settle();
-    }
     const frame = shell.view.frame().split("\n");
     const row = frame.findIndex((line) => /[\u2801-\u28ff]/u.test(line));
     const column = frame[row]?.search(/[\u2801-\u28ff]/u) ?? -1;

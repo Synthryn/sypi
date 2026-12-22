@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { eventually } from "../eventually.ts";
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -169,11 +170,10 @@ export type Mounted = Awaited<ReturnType<typeof mount>>;
 
 /** Waits (real time: the listing runs git) until the frame shows `text`. */
 export async function until(mounted: Mounted, text: string): Promise<void> {
-  for (let attempt = 0; attempt < 100 && !mounted.view.frame().includes(text); attempt += 1) {
-    await new Promise((done) => setTimeout(done, 20));
+  await eventually(async () => {
     await mounted.settle();
-  }
-  expect(mounted.view.frame()).toContain(text);
+    expect(mounted.view.frame()).toContain(text);
+  });
 }
 
 export function workspaceWithGit(): string {

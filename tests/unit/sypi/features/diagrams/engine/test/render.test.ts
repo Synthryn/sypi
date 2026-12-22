@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { eventually } from "../../../eventually.ts";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { find } from "../../../../../../../apps/sypi/src/features/diagrams/engine/engines.ts";
 import {
   detectKind,
@@ -323,9 +324,7 @@ describe("external renderers", () => {
       scratch("d"),
       controller.signal,
     );
-    await vi.waitFor(() => expect(existsSync(join(dir, "dot.calls"))).toBe(true), {
-      timeout: 10_000,
-    });
+    await eventually(() => expect(existsSync(join(dir, "dot.calls"))).toBe(true));
     controller.abort();
     await expect(running).rejects.toThrow(/was cancelled/u);
   });

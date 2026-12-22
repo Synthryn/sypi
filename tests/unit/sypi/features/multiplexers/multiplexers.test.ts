@@ -1,7 +1,8 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
 import { createClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
@@ -224,8 +225,17 @@ describe("titles", () => {
       "display-message": "orig-title\n",
       "block-inspect": '{"block":{"label":"shell","window_id":"window:1"}}',
     };
-    const f = fakes([id], replies);
-    const { store, mux } = rig(id, f.dir, values);
+    const f = fakes([id]);
+    const { env, store } = rig(id, f.dir, values);
+    const ran: string[] = [];
+    const mux = createMux({
+      config: store,
+      env: () => env,
+      run: (_bin, args) => {
+        ran.push([id, ...args].join("|"));
+        return Promise.resolve(replies[`${args[0]}-${args[1]}`] ?? replies[args[0] ?? ""] ?? "");
+      },
+    });
     const client = createClientStore({ schedule: () => () => undefined });
     const stop = multiplexersFeature({ mux }).install({
       slots: createSlotRegistry(),
@@ -237,33 +247,33 @@ describe("titles", () => {
       config: store,
       actions: createActionRegistry(),
     });
-    return { f, client, stop };
+    return { ran, client, stop };
   }
 
   it("names the tmux pane after the session and its state, and puts the old title back", async () => {
-    const { f, client, stop } = mount("tmux");
+    const { ran, client, stop } = mount("tmux");
     client.push(SEEN, { type: "run.started", sessionId: "s1", seq: 2, runId: "r1" });
     client.flush();
     client.switchSession("s1");
-    await vi.waitFor(() =>
-      expect(f.calls().at(-1)).toBe("tmux|select-pane|-t|%3|-T|Fix login · running"),
+    await eventually(() =>
+      expect(ran.at(-1)).toBe("tmux|select-pane|-t|%3|-T|Fix login · running"),
     );
     stop();
-    await vi.waitFor(() => expect(f.calls().at(-1)).toBe("tmux|select-pane|-t|%3|-T|orig-title"));
+    await eventually(() => expect(ran.at(-1)).toBe("tmux|select-pane|-t|%3|-T|orig-title"));
   });
 
   it("off leaves the title alone", () => {
-    const { f, stop } = mount("tmux", { multiplexers: { titles: "off" } });
+    const { ran, stop } = mount("tmux", { multiplexers: { titles: "off" } });
     stop();
-    expect(f.calls()).toEqual([]);
+    expect(ran).toEqual([]);
   });
 
   it("zellij names the pane by its own id and undoes it", async () => {
-    const { f, stop } = mount("zellij");
-    await vi.waitFor(() => expect(f.calls()).toHaveLength(1));
+    const { ran, stop } = mount("zellij");
+    await eventually(() => expect(ran).toHaveLength(1));
     stop();
-    await vi.waitFor(() =>
-      expect(f.calls()).toEqual([
+    await eventually(() =>
+      expect(ran).toEqual([
         "zellij|action|rename-pane|-p|terminal_7|ready",
         "zellij|action|undo-rename-pane|-p|terminal_7",
       ]),
@@ -271,17 +281,17 @@ describe("titles", () => {
   });
 
   it("the tab target renames the tab", async () => {
-    const { f, stop } = mount("zellij", { multiplexers: { titleTarget: "tab" } });
-    await vi.waitFor(() => expect(f.calls()).toEqual(["zellij|action|rename-tab|ready"]));
+    const { ran, stop } = mount("zellij", { multiplexers: { titleTarget: "tab" } });
+    await eventually(() => expect(ran).toEqual(["zellij|action|rename-tab|ready"]));
     stop();
   });
 
   it("rex remembers the block's label and restores it", async () => {
-    const { f, stop } = mount("rex");
-    await vi.waitFor(() => expect(f.calls().some((c) => c.includes("block|rename"))).toBe(true));
+    const { ran, stop } = mount("rex");
+    await eventually(() => expect(ran.some((c) => c.includes("block|rename"))).toBe(true));
     stop();
-    await vi.waitFor(() =>
-      expect(f.calls().filter((call) => call.includes("rename"))).toEqual([
+    await eventually(() =>
+      expect(ran.filter((call) => call.includes("rename"))).toEqual([
         "rex|block|rename|block:1|ready",
         "rex|block|rename|block:1|shell",
       ]),

@@ -11,9 +11,12 @@ async function mount(settings: Record<string, Record<string, unknown>> = {}) {
 }
 /** Elapsed times stay what the runtime reported, however long the machine takes to draw them. */
 const EXACT = { progress: { smoothElapsed: false } };
+/** What moves the spinner and the elapsed counter between the runtime's reports. */
+const CLOCK = ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] as const;
 afterEach(async () => {
   await mounted?.view.unmount();
   mounted = undefined;
+  vi.useRealTimers();
 });
 
 describe("intent line", () => {
@@ -155,13 +158,13 @@ describe("intent line", () => {
     const { view, emit, config, settle } = await mount({
       intent: { spinnerStyle: "gem", spinnerMs: 40 },
     });
+    vi.useFakeTimers({ toFake: [...CLOCK] });
     emit({ type: "run.started", sessionId: "s1", seq: 1, runId: "r1" });
     await settle();
     const first = view.frame();
-    await vi.waitFor(async () => {
-      await settle();
-      expect(view.frame()).not.toBe(first);
-    });
+    await vi.advanceTimersByTimeAsync(60);
+    await settle();
+    expect(view.frame()).not.toBe(first);
     config.set(
       configWith({
         intent: { spinnerStyle: "gem", spinnerMs: 40 },
@@ -170,23 +173,23 @@ describe("intent line", () => {
     );
     await settle();
     const held = view.frame();
-    await new Promise((done) => setTimeout(done, 200));
+    await vi.advanceTimersByTimeAsync(200);
     await settle();
     expect(view.frame()).toBe(held);
   });
 
   it("keeps a running tool's time counting between the runtime's reports", async () => {
     const { view, emit, config, settle } = await mount({ progress: { tickMs: 50 } });
+    vi.useFakeTimers({ toFake: [...CLOCK] });
     emit(
       { type: "run.started", sessionId: "s1", seq: 1, runId: "r1" },
       { type: "tool.started", sessionId: "s1", seq: 2, callId: "c1", tool: "bash", startedAt: 1 },
     );
     await settle();
     expect(view.frame()).toContain("bash 0.0s");
-    await vi.waitFor(async () => {
-      await settle();
-      expect(view.frame()).not.toContain("bash 0.0s");
-    });
+    await vi.advanceTimersByTimeAsync(200);
+    await settle();
+    expect(view.frame()).not.toContain("bash 0.0s");
     config.set(configWith({ progress: { smoothElapsed: false } }));
     await settle();
     expect(view.frame()).toContain("bash 0.0s");

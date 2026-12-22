@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, watch, writeFileSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,11 +16,12 @@ import {
   instructionsFeature,
 } from "../../../../../apps/sypi/src/features/instructions/index.tsx";
 
-const wait = (): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, 0));
+const wait = (): Promise<unknown> => new Promise((resolve) => setImmediate(resolve));
 
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const undo of unmounts.splice(0)) await undo();
+  vi.useRealTimers();
 });
 
 const ready = (
@@ -218,22 +220,38 @@ describe("instruction preview", () => {
       const reads = vi.fn<() => Promise<InstructionPreview>>(() => Promise.resolve(ready(text)));
       const m = await mountPreview(reads);
       m.app.set((s) => ({ ...s, runtime: { profile: "main", workspace } }));
+      // The debounce after a change, and any polling, run only when the test moves this clock.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
       await m.open();
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(reads).toHaveBeenCalledTimes(1);
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(reads).toHaveBeenCalledTimes(1);
-      text = "after";
-      writeFileSync(join(workspace, "CLAUDE.md"), "changed");
-      await vi.waitFor(() => expect(reads).toHaveBeenCalledTimes(2), { timeout: 2000 });
-      await m.settle();
-      expect(m.frame()).toContain("after");
-      writeFileSync(join(workspace, "unrelated.txt"), "x");
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      expect(reads).toHaveBeenCalledTimes(2);
-      await m.keys("{Escape}");
-      writeFileSync(join(workspace, "AGENTS.md"), "closed");
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      expect(reads).toHaveBeenCalledTimes(2);
+      // Watches after the preview's own watcher, so an event seen here has already reached it.
+      const seen = new Set<string>();
+      const probe = watch(workspace, (_event, name) => void seen.add(String(name)));
+      /** Writes a file, waits for its change to arrive, then lets the debounce run out. */
+      const write = async (name: string, content: string): Promise<void> => {
+        seen.delete(name);
+        writeFileSync(join(workspace, name), content);
+        await eventually(() => expect(seen).toContain(name));
+        await vi.advanceTimersByTimeAsync(1000);
+        await m.settle();
+      };
+      try {
+        text = "after";
+        await write("CLAUDE.md", "changed");
+        expect(reads).toHaveBeenCalledTimes(2);
+        expect(m.frame()).toContain("after");
+        // A late second event for CLAUDE.md is delivered before this one, and counted here.
+        await write("first.txt", "x");
+        const read = reads.mock.calls.length;
+        await write("unrelated.txt", "x");
+        expect(reads).toHaveBeenCalledTimes(read);
+        await m.view.user.keyboard("{Escape}");
+        await write("AGENTS.md", "closed");
+        expect(reads).toHaveBeenCalledTimes(read);
+      } finally {
+        probe.close();
+      }
     } finally {
       rmSync(workspace, { recursive: true, force: true });
     }

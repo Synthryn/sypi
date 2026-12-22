@@ -1,4 +1,5 @@
 import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -80,13 +81,10 @@ async function mount(
 
 /** Redraws until `text` shows (the renderer module loads and runs after the first frame). */
 const until = (t: NonNullable<typeof mounted>, text: string) =>
-  vi.waitFor(
-    async () => {
-      await t.settle();
-      expect(t.view.frame()).toContain(text);
-    },
-    { timeout: 5000, interval: 50 },
-  );
+  eventually(async () => {
+    await t.settle();
+    expect(t.view.frame()).toContain(text);
+  });
 
 describe("diagram blocks", () => {
   it("draw as a picture when the renderer is there, with a button for the source", async () => {
@@ -176,7 +174,7 @@ describe("diagram blocks", () => {
     const draw = vi.spyOn(builtin, "draw");
     const nodes = Array.from({ length: 150 }, (_, i) => ` N${i} --> N${i + 1}`);
     const t = await mount({}, true, ["```mermaid", "flowchart TD", ...nodes, "```"].join("\n"));
-    await vi.waitFor(() => expect(draw).toHaveBeenCalled());
+    await eventually(() => expect(draw).toHaveBeenCalled());
     const signal = draw.mock.calls[0]?.[1];
     expect(signal?.aborted).toBe(false);
     await t.view.unmount();

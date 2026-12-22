@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { eventually } from "../eventually.ts";
 import {
   inMemoryMcp,
   type McpFakeSignIn,
@@ -66,13 +67,10 @@ async function mount(
 type Mounted = Awaited<ReturnType<typeof mount>>;
 /** The button an earlier press asked the source for may not be drawn yet: wait until it is. */
 const press = async (m: Mounted, name: RegExp) => {
-  const button = await vi.waitFor(
-    async () => {
-      await m.settle();
-      return m.view.getByRole("button", { name });
-    },
-    { timeout: 10_000 },
-  );
+  const button = await eventually(async () => {
+    await m.settle();
+    return m.view.getByRole("button", { name });
+  });
   await m.view.user.press(button);
   await m.settle();
 };
@@ -157,11 +155,11 @@ describe("MCP OAuth sign-in", () => {
     await press(m, /Sign in/u);
     expect(m.view.frame()).toContain("Waiting for the browser...");
     // Pending sign-in keeps polling and keeps showing the waiting state.
-    await vi.waitFor(() => expect(polls).toBeGreaterThanOrEqual(2));
+    await eventually(() => expect(polls).toBeGreaterThanOrEqual(2));
     await m.settle();
     expect(m.view.frame()).toContain("Waiting for the browser...");
     browserBack = true;
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).toContain("Signed in as ada@example.com");
     });

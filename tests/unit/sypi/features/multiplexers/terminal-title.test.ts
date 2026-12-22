@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { eventually } from "../eventually.ts";
 import type { SytuiTerminalTitle } from "@synthryn/sytui";
 import type { SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
@@ -61,9 +62,9 @@ describe("terminal window title", () => {
   it("names the window after the session and gives the old title back on stop", async () => {
     const { calls, run, stop } = mount({ multiplexers: { terminalTitle: true } });
     run();
-    await vi.waitFor(() => expect(calls.at(-1)).toBe("Fix login · running"));
+    await eventually(() => expect(calls.at(-1)).toBe("Fix login · running"));
     stop();
-    await vi.waitFor(() => expect(calls.at(-1)).toBeNull());
+    await eventually(() => expect(calls.at(-1)).toBeNull());
     expect(calls.filter((call) => call === null)).toHaveLength(1);
   });
 

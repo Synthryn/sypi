@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { eventually } from "../eventually.ts";
 import { mountShell } from "../../shell/testing.tsx";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +9,7 @@ import { Settings } from "../../../../../apps/sypi/src/config/settings.ts";
 import { launchPlayed } from "../../../../../apps/sypi/src/config/domains/ui.ts";
 import { launchFeature } from "../../../../../apps/sypi/src/features/launch/index.tsx";
 import { look } from "../../../../../apps/sypi/src/features/launch/timeline.ts";
+import { onFrame } from "../../../../../apps/sypi/src/state/frame.ts";
 
 const stops: (() => Promise<void>)[] = [];
 const homes: string[] = [];
@@ -56,10 +58,10 @@ const shown = (frame: string): boolean =>
     .some((line) => line.includes("SyPi"));
 
 const gone = (t: { settle: () => Promise<unknown>; view: { frame: () => string } }) =>
-  vi.waitFor(async () => {
+  eventually(async () => {
     await t.settle();
     expect(shown(t.view.frame())).toBe(false);
-  }, 5000);
+  });
 
 describe("the intro", () => {
   it("plays on the first launch, remembers it, and goes away on its own", async () => {
@@ -78,7 +80,8 @@ describe("the intro", () => {
     const slow = await open({ mode: "first", durationMs: 2000 }, { ui: { motionScale: 200 } });
     await slow.t.settle();
     ahead = 3000;
-    await new Promise((done) => setTimeout(done, 100));
+    // The intro's step is already queued, so it has run by the time this frame job does.
+    await new Promise<void>((done) => void onFrame(done));
     await slow.t.settle();
     expect(shown(slow.t.view.frame())).toBe(true);
     ahead = 4500;

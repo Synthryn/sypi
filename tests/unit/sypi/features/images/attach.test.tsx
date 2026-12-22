@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -56,15 +57,10 @@ const plain = (frame: string): string =>
 
 /** A pasted path is read from disk: renders until the running text shows `text`. */
 async function shows(mounted: Mounted, text: string): Promise<void> {
-  for (
-    let attempt = 0;
-    attempt < 100 && !plain(mounted.view.frame()).includes(text);
-    attempt += 1
-  ) {
-    await new Promise((done) => setTimeout(done, 20));
+  await eventually(async () => {
     await mounted.settle();
-  }
-  expect(plain(mounted.view.frame())).toContain(text);
+    expect(plain(mounted.view.frame())).toContain(text);
+  });
 }
 
 const sees = () => Promise.resolve({ model: "Vision", vision: true });

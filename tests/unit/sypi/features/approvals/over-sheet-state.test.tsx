@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { eventually } from "../eventually.ts";
 import { changePreview } from "../../../../../packages/runtime/src/service/approval-preview.ts";
 import { ModalSheet } from "../../../../../apps/sypi/src/features/modal-sheet.tsx";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
@@ -193,7 +194,7 @@ describe("keys while a card floats above a sheet", () => {
         await t.view.user.press(t.view.getByRole("button", { name: /Allow once/u }));
         await t.resolve("a1");
         // The sheet takes the keys back on the next tick, after the card's own focus restore.
-        await vi.waitFor(async () => {
+        await eventually(async () => {
           await t.view.user.keyboard("{Enter}");
           expect(sheet.presses.count).toBe(1);
         });
@@ -225,7 +226,7 @@ describe("leaving a review above a sheet", () => {
       await t.view.findByText(/Allow once/u);
       await t.view.user.press(t.view.getByRole("button", { name: /Allow once/u }));
       await t.resolve("a1");
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await t.view.user.keyboard("{Enter}");
         expect(sheet.presses.count).toBe(1);
       });

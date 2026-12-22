@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { eventually } from "../eventually.ts";
 import type { Settings } from "../../../../../apps/sypi/src/config/settings.ts";
 import {
   inMemoryExtensions,
@@ -104,7 +105,7 @@ async function mount({
     rows: 40,
   });
   unmount = () => m.view.unmount();
-  await vi.waitFor(async () => {
+  await eventually(async () => {
     await m.settle();
     expect(m.actions.get(UPGRADE_REVIEW)).toBeDefined();
   });
@@ -120,7 +121,7 @@ async function mount({
 describe("packages that moved out of the client", () => {
   it("offers the missing ones once to an existing setup, through the normal review", async () => {
     const m = await mount();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).toContain("Review panes");
     });
@@ -129,7 +130,7 @@ describe("packages that moved out of the client", () => {
     expect(m.written).toEqual([]);
 
     await m.actions.run(UPGRADE_REVIEW, "panes");
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).toContain("Panes and split view");
     });
@@ -140,7 +141,7 @@ describe("packages that moved out of the client", () => {
 
   it("stays quiet on a home that never held a conversation, and records that", async () => {
     const fresh = await mount({ history: async () => false });
-    await vi.waitFor(() => expect(fresh.written).toEqual(["extensions.upgradeNoticeDone"]));
+    await eventually(() => expect(fresh.written).toEqual(["extensions.upgradeNoticeDone"]));
     expect(fresh.view.frame()).not.toContain("Review panes");
   });
 
@@ -152,11 +153,11 @@ describe("packages that moved out of the client", () => {
 
   it("stays quiet on a first run and when both are installed, and records that", async () => {
     const first = await mount({ onboarded: false });
-    await vi.waitFor(() => expect(first.written).toEqual(["extensions.upgradeNoticeDone"]));
+    await eventually(() => expect(first.written).toEqual(["extensions.upgradeNoticeDone"]));
     expect(first.view.frame()).not.toContain("Review panes");
     await unmount?.();
     const has = await mount({ installed: [STATS, PANES] });
-    await vi.waitFor(() => expect(has.written).toEqual(["extensions.upgradeNoticeDone"]));
+    await eventually(() => expect(has.written).toEqual(["extensions.upgradeNoticeDone"]));
     expect(has.view.frame()).not.toContain("Review panes");
   });
 
@@ -166,7 +167,7 @@ describe("packages that moved out of the client", () => {
     const m = await mount({ history: async () => conversations > 0, loading: packages.promise });
     conversations = 1; // This run's own first turn is saved while the list is still held.
     packages.resolve();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.written).toEqual(["extensions.upgradeNoticeDone"]);
     });
@@ -177,12 +178,12 @@ describe("packages that moved out of the client", () => {
     const packages = gate();
     const m = await mount({ loading: packages.promise });
     packages.resolve();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).toContain("Review panes");
     });
     m.change();
-    await vi.waitFor(() => expect(m.lists()).toBe(2));
+    await eventually(() => expect(m.lists()).toBe(2));
     await m.settle();
     expect(m.view.frame().split("Review panes")).toHaveLength(2);
   });
@@ -196,7 +197,7 @@ describe("packages that moved out of the client", () => {
         return true;
       },
     });
-    await vi.waitFor(() => expect(m.lists()).toBe(1));
+    await eventually(() => expect(m.lists()).toBe(1));
     await m.settle();
     expect(m.view.frame()).not.toContain("Review panes");
     expect(asked).toBe(0);
@@ -206,7 +207,7 @@ describe("packages that moved out of the client", () => {
   it("does not show the notice when it is dismissed while the history is still being read", async () => {
     const reading = gate();
     const m = await mount({ history: () => reading.promise.then(() => true) });
-    await vi.waitFor(() => expect(m.lists()).toBe(1));
+    await eventually(() => expect(m.lists()).toBe(1));
     await m.actions.run(UPGRADE_DISMISS);
     reading.resolve();
     await m.settle();
@@ -217,7 +218,7 @@ describe("packages that moved out of the client", () => {
 
   it("asks again next start when the history cannot be read", async () => {
     const m = await mount({ history: () => Promise.reject(new Error("runtime gone")) });
-    await vi.waitFor(() => expect(m.lists()).toBe(1));
+    await eventually(() => expect(m.lists()).toBe(1));
     await m.settle();
     await m.settle();
     expect(m.written).toEqual([]);

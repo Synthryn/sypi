@@ -1,4 +1,5 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -162,7 +163,7 @@ describe("paste menu in the composer", () => {
       expect(existsSync(scratch())).toBe(false);
       await m.view.user.keyboard("{Alt>}s{/Alt}");
       // The draft shows the file's short name as a chip, not the long path; the path goes out on send.
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await m.settle();
         expect(m.view.frame()).toContain("Saved paste-");
       });

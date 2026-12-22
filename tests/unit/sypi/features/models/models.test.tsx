@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { eventually } from "../eventually.ts";
 import type { ModelEntry, ModelsSource } from "../../../../../apps/sypi/src/runtime/models.ts";
 import { inMemoryModels } from "../../../../../apps/sypi/src/runtime/models-memory.ts";
 import { ALPHA_ONE, GROQ_LARGE, GROQ_SMALL, mountModels, seededSource } from "./harness.tsx";
@@ -191,7 +192,7 @@ describe("model picker", () => {
   it("says why when the runtime refuses the switch", async () => {
     const m = await open(seededSource({ select: "the account was signed out elsewhere" }));
     await m.keys("small{Enter}");
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("the account was signed out elsewhere");
     });

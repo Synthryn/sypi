@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { extensionsUpgradeDone } from "../../../../../apps/sypi/src/config/domains/extensions.ts";
 import type { SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";
@@ -131,7 +132,7 @@ async function lateHome(saved: LibrarySession[] | undefined) {
     answered: () => settings.get(extensionsUpgradeDone, "global"),
     /** Nothing is decided before the package list arrives; after it, the decision has time to show. */
     listed: async () => {
-      await vi.waitFor(() => expect(lists).toBeGreaterThan(0));
+      await eventually(() => expect(lists).toBeGreaterThan(0));
       await m.settle();
       await m.settle();
     },
@@ -143,7 +144,7 @@ describe("moved packages notice on a runtime that attaches after the screen is u
     const m = await lateHome([session("earlier")]);
     await m.settle();
     await m.runtime.attach();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).toContain("Review panes");
     });
@@ -157,7 +158,7 @@ describe("moved packages notice on a runtime that attaches after the screen is u
     await m.settle();
     void m.runtime.switched.control.send("first", [], []);
     await m.runtime.attach();
-    await vi.waitFor(() => expect(m.answered()).toBe(true));
+    await eventually(() => expect(m.answered()).toBe(true));
     // The message did reach the runtime: the catalogue holds it now, yet it is not an earlier chat.
     expect(saved.map((entry) => entry.id)).toEqual(["first"]);
     await m.settle();

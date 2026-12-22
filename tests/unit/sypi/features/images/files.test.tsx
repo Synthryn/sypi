@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { samplePng } from "../../../../../apps/sypi/src/testing/fixture/png.ts";
 import { mount, unmountCards } from "../tool-cards/harness.tsx";
 import { imageFilesInOutput } from "../../../../../apps/sypi/src/features/images/result.ts";
@@ -37,7 +38,7 @@ describe("saved image files in a result", () => {
       writeFileSync(first, png);
       writeFileSync(second, png);
       const m = await mount([generated([first, second])], {}, false);
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await m.settle();
         expect(m.view.frame()).toContain("second.png");
       });
@@ -68,7 +69,7 @@ describe("saved image files in a result", () => {
         ok: true,
       };
       const m = await mount([cell], {}, false);
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await m.settle();
         expect(m.view.frame()).toContain("plot.png");
       });
@@ -83,7 +84,7 @@ describe("saved image files in a result", () => {
 
   it("says a missing file is missing instead of drawing nothing", async () => {
     const m = await mount([generated(["/nonexistent/sypi-missing.png"])], {}, false);
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).toMatch(/not found|missing/iu);
     });

@@ -1,4 +1,5 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { eventually } from "../eventually.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -171,7 +172,7 @@ describe("/handoff", () => {
     expect(m.view.frame()).toContain("plus edits");
     expect(runtime.starts).toEqual([]);
     await m.press("Start new session");
-    await vi.waitFor(() => expect(runtime.sent).toHaveLength(1));
+    await eventually(() => expect(runtime.sent).toHaveLength(1));
     expect(runtime.starts).toEqual([{ excerpt: "Old work" }]);
     expect(runtime.titles).toEqual([{ id: "s003", title: "Handoff from Old work" }]);
     expect(m.client.get().activeSessionId).toBe("s003");
@@ -218,7 +219,7 @@ describe("/handoff", () => {
     await m.actions.run(SESSION_HANDOFF);
     await m.settle();
     await m.press("Start new session");
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.view.frame()).toContain("a run is active");
     });
@@ -262,7 +263,7 @@ describe("/handoff", () => {
     });
     expect(runtime.summaries[0]?.material).not.toContain("write tests");
     await m.press("Start new session");
-    await vi.waitFor(() => expect(runtime.sent).toHaveLength(1));
+    await eventually(() => expect(runtime.sent).toHaveLength(1));
     expect(runtime.titles[0]?.title).toBe("Next: Old work");
     expect(runtime.sent[0]).toBe("Context: Goal: ship it\nNext: run the tests");
   });
@@ -333,7 +334,7 @@ describe("/handoff", () => {
       await m.actions.run(SESSION_HANDOFF);
       await m.settle();
       await m.press("Start new session");
-      await vi.waitFor(() => expect(runtime.sent).toHaveLength(1));
+      await eventually(() => expect(runtime.sent).toHaveLength(1));
       const [file] = readdirSync(join(workspace, "notes", "handoffs"));
       expect(file).toMatch(/^handoff-.*\.md$/u);
       expect(readFileSync(join(workspace, "notes", "handoffs", file ?? ""), "utf8")).toContain(
@@ -353,7 +354,7 @@ describe("/handoff", () => {
       await m.actions.run(SESSION_HANDOFF);
       await m.settle();
       await m.press("Start new session");
-      await vi.waitFor(() => expect(runtime.sent).toHaveLength(1));
+      await eventually(() => expect(runtime.sent).toHaveLength(1));
       expect(readdirSync(workspace)).toEqual([]);
     } finally {
       rmSync(workspace, { recursive: true, force: true });
