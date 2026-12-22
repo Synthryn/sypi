@@ -108,8 +108,9 @@ const progress = "Checking the selected file.";
 const finalText = "Updated the approved file.";
 const maxOutputTokens = 41;
 
-it("command exposure follows admitted configured or persistent authority and still requires consent", async () => {
-  for (const authority of ["none", "policy", "persistent"] as const) {
+it.each(["none", "policy", "persistent"] as const)(
+  "command exposure follows %s authority and still requires consent",
+  async (authority) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-exposure-"));
     const stateDirectory = join(temporary, "state");
     const workspaceDirectory = join(temporary, "workspace");
@@ -307,8 +308,9 @@ it("command exposure follows admitted configured or persistent authority and sti
       await application.close();
       rmSync(temporary, { recursive: true, force: true });
     }
-  }
-}, 20_000);
+  },
+  20_000,
+);
 it("command mode persistence remains bound to the requested profile during a switch", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-mode-owner-"));
   const stateDirectory = join(temporary, "state");
@@ -2837,8 +2839,9 @@ it("live Skill settings govern future admissions without rewriting captured work
   }
 }, 20_000);
 
-it("admitted requests publish only transient reported usage", async () => {
-  for (const format of ["responses", "messages", "generate-content"] as const) {
+it.each(["responses", "messages", "generate-content"] as const)(
+  "admitted %s requests publish only transient reported usage",
+  async (format) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-usage-"));
     const stateDirectory = join(temporary, "state");
     const workspaceDirectory = join(temporary, "workspace");
@@ -2980,11 +2983,12 @@ it("admitted requests publish only transient reported usage", async () => {
       await closeRuntime(client, undefined, notifications, application);
       rmSync(temporary, { recursive: true, force: true });
     }
-  }
-});
+  },
+);
 
-it("private runtime binds selected native provider and approved file continuation", async () => {
-  for (const format of ["responses", "messages", "generate-content"] as const) {
+it.each(["responses", "messages", "generate-content"] as const)(
+  "private runtime binds the selected %s provider and approved file continuation",
+  async (format) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-provider-"));
     const stateDirectory = join(temporary, "state");
     const workspaceDirectory = join(temporary, "workspace");
@@ -3141,8 +3145,11 @@ it("private runtime binds selected native provider and approved file continuatio
       await closeRuntime(client, approvalClient, notifications, application);
       rmSync(temporary, { recursive: true, force: true });
     }
-  }
+  },
+  15_000,
+);
 
+it("private runtime rejects an invalid provider before creating any state", async () => {
   const temp = mkdtempSync(join(realpathSync(tmpdir()), "sypi-invalid-provider-"));
   const paths = {
     stateDirectory: join(temp, "state-not-created"),
@@ -3958,9 +3965,10 @@ it("deleting an active profile preserves fallback stopped text after late settle
   }
 }, 20_000);
 
-it("targeted Stop halts native turns and preserves completed effects", async () => {
-  const pendingPath = "allowed/pending.txt";
-  for (const format of ["responses", "messages", "generate-content"] as const) {
+it.each(["responses", "messages", "generate-content"] as const)(
+  "targeted Stop halts native %s turns and preserves completed effects",
+  async (format) => {
+    const pendingPath = "allowed/pending.txt";
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), `sypi-stop-${format}-`));
     const stateDirectory = join(temporary, "state");
     const workspaceDirectory = join(temporary, "workspace");
@@ -4559,8 +4567,9 @@ it("targeted Stop halts native turns and preserves completed effects", async () 
       await closeRuntimeApplication(application);
       rmSync(temporary, { recursive: true, force: true });
     }
-  }
-}, 20_000);
+  },
+  20_000,
+);
 
 it("private detach policy preserves work ownership across user reconnect", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-detach-policy-"));
@@ -4717,10 +4726,12 @@ it("private detach policy preserves work ownership across user reconnect", async
 
     await stopReconnect.close();
     stopReconnect = undefined;
-    await new Promise<void>((resolveTurn) => setImmediate(resolveTurn));
-    await vi.advanceTimersByTimeAsync(graceMs);
+    // The server starts the grace timer only once it sees the disconnect.
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(graceMs);
+      expect(stopResponse.stream.signalAborted).toBe(true);
+    });
     await stopResponse.stream.aborted;
-    expect(stopResponse.stream.signalAborted).toBe(true);
     stopResponse.stream.finishAbort();
     expect(stopRequests).toHaveLength(1);
     await stopApplication.waitForActiveDispatches();

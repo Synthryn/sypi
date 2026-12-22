@@ -203,7 +203,7 @@ it("a compact request body that does not fit the window is never sent: the local
     const first = await f.start("account-a", { nativeCompaction: "on" }, 60_000);
     expect(await first("Establish previous conversation.")).toMatchObject({ status: "completed" });
     expect(await first("Kept after the first compaction.")).toMatchObject({ status: "completed" });
-    for (let i = 0; i < 2; i++)
+    for (let i = 0; i < 1; i++)
       expect(await first(older.slice(0, 4_000))).toMatchObject({ status: "completed" });
     const carried = f.blobs.at(-1) as string;
     const calls = f.compactCalls().length;

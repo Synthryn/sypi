@@ -308,14 +308,15 @@ const waitNotice = (connection: PrivateLocalConnection, method: string) =>
 const skillDocument = (text: string) =>
   `---\nname: reader\ndescription: synthetic-secret-metadata\n---\n${text}\n`;
 
-it("trusted contributor readback identifies only included private profile instruction snapshots", async () => {
-  for (const providerKind of [
-    "responses",
-    "messages",
-    "generate-content",
-    "bedrock-converse",
-    "chat-completions",
-  ] as const) {
+it.each([
+  "responses",
+  "messages",
+  "generate-content",
+  "bedrock-converse",
+  "chat-completions",
+] as const)(
+  "trusted contributor readback identifies only included private %s instruction snapshots",
+  async (providerKind) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), `sypi-usage-${providerKind}-`));
     const stateDirectory = join(temporary, "state"),
       workspaceDirectory = join(temporary, "workspace");
@@ -793,8 +794,9 @@ it("trusted contributor readback identifies only included private profile instru
       await application?.close();
       rmSync(temporary, { recursive: true, force: true });
     }
-  }
-}, 20_000);
+  },
+  20_000,
+);
 
 it("contributor sidecar failure preserves effects while live Skill revocation stops continuation", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-contributor-authority-"));

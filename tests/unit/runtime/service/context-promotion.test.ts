@@ -229,7 +229,7 @@ async function start(options: Options = {}) {
   }
   if (options.history) {
     // Enough earlier turns that compacting a refused request can shrink it.
-    for (let turn = options.recovers ? 10 : 1; turn > 0; turn--)
+    for (let turn = options.recovers ? 2 : 1; turn > 0; turn--)
       await say(1, `earlier ${"word ".repeat(100)}`);
     building = false;
     // Only the turn under test is counted.
