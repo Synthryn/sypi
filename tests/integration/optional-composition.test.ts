@@ -188,6 +188,13 @@ const ORDINARY: readonly string[] = [
   "slots/ids.ts:panes", // the host's `panes` slot name
   "testing/fixture/surfaces.ts:stats", // made-up package details in a capture fixture
   "testing/fixture/surfaces.ts:panes", // made-up package details in a capture fixture
+  "cli/version.ts:git", // the git executable
+  "features/memory/view.tsx:memory", // an icon name
+  "runtime/models-catalogue.ts:github", // Kiro's GitHub sign-in method
+  "runtime/models.ts:github", // Kiro's GitHub sign-in method
+  "shell/cli.tsx:panes", // the host's `panes` slot name
+  "shell/right-rail.tsx:goal", // the client feature's own id, the owner of its right-rail tab
+  "shell/right-rail.tsx:subagents", // the client feature's own id, the owner of its right-rail tab
 ];
 // The one-time upgrade offer names the packages that moved out of the client; it is a migration
 // record of those two moves, not a dependency, and goes when the notice is retired.
