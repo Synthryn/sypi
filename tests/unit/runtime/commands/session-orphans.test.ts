@@ -53,7 +53,8 @@ setInterval(() => {}, 1000);
     { stdio: "ignore" },
   );
   try {
-    await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 10_000 });
+    // The file exists before its content: wait for the pid in it.
+    await vi.waitFor(() => expect(read(pidFile)).toBeGreaterThan(0), { timeout: 10_000 });
     const plugin = read(pidFile);
     expect(alive(plugin)).toBe(true);
     runtime.kill("SIGKILL");
@@ -129,7 +130,7 @@ setInterval(() => {}, 1000);
   );
   const impostor = leader();
   try {
-    await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 10_000 });
+    await vi.waitFor(() => expect(read(pidFile)).toBeGreaterThan(0), { timeout: 10_000 });
     const job = read(pidFile);
     // The runtime lists the job only after spawning it, so the job can write its pid file first.
     await vi.waitFor(() => expect(existsSync(join(directory, String(job)))).toBe(true), {

@@ -85,7 +85,10 @@ syncBuiltinESMExports();
     child.once("exit", (code, signal) => resolve({ code, signal })),
   );
   try {
-    await vi.waitFor(() => expect(existsSync(hostPidFile)).toBe(true), { timeout: 15_000 });
+    // The file exists before its content: wait for the pid in it.
+    await vi.waitFor(() => expect(Number(readFileSync(hostPidFile, "utf8"))).toBeGreaterThan(0), {
+      timeout: 15_000,
+    });
     const host = Number(readFileSync(hostPidFile, "utf8"));
     // Startup is stuck by construction: the preload never lets the token open return.
     expect([alive(host), child.exitCode, existsSync(join(state, "runtime.sock"))]).toEqual([

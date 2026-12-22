@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -36,10 +37,12 @@ async function start(
   state: string,
   workspace: string,
   extra: readonly string[] = ["--fixture-provider"],
+  nodeArgs: readonly string[] = [],
 ): Promise<Started> {
   const child = spawn(
     process.execPath,
     [
+      ...nodeArgs,
       "--experimental-strip-types",
       mainPath,
       "--state-directory",
@@ -52,6 +55,10 @@ async function start(
     ],
     { stdio: "pipe" },
   );
+  // A test that runs out of time never reaches its own cleanup.
+  onTestFinished(() => {
+    child.kill("SIGKILL");
+  });
   child.stdin.end();
   child.stderr.resume();
   const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) =>
@@ -98,7 +105,7 @@ it("SIGTERM with an unanswered approval stops the runtime and frees its socket",
     await pending;
 
     first.child.kill("SIGTERM");
-    expect(await exitWithin(first, 12_000)).toEqual({ code: 0, signal: null });
+    expect(await first.closed).toEqual({ code: 0, signal: null });
     expect(existsSync(first.socketPath)).toBe(false);
 
     // The next client gets the workspace; the unanswered approval is not replayed.
@@ -115,17 +122,24 @@ it("SIGTERM with an unanswered approval stops the runtime and frees its socket",
 }, 40_000);
 
 const EXITED = { exit: { code: 0, signal: null }, socketLeft: false };
-const IDLE = ["--idle-timeout-ms", "300"];
+// A value no other timer uses, so HOLD_FIRST_IDLE can recognise the runtime's idle timer.
+const IDLE_MS = 317;
+const IDLE = ["--idle-timeout-ms", `${IDLE_MS}`];
 // A pending approval keeps the runtime this long before the idle timeout applies.
 const APPROVAL_WINDOW = ["--approval-unattended-ms", "500"];
-
-/** Resolves with the exit, or null when the runtime is still alive after `ms`. */
-async function exitWithin(started: Started, ms: number) {
-  return await Promise.race([
-    started.closed,
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
-  ]);
-}
+/**
+ * The runtime starts counting idle time as it reports ready, before this test can attach. Holding
+ * that first timer keeps a slow machine from exiting first; attaching cancels it, and the timer
+ * armed when the client leaves runs as usual.
+ */
+const HOLD_FIRST_IDLE = `data:text/javascript,${encodeURIComponent(`
+const arm = globalThis.setTimeout;
+let held = false;
+globalThis.setTimeout = (run, ms, ...rest) => {
+  if (held || ms !== ${IDLE_MS}) return arm(run, ms, ...rest);
+  held = true;
+  return arm(run, 2147483647, ...rest);
+};`)}`;
 
 async function idleRuntime(
   extra: readonly string[],
@@ -137,11 +151,16 @@ async function idleRuntime(
   mkdirSync(state, { mode: 0o700 });
   mkdirSync(join(workspace, "allowed"), { recursive: true });
   writeFileSync(join(workspace, "allowed", "notes.txt"), "before\n");
-  const started = await start(state, workspace, [...IDLE, ...APPROVAL_WINDOW, ...extra]);
+  const started = await start(
+    state,
+    workspace,
+    [...IDLE, ...APPROVAL_WINDOW, ...extra],
+    ["--import", HOLD_FIRST_IDLE],
+  );
   try {
     await scenario(started, await rpc(started.client, "client.runtime.open", {}));
     await started.client.close();
-    const exit = await exitWithin(started, 10_000);
+    const exit = await started.closed;
     return { exit, socketLeft: existsSync(started.socketPath) };
   } finally {
     started.child.kill("SIGKILL");
@@ -179,10 +198,11 @@ it("a runtime started with --background outlives its idle timeout and leaves onl
   try {
     await rpc(started.client, "client.runtime.open", {});
     await started.client.close();
-    // Several idle timeouts pass with no client attached.
-    expect(await exitWithin(started, 1500)).toBeNull();
+    // Several idle timeouts pass with no client attached. A lower bound only: slowness cannot fail it.
+    const left = await Promise.race([started.closed, delay(IDLE_MS * 5, null)]);
+    expect(left).toBeNull();
     started.child.kill("SIGTERM");
-    expect(await exitWithin(started, 12_000)).toEqual({ code: 0, signal: null });
+    expect(await started.closed).toEqual({ code: 0, signal: null });
     expect(existsSync(started.socketPath)).toBe(false);
   } finally {
     started.child.kill("SIGKILL");
@@ -203,7 +223,7 @@ it("a runtime whose state folder was removed still exits on SIGTERM", async () =
     await started.client.close();
     rmSync(state, { recursive: true, force: true });
     started.child.kill("SIGTERM");
-    expect(await exitWithin(started, 12_000)).toEqual({ code: 0, signal: null });
+    expect(await started.closed).toEqual({ code: 0, signal: null });
   } finally {
     started.child.kill("SIGKILL");
     await started.closed;
