@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { matchesArgvPrefix } from "./command-deny.ts";
-import { gitArguments } from "./compound-command.ts";
+import { foldCase, gitArguments } from "./compound-command.ts";
 
 export interface GitGuardConfig {
   readonly enabled: boolean;
@@ -47,30 +47,67 @@ function dirty(cwd: string, untracked: boolean): boolean {
   return out === undefined || out.trim() !== "";
 }
 
+/** Whether `arg` is the long option `name`, or an abbreviation of it, which git also accepts. */
+function long(arg: string, name: string): boolean {
+  const [option = ""] = arg.split("=", 1);
+  return option.length > 2 && option.startsWith("--") && name.startsWith(option);
+}
+
+/** Whether `arg` is a short-option cluster with `letter`; after a letter in `valued` comes its value. */
+function short(arg: string, letter: string, valued: string): boolean {
+  if (!arg.startsWith("-") || arg.startsWith("--")) return false;
+  for (const c of arg.slice(1)) {
+    if (c === letter) return true;
+    if (valued.includes(c)) return false;
+  }
+  return false;
+}
+
+/** Whether `git clean` only lists: `-e` and `--exclude` take a value, and the last word on it wins. */
+function dryRun(args: readonly string[]): boolean {
+  let dry = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] as string;
+    if (arg === "--") break;
+    if (long(arg, "--dry-run")) dry = true;
+    else if (long(arg, "--no-dry-run")) dry = false;
+    else if (long(arg, "--exclude")) i += arg.includes("=") ? 0 : 1;
+    else if (short(arg, "n", "e")) dry = true;
+    // `-fde x`: the value is the next word.
+    if (/^-[^-e]*e$/u.test(arg)) i++;
+  }
+  return dry;
+}
+
 /** What the built-in guard protects: the command's name, and whether untracked files count as changes. */
 function destructive(
   sub: string,
   args: readonly string[],
 ): { name: string; untracked: boolean } | undefined {
-  const flag = (...names: string[]) => args.some((arg) => names.includes(arg));
+  const end = args.indexOf("--");
+  const options = end < 0 ? args : args.slice(0, end);
+  const flag = (name: string, letter?: string, valued = "") =>
+    options.some((arg) => long(arg, name) || (letter !== undefined && short(arg, letter, valued)));
   switch (sub) {
     case "stash":
       return args[0] === "list" || args[0] === "show"
         ? undefined
-        : { name: "git stash", untracked: flag("-u", "--include-untracked", "-a", "--all") };
+        : {
+            name: "git stash",
+            untracked: flag("--include-untracked", "u", "m") || flag("--all", "a", "m"),
+          };
     case "reset":
       return flag("--hard") ? { name: "git reset --hard", untracked: false } : undefined;
     case "clean":
-      return args.some((arg) => arg === "--dry-run" || /^-[a-z]*n/u.test(arg))
-        ? undefined
-        : { name: "git clean", untracked: true };
+      return dryRun(args) ? undefined : { name: "git clean", untracked: true };
     case "restore":
-      return flag("--staged", "-S") && !flag("--worktree", "-W")
+      // `-s` takes a tree, whose letters are not options.
+      return flag("--staged", "S", "s") && !flag("--worktree", "W", "s")
         ? undefined
         : { name: "git restore", untracked: false };
     case "checkout":
       // `-b`/`-B` carry the changes to the new branch; every other form can overwrite them.
-      return (args[0] === "-b" || args[0] === "-B") && !flag("--", "-f", "--force")
+      return (args[0] === "-b" || args[0] === "-B") && end < 0 && !flag("--force", "f", "bB")
         ? undefined
         : { name: "git checkout", untracked: false };
     default:
@@ -92,7 +129,7 @@ export function gitGuardRefusal(
   if (!config.enabled) return undefined;
   for (const piece of pieces) {
     const [head, ...tail] = piece;
-    if (head === undefined || basename(head) !== "git") continue;
+    if (head === undefined || foldCase(basename(head)) !== "git") continue;
     const { dir, rest } = gitArguments(tail);
     const [sub, ...args] = rest;
     if (sub === undefined) continue;

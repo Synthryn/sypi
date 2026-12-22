@@ -386,6 +386,32 @@ describe("git guard", () => {
     expect(refusal(main, ["restore", "--staged", "a.txt"])).toBeUndefined();
   });
 
+  it("reads clean's option values, abbreviations and repeated -C as git does", () => {
+    git(main, "checkout", "-q", "--", "a.txt");
+    writeFileSync(join(main, "new.txt"), "x\n");
+    for (const argv of [
+      ["clean", "-fdxen"],
+      ["clean", "-fd", "-e", "-n"],
+      ["clean", "-fd", "--exclude", "--dry-run"],
+      ["clean", "-n", "--no-dry-run", "-f"],
+    ])
+      expect(refusal(main, argv), argv.join(" ")).toContain("git clean");
+    expect(refusal(main, ["clean", "-fdn", "-e", "x"])).toBeUndefined();
+    expect(refusal(main, ["clean", "--dry"])).toBeUndefined();
+    rmSync(join(main, "new.txt"));
+    dirty(main);
+    for (const argv of [
+      ["reset", "--har"],
+      ["checkout", "-b", "topic", "-qf"],
+      ["checkout", "-b", "topic", "--forc"],
+      ["restore", "-S", "-qW", "a.txt"],
+      ["restore", "-sSTART", "a.txt"],
+      ["-C", main, "-C", ".", "reset", "--hard"],
+    ])
+      expect(refusal(root, ["-C", main, ...argv]), argv.join(" ")).toContain("main checkout");
+    expect(refusal(main, ["restore", "--stag", "a.txt"])).toBeUndefined();
+  });
+
   it("refuses clean only when untracked files exist, and a deny-listed command always", () => {
     git(main, "checkout", "-q", "--", "a.txt");
     expect(refusal(main, ["clean", "-fd"])).toBeUndefined();
