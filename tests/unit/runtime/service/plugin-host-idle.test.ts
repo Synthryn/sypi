@@ -1,12 +1,12 @@
 import { expect, it, vi } from "vitest";
 import { commandBarrier } from "../../../helpers/plugin-management-fixture.ts";
 import {
-  SHORT,
   internals,
   withIdleHosts,
   type Context,
   type Launched,
 } from "../../../helpers/idle-hosts.ts";
+import { asleep, endIdleWindow, idle, park } from "./plugin-host-idle.fixture.ts";
 import type { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 
 const useCommand = async (runtime: Context["runtime"], submissionId: string) => {
@@ -35,8 +35,8 @@ function discovered(runtime: Context["runtime"]) {
 }
 
 it("an idle host parks without a crash, and two concurrent uses wake it once", async () => {
-  await withIdleHosts({}, async ({ hosts, runtime, allParked, launches }) => {
-    await allParked();
+  await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime, launches }) => {
+    await park(hosts);
     const before = hosts.length;
     // A park is not a crash: nothing is restarted and the commands stay listed.
     expect(discovered(runtime)).not.toHaveLength(0);
@@ -48,19 +48,25 @@ it("an idle host parks without a crash, and two concurrent uses wake it once", a
   });
 }, 60000);
 
+/** Ends the idle window of every host once it has nothing else to do. */
+async function idleChecks(hosts: ProcessPluginHost[]) {
+  for (const host of hosts) {
+    await vi.waitFor(() => expect(idle(host).busy()).toBe(false));
+    endIdleWindow(host);
+  }
+}
+
 it("a host never parks while the service holds it, nor when the setting is 0", async () => {
   let held = true;
-  const idleChecks = (hosts: ProcessPluginHost[]) =>
-    Promise.all(hosts.map((host) => ticks(host)(2)));
-  await withIdleHosts({ holds: () => held }, async ({ hosts, allParked }) => {
+  await withIdleHosts({ minutes: () => 1, holds: () => held }, async ({ hosts }) => {
     await idleChecks(hosts);
-    expect(hosts.some((host) => host.isParked)).toBe(false);
+    expect(hosts.some(asleep)).toBe(false);
     held = false;
-    await allParked();
+    await park(hosts);
   });
   await withIdleHosts({ minutes: () => 0 }, async ({ hosts }) => {
     await idleChecks(hosts);
-    expect(hosts.some((host) => host.isParked)).toBe(false);
+    expect(hosts.some(asleep)).toBe(false);
   });
 }, 60000);
 
@@ -78,13 +84,16 @@ it("a quiet host still parks after a real idle window, liveness pings included",
     const pinged = vi.spyOn(internals(host).live.model, "ping");
     // Half a minute of quiet sends a ping; another half sends the next and ends the window.
     skipped += 31_000;
-    await vi.waitFor(() => expect(pinged).toHaveBeenCalled(), { timeout: 3000 });
-    expect(host.isParked).toBe(false);
+    for (const each of hosts) idle(each).tick();
+    expect(pinged).toHaveBeenCalled();
+    expect(asleep(host)).toBe(false);
     // Skipping time past an unanswered ping would expire its deadline and fail the host.
-    await vi.waitFor(() => expect(internals(host).live.model.hasLiveDeadlines).toBe(false), {
-      timeout: 3000,
-    });
+    await vi.waitFor(
+      () => expect(hosts.some((each) => internals(each).live.model.hasLiveDeadlines)).toBe(false),
+      { timeout: 3000 },
+    );
     skipped += 31_000;
+    for (const each of hosts) idle(each).tick();
     await allParked();
     // The answered ping leaves no reservation behind the park.
     expect(internals(host).input.ledger.snapshot()).toEqual({
@@ -96,8 +105,8 @@ it("a quiet host still parks after a real idle window, liveness pings included",
 }, 60000);
 
 it("a park attempt while a woken plugin registers does nothing", async () => {
-  await withIdleHosts({}, async ({ hosts, allParked }) => {
-    await allParked();
+  await withIdleHosts({ minutes: () => 1 }, async ({ hosts }) => {
+    await park(hosts);
     let attempted = 0;
     let stopped = false;
     for (const host of hosts) {
@@ -126,8 +135,8 @@ it("a park attempt while a woken plugin registers does nothing", async () => {
 }, 60000);
 
 it("a park attempt while a call is being delivered does nothing", async () => {
-  await withIdleHosts({}, async ({ hosts, runtime, allParked }) => {
-    await allParked();
+  await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime }) => {
+    await park(hosts);
     let attempted = 0;
     let stopped = false;
     for (const host of hosts) {
@@ -146,8 +155,8 @@ it("a park attempt while a call is being delivered does nothing", async () => {
 }, 60000);
 
 it("a park right after a woken plugin describes leaves nothing behind", async () => {
-  await withIdleHosts({}, async ({ hosts, allParked }) => {
-    await allParked();
+  await withIdleHosts({ minutes: () => 1 }, async ({ hosts }) => {
+    await park(hosts);
     const host = hosts[0];
     if (!host) throw new Error("no host");
     const real = internals(host).launch.bind(host);
@@ -158,14 +167,14 @@ it("a park right after a woken plugin describes leaves nothing behind", async ()
       return live;
     });
     await internals(host).resume();
-    await allParked();
+    await park([host]);
     expect(host.isParked).toBe(true);
   });
 }, 60000);
 
 it("a woken plugin that describes other contributions than were reviewed fails to wake", async () => {
-  await withIdleHosts({}, async ({ hosts, runtime, allParked }) => {
-    await allParked();
+  await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime }) => {
+    await park(hosts);
     // The package now declares one contribution fewer than was reviewed, as after an update.
     for (const host of hosts) {
       const input = internals(host).input;
@@ -180,8 +189,8 @@ it("a woken plugin that describes other contributions than were reviewed fails t
 }, 60000);
 
 it("a failed wake is an error naming the plugin", async () => {
-  await withIdleHosts({}, async ({ hosts, runtime, allParked }) => {
-    await allParked();
+  await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime }) => {
+    await park(hosts);
     for (const host of hosts)
       vi.spyOn(internals(host), "launch").mockImplementation(() => {
         throw new Error("spawn refused");
@@ -222,19 +231,8 @@ async function withFrozenClock(
   }
 }
 
-/** Resolves once the host has checked its deadlines `count` more times. */
-function ticks(host: ProcessPluginHost) {
-  const spy = vi.spyOn(internals(host) as unknown as { tick: () => void }, "tick");
-  return async (count: number) => {
-    const target = spy.mock.calls.length + count;
-    await vi.waitFor(() => expect(spy.mock.calls.length).toBeGreaterThanOrEqual(target), {
-      timeout: 5000,
-    });
-  };
-}
-
-/** Dates the last traffic back so the next quiet tick sends a liveness ping; `then` runs right after it is written. */
-async function pingNow(host: ProcessPluginHost, then?: () => void) {
+/** Dates the last traffic back so an idle check sends a liveness ping; `then` runs right after it is written. */
+function pingNow(host: ProcessPluginHost, then?: () => void) {
   const live = internals(host).live;
   const send = internals(host) as unknown as { send: (request: { method: string }) => void };
   const real = send.send.bind(host);
@@ -244,10 +242,8 @@ async function pingNow(host: ProcessPluginHost, then?: () => void) {
   });
   live.core.lastTraffic -= 30_000;
   (live.model as unknown as { lastTraffic: number }).lastTraffic -= 30_000;
-  await vi.waitFor(
-    () => expect(sent.mock.calls.some(([request]) => request.method === "plugin.ping")).toBe(true),
-    { timeout: 3000 },
-  );
+  idle(host).tick();
+  expect(sent.mock.calls.some(([request]) => request.method === "plugin.ping")).toBe(true);
 }
 
 /** Loses the worker's ping answers, as from a worker that stopped responding. */
@@ -259,19 +255,17 @@ function dropPongs(live: Launched) {
 }
 
 it("a healthy host survives a runtime freeze that outlasts its ping deadline", async () => {
-  await withFrozenClock(async ({ host, skip, setMinutes, launches, allParked }) => {
+  await withFrozenClock(async ({ host, skip, launches, hosts }) => {
     const live = internals(host).live;
-    const tick = ticks(host);
     const wakes = launches();
     // Frozen for 40 s the moment the ping is out: the worker's answer is read only after the freeze.
-    await pingNow(host, () => skip(40_000));
+    pingNow(host, () => skip(40_000));
     await vi.waitFor(() => expect(live.model.hasLiveDeadlines).toBe(false), { timeout: 3000 });
     expect(live.core.failed).toBeFalsy();
-    await tick(2);
+    idle(host).tick();
     expect(live.core.failed).toBeFalsy();
     // It then parks like any quiet host, and nothing was restarted as a crash.
-    setMinutes(SHORT);
-    await allParked();
+    await park(hosts);
     expect(live.core.failed).toBeFalsy();
     expect(wakes.count()).toBe(0);
   });
@@ -280,39 +274,39 @@ it("a healthy host survives a runtime freeze that outlasts its ping deadline", a
 it("a dead host is still failed once its ping deadline passes in awake time", async () => {
   await withFrozenClock(async ({ host, skip }) => {
     const live = internals(host).live;
-    const tick = ticks(host);
     dropPongs(live);
-    await pingNow(host, () => skip(40_000));
-    await tick(2);
+    pingNow(host, () => skip(40_000));
+    idle(host).tick();
     expect(live.core.failed).toBeFalsy();
     // Steps short enough not to read as another freeze, past the ping's 5 s.
-    skip(2_000);
-    await tick(1);
-    skip(2_000);
-    await vi.waitFor(() => expect(live.core.failed).toBeTruthy(), { timeout: 5000 });
+    for (let step = 0; step < 3; step++) {
+      skip(2_000);
+      idle(host).tick();
+    }
+    expect(live.core.failed).toBeTruthy();
   });
 }, 60000);
 
 it("without a freeze, an unanswered ping still fails the host at its deadline", async () => {
   await withFrozenClock(async ({ host, skip }) => {
     const live = internals(host).live;
-    const tick = ticks(host);
     dropPongs(live);
-    await pingNow(host);
-    // Steps short enough to be a late answer, never a frozen runtime: together with the ticks they pass the 5 s.
-    skip(2_000);
-    await tick(1);
+    pingNow(host);
+    // Steps short enough to be a late answer, never a frozen runtime: the third passes the 5 s.
+    for (let step = 0; step < 2; step++) {
+      skip(2_000);
+      idle(host).tick();
+    }
     expect(live.core.failed).toBeFalsy();
     skip(2_000);
-    // The next tick or so judges it; counting each step as one tick would take three more.
-    await vi.waitFor(() => expect(live.core.failed).toBeTruthy(), { timeout: 2000 });
+    idle(host).tick();
+    expect(live.core.failed).toBeTruthy();
   });
 }, 60000);
 
 it("a parked host woken after a long gap serves its first call", async () => {
-  await withFrozenClock(async ({ runtime, skip, setMinutes, allParked, launches, hosts }) => {
-    setMinutes(SHORT);
-    await allParked();
+  await withFrozenClock(async ({ runtime, skip, launches, hosts }) => {
+    await park(hosts);
     const wakes = launches();
     skip(600_000);
     await useCommand(runtime, "after-gap");
@@ -323,13 +317,22 @@ it("a parked host woken after a long gap serves its first call", async () => {
 
 it("a sleep does not count toward the idle stop, and awake time still ends the window", async () => {
   await withFrozenClock(async ({ host, skip, setMinutes }) => {
-    const tick = ticks(host);
+    await vi.waitFor(() => expect(idle(host).busy()).toBe(false));
     // Twelve seconds of awake time; ten minutes of sleep must not end it.
     setMinutes(0.2);
-    await tick(1);
+    idle(host).lastBusy = idle(host).clock.now();
     skip(600_000);
-    await tick(2);
-    expect(host.isParked).toBe(false);
-    await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 20000 });
+    idle(host).tick();
+    expect(asleep(host)).toBe(false);
+    const awake = (steps: number) => {
+      for (let step = 0; step < steps; step++) {
+        skip(2_000);
+        idle(host).tick();
+      }
+    };
+    awake(4);
+    expect(asleep(host)).toBe(false);
+    awake(2);
+    expect(asleep(host)).toBe(true);
   });
 }, 60000);

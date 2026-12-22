@@ -48,7 +48,7 @@ type Fixture = Parameters<Parameters<typeof managedFixture>[0]>[0];
 /**
  * Installs a single-writer package, then a second window selects a copied profile whose host start
  * is held, so a background session refresh holds activation while `act` runs in the first window. The held start opens on the first
- * refusal, or after a second so that an action that waits still finishes; `act` gets which it was.
+ * refusal, or once the runtime holds the request of an action that waits; `act` gets which it was.
  */
 async function duringSessionSwitch<T>(
   prepare: (peer: Peer, fixture: Fixture) => Promise<T>,
@@ -66,7 +66,7 @@ async function duringSessionSwitch<T>(
         started.push(host);
         return host;
       });
-      let opener = "timer";
+      let opener = "nothing";
       // Finds the runtime's registry; its own spy then sees the switch's refusals.
       const holds = vi.spyOn(PluginGenerationRegistry.prototype, "holdActivation");
       let hold: { mockRestore(): void } | undefined;
@@ -111,12 +111,18 @@ async function duringSessionSwitch<T>(
         await switcher.openWorkspace();
         await switcher.selectProfile(copied.profile.id);
         await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2), { timeout: 10000 });
-        const opening = setTimeout(starting.open, 1000);
-        try {
-          await act(createPluginClient(client, portableContributionMode), prepared, () => opener);
-        } finally {
-          clearTimeout(opening);
-        }
+        const acting = act(
+          createPluginClient(client, portableContributionMode),
+          prepared,
+          () => opener,
+        );
+        // Answered after the runtime has read the action's request, so the start opens with it waiting.
+        const other = createPluginClient(second, portableContributionMode);
+        await other.listPlugins();
+        await other.listPlugins();
+        if (opener === "nothing") opener = "barrier";
+        starting.open();
+        await acting;
       } finally {
         hold?.mockRestore();
         holds.mockRestore();

@@ -17,10 +17,9 @@ import type {
 } from "../../../../packages/protocol/src/plugin-host-contract.ts";
 import { startWakeHost, type WakeViews } from "../../../../packages/runtime/src/wake/host.ts";
 import { fakeTimers } from "../wake/testing.ts";
+import { idle, park } from "./plugin-host-idle.fixture.ts";
 import type { ClientSubmitResult } from "../../../../packages/runtime/src/sessions/client-submit.ts";
 
-// idleStopMinutes is in minutes; a quiet host is checked once a second.
-const SHORT = 0.0005;
 type Internals = {
   input: { readonly instance: { readonly profileId: string } };
   launch: (...args: unknown[]) => unknown;
@@ -124,10 +123,7 @@ async function withParkedHooks(
             bindRequestTransforms(admitted, runtime.dispatcher);
             return admitted;
           },
-          parked: () =>
-            vi.waitFor(() => expect(hosts.every((item) => item.isParked)).toBe(true), {
-              timeout: 8000,
-            }),
+          parked: () => park(hosts),
         });
       },
       false,
@@ -138,7 +134,7 @@ async function withParkedHooks(
       false,
       false,
       undefined,
-      { idleStopMinutes: () => SHORT },
+      { idleStopMinutes: () => 1 },
       {
         contributions: [
           hook("tag", "message.before_request"),
@@ -155,6 +151,7 @@ async function withParkedHooks(
     );
   } finally {
     started.mockRestore();
+    vi.restoreAllMocks();
   }
 }
 
@@ -196,15 +193,17 @@ it("a gate whose host cannot be woken refuses the call and a message hook stops 
   });
 }, 60000);
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** The wake takes `ms` before the worker starts, as a slow machine would. */
+/** The wake takes `ms` of clock time before the worker starts, as a slow machine would. */
 function slowWake(host: ProcessPluginHost, ms: number) {
+  const real = performance.now.bind(performance);
+  let skipped = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => real() + skipped);
   const resume = internals(host).resume.bind(host);
   vi.spyOn(internals(host), "resume").mockImplementation(async () => {
-    await sleep(ms);
+    skipped += ms;
     return resume();
   });
+  // Restored only after the fixture closes: a host clock must not step backwards.
 }
 
 it("a gate still waiting for the wake when its deadline passes refuses the call at the deadline", async () => {
@@ -227,7 +226,10 @@ it("a gate still waiting for the wake when its deadline passes refuses the call 
 it("wake time is spent from the hook's own deadline, not added to it", async () => {
   await withParkedHooks(async ({ host, dispatcher, reference, parked }) => {
     await parked();
-    slowWake(host, 1000);
+    slowWake(host, 40_000);
+    const dispatch = vi
+      .spyOn(internals(host), "invokeHandler")
+      .mockResolvedValue({ status: "cancelled" });
     const scope = {
       ...identity,
       profileId: "profile",
@@ -236,7 +238,7 @@ it("wake time is spent from the hook's own deadline, not added to it", async () 
       runId: "run",
       operationId: "op",
     } as unknown as PluginHostScope;
-    // The hook holds its answer for 3 s; it has 1.5 s in all, of which the wake takes 1 s.
+    // 60 s in all, of which the wake takes 40 s.
     const input = {
       phase: "model.before_request",
       scope,
@@ -244,8 +246,7 @@ it("wake time is spent from the hook's own deadline, not added to it", async () 
       requestId: "r",
       instructions: ["Hold."],
     } as unknown as PluginHostJson;
-    const started = performance.now();
-    const outcome = await dispatcher.invokeCustomization(
+    await dispatcher.invokeCustomization(
       reference("hold"),
       input,
       owner,
@@ -253,10 +254,10 @@ it("wake time is spent from the hook's own deadline, not added to it", async () 
       "transform",
       undefined,
       undefined,
-      1500,
+      60_000,
     );
-    expect(outcome.status).not.toBe("completed");
-    expect(performance.now() - started).toBeLessThan(2100);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0]?.[4]).toBeLessThanOrEqual(20_000);
   });
 }, 60000);
 
@@ -349,7 +350,8 @@ it("a refused send fails the call plainly, holds nothing and leaves the host ser
     const clock = internals(host).clock;
     const now = clock.now.bind(clock);
     const jumped = vi.spyOn(clock, "now").mockImplementation(() => now() + 130000);
-    await vi.waitFor(() => expect(jumped).toHaveBeenCalled(), { timeout: 5000 });
+    idle(host).tick();
+    expect(jumped).toHaveBeenCalled();
     expect(internals(host).core.failed).toBe(false);
     const tagged = await transformRequestMessages(admit("tag"), "request", messages);
     expect(tagged.messages[0]?.text).toBe("hi\n[message-tag]");

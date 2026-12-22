@@ -13,6 +13,12 @@ import {
   PrivateEffectState,
 } from "../../../../packages/runtime/src/plugins/effects.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
+import {
+  activateLocalGraph,
+  type LocalActivationInput,
+} from "../../../../packages/runtime/src/plugins/activation.ts";
+import { InstallReceiptStore } from "../../../../packages/runtime/src/plugins/install-receipts.ts";
+import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import { RuntimeFileExecutionOwner } from "../../../../packages/runtime/src/sessions/file-execution.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
@@ -88,23 +94,41 @@ it("names a refused plugin by its display name", async () => {
 
 it("runs every enabled plugin when a profile enables more than 64", async () => {
   await managedFixture(
-    async ({ management, runtime, artifactPath, sha256, profiles, replacement }) => {
+    async ({ runtime, workspace, stateDirectory, artifactPath, profiles, replacement }) => {
       const profile = profiles[0];
       if (!profile) throw new Error("profile missing");
       profiles.splice(1);
-      // A refresh needs twice this many hosts at once.
       const packageIds = ["managed", ...Array.from({ length: 64 }, (_, index) => `fill${index}`)];
-      for (const packageId of packageIds) {
-        const artifact =
-          packageId === "managed" ? { artifactPath, sha256 } : replacement(packageId);
-        const review = await management.review("user", artifact.artifactPath, artifact.sha256);
-        await management.approve("user", review.reviewId, profile.profileId);
-      }
+      // Installed in one graph: approving them one at a time re-activates every earlier package.
+      const store = new InstallReceiptStore({ stateDirectory, workspaceDirectory: workspace });
+      const packages = packageIds.map((packageId) => {
+        const artifact = replacement(packageId);
+        const manifest = JSON.parse(
+          readFileSync(join(artifactPath, "..", "source", "plugin-manifest.json"), "utf8"),
+        ) as PluginManifest;
+        const review = { manifest, sha256: artifact.sha256 };
+        return {
+          artifactPath: artifact.artifactPath,
+          review,
+          approvalReceipt: store.approve(review, "private-user"),
+        };
+      });
+      const { host } = runtime as unknown as {
+        host: { activation: Omit<LocalActivationInput, "packages" | "requested"> };
+      };
+      const activated = await activateLocalGraph(store, {
+        ...host.activation,
+        packages,
+        requested: packages.map(({ review }) => review.manifest.identity),
+      });
+      store.acknowledge(activated.transactionId);
       profile.packages.push(
         ...packageIds
           .slice(1)
           .map((packageId) => ({ origin: "fixture", packageId, enabled: true })),
       );
+      // Enabled only now: 65 hosts already running beside their replacements would pass the
+      // 128 observer subscriptions the runtime holds.
       await runtime.refresh();
       const commands = runtime.dispatcher
         .discover({ profileId: "profile" })
@@ -468,7 +492,7 @@ it("uninstall keeps data for reinstall and purge waits for removal then deletes 
             instanceId: `instance-${index}`,
             occurrenceId,
             effect,
-            remainingMs: 1000,
+            remainingMs: 10000,
           }),
         );
       };

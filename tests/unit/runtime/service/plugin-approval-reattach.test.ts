@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
 import { notification } from "../../../helpers/service-provider-rpc.ts";
@@ -11,6 +11,7 @@ import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope
 import { openPrivateProfileStore } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import { workspaceProfileSelection } from "../../../../packages/runtime/src/profiles/workspace-selection.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import { HostToolRegistry } from "../../../../packages/runtime/src/host-tools/registry.ts";
 
 /** A model that calls the package tool once, then ends its turn. */
 function toolCallingModel(toolDescription: string): typeof fetch {
@@ -179,10 +180,10 @@ async function leaveWhileWaiting(
   approvalUnattendedMs: number,
   check: (ctx: {
     app: Awaited<ReturnType<typeof startPrivateRuntimeApplication>>;
-    idle: Promise<"idle">;
+    /** "idle" once the runtime has said it may exit, "alive" until then. */
+    state: () => Promise<"idle" | "alive">;
     original: PluginApproval;
     connect: (id: string) => ReturnType<typeof connectPrivateLocalService>;
-    leftAt: number;
   }) => Promise<void>,
 ): Promise<void> {
   await managedFixture(
@@ -224,11 +225,32 @@ async function leaveWhileWaiting(
           );
           const original = await waiting;
           const idle = app.waitForIdle().then(() => "idle" as const);
-          const leftAt = Date.now();
+          // The idle and unattended timers run on a clock the test drives.
+          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+          const detached = new Promise<void>((resolve) => {
+            const closed: (this: HostToolRegistry, connectionId: string) => void = Reflect.get(
+              HostToolRegistry.prototype,
+              "connectionClosed",
+            );
+            vi.spyOn(HostToolRegistry.prototype, "connectionClosed").mockImplementationOnce(
+              function (this: HostToolRegistry, connectionId) {
+                closed.call(this, connectionId);
+                resolve();
+              },
+            );
+          });
           await first.close();
-          await check({ app, idle, original, connect, leftAt });
+          await detached;
+          await check({
+            app,
+            state: () => Promise.race([idle, Promise.resolve("alive" as const)]),
+            original,
+            connect,
+          });
           await app.stopActiveWork();
         } finally {
+          vi.useRealTimers();
+          vi.restoreAllMocks();
           await first.close();
           await app.close();
         }
@@ -241,24 +263,21 @@ async function leaveWhileWaiting(
   );
 }
 
-const within = <T>(promise: Promise<T>, ms: number) =>
-  Promise.race([
-    promise,
-    new Promise<"alive">((resolve) => setTimeout(() => resolve("alive"), ms)),
-  ]);
-
 it("a package tool waiting for approval outlives the client and the idle timeout for the unattended window, then the runtime exits", async () => {
-  await leaveWhileWaiting(1500, async ({ idle, leftAt }) => {
+  await leaveWhileWaiting(1500, async ({ state }) => {
     // The idle timeout (100 ms) passes while the window (1.5 s) still holds the run.
-    expect(await within(idle, 900)).toBe("alive");
-    expect(await within(idle, 3000)).toBe("idle");
-    expect(Date.now() - leftAt).toBeGreaterThanOrEqual(1500);
+    await vi.advanceTimersByTimeAsync(1599);
+    expect(await state()).toBe("alive");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await state()).toBe("idle");
   });
 }, 60000);
 
 it("a client that returns inside the unattended window is shown the pending approval again", async () => {
-  await leaveWhileWaiting(1500, async ({ idle, original, connect }) => {
-    expect(await within(idle, 600)).toBe("alive");
+  await leaveWhileWaiting(1500, async ({ state, original, connect }) => {
+    await vi.advanceTimersByTimeAsync(600);
+    expect(await state()).toBe("alive");
+    vi.useRealTimers();
     const second = await connect("second");
     try {
       const peer = createRemoteProfilePeer(second);
@@ -272,7 +291,8 @@ it("a client that returns inside the unattended window is shown the pending appr
 }, 60000);
 
 it("a window of 0 waits for the approval for ever", async () => {
-  await leaveWhileWaiting(0, async ({ idle }) => {
-    expect(await within(idle, 1500)).toBe("alive");
+  await leaveWhileWaiting(0, async ({ state }) => {
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await state()).toBe("alive");
   });
 }, 60000);

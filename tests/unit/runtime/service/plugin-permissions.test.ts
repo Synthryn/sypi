@@ -468,7 +468,7 @@ it("declared effects require current grants for the original profile and ceiling
         {
           request: {
             method: "host.effect.admit",
-            params: { remainingMs: 1000, effect: { kind: "state.read", key: "control" } },
+            params: { remainingMs: 10000, effect: { kind: "state.read", key: "control" } },
           },
         },
         {
@@ -872,6 +872,12 @@ it("upgrade migration enables the selected unbound fallback rather than the firs
   );
 });
 
+type RetainingHost = {
+  retainOccurrence: () => void;
+  tick: () => void;
+  core: { occurrences: Map<string, { deadline: number }> };
+};
+
 it("profile refresh retains pending parent tools and child bindings while retiring obsolete hosts", async () => {
   await managedFixture(
     async ({
@@ -969,11 +975,15 @@ it("profile refresh retains pending parent tools and child bindings while retiri
       const started = vi.spyOn(ProcessPluginHost, "start");
       runtime.dispatcher.setToolDeadlines({
         ...DEFAULT_TOOL_DEADLINES,
-        toolMs: 4000,
-        userWaitMs: 4000,
+        toolMs: 600_000,
+        userWaitMs: 600_000,
       });
       const shutdown = vi.spyOn(ProcessPluginHost.prototype, "shutdown");
       const observations = vi.spyOn(ProcessPluginHost.prototype, "observe");
+      const retaining = vi.spyOn(
+        ProcessPluginHost.prototype as unknown as RetainingHost,
+        "retainOccurrence",
+      );
       try {
         const [tool] = selectPluginTools({
           dispatcher: runtime.dispatcher,
@@ -1015,7 +1025,11 @@ it("profile refresh retains pending parent tools and child bindings while retiri
         releaseChild = undefined;
         releaseParent();
         for (let index = 0; index < 3; index++) await runtime.refresh();
-        // Completed tool occurrences retain effect authority until their (shortened) deadline.
+        // Completed tool occurrences retain effect authority until their deadline: end it now.
+        for (const host of new Set(retaining.mock.contexts as unknown as RetainingHost[])) {
+          for (const occurrence of host.core.occurrences.values()) occurrence.deadline = 0;
+          host.tick();
+        }
         await vi.waitFor(
           () => expect(shutdown.mock.calls.length).toBe(started.mock.calls.length - 1),
           { timeout: 9000 },
@@ -1055,6 +1069,7 @@ it("profile refresh retains pending parent tools and child bindings while retiri
         capturing.mockRestore();
         started.mockRestore();
         shutdown.mockRestore();
+        retaining.mockRestore();
         observations.mockRestore();
       }
     },

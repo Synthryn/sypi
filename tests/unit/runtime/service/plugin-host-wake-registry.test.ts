@@ -6,6 +6,7 @@ import {
   type Context,
   type Launched,
 } from "../../../helpers/idle-hosts.ts";
+import { park } from "./plugin-host-idle.fixture.ts";
 import { answerHostRequest } from "../../../../packages/runtime/src/plugins/process-host-requests.ts";
 import { processPlacement } from "../../../../packages/runtime/src/plugins/placement.ts";
 import type { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
@@ -54,8 +55,8 @@ const invoke = (runtime: Context["runtime"], submissionId: string) => {
 };
 
 it("a woken plugin registers though another plugin left the registry since it was started", async () => {
-  await withIdleHosts({}, async ({ hosts, runtime, allParked }) => {
-    await allParked();
+  await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime }) => {
+    await park(hosts);
     let moved = 0;
     onWake(hosts, (host, live) => {
       // Another plugin's host is retired while this worker boots, as a folder release does.
@@ -72,8 +73,8 @@ it("a woken plugin registers though another plugin left the registry since it wa
 }, 60000);
 
 it("a woken plugin whose own registration was retired while it booted fails to wake", async () => {
-  await withIdleHosts({}, async ({ hosts, runtime, allParked }) => {
-    await allParked();
+  await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime }) => {
+    await park(hosts);
     let retired = 0;
     onWake(hosts, (host, live) => {
       // This package's own instance is replaced (an update or re-review) before it describes.
@@ -86,8 +87,8 @@ it("a woken plugin whose own registration was retired while it booted fails to w
 }, 60000);
 
 it("a woken plugin presenting a revision it was never given fails to wake", async () => {
-  await withIdleHosts({}, async ({ hosts, runtime, allParked }) => {
-    await allParked();
+  await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime }) => {
+    await park(hosts);
     for (const host of hosts) {
       const input = internals(host).input as unknown as { placement?: typeof processPlacement };
       const placement = input.placement ?? processPlacement;
@@ -110,8 +111,8 @@ it("a woken plugin presenting a revision it was never given fails to wake", asyn
 
 it("only the first description may present the start revision after the registry moved", async () => {
   let held = false;
-  await withIdleHosts({ holds: () => held }, async ({ hosts, runtime, allParked }) => {
-    await allParked();
+  await withIdleHosts({ minutes: () => 1, holds: () => held }, async ({ hosts, runtime }) => {
+    await park(hosts);
     // Woken, the worker stays up so a refusal can only come from the description itself.
     held = true;
     const woken: { host: ProcessPluginHost; live: Launched; revision: string }[] = [];
@@ -151,8 +152,8 @@ it("only the first description may present the start revision after the registry
 }, 60000);
 
 it("a call that arrives while a woken plugin still registers waits for it", async () => {
-  await withIdleHosts({}, async ({ hosts, runtime, allParked }) => {
-    await allParked();
+  await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime }) => {
+    await park(hosts);
     let late: ReturnType<typeof invoke> | undefined;
     onWake(hosts, (_host, live) => {
       const ready = live.model.ready.bind(live.model);

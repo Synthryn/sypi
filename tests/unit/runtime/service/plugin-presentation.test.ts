@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it, vi } from "vitest";
+import { expect, it, vi, type MockInstance } from "vitest";
 import {
   portableContributionMode,
   type ContributionMode,
@@ -45,7 +45,11 @@ import {
 import * as journalStorage from "../../../../packages/runtime/src/storage/journal.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeSnapshot } from "../../../../packages/runtime/src/service/application/types.ts";
-import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import {
+  connectPrivateLocalService,
+  type PrivateLocalConnection,
+} from "../../../../packages/client/src/local-connection.ts";
+import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
 import {
   encodeRpcRequest,
@@ -187,7 +191,7 @@ it("portable action consumes current attachment binding and fences replaced view
       const admitted = ledger.admit({
         instanceId: instance.instanceId,
         occurrenceId,
-        remainingMs: 1000,
+        remainingMs: 10000,
         effect: {
           kind: "presentation.publish",
           registrationId: record.registrationId,
@@ -222,7 +226,7 @@ it("portable action consumes current attachment binding and fences replaced view
           occurrenceId,
           actionId: admitted.actionId,
           actionRevision: admitted.actionRevision,
-          remainingMs: 1000,
+          remainingMs: 10000,
         }),
       ).toMatchObject({ status: "completed" });
     };
@@ -402,10 +406,15 @@ it.each(["refresh", "drain"] as const)(
           .spyOn(ProcessPluginHost.prototype, "viewAction")
           .mockImplementation(async (params) => {
             // Production callbacks capture the rebuilt scope against the admitted operation first.
-            runtime.dispatcher.captureOccurrence(retained, params.scope, performance.now() + 1000, {
-              permissionMode: "declared",
-              requestedCapabilities: ["presentation.publish"],
-            });
+            runtime.dispatcher.captureOccurrence(
+              retained,
+              params.scope,
+              performance.now() + 10000,
+              {
+                permissionMode: "declared",
+                requestedCapabilities: ["presentation.publish"],
+              },
+            );
             finish({ status: "completed", output: null });
             return {
               instanceId: params.instanceId,
@@ -466,7 +475,7 @@ it.each(["refresh", "drain"] as const)(
             const admitted = ledger.admit({
               instanceId: instance.instanceId,
               occurrenceId,
-              remainingMs: 1000,
+              remainingMs: 10000,
               effect: {
                 kind: "presentation.publish",
                 registrationId: view.registrationId,
@@ -500,7 +509,7 @@ it.each(["refresh", "drain"] as const)(
                 occurrenceId,
                 actionId: admitted.actionId,
                 actionRevision: admitted.actionRevision,
-                remainingMs: 1000,
+                remainingMs: 10000,
               }),
             ).toMatchObject({ status: "completed" });
           };
@@ -699,7 +708,18 @@ it("production observation publications retain the owner's edited admitted confi
     });
   });
 });
-it("empty authenticated runtime streams first installation and fresh configuration without replay", async () => {
+async function withEmptyRuntime(
+  check: (context: {
+    client: PrivateLocalConnection;
+    identity: EventHistoryIdentity;
+    profileId: string;
+    publish: MockInstance<PluginEventPublisher["publish"]>;
+    assertLifecycle: (active: boolean) => void;
+    submitCore: () => Promise<void>;
+    artifactPath: string;
+    sha256: string;
+  }) => Promise<void>,
+) {
   await managedFixture(async ({ workspace, artifactPath, sha256 }) => {
     mkdirSync(join(workspace, "..", "application-state"), { mode: 0o700 });
     let openedJournal!: QueueJournal;
@@ -766,8 +786,6 @@ it("empty authenticated runtime streams first installation and fresh configurati
         credentialPath: application.credentialPaths.user,
         clientInstanceId: "first-install",
       });
-      const invoke = vi.spyOn(PluginCommandDispatcher.prototype, "invoke");
-      let unsubscribe: (() => Promise<void>) | undefined;
       try {
         const opened = parseRpcEnvelope(
           await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
@@ -776,7 +794,6 @@ it("empty authenticated runtime streams first installation and fresh configurati
         const snapshot = opened.result as unknown as PrivateRuntimeSnapshot;
         const replay = replayEventProjection(new TextEncoder().encode(snapshot.frame), []);
         if (replay.status !== "applied") throw new Error("snapshot invalid");
-        const identity = replay.projection.identity;
         const assertLifecycle = (active: boolean) => {
           const methods = [
             Reflect.get(openedJournal, "recordIntent"),
@@ -822,93 +839,17 @@ it("empty authenticated runtime streams first installation and fresh configurati
           expect(await terminal).toMatchObject({ status: "completed", text: "core-answer" });
           detach();
         };
-        assertLifecycle(false);
-        await submitCore();
-        expect(publish.mock.calls.some(([value]) => value.event.context.kind === "session")).toBe(
-          false,
-        );
-        const peer = createPluginClient(client, portableContributionMode);
-        const replacements: PublicResult<"client.contributions.snapshot">[] = [];
-        unsubscribe = await peer.subscribeContributions(
-          { attachmentId: "first-attachment", identity, afterCursor: "0" },
-          (replacement) => replacements.push(replacement),
-          (error) => {
-            throw error;
-          },
-        );
-        expect(replacements[0]?.snapshot.records).toEqual([]);
-        const review = await peer.reviewPlugin(artifactPath, sha256);
-        await peer.approvePlugin(review.reviewId);
-        assertLifecycle(true);
-        expect(publish.mock.calls.some(([value]) => value.event.phase === "session.opened")).toBe(
-          true,
-        );
-        await submitCore();
-        await vi.waitFor(() =>
-          expect(
-            replacements
-              .at(-1)
-              ?.snapshot.records.map(({ descriptor }) => descriptor.kind)
-              .toSorted(),
-          ).toEqual(["command", "observer", "view"]),
-        );
-        const prior = replacements.at(-1);
-        if (!prior) throw new Error("replacement missing");
-        const edited = parseRpcEnvelope(
-          await client.sendFrame(
-            encodeRpcRequest("client.skills.settings.set", "edit", {
-              scope: "global",
-              expectedRevision: 0,
-              selectedSkillIds: ["fixture-skill"],
-            }),
-          ),
-        );
-        expect(edited, JSON.stringify(edited)).toMatchObject({
-          kind: "response",
-          result: { status: "updated" },
+        await check({
+          client,
+          identity: replay.projection.identity,
+          profileId: snapshot.profile.id,
+          publish,
+          assertLifecycle,
+          submitCore,
+          artifactPath,
+          sha256,
         });
-        await vi.waitFor(() =>
-          expect(replacements.at(-1)?.snapshot.configRevision).not.toBe(
-            prior.snapshot.configRevision,
-          ),
-        );
-        expect(invoke).not.toHaveBeenCalled();
-        const latest = replacements.at(-1);
-        const record = latest?.snapshot.records.find(
-          ({ descriptor }) => descriptor.kind === "command",
-        );
-        if (!latest || !record) throw new Error("command missing");
-        expect(
-          await peer.invokePluginCommand({
-            attachmentId: "first-attachment",
-            command: { registrationId: record.registrationId, expectedRevision: record.revision },
-            profileId: snapshot.profile.id,
-            expectedConfigRevision: latest.snapshot.configRevision,
-            submissionId: "explicit-command",
-            arguments: null,
-          }),
-        ).toMatchObject({ status: "admitted" });
-        expect(invoke).toHaveBeenCalledTimes(1);
-        const restored = parseRpcEnvelope(
-          await client.sendFrame(
-            encodeRpcRequest("client.skills.settings.set", "restore-skills", {
-              scope: "global",
-              expectedRevision: 1,
-              selectedSkillIds: [],
-            }),
-          ),
-        );
-        expect(restored).toMatchObject({ kind: "response", result: { status: "updated" } });
-        expect(await peer.removePlugin("fixture", "managed", "drain", true)).toMatchObject({
-          status: "removed",
-        });
-        assertLifecycle(false);
-        publish.mockClear();
-        await submitCore();
-        expect(publish).not.toHaveBeenCalled();
       } finally {
-        invoke.mockRestore();
-        await unsubscribe?.();
         await client.close();
         await application.close();
         open.mockRestore();
@@ -916,6 +857,102 @@ it("empty authenticated runtime streams first installation and fresh configurati
         publish.mockRestore();
       }
     });
+  });
+}
+
+it("empty authenticated runtime streams first installation and fresh configuration without replay", async () => {
+  await withEmptyRuntime(async (context) => {
+    const { client, identity, profileId, publish, submitCore, artifactPath, sha256 } = context;
+    context.assertLifecycle(false);
+    await submitCore();
+    expect(publish.mock.calls.some(([value]) => value.event.context.kind === "session")).toBe(
+      false,
+    );
+    const invoke = vi.spyOn(PluginCommandDispatcher.prototype, "invoke");
+    const peer = createPluginClient(client, portableContributionMode);
+    const replacements: PublicResult<"client.contributions.snapshot">[] = [];
+    const unsubscribe = await peer.subscribeContributions(
+      { attachmentId: "first-attachment", identity, afterCursor: "0" },
+      (replacement) => replacements.push(replacement),
+      (error) => {
+        throw error;
+      },
+    );
+    try {
+      expect(replacements[0]?.snapshot.records).toEqual([]);
+      const review = await peer.reviewPlugin(artifactPath, sha256);
+      await peer.approvePlugin(review.reviewId);
+      context.assertLifecycle(true);
+      expect(publish.mock.calls.some(([value]) => value.event.phase === "session.opened")).toBe(
+        true,
+      );
+      await submitCore();
+      await vi.waitFor(() =>
+        expect(
+          replacements
+            .at(-1)
+            ?.snapshot.records.map(({ descriptor }) => descriptor.kind)
+            .toSorted(),
+        ).toEqual(["command", "observer", "view"]),
+      );
+      const prior = replacements.at(-1);
+      if (!prior) throw new Error("replacement missing");
+      const edited = parseRpcEnvelope(
+        await client.sendFrame(
+          encodeRpcRequest("client.skills.settings.set", "edit", {
+            scope: "global",
+            expectedRevision: 0,
+            selectedSkillIds: ["fixture-skill"],
+          }),
+        ),
+      );
+      expect(edited, JSON.stringify(edited)).toMatchObject({
+        kind: "response",
+        result: { status: "updated" },
+      });
+      await vi.waitFor(() =>
+        expect(replacements.at(-1)?.snapshot.configRevision).not.toBe(
+          prior.snapshot.configRevision,
+        ),
+      );
+      expect(invoke).not.toHaveBeenCalled();
+      const latest = replacements.at(-1);
+      const record = latest?.snapshot.records.find(
+        ({ descriptor }) => descriptor.kind === "command",
+      );
+      if (!latest || !record) throw new Error("command missing");
+      expect(
+        await peer.invokePluginCommand({
+          attachmentId: "first-attachment",
+          command: { registrationId: record.registrationId, expectedRevision: record.revision },
+          profileId,
+          expectedConfigRevision: latest.snapshot.configRevision,
+          submissionId: "explicit-command",
+          arguments: null,
+        }),
+      ).toMatchObject({ status: "admitted" });
+      expect(invoke).toHaveBeenCalledTimes(1);
+    } finally {
+      invoke.mockRestore();
+      await unsubscribe();
+    }
+  });
+});
+
+it("removing the only installed package returns core turns to publishing nothing", async () => {
+  await withEmptyRuntime(async (context) => {
+    const { client, publish, submitCore, artifactPath, sha256 } = context;
+    const peer = createPluginClient(client, portableContributionMode);
+    const review = await peer.reviewPlugin(artifactPath, sha256);
+    await peer.approvePlugin(review.reviewId);
+    context.assertLifecycle(true);
+    expect(await peer.removePlugin("fixture", "managed", "drain", true)).toMatchObject({
+      status: "removed",
+    });
+    context.assertLifecycle(false);
+    publish.mockClear();
+    await submitCore();
+    expect(publish).not.toHaveBeenCalled();
   });
 });
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { requestGenerateContent } from "../../../../packages/runtime/src/providers/_dialects/generate-content.ts";
 import { parseProviderAuthResult } from "../../../../packages/protocol/src/provider-auth-contract.ts";
 import { FAR, setup, signIn, sseOf, type Box } from "./host-accounts-fixtures.ts";
@@ -154,10 +154,12 @@ describe("sign-in catalogue and pause", () => {
   });
 
   it("pauses the account for the time the host's 429 states", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const box = setup(() => new Response("{}", { status: 429, headers: { "retry-after": "40" } }));
     await send(box, "google-gemini-cli", "gemini-2.5-pro");
     const [pause] = box.accounts.pause.pauses();
     expect(pause?.key).toContain("google-gemini-cli");
     expect(Date.parse(pause?.resetsAt ?? "") - Date.now()).toBeGreaterThan(30_000);
+    vi.useRealTimers();
   });
 });

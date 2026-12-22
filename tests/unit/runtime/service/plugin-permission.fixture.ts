@@ -110,7 +110,7 @@ export async function readState(window: Window) {
       arguments: {
         request: {
           method: "host.effect.admit",
-          params: { remainingMs: 1000, effect: { kind: "state.read", key: "control" } },
+          params: { remainingMs: 10000, effect: { kind: "state.read", key: "control" } },
         },
       },
     });

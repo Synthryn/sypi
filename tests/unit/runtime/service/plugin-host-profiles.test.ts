@@ -48,7 +48,11 @@ it("only the hosted profile runs plugin hosts; moving the selection moves them",
       await runtime.refresh({ retainUnchangedHosts: true });
       expect(commands(runtime, "other").length).toBeGreaterThan(0);
       await vi.waitFor(() => expect(commands(runtime, "profile")).toEqual([]));
-      await vi.waitFor(() => expect(instances()).toBe(1));
+      const left = started.mock.results[0]?.value as Promise<ProcessPluginHost>;
+      await (
+        await left
+      ).completed;
+      expect(instances()).toBe(1);
 
       // Refreshing again with nothing changed starts nothing.
       await runtime.refresh({ retainUnchangedHosts: true });
@@ -91,38 +95,15 @@ it("a finished command holds no generation lease until its deadline", async () =
   });
 }, 30000);
 
-/** Ten times the slowest retire measured under load (about 2 s); reaching it means a host never retired. */
-const RETIRE_DEADLINE_MS = 20_000;
-// Enough profile hops that one leaked host per hop would pile up well past a single host.
-const HOPS = 130;
+// A leaked host per hop shows after one; three prove a chain of copies of copies.
+const HOPS = 3;
 
-/** Waits for the switch to start its host, then for every earlier host's process to finish retiring. */
-async function retirePrevious(
-  started: { mock: { calls: unknown[]; results: { value: unknown }[] } },
-  before: number,
-): Promise<void> {
-  await vi.waitFor(() => expect(started.mock.calls.length).toBeGreaterThan(before), {
-    timeout: RETIRE_DEADLINE_MS,
-  });
+/** Resolves once every host before the newest one has retired its process. */
+async function retirePrevious(started: { mock: { results: { value: unknown }[] } }) {
   const hosts = await Promise.all(
     started.mock.results.map(({ value }) => value as Promise<ProcessPluginHost>),
   );
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () =>
-        reject(new Error(`an earlier plugin host did not retire within ${RETIRE_DEADLINE_MS} ms`)),
-      RETIRE_DEADLINE_MS,
-    );
-  });
-  try {
-    await Promise.race([
-      Promise.all(hosts.slice(0, -1).map(({ completed }) => completed)),
-      deadline,
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+  await Promise.all(hosts.slice(0, -1).map(({ completed }) => completed));
 }
 
 it("new sessions keep one host per package and the plugin approvals of their profile", async () => {
@@ -173,12 +154,13 @@ it("new sessions keep one host per package and the plugin approvals of their pro
           })) as { result: { status: string; profile: { id: string } } };
           expect(copied.result.status).toBe("copied");
           current = copied.result.profile.id;
-          const before = started.mock.calls.length;
           await call("client.profile.select", { profileId: current, whileIdle: true });
-          await retirePrevious(started, before);
+          // A review is answered only after the hosts have followed the switch.
+          await peer.reviewPlugin(artifactPath, sha256);
+          expect(started).toHaveBeenCalledTimes(index + 2);
+          await retirePrevious(started);
           expect(instances()).toBe(1);
         }
-        expect(started.mock.calls.length).toBeGreaterThan(HOPS);
         // The session at the end of the chain of copies can still use what the install approved.
         const approved = (profileId: string) => {
           const database = new DatabaseSync(join(stateDirectory, "journal.sqlite"), {
@@ -208,9 +190,6 @@ it("new sessions keep one host per package and the plugin approvals of their pro
     });
   });
 }, 120000);
-
-/** Time for the background pass that follows a session switch. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 400));
 
 it("two sessions of one profile share its plugin host, and leaving one does not retire it", async () => {
   await managedFixture(async ({ workspace, artifactPath, sha256 }) => {
@@ -254,9 +233,10 @@ it("two sessions of one profile share its plugin host, and leaving one does not 
         expect(instances()).toBe(1);
         const second = await call("client.session.create", { profileId });
         expect((second["session"] as ControlObject)["id"]).not.toBe(first);
-        await settle();
+        // A review is answered only after the hosts have followed the switch.
+        await peer.reviewPlugin(artifactPath, sha256);
         await call("client.session.open", { sessionId: first, whileIdle: true });
-        await settle();
+        await peer.reviewPlugin(artifactPath, sha256);
         expect(started).toHaveBeenCalledTimes(1);
         expect(instances()).toBe(1);
       } finally {

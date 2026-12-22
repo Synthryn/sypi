@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { expect, it, vi } from "vitest";
 import { managedPluginToolFixture } from "../../../helpers/plugin-tools.ts";
 import { notification, object } from "../../../helpers/service-provider-rpc.ts";
@@ -293,18 +294,23 @@ it.each([
       expect(requests).toBe(restart ? 2 : 1);
       expect(aborted).toBe(paused);
       if (!fixture.management.remove) throw new Error("removal unavailable");
+      const drains = vi.spyOn(fixture.dispatcher, "settleLoops");
       const removal = fixture.management.remove("fixture", "route", mode, true);
       expect(fixture.dispatcher.discover({ profileId: "profile" })).toEqual([]);
       if (mode === "drain") release();
       if (hold) {
         await finalWrite.reached;
         // The owner still holds its generation lease until that write lands.
+        await vi.waitFor(() => {
+          if (drains.mock.calls.length === 0) throw new Error("removal has not started draining");
+        });
+        const drained = Promise.all(drains.mock.results.map(({ value }) => value as Promise<void>));
         const outcome = await Promise.race([
-          removal,
-          new Promise<"pending">((resolve) => setTimeout(resolve, 500, "pending")),
+          drained.then(() => "drained"),
+          nextTurn().then(() => "held"),
         ]);
-        if (outcome !== "pending")
-          throw new Error("removal finished before the final write landed");
+        if (outcome !== "held")
+          throw new Error("removal finished draining before the final write landed");
         finalWrite.open();
       }
       expect(await removal).toEqual({ status: "removed", remaining: [] });
@@ -319,6 +325,7 @@ it.each([
     } finally {
       finalWrite.open();
       release();
+      vi.restoreAllMocks();
       invoke.mockRestore();
       await client.close();
       await app.close();

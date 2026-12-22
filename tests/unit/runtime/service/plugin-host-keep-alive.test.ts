@@ -1,20 +1,12 @@
 import { expect, it, vi } from "vitest";
-import { SHORT, withIdleHosts as idleHosts, internals } from "../../../helpers/idle-hosts.ts";
+import { withIdleHosts as idleHosts, internals } from "../../../helpers/idle-hosts.ts";
+import { asleep, endIdleWindow, idle, park } from "./plugin-host-idle.fixture.ts";
 import { receiveFrames } from "../../../../packages/runtime/src/plugins/process-host-inbound.ts";
 import type { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 
-/** Hosts that never park until `arm()`: a hold can be taken first, as a plugin does while running. */
-const withIdleHosts = (
-  options: Parameters<typeof idleHosts>[0],
-  check: (
-    context: Parameters<Parameters<typeof idleHosts>[1]>[0] & { arm: () => void },
-  ) => Promise<void>,
-) => {
-  let minutes = 0;
-  return idleHosts({ ...options, minutes: () => minutes }, (context) =>
-    check({ ...context, arm: () => void (minutes = SHORT) }),
-  );
-};
+/** Hosts that park only when a test ends their idle window, so a hold can never race the timer. */
+const withIdleHosts = (check: Parameters<typeof idleHosts>[1]) =>
+  idleHosts({ minutes: () => 1 }, check);
 
 let next = 0;
 /** The plugin's side of a hold request, sent as the worker would write it; returns the response the host wrote. */
@@ -43,87 +35,77 @@ const hold = async (host: ProcessPluginHost, reason = "test") =>
   (await ask(host, "host.keepAlive", { reason }))?.result?.holdId ?? "";
 const release = (host: ProcessPluginHost, holdId: string) =>
   ask(host, "host.keepAlive.release", { holdId });
-/** Outlasts the idle window by two idle checks. */
-async function quiet(host: ProcessPluginHost) {
-  const tick = vi.spyOn(internals(host) as unknown as { tick: () => void }, "tick");
-  await vi.waitFor(() => expect(tick.mock.calls.length).toBeGreaterThanOrEqual(2), {
-    timeout: 8000,
-  });
-  tick.mockRestore();
+/** A host with nothing else to do is still not parked once its idle window ends. */
+async function expectStaysUp(host: ProcessPluginHost) {
+  await vi.waitFor(() => expect(idle(host).busy()).toBe(false));
+  endIdleWindow(host);
+  expect(asleep(host)).toBe(false);
 }
 
 it("a host with a hold stays up, and parks once the hold is released", async () => {
-  await withIdleHosts({}, async ({ hosts, arm }) => {
+  await withIdleHosts(async ({ hosts }) => {
     const host = hosts[0] as ProcessPluginHost;
     const id = await hold(host);
-    arm();
-    await quiet(host);
-    expect(host.isParked).toBe(false);
+    await expectStaysUp(host);
     expect((await release(host, id))?.result?.status).toBe("released");
-    await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 8000 });
+    await park([host]);
   });
 }, 60000);
 
 it("with two holds the host parks only after both are released", async () => {
-  await withIdleHosts({}, async ({ hosts, arm }) => {
+  await withIdleHosts(async ({ hosts }) => {
     const host = hosts[0] as ProcessPluginHost;
     const first = await hold(host);
     const second = await hold(host);
-    arm();
     await release(host, first);
-    await quiet(host);
-    expect(host.isParked).toBe(false);
+    await expectStaysUp(host);
     await release(host, second);
-    await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 8000 });
+    await park([host]);
+    expect(host.isParked).toBe(true);
   });
 }, 60000);
 
 it("releasing twice or an unknown hold is harmless and does not cancel another hold", async () => {
-  await withIdleHosts({}, async ({ hosts, arm }) => {
+  await withIdleHosts(async ({ hosts }) => {
     const host = hosts[0] as ProcessPluginHost;
     const kept = await hold(host);
     const gone = await hold(host);
-    arm();
     await release(host, gone);
     expect((await release(host, gone))?.result?.status).toBe("already-released");
     expect((await release(host, "never-issued"))?.result?.status).toBe("already-released");
-    await quiet(host);
-    expect(host.isParked).toBe(false);
+    await expectStaysUp(host);
     await release(host, kept);
-    await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 8000 });
+    await park([host]);
     // A stray release leaves no negative count: a new hold still holds.
     await internals(host).resume();
     await release(host, "never-issued");
     await hold(host);
-    await quiet(host);
-    expect(host.isParked).toBe(false);
+    await expectStaysUp(host);
   });
 }, 60000);
 
 it("a crash clears holds, and a late release of an old hold leaves the new worker's hold alone", async () => {
-  await withIdleHosts({}, async ({ hosts, runtime, arm }) => {
+  await withIdleHosts(async ({ hosts, runtime }) => {
     const old = hosts[0] as ProcessPluginHost;
     const stale = await hold(old, "old relay");
     expect((await runtime.resources())[0]?.holds).toEqual(["old relay"]);
-    arm();
     const before = hosts.length;
     await (old as unknown as { session: { stop(): Promise<unknown> } }).session.stop();
     await vi.waitFor(() => expect(hosts.length).toBeGreaterThan(before), { timeout: 15000 });
     const fresh = hosts.at(-1) as ProcessPluginHost;
     // The old hold was never released, yet the replacement parks.
-    await vi.waitFor(() => expect(fresh.isParked).toBe(true), { timeout: 10000 });
+    await park([fresh]);
     await internals(fresh).resume();
     expect((await runtime.resources())[0]?.holds).toBeUndefined();
     const current = await hold(fresh);
     expect(current).not.toBe(stale);
     await release(fresh, stale);
-    await quiet(fresh);
-    expect(fresh.isParked).toBe(false);
+    await expectStaysUp(fresh);
   });
 }, 90000);
 
 it("takes any number of holds, lists each reason while open, and parks only once all are released", async () => {
-  await withIdleHosts({}, async ({ hosts, runtime, arm }) => {
+  await withIdleHosts(async ({ hosts, runtime }) => {
     const host = hosts[0] as ProcessPluginHost;
     const reasons = Array.from({ length: 20 }, (_, index) => `listener ${index}`);
     const ids: string[] = [];
@@ -131,22 +113,19 @@ it("takes any number of holds, lists each reason while open, and parks only once
     expect(ids.every((id) => id.length > 0)).toBe(true);
     expect(new Set(ids).size).toBe(20);
     expect((await runtime.resources())[0]?.holds).toEqual(reasons);
-    arm();
     for (const id of ids.slice(0, 19)) await release(host, id);
     expect((await runtime.resources())[0]?.holds).toEqual(["listener 19"]);
-    await quiet(host);
-    expect(host.isParked).toBe(false);
+    await expectStaysUp(host);
     await release(host, ids[19] ?? "");
     expect((await runtime.resources())[0]?.holds).toBeUndefined();
-    await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 8000 });
+    await park([host]);
   });
 }, 60000);
 
 it("answers a release even with every plugin request slot taken, so the host can still park", async () => {
-  await withIdleHosts({}, async ({ hosts, arm }) => {
+  await withIdleHosts(async ({ hosts }) => {
     const host = hosts[0] as ProcessPluginHost;
     const id = await hold(host);
-    arm();
     const { model } = internals(host).live;
     // Six requests in flight is the limit for ordinary plugin requests.
     for (let index = 0; index < 6; index++)
@@ -157,6 +136,6 @@ it("answers a release even with every plugin request slot taken, so the host can
     expect(refused?.error).toBeDefined();
     expect((await release(host, id))?.result?.status).toBe("released");
     for (let index = 0; index < 6; index++) model.settlePeerRequest(false);
-    await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 8000 });
+    await park([host]);
   });
 }, 60000);
