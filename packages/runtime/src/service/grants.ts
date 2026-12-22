@@ -85,11 +85,10 @@ export interface ApprovalConsentTarget {
 
 const hash = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const pickBound = ({ approvalBinding, binding, grantId }: Record<string, unknown>) => ({
-  approvalBinding,
-  binding,
-  grantId,
-});
+const pickBound = (target: object) => {
+  const { approvalBinding, binding, grantId } = target as Record<string, unknown>;
+  return { approvalBinding, binding, grantId };
+};
 const originalClaimKey = (
   execution: ApprovalConsentTarget["execution"],
   consentId: string,
