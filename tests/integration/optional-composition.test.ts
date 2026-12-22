@@ -122,7 +122,7 @@ const ORDINARY: readonly string[] = [
   "runtime/launch-args.ts:subagents", // fixture scenario name
   "runtime/fixture-scenario.ts:subagents", // fixture scenario name and the scenario's own package install, which is the point of the scenario
   "state/app-state.ts:review", // a plan phase
-  "config/domains/forge-setup.ts:forgejo", // a default setting value (the person's own host kind)
+  "config/domains/forge-setup.ts:forgejo", // the default git host kind in the forge-setup settings
   "config/domains/models.ts:browser", // an OAuth flow label
   "features/composer/harness.tsx:git", // test harness running the git binary
   "features/composer/harness.tsx:init", // git subcommand

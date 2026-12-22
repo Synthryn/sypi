@@ -15,7 +15,7 @@ afterEach(async () => {
   unmount = undefined;
 });
 
-const FORGEJO = {
+const DESTINATION = {
   id: "forgejo-api",
   url: "https://git.example.invalid/api/v1/",
   method: "GET",
@@ -50,9 +50,9 @@ const type = async (m: Mounted, text: string) => {
 };
 async function withDestination(): Promise<DestinationsSource> {
   const source = inMemoryDestinations();
-  await source.save(FORGEJO);
-  await source.save({ ...FORGEJO, id: "forgejo-web" });
-  await source.save({ ...FORGEJO, id: "plain", credentialReference: null });
+  await source.save(DESTINATION);
+  await source.save({ ...DESTINATION, id: "forgejo-web" });
+  await source.save({ ...DESTINATION, id: "plain", credentialReference: null });
   return source;
 }
 /** `source`, noting each credential it is asked to store. */
@@ -159,7 +159,7 @@ describe("plugin tokens", () => {
     expect(empty.view.frame()).toContain("No destination asks for a token");
     await unmount?.();
     const refused = await mount({
-      list: () => Promise.resolve({ ok: true, destinations: [{ ...FORGEJO, revision: "r1" }] }),
+      list: () => Promise.resolve({ ok: true, destinations: [{ ...DESTINATION, revision: "r1" }] }),
       save: () => Promise.resolve({ ok: false, reason: "x" }),
       remove: () => Promise.resolve({ ok: false, reason: "x" }),
     });
