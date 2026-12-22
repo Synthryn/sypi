@@ -5,4 +5,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-First public alpha.
+Initial public release.
+
+SyPi is a terminal coding agent with chat, rendered Markdown, diffs, tool cards, a command palette
+and a settings page, drawn by the SyTUI engine. It is published as `@synthryn/sypi`, and plugins are
+built with `@synthryn/sypi-plugin-sdk`. SyPi is in alpha; its permission prompts are not an OS
+sandbox. See the [documentation](https://synthryn.com/sypi/docs/).

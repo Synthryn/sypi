@@ -8,7 +8,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 """
 body = """
 {% if version %}
-## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% if previous and previous.version %}\
+## [{{ version | trim_start_matches(pat="v") }}](https://github.com/Synthryn/sypi/compare/{{ previous.version }}...{{ version }}) - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else %}\
+## [{{ version | trim_start_matches(pat="v") }}](https://github.com/Synthryn/sypi/releases/tag/{{ version }}) - {{ timestamp | date(format="%Y-%m-%d") }}
+{% endif %}\
+{% elif previous and previous.version %}
+## [Unreleased](https://github.com/Synthryn/sypi/compare/{{ previous.version }}...HEAD)
 {% else %}
 ## [Unreleased]
 {% endif %}\
@@ -17,11 +23,17 @@ body = """
 ### {{ group | striptags | trim }}
 
 {% for commit in commits %}\
-- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | split(pat="\n") | first | upper_first }}
+- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | split(pat="\n") | first | upper_first }} \
+([{{ commit.id | truncate(length=7, end="") }}](https://github.com/Synthryn/sypi/commit/{{ commit.id }}))
 {% endfor %}\
 {% endfor %}\
 {% else %}
-First public alpha.
+Initial public release.
+
+SyPi is a terminal coding agent with chat, rendered Markdown, diffs, tool cards, a command palette
+and a settings page, drawn by the SyTUI engine. It is published as `@synthryn/sypi`, and plugins are
+built with `@synthryn/sypi-plugin-sdk`. SyPi is in alpha; its permission prompts are not an OS
+sandbox. See the [documentation](https://synthryn.com/sypi/docs/).
 {% endif %}\
 """
 trim = true
@@ -32,6 +44,11 @@ filter_unconventional = true
 # A breaking change is listed even when its type is otherwise skipped.
 protect_breaking_commits = true
 tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+(-alpha\\.[0-9]+)?$"
+# Drop internal tracker codes, issue numbers and release markers from subjects.
+commit_preprocessors = [
+  { pattern = '[ \t]*\((?:(?:[A-Z]-?[0-9]+|#[0-9]+)(?:, *)?)+\)', replace = "" },
+  { pattern = '^([a-z]+(?:\([^)\n]*\))?!?: )ALPHA ', replace = "${1}" },
+]
 commit_parsers = [
   { field = "breaking", pattern = "true", group = "<!-- 0 -->Breaking changes" },
   { message = "^[a-z]+\\([^)]*fixture[^)]*\\)", skip = true },
