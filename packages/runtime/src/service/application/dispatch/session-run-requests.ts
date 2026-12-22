@@ -141,6 +141,13 @@ export async function handleSessionRunRequest(
           : "",
       );
       const current = delegation?.session ?? ctx.windowOf(connectionId).session;
+      // Before the queue: waking may ask a person to approve a server's command, and the answer
+      // takes the queue. A folder that cannot be opened is refused below.
+      if (!delegation)
+        await ownersOf(ctx, ctx.windowOf(connectionId).workspace || ctx.launchWorkspace).then(
+          (owners) => owners.mcp.wake(current.profile.id),
+          () => {},
+        );
       return serializeQueue(async () => {
         const params = objectParams(call.params, ["sequenceId", "payload", "selectionRevision"]);
         const prior =
@@ -161,7 +168,6 @@ export async function handleSessionRunRequest(
           const reason = error instanceof Error ? error.message : String(error);
           return rpcError(call, -32012, `${reason}. Request was not admitted`);
         }
-        if (!delegation) await folder.mcp.wake(current.profile.id);
         const trusted = delegation?.selection ?? trustedSelection(current, connectionId);
         const approvalSettingsForRequest =
           delegation?.approvalSettings ?? commandApprovalOptionsFor(current.profile.id);

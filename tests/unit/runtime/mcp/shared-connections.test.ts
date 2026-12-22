@@ -130,8 +130,11 @@ it("revocation stops the profile's stdio process even while another client holds
     await vi.waitFor(() => expect(f.stopped).toEqual([expect.stringMatching(/^a:/)]));
     expect(first.status("a")[0]?.status).toBe("disconnected");
     expect(first.status("b")[0]?.status).toBe("connected");
-    await connect(first, "a");
+    // Each holder's next message starts it again, once between them.
+    await first.wake("a");
+    await second.wake("a");
     expect(f.launches).toHaveLength(3);
+    expect(second.status("a")[0]?.status).toBe("connected");
   } finally {
     await f.close();
   }

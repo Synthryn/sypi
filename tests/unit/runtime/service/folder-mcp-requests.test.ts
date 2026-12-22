@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
-import { remember, type Window, withFolders } from "./folder-runs.fixture.ts";
+import { remember, targetOf, type Window, withFolders } from "./folder-runs.fixture.ts";
 import { connectIn, profileOf, statusOf } from "./folder-mcp.fixture.ts";
 
 const SERVER = fileURLToPath(new URL("../../../fixtures/mcp-revisions.mjs", import.meta.url));
@@ -279,4 +279,59 @@ it("calling a server's tool always in another folder is kept for that folder's r
   } finally {
     await fixture.close();
   }
+}, 30_000);
+
+it("revoking a command grant, and only that, stops a stdio server until its next use", async () => {
+  await withFolders(async ({ folders, window, commandAsked, keep }) => {
+    const a = await window("window-a", folders.a);
+    const profileId = profileOf(a);
+    const { revision } = await a.rpc("client.mcp.settings.get", { profileId });
+    await a.rpc("client.mcp.settings.set", {
+      profileId,
+      scope: "profile",
+      expectedRevision: revision,
+      server: {
+        id: "local",
+        name: "local",
+        enabled: true,
+        transport: {
+          kind: "stdio",
+          command: realpathSync(process.execPath),
+          argv: [SERVER, "2025-11-25", join(folders.a, "..", "starts.txt")],
+        },
+      },
+    });
+    const connecting = a.rpc("client.mcp.connection.connect", { profileId, serverId: "local" });
+    await remember(a, await commandAsked(), "workspace");
+    await connecting;
+    Object.assign(a.opened, await a.rpc("client.runtime.open"));
+    keep.scope = "workspace";
+    await expect(a.run("write:made.txt")).resolves.toBe("completed");
+
+    const revoke = async (family: string) => {
+      const listed = await a.rpc("client.profile.grants.list", { profileId });
+      const grant = (listed["grants"] as ControlObject[]).find(
+        (entry) => entry["family"] === family && entry["status"] === "active",
+      );
+      await a.rpc("client.profile.grants.revoke", {
+        profileId,
+        incarnation: listed["incarnation"] as string,
+        grantId: grant?.["id"] ?? `no ${family} grant`,
+        expectedEpoch: listed["epoch"] as number,
+        expectedRevision: grant?.["revision"] ?? 0,
+      });
+    };
+    await revoke("file");
+    await expect(statusOf(a, "local")).resolves.toBe("connected");
+    await revoke("command");
+    await vi.waitFor(async () => expect(await statusOf(a, "local")).toBe("disconnected"));
+    const next = a.run("read:f.txt");
+    const again = await commandAsked();
+    await a.rpc("client.command.approval.decide", {
+      target: targetOf(again),
+      decision: "allow-once",
+    });
+    await expect(next).resolves.toBe("completed");
+    await expect(statusOf(a, "local")).resolves.toBe("connected");
+  });
 }, 30_000);

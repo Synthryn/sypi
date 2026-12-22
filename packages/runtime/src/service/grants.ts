@@ -9,6 +9,7 @@ import {
   type ConsentOffer,
   type ConsentReceipt,
   type GrantScope,
+  type GrantRecord,
   type GrantSelector,
   type GrantStore,
   type GrantOperation,
@@ -254,7 +255,7 @@ export function createGrantService(options: {
   workspaceId: string;
   notify(method: string, value: unknown): void;
   legacyProfileId?: string;
-  fence?(profileId: string, grantId: string): void;
+  fence?(profileId: string, family: GrantRecord["family"]): void;
 }): GrantService {
   const fenced = new Set<string>();
   const live = new Map<string, AuthoritySnapshot>();
@@ -658,7 +659,7 @@ export function createGrantService(options: {
       fenced.add(input.profileId);
       fences.set(input.profileId, (fences.get(input.profileId) ?? 0) + 1);
       live.delete(input.profileId);
-      options.fence?.(input.profileId, input.grantId);
+      options.fence?.(input.profileId, grant.family);
       const authority = await options.store.revoke(input);
       fenced.delete(input.profileId);
       live.set(input.profileId, authority);

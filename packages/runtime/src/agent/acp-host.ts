@@ -151,7 +151,11 @@ export function createAcpHost(input: {
             line !== undefined
               ? ["-c", line]
               : unreadable
-                ? ["unreadable command", argument(title), argument(JSON.stringify(raw) ?? "no input")]
+                ? [
+                    "unreadable command",
+                    argument(title),
+                    argument(JSON.stringify(raw) ?? "no input"),
+                  ]
                 : [kind, ...(target === "" ? [] : [target])],
           cwd: folder ?? ".",
           why: `The agent asks to: ${title}`,

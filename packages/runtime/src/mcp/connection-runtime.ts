@@ -90,7 +90,7 @@ export class McpConnectionRuntime {
   readonly #clients = new WeakMap<Connection, McpClientHandlers>();
   /** Shared connections this runtime let go of; their process may still be running. */
   readonly #released = new Map<string, Connection>();
-  /** Servers stopped for being idle; a later message starts them again. */
+  /** Servers stopped for being idle or on a revoked grant; a later message starts them again. */
   readonly #parked = new Set<string>();
   /** What each profile's request was last told about each server's instructions. */
   readonly #announced = new Map<string, Map<string, string>>();
@@ -243,7 +243,7 @@ export class McpConnectionRuntime {
     });
   }
 
-  /** Reconnects the profile's idle-stopped servers and counts the new message as use of the rest. */
+  /** Reconnects the profile's parked servers and counts the new message as use of the rest. */
   async wake(profileId: string): Promise<void> {
     const woken: Promise<void>[] = [];
     for (const item of this.#connections.values())
@@ -948,12 +948,12 @@ export class McpConnectionRuntime {
     await this.#teardown(connection);
   }
 
-  /** Ends the profile's stdio processes, shared or idle ones too; none restarts by itself. */
+  /** Ends the profile's stdio processes, shared or idle ones too; the next message restarts those in use. */
   stopStdio(profileId: string): void {
-    const held = new Set([...this.#connections.values(), ...this.#released.values()]);
-    for (const item of held) {
+    for (const item of new Set([...this.#connections.values(), ...this.#released.values()])) {
       if (item.profileId !== profileId || item.transport.kind !== "stdio") continue;
-      this.#parked.delete(key(profileId, item.serverId));
+      const users = item.status.startsWith("connect") ? (item.shared?.holders(item) ?? [this]) : [];
+      for (const user of users) user.#parked.add(key(profileId, item.serverId));
       void this.#teardown(item).catch(() => {});
     }
   }

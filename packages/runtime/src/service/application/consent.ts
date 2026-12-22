@@ -144,7 +144,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
     workspaceId: ctx.workspaceIdentity,
     legacyProfileId,
     notify: (method, value) => notify(ctx.fanout, method, value),
-    fence: (profileId) => {
+    fence: (profileId, family) => {
       for (const pending of pendingPluginApprovals.values())
         if (pending.target.execution.profileId === profileId) pending.settle(false);
       for (const active of ctx.activeTurns.values())
@@ -152,8 +152,8 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
       for (const entry of ctx.approvalRecords.values()) {
         if (!entry.receipt && entry.execution.profileId === profileId) entry.settle("denied");
       }
-      // No time limit ends a stdio server started under a grant, so revoking one stops them.
-      for (const mcp of ctx.folderMcp.values()) mcp.stopStdio(profileId);
+      // No time limit ends a stdio server started under a command grant, so revoking one stops them.
+      if (family === "command") for (const mcp of ctx.folderMcp.values()) mcp.stopStdio(profileId);
     },
   });
   ctx.grantService = grantService;
