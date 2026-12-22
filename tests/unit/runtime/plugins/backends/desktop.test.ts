@@ -41,7 +41,8 @@ function fixture() {
   };
 }
 
-async function submit(backend: EffectBackend, title = "notice", body = "body") {
+/** `budgetMs` shortens the runner's own deadline for the one submission that must hit it. */
+async function submit(backend: EffectBackend, title = "notice", body = "body", budgetMs?: number) {
   const input: EffectOccurrenceInput = {
     instance: {
       runtimeId: "runtime",
@@ -73,7 +74,12 @@ async function submit(backend: EffectBackend, title = "notice", body = "body") {
       "desktop.submit": {
         capMs: backend.capMs,
         prepare: (effect, context) =>
-          backend.prepare(effect, { ...context, deadline: performance.now() + 1600 }),
+          backend.prepare(
+            effect,
+            budgetMs === undefined
+              ? context
+              : { ...context, deadline: performance.now() + budgetMs },
+          ),
       },
     },
   );
@@ -120,7 +126,10 @@ it("desktop submission distinguishes submitted unavailable failed and unknown", 
     expect(await submit(backend)).toMatchObject({ status: "failed", effects: "none" });
     // This fixture must outlive the real runner deadline; fake timers cannot govern a child.
     file.write("setInterval(() => {}, 1000);");
-    expect(await submit(backend)).toMatchObject({ status: "unknown", effects: "unknown" });
+    expect(await submit(backend, "notice", "body", 1600)).toMatchObject({
+      status: "unknown",
+      effects: "unknown",
+    });
     file.write("process.kill(process.pid, 'SIGTERM');");
     expect(await submit(backend)).toMatchObject({ status: "unknown", effects: "unknown" });
     file.write("process.exit(1);");

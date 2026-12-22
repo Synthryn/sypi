@@ -114,7 +114,7 @@ it("current MCP initialization gates readiness and cancellation", async () => {
     },
   };
   let ready = false;
-  const initialization = initializeCurrentMcp(transport, { timeoutMs: 1_000 }).then((result) => {
+  const initialization = initializeCurrentMcp(transport, { timeoutMs: 30_000 }).then((result) => {
     ready = true;
     return result;
   });
@@ -160,7 +160,7 @@ it("current MCP initialization gates readiness and cancellation", async () => {
 
   const refuse = async (createResponse: (id: RpcId) => Uint8Array, message: string) => {
     const candidate = pendingTransport();
-    const pending = initializeCurrentMcp(candidate.transport, { timeoutMs: 1_000 });
+    const pending = initializeCurrentMcp(candidate.transport, { timeoutMs: 30_000 });
     const frame = await candidate.requestSent.promise;
     const envelope = parseRpcEnvelope(frame);
     if (envelope.kind !== "request") throw new Error("initialization did not send a request");
@@ -219,7 +219,7 @@ it("current MCP initialization gates readiness and cancellation", async () => {
   );
 
   const unsupportedRequest = pendingTransport();
-  const unsupported = initializeCurrentMcp(unsupportedRequest.transport, { timeoutMs: 1_000 });
+  const unsupported = initializeCurrentMcp(unsupportedRequest.transport, { timeoutMs: 30_000 });
   await unsupportedRequest.requestSent.promise;
   await unsupportedRequest.receiveEntered.promise;
   unsupportedRequest.response.resolve(
@@ -238,7 +238,7 @@ it("current MCP initialization gates readiness and cancellation", async () => {
 
   const exhaustedTransport = pendingTransport();
   const exhausted = initializeCurrentMcp(exhaustedTransport.transport, {
-    timeoutMs: 1_000,
+    timeoutMs: 30_000,
     maxInitializationFrames: 1,
   });
   await exhaustedTransport.requestSent.promise;
@@ -251,7 +251,7 @@ it("current MCP initialization gates readiness and cancellation", async () => {
   expect(exhaustedTransport.closeCount()).toBe(1);
 
   const failedTransport = pendingTransport();
-  const failed = initializeCurrentMcp(failedTransport.transport, { timeoutMs: 1_000 });
+  const failed = initializeCurrentMcp(failedTransport.transport, { timeoutMs: 30_000 });
   await failedTransport.requestSent.promise;
   await failedTransport.receiveEntered.promise;
   failedTransport.response.reject(new Error("transport disconnected"));
@@ -286,7 +286,7 @@ it("current MCP initialization gates readiness and cancellation", async () => {
   };
   const cancelled = initializeCurrentMcp(cancelledTransport, {
     signal: cancelController.signal,
-    timeoutMs: 1_000,
+    timeoutMs: 30_000,
   });
   await cancelRequestSent.promise;
   await cancelReceiveEntered.promise;

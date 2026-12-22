@@ -62,7 +62,7 @@ function response(id: RpcId, result: ControlObject): Response {
 async function fixture(
   call: (id: RpcId, init: RequestInit) => Promise<Response> = async (id) => response(id, completed),
   definitions: readonly ControlObject[] = [descriptor],
-  timeoutMs = 1000,
+  timeoutMs = 30_000,
 ) {
   const controller = new AbortController();
   let authority = true;

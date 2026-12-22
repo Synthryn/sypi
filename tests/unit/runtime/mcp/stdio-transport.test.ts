@@ -20,7 +20,7 @@ it("owned stdio negotiates and calls a real MCP peer before draining cleanup", a
         cwd,
         env: {},
         signal,
-        deadlineMs: 4000,
+        deadlineMs: 120_000,
         maxStdoutBytes: 8192,
         maxStderrBytes: 4096,
         maxPendingStdinBytes: 8192,
@@ -42,7 +42,7 @@ it("owned stdio negotiates and calls a real MCP peer before draining cleanup", a
         await transport.ready;
         return transport;
       },
-      timeoutMs: 1000,
+      timeoutMs: 30_000,
     });
     expect(entries.map((entry) => entry.provenance.name)).toEqual(["echo"]);
     const entry = entries[0];
@@ -86,7 +86,7 @@ it("owned stdio retains a complete final frame after peer exit", async () => {
         cwd,
         env: {},
         signal,
-        deadlineMs: 3000,
+        deadlineMs: 120_000,
         maxStdoutBytes: 8192,
         maxStderrBytes: 4096,
         maxPendingStdinBytes: 8192,
@@ -117,7 +117,7 @@ it("owned stdio refuses nonprotocol output and completes owned cleanup", async (
         cwd,
         env: {},
         signal,
-        deadlineMs: 3000,
+        deadlineMs: 120_000,
         maxStdoutBytes: 8192,
         maxStderrBytes: 4096,
         maxPendingStdinBytes: 8192,

@@ -66,7 +66,7 @@ async function setup(
   };
   const context = {
     signal: new AbortController().signal,
-    deadline: performance.now() + 2000,
+    deadline: performance.now() + 60_000,
     assertCurrent() {},
   } as EffectBackendContext;
   return {

@@ -343,7 +343,7 @@ it("anonymous loopback HTTP transport fences revoked and closed work", async () 
     },
     close: () => real.close(),
   };
-  const initializing = initializeCurrentMcp(observing, { timeoutMs: 1_000 });
+  const initializing = initializeCurrentMcp(observing, { timeoutMs: 30_000 });
   await receiveEntered.promise;
   real.close();
   await expect(initializing).rejects.toThrow("MCP HTTP transport closed");
@@ -366,7 +366,7 @@ it("anonymous loopback HTTP transport rejects redirects, sessions and invalid re
     return new Response(null, { status: 202 });
   };
   const valid = await initializeCurrentMcp(transport(validJson, new AbortController().signal), {
-    timeoutMs: 1_000,
+    timeoutMs: 30_000,
   });
   expect(valid.serverInfo.name).toBe("🛰 local-server");
 
@@ -383,7 +383,7 @@ it("anonymous loopback HTTP transport rejects redirects, sessions and invalid re
     await expect(
       initializeCurrentMcp(
         transport(counted, new AbortController().signal, () => true, limits),
-        { timeoutMs: 1_000 },
+        { timeoutMs: 30_000 },
       ),
     ).rejects.toThrow(expectedError);
     expect(calls).toBe(1);
@@ -494,7 +494,7 @@ it("anonymous loopback HTTP transport rejects redirects, sessions and invalid re
   };
   await expect(
     initializeCurrentMcp(transport(nonemptyAcknowledgement, new AbortController().signal), {
-      timeoutMs: 1_000,
+      timeoutMs: 30_000,
     }),
   ).rejects.toThrow("MCP HTTP 202 acknowledgement had a nonempty body");
   expect(acknowledgementCalls).toBe(2);

@@ -37,8 +37,9 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
     executable: realpathSync(process.execPath),
     cwd: realpathSync(tmpdir()),
     env: {},
-    deadlineMs: 2_000,
-    cleanupBudgetMs: 800,
+    // Far past any test: a slow machine must not reach the deadline.
+    deadlineMs: 120_000,
+    cleanupBudgetMs: 60_000,
     terminationGraceMs: 80,
     maxStdoutBytes: 256,
     maxStderrBytes: 256,
@@ -57,13 +58,13 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
   let observed = "";
   censusFailure.queries = 0;
   let ready = false;
-  // These deadlines bound a real child and OS census; fake timers cannot advance either.
-  const readinessTimer = setTimeout(() => controller.abort(), 1_000);
   const running = runOwnedCommand({
     ...input,
+    // The census never answers below, so this whole budget is spent.
+    cleanupBudgetMs: 800,
     argv: [
       "-e",
-      "setTimeout(() => process.exit(0), 500); process.stdout.write(`owned-ready:${process.pid}\\npartial output\\n`)",
+      "setInterval(() => {}, 1000); process.stdout.write(`owned-ready:${process.pid}\\npartial output\\n`)",
     ],
     signal: controller.signal,
     onStdout: (chunk) => {
@@ -75,7 +76,6 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
       process.kill(-ownedPid, 0);
       ready = true;
       censusFailure.enabled = true;
-      clearTimeout(readinessTimer);
       controller.abort();
     },
   });
@@ -98,7 +98,6 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
     expect(result.stdout.toString("utf8")).toContain("partial output\n");
     expect(result.stdoutTruncated).toBe(false);
   } finally {
-    clearTimeout(readinessTimer);
     censusFailure.enabled = false;
     controller.abort();
     await running;

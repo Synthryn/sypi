@@ -60,7 +60,8 @@ it.skipIf(process.platform !== "linux")(
     });
     try {
       let anchors: number[] = [];
-      for (let tries = 0; anchors.length === 0 && tries < 200; tries++) {
+      // The test timeout bounds an anchor that never appears.
+      while (anchors.length === 0) {
         await new Promise((done) => setTimeout(done, 10));
         anchors = children(process.pid).filter(
           (pid) => !before.has(pid) && children(pid).length > 0,

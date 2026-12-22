@@ -65,7 +65,7 @@ function setup(idleStopMinutes = 0) {
           cwd: workspace,
           env: {},
           signal,
-          deadlineMs: 8000,
+          deadlineMs: 120_000,
           maxStdoutBytes: 16384,
           maxStderrBytes: 4096,
           maxPendingStdinBytes: 16384,

@@ -46,6 +46,7 @@ async function run(root: string, executable: string, argv: string[]) {
     cwd: root,
     env: {},
     deadlineMs: 20_000,
+    cleanupBudgetMs: 10_000,
     maxStdoutBytes: 1000,
     maxStderrBytes: 1000,
   });
