@@ -101,8 +101,12 @@ export function validPinnedVersion(value: string): boolean {
   );
 }
 
-// ponytail: accept exact/caret/x ranges only; extend when a private manifest needs more.
+// ponytail: exact/caret/x ranges, alternatives joined by " || "; extend when a manifest needs more.
 export function supportedRange(value: string): boolean {
+  return value.split(" || ").every(supportedComparator);
+}
+
+function supportedComparator(value: string): boolean {
   return (
     parseVersion(value) !== undefined ||
     /^\^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(value) ||
@@ -112,6 +116,10 @@ export function supportedRange(value: string): boolean {
 }
 
 export function versionSatisfies(range: string, version: string): boolean {
+  return range.split(" || ").some((comparator) => satisfiesComparator(comparator, version));
+}
+
+function satisfiesComparator(range: string, version: string): boolean {
   const actual = parseVersion(version);
   if (actual === undefined) return false;
 

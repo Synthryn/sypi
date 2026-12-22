@@ -361,9 +361,45 @@ jobs:
           if [[ "$PUBLISH" = true && -n "$CLOUDFLARE_API_TOKEN" ]]; then args=(); fi
           pnpm --dir web run deploy "${args[@]}"
 
+  # The oldest release of each supported line and the newest of each; "engines" allows no others.
+  node-compat:
+    name: node ${{ matrix.node }}
+    needs: [history]
+    # A push legitimately skips history; the gate still requires its result.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.22.3", "22", "24.15.0", "24", "26.0.0", "26"]
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: corepack enable pnpm
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: prepare clean pinned dependencies
+        env:
+          SYTUI_BUNDLE_URL: ${{ vars.SYTUI_BUNDLE_URL }}
+          SYTUI_BUNDLE_TOKEN: ${{ secrets.SYTUI_BUNDLE_TOKEN }}
+        run: |
+          node scripts/ci-bundle.mjs "$RUNNER_TEMP/sytui-compat-bundle"
+          node scripts/setup.mjs --sytui-bundle "$RUNNER_TEMP/sytui-compat-bundle"
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: run the runtime, journal and embedding tests
+        run: >-
+          timeout --signal=TERM --kill-after=10s 480s pnpm exec vitest run --config vitest.base.ts
+          tests/unit/runtime/storage/journal.test.ts
+          tests/unit/runtime/storage/journal-concurrent-open.test.ts
+          tests/unit/runtime/plugins/manifest.test.ts
+          tests/integration/embed-sdk.test.ts
+
   gate:
     name: green gate
-    needs: [history, check, package, unit, node-tests, docs]
+    needs: [history, check, package, unit, node-tests, docs, node-compat]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -376,6 +412,10 @@ jobs:
         env:
           CHECK_RESULT: ${{ needs.check.result }}
         run: test "$CHECK_RESULT" = success
+      - name: require every supported Node release
+        env:
+          COMPAT_RESULT: ${{ needs.node-compat.result }}
+        run: test "$COMPAT_RESULT" = success
       - name: require the docs site
         env:
           DOCS_RESULT: ${{ needs.docs.result }}

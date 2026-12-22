@@ -84,5 +84,5 @@ pnpm run pack
 ```
 
 In SyPi's plugin manager review and approve `sypi-git-graph-0.1.0.tgz` and its SHA-256 digest. Enable the
-tools you want for a profile; installation is not a permission grant. Requires Node 22.23.2 and a `git` on
+tools you want for a profile; installation is not a permission grant. Requires Node.js 22.22.3+, 24.15+ or 26 and a `git` on
 `PATH`.

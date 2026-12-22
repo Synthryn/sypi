@@ -1,6 +1,6 @@
 # Session export package
 
-Optional, separately installed `@sypi/export`; absent from the core artifact and startup. Requires Node 22.23.2 and the public SyPi SDK at build time; the bundled process has no runtime npm dependencies and makes no network request.
+Optional, separately installed `@sypi/export`; absent from the core artifact and startup. Requires Node.js 22.22.3+, 24.15+ or 26 and the public SyPi SDK at build time; the bundled process has no runtime npm dependencies and makes no network request.
 
 ## Build and install
 

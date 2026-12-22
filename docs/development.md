@@ -7,7 +7,7 @@ or starts it, and can be closed while work keeps running. Every surface is a set
 
 ## Build from source
 
-Requirements: Node.js 22.23.2 or newer in the Node 22 line, pnpm, and a prepared SyTUI bundle
+Requirements: Node.js 22.22.3+, 24.15+ or 26 (with SQLite 3.51.3 or newer), pnpm, and a prepared SyTUI bundle
 (the client depends on the single `sytui` package, pinned in the root `package.json`).
 
 ```sh

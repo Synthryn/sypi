@@ -16,6 +16,10 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
+import {
+  supportedRange,
+  versionSatisfies,
+} from "../../../../packages/runtime/src/plugins/manifest-values.ts";
 import type {
   PluginManifest,
   PluginManifestIdentity,
@@ -696,4 +700,16 @@ it("reads and discloses more plugins than the former 256-manifest limit", async 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it("accepts range alternatives, one per supported runtime line", () => {
+  const range = "^22.22.3 || ^24.15.0 || ^26.0.0";
+  expect(supportedRange(range)).toBe(true);
+  expect(supportedRange("^22.22.3 || latest")).toBe(false);
+  expect(
+    ["22.22.3", "24.15.0", "26.1.0"].every((version) => versionSatisfies(range, version)),
+  ).toBe(true);
+  expect(
+    ["22.22.2", "23.0.0", "24.14.1", "27.0.0"].some((version) => versionSatisfies(range, version)),
+  ).toBe(false);
 });

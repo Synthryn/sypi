@@ -74,11 +74,20 @@ function archiveName(name, version) {
 
 function checkRuntime() {
   const [major, minor, patch] = process.versions.node.split(".").map(Number);
-  if (major !== 22 || minor < 23 || (minor === 23 && patch < 2)) {
-    fail(`Node.js >=22.23.2 <23 required; found ${process.versions.node}`);
+  // Each floor is the first release of that line that bundles SQLite 3.51.3 (the journal's minimum).
+  const supported =
+    (major === 22 && (minor > 22 || (minor === 22 && patch >= 3))) ||
+    (major === 24 && minor >= 15) ||
+    major === 26;
+  if (!supported) {
+    fail(
+      `Node.js >=22.22.3 <23, >=24.15.0 <25 or >=26.0.0 <27 required; found ${process.versions.node}`,
+    );
   }
-  if (process.versions.sqlite !== "3.51.3") {
-    fail(`SQLite 3.51.3 required; found ${process.versions.sqlite ?? "unavailable"}`);
+  // A Node built against the system SQLite (Homebrew, distributions) can carry an older one.
+  const sqlite = process.versions.sqlite ?? "0";
+  if (sqlite.localeCompare("3.51.3", "en", { numeric: true }) < 0) {
+    fail(`SQLite 3.51.3 or newer required; found ${process.versions.sqlite ?? "unavailable"}`);
   }
 }
 

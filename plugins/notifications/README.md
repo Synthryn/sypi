@@ -8,7 +8,7 @@ calls, runtime downloads, lifecycle scripts or runtime npm dependencies.
 ## Build and pack
 
 Build the core archive first with the repository's canonical `pnpm run build`.
-Then in this directory, using prepared Node 22.23.2:
+Then in this directory, using a supported, prepared Node.js:
 
 ```sh
 pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false

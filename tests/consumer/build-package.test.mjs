@@ -388,7 +388,7 @@ void test("private pack admits a profile from its runtime closure", async () => 
       submissionId: "request-1",
     };
     journal = await openJournal(join(scratch, "journal.sqlite"));
-    assert.equal(journal.build.sqliteVersion, "3.51.3");
+    assert.equal(journal.build.sqliteVersion, process.versions.sqlite);
     const result = await new RuntimeSubmissionAdmission({ profiles, journal }).admit({
       scope,
       profileId,

@@ -13,11 +13,11 @@ import {
   JOURNAL_SCHEMA_VERSION,
   LATEST_ADMISSION_INDEX,
   QUEUE_DISPATCH_INDEX,
-  SQLITE_SOURCE_ID,
-  SQLITE_VERSION,
+  MINIMUM_SQLITE_VERSION,
   assertJournalSchemaVersion,
   createConversationSchema,
   isExactSchema,
+  supportsSqlite,
   upgradeJournalSchema,
   validateConversationSchema,
 } from "./schema.ts";
@@ -56,9 +56,9 @@ async function openDatabaseOnce(
     const actual = database
       .prepare("SELECT sqlite_version() AS version, sqlite_source_id() AS source_id")
       .get() as { readonly version: string; readonly source_id: string } | undefined;
-    if (actual?.version !== SQLITE_VERSION || actual.source_id !== SQLITE_SOURCE_ID) {
+    if (actual === undefined || !supportsSqlite(actual.version)) {
       throw new Error(
-        `unsupported SQLite build: expected ${SQLITE_VERSION} / ${SQLITE_SOURCE_ID}; got ${actual?.version ?? "unknown"} / ${actual?.source_id ?? "unknown"}`,
+        `unsupported SQLite build: ${MINIMUM_SQLITE_VERSION} or newer is required (WAL-reset fix); got ${actual?.version ?? "unknown"}`,
       );
     }
 

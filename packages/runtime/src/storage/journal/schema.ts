@@ -12,10 +12,12 @@ import {
 } from "./purge-markers.ts";
 import { type Database } from "./types.ts";
 
-export const SQLITE_VERSION = "3.51.3";
+/** Oldest SQLite with the fix for the WAL-reset corruption bug (sqlite.org/wal.html#walresetbug). */
+export const MINIMUM_SQLITE_VERSION = "3.51.3";
 
-export const SQLITE_SOURCE_ID =
-  "2026-03-13 10:38:09 737ae4a34738ffa0c3ff7f9bb18df914dd1cad163f28fd6b6e114a344fe6d618";
+export function supportsSqlite(version: string): boolean {
+  return version.localeCompare(MINIMUM_SQLITE_VERSION, "en", { numeric: true }) >= 0;
+}
 
 export const FORMAT = "journal-candidate-v1";
 

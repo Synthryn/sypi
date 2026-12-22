@@ -1,6 +1,6 @@
 # Plan mode, planning checklist and change review
 
-Optional, separately installed `@sypi/plan`; absent from the core artifact and startup. Requires Node 22.23.2 and the public SyPi SDK at build time; the bundled process has no runtime npm dependencies. It registers two request hooks (`model.before_request`, `tool.before_effect`) and a settle hook (`run.before_settle`) that do nothing while plan mode is off, one model tool (`submit`), and no provider, loop or reviewer.
+Optional, separately installed `@sypi/plan`; absent from the core artifact and startup. Requires Node.js 22.22.3+, 24.15+ or 26 and the public SyPi SDK at build time; the bundled process has no runtime npm dependencies. It registers two request hooks (`model.before_request`, `tool.before_effect`) and a settle hook (`run.before_settle`) that do nothing while plan mode is off, one model tool (`submit`), and no provider, loop or reviewer.
 
 ## Build and install
 

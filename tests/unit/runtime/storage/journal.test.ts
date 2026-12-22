@@ -22,6 +22,7 @@ import {
 } from "../../../../packages/runtime/src/storage/journal.ts";
 import {
   assertJournalSchemaVersion,
+  supportsSqlite,
   upgradeJournalSchema,
 } from "../../../../packages/runtime/src/storage/journal/schema.ts";
 import { LATEST_ADMISSION_QUERY } from "../../../../packages/runtime/src/storage/journal/submissions.ts";
@@ -111,10 +112,9 @@ try {
 
     journal = await openJournal(databasePath);
     expect(journal.build).toMatchObject({
-      nodeVersion: "v22.23.2",
-      sqliteVersion: "3.51.3",
-      sqliteSourceId:
-        "2026-03-13 10:38:09 737ae4a34738ffa0c3ff7f9bb18df914dd1cad163f28fd6b6e114a344fe6d618",
+      nodeVersion: process.version,
+      sqliteVersion: process.versions["sqlite"],
+      sqliteSourceId: expect.any(String),
       journalMode: "wal",
     });
 
@@ -1861,4 +1861,9 @@ it("session state: kept apart from the home and from other sessions, and kept ov
       await reopened.close();
     }
   });
+});
+
+it("accepts only SQLite builds with the WAL-reset fix", () => {
+  expect(["3.9.0", "3.50.4", "3.51.2"].filter(supportsSqlite)).toEqual([]);
+  expect(["3.51.3", "3.54.1", "4.0.0"].filter(supportsSqlite)).toHaveLength(3);
 });

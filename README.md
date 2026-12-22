@@ -21,7 +21,7 @@ npm i -g @synthryn/sypi
 brew install synthryn/tap/sypi
 ```
 
-Requires Node.js 22.23.2 or newer in the Node 22 line.
+Requires Node.js 22.22.3+, 24.15+ or 26.
 
 ## Quick start
 

@@ -163,7 +163,7 @@ refused rather than guessed:
 ## Build and pack
 
 Build the core archive first with the repository's canonical `pnpm run build`, then in this directory
-using prepared Node 22.23.2:
+using a supported, prepared Node.js:
 
 ```sh
 pnpm install --force && rm -f pnpm-lock.yaml
