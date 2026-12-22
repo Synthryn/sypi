@@ -33,14 +33,24 @@ export class Links {
     this.file = join(directory, "links.json");
   }
   private read(): Record<string, Link> {
+    let text: string;
     try {
-      const value: unknown = JSON.parse(readFileSync(this.file, "utf8"));
-      return value && typeof value === "object" && !Array.isArray(value)
-        ? Object.fromEntries(Object.entries(value).filter(([, entry]) => isLink(entry)))
-        : {};
-    } catch {
-      return {};
+      text = readFileSync(this.file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+      throw error;
     }
+    let value: unknown;
+    try {
+      value = JSON.parse(text);
+    } catch {
+      // Not JSON: handled with every other unusable content below.
+    }
+    if (value && typeof value === "object" && !Array.isArray(value))
+      return Object.fromEntries(Object.entries(value).filter(([, entry]) => isLink(entry)));
+    // Kept for recovery: the next save would otherwise write over it.
+    renameSync(this.file, `${this.file}.corrupt-${Date.now()}`);
+    return {};
   }
   get(sessionId: string): Link | undefined {
     return this.read()[sessionId];

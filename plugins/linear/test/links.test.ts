@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -30,4 +30,30 @@ describe("saved links", () => {
     expect(links.get("bad")).toBeUndefined();
     expect(links.get("worse")).toBeUndefined();
   });
+});
+
+const entry = {
+  identifier: "ENG-2",
+  title: "Next",
+  state: "Open",
+  stateType: "started",
+  url: "https://example.test/ENG-2",
+  linkedAt: 9,
+};
+
+it("keeps a file it cannot parse aside before saving over it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "links-"));
+  dirs.push(dir);
+  writeFileSync(join(dir, "links.json"), '{"a":{"identifier":"ENG-1"');
+  new Links(dir).set("b", entry);
+  const aside = readdirSync(dir).find((name) => name.includes("corrupt"));
+  expect(aside && readFileSync(join(dir, aside), "utf8")).toBe('{"a":{"identifier":"ENG-1"');
+  expect(new Links(dir).get("b")).toEqual(entry);
+});
+
+it("does not treat a file it cannot read as empty", () => {
+  const dir = mkdtempSync(join(tmpdir(), "links-"));
+  dirs.push(dir);
+  mkdirSync(join(dir, "links.json"));
+  expect(() => new Links(dir).get("a")).toThrow(/EISDIR/u);
 });
