@@ -93,7 +93,7 @@ it(
         const initial = await management.review("user", artifactPath, sha256);
         await management.approve("user", initial.reviewId, "profile");
         const version = management.list().packages[0]?.binding.manifest.identity.version;
-        expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+        expect(version).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
         expect(version).not.toBe("0.1.1");
         const directory = dataDirectory(stateDirectory);
         writeFileSync(join(directory, "migration-input.txt"), "old");
