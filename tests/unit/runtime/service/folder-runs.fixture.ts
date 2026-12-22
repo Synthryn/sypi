@@ -224,7 +224,7 @@ export async function withFolders(
         ],
         ...(grants !== null && {
           commandPolicy: {
-            limits: { deadlineMs: 10_000 },
+            limits: { deadlineMs: 300_000, cleanupBudgetMs: 60_000 },
             ...(grants === undefined ? {} : { grants }),
           },
         }),

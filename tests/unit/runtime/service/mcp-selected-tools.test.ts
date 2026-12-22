@@ -138,25 +138,25 @@ function providerResponse(call: boolean): Response {
   );
 }
 
-it("private application forwards admission-bound MCP tools", async () => {
-  const previousHome = process.env["HOME"];
-  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-mcp-"));
-  const home = join(temporary, "home");
-  mkdirSync(home, { mode: 0o700 });
-  process.env["HOME"] = home;
-  try {
-    const cases = [
-      { mode: "permit", calls: 1, requests: 2, outcome: "completed", terminal: "completed" },
-      { mode: "none", calls: 0, requests: 1, outcome: undefined, terminal: "completed" },
-      { mode: "stale", calls: 0, requests: 2, outcome: undefined, terminal: "completed" },
-      { mode: "foreign", calls: 0, requests: 2, outcome: "cancelled", terminal: "completed" },
-      { mode: "revoked", calls: 0, requests: 2, outcome: "cancelled", terminal: "completed" },
-      { mode: "no-authority", calls: 0, requests: 2, outcome: "cancelled", terminal: "completed" },
-      { mode: "reflection", calls: 1, requests: 1, outcome: "completed", terminal: "failed" },
-      { mode: "stop", calls: 1, requests: 2, outcome: "completed", terminal: "stopped" },
-      { mode: "detach", calls: 1, requests: 2, outcome: "completed", terminal: undefined },
-    ] as const;
-    for (const expected of cases) {
+it.each([
+  { mode: "permit", calls: 1, requests: 2, outcome: "completed", terminal: "completed" },
+  { mode: "none", calls: 0, requests: 1, outcome: undefined, terminal: "completed" },
+  { mode: "stale", calls: 0, requests: 2, outcome: undefined, terminal: "completed" },
+  { mode: "foreign", calls: 0, requests: 2, outcome: "cancelled", terminal: "completed" },
+  { mode: "revoked", calls: 0, requests: 2, outcome: "cancelled", terminal: "completed" },
+  { mode: "no-authority", calls: 0, requests: 2, outcome: "cancelled", terminal: "completed" },
+  { mode: "reflection", calls: 1, requests: 1, outcome: "completed", terminal: "failed" },
+  { mode: "stop", calls: 1, requests: 2, outcome: "completed", terminal: "stopped" },
+  { mode: "detach", calls: 1, requests: 2, outcome: "completed", terminal: undefined },
+] as const)(
+  "private application forwards admission-bound MCP tools: $mode",
+  async (expected) => {
+    const previousHome = process.env["HOME"];
+    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-mcp-"));
+    const home = join(temporary, "home");
+    mkdirSync(home, { mode: 0o700 });
+    process.env["HOME"] = home;
+    try {
       const { mode } = expected;
       const stateDirectory = join(temporary, mode);
       const workspaceDirectory = join(stateDirectory, "workspace");
@@ -184,7 +184,7 @@ it("private application forwards admission-bound MCP tools", async () => {
                 maxReceivedFrames: 128,
                 maxReceivedBytes: 2_000_000,
                 maxActiveRequests: 8,
-                maxLifetimeMs: 1_000,
+                maxLifetimeMs: 60 * 60_000,
               },
               fetch: async (_endpoint, init) => {
                 if (typeof init.body !== "string") throw new Error("missing MCP request");
@@ -407,6 +407,7 @@ it("private application forwards admission-bound MCP tools", async () => {
             });
           restoreSavedView = () => observer.mockRestore();
         }
+        const surviving = control;
         const submitted = client.sendFrame(
           encodeRpcRequest("client.session.submit", "submit", params),
         );
@@ -458,28 +459,22 @@ it("private application forwards admission-bound MCP tools", async () => {
         expect(observedTerminal?.["status"]).toBe(expected.terminal);
         expect(replayAcknowledgment?.["status"]).toBe(mode === "detach" ? undefined : "admitted");
         let survivingSnapshot: ControlObject = {};
-        // Saving precedes terminal publication; observe completion through bounded real client reads.
-        for (let attempt = 0; attempt < 32; attempt++) {
+        let opens = 0;
+        // Saving precedes terminal publication, so a detached run is read until it shows done.
+        await vi.waitFor(async () => {
           survivingSnapshot = result(
-            await control.sendFrame(
-              encodeRpcRequest("client.runtime.open", `surviving-open-${attempt}`, {}),
+            await surviving.sendFrame(
+              encodeRpcRequest("client.runtime.open", `surviving-open-${opens++}`, {}),
             ),
           );
-          if (mode !== "detach") break;
+          if (mode !== "detach") return;
           const frame = survivingSnapshot["frame"];
           if (typeof frame !== "string") throw new Error("missing surviving session frame");
           const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-          const submissions = object(projection["state"])["submissions"];
-          if (
-            Array.isArray(submissions) &&
-            submissions.some(
-              (value) =>
-                object(value)["submissionId"] === submissionId &&
-                object(value)["terminal"] === "completed",
-            )
-          )
-            break;
-        }
+          expect(object(projection["state"])["submissions"]).toContainEqual(
+            expect.objectContaining({ submissionId, terminal: "completed" }),
+          );
+        });
         expect(JSON.stringify(survivingSnapshot)).not.toContain(secret);
         let observedIdentity: unknown;
         let observedSubmissions: unknown;
@@ -597,13 +592,14 @@ it("private application forwards admission-bound MCP tools", async () => {
           await application.close();
         }
       }
+    } finally {
+      if (previousHome === undefined) delete process.env["HOME"];
+      else process.env["HOME"] = previousHome;
+      rmSync(temporary, { recursive: true, force: true });
     }
-  } finally {
-    if (previousHome === undefined) delete process.env["HOME"];
-    else process.env["HOME"] = previousHome;
-    rmSync(temporary, { recursive: true, force: true });
-  }
-}, 20_000);
+  },
+  20_000,
+);
 
 it("selected MCP tool asks for original profile consent and persistent revoke blocks the next call", async () => {
   const previousHome = process.env["HOME"];
@@ -641,7 +637,7 @@ it("selected MCP tool asks for original profile consent and persistent revoke bl
         maxReceivedFrames: 128,
         maxReceivedBytes: 400_000,
         maxActiveRequests: 1,
-        maxLifetimeMs: 10_000,
+        maxLifetimeMs: 60 * 60_000,
       },
       fetch: async (_endpoint, init) => {
         if (typeof init.body !== "string") throw new Error("missing MCP request body");

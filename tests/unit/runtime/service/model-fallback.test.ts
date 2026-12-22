@@ -217,23 +217,25 @@ it("never sends a turn again once a request of it got a reply, even if a tool ra
   expect(run.calls).toEqual({ primary: 3, standby: 0 });
 });
 
-it("leaves the turn failed when the fallback model fails too, or the chain is used up", async () => {
+it("leaves the turn failed when the fallback model fails too", async () => {
   const both = await start([503], {}, 503);
   const failed = await both.say(2);
   expect(both.calls).toEqual({ primary: 1, standby: 1 });
   expect(failed.replies).toHaveLength(2);
   expect(failed.replies[0]).toContain("sent again on standby-model");
   expect(failed.replies[1]).not.toContain("sent again");
-  await cleanup?.();
-  const none = await start([503], { chain: [] });
-  expect((await none.say()).replies.join("")).not.toContain("sent again");
-  expect(none.calls).toEqual({ primary: 1, standby: 0 });
-  await cleanup?.();
-  const itself = await start([503], {
-    chain: [{ credentialReference: "fixture-credential", modelReference: "fixture-model" }],
-  });
-  expect((await itself.say()).replies.join("")).not.toContain("sent again");
-  expect(itself.calls).toEqual({ primary: 1, standby: 0 });
+});
+
+it.each([
+  ["empty", []],
+  [
+    "only the chosen model",
+    [{ credentialReference: "fixture-credential", modelReference: "fixture-model" }],
+  ],
+])("leaves the turn failed when the chain is %s", async (_name, chain) => {
+  const run = await start([503], { chain });
+  expect((await run.say()).replies.join("")).not.toContain("sent again");
+  expect(run.calls).toEqual({ primary: 1, standby: 0 });
 });
 
 it("sends nothing again when the profile changed while the turn ran", async () => {
@@ -268,12 +270,14 @@ it("follows the chain a queued message was sent under, not one set while it wait
   expect(run.calls).toEqual({ primary: 2, standby: 1 });
 });
 
-it("tries the chosen model again on the next message, or stays on the fallback when told to", async () => {
+it("tries the chosen model again on the next message", async () => {
   const back = await start([503]);
   await back.say(2);
   await back.say();
   expect(back.calls).toEqual({ primary: 2, standby: 1 });
-  await cleanup?.();
+});
+
+it("stays on the fallback when told to", async () => {
   const stay = await start([503], { revert: "stay" });
   await stay.say(2);
   await stay.say();
@@ -295,27 +299,28 @@ it("classifies what may move a turn on", () => {
   expect(nextFallback(policy, new Set(["a\0x"]), () => true)).toBe(chain[1]);
 });
 
-it("fails the main session over by the chosen model's own chain, exact before wildcard before shared", async () => {
-  const standby = [{ credentialReference: "standby-credential", modelReference: "standby-model" }];
-  const exact = await start([503], {
-    chain: [],
-    modelChains: { "responses/fixture-model": standby },
-  });
-  expect((await exact.say(2)).replies.at(-1)).toContain("standby answer");
-  expect(exact.calls).toEqual({ primary: 1, standby: 1 });
-  await cleanup?.();
-  const wild = await start([503], { chain: [], modelChains: { "responses/*": standby } });
-  await wild.say(2);
-  expect(wild.calls).toEqual({ primary: 1, standby: 1 });
-  await cleanup?.();
-  // An exact entry beats the wildcard, and an empty one switches failover off for that model.
+const standbyChain = [
+  { credentialReference: "standby-credential", modelReference: "standby-model" },
+];
+
+it.each([
+  ["an exact entry", { chain: [], modelChains: { "responses/fixture-model": standbyChain } }],
+  ["a wildcard entry", { chain: [], modelChains: { "responses/*": standbyChain } }],
+  [
+    "the shared chain when only another model has its own",
+    { modelChains: { "responses/other-model": [] } },
+  ],
+])("fails the main session over by %s", async (_name, fallback) => {
+  const run = await start([503], fallback);
+  expect((await run.say(2)).replies.at(-1)).toContain("standby answer");
+  expect(run.calls).toEqual({ primary: 1, standby: 1 });
+});
+
+// An exact entry beats the wildcard, and an empty one switches failover off for that model.
+it("keeps a model on its own empty chain despite a wildcard", async () => {
   const off = await start([503], {
-    modelChains: { "responses/fixture-model": [], "responses/*": standby },
+    modelChains: { "responses/fixture-model": [], "responses/*": standbyChain },
   });
   await off.say();
   expect(off.calls).toEqual({ primary: 1, standby: 0 });
-  await cleanup?.();
-  const other = await start([503], { modelChains: { "responses/other-model": [] } });
-  await other.say(2);
-  expect(other.calls).toEqual({ primary: 1, standby: 1 });
 });

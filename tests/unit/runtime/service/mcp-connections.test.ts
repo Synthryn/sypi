@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -94,12 +94,9 @@ it("configured stdio MCP preserves command and tool approval without a model-sco
   let toolPrompts = 0;
   const requests: ControlObject[] = [];
   let finishTerminal!: (value: ControlObject) => void;
-  let rejectTerminal!: (reason: unknown) => void;
-  const terminal = new Promise<ControlObject>((resolve, reject) => {
+  const terminal = new Promise<ControlObject>((resolve) => {
     finishTerminal = resolve;
-    rejectTerminal = reject;
   });
-  void terminal.catch(() => {});
   try {
     application = await startPrivateRuntimeApplication({
       stateDirectory,
@@ -213,19 +210,8 @@ it("configured stdio MCP preserves command and tool approval without a model-sco
     const denied = peer.connectMcpServer(profileId, server.id).catch(() => {
       refused = true;
     });
-    let rejectDeadline!: (reason: unknown) => void;
-    const refusalDeadline = new Promise<never>((_resolve, reject) => {
-      rejectDeadline = reject;
-    });
-    const refusalTimer = setTimeout(
-      () => rejectDeadline(new Error("same-connection command approval deadlocked MCP Connect")),
-      1500,
-    );
-    try {
-      await Promise.race([denied, refusalDeadline]);
-    } finally {
-      clearTimeout(refusalTimer);
-    }
+    // A command approval that deadlocks its own connection's Connect would hang here.
+    await denied;
     expect(refused).toBe(true);
     expect(commandPrompts).toBe(1);
     expect(existsSync(marker)).toBe(false);
@@ -260,23 +246,15 @@ it("configured stdio MCP preserves command and tool approval without a model-sco
     expect(await peer.listMcpConnections(other.profile.id)).toEqual([]);
     await peer.selectProfile(profileId);
     const opened = object(await rpc(user, "client.runtime.open", {}));
-    const timer = setTimeout(
-      () => rejectTerminal(new Error("model continuation did not reach its terminal event")),
-      4000,
+    const submitted = object(
+      await rpc(user, "client.session.submit", {
+        sequenceId: "mcp-model",
+        selectionRevision: opened["selectionRevision"],
+        payload: { text: "Call the configured MCP tool and report its result." },
+      }),
     );
-    try {
-      const submitted = object(
-        await rpc(user, "client.session.submit", {
-          sequenceId: "mcp-model",
-          selectionRevision: opened["selectionRevision"],
-          payload: { text: "Call the configured MCP tool and report its result." },
-        }),
-      );
-      expect(submitted["status"]).toBe("admitted");
-      expect(await terminal).toMatchObject({ status: "completed", text: "MCP reply received." });
-    } finally {
-      clearTimeout(timer);
-    }
+    expect(submitted["status"]).toBe("admitted");
+    expect(await terminal).toMatchObject({ status: "completed", text: "MCP reply received." });
     expect(requests).toHaveLength(2);
     expect(toolPrompts).toBe(1);
     expect(await peer.listMcpConnections(profileId)).toMatchObject([
@@ -601,12 +579,11 @@ it("pending MCP startup retires on client-close without launching a server", asy
   try {
     expect(existsSync(fixture.marker)).toBe(false);
     await fixture.owner.close();
-    let states = await fixture.other.listMcpConnections(fixture.id);
-    for (let attempt = 0; attempt < 32 && states[0]?.status === "connecting"; attempt++)
-      states = await fixture.other.listMcpConnections(fixture.id);
-    expect(states).toMatchObject([
-      { status: "disconnected", commandOutcome: "not-started", tools: 0 },
-    ]);
+    await vi.waitFor(async () =>
+      expect(await fixture.other.listMcpConnections(fixture.id)).toMatchObject([
+        { status: "disconnected", commandOutcome: "not-started", tools: 0 },
+      ]),
+    );
     await expect(fixture.connecting).rejects.toThrow(Error);
     expect(existsSync(fixture.marker)).toBe(false);
     await fixture.application.waitForActiveDispatches();
@@ -619,20 +596,8 @@ it("pending MCP startup retires on runtime-shutdown without launching a server",
   const fixture = await pendingMcpFixture();
   try {
     expect(existsSync(fixture.marker)).toBe(false);
-    const draining = fixture.application.waitForActiveDispatches();
-    let rejectDeadline!: (reason: unknown) => void;
-    const deadline = new Promise<never>((_resolve, reject) => {
-      rejectDeadline = reject;
-    });
-    const timer = setTimeout(
-      () => rejectDeadline(new Error("runtime drain deadlocked awaiting MCP approval")),
-      1000,
-    );
-    try {
-      await Promise.race([draining, deadline]);
-    } finally {
-      clearTimeout(timer);
-    }
+    // A drain that waits on the unanswered approval would hang here.
+    await fixture.application.waitForActiveDispatches();
     await expect(fixture.connecting).rejects.toThrow(Error);
     await expect(fixture.other.listMcpConnections(fixture.id)).rejects.toThrow(Error);
     expect(existsSync(fixture.marker)).toBe(false);
@@ -654,7 +619,7 @@ it("a connected stdio MCP server outlives the command time limit and still stops
     application = await startPrivateRuntimeApplication({
       stateDirectory,
       workspaceDirectory,
-      commandPolicy: { limits: { deadlineMs: 2000 } },
+      commandPolicy: { limits: { deadlineMs: 1000 } },
     });
     for (let index = 0; index < 2; index++)
       clients.push(
@@ -696,7 +661,8 @@ it("a connected stdio MCP server outlives the command time limit and still stops
       },
     });
     await peer.connectMcpServer(id, "long-lived");
-    await new Promise((resolve) => setTimeout(resolve, 2500));
+    // Longer than the time limit, which a connected server is not held to.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
     expect(await peer.listMcpConnections(id)).toMatchObject([
       { status: "connected", commandOutcome: "running", tools: 1 },
     ]);

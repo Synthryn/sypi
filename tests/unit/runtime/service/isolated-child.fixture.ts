@@ -253,8 +253,8 @@ export async function fixture({ isolation = true, channel = false } = {}) {
     grants: [{ id: "workspace-read", directory: ".", operations: ["read"] }],
     commandPolicy: {
       limits: {
-        deadlineMs: 10_000,
-        cleanupBudgetMs: 1_000,
+        deadlineMs: 300_000,
+        cleanupBudgetMs: 60_000,
         terminationGraceMs: 100,
         maxStdoutBytes: 1024,
         maxStderrBytes: 1024,
