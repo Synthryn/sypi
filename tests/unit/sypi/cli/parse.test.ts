@@ -213,7 +213,8 @@ describe("dispatch", () => {
     const shown = FLAGS.filter((entry) => entry.hidden !== true);
     expect(shown.length).toBeGreaterThan(0);
     for (const flag of shown) {
-      expect(help.out).toContain(flag.flag);
+      const name = flag.negatable === true ? `--[no-]${flag.flag.slice(2)}` : flag.flag;
+      expect(help.out).toContain(name);
     }
     expect((await capture(["--print", "--help"])).code).toBe(0);
     const version = await capture(["--version"]);
