@@ -843,6 +843,33 @@ it.each([false, true])(
         "session.detached",
         "session.attached",
       ]);
+      // Deleting a saved chat ends it for plugins, once.
+      const gone = captures[0]?.event.context;
+      if (gone?.kind !== "session") throw new Error("no opened session");
+      const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+      const saved = {
+        identity: {
+          runtimeId: gone.runtimeId,
+          historyId: gone.historyId,
+          sessionId: gone.sessionId,
+        },
+        clientId: "client",
+        submissionId: "saved",
+        profileId: firstId as string,
+      };
+      await journal.admit({ scope: saved, payload: { text: "saved" } });
+      await journal.conversation.appendRecord({
+        ...saved,
+        recordId: "user",
+        kind: "user-message",
+        content: { text: "saved" },
+      });
+      await journal.conversation.completeSubmission(saved);
+      await journal.close();
+      expect(await rpc("client.session.delete", { sessionId: gone.sessionId })).toEqual({
+        status: "deleted",
+      });
+      expect(captures.at(-1)?.event).toMatchObject({ phase: "session.closed", context: gone });
       await client.close();
       await application.close();
       const openings = captures.filter(({ event }) => event.phase === "session.opened");

@@ -494,3 +494,13 @@ it("interruptMode limits abort rules to the chosen stream; tool-calls is the def
   expect(await decide("never")).toEqual(["allow", "allow"]);
   expect(await decide("always")).toEqual(["abort", "abort"]);
 });
+
+it("forgets a session's hits once it has ended", async () => {
+  const f = fixture({
+    rules: [{ id: "no-todo", watch: "text", pattern: "TODO", action: "remind" }],
+  });
+  await f.messages("r1", ["assistant", "TODO later"]);
+  expect((await f.panel()).state.hits).toEqual({ "no-todo": 1 });
+  f.engine.end("session");
+  expect((await f.panel()).state.hits).toEqual({});
+});

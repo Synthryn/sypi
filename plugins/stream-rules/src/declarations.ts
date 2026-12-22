@@ -10,6 +10,7 @@ const hook = (id: string, phase: PluginTransformInput["phase"]): ContributionDes
   handler: { id, inputContract: "hook-input-v1", outputContract: "hook-output-v1" },
 });
 export const HOOKS = ["watch-text", "remind", "watch-tools"];
+export const OBSERVER = "session-ended";
 export const declarations: readonly ContributionDescriptor[] = [
   {
     kind: "command",
@@ -23,6 +24,12 @@ export const declarations: readonly ContributionDescriptor[] = [
   hook("watch-text", "message.before_request"),
   hook("remind", "model.before_request"),
   hook("watch-tools", "tool.before_effect"),
+  {
+    kind: "observer",
+    contributionId: OBSERVER,
+    phase: "session.closed",
+    handler: { id: OBSERVER, inputContract: "observer-v1", outputContract: "observed-v1" },
+  },
   {
     kind: "controller",
     contributionId: "watch-stream",

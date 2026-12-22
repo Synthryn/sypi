@@ -48,6 +48,10 @@
       "activation": "enabled"
     },
     {
+      "event": "session.closed",
+      "activation": "enabled"
+    },
+    {
       "event": "stream.watch",
       "activation": "enabled"
     }

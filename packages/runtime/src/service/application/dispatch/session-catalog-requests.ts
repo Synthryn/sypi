@@ -328,7 +328,12 @@ export async function handleSessionCatalogRequest(
         sessionId: params["sessionId"],
       });
       const gone = ctx.sessions.get(params["sessionId"]);
-      if (gone !== undefined && result.status === "deleted") releaseDirenv(gone.identity);
+      if (result.status === "deleted") {
+        if (gone !== undefined) releaseDirenv(gone.identity);
+        // Plugins keep state by session, so a deleted one is closed for them now.
+        ctx.sessionPluginEvent(params["sessionId"], "session.closed");
+        ctx.pluginSessions.delete(params["sessionId"]);
+      }
       return response(call, result);
     }
     case "client.session.context.blocks": {

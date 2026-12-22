@@ -12,7 +12,7 @@ import {
 } from "@synthryn/sypi/sdk/host";
 import { streamWatchInput, transformInput } from "@synthryn/sypi/sdk/hooks";
 import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
-import { HOOKS, declarations } from "./declarations.ts";
+import { HOOKS, OBSERVER, declarations } from "./declarations.ts";
 import { Engine } from "./engine.ts";
 import { Host } from "./host.ts";
 import { Panel } from "./panel.ts";
@@ -22,6 +22,7 @@ const FEATURES = [
   "host.effects.v1",
   "host.contributions.v1",
   "host.configuration.v1",
+  "host.observation.v1",
 ] as const;
 
 let serial = 0;
@@ -67,6 +68,17 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
   }
 }
 
+async function observe(frame: Extract<PluginHostRequest, { method: "plugin.observe" }>) {
+  await initialized;
+  const { instanceId, observationId, event } = frame.params;
+  if (event.context.kind === "session") engine.end(event.context.sessionId);
+  send({
+    jsonrpc: "2.0",
+    id: frame.id,
+    result: { instanceId, observationId, status: "observed" },
+  });
+}
+
 const lines = createInterface({ input: process.stdin });
 lines.on("line", (line) => {
   try {
@@ -83,6 +95,17 @@ lines.on("line", (line) => {
       const outcome = "error" in frame ? { error: frame.error.message } : { result: frame.result };
       if (!pending.settle(probeId, outcome)) throw new Error("Unsolicited response");
     } else if (frame.method === "plugin.invoke") void invoke(frame).catch(fatal);
+    else if (frame.method === "plugin.observe") void observe(frame).catch(fatal);
+    else if (frame.method === "plugin.observe.cancel")
+      send({
+        jsonrpc: "2.0",
+        id: frame.id,
+        result: {
+          instanceId: frame.params.instanceId,
+          observationId: frame.params.observationId,
+          status: "accepted",
+        },
+      });
     else if (frame.method === "plugin.ping")
       send({
         jsonrpc: "2.0",
@@ -139,6 +162,7 @@ const initialized = (async () => {
         "contribution.registry.v1",
         "contribution.portable.v1",
         "contribution.hooks.v1",
+        "contribution.observers.v1",
       ],
       optionalFeatures: [],
       requiredInteractions: ["group", "text"],
@@ -155,6 +179,15 @@ const initialized = (async () => {
   });
   if (described.status !== "described" || !described.results[1])
     throw new Error("Contribution registration refused");
+  const observer =
+    described.results[declarations.findIndex((item) => item.contributionId === OBSERVER)];
+  if (!observer) throw new Error("Observer registration refused");
+  await request("host.events.subscribe", {
+    instanceId: instance.instanceId,
+    registrationId: observer.registrationId,
+    expectedRevision: observer.revision,
+    remainingMs: 30000,
+  });
   const host = new Host(instance, tracker.request);
   const panel = new Panel(host, described.results[1]);
   engine = new Engine({

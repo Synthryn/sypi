@@ -126,6 +126,12 @@ export class Engine {
     return live;
   }
 
+  /** Drops everything kept for a session that has ended. */
+  end(sessionId: string): void {
+    this.sessions.delete(sessionId);
+    this.cache.delete(sessionId);
+  }
+
   async rules(occurrenceId: string, scope: PluginHostScope) {
     const known = this.cache.get(scope.sessionId);
     if (known?.revision === scope.configRevision) return known;
