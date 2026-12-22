@@ -74,7 +74,7 @@ export function selectUnitTests(root, changes) {
   for (const path of paths) {
     const seen = new Set([path]);
     const queue = [path];
-    let mapped = path.startsWith("tests/e2e/");
+    let mapped = false;
     for (let index = 0; index < queue.length; index++) {
       const current = queue[index];
       if (CONFIGS.includes(current)) reasons.push(`every test loads it (${current}): ${path}`);
