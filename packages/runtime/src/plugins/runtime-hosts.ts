@@ -311,11 +311,17 @@ export function createHostSupervisor(
                       id: review.manifest.identity.id,
                       digest: review.sha256,
                       version: (() => {
-                        const parts = review.manifest.identity.version.split(".").map(Number);
-                        const major = parts[0],
-                          minor = parts[1],
-                          patch = parts[2];
-                        if (major === undefined || minor === undefined || patch === undefined)
+                        // The host protocol carries only major.minor.patch; the digest pins the exact build.
+                        const core = review.manifest.identity.version.split(/[-+]/, 1)[0] ?? "";
+                        const [major, minor, patch] = core.split(".").map(Number);
+                        if (
+                          !Number.isInteger(major) ||
+                          !Number.isInteger(minor) ||
+                          !Number.isInteger(patch) ||
+                          major === undefined ||
+                          minor === undefined ||
+                          patch === undefined
+                        )
                           throw new Error("invalid package version");
                         return { major, minor, patch };
                       })(),

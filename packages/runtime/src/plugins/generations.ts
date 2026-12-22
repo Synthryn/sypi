@@ -447,7 +447,7 @@ export class PluginGenerationRegistry {
         review.sha256 === instance.package.digest &&
         review.manifest.identity.origin === instance.package.origin &&
         review.manifest.identity.id === instance.package.id &&
-        review.manifest.identity.version ===
+        review.manifest.identity.version.split(/[-+]/, 1)[0] ===
           `${instance.package.version.major}.${instance.package.version.minor}.${instance.package.version.patch}`,
     )?.review.manifest;
     if (!binding || !manifest) return false;
