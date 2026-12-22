@@ -23,6 +23,7 @@ import {
   blobReply,
   bidiAppend,
   buildRun,
+  promptHasImage,
   handoffReply,
   heartbeat,
   hex,
@@ -223,6 +224,8 @@ export const cursorTransport: HostTransport = {
     if (request.url !== RUN_URL) return refuseDestination("Cursor");
     const body = parseJsonObject(bodyText(request.body), "Cursor request body");
     const model = typeof body["model"] === "string" ? body["model"] : "";
+    if (promptHasImage(body))
+      return errorResponse(400, "Cursor cannot receive images. Remove the image or pick another model.");
     const requestId = randomUUID();
     const built = buildRun(body, { model, conversationId: randomUUID(), messageId: randomUUID() });
     const abort = new AbortController();

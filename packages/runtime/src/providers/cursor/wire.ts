@@ -74,6 +74,18 @@ interface BuiltRun {
   readonly rules: readonly string[];
 }
 
+/** The text of a message, whose content is a part list once an image is attached. Cursor takes no images, so each says so. */
+const textContent = (content: unknown): string =>
+  Array.isArray(content)
+    ? content
+        .map((part) =>
+          object(part)?.["type"] === "image_url"
+            ? "[image not sent: Cursor cannot receive images]"
+            : stringOf(object(part)?.["text"]),
+        )
+        .join("\n")
+    : stringOf(content);
+
 /**
  * The run request for one Chat Completions body. The service builds the model's prompt from
  * `rootPromptMessagesJson`, a list of blob ids whose blobs are JSON chat messages, so history is
@@ -90,7 +102,7 @@ export function buildRun(body: Json, input: RunInput): BuiltRun {
   };
   const systems = messages
     .filter((message) => message?.["role"] === "system")
-    .map((message) => stringOf(message?.["content"]));
+    .map((message) => textContent(message?.["content"]));
   const rest = messages.filter((message) => message?.["role"] !== "system");
   const last = rest.at(-1);
   const active = last?.["role"] === "user" ? last : undefined;
@@ -104,11 +116,11 @@ export function buildRun(body: Json, input: RunInput): BuiltRun {
   for (const message of history) {
     if (message?.["role"] === "user")
       roots.push(
-        store({ role: "user", content: [{ type: "text", text: stringOf(message["content"]) }] }),
+        store({ role: "user", content: [{ type: "text", text: textContent(message["content"]) }] }),
       );
     else if (message?.["role"] === "assistant") {
       const content: unknown[] = [];
-      const reply = stringOf(message["content"]);
+      const reply = textContent(message["content"]);
       if (reply !== "") content.push({ type: "text", text: reply });
       for (const call of Array.isArray(message["tool_calls"]) ? message["tool_calls"] : []) {
         const fn = object(object(call)?.["function"]);
@@ -133,7 +145,7 @@ export function buildRun(body: Json, input: RunInput): BuiltRun {
               type: "tool-result",
               toolName: names.get(id) ?? "",
               toolCallId: id,
-              result: stringOf(message["content"]),
+              result: textContent(message["content"]),
             },
           ],
         }),
@@ -149,7 +161,7 @@ export function buildRun(body: Json, input: RunInput): BuiltRun {
           1,
           new ProtoWriter().message(
             1,
-            new ProtoWriter().string(1, stringOf(active["content"])).string(2, input.messageId),
+            new ProtoWriter().string(1, textContent(active["content"])).string(2, input.messageId),
           ),
         );
   const run = new ProtoWriter()

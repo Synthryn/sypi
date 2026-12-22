@@ -266,6 +266,15 @@ describe("Cursor account", () => {
     expect(JSON.stringify(messages[4])).toContain('"toolName":"read"');
   });
 
+  it("sends the text of a prompt with an image and says the image was left out", async () => {
+    const image = { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } };
+    const box = setup(host(() => frames([textDelta("ok"), ended(1, 1)])));
+    await send(box, [{ role: "user", content: [{ type: "text", text: "What is this?" }, image] }]);
+    const sent = Buffer.from(bytesOf(appends(box)[0])).toString();
+    expect(sent).toContain("What is this?\n[image not sent: Cursor cannot receive images]");
+    expect(sent).not.toContain("base64");
+  });
+
   it("reports text answers with the usage the turn ended with", async () => {
     const box = setup(host(() => frames([textDelta("Hi"), ended(9, 4)])));
     expect(await send(box)).toMatchObject({
