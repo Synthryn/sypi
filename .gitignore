@@ -66,3 +66,7 @@ plugins/*/pnpm-lock.yaml
 # Docs site build output and cache (web/, docs/.vitepress).
 web/dist/
 web/.wrangler/
+
+# Test coverage output (plugins/coverage is a package, not output).
+coverage/
+!plugins/coverage/

@@ -1,18 +1,20 @@
 # Security
 
-SyPi is under development. This checkout contains a private compiled terminal
-client and a local runtime (profile editing, authenticated local-socket
-requests, managed file operations, and separately granted bounded POSIX
-commands), plus protocol contracts and developer tooling. See the README for the
-executable entry points.
+## Reporting a vulnerability
 
-There is no OS sandbox: command execution is absent by default, and when
-granted it is not isolated from the rest of your account. No broad security
-guarantee, public release installer, supported public SDK, or qualified
-platform support is claimed. Local data and credential protections are limited
-to what the README describes for each feature.
+Report vulnerabilities privately through GitHub: open the repository's
+[Security tab](https://github.com/Synthryn/sypi/security) and choose "Report a vulnerability".
+Do not open a public issue, and do not put credentials or personal data in any report.
 
-A private vulnerability reporting route for this project has not been
-verified, and none is advertised here. Until one is published, do not put
-credentials, personal data, or exploit details in a public issue; ask the
-maintainers for a private channel first.
+Include the SyPi version (`sypi --version`), your platform and Node.js version, the steps to
+reproduce, and the impact you expect.
+
+## Supported versions
+
+Fixes go into the latest release. SyPi is in alpha, so older releases are not patched.
+
+## Security model
+
+The runtime enforces permissions, but this is **not an OS sandbox**: plugins and command servers
+run with your user's access. Install only plugins you trust. See
+[docs/security.md](docs/security.md) and [docs/permissions.md](docs/permissions.md).

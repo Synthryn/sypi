@@ -1,12 +1,22 @@
 name: Bug report
-description: Something in the maintained protocol or tooling is broken
+description: Something in SyPi does not work as expected
 labels: ["bug"]
 body:
-  - type: input
-    id: revision
+  - type: markdown
     attributes:
-      label: Repository revision
-      description: Full commit SHA or branch name.
+      value: Report security problems privately through the Security tab, not here.
+  - type: input
+    id: version
+    attributes:
+      label: SyPi version
+      description: Output of `sypi --version`, or the commit SHA if you built from source.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, architecture, Node.js version and terminal.
     validations:
       required: true
   - type: textarea
@@ -25,13 +35,13 @@ body:
     id: repro
     attributes:
       label: Steps to reproduce
-      description: Minimal steps and inputs needed to trigger it. Never include credentials, tokens, or other secrets.
+      description: Minimal steps and inputs. Never include credentials, tokens or other secrets.
     validations:
       required: true
   - type: input
-    id: source
+    id: component
     attributes:
-      label: Affected source or contract
-      description: Which maintained path or protocol contract is affected?
+      label: Affected component
+      description: For example the client, the runtime or a plugin name.
     validations:
       required: false

@@ -1,15 +1,16 @@
 ## What changed
 
-<!-- State the implemented behavior and its current consumer. -->
+<!-- What behaves differently, and why. -->
 
 ## Validation
 
-<!-- List exact commands, selected tests, and unavailable platform evidence. -->
+<!-- The commands you ran and their results. Say what you could not test. -->
 
 ## Checklist
 
-- [ ] The change stays within the implemented source graph.
-- [ ] Tests exercise observable behavior through the maintained runner.
-- [ ] `npm run check` passes, or its unavailable checks are stated.
-- [ ] No private guides, planning files, credentials, or generated state are committed.
-- [ ] Documentation makes no claims beyond implemented behavior.
+- [ ] The pull request targets `dev`.
+- [ ] Commits follow Conventional Commits.
+- [ ] `pnpm check:fast` passes, or the parts that could not run are listed above.
+- [ ] Tests cover the changed behavior.
+- [ ] Docs are updated for user-visible changes.
+- [ ] No credentials or generated files are committed.
