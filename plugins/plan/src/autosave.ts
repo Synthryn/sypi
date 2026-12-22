@@ -19,7 +19,7 @@ export function autosaveDir(value: unknown): string {
     dir === "" ||
     dir.length > 200 ||
     dir.startsWith("/") ||
-    // eslint-disable-next-line no-control-regex -- rejects control characters in the folder name
+    // oxlint-disable-next-line no-control-regex -- rejects control characters in the folder name
     /[\\\u0000-\u001f]/u.test(dir) ||
     dir.split("/").some((part) => part === ".." || part === "." || part === "")
   )

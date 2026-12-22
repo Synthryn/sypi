@@ -9,7 +9,7 @@ export interface Shape {
   readonly lines: readonly string[];
 }
 
-// eslint-disable-next-line no-control-regex -- stripping terminal colour codes
+// oxlint-disable-next-line no-control-regex -- stripping terminal colour codes
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/gu;
 const MAX_LISTED = 20;
 
