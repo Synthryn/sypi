@@ -10,6 +10,35 @@ import { controlValue } from "./rpc-frames.ts";
 import type { RuntimeContext } from "./context.ts";
 import { runHostScope } from "./folder-owners.ts";
 
+/** Where an admitted run's plugin tools keep originals, and whom their calls answer to. */
+export function pluginToolOwner(
+  ctx: RuntimeContext,
+  admitted: Parameters<RuntimeContext["executeQueued"]>[1],
+  route: NonNullable<RuntimeContext["options"]["pluginRoute"]>,
+) {
+  return {
+    originals: createOriginalStore({
+      directory: join(ctx.stateDirectory, "originals"),
+      scope: admitted.admission.scope,
+      journal: ctx.journal,
+    }),
+    scope: {
+      ...admitted.admission.scope.identity,
+      ...admitted.execution,
+      operationId: admitted.admission.scope.submissionId,
+    },
+    owner: {
+      identity: admitted.admission.scope.identity,
+      ...runHostScope(ctx, admitted),
+      configRevision: admitted.execution.configRevision,
+      submissionId: admitted.admission.scope.submissionId,
+      clientId: admitted.admission.scope.clientId,
+      admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
+      permissionCeiling: route.permissions(runHostScope(ctx, admitted)),
+    },
+  };
+}
+
 export function installQueuedPlugins(ctx: RuntimeContext): void {
   const prepareQueuedPlugins = (
     admitted: Parameters<typeof ctx.executeQueued>[1],
@@ -151,25 +180,7 @@ export function installQueuedPlugins(ctx: RuntimeContext): void {
               dispatcher: route.dispatcher,
               selectors: admitted.customization.tools,
               bindings: admitted.customization.bindings,
-              originals: createOriginalStore({
-                directory: join(ctx.stateDirectory, "originals"),
-                scope: admitted.admission.scope,
-                journal: ctx.journal,
-              }),
-              scope: {
-                ...admitted.admission.scope.identity,
-                ...admitted.execution,
-                operationId: admitted.admission.scope.submissionId,
-              },
-              owner: {
-                identity: admitted.admission.scope.identity,
-                ...runHostScope(ctx, admitted),
-                configRevision: admitted.execution.configRevision,
-                submissionId: admitted.admission.scope.submissionId,
-                clientId: admitted.admission.scope.clientId,
-                admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
-                permissionCeiling: route.permissions(runHostScope(ctx, admitted)),
-              },
+              ...pluginToolOwner(ctx, admitted, route),
             })
           : [];
       return { release: releaseCustomization, tools: pluginTools };

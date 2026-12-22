@@ -1,4 +1,6 @@
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
+import { recordedCursor } from "./recorded-messages.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { parseSessionFilter, type SessionFilter } from "../storage/session-filter-pages.ts";
 
 interface RecordedSessionFilterRow {
@@ -18,10 +20,6 @@ export interface RecordedSessionFilterPage {
   readonly metadataTiming: "current-records";
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
   return (
     Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
@@ -36,10 +34,6 @@ function identifier(value: unknown): value is string {
     encoded.length <= 256 &&
     new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(encoded) === value
   );
-}
-
-function cursor(value: unknown): value is string {
-  return typeof value === "string" && /^[\x21-\x7e]{1,16384}$/u.test(value);
 }
 
 function recovery(value: unknown): value is RecordedSessionFilterRow["recovery"] {
@@ -65,7 +59,7 @@ export function parseRecordedSessionFilterPage(
   value: unknown,
 ): RecordedSessionFilterPage | undefined {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     !exactKeys(value, ["scope", "filter", "sessions", "cursor", "nextCursor", "metadataTiming"])
   )
     return undefined;
@@ -74,18 +68,18 @@ export function parseRecordedSessionFilterPage(
   const rawSessions = value["sessions"];
   const current = value["cursor"];
   const next = value["nextCursor"];
-  const runtimeId = record(rawScope) ? rawScope["runtimeId"] : undefined;
-  const historyId = record(rawScope) ? rawScope["historyId"] : undefined;
+  const runtimeId = isRecord(rawScope) ? rawScope["runtimeId"] : undefined;
+  const historyId = isRecord(rawScope) ? rawScope["historyId"] : undefined;
   if (
-    !record(rawScope) ||
+    !isRecord(rawScope) ||
     !exactKeys(rawScope, ["runtimeId", "historyId"]) ||
     !identifier(runtimeId) ||
     !identifier(historyId) ||
     !filter ||
     !Array.isArray(rawSessions) ||
     rawSessions.length > 32 ||
-    !cursor(current) ||
-    (next !== null && !cursor(next)) ||
+    !recordedCursor(current) ||
+    (next !== null && !recordedCursor(next)) ||
     next === current ||
     (next !== null && rawSessions.length !== 32) ||
     value["metadataTiming"] !== "current-records"
@@ -97,18 +91,18 @@ export function parseRecordedSessionFilterPage(
   let previous: string | undefined;
   for (const raw of rawSessions) {
     if (
-      !record(raw) ||
+      !isRecord(raw) ||
       !exactKeys(raw, ["identity", "submissionId", "admissionSequence", "profileId", "recovery"])
     )
       return undefined;
     const identity = raw["identity"];
     const profileId = raw["profileId"];
-    const sessionId = record(identity) ? identity["sessionId"] : undefined;
+    const sessionId = isRecord(identity) ? identity["sessionId"] : undefined;
     const submissionId = raw["submissionId"];
     const admissionSequence = raw["admissionSequence"];
     const state = raw["recovery"];
     if (
-      !record(identity) ||
+      !isRecord(identity) ||
       !exactKeys(identity, ["runtimeId", "historyId", "sessionId"]) ||
       identity["runtimeId"] !== runtimeId ||
       identity["historyId"] !== historyId ||

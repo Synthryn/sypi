@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import type {
   StreamStallPolicy,
   TransientRetryPolicy,
@@ -13,7 +14,7 @@ import type {
 import { isModelRole } from "../../profiles/model-roles.ts";
 import { LIVE_TUNING_KEYS } from "../../live-tuning-keys.ts";
 import { parseRuntimeTuning, type RuntimeTuning } from "../../tuning.ts";
-import { exactKeys, isRecord } from "./rpc-frames.ts";
+import { exactKeys } from "./rpc-frames.ts";
 
 /** The user's transport settings, as the client sends them with its runtime policy. */
 export interface TransportPolicy {

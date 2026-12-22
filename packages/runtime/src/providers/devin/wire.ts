@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { ProtoWriter, all, first, numberOf, readFields, textOf } from "../_shared/protobuf.ts";
 import type { ChatEvent } from "../_shared/chat-sse.ts";
+import { object, stringOf } from "../_shared/wire-values.ts";
 
 const SOURCE = { user: 1, assistant: 2, tool: 4 } as const;
 const CASCADE_REQUEST = 5;
@@ -54,11 +55,6 @@ export function parseUserJwt(payload: Uint8Array): { jwt: string; server: string
 }
 
 type Json = Record<string, unknown>;
-const object = (value: unknown): Json | undefined =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Json)
-    : undefined;
-const stringOf = (value: unknown): string => (typeof value === "string" ? value : "");
 
 /** Ids replayed to a model host that caps them: kept inside the allowed alphabet and length. */
 const toolId = (id: string): string => id.replace(/[^\w-]/gu, "_").slice(0, TOOL_ID_MAX);

@@ -1,14 +1,11 @@
-import {
-  parseControlFrame,
-  type ControlObject,
-  type ControlValue,
-} from "../../../../protocol/src/session-contract.ts";
+import { parseControlFrame, type ControlValue } from "../../../../protocol/src/session-contract.ts";
 import { isAlibabaService, isSimpleChatService } from "./simple-services.ts";
 import type {
   CapturedChatCompletionsOptions,
   ChatCompletionsOptions,
   MoonshotChatCompletionsSettings,
 } from "./chat-completions-request.ts";
+import { text } from "../_shared/wire-values.ts";
 
 function captureMoonshotSettings(value: unknown): MoonshotChatCompletionsSettings {
   if (
@@ -796,37 +793,6 @@ export function captureChatCompletionsOptions(
     service,
     thinking: Object.freeze({ enabled, effort }),
   });
-}
-
-export function object(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-export function isObject(value: ControlValue | undefined): value is ControlObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function containsControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index++) {
-    const code = value.charCodeAt(index);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
-}
-
-export function text(value: unknown, label: string, max = 256): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > max ||
-    value.trim() !== value ||
-    containsControlCharacter(value)
-  ) {
-    throw new TypeError(`${label} must be a non-empty bounded string`);
-  }
-  return value;
 }
 
 const LOCAL_ENDPOINT_MESSAGE =

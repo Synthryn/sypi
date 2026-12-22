@@ -1,5 +1,11 @@
 import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
-import { freezeTree, isObject, payloadReflectsCredential } from "../_shared/wire-values.ts";
+import {
+  freezeTree,
+  isObject,
+  payloadReflectsCredential,
+  bytes,
+  asText,
+} from "../_shared/wire-values.ts";
 import type {
   BedrockConverseError,
   BedrockConverseRawEvent,
@@ -13,9 +19,7 @@ import {
   MAX_CONTENT_BLOCKS,
   MAX_TEXT_BYTES,
   MAX_TOOL_INPUT_BYTES,
-  asString,
   boundedIndex,
-  bytes,
   parseJsonObject,
   payloadObject,
   protocolError,
@@ -42,7 +46,7 @@ function resultBase(
   const metadata = state.metadata;
   const usage = isObject(metadata) && isObject(metadata["usage"]) ? metadata["usage"] : null;
   const additional = isObject(stop) ? (stop["additionalModelResponseFields"] ?? null) : null;
-  const stopReason = isObject(stop) ? (asString(stop["stopReason"]) ?? null) : null;
+  const stopReason = isObject(stop) ? (asText(stop["stopReason"]) ?? null) : null;
   return {
     provider: "amazon-bedrock-converse",
     accountId: state.selection.accountId,
@@ -210,10 +214,10 @@ export function applyEvent(
   event: BedrockConverseRawEvent,
 ): BedrockConverseResult | undefined {
   if (event.messageType === "error" || event.messageType === "exception") {
-    const message = asString(event.payload["message"]);
+    const message = asText(event.payload["message"]);
     return failure(state, "failed", {
       kind: "provider",
-      code: asString(event.headers[":exception-type"]) ?? event.type,
+      code: asText(event.headers[":exception-type"]) ?? event.type,
       ...(message === undefined ? {} : { message }),
     });
   }

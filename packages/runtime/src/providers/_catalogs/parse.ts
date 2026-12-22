@@ -1,5 +1,5 @@
-import { record } from "../_shared/limit-windows.ts";
 import { cleanBucket, dict, validId, type CatalogBucket, type CatalogData } from "./entry.ts";
+import { object } from "../_shared/wire-values.ts";
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value)
@@ -13,19 +13,19 @@ function wholeCatalog(data: CatalogData): CatalogData {
 
 /** models.dev: `{ provider: { models: { id: model } } }`. */
 export function parseModelsDev(json: unknown): CatalogData {
-  const top = record(json);
+  const top = object(json);
   if (top === undefined) throw new Error("models.dev: not an object");
   const data = dict<CatalogBucket>();
   for (const [key, provider] of Object.entries(top)) {
-    const models = record(record(provider)?.["models"]);
+    const models = object(object(provider)?.["models"]);
     if (models === undefined || !validId(key)) continue;
     const bucket = cleanBucket(Object.entries(models), (m) => {
       const options = Array.isArray(m["reasoning_options"])
-        ? m["reasoning_options"].map(record).filter((o) => o !== undefined)
+        ? m["reasoning_options"].map(object).filter((o) => o !== undefined)
         : [];
-      const limit = record(m["limit"]);
-      const cost = record(m["cost"]);
-      const input = record(m["modalities"])?.["input"];
+      const limit = object(m["limit"]);
+      const cost = object(m["cost"]);
+      const input = object(m["modalities"])?.["input"];
       return {
         name: m["name"],
         contextWindow: limit?.["context"],
@@ -58,15 +58,15 @@ export function parseModelsDev(json: unknown): CatalogData {
 
 /** pi.dev: `{ provider: { id: model } }`; `thinkingLevelMap` keys are the levels, a `null` value marks one unsupported. */
 export function parsePiDev(json: unknown): CatalogData {
-  const top = record(json);
+  const top = object(json);
   if (top === undefined) throw new Error("pi.dev: not an object");
   const data = dict<CatalogBucket>();
   for (const [key, models] of Object.entries(top)) {
-    const entries = record(models);
+    const entries = object(models);
     if (entries === undefined || !validId(key)) continue;
     const bucket = cleanBucket(Object.entries(entries), (m) => {
-      const levels = record(m["thinkingLevelMap"]);
-      const cost = record(m["cost"]);
+      const levels = object(m["thinkingLevelMap"]);
+      const cost = object(m["cost"]);
       return {
         name: m["name"],
         contextWindow: m["contextWindow"],
@@ -105,11 +105,11 @@ const toMillion = (value: unknown) =>
 
 /** OpenRouter: `{ data: [{ id: "vendor/model", … }] }`, grouped by vendor with the prefix removed. */
 export function parseOpenRouter(json: unknown): CatalogData {
-  const list = record(json)?.["data"];
+  const list = object(json)?.["data"];
   if (!Array.isArray(list)) throw new Error("openrouter: no data array");
   const groups = new Map<string, [string, unknown][]>();
   for (const item of list) {
-    const id = record(item)?.["id"];
+    const id = object(item)?.["id"];
     const slash = typeof id === "string" ? id.indexOf("/") : -1;
     if (typeof id !== "string" || slash < 1) continue;
     const vendor = id.slice(0, slash);
@@ -121,15 +121,15 @@ export function parseOpenRouter(json: unknown): CatalogData {
   for (const [vendor, entries] of groups) {
     if (!validId(vendor)) continue;
     const bucket = cleanBucket(entries, (m) => {
-      const reasoning = record(m["reasoning"]);
-      const pricing = record(m["pricing"]);
+      const reasoning = object(m["reasoning"]);
+      const pricing = object(m["pricing"]);
       const params = m["supported_parameters"];
-      const input = record(m["architecture"])?.["input_modalities"];
+      const input = object(m["architecture"])?.["input_modalities"];
       const created = typeof m["created"] === "number" ? new Date(m["created"] * 1000) : undefined;
       return {
         name: m["name"],
         contextWindow: m["context_length"],
-        maxOutputTokens: record(m["top_provider"])?.["max_completion_tokens"],
+        maxOutputTokens: object(m["top_provider"])?.["max_completion_tokens"],
         tools: Array.isArray(params) ? params.includes("tools") : undefined,
         vision: Array.isArray(input) ? input.includes("image") : undefined,
         reasoning:

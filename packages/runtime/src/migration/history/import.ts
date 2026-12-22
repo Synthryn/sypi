@@ -4,16 +4,11 @@ import { basename, dirname, join } from "node:path";
 import { parseClaudeCode } from "./claude-code.ts";
 import { parseCodex } from "./codex.ts";
 import { parseDsh } from "./dsh.ts";
-import {
-  HISTORY_LIMITS,
-  sha256Hex,
-  isRecord,
-  type HistoryProduct,
-  type ImportedSession,
-} from "./model.ts";
+import { HISTORY_LIMITS, sha256Hex, type HistoryProduct, type ImportedSession } from "./model.ts";
 import { parseOpenCode } from "./opencode.ts";
 import { parsePiSession } from "./pi.ts";
 import type { ImportedHistoryStore, ImportProvenance, PersistOutcome } from "./store.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 
 export const HISTORY_PRODUCTS: readonly HistoryProduct[] = [
   "claude-code",

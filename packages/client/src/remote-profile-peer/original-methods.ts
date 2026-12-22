@@ -10,9 +10,10 @@ import {
   type SavedSessionRequests,
 } from "../../../runtime/src/usage/saved-requests.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { wireParams, resultObject, record } from "./wire.ts";
+import { wireParams, resultObject } from "./wire.ts";
 import type { PeerContext } from "./peer-context.ts";
 import type { RemoteProfilePeerWithTransfer } from "../remote-profile-peer.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 export function originalMethods(
   ctx: PeerContext,
@@ -57,7 +58,7 @@ export function originalMethods(
         Object.keys(reference).length !== 2 ||
         reference["submissionId"] !== submissionId ||
         reference["effectId"] !== effectId ||
-        !record(value["origin"])
+        !isRecord(value["origin"])
       )
         throw new Error("private runtime returned invalid retained original");
       return value;
@@ -125,7 +126,7 @@ export function originalMethods(
         Object.keys(reference).length !== 2 ||
         reference["submissionId"] !== submissionId ||
         reference["effectId"] !== effectId ||
-        !record(value["origin"])
+        !isRecord(value["origin"])
       )
         throw new Error("private runtime returned invalid retained-original range");
       const bytes = Buffer.from(base64, "base64");

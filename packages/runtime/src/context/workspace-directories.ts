@@ -84,7 +84,7 @@ const TREE_SHAPE = {
   shallow: { depth: 1, entries: 200 },
   full: { depth: 4, entries: 400 },
 } as const;
-const TREE_SKIP = new Set(["node_modules", "dist", "build", "target", "vendor"]);
+export const TREE_SKIP = new Set(["node_modules", "dist", "build", "target", "vendor"]);
 
 /**
  * The workspace's file layout for the instructions: names only, no hidden entries, no contents,

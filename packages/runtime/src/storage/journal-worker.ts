@@ -27,7 +27,7 @@ import {
   type JournalMessage,
 } from "./journal/types.ts";
 import { findSubmission, sequenceValue, transaction } from "./journal/events.ts";
-import { isJournalRequest, isRecord } from "./journal/validators.ts";
+import { isJournalRequest } from "./journal/validators.ts";
 import {
   readAdmissionMetadata,
   readLatestAdmission,
@@ -59,6 +59,7 @@ import {
 } from "./journal/conversation-history.ts";
 import { captureConversationCut, readConversationCut } from "./journal/conversation-cut.ts";
 import { openDatabase } from "./journal/open.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 function errorValue(error: unknown): { readonly name: string; readonly message: string } {
   return error instanceof Error

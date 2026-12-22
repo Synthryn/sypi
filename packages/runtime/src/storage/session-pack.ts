@@ -4,6 +4,7 @@ import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { decodeAssistantText, IMPORTED_BINDING, type ToolCard } from "./conversation.ts";
 import { recordSessionHome } from "./session-home.ts";
+import { bump } from "./conversation-fork.ts";
 
 /**
  * Session packs carry one session's conversation as plain rows. Each tool result keeps the card its
@@ -150,16 +151,6 @@ export interface ConversationImport {
     readonly admissionSequence: string;
     readonly assistantText: string;
   }[];
-}
-
-function bump(database: DatabaseSync, table: string, key: string): string {
-  const row = database.prepare(`SELECT value FROM ${table} WHERE key = ?`).get(key) as
-    | { readonly value: string }
-    | undefined;
-  if (row === undefined) throw new Error("journal sequence metadata is missing");
-  const next = (BigInt(row.value) + 1n).toString();
-  database.prepare(`UPDATE ${table} SET value = ? WHERE key = ?`).run(next, key);
-  return next;
 }
 
 /** The caller holds the journal writer transaction. Copies the pack's submissions into a session that has no history. */

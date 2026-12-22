@@ -12,24 +12,22 @@ import { captureFileToolDescriptions } from "../../context/tool-descriptions.ts"
 import {
   captureAzureResponsesResourceHost,
   captureMetaResponsesOptions,
-  type ResponsesSelection,
 } from "../../providers/_dialects/responses.ts";
 import { reflectsSelectedCredential } from "../../providers/_shared/safe-progress.ts";
-import type { GenerateContentSelection } from "../../providers/_dialects/generate-content.ts";
-import type { MessagesSelection } from "../../providers/_dialects/messages.ts";
-import type { BedrockConverseSelection } from "../../providers/amazon-bedrock/converse.ts";
-import type { AgentAccess, AgentSelection } from "../../providers/antigravity/agent.ts";
-import type {
-  ChatCompletionsOptions,
-  ChatCompletionsSelection,
-} from "../../providers/_dialects/chat-completions-request.ts";
 import {
   isDisplayableProviderModelIdentifier,
   type PrivateNextDestination,
 } from "../../../../protocol/src/provider-destination.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import type { ProfileDraftCatalog } from "../../profiles/drafts.ts";
 import type { PrivateRuntimeProvider, PrivateRuntimeProviderBindingSummary } from "./types.ts";
-import { identifier, digest, isRecord } from "./rpc-frames.ts";
+import { identifier, digest } from "./rpc-frames.ts";
+import type { askSide } from "../side-question.ts";
+import type { ClientTurnProvider } from "../../sessions/client-turn-peer.ts";
+import {
+  validateModelControls,
+  type ModelControls,
+} from "../../../../protocol/src/model-controls.ts";
 
 export function captureProvider(
   provider: PrivateRuntimeProvider | undefined,
@@ -369,33 +367,12 @@ export function builtIn(provider: PrivateRuntimeProvider | undefined) {
   };
 }
 
-type RuntimePeerSelection =
-  | { readonly provider: "responses"; readonly selection: ResponsesSelection }
-  | {
-      readonly provider: "acp";
-      readonly selection: AgentSelection;
-      readonly agent: AgentAccess;
-    }
-  | {
-      readonly provider: "messages";
-      readonly selection: MessagesSelection;
-      readonly maxOutputTokens: number;
-    }
-  | {
-      readonly provider: "generate-content";
-      readonly selection: GenerateContentSelection;
-      readonly maxOutputTokens: number;
-    }
-  | {
-      readonly provider: "bedrock-converse";
-      readonly selection: BedrockConverseSelection;
-      readonly maxOutputTokens: number;
-    }
-  | ({
-      readonly provider: "chat-completions";
-      readonly selection: ChatCompletionsSelection;
-    } & ChatCompletionsOptions);
+type RuntimePeerSelection = ClientTurnProvider & { readonly provider: string };
 
+export function selectionFor(provider: PrivateRuntimeProvider): RuntimePeerSelection;
+export function selectionFor(
+  provider: PrivateRuntimeProvider | undefined,
+): RuntimePeerSelection | undefined;
 export function selectionFor(
   provider: PrivateRuntimeProvider | undefined,
 ): RuntimePeerSelection | undefined {
@@ -439,6 +416,47 @@ export function selectionFor(
       };
     default:
       return { provider: "responses", selection: provider.selection };
+  }
+}
+
+/** What a tool-less side request sends to `provider`; undefined when its family cannot take one. */
+export function sideTargetFor(provider: PrivateRuntimeProvider) {
+  const peer = selectionFor(provider);
+  if (
+    provider.kind === "xai-responses" ||
+    provider.kind === "meta-responses" ||
+    provider.kind === "azure-responses" ||
+    peer.provider === "acp"
+  )
+    return undefined;
+  const { provider: family, selection, ...rest } = peer;
+  return {
+    provider: family,
+    selection,
+    fetcher: provider.fetcher,
+    ...("maxOutputTokens" in rest ? { maxOutputTokens: rest.maxOutputTokens } : {}),
+    ...(family === "chat-completions"
+      ? { chat: rest as NonNullable<Parameters<typeof askSide>[0]["chat"]> }
+      : {}),
+  };
+}
+
+/** The controls `raw` asks for, or undefined when the model does not support them. */
+export function checkedModelControls(
+  binding: PrivateRuntimeProvider,
+  raw: unknown,
+): ModelControls | undefined {
+  try {
+    const controls = validateModelControls(
+      providerFamily(binding),
+      binding.selection.model,
+      raw,
+      binding.modelReasoning?.(binding.selection.model),
+    );
+    withModelControls(binding, controls);
+    return controls;
+  } catch {
+    return undefined;
   }
 }
 

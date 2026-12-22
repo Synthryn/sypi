@@ -5,7 +5,8 @@ import {
 } from "../../../../../protocol/src/host-tools-contract.ts";
 import { TOOL_DEFINITIONS as BEDROCK_TOOLS } from "../../../agent/bedrock-file-turn.ts";
 import { TOOL_DEFINITIONS as CHAT_TOOLS } from "../../../agent/chat-completions-file-turn.ts";
-import { TOOL_DEFINITIONS as RESPONSES_TOOLS, isObject } from "../../../agent/file-turn.ts";
+import { TOOL_DEFINITIONS as RESPONSES_TOOLS } from "../../../agent/file-turn.ts";
+import { isObject } from "../../../agent/session-tool-definitions.ts";
 import { TOOL_DEFINITIONS as GEMINI_TOOLS } from "../../../agent/generate-content-file-turn.ts";
 import { TOOL_DEFINITIONS as MESSAGES_TOOLS } from "../../../agent/messages-file-turn.ts";
 import { HostToolRefusal } from "../../../host-tools/registry.ts";

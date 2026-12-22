@@ -5,11 +5,11 @@ import { defineChatProvider } from "../_shared/chat-provider.ts";
 import { errorResponse, startChatStream, type ChatEvent } from "../_shared/chat-sse.ts";
 import {
   ConnectDecoder,
-  ConnectError,
   FLAG_END_STREAM,
   connectErrorOf,
   frameConnect,
-  statusOfConnect,
+  HostRejected,
+  refusalOf,
 } from "../_shared/connect.ts";
 import {
   NO_REDIRECT,
@@ -124,7 +124,7 @@ class Run {
         signal: this.signal,
       });
       await response.body?.cancel();
-      if (!response.ok) this.failure = new HostRejected(response.status);
+      if (!response.ok) this.failure = new HostRejected("Cursor", response.status);
     } catch (error) {
       if (!this.signal.aborted) this.failure = error;
     }
@@ -132,14 +132,6 @@ class Run {
 
   settled(): Promise<void> {
     return this.chain;
-  }
-}
-
-class HostRejected extends Error {
-  readonly status: number;
-  constructor(status: number) {
-    super(`Cursor rejected the request (status ${status})`);
-    this.status = status;
   }
 }
 
@@ -223,13 +215,6 @@ async function* events(
   if (run.failure !== undefined) throw run.failure;
 }
 
-function classify(error: unknown): Response | undefined {
-  if (error instanceof ConnectError)
-    return errorResponse(statusOfConnect(error.code), error.message);
-  if (error instanceof HostRejected) return errorResponse(error.status, error.message);
-  return undefined;
-}
-
 export const cursorTransport: HostTransport = {
   label: "Cursor",
   accepts: (url) => url === RUN_URL,
@@ -264,11 +249,11 @@ export const cursorTransport: HostTransport = {
       return await startChatStream(
         events(response, run, built, tools, () => abort.abort()),
         { model, onCancel: () => abort.abort() },
-        classify,
+        refusalOf,
       );
     } catch (error) {
       abort.abort();
-      const rejected = classify(error);
+      const rejected = refusalOf(error);
       if (rejected === undefined) throw error;
       return rejected;
     }

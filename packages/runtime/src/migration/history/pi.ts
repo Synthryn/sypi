@@ -1,6 +1,5 @@
 import {
   SessionBuilder,
-  isRecord,
   isoOrNull,
   jsonLines,
   str,
@@ -8,6 +7,7 @@ import {
   type ImportedPart,
   type ImportedSession,
 } from "./model.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 
 /** Session header versions this importer has been written against (Pi / Oh-My-Pi share them). */
 const REVIEWED_VERSIONS: readonly number[] = [1, 2, 3];

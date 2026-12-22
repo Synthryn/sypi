@@ -1,3 +1,4 @@
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { DENIED_PATH_REASON, isDeniedPath } from "../tools/denied-paths.ts";
 import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -212,10 +213,6 @@ export function safetyByCall(): (
     calls.set(callId, verdict);
     return verdict;
   };
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 export function isPlainRecord(value: unknown): value is Record<string, unknown> {

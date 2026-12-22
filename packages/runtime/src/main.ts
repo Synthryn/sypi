@@ -6,8 +6,6 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MAX_LAST_USER_DETACH_GRACE_MS } from "./service/application/bootstrap.ts";
 import { startPrivateRuntimeApplication } from "./service/application.ts";
-import type * as MockupFixtureModule_ from "../../../tests/fixtures/mockup-provider.ts";
-import type * as MockupStateModule_ from "../../../tests/fixtures/mockup-state.ts";
 import type {
   PrivateRuntimeApplicationOptions,
   PrivateRuntimeProvider,
@@ -25,9 +23,6 @@ import {
   tuningJobLimits,
   type RuntimeTuning,
 } from "./tuning.ts";
-
-type MockupFixtureModule = typeof MockupFixtureModule_;
-type MockupStateModule = typeof MockupStateModule_;
 
 export {
   startPrivateRuntimeApplication,
@@ -287,11 +282,6 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       "command reviewer configuration requires provider, model, and credential reference",
     );
   }
-  // The mockup's commands name `npm` bare, which the runtime finds on the PATH they inherit.
-  const mockupTuning =
-    fixtureScenario === "mockup"
-      ? { ...tuning, commandEnvPass: [...(tuning?.commandEnvPass ?? []), "PATH"] }
-      : tuning;
   const commandLimits = tuning === undefined ? undefined : tuningCommandLimits(tuning);
   const commandPolicy: RuntimeCommandPolicy | undefined =
     commandExecutables.length === 0 &&
@@ -346,7 +336,7 @@ function parseArguments(args: readonly string[]): RuntimeCommandOptions {
       ? {}
       : { additionalProviders: providerBindings.additionalProviders }),
     ...(commandPolicy === undefined ? {} : { commandPolicy }),
-    ...(mockupTuning === undefined ? {} : { tuning: mockupTuning }),
+    ...(tuning === undefined ? {} : { tuning }),
   };
 }
 
@@ -360,10 +350,6 @@ const FIXTURE_SCENARIOS = {
   tools: { file: "tool-provider.ts", factory: "createToolProviderFixture" },
   jobs: { file: "jobs-provider.ts", factory: "createJobsProviderFixture" },
   chain: { file: "chain-provider.ts", factory: "createChainProviderFixture" },
-  mockup: {
-    file: "mockup-provider.ts",
-    factory: "createMockupProviderFixture",
-  },
 } as const;
 type FixtureScenario = keyof typeof FIXTURE_SCENARIOS;
 
@@ -436,14 +422,6 @@ const abandon = () => process.exit(1);
 async function runPrivateHeadlessRuntime(
   options: PrivateRuntimeApplicationOptions & {
     readonly background?: boolean;
-    /** Runs against the started runtime before any client is told it is ready. */
-    readonly seed?: (
-      runtime: Awaited<ReturnType<typeof startPrivateRuntimeApplication>>,
-    ) => Promise<void>;
-    /** Restarts the runtime after `seed` (recovery suspends queued work), then runs against the new one. */
-    readonly reopen?: (
-      runtime: Awaited<ReturnType<typeof startPrivateRuntimeApplication>>,
-    ) => Promise<void>;
   },
 ): Promise<void> {
   let wakes: Promise<(() => Promise<void>) | undefined> = Promise.resolve(undefined);
@@ -462,13 +440,7 @@ async function runPrivateHeadlessRuntime(
   process.once("SIGINT", abandon);
   process.once("SIGTERM", abandon);
   process.once("disconnect", abandon);
-  let runtime = await startPrivateRuntimeApplication(options);
-  await options.seed?.(runtime);
-  if (options.reopen) {
-    await runtime.close();
-    runtime = await startPrivateRuntimeApplication(options);
-    await options.reopen(runtime);
-  }
+  const runtime = await startPrivateRuntimeApplication(options);
   process.removeListener("SIGINT", abandon);
   process.removeListener("SIGTERM", abandon);
   process.removeListener("disconnect", abandon);
@@ -524,18 +496,9 @@ async function main(): Promise<void> {
       throw new Error("--skill requires a valid Skill ID");
     }
   }
-  const fixtureProvider = parsed.fixtureProvider
+  const provider = parsed.fixtureProvider
     ? await loadPrivateFixtureProvider(parsed.fixtureScenario)
     : parsed.provider;
-  const mockupState =
-    parsed.fixtureScenario === "mockup"
-      ? (
-          (await import(fixtureSourceUrl("mockup-state.ts").href)) as MockupStateModule
-        ).createMockupState()
-      : undefined;
-  const commandPolicy = parsed.commandPolicy ?? mockupState?.commandPolicy;
-  const provider =
-    mockupState && fixtureProvider ? mockupState.gate(fixtureProvider) : fixtureProvider;
   if (parsed.fixtureScenario === "subagents") {
     // The scenario's profile must exist before the runtime picks one; an existing one is left alone.
     const { openPrivateProfileStore } = await import("./profiles/private-store.ts");
@@ -547,43 +510,8 @@ async function main(): Promise<void> {
   }
   installNetworkProxy(parsed.tuning?.networkProxy ?? "");
   if (parsed.tuning !== undefined) applyRuntimeTuning(parsed.tuning, parsed.workspaceDirectory);
-  const tunedJobs = parsed.tuning === undefined ? undefined : tuningJobLimits(parsed.tuning);
-  // The mockup's jobs end while the window is attached; their endings must not start turns of their own.
-  const jobs = mockupState ? { ...tunedJobs, autoDeliver: false } : tunedJobs;
-  if (mockupState)
-    (
-      (await import(fixtureSourceUrl("mockup-provider.ts").href)) as MockupFixtureModule
-    ).installMockupShim();
+  const jobs = parsed.tuning === undefined ? undefined : tuningJobLimits(parsed.tuning);
   await runPrivateHeadlessRuntime({
-    ...(mockupState
-      ? {
-          seed: async (runtime) => {
-            const { seedMockupSessions } = (await import(
-              fixtureSourceUrl("mockup-provider.ts").href
-            )) as MockupFixtureModule;
-            const home = process.env["SYPI_HOME"];
-            await seedMockupSessions(runtime, {
-              ...(home !== undefined && isAbsolute(home) ? { home } : {}),
-              workspace: parsed.workspaceDirectory,
-            });
-            await mockupState.seed(
-              runtime,
-              home !== undefined && isAbsolute(home) ? home : undefined,
-            );
-          },
-          reopen: async (runtime) => {
-            await mockupState.reopen(runtime);
-            const { finishMockupRefactor, scheduleMockupLive } = (await import(
-              fixtureSourceUrl("mockup-provider.ts").href
-            )) as MockupFixtureModule;
-            await finishMockupRefactor(runtime, parsed.workspaceDirectory);
-            // Left running: the events land after the window has attached.
-            void scheduleMockupLive().catch((error: unknown) =>
-              process.stderr.write(`mockup live events failed: ${String(error)}\n`),
-            );
-          },
-        }
-      : {}),
     ...(jobs === undefined ? {} : { jobs }),
     stateDirectory: parsed.stateDirectory,
     workspaceDirectory: parsed.workspaceDirectory,
@@ -601,11 +529,10 @@ async function main(): Promise<void> {
       ? {}
       : { lastUserDetachGraceMs: parsed.lastUserDetachGraceMs }),
     ...(provider === undefined ? {} : { provider }),
-    ...(mockupState === undefined ? {} : { accountFetcher: mockupState.accountFetcher }),
     ...(parsed.fixtureProvider || parsed.additionalProviders === undefined
       ? {}
       : { additionalProviders: parsed.additionalProviders }),
-    ...(commandPolicy === undefined ? {} : { commandPolicy }),
+    ...(parsed.commandPolicy === undefined ? {} : { commandPolicy: parsed.commandPolicy }),
     ...(parsed.selectedSkillIds === undefined ? {} : { selectedSkillIds: parsed.selectedSkillIds }),
     ...(parsed.grantDirectory === undefined && parsed.writeDirectory === undefined
       ? {}

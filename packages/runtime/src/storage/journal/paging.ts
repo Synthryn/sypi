@@ -37,7 +37,6 @@ import {
   exactKeys,
   invalidConversationAdmissionCursor,
   invalidConversationTextCursor,
-  isRecord,
   validFaithfulIdentifier,
   validIdentifier,
   validSequence,
@@ -45,6 +44,7 @@ import {
 } from "./validators.ts";
 
 import type { PrivateJournal } from "../journal.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 
 /** What the paging readers share with the open journal: the worker request pipe, the cursor MAC key, and the open-state gate. */
 export interface JournalPagingContext {

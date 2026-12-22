@@ -1,6 +1,7 @@
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import { headerValue } from "./http-transport-shared.ts";
+import { isControlObject } from "../../../protocol/src/value-guards.ts";
 
 interface HeaderBinding {
   readonly path: readonly string[];
@@ -9,10 +10,6 @@ interface HeaderBinding {
 }
 
 export type ModernToolHeaders = ReadonlyMap<string, readonly HeaderBinding[]>;
-
-function object(value: ControlValue | undefined): value is ControlObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 /** Private descriptor snapshot; invalid definitions must be excluded before factory creation. */
 export function captureModernToolHeaders(schemas: ControlObject | undefined): ModernToolHeaders {
@@ -23,14 +20,15 @@ export function captureModernToolHeaders(schemas: ControlObject | undefined): Mo
   if (frame.byteLength > 65_536)
     throw new RangeError("Modern MCP HTTP schema snapshot exceeded its byte limit");
   const snapshot = parseRpcEnvelope(frame);
-  if (snapshot.kind !== "request" || !object(snapshot.params)) {
+  if (snapshot.kind !== "request" || !isControlObject(snapshot.params)) {
     throw new TypeError("Modern MCP HTTP requires an object schema snapshot");
   }
   if (Object.keys(snapshot.params).length > 64)
     throw new RangeError("Modern MCP HTTP schema snapshot exceeded its tool limit");
   let nodes = 0;
   for (const [name, schema] of Object.entries(snapshot.params)) {
-    if (!object(schema)) throw new TypeError("Modern MCP HTTP tool schema must be an object");
+    if (!isControlObject(schema))
+      throw new TypeError("Modern MCP HTTP tool schema must be an object");
     const bindings: HeaderBinding[] = [];
     const names = new Set<string>();
     const visit = (
@@ -44,7 +42,7 @@ export function captureModernToolHeaders(schemas: ControlObject | undefined): Mo
         for (const child of value) visit(child, undefined, depth + 1);
         return;
       }
-      if (!object(value)) return;
+      if (!isControlObject(value)) return;
       if (Object.hasOwn(value, "x-mcp-header")) {
         const header = value["x-mcp-header"];
         const type = value["type"];
@@ -66,7 +64,7 @@ export function captureModernToolHeaders(schemas: ControlObject | undefined): Mo
         bindings.push({ path: [...path], name: "mcp-param-" + header, type });
       }
       for (const [key, child] of Object.entries(value)) {
-        if (key === "properties" && object(child)) {
+        if (key === "properties" && isControlObject(child)) {
           for (const [property, definition] of Object.entries(child)) {
             visit(
               definition,
@@ -81,7 +79,7 @@ export function captureModernToolHeaders(schemas: ControlObject | undefined): Mo
           key === "dependentSchemas" ||
           key === "dependencies"
         ) {
-          if (object(child)) {
+          if (isControlObject(child)) {
             for (const definition of Object.values(child)) visit(definition, undefined, depth + 1);
           }
         } else if (
@@ -126,7 +124,7 @@ export function projectModernToolHeaders(
   for (const binding of bindings) {
     let value = args;
     for (const segment of binding.path) {
-      if (!object(value) || !Object.hasOwn(value, segment)) {
+      if (!isControlObject(value) || !Object.hasOwn(value, segment)) {
         value = undefined;
         break;
       }

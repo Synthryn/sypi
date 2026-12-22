@@ -10,6 +10,7 @@ import {
   type PluginSelector,
   type PluginSlotSelection,
 } from "../../../protocol/src/plugin-customization-contract.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import type { ContributionRecord } from "../plugins/contribution-registry.ts";
 import type { ResolvedProfile } from "./resolve.ts";
 
@@ -128,9 +129,6 @@ export function resolvePluginCustomization(
 
 type Producer = "read" | "search" | "command";
 const producers = ["read", "search", "command"] as const;
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 export function resultProjectionPolicies(
   profile: ResolvedProfile,
   origin: string,
@@ -140,10 +138,10 @@ export function resultProjectionPolicies(
     profilePluginSettings(profile).find(
       (entry) => entry.origin === origin && entry.packageId === packageId,
     )?.value ?? null;
-  const configured = object(value) ? value["resultProjection"] : undefined;
+  const configured = isRecord(value) ? value["resultProjection"] : undefined;
   if (
     configured !== undefined &&
-    (!object(configured) ||
+    (!isRecord(configured) ||
       Object.keys(configured).some((key) => !producers.includes(key as Producer)))
   )
     throw new TypeError("invalid per-tool result projection settings");
@@ -152,7 +150,7 @@ export function resultProjectionPolicies(
     const selected: unknown = configured?.[producer];
     if (
       selected !== undefined &&
-      (!object(selected) ||
+      (!isRecord(selected) ||
         Object.keys(selected).some((key) => key !== "enabled" && key !== "maxBytes") ||
         (selected["enabled"] !== undefined && typeof selected["enabled"] !== "boolean") ||
         (selected["maxBytes"] !== undefined &&
@@ -164,9 +162,11 @@ export function resultProjectionPolicies(
       throw new TypeError("invalid per-tool result projection policy");
     result[producer] = {
       enabled:
-        object(selected) && typeof selected["enabled"] === "boolean" ? selected["enabled"] : true,
+        isRecord(selected) && typeof selected["enabled"] === "boolean" ? selected["enabled"] : true,
       maxBytes:
-        object(selected) && typeof selected["maxBytes"] === "number" ? selected["maxBytes"] : 4096,
+        isRecord(selected) && typeof selected["maxBytes"] === "number"
+          ? selected["maxBytes"]
+          : 4096,
     };
   }
   return result;

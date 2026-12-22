@@ -1,22 +1,37 @@
 import {
   type Database,
   type EffectOutcome,
+  type JournalConflictName,
   type JournalScope,
   type RawSequence,
   type RawSubmission,
 } from "./types.ts";
+import { validSequenceCut } from "./validators.ts";
 
 export const MAX_SEQUENCE_DIGITS = 128;
 
 class JournalConflictError extends Error {
-  constructor(message: string) {
+  constructor(message: string, name: JournalConflictName) {
     super(message);
-    this.name = "JournalConflictError";
+    this.name = name;
   }
 }
 
-export function conflict(message: string): never {
-  throw new JournalConflictError(message);
+export function conflict(
+  message: string,
+  name: JournalConflictName = "JournalConflictError",
+): never {
+  throw new JournalConflictError(message, name);
+}
+
+export function sameScope(left: JournalScope, right: JournalScope): boolean {
+  return (
+    left.identity.runtimeId === right.identity.runtimeId &&
+    left.identity.historyId === right.identity.historyId &&
+    left.identity.sessionId === right.identity.sessionId &&
+    left.clientId === right.clientId &&
+    left.submissionId === right.submissionId
+  );
 }
 
 export function identityValues(scope: JournalScope): readonly string[] {
@@ -27,16 +42,6 @@ export function identityValues(scope: JournalScope): readonly string[] {
     scope.clientId,
     scope.submissionId,
   ];
-}
-
-export function validSequence(value: string): boolean {
-  return value.length <= MAX_SEQUENCE_DIGITS && /^(?:0|[1-9]\d*)$/u.test(value);
-}
-
-export function validIdentifier(value: unknown): value is string {
-  return (
-    typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
-  );
 }
 
 export const SUBMISSION_RECOVERY_SQL = `CASE
@@ -73,13 +78,13 @@ export function sequenceValue(database: Database): string {
   const row = database
     .prepare("SELECT value FROM journal_meta WHERE key = 'last_sequence'")
     .get() as RawSequence | undefined;
-  if (!row || !validSequence(row.value)) throw new Error("journal sequence metadata is invalid");
+  if (!row || !validSequenceCut(row.value)) throw new Error("journal sequence metadata is invalid");
   return row.value;
 }
 
 export function nextSequence(database: Database): string {
   const next = (BigInt(sequenceValue(database)) + 1n).toString();
-  if (!validSequence(next)) throw new RangeError("journal event sequence exhausted");
+  if (!validSequenceCut(next)) throw new RangeError("journal event sequence exhausted");
   return next;
 }
 

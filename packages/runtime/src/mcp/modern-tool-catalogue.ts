@@ -1,5 +1,4 @@
 import { parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { ModernHttpGeneration } from "./modern-http-generation.ts";
 import {
   captureModernToolHeaders,
@@ -14,12 +13,9 @@ import {
   exchangeModernMcp,
   prepareModernMcpRequest,
 } from "./modern-exchange.ts";
+import { isControlObject } from "../../../protocol/src/value-guards.ts";
 
 type ModernToolScope = Omit<CurrentMcpCatalogueScope, "createTransport">;
-
-function object(value: ControlValue | undefined): value is ControlObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 export class ModernToolCatalogue {
   readonly #generation: ModernHttpGeneration;
@@ -99,7 +95,8 @@ export class ModernToolCatalogue {
         arguments: input.arguments,
       });
       const snapshot = parseRpcEnvelope(request.frame);
-      if (snapshot.kind !== "request" || !object(snapshot.params)) return { status: "denied" };
+      if (snapshot.kind !== "request" || !isControlObject(snapshot.params))
+        return { status: "denied" };
       projectModernToolHeaders(
         this.#headers,
         input.entry.provenance.name,

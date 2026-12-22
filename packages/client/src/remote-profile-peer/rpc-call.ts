@@ -8,9 +8,10 @@ import {
   parseGrantDecision,
 } from "./approval-wire.ts";
 import { StaleProfileReply } from "./peer-state.ts";
-import { wireParams, PrivateRuntimeRpcError, record, text } from "./wire.ts";
+import { wireParams, PrivateRuntimeRpcError, text } from "./wire.ts";
 import { editorState } from "./profile-views.ts";
 import type { PeerContext } from "./peer-context.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 // A method may be listed only if its runtime handler is a pure read or an idempotent draft open:
 // profile.open, like the plugin order and settings reads, returns the existing draft or creates one
@@ -189,7 +190,7 @@ export function installRpcCall(ctx: PeerContext): void {
           (ctx.epochs.get(profileId) ?? 0) !== profileEpoch))
     )
       throw new StaleProfileReply();
-    if (record(envelope.result)) {
+    if (isRecord(envelope.result)) {
       const result = envelope.result;
       const workspaceValue = workspaceRequest
         ? method === "client.profile.delete"
@@ -199,8 +200,8 @@ export function installRpcCall(ctx: PeerContext): void {
       let workspaceProfileId: string | undefined;
       if (workspaceRequest) {
         if (
-          !record(workspaceValue) ||
-          !record(workspaceValue["profile"]) ||
+          !isRecord(workspaceValue) ||
+          !isRecord(workspaceValue["profile"]) ||
           !text(workspaceValue["profile"]["id"])
         )
           throw new Error("private runtime returned an invalid workspace profile");
@@ -217,25 +218,25 @@ export function installRpcCall(ctx: PeerContext): void {
           throw new Error("private runtime returned a mismatched selected profile");
         if (
           method === "client.session.open" &&
-          (!record(workspaceValue["session"]) ||
+          (!isRecord(workspaceValue["session"]) ||
             workspaceValue["session"]["id"] !== params["sessionId"])
         )
           throw new Error("private runtime returned a mismatched selected session");
       }
-      const view = record(result["view"]) ? result["view"] : result;
+      const view = isRecord(result["view"]) ? result["view"] : result;
       const profile = view["profile"];
       if (
         profileId !== undefined &&
-        record(profile) &&
+        isRecord(profile) &&
         profile["profileId"] !== undefined &&
         profile["profileId"] !== profileId
       )
         throw new Error("private runtime returned a mismatched profile");
       const summary = view["profiles"] ?? result["profiles"];
       if (Array.isArray(summary)) ctx.summaryCuts.set(summary, { issued: cut, sequence, epoch });
-      if (record(result["snapshot"]) && Array.isArray(result["snapshot"]["profiles"]))
+      if (isRecord(result["snapshot"]) && Array.isArray(result["snapshot"]["profiles"]))
         ctx.summaryCuts.set(result["snapshot"]["profiles"], { issued: cut, sequence, epoch });
-      const guarded = record(result["result"]) ? result["result"] : undefined;
+      const guarded = isRecord(result["result"]) ? result["result"] : undefined;
       if (
         profileId !== undefined &&
         guarded?.["status"] === "unavailable" &&
@@ -276,7 +277,7 @@ export function installRpcCall(ctx: PeerContext): void {
         };
         ctx.replyFences.set(result, fence);
         ctx.replyFences.set(view, fence);
-        if (record(result["snapshot"])) ctx.replyFences.set(result["snapshot"], fence);
+        if (isRecord(result["snapshot"])) ctx.replyFences.set(result["snapshot"], fence);
       }
       if (workspaceProfileId !== undefined) {
         const fence = {
@@ -287,8 +288,8 @@ export function installRpcCall(ctx: PeerContext): void {
           workspaceSequence: sequence,
         };
         ctx.replyFences.set(result, fence);
-        if (record(workspaceValue)) ctx.replyFences.set(workspaceValue, fence);
-        if (record(workspaceValue))
+        if (isRecord(workspaceValue)) ctx.replyFences.set(workspaceValue, fence);
+        if (isRecord(workspaceValue))
           ctx.savedCuts.set(workspaceValue, { generation: savedCut, order: savedOrder });
       }
     }

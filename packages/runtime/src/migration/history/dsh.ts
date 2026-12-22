@@ -1,12 +1,12 @@
 import {
   SessionBuilder,
-  isRecord,
   isoOrNull,
   jsonLines,
   str,
   type ImportedPart,
   type ImportedSession,
 } from "./model.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 
 /** Session header versions this importer has been written against. */
 const REVIEWED_VERSIONS: readonly number[] = [2, 3, 4];

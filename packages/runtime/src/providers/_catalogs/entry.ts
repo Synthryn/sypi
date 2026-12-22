@@ -1,4 +1,5 @@
-import { finiteNumber, record } from "../_shared/limit-windows.ts";
+import { finiteNumber } from "../_shared/limit-windows.ts";
+import { object } from "../_shared/wire-values.ts";
 
 /** What one catalog says about one model; an absent field means the catalog did not say. */
 interface CatalogReasoning {
@@ -48,7 +49,7 @@ const price = (value: unknown): number | undefined => {
 };
 
 function cleanReasoning(raw: unknown): CatalogReasoning | undefined {
-  const r = record(raw);
+  const r = object(raw);
   if (r === undefined) return undefined;
   const efforts = Array.isArray(r["efforts"])
     ? [
@@ -76,7 +77,7 @@ function cleanReasoning(raw: unknown): CatalogReasoning | undefined {
  */
 export function cleanModel(raw: Record<string, unknown>): CatalogModel {
   const name = typeof raw["name"] === "string" ? raw["name"].trim() : "";
-  const pricing = record(raw["pricing"]);
+  const pricing = object(raw["pricing"]);
   const input = price(pricing?.["input"]);
   const output = price(pricing?.["output"]);
   const cacheRead = price(pricing?.["cacheRead"]);
@@ -113,7 +114,7 @@ export function cleanBucket(
   const bucket = dict<CatalogModel>();
   let count = 0;
   for (const [id, value] of entries) {
-    const raw = record(value);
+    const raw = object(value);
     if (raw === undefined || !validId(id)) continue;
     bucket[id] = cleanModel(fields(raw));
     if (++count >= MAX_MODELS_PER_PROVIDER) break;

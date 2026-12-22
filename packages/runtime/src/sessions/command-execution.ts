@@ -21,13 +21,13 @@ import type { ClientSubmitResult } from "./client-submit.ts";
 import { matchesJournalOperation, type JournalEffect } from "../storage/journal.ts";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import {
   captureApprovalOptions,
   captureGrants,
   captureLimits,
   exactDataKeys,
   isPlainRecord,
-  isRecord,
   relativeWithin,
   text,
   PRIVILEGE_ELEVATION_EXECUTABLES,

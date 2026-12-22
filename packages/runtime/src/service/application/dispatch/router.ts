@@ -4,8 +4,9 @@ import {
   parseRpcEnvelope,
   type RpcCallEnvelope,
 } from "../../../../../protocol/src/rpc-envelope.ts";
+import { isRecord } from "../../../../../protocol/src/value-guards.ts";
 import type { PrivateLocalPrincipal } from "../../local-service.ts";
-import { isRecord, rpcError } from "../rpc-frames.ts";
+import { rpcError } from "../rpc-frames.ts";
 import { SavedPluginReconciliationError } from "../plugin-sessions.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, UNHANDLED } from "./request.ts";

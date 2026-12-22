@@ -4,7 +4,7 @@ import {
   parseControlFrame,
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
-import { object } from "./responses-protocol.ts";
+import { object } from "../_shared/wire-values.ts";
 
 interface JsonSnapshotBudget {
   bytes: number;

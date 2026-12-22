@@ -1,11 +1,11 @@
 import {
   SessionBuilder,
-  isRecord,
   isoOrNull,
   str,
   type ImportedPart,
   type ImportedSession,
 } from "./model.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 
 /**
  * OpenCode's JSON storage keeps `session/<project>/<id>.json`, `message/<session>/<id>.json` and

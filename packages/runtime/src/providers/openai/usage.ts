@@ -2,8 +2,10 @@ import type {
   ProviderLimits,
   ProviderLimitWindow,
 } from "../../../../protocol/src/provider-limits.ts";
-import { buildLimits, finiteNumber, limitWindow, record } from "../_shared/limit-windows.ts";
+import { buildLimits, finiteNumber, limitWindow } from "../_shared/limit-windows.ts";
 import { openaiSubscription } from "./subscription.ts";
+import { object } from "../_shared/wire-values.ts";
+import { ID_BY_MINUTES } from "../_shared/header-limits.ts";
 
 const USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 
@@ -22,10 +24,6 @@ export function codexUsageRequest(
   };
 }
 
-const SHORT: Readonly<Record<number, { id: string; label: string }>> = {
-  300: { id: "5h", label: "5-hour" },
-  10080: { id: "7d", label: "7-day" },
-};
 function codexWindow(
   value: unknown,
   fallback: { id: string; label: string },
@@ -33,7 +31,7 @@ function codexWindow(
   now: number,
   warnAt?: number,
 ): ProviderLimitWindow | undefined {
-  const raw = record(value);
+  const raw = object(value);
   if (!raw) return undefined;
   const percent = finiteNumber(raw["used_percent"]);
   const seconds = finiteNumber(raw["limit_window_seconds"]);
@@ -43,7 +41,7 @@ function codexWindow(
   const reset =
     at !== null && at > 0 ? at * 1000 : after !== null && after >= 0 ? now + after * 1000 : null;
   if (percent === null && reset === null) return undefined;
-  const known = (minutes === null ? undefined : SHORT[minutes]) ?? fallback;
+  const known = (minutes === null ? undefined : ID_BY_MINUTES[minutes]) ?? fallback;
   return limitWindow(`${prefix}${known.id}`, known.label, percent, reset, minutes, warnAt);
 }
 
@@ -56,11 +54,11 @@ export function parseCodexUsage(
   json: unknown,
   context: { accountId: string; now: number; warnAt?: number },
 ): ProviderLimits | undefined {
-  const payload = record(json);
+  const payload = object(json);
   if (!payload) return undefined;
   const windows: ProviderLimitWindow[] = [];
   const take = (limit: unknown, prefix: string) => {
-    const raw = record(limit);
+    const raw = object(limit);
     if (!raw) return;
     const found = [
       codexWindow(
@@ -103,7 +101,7 @@ export function parseCodexUsage(
     ? payload["additional_rate_limits"]
     : [];
   for (const extra of extras) {
-    const entry = record(extra);
+    const entry = object(extra);
     const feature = entry?.["metered_feature"] ?? entry?.["limit_name"];
     const name = (typeof feature === "string" ? feature : "")
       .toLowerCase()

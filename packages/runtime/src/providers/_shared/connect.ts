@@ -1,5 +1,6 @@
 import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import { gunzipSync } from "node:zlib";
+import { errorResponse } from "./chat-sse.ts";
 
 /** Connect streaming envelope: 1 flag byte, 4-byte big-endian length, payload. */
 export const FLAG_COMPRESSED = 0x01;
@@ -76,6 +77,23 @@ export function connectErrorOf(text: string): ConnectError | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The model host answered the run request with a refusing status. */
+export class HostRejected extends Error {
+  readonly status: number;
+  constructor(host: string, status: number) {
+    super(`${host} rejected the request (status ${status})`);
+    this.status = status;
+  }
+}
+
+/** The HTTP refusal a transport failure stands for, or undefined when it is not one. */
+export function refusalOf(error: unknown): Response | undefined {
+  if (error instanceof ConnectError)
+    return errorResponse(statusOfConnect(error.code), error.message);
+  if (error instanceof HostRejected) return errorResponse(error.status, error.message);
+  return undefined;
 }
 
 /** HTTP status a Connect code stands for, so the runtime's status-based classes apply. */

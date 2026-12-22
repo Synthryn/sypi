@@ -2,7 +2,8 @@ import { revokeContinuationAllowance } from "../../plugins/continuation-allowanc
 import { todoSessionKey } from "../../tools/todo.ts";
 import type { PrivateLocalPrincipal } from "../local-service.ts";
 import type { ActiveTurn } from "./runtime-state.ts";
-import { sameExecution, pauseKey } from "./session-state.ts";
+import { sameExecution } from "../../sessions/command-result.ts";
+import { pauseKey } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
 
 export function installIdleLifecycle(ctx: RuntimeContext): void {

@@ -2,7 +2,7 @@ import type { HistoryPart, HistoryPosition, HistoryRead } from "../../sessions/h
 import { conversationTextLimits, type ConversationTextPart } from "../conversation-text.ts";
 import { isConversationSearchQuery } from "../conversation-search.ts";
 import { decodeAssistantText } from "../conversation.ts";
-import { MAX_SEQUENCE_DIGITS, sequenceValue, validSequence, validIdentifier } from "./events.ts";
+import { MAX_SEQUENCE_DIGITS, sequenceValue } from "./events.ts";
 import { HISTORY_ANCHOR_INDEX } from "./schema.ts";
 import { type Database, type JournalCommand, type RawConversationSearchMessage } from "./types.ts";
 import { readAdmissionMetadata } from "./submissions.ts";
@@ -12,6 +12,7 @@ import {
   conversationScopeValues,
   conversationSequence,
 } from "./conversation-records.ts";
+import { validSequenceCut, validIdentifier } from "./validators.ts";
 
 export function readConversationAdmissionsPage(
   database: Database,
@@ -21,10 +22,10 @@ export function readConversationAdmissionsPage(
   const latest = sequenceValue(database);
   const sequenceCut = command.sequenceCut ?? latest;
   if (
-    !validSequence(sequenceCut) ||
+    !validSequenceCut(sequenceCut) ||
     BigInt(sequenceCut) > BigInt(latest) ||
     (afterSequence !== null &&
-      (!validSequence(afterSequence) ||
+      (!validSequenceCut(afterSequence) ||
         afterSequence === "0" ||
         BigInt(afterSequence) > BigInt(sequenceCut)))
   )
@@ -82,7 +83,7 @@ export function readConversationAdmissionsPage(
     if (
       !identifier(row.submission_id) ||
       !identifier(row.profile_id) ||
-      !validSequence(row.admission_sequence) ||
+      !validSequenceCut(row.admission_sequence) ||
       row.admission_sequence === "0" ||
       row.journal_sequence !== row.admission_sequence ||
       (row.completed !== 0 && row.completed !== 1) ||
@@ -190,7 +191,7 @@ export function readConversationHistoryPage(
   for (const row of rows) {
     if (entries.length === limit) break;
     if (
-      !validSequence(row.sequence) ||
+      !validSequenceCut(row.sequence) ||
       row.sequence === "0" ||
       row.admission_sequence !== row.journal_sequence
     )
@@ -235,8 +236,8 @@ export function readConversationTextPage(
   const latest = conversationSequence(database);
   const sequenceCut = command.sequenceCut ?? latest;
   if (
-    !validSequence(sequenceCut) ||
-    !validSequence(afterSequence) ||
+    !validSequenceCut(sequenceCut) ||
+    !validSequenceCut(afterSequence) ||
     BigInt(sequenceCut) > BigInt(latest) ||
     BigInt(afterSequence) > BigInt(sequenceCut) ||
     !Number.isSafeInteger(offset) ||
@@ -276,7 +277,7 @@ export function readConversationTextPage(
       more = true;
       break;
     }
-    if (!validSequence(row.sequence) || row.sequence === "0")
+    if (!validSequenceCut(row.sequence) || row.sequence === "0")
       throw new Error("invalid conversation text sequence");
     const text = decodeAssistantText(row.content_json);
     const bytes = Buffer.from(text, "utf8");
@@ -327,11 +328,11 @@ export function readConversationMessageSearchPage(
   const latest = conversationSequence(database);
   const sequenceCut = command.sequenceCut ?? latest;
   if (
-    !validSequence(sequenceCut) ||
+    !validSequenceCut(sequenceCut) ||
     BigInt(sequenceCut) > BigInt(latest) ||
     (command.sequenceCut === null && afterSequence !== null) ||
     (afterSequence !== null &&
-      (!validSequence(afterSequence) ||
+      (!validSequenceCut(afterSequence) ||
         afterSequence === "0" ||
         BigInt(afterSequence) >= BigInt(sequenceCut)))
   )
@@ -451,9 +452,9 @@ export function readConversationMessageSearchPage(
       !validIdentifier(row.session_id) ||
       !validIdentifier(row.submission_id) ||
       !validIdentifier(row.profile_id) ||
-      !validSequence(row.admission_sequence) ||
+      !validSequenceCut(row.admission_sequence) ||
       row.admission_sequence === "0" ||
-      !validSequence(row.message_sequence) ||
+      !validSequenceCut(row.message_sequence) ||
       row.message_sequence === "0" ||
       (row.kind !== "user-message" && row.kind !== "assistant-message") ||
       !text.includes(query)

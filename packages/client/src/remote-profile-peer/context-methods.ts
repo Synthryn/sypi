@@ -2,9 +2,10 @@ import { parseContextReadback } from "../context.ts";
 import type { SideAnswer, SideUsage } from "../../../runtime/src/service/side-question.ts";
 import { contextSettings } from "../../../runtime/src/profiles/context-settings.ts";
 import type { SkipReason } from "../../../runtime/src/context/prune.ts";
-import { record, resultObject } from "./wire.ts";
+import { resultObject } from "./wire.ts";
 import type { PeerContext } from "./peer-context.ts";
 import type { RemoteProfilePeerWithTransfer } from "../remote-profile-peer.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 function parseSideAnswer(result: Record<string, unknown>): SideAnswer {
   const usage = parseSideUsage(result["usage"]);
@@ -18,7 +19,7 @@ function parseSideAnswer(result: Record<string, unknown>): SideAnswer {
 
 /** A side question's usage receipt; anything off-shape is dropped rather than shown wrong. */
 function parseSideUsage(value: unknown): SideUsage | undefined {
-  if (!record(value)) return undefined;
+  if (!isRecord(value)) return undefined;
   const count = (field: string): number | null => {
     const item = value[field];
     return typeof item === "number" && Number.isFinite(item) && item >= 0 ? item : null;
@@ -33,7 +34,7 @@ function parseSideUsage(value: unknown): SideUsage | undefined {
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 const num = (value: unknown): number => (typeof value === "number" ? value : 0);
-const rows = (value: unknown) => (Array.isArray(value) ? value.filter(record) : []);
+const rows = (value: unknown) => (Array.isArray(value) ? value.filter(isRecord) : []);
 const skipReason = (value: unknown): SkipReason =>
   value === "unknown" || value === "already-dropped" || value === "too-small"
     ? value

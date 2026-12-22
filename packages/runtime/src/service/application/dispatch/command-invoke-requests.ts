@@ -1,10 +1,10 @@
 import { askContinuationConsent } from "../../continuation-consent.ts";
 import type { ContributionReference } from "../../../../../protocol/src/plugin-contribution-contract.ts";
 import type { PluginHostJson } from "../../../../../protocol/src/plugin-host-contract.ts";
+import { isRecord } from "../../../../../protocol/src/value-guards.ts";
 import {
   objectParamsWithOptional,
   identifier,
-  isRecord,
   exactKeys,
   rpcError,
   digest,

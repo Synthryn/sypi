@@ -1,16 +1,14 @@
 import { encodeRpcNotification, parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
 import { createSafeProgress, reflectsSelectedCredential } from "../_shared/safe-progress.ts";
-import { payloadReflectsCredential } from "../_shared/wire-values.ts";
+import { payloadReflectsCredential, object, text, cancelBody } from "../_shared/wire-values.ts";
 import {
   BedrockProtocolError,
   MAX_MODEL_LENGTH,
   MAX_REGION_LENGTH,
   MAX_STREAM_BYTES,
-  object,
   ownData,
   protocolError,
-  text,
 } from "./converse-protocol.ts";
 import { failure, success } from "./converse-result.ts";
 import { decodeFrame, frameLength } from "./converse-eventstream.ts";
@@ -213,10 +211,6 @@ export function serializeBedrockConverseRequestBody(
     throw new TypeError("Converse request must not contain the selected credential");
   }
   return JSON.stringify(fields);
-}
-
-async function cancelBody(response: Response): Promise<void> {
-  await response.body?.cancel().catch(() => undefined);
 }
 
 async function readStream(

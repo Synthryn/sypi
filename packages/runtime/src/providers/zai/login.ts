@@ -1,5 +1,6 @@
 import type { CodeLogin, LoginEnv, TokenExchange } from "../_shared/browser-login.ts";
 import { LoginFailure } from "../_shared/login-failure.ts";
+import { object } from "../_shared/wire-values.ts";
 
 const BUSINESS_LOGIN = "https://api.z.ai/api/auth/z/login";
 const BUSINESS_BASE = "https://api.z.ai";
@@ -7,10 +8,6 @@ const KEY_NAME = "sypi";
 const ID = /^[\w-]{1,128}$/u;
 
 type Json = Record<string, unknown>;
-const object = (value: unknown): Json | undefined =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Json)
-    : undefined;
 const nonEmpty = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
 

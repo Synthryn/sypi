@@ -7,8 +7,8 @@ import {
   type PrivateProfileEditorState,
 } from "../../../runtime/src/profiles/drafts/types.ts";
 import type { ResolvedProfile } from "../../../runtime/src/profiles/resolve.ts";
-import { record } from "./wire.ts";
 import type { PeerContext } from "./peer-context.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 export interface CachedProfileView {
   readonly resolved: ResolvedProfile;
@@ -141,7 +141,7 @@ export function installPeerState(ctx: PeerContext): void {
       if (
         envelope.kind !== "notification" ||
         envelope.method !== "runtime.profile.saved.changed" ||
-        !record(envelope.params) ||
+        !isRecord(envelope.params) ||
         Object.keys(envelope.params).length !== 1 ||
         Buffer.byteLength(JSON.stringify(envelope.params), "utf8") > 128
       )

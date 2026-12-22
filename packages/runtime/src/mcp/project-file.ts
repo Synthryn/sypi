@@ -11,6 +11,7 @@ import {
 import { delimiter, isAbsolute, join } from "node:path";
 import { isCustomMcpHeaderName } from "./header-names.ts";
 import { parseMcpServerSetting, type McpServerSetting } from "./settings.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 export const MCP_PROJECT_FILE = ".mcp.json";
 const MAX_FILE_BYTES = 64 * 1024;
@@ -62,9 +63,6 @@ export interface McpProjectFileRead {
     readonly definition?: McpServerSetting;
   }[];
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
 
 function readSmallFile(path: string): string | undefined | Error {
   let info;

@@ -13,6 +13,11 @@ import {
   isObject,
   oneLineJson,
   payloadReflectsCredential,
+  object,
+  text,
+  asText,
+  bytes,
+  cancelBody,
 } from "../_shared/wire-values.ts";
 import { FILES_BETA, referencesFile } from "../anthropic/image-files.ts";
 
@@ -162,25 +167,6 @@ function protocolError(reason: string): never {
   throw new MessagesProtocolError(reason);
 }
 
-function object(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function text(value: unknown, label: string, max = 256): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > max ||
-    value.trim() !== value ||
-    hasControl(value)
-  ) {
-    throw new TypeError(`${label} must be a non-empty bounded string`);
-  }
-  return value;
-}
-
 function pinSelection(selection: MessagesSelection): PinnedSelection {
   if (selection === null || typeof selection !== "object") {
     throw new TypeError("provider selection is required");
@@ -260,10 +246,6 @@ export function serializeMessagesRequestBody(
   return JSON.stringify(encoded.params);
 }
 
-function asText(value: ControlValue | undefined): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
 function requiredText(value: ControlValue | undefined, reason = "malformed-event"): string {
   if (typeof value !== "string" || value.length === 0 || value.length > 256 || hasControl(value)) {
     protocolError(reason);
@@ -281,10 +263,6 @@ function boundedIndex(value: ControlValue | undefined): number {
     protocolError("invalid-content-block-index");
   }
   return value;
-}
-
-function bytes(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
 }
 
 function addTextBytes(state: StreamState, value: string): void {
@@ -720,10 +698,6 @@ function processEvent(
     }
   }
   return undefined;
-}
-
-async function cancelBody(response: Response): Promise<void> {
-  await response.body?.cancel().catch(() => undefined);
 }
 
 function betaHeader(body: string, fields: ControlObject): { "anthropic-beta"?: string } {

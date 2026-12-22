@@ -2,7 +2,8 @@ import { isChildWorkStatus } from "../../../protocol/src/child-work-contract.ts"
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import type { RuntimeClientSnapshot } from "../snapshot.ts";
-import { checkedAs, record, text } from "./wire.ts";
+import { checkedAs, text } from "./wire.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 export interface RemoteActiveStopTarget {
   readonly identity: EventHistoryIdentity;
@@ -12,11 +13,11 @@ export interface RemoteActiveStopTarget {
 }
 
 const historyIdentity = (value: unknown): boolean =>
-  record(value) && ["runtimeId", "historyId", "sessionId"].every((key) => text(value[key]));
+  isRecord(value) && ["runtimeId", "historyId", "sessionId"].every((key) => text(value[key]));
 
 export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSnapshot["queue"]> {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     !text(value["epoch"]) ||
     typeof value["cursor"] !== "string" ||
     !/^(0|[1-9]\d*)$/u.test(value["cursor"]) ||
@@ -24,7 +25,7 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
     !Array.isArray(value["pausedSessions"]) ||
     value["pausedSessions"].some((identity: unknown) => {
       return (
-        !record(identity) ||
+        !isRecord(identity) ||
         !["runtimeId", "historyId", "sessionId"].every((key) => text(identity[key]))
       );
     }) ||
@@ -35,13 +36,14 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
     !Array.isArray(value["waitingApprovals"]) ||
     value["waitingApprovals"].some(
       (waiting: unknown) =>
-        !record(waiting) ||
+        !isRecord(waiting) ||
         (waiting["identity"] !== undefined && !historyIdentity(waiting["identity"])),
     ) ||
     (value["children"] !== undefined &&
       (!Array.isArray(value["children"]) || !value["children"].every(isChildWorkStatus))) ||
     value["rows"].some((row: unknown) => {
-      if (!record(row) || !record(row["scope"]) || !record(row["scope"]["identity"])) return true;
+      if (!isRecord(row) || !isRecord(row["scope"]) || !isRecord(row["scope"]["identity"]))
+        return true;
       const identity = row["scope"]["identity"];
       return (
         !["runtimeId", "historyId", "sessionId"].every((key) => text(identity[key])) ||
@@ -86,13 +88,13 @@ export function stopIdentifier(value: unknown): value is string {
 export function privateRuntimeActiveStop(value: unknown): RemoteActiveStopTarget | undefined {
   if (value === undefined) return undefined;
   if (
-    !record(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== 4 ||
     (value["status"] !== "active" && value["status"] !== "stopping") ||
     !stopIdentifier(value["submissionId"]) ||
-    !record(value["identity"]) ||
+    !isRecord(value["identity"]) ||
     Object.keys(value["identity"]).length !== 3 ||
-    !record(value["execution"]) ||
+    !isRecord(value["execution"]) ||
     Object.keys(value["execution"]).length !== 4
   )
     throw new Error("private runtime returned an invalid active stop target");
@@ -132,13 +134,13 @@ export function stopAcknowledged(
   execution: ExecutionIdentity,
 ): boolean {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== 4 ||
     value["status"] !== "pending" ||
     value["submissionId"] !== submissionId ||
-    !record(value["identity"]) ||
+    !isRecord(value["identity"]) ||
     Object.keys(value["identity"]).length !== 3 ||
-    !record(value["execution"]) ||
+    !isRecord(value["execution"]) ||
     Object.keys(value["execution"]).length !== 4
   )
     return false;

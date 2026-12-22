@@ -5,7 +5,7 @@ import type {
   McpContextResult,
   McpContextOriginal,
 } from "../../../protocol/src/mcp-context.ts";
-import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import {
   createOriginalStore,
   isExpiredOriginal,
@@ -20,6 +20,7 @@ import type { GrantEnforcement } from "../service/grants.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 import { authorizeMcpContext, type McpContextConsentTarget } from "./context-consent.ts";
 import type { CurrentMcpInvocationResult } from "./invocation.ts";
+import { isControlObject } from "../../../protocol/src/value-guards.ts";
 
 const MCP_CONTEXT_EFFECT_ID = "context";
 export interface SelectedMcpContext {
@@ -137,10 +138,6 @@ export async function executeMcpContextOperation(input: {
   }
 }
 
-function object(value: ControlValue | undefined): value is ControlObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 /** Stored data only: a missing/unknown original never causes another remote request. */
 export async function readMcpContextOriginal(input: {
   readonly runtimeId: string;
@@ -165,7 +162,8 @@ export async function readMcpContextOriginal(input: {
     scope,
     journal: input.journal,
   }).read(effect);
-  if (!object(value) || !object(value["operation"])) return { status: "unavailable" };
+  if (!isControlObject(value) || !isControlObject(value["operation"]))
+    return { status: "unavailable" };
   const operation = value["operation"];
   const execution = operation["execution"];
   const selector = operation["selector"];
@@ -173,12 +171,12 @@ export async function readMcpContextOriginal(input: {
     operation["kind"] !== "mcp-context" ||
     typeof operation["grantId"] !== "string" ||
     typeof operation["serverId"] !== "string" ||
-    !object(execution) ||
+    !isControlObject(execution) ||
     execution["profileId"] !== reference.profileId ||
     typeof execution["runId"] !== "string" ||
     typeof execution["generation"] !== "string" ||
     typeof execution["configRevision"] !== "string" ||
-    !object(selector) ||
+    !isControlObject(selector) ||
     selector["family"] !== "mcp-context"
   )
     return { status: "unavailable" };

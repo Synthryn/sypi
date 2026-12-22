@@ -1,4 +1,5 @@
 import { PLUGIN_HOST_MAX_DEADLINE_MS } from "../../../protocol/src/plugin-host-contract.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 /** How long a plugin tool call may run before the host cancels it, by package and by tool. */
 export interface ToolDeadlinePolicy {
@@ -51,20 +52,18 @@ const budget = (value: unknown): value is number =>
   value >= 1_000 &&
   value <= PLUGIN_HOST_MAX_DEADLINE_MS;
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /** Checks an untrusted policy; undefined when any budget is not a whole number of ms within bounds. */
 export function parseToolDeadlinePolicy(value: unknown): ToolDeadlinePolicy | undefined {
-  if (!record(value) || !budget(value["toolMs"]) || !budget(value["userWaitMs"])) return undefined;
-  if (!budget(value["maxMs"]) || !record(value["packages"])) return undefined;
+  if (!isRecord(value) || !budget(value["toolMs"]) || !budget(value["userWaitMs"]))
+    return undefined;
+  if (!budget(value["maxMs"]) || !isRecord(value["packages"])) return undefined;
   const packages: Record<string, ToolDeadlinePolicy["packages"][string]> = {};
   for (const [id, raw] of Object.entries(value["packages"])) {
-    if (!record(raw)) return undefined;
+    if (!isRecord(raw)) return undefined;
     const tools = raw["tools"];
     const waits = raw["waitsForUser"];
     if (raw["toolMs"] !== undefined && !budget(raw["toolMs"])) return undefined;
-    if (tools !== undefined && (!record(tools) || !Object.values(tools).every(budget)))
+    if (tools !== undefined && (!isRecord(tools) || !Object.values(tools).every(budget)))
       return undefined;
     if (
       waits !== undefined &&

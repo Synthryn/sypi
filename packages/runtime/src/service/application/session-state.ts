@@ -24,14 +24,7 @@ import type { ProfileDefinition } from "../../profiles/resolve.ts";
 import type { Journal, JournalDiscoveryBatch } from "../../storage/journal.ts";
 import type { SessionViewFailure, SessionViewStore } from "../../storage/session-views.ts";
 import type { createClientSubmitHandler } from "../../sessions/client-submit.ts";
-import {
-  isRecord,
-  digest,
-  eventFrame,
-  asJsonFrame,
-  savedProjectionFrame,
-  notify,
-} from "./rpc-frames.ts";
+import { digest, eventFrame, asJsonFrame, savedProjectionFrame, notify } from "./rpc-frames.ts";
 import { HISTORY_ID, type SessionContext, CLIENT_ID } from "./runtime-state.ts";
 import type {
   PrivateRuntimeProvider,
@@ -273,16 +266,6 @@ export function makeSnapshotFor(
     ...(pendingApproval === undefined ? {} : { pendingApproval }),
     ...(activeStop === undefined ? {} : { activeStop }),
   };
-}
-
-export function sameExecution(left: SessionContext["execution"], right: unknown): boolean {
-  return (
-    isRecord(right) &&
-    left.profileId === right["profileId"] &&
-    left.runId === right["runId"] &&
-    left.generation === right["generation"] &&
-    left.configRevision === right["configRevision"]
-  );
 }
 
 export function sameHistoryIdentity(

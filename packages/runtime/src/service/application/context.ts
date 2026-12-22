@@ -652,6 +652,7 @@ export interface RuntimeContext {
       approvalSettings: RuntimeCommandApprovalOptions;
       signal: AbortSignal;
       task: string;
+      /** The package's own tool the model-free run invokes instead of starting a child. */
       handoff?: { tool: string; input: PluginHostJson };
       caller: { origin: string; packageId: string; contributionId: string };
       retirement: "quiescent" | "unknown";

@@ -1,7 +1,7 @@
 import { basename, relative } from "node:path";
 import { resolveProgram } from "../commands/compound-command.ts";
 import { isExpiredOriginal } from "../artifacts/originals.ts";
-import { isRecord } from "../migration/history/model.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import {
   retainedFileEditOriginal,
   retainedFileReadOriginal,

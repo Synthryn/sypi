@@ -7,12 +7,12 @@ import { defineChatProvider } from "../_shared/chat-provider.ts";
 import { errorResponse, startChatStream, type ChatEvent } from "../_shared/chat-sse.ts";
 import {
   ConnectDecoder,
-  ConnectError,
   FLAG_COMPRESSED,
   FLAG_END_STREAM,
   connectErrorOf,
   frameConnect,
-  statusOfConnect,
+  HostRejected,
+  refusalOf,
 } from "../_shared/connect.ts";
 import {
   NO_REDIRECT,
@@ -77,7 +77,7 @@ async function userJwt(
     body: userJwtRequest(context.token),
     signal: signal ?? null,
   });
-  if (!response.ok) throw new HostRejected(response.status);
+  if (!response.ok) throw new HostRejected("Devin", response.status);
   const parsed = parseUserJwt(new Uint8Array(await response.arrayBuffer()));
   if (parsed === undefined) throw new Error("Devin auth answered without a user token");
   context.protect(parsed.jwt);
@@ -85,14 +85,6 @@ async function userJwt(
     jwt: parsed.jwt,
     base: parsed.server === "" ? BASE : parsed.server.replace(/\/+$/u, ""),
   };
-}
-
-class HostRejected extends Error {
-  readonly status: number;
-  constructor(status: number) {
-    super(`Devin rejected the request (status ${status})`);
-    this.status = status;
-  }
 }
 
 async function* events(response: Response): AsyncGenerator<ChatEvent> {
@@ -118,13 +110,6 @@ async function* events(response: Response): AsyncGenerator<ChatEvent> {
   } finally {
     await reader.cancel().catch(() => undefined);
   }
-}
-
-function classify(error: unknown): Response | undefined {
-  if (error instanceof ConnectError)
-    return errorResponse(statusOfConnect(error.code), error.message);
-  if (error instanceof HostRejected) return errorResponse(error.status, error.message);
-  return undefined;
 }
 
 export const devinTransport: HostTransport = {
@@ -166,10 +151,10 @@ export const devinTransport: HostTransport = {
       return await startChatStream(
         events(response),
         { model: typeof body["model"] === "string" ? body["model"] : "" },
-        classify,
+        refusalOf,
       );
     } catch (error) {
-      const rejected = classify(error);
+      const rejected = refusalOf(error);
       if (rejected === undefined) throw error;
       return rejected;
     }

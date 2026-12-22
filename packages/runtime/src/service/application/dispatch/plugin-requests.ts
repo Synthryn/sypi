@@ -8,12 +8,12 @@ import {
 } from "../../../plugins/backends/plugin-secrets.ts";
 import type { PrivateNetworkDestinations } from "../../../plugins/backends/destinations.ts";
 import { parsePublicRequest } from "../../../../../protocol/src/public-session-contract.ts";
+import { isRecord } from "../../../../../protocol/src/value-guards.ts";
 import { PluginApprovalRestorationError } from "../../plugin-management.ts";
 import {
   objectParams,
   rpcError,
   response,
-  isRecord,
   identifier,
   objectParamsWithOptional,
 } from "../rpc-frames.ts";

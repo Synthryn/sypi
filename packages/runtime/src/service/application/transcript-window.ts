@@ -11,6 +11,7 @@ import {
   type EventHistoryIdentity,
 } from "../../../../protocol/src/event-contract.ts";
 import type { ControlValue } from "../../../../protocol/src/session-contract.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import type { openPrivateProfileCatalog } from "../../profiles/private-store.ts";
 import type { ToolCard } from "../../storage/conversation.ts";
 import type { ConversationScope, JournalDiscoveryBatch } from "../../storage/journal.ts";
@@ -27,7 +28,6 @@ import type {
   PrivateRuntimeApproval,
 } from "./types.ts";
 import { classifyUsageRequest, sessionIdentity, makeSnapshotFor } from "./session-state.ts";
-import { isRecord } from "./rpc-frames.ts";
 import { liveKey } from "../plugin-contributions.ts";
 import { MAX_HISTORY_TEXT, MAX_HISTORY_ENTRIES, type SessionContext } from "./runtime-state.ts";
 import {

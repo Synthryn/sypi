@@ -25,7 +25,6 @@ import {
   type ConversationRecord,
   type OpenJournal,
   type ConversationRequestCut,
-  JournalConflictError,
 } from "../storage/journal.ts";
 import {
   type NativeProviderFamily,
@@ -189,12 +188,6 @@ function includedConversationSourceId(
   return generatedConversationSourceId(origin.sessionId, record.sequence);
 }
 
-const REQUEST_CUT_LIMIT_MESSAGES = new Set([
-  "conversation request cut exceeds its record limit",
-  "conversation request cut exceeds its byte limit",
-  "stored conversation request cut exceeds its byte limit",
-]);
-
 export function buildProviderRequestIntent(input: {
   readonly provider: NativeProviderFamily;
   readonly phase: ProviderRequestPhase;
@@ -218,12 +211,6 @@ export function buildProviderRequestIntent(input: {
     ...(azureResourceHost === undefined ? {} : { resourceHost: azureResourceHost }),
     body: input.body,
   };
-}
-
-function isRequestCutLimitError(error: unknown): boolean {
-  const rangeError =
-    error instanceof RangeError || (error instanceof Error && error.name === "RangeError");
-  return rangeError && error instanceof Error && REQUEST_CUT_LIMIT_MESSAGES.has(error.message);
 }
 
 export function hasCurrentSkillAuthority(admitted: AdmittedSubmission): boolean {
@@ -556,21 +543,15 @@ export async function captureProviderRequestContext(input: {
           : { model: input.model }),
       }));
   } catch (error) {
-    if (
-      error instanceof JournalConflictError &&
-      error.message.includes("every earlier submission completes")
-    ) {
+    if (error instanceof Error && error.name === "JournalHistoryIncompleteError") {
       throw new ProviderRequestContextError(
         "Earlier accepted messages have no complete canonical conversation history. Start a new session rather than silently omitting display-only history.",
       );
     }
-    if (
-      error instanceof JournalConflictError &&
-      error.message.includes("another provider account")
-    ) {
+    if (error instanceof Error && error.name === "JournalAccountMismatchError") {
       throw contextUnavailable();
     }
-    if (isRequestCutLimitError(error)) {
+    if (error instanceof Error && error.name === "RequestCutLimitError") {
       throw new ProviderRequestContextError(
         "Saved conversation exceeds the bounded compaction-preparation or request-cut limit and was not sent. Compaction could not produce a bounded request; history was not truncated.",
       );

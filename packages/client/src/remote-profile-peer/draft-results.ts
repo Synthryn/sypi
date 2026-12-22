@@ -3,8 +3,8 @@ import type {
   ProfileDraftInstructionsFollowResult,
   ProfileDraftInstructionsFreezeResult,
 } from "../../../runtime/src/profiles/drafts/types.ts";
-import { oneOf } from "../../../protocol/src/value-guards.ts";
-import { record, text } from "./wire.ts";
+import { oneOf, isRecord } from "../../../protocol/src/value-guards.ts";
+import { text } from "./wire.ts";
 
 const FOLLOW_REASONS = [
   "missing-source",
@@ -21,7 +21,8 @@ const FOLLOW_REASONS = [
  * the same shapes, so these types stand for all of them.
  */
 function outcome(value: unknown): Record<string, unknown> {
-  if (!record(value)) throw new Error("private runtime returned an invalid profile source result");
+  if (!isRecord(value))
+    throw new Error("private runtime returned an invalid profile source result");
   return value;
 }
 

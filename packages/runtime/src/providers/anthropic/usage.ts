@@ -7,9 +7,10 @@ import {
   finiteNumber,
   isoMillis,
   limitWindow,
-  record,
+  slug,
 } from "../_shared/limit-windows.ts";
 import { anthropicSubscription } from "./subscription.ts";
+import { object } from "../_shared/wire-values.ts";
 
 const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
 
@@ -35,7 +36,7 @@ function bucket(
   minutes: number | null,
   warnAt?: number,
 ): ProviderLimitWindow | undefined {
-  const raw = record(value);
+  const raw = object(value);
   if (!raw) return undefined;
   const percent = finiteNumber(raw["utilization"] ?? raw["percent"]);
   const reset = isoMillis(raw["resets_at"]);
@@ -43,14 +44,6 @@ function bucket(
     ? undefined
     : limitWindow(id, label, percent, reset, minutes, warnAt);
 }
-function slug(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, "-")
-    .replace(/^-+|-+$/gu, "")
-    .slice(0, 40);
-}
-
 /**
  * Parses the subscription usage document: account-wide 5-hour and 7-day buckets, per-model
  * weekly caps (legacy `seven_day_<model>` fields and `limits[]` rows scoped to a model), and
@@ -60,7 +53,7 @@ export function parseAnthropicUsage(
   json: unknown,
   context: { accountId: string; now: number; warnAt?: number },
 ): ProviderLimits | undefined {
-  const payload = record(json);
+  const payload = object(json);
   if (!payload) return undefined;
   const windows = new Map<string, ProviderLimitWindow>();
   const add = (window: ProviderLimitWindow | undefined) => {
@@ -73,17 +66,17 @@ export function parseAnthropicUsage(
     add(bucket(payload[`seven_day_${model}`], `7d:${model}`, `7-day ${model}`, 10080, warnAt));
   const rows = Array.isArray(payload["limits"]) ? payload["limits"] : [];
   for (const row of rows) {
-    const entry = record(row);
+    const entry = object(row);
     if (!entry) continue;
     const kind = entry["kind"];
-    const name = record(record(entry["scope"])?.["model"])?.["display_name"];
+    const name = object(object(entry["scope"])?.["model"])?.["display_name"];
     if (kind === "session") add(bucket(entry, "5h", "5-hour", 300, warnAt));
     else if (kind === "weekly_all") add(bucket(entry, "7d", "7-day", 10080, warnAt));
     else if (kind === "weekly_scoped" && typeof name === "string" && slug(name))
       add(bucket(entry, `7d:${slug(name)}`, `7-day ${name.trim().slice(0, 40)}`, 10080, warnAt));
   }
   let spend: ProviderLimits["spend"] = null;
-  const extra = record(payload["extra_usage"]);
+  const extra = object(payload["extra_usage"]);
   const limit = finiteNumber(extra?.["monthly_limit"]);
   const used = finiteNumber(extra?.["used_credits"]);
   if (extra?.["is_enabled"] === true && used !== null && used >= 0) {

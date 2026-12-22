@@ -11,12 +11,13 @@ import type {
 } from "../../../runtime/src/service/application/types.ts";
 import type { ProfileDefinition, ResolvedProfile } from "../../../runtime/src/profiles/resolve.ts";
 import type { RuntimeClientSnapshot } from "../snapshot.ts";
-import { checkedAs, record, text, resultObject, wireParams } from "./wire.ts";
+import { checkedAs, text, resultObject, wireParams } from "./wire.ts";
 import { skillIds } from "./skills-wire.ts";
 import { stopIdentifier } from "./queue-wire.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 function profileSummary(value: unknown): PrivateRuntimeProfileSummary {
-  if (!record(value) || !text(value["id"]) || !text(value["label"]) || !text(value["revision"])) {
+  if (!isRecord(value) || !text(value["id"]) || !text(value["label"]) || !text(value["revision"])) {
     throw new Error("private runtime returned an invalid profile summary");
   }
   return { id: value["id"], label: value["label"], revision: value["revision"] };
@@ -35,7 +36,7 @@ export function providerBindingSummaries(
   return Object.freeze(
     value.map((candidate) => {
       if (
-        !record(candidate) ||
+        !isRecord(candidate) ||
         Object.keys(candidate).some(
           (key) =>
             ![
@@ -82,7 +83,7 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
   return Object.freeze(
     value.map((entry) => {
       if (
-        !record(entry) ||
+        !isRecord(entry) ||
         !text(entry["id"]) ||
         !text(entry["title"]) ||
         typeof entry["content"] !== "string"
@@ -126,7 +127,7 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
       const original = entry["original"];
       if (
         original !== undefined &&
-        (!record(original) || !text(original["submissionId"]) || !text(original["effectId"]))
+        (!isRecord(original) || !text(original["submissionId"]) || !text(original["effectId"]))
       )
         throw new Error("private runtime returned an invalid original reference");
       const canonicalMessage = entry["canonicalMessage"];
@@ -157,7 +158,7 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
         ...(refused === true ? { refused: true as const } : {}),
         ...(exitCode === undefined ? {} : { exitCode }),
         ...(durationMs === undefined ? {} : { durationMs }),
-        ...(record(original)
+        ...(isRecord(original)
           ? {
               original: {
                 submissionId: String(original["submissionId"]),
@@ -171,7 +172,7 @@ export function transcriptEntries(value: unknown): RuntimeClientSnapshot["transc
 }
 
 export function resolvedProfile(value: unknown): ResolvedProfile {
-  if (!record(value) || !text(value["profileId"]) || !record(value["sections"]))
+  if (!isRecord(value) || !text(value["profileId"]) || !isRecord(value["sections"]))
     throw new Error("private runtime returned an invalid profile projection");
   const sections = value["sections"];
   for (const section of [
@@ -182,19 +183,23 @@ export function resolvedProfile(value: unknown): ResolvedProfile {
     "instructions",
   ] as const) {
     const candidate = sections[section];
-    if (!record(candidate) || !record(candidate["values"]) || !record(candidate["provenance"]))
+    if (
+      !isRecord(candidate) ||
+      !isRecord(candidate["values"]) ||
+      !isRecord(candidate["provenance"])
+    )
       throw new Error("private runtime returned an invalid profile section");
   }
   if (Object.hasOwn(sections, "skills")) {
     const skills = sections["skills"];
-    if (!record(skills) || !record(skills["values"]) || !record(skills["provenance"]))
+    if (!isRecord(skills) || !isRecord(skills["values"]) || !isRecord(skills["provenance"]))
       throw new Error("private runtime returned an invalid Skills profile section");
     if (Object.hasOwn(skills["values"], "selectedSkillIds"))
       skillIds(skills["values"]["selectedSkillIds"]);
   }
   if (Object.hasOwn(sections, "context")) {
     const context = sections["context"];
-    if (!record(context) || !record(context["values"]) || !record(context["provenance"]))
+    if (!isRecord(context) || !isRecord(context["values"]) || !isRecord(context["provenance"]))
       throw new Error("private runtime returned an invalid Context profile section");
     contextSettings(wireParams(context["values"]));
   }
@@ -266,11 +271,11 @@ export function importedDefinition(value: unknown): ProfileDefinition {
 
 export function definition(value: unknown): ProfileDefinition {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     !text(value["id"]) ||
     !text(value["displayName"]) ||
     !text(value["revision"]) ||
-    !record(value["sections"])
+    !isRecord(value["sections"])
   ) {
     throw new Error("private runtime returned an invalid profile definition");
   }

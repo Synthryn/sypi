@@ -26,14 +26,12 @@ import {
   type AdmittedChatCompletionsFileTurnResult,
   type AdmittedSubmission,
   TOOL_DEFINITIONS,
-  emptyResponses,
-  emptyToolResults,
-  isObject,
   result,
   suspendedResult,
   toolDefinitionsWithDescriptions,
 } from "./chat-completions-file-turn.ts";
 import { executeTurn } from "./chat-completions-file-turn-execute.ts";
+import { isObject } from "./session-tool-definitions.ts";
 
 /** Runs one admitted Chat Completions loop through shared file, command, and MCP authority. */
 export function runAdmittedChatCompletionsFileLoop(input: {
@@ -212,8 +210,8 @@ export function runAdmittedChatCompletionsFileLoop(input: {
     conflictResult: () =>
       result("reconciliation-required", {
         reason: "provider-intent",
-        responses: emptyResponses(),
-        toolResults: emptyToolResults(),
+        responses: Object.freeze([]),
+        toolResults: Object.freeze([]),
       }),
   });
 }

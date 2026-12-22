@@ -1,4 +1,6 @@
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
+import { sameIdentity } from "../../../protocol/src/event-decode.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import type { JournalDiscoveryBatch, JournalDiscoverySubmission } from "../storage/journal.ts";
 import type { SavedSessionView } from "../storage/session-views.ts";
 
@@ -27,7 +29,7 @@ export interface SavedSessionRequestPage {
 
 export function parseSavedSessionRequestPage(value: unknown): SavedSessionRequestPage | null {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     !keys(value, ["identity", "profileId", "requests", "cursor", "nextCursor", "metadataTiming"]) ||
     value["metadataTiming"] !== "current-records" ||
     typeof value["cursor"] !== "string" ||
@@ -57,10 +59,6 @@ export function parseSavedSessionRequestPage(value: unknown): SavedSessionReques
   };
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function keys(value: Record<string, unknown>, expected: readonly string[]): boolean {
   return (
     Object.keys(value).length === expected.length &&
@@ -74,19 +72,11 @@ function identifier(value: unknown): value is string {
   );
 }
 
-function sameIdentity(left: EventHistoryIdentity, right: EventHistoryIdentity): boolean {
-  return (
-    left.runtimeId === right.runtimeId &&
-    left.historyId === right.historyId &&
-    left.sessionId === right.sessionId
-  );
-}
-
 export function parseSavedSessionRequests(value: unknown): SavedSessionRequests | null {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     !keys(value, ["identity", "profileId", "requests", "truncated"]) ||
-    !record(value["identity"]) ||
+    !isRecord(value["identity"]) ||
     !keys(value["identity"], ["runtimeId", "historyId", "sessionId"]) ||
     !identifier(value["identity"]["runtimeId"]) ||
     !identifier(value["identity"]["historyId"]) ||
@@ -103,7 +93,7 @@ export function parseSavedSessionRequests(value: unknown): SavedSessionRequests 
   let previous = 0n;
   for (const item of value["requests"]) {
     if (
-      !record(item) ||
+      !isRecord(item) ||
       !keys(item, ["submissionId", "admissionSequence", "recovery", "viewStatus"]) ||
       !identifier(item["submissionId"]) ||
       seen.has(item["submissionId"]) ||

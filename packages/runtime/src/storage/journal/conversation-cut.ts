@@ -26,7 +26,8 @@ import {
   mapConversationRecord,
 } from "./conversation-records.ts";
 import { type Database, type RawConversationCut, type RawConversationRecord } from "./types.ts";
-import { conflict, findSubmission, transaction, validIdentifier, validSequence } from "./events.ts";
+import { conflict, findSubmission, transaction } from "./events.ts";
+import { RequestCutLimitError, validSequenceCut, validIdentifier } from "./validators.ts";
 
 export function readConversationCut(
   database: Database,
@@ -54,7 +55,9 @@ export function readConversationCut(
   if (
     !Array.isArray(recordSequences) ||
     recordSequences.length > MAX_CONVERSATION_RECORDS ||
-    recordSequences.some((sequence) => typeof sequence !== "string" || !validSequence(sequence)) ||
+    recordSequences.some(
+      (sequence) => typeof sequence !== "string" || !validSequenceCut(sequence),
+    ) ||
     new Set(recordSequences).size !== recordSequences.length
   ) {
     throw new Error("stored conversation request cut identity is invalid");
@@ -90,7 +93,7 @@ export function readConversationCut(
     totalBytes += Buffer.byteLength(record.content_json);
     if (record.opaque_json !== null) totalBytes += Buffer.byteLength(record.opaque_json);
     if (totalBytes > MAX_CONVERSATION_BYTES) {
-      throw new Error("stored conversation request cut exceeds its byte limit");
+      throw new RequestCutLimitError("stored conversation request cut exceeds its byte limit");
     }
     records.push(mapConversationRecord(record));
   }
@@ -126,7 +129,10 @@ export function captureConversationCut(
         existing.providerId !== request.providerId ||
         existing.accountBindingId !== request.accountBindingId
       ) {
-        conflict("conversation request identity was already captured for another provider account");
+        conflict(
+          "conversation request identity was already captured for another provider account",
+          "JournalAccountMismatchError",
+        );
       }
       return existing;
     }
@@ -138,7 +144,7 @@ export function captureConversationCut(
     if (!journalSubmission || journalSubmission.admission_sequence !== current.admission_sequence) {
       throw new Error("conversation submission no longer matches its journal admission");
     }
-    if (!validSequence(current.admission_sequence)) {
+    if (!validSequenceCut(current.admission_sequence)) {
       throw new Error("conversation submission admission sequence is invalid");
     }
     assertNoUnknownConversationEffect(database, request.scope);
@@ -243,7 +249,10 @@ export function captureConversationCut(
         current.admission_sequence,
       );
     if (incompletePredecessor) {
-      conflict("conversation request cut is unavailable until every earlier submission completes");
+      conflict(
+        "conversation request cut is unavailable until every earlier submission completes",
+        "JournalHistoryIncompleteError",
+      );
     }
 
     const highWater = conversationSequence(database);
@@ -325,9 +334,9 @@ export function captureConversationCut(
       )
       .get(...parameters) as { records: number; bytes: number };
     if (sizes.records > limits.records)
-      throw new RangeError("conversation request cut exceeds its record limit");
+      throw new RequestCutLimitError("conversation request cut exceeds its record limit");
     if (sizes.bytes > limits.bytes)
-      throw new RangeError("conversation request cut exceeds its byte limit");
+      throw new RequestCutLimitError("conversation request cut exceeds its byte limit");
     const recordRows = database
       .prepare(
         `SELECT record.sequence, record.runtime_id, record.history_id, record.session_id,

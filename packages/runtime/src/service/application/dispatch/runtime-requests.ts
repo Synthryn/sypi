@@ -9,6 +9,7 @@ import {
   parseToolDeadlinePolicy,
 } from "../../../plugins/tool-deadlines.ts";
 import { parseRequestTuning } from "../../../../../protocol/src/model-controls.ts";
+import { isRecord } from "../../../../../protocol/src/value-guards.ts";
 import { join } from "node:path";
 import { MODEL_SOURCES, type ModelSource } from "../../../providers/_catalogs/types.ts";
 import { parseChildWorkPolicy } from "../child-work-policy.ts";
@@ -26,7 +27,6 @@ import {
   rpcError,
   response,
   objectParamsWithOptional,
-  isRecord,
   exactKeys,
 } from "../rpc-frames.ts";
 import { SESSION_SEARCH_BUDGET_RANGE } from "../../../storage/session-search.ts";

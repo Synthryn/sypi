@@ -8,6 +8,7 @@ import {
   statSync,
 } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 /**
  * Reads plugin bundles laid out as folders: `.claude-plugin/plugin.json` describes one bundle and
@@ -74,9 +75,6 @@ export interface BundleScan {
   readonly bundles: readonly Bundle[];
   readonly problems: readonly BundleProblem[];
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 function readJson(path: string): unknown {

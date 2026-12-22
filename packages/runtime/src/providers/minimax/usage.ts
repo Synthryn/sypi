@@ -2,7 +2,8 @@ import type {
   ProviderLimits,
   ProviderLimitWindow,
 } from "../../../../protocol/src/provider-limits.ts";
-import { buildLimits, finiteNumber, limitWindow, record } from "../_shared/limit-windows.ts";
+import { buildLimits, finiteNumber, limitWindow, slug } from "../_shared/limit-windows.ts";
+import { object } from "../_shared/wire-values.ts";
 
 const PATH = "/v1/api/openplatform/coding_plan/remains";
 
@@ -17,14 +18,6 @@ export function minimaxUsageRequest(
   };
 }
 
-function slug(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, "-")
-    .replace(/^-+|-+$/gu, "")
-    .slice(0, 40);
-}
-
 /**
  * One interval allowance per model. The first model listed is the plan's main one and becomes
  * the account window `interval`; the rest are scoped (`interval:<model>`) and never block chat.
@@ -34,11 +27,11 @@ export function parseMinimaxUsage(
   json: unknown,
   context: { provider: string; accountId: string; now: number; warnAt?: number },
 ): ProviderLimits | undefined {
-  const rows = record(json)?.["model_remains"];
+  const rows = object(json)?.["model_remains"];
   if (!Array.isArray(rows)) return undefined;
   const windows: ProviderLimitWindow[] = [];
   for (const row of rows as unknown[]) {
-    const entry = record(row);
+    const entry = object(row);
     const name = entry?.["model_name"];
     const total = finiteNumber(entry?.["current_interval_total_count"]);
     const remaining = finiteNumber(entry?.["current_interval_usage_count"]);

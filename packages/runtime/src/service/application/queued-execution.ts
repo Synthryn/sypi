@@ -55,8 +55,9 @@ import {
 import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
 import { type SessionContext, CLIENT_ID, type ActiveTurn } from "./runtime-state.ts";
 import { direnvPorts, isolatedCommandRoot } from "./command-environment-prompts.ts";
-import { executionOf, sameExecution, appendEvent, storeView } from "./session-state.ts";
-import { notify, isRecord, controlValue } from "./rpc-frames.ts";
+import { sameExecution } from "../../sessions/command-result.ts";
+import { executionOf, appendEvent, storeView } from "./session-state.ts";
+import { notify, controlValue } from "./rpc-frames.ts";
 import { rolesOf, providerBindingForReferences, selectionFor } from "./provider-binding.ts";
 import { connectionNeverMade } from "./transcript.ts";
 import { sharingUploadScope } from "../../providers/anthropic/image-files.ts";
@@ -65,6 +66,7 @@ import { retryingFetch } from "../../providers/_shared/transient-retry.ts";
 import { contextWindowNotice, withRequestTuning } from "../../providers/_shared/model-controls.ts";
 import { randomUUID } from "node:crypto";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import { keyOf } from "../../sessions/child-fallback.ts";
 import {
   admittedFallback,

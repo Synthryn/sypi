@@ -15,25 +15,26 @@ import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
 } from "../../../runtime/src/service/application/types.ts";
-import { record, text } from "./wire.ts";
+import { text } from "./wire.ts";
 import type { PluginApproval, ProfileGrants } from "../remote-profile-peer.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 export type McpApproval = McpConsentTarget["target"];
 function assertMcpApproval(value: unknown): asserts value is McpApproval {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== 6 ||
     !text(value["approvalId"]) ||
     !text(value["binding"]) ||
     !text(value["tool"]) ||
-    !record(value["execution"]) ||
+    !isRecord(value["execution"]) ||
     Object.keys(value["execution"]).length !== 4 ||
     !text(value["execution"]["profileId"]) ||
     !text(value["execution"]["runId"]) ||
     !text(value["execution"]["generation"]) ||
     !text(value["execution"]["configRevision"]) ||
-    !record(value["arguments"]) ||
-    !record(value["selector"])
+    !isRecord(value["arguments"]) ||
+    !isRecord(value["selector"])
   )
     throw new Error("invalid MCP approval");
   parseControlValue(new TextEncoder().encode(`${JSON.stringify(value["arguments"])}\n`));
@@ -50,7 +51,7 @@ export function parseMcpApprovalPending(value: unknown): McpApproval {
 }
 function assertMcpContextApproval(value: unknown): asserts value is McpContextApproval {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== 11 ||
     !text(value["approvalId"]) ||
     !text(value["operationId"]) ||
@@ -62,15 +63,15 @@ function assertMcpContextApproval(value: unknown): asserts value is McpContextAp
     !text(value["serverId"]) ||
     !text(value["target"]) ||
     (value["operation"] !== "resource.read" && value["operation"] !== "prompt.get") ||
-    !record(value["execution"]) ||
+    !isRecord(value["execution"]) ||
     Object.keys(value["execution"]).length !== 4 ||
     !text(value["execution"]["profileId"]) ||
     !text(value["execution"]["runId"]) ||
     !text(value["execution"]["generation"]) ||
     !text(value["execution"]["configRevision"]) ||
-    !record(value["arguments"]) ||
+    !isRecord(value["arguments"]) ||
     Object.values(value["arguments"]).some((argument) => typeof argument !== "string") ||
-    !record(value["selector"])
+    !isRecord(value["selector"])
   )
     throw new Error("invalid MCP context approval");
   validateGrantSelector(value["selector"], { kind: "all-workspaces" });
@@ -87,14 +88,14 @@ export function parseMcpContextApprovalPending(value: unknown): McpContextApprov
 }
 function assertPluginApproval(value: unknown): asserts value is PluginApproval {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== 8 ||
     !["approvalId", "binding", "occurrenceId", "actionId", "actionRevision", "operation"].every(
       (key) => text(value[key]),
     ) ||
-    !record(value["execution"]) ||
+    !isRecord(value["execution"]) ||
     Object.keys(value["execution"]).length !== 4 ||
-    !record(value["selector"]) ||
+    !isRecord(value["selector"]) ||
     value["selector"]["family"] !== "plugin"
   )
     throw new Error("invalid plugin approval");
@@ -123,7 +124,7 @@ function assertApprovalOffers(
   family: GrantSelector["family"],
 ): asserts value is ApprovalOffers {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== 9 ||
     value["approvalId"] !== approvalId ||
     value["profileId"] !== profileId ||
@@ -144,14 +145,14 @@ function assertApprovalOffers(
     throw new Error("invalid persistence disclosure");
   for (const offer of value["offers"]) {
     if (
-      !record(offer) ||
+      !isRecord(offer) ||
       Object.keys(offer).length !== 5 ||
       !text(offer["id"]) ||
       ids.has(offer["id"]) ||
       !text(offer["risk"]) ||
       typeof offer["highRisk"] !== "boolean" ||
-      !record(offer["selector"]) ||
-      !record(offer["scope"])
+      !isRecord(offer["selector"]) ||
+      !isRecord(offer["scope"])
     )
       throw new Error("invalid selector offer");
     validateGrantSelector(offer["selector"], offer["scope"]);
@@ -167,11 +168,11 @@ function assertApprovalOffers(
     ids.add(offer["id"]);
   }
   const defaultOffer = value["offers"].find(
-    (offer: unknown) => record(offer) && offer["id"] === value["defaultOfferId"],
+    (offer: unknown) => isRecord(offer) && offer["id"] === value["defaultOfferId"],
   );
   if (
-    !record(defaultOffer) ||
-    !record(defaultOffer["scope"]) ||
+    !isRecord(defaultOffer) ||
+    !isRecord(defaultOffer["scope"]) ||
     defaultOffer["scope"]["kind"] !== "workspace"
   )
     throw new Error("invalid default offer");
@@ -188,7 +189,7 @@ export function parseApprovalOffers(
 
 function assertProfileGrants(value: unknown, profileId: string): asserts value is ProfileGrants {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== (Object.hasOwn(value, "commandApprovalMode") ? 6 : 5) ||
     (Object.hasOwn(value, "commandApprovalMode") &&
       !["always-ask", "auto-approve", "approve-all"].includes(
@@ -206,7 +207,7 @@ function assertProfileGrants(value: unknown, profileId: string): asserts value i
   const ids = new Set<string>();
   for (const grant of value["grants"]) {
     if (
-      !record(grant) ||
+      !isRecord(grant) ||
       Object.keys(grant).length !== (grant["status"] === "revoked" ? 12 : 11) ||
       grant["profileId"] !== profileId ||
       !text(grant["id"]) ||
@@ -220,9 +221,9 @@ function assertProfileGrants(value: unknown, profileId: string): asserts value i
       !["manual", "starter", "legacy-migrated"].includes(String(grant["source"])) ||
       (grant["status"] !== "active" && grant["status"] !== "revoked") ||
       (grant["status"] === "revoked" && !text(grant["revokedAt"])) ||
-      !record(grant["selector"]) ||
+      !isRecord(grant["selector"]) ||
       grant["family"] !== grant["selector"]["family"] ||
-      !record(grant["scope"])
+      !isRecord(grant["scope"])
     )
       throw new Error("invalid profile grant");
     validateGrantSelector(grant["selector"], grant["scope"]);
@@ -230,7 +231,7 @@ function assertProfileGrants(value: unknown, profileId: string): asserts value i
   }
   for (const source of value["legacySources"]) {
     if (
-      !record(source) ||
+      !isRecord(source) ||
       Object.keys(source).length !== 5 ||
       !text(source["sourceId"]) ||
       !text(source["executable"]) ||
@@ -261,13 +262,13 @@ function assertGrantDecision(
   }[decision];
   if (
     !offer ||
-    !record(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== 5 ||
     value["approvalId"] !== displayed.approvalId ||
     value["decision"] !== decision ||
     value["offerId"] !== offer.id ||
     value["revision"] !== displayed.revision ||
-    !record(value["receipt"])
+    !isRecord(value["receipt"])
   )
     throw new Error("invalid consent receipt");
   const receipt = value["receipt"];
@@ -277,7 +278,7 @@ function assertGrantDecision(
     receipt["choice"] !== expectedChoice ||
     receipt["epoch"] !== displayed.epoch + (persistent ? 1 : 0) ||
     !text(receipt["createdAt"]) ||
-    !record(receipt["offer"])
+    !isRecord(receipt["offer"])
   )
     throw new Error("invalid consent epoch");
   const accepted = receipt["offer"];
@@ -345,7 +346,7 @@ function maskedShape(value: unknown): boolean {
 }
 
 function approvalPreviewShape(value: unknown): boolean {
-  if (!record(value)) return false;
+  if (!isRecord(value)) return false;
   const masked = Object.hasOwn(value, "masked");
   return (
     Object.keys(value).length === (masked ? 5 : 4) &&
@@ -371,16 +372,16 @@ function assertPrivateRuntimeApproval(value: unknown): asserts value is PrivateR
     "replacement",
   ];
   const currentKeys = [...legacyKeys.slice(0, 2), "operation", "principal", ...legacyKeys.slice(2)];
-  const extra = record(value) && Object.hasOwn(value, "preview") ? 1 : 0;
+  const extra = isRecord(value) && Object.hasOwn(value, "preview") ? 1 : 0;
   if (
-    !record(value) ||
+    !isRecord(value) ||
     !(
       (Object.keys(value).length === legacyKeys.length + extra &&
         legacyKeys.every((key) => Object.hasOwn(value, key))) ||
       (Object.keys(value).length === currentKeys.length + extra &&
         currentKeys.every((key) => Object.hasOwn(value, key)))
     ) ||
-    !record(value["execution"]) ||
+    !isRecord(value["execution"]) ||
     Object.keys(value["execution"]).length !== 4
   ) {
     throw new Error("private runtime returned an invalid pending approval");
@@ -410,7 +411,7 @@ function assertPrivateRuntimeApproval(value: unknown): asserts value is PrivateR
         value["operation"] !== "edit" &&
         value["operation"] !== "create" &&
         value["operation"] !== "replace") ||
-      !record(principal) ||
+      !isRecord(principal) ||
       Object.keys(principal).length !== 3 ||
       principal["kind"] !== "model" ||
       (principal["provider"] !== "responses" &&
@@ -438,7 +439,7 @@ function assertPrivateRuntimeCommandApproval(
   value: unknown,
 ): asserts value is PrivateRuntimeCommandApproval {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== 9 ||
     ![
       "approvalId",
@@ -471,14 +472,14 @@ function assertPrivateRuntimeCommandApproval(
       value["mode"] !== "auto-approve" &&
       value["mode"] !== "approve-all") ||
     !text(value["reason"]) ||
-    !record(action) ||
+    !isRecord(action) ||
     actionBytes > 48 * 1024 ||
     typeof value["rationale"] !== "string" ||
     Buffer.byteLength(value["rationale"], "utf8") > 16 * 1024 ||
-    !record(bindings) ||
+    !isRecord(bindings) ||
     Object.keys(bindings).length !== 4 ||
     !["action", "context", "policy", "decision"].every((key) => text(bindings[key])) ||
-    !record(execution) ||
+    !isRecord(execution) ||
     Object.keys(execution).length !== 4 ||
     !text(execution["profileId"]) ||
     !text(execution["runId"]) ||

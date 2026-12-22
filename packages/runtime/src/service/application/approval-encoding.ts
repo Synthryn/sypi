@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import type { Redactor } from "../../redaction/redactor.ts";
 import { approvalPreview } from "../approval-preview.ts";
 import type {
@@ -7,7 +8,7 @@ import type {
   PrivateRuntimeApprovalPrincipal,
 } from "./types.ts";
 import type { RuntimeApprovalRequest } from "./runtime-state.ts";
-import { digest, isRecord, exactKeys, identifier } from "./rpc-frames.ts";
+import { digest, exactKeys, identifier } from "./rpc-frames.ts";
 
 export function approvalPrincipal(
   provider: PrivateRuntimeProvider | undefined,

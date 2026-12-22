@@ -19,6 +19,7 @@ import {
   ORIGINAL_DAY_MS,
   retentionDays,
 } from "./retention.ts";
+import { sameScope } from "../storage/journal/events.ts";
 
 const ORIGINAL_FORMAT = "sypi-original-candidate-v1";
 const SHA256 = /^[a-f0-9]{64}$/u;
@@ -179,16 +180,6 @@ function controlObject(value: ControlValue | undefined): ControlObject | undefin
 
 function exactKeys(value: ControlObject, keys: readonly string[]): boolean {
   return Object.keys(value).toSorted().join("\0") === keys.toSorted().join("\0");
-}
-
-function sameScope(left: JournalScope, right: JournalScope): boolean {
-  return (
-    left.identity.runtimeId === right.identity.runtimeId &&
-    left.identity.historyId === right.identity.historyId &&
-    left.identity.sessionId === right.identity.sessionId &&
-    left.clientId === right.clientId &&
-    left.submissionId === right.submissionId
-  );
 }
 
 function scopeValue(value: ControlValue | undefined): JournalScope | undefined {

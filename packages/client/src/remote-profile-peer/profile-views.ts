@@ -6,12 +6,13 @@ import {
   type PrivateProfileEditorState,
 } from "../../../runtime/src/profiles/drafts/types.ts";
 import { validateSidebarLayout } from "../../../runtime/src/profiles/appearance-settings.ts";
-import { checkedAs, resultObject, text, record } from "./wire.ts";
+import { checkedAs, resultObject, text } from "./wire.ts";
 import { StaleProfileReply, type CachedProfileView } from "./peer-state.ts";
 import { resolvedProfile, profileSummaries } from "./profile-wire.ts";
 import { stopIdentifier } from "./queue-wire.ts";
 import { skillIds } from "./skills-wire.ts";
 import type { PeerContext } from "./peer-context.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 export function editorState(value: unknown, profileId?: string): PrivateProfileEditorState {
   const state = resultObject(value);
@@ -37,11 +38,11 @@ export function editorState(value: unknown, profileId?: string): PrivateProfileE
     ) ||
     (guard !== null &&
       (parsePrivateProfileDraftGuard(guard) === undefined ||
-        !record(guard) ||
+        !isRecord(guard) ||
         guard["profileId"] !== state["profileId"])) ||
     (sidebar["status"] === "ready"
       ? typeof sidebar["localOverridePresent"] !== "boolean" ||
-        !record(sidebar["provenance"]) ||
+        !isRecord(sidebar["provenance"]) ||
         (sidebar["value"] !== null && validateSidebarLayout(sidebar["value"]).status !== "valid")
       : sidebar["status"] !== "invalid" ||
         !["invalid-sidebar", "unsupported-sidebar-version"].includes(String(sidebar["reason"])))
@@ -65,7 +66,7 @@ export function installProfileViews(ctx: PeerContext): void {
     try {
       const value = resultObject(await ctx.call(method, { profileId, ...params }));
       ctx.assertReplyFence(value);
-      const result = record(value["result"])
+      const result = isRecord(value["result"])
         ? value["result"]
         : { status: "opened", editorState: value["editorState"] };
       const status = result["status"];
@@ -90,7 +91,7 @@ export function installProfileViews(ctx: PeerContext): void {
         ctx.editorStates.set(profileId, checked);
       }
       const view = value["view"] ?? (value["profile"] === undefined ? undefined : value);
-      if (view !== undefined && record(view) && view["profile"] !== undefined) {
+      if (view !== undefined && isRecord(view) && view["profile"] !== undefined) {
         cacheView(view);
         if (view["profiles"] !== undefined) updateProfiles(view["profiles"]);
       } else if (status === "invalid") ctx.views.delete(profileId);

@@ -3,6 +3,7 @@ import { isRecord, oneOf } from "../../../protocol/src/value-guards.ts";
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { prepareConversationScope, type ConversationScope } from "./conversation.ts";
+import { validIdentifier } from "./journal/validators.ts";
 
 export interface CompactionPlan {
   readonly id: string;
@@ -72,13 +73,8 @@ function scopeValues(scope: unknown): string[] {
 export function compactionDigest(text: string): string {
   return `sha256:${createHash("sha256").update(text).digest("hex")}`;
 }
-function identifier(value: unknown): value is string {
-  return (
-    typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
-  );
-}
 const identifiers = (items: unknown): items is string[] =>
-  Array.isArray(items) && items.length <= 1024 && items.every(identifier);
+  Array.isArray(items) && items.length <= 1024 && items.every(validIdentifier);
 function checkPlan(plan: unknown): asserts plan is CompactionPlan {
   if (!isRecord(plan)) throw new TypeError("invalid compaction plan");
   scopeValues(plan["scope"]);
@@ -92,10 +88,10 @@ function checkPlan(plan: unknown): asserts plan is CompactionPlan {
       plan["accountBindingId"],
       plan["model"],
       plan["configRevision"],
-    ].every(identifier) ||
+    ].every(validIdentifier) ||
     typeof plan["sourceSequence"] !== "string" ||
     !/^[1-9][0-9]{0,127}$/u.test(plan["sourceSequence"]) ||
-    (plan["parentId"] !== null && !identifier(plan["parentId"])) ||
+    (plan["parentId"] !== null && !validIdentifier(plan["parentId"])) ||
     !oneOf(["summary", "truncate", "snapcompact"], plan["method"]) ||
     !oneOf(["next-request", "next-run"], plan["boundary"]) ||
     !identifiers(sourceSequences) ||
@@ -179,9 +175,9 @@ function decodeCheckpoint(payload: string): CompactionCheckpoint {
     text.trim().length === 0 ||
     Buffer.byteLength(text) > (plan.method === "snapcompact" ? 1_000_000 : 65_536) ||
     checkpoint["digest"] !== compactionDigest(text) ||
-    (checkpoint["summaryEffectId"] !== null && !identifier(checkpoint["summaryEffectId"])) ||
+    (checkpoint["summaryEffectId"] !== null && !validIdentifier(checkpoint["summaryEffectId"])) ||
     (checkpoint["summarySubmissionId"] !== undefined &&
-      !identifier(checkpoint["summarySubmissionId"])) ||
+      !validIdentifier(checkpoint["summarySubmissionId"])) ||
     (checkpoint["opaque"] !== undefined &&
       !(
         Array.isArray(checkpoint["opaque"]) &&
@@ -231,7 +227,7 @@ function readCheckpoint(
   scope: ConversationScope,
   id: string,
 ): CompactionCheckpoint | undefined {
-  if (!identifier(id)) throw new TypeError("invalid checkpoint id");
+  if (!validIdentifier(id)) throw new TypeError("invalid checkpoint id");
   const row = database
     .prepare(
       `SELECT payload FROM context_checkpoints_v6 WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND profile_id = ? AND plan_id = ?`,
@@ -244,7 +240,7 @@ function readAttempts(
   scope: ConversationScope,
   requestId: string,
 ): CompactionAttempt[] {
-  if (!identifier(requestId)) throw new TypeError("invalid request id");
+  if (!validIdentifier(requestId)) throw new TypeError("invalid request id");
   const rows = database
     .prepare(
       `SELECT payload FROM context_attempts_v6 WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND profile_id = ? AND submission_id = ? AND request_id = ? ORDER BY sequence LIMIT 64`,

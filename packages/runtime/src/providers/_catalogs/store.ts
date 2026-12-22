@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { record } from "../_shared/limit-windows.ts";
 import { cleanBucket, dict, type CatalogBucket, type CatalogData } from "./entry.ts";
 import { parseModelsDev, parseOpenRouter, parsePiDev } from "./parse.ts";
 import type { CatalogSource } from "./types.ts";
+import { object } from "../_shared/wire-values.ts";
 
 const MiB = 1024 * 1024;
 export const CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
@@ -54,13 +54,13 @@ async function readCapped(response: Response, maxBytes: number): Promise<string>
 
 /** The cache holds what the parsers produced, so reading it back re-runs the same limits. */
 function reviveCache(value: unknown): CachedCatalog | undefined {
-  const envelope = record(value);
-  const top = record(envelope?.["data"]);
+  const envelope = object(value);
+  const top = object(envelope?.["data"]);
   if (envelope?.["version"] !== 1 || typeof envelope["fetchedAt"] !== "number" || top === undefined)
     return undefined;
   const data = dict<CatalogBucket>();
   for (const [key, models] of Object.entries(top)) {
-    const bucket = cleanBucket(Object.entries(record(models) ?? {}), (raw) => raw);
+    const bucket = cleanBucket(Object.entries(object(models) ?? {}), (raw) => raw);
     if (bucket !== undefined) data[key] = bucket;
   }
   return {

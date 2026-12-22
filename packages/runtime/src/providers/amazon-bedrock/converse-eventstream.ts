@@ -2,14 +2,13 @@ import { Buffer } from "node:buffer";
 import { crc32 } from "node:zlib";
 import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
 import { reflectsSelectedCredential } from "../_shared/safe-progress.ts";
-import { freezeTree, hasControl } from "../_shared/wire-values.ts";
+import { freezeTree, hasControl, asText } from "../_shared/wire-values.ts";
 import {
   BedrockProtocolError,
   MAX_EVENTS,
   MAX_FRAME_BYTES,
   MAX_HEADER_BYTES,
   MAX_PAYLOAD_BYTES,
-  asString,
   parseJsonObject,
   protocolError,
   requiredText,
@@ -137,16 +136,16 @@ export function decodeFrame(
   const payloadBytes = frame.subarray(payloadStart, totalLength - 4);
   if (payloadBytes.byteLength > MAX_PAYLOAD_BYTES) protocolError("payload-limit-exceeded");
   const parsedHeaders = parseHeaders(frame.subarray(headerStart, payloadStart));
-  const messageType = asString(parsedHeaders.values[":message-type"]);
-  const eventType = asString(parsedHeaders.values[":event-type"]);
-  const contentType = asString(parsedHeaders.values[":content-type"]);
+  const messageType = asText(parsedHeaders.values[":message-type"]);
+  const eventType = asText(parsedHeaders.values[":event-type"]);
+  const contentType = asText(parsedHeaders.values[":content-type"]);
   if (messageType !== "event" && messageType !== "error" && messageType !== "exception") {
     protocolError("invalid-eventstream-message-type");
   }
   if (messageType === "event" && (!eventType || contentType !== "application/json")) {
     protocolError("invalid-eventstream-event-headers");
   }
-  const rawType = eventType ?? asString(parsedHeaders.values[":exception-type"]);
+  const rawType = eventType ?? asText(parsedHeaders.values[":exception-type"]);
   if (!rawType) protocolError("missing-eventstream-event-type");
   const type = requiredText(rawType, "invalid-eventstream-event-type");
 

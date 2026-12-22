@@ -1,3 +1,4 @@
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import type { Journal, JournalScope, EffectOutcome } from "../storage/journal.ts";
 
 export type ClientTurnUsageCall = (
@@ -69,9 +70,6 @@ type UsageSource = {
   readonly usage?: unknown;
   readonly usageMetadata?: unknown;
 };
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function reportedCount(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }

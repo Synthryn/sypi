@@ -2,8 +2,9 @@ import type {
   ProviderLimits,
   ProviderLimitWindow,
 } from "../../../../protocol/src/provider-limits.ts";
-import { buildLimits, finiteNumber, limitWindow, record } from "../_shared/limit-windows.ts";
+import { buildLimits, finiteNumber, limitWindow } from "../_shared/limit-windows.ts";
 import { windowId } from "../_shared/window-id.ts";
+import { object } from "../_shared/wire-values.ts";
 
 const USAGE_URL = "https://api.z.ai/api/monitor/usage/quota/limit";
 
@@ -28,11 +29,11 @@ export function parseZaiUsage(
   json: unknown,
   context: { provider: string; accountId: string; now: number; warnAt?: number },
 ): ProviderLimits | undefined {
-  const data = record(record(json)?.["data"]);
+  const data = object(object(json)?.["data"]);
   if (!data || !Array.isArray(data["limits"])) return undefined;
   const windows: ProviderLimitWindow[] = [];
   for (const row of data["limits"] as unknown[]) {
-    const entry = record(row);
+    const entry = object(row);
     const type = entry?.["type"];
     if (!entry || (type !== "TOKENS_LIMIT" && type !== "TIME_LIMIT")) continue;
     const unit = UNIT_MINUTES[finiteNumber(entry["unit"]) ?? -1];

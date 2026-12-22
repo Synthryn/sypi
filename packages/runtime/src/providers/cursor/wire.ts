@@ -9,13 +9,9 @@ import {
   textOf,
   type ProtoField,
 } from "../_shared/protobuf.ts";
+import { object, stringOf } from "../_shared/wire-values.ts";
 
 type Json = Record<string, unknown>;
-const object = (value: unknown): Json | undefined =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Json)
-    : undefined;
-const stringOf = (value: unknown): string => (typeof value === "string" ? value : "");
 const ENCODER = new TextEncoder();
 
 /** `google.protobuf.Value` for a JSON value: tool schemas and call arguments travel as these. */

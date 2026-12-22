@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 
 import {
   PrivateFileBusyError,
+  PrivateTextError,
   listPrivateJsonFiles,
   openPrivateSubdirectory,
   readPrivateJson,
@@ -369,7 +370,7 @@ export class PrivateProfileStore {
           status:
             error instanceof SyntaxError ||
             error instanceof RangeError ||
-            (error instanceof TypeError && error.message === "private state is not valid UTF-8")
+            error instanceof PrivateTextError
               ? "corrupt"
               : "unreadable",
         };

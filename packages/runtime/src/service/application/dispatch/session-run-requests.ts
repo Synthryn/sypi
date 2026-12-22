@@ -5,28 +5,16 @@ import { selectHostTools } from "../../../host-tools/tools.ts";
 import { runToolsFor } from "../../../agent/run-tools.ts";
 import { MAX_PROJECTION_ENTRIES } from "../../../../../protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../../../protocol/src/rpc-envelope.ts";
+import { isRecord } from "../../../../../protocol/src/value-guards.ts";
 import {
   createClientSubmitHandler,
   issueClientSelectionToken,
 } from "../../../sessions/client-submit.ts";
 import { resolveAttachments } from "../../../sessions/attachments.ts";
 import type { GenerationLease } from "../../../plugins/generations.ts";
-import {
-  objectParams,
-  rpcError,
-  response,
-  stopTarget,
-  notify,
-  isRecord,
-  identifier,
-} from "../rpc-frames.ts";
-import {
-  sameHistoryIdentity,
-  sameExecution,
-  pauseKey,
-  appendEvent,
-  executionOf,
-} from "../session-state.ts";
+import { objectParams, rpcError, response, stopTarget, notify, identifier } from "../rpc-frames.ts";
+import { sameExecution } from "../../../sessions/command-result.ts";
+import { sameHistoryIdentity, pauseKey, appendEvent, executionOf } from "../session-state.ts";
 import { CLIENT_ID } from "../runtime-state.ts";
 import { providerBindingFor, providerBindingForReferences } from "../provider-binding.ts";
 import { recordSessionCwd } from "../session-home.ts";

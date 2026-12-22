@@ -8,7 +8,7 @@ import {
   rpcError,
   response,
 } from "../rpc-frames.ts";
-import { selectionFor } from "../provider-binding.ts";
+import { sideTargetFor } from "../provider-binding.ts";
 import { openSessionProfile } from "../session-home.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
@@ -64,36 +64,23 @@ export async function handleSideRequest(
         // A handoff names its role; any other value ("default") means the profile's own model.
         handoff ? (isModelRole(params["role"]) ? params["role"] : undefined) : "fast",
         async (selected) => {
-          const peer = selectionFor(selected);
-          if (!peer) return { status: "failed", reason: "no model is selected" };
-          if (
-            selected.kind === "xai-responses" ||
-            selected.kind === "meta-responses" ||
-            selected.kind === "azure-responses" ||
-            peer.provider === "acp"
-          )
+          const target = sideTargetFor(selected);
+          if (!target)
             return {
               status: "failed",
               reason: handoff
                 ? "handoff summaries are not available for this provider"
                 : "side questions are not available for this provider",
             };
-          const { provider: family, selection, ...rest } = peer;
           return askSide({
-            provider: family,
-            selection,
+            ...target,
             question,
             ...(handoff
               ? { system: instructions as string, outputTokens: HANDOFF_OUTPUT_TOKENS }
               : typeof params["context"] === "string" && params["context"].trim() !== ""
                 ? { context: params["context"] }
                 : {}),
-            fetcher: selected.fetcher,
             signal: controller.signal,
-            ...("maxOutputTokens" in rest ? { maxOutputTokens: rest.maxOutputTokens } : {}),
-            ...(family === "chat-completions"
-              ? { chat: rest as NonNullable<Parameters<typeof askSide>[0]["chat"]> }
-              : {}),
           });
         },
         params["sessionId"],

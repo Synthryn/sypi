@@ -11,7 +11,7 @@ import {
   DEEPSEEK_MAX_OUTPUT_TOKENS,
   reasoningFieldsFor,
 } from "./chat-completions-request.ts";
-import { boundedJson, isObject, object, text } from "./chat-completions-options.ts";
+import { boundedJson } from "./chat-completions-options.ts";
 import {
   cerebrasQwenStrictTools,
   cerebrasRequestSettings,
@@ -19,6 +19,7 @@ import {
   moonshotThinkingEnabled,
   validateChatCompletionsOptionsForModel,
 } from "./chat-completions-models.ts";
+import { object, isObject, text } from "../_shared/wire-values.ts";
 
 export function serializeChatCompletionsRequestBody(
   body: ControlObject,

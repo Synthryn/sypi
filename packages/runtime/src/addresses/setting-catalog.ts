@@ -10,11 +10,9 @@ import {
   type SettingValuesPush,
 } from "../../../protocol/src/setting-protection.ts";
 import type { SettingEntry } from "./types.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 const MAX_ID = 128;
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value: unknown, max: number): value is string =>
   typeof value === "string" && value.length <= max;
 const isSource = (value: unknown): value is SettingSource =>

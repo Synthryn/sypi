@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../../protocol/src/value-guards.ts";
 import { parsePrivateProfileDraftGuard } from "../../../profiles/drafts/saved-sidebar.ts";
 import { type ProfileDraftSaveResult } from "../../../profiles/drafts/types.ts";
 import {
@@ -6,13 +7,7 @@ import {
 } from "../../../profiles/appearance-settings.ts";
 import type { PatchValue } from "../../../profiles/resolve.ts";
 import { profilesAfterWrite } from "../../../profiles/private-store.ts";
-import {
-  rpcError,
-  isRecord,
-  identifier,
-  response,
-  objectParamsWithOptional,
-} from "../rpc-frames.ts";
+import { rpcError, identifier, response, objectParamsWithOptional } from "../rpc-frames.ts";
 import { resolvedView, profileSummary } from "../profile-view.ts";
 import type { RuntimeContext } from "../context.ts";
 import type { DispatchRequest } from "./request.ts";

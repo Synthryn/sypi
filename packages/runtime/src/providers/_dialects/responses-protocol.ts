@@ -2,7 +2,7 @@ import {
   MAX_CONTROL_FRAME_BYTES,
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
-import { hasControl, isObject } from "../_shared/wire-values.ts";
+import { isObject } from "../_shared/wire-values.ts";
 import type { ItemIdentity } from "./responses.ts";
 
 export const ENCRYPTED_REASONING = "reasoning.encrypted_content";
@@ -26,39 +26,12 @@ export function protocolError(reason: string): never {
   throw new ResponsesProtocolError(reason);
 }
 
-export function object(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-export function text(value: unknown, label: string, max = 256): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > max ||
-    value.trim() !== value ||
-    hasControl(value)
-  ) {
-    throw new TypeError(`${label} must be a non-empty bounded string`);
-  }
-  return value;
-}
-
-export function asText(value: ControlValue | undefined): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
 export function requiredText(
   value: ControlValue | undefined,
   reason = "malformed-identity",
 ): string {
   if (typeof value !== "string" || value.length === 0 || value.length > 256) protocolError(reason);
   return value;
-}
-
-export function bytes(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
 }
 
 export function identity(value: ControlValue | undefined): ItemIdentity {

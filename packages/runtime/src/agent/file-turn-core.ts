@@ -28,6 +28,11 @@ export type { SelectedModelTool } from "../plugins/tools.ts";
 
 export type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
+export function hasExactKeys(value: ControlObject, keys: readonly string[]): boolean {
+  const actual = Object.keys(value);
+  return actual.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
 export function assertFileTurnIdentitySecretFree(selection: {
   readonly apiKey: string;
   readonly accountId: string;

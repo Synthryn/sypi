@@ -14,8 +14,9 @@ import type {
   RemoteWorkspaceSnapshot,
   RemoteProfilePeerWithTransfer,
 } from "../remote-profile-peer.ts";
-import { record, resultObject } from "./wire.ts";
+import { resultObject } from "./wire.ts";
 import type { PeerContext } from "./peer-context.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 export function workspaceMethods(
   ctx: PeerContext,
@@ -90,7 +91,7 @@ export function workspaceMethods(
         Array.isArray(warnings) &&
         warnings.every(
           (warning) =>
-            record(warning) &&
+            isRecord(warning) &&
             typeof warning["path"] === "string" &&
             typeof warning["reason"] === "string",
         )

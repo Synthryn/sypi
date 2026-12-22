@@ -8,6 +8,7 @@ import {
   receiveRpcResponse,
 } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import { object } from "./catalogue-validation.ts";
 
 export const DEFAULT_MCP_PROTOCOL_VERSION = "2025-11-25";
 export const MCP_PROTOCOL_VERSIONS = Object.freeze([
@@ -54,11 +55,6 @@ interface CurrentMcpInitialization {
   readonly capabilities: ControlObject;
   /** The server's own usage notes as sent; clean them with `cleanMcpInstructions` before use. */
   readonly instructions?: string;
-}
-
-function object(value: ControlValue | undefined): ControlObject | undefined {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
-  return value as ControlObject;
 }
 
 function serverInfo(value: ControlValue | undefined): value is CurrentMcpServerInfo {

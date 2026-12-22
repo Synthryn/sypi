@@ -104,8 +104,9 @@ function selectedBounds(
     )
   );
 }
+class InvalidFrame extends TypeError {}
 function invalid(): never {
-  throw new TypeError("invalid plugin host frame");
+  throw new InvalidFrame("invalid plugin host frame");
 }
 
 function guardFor(table: Readonly<Record<string, Guard | undefined>>, name: string) {
@@ -319,7 +320,7 @@ export function channelFrameFault(value: PluginHostEnvelope): string | undefined
     : `${value.method} has a field the host would refuse (text over ${CHANNEL_TEXT_BYTES} bytes, data over ${CHANNEL_DATA_BYTES} bytes, or an invalid id)`;
 }
 function explainFraction(cause: unknown, parsed: unknown): unknown {
-  if (!(cause instanceof TypeError) || cause.message !== "invalid plugin host frame") return cause;
+  if (!(cause instanceof InvalidFrame)) return cause;
   const found = hostJsonFault(parsed);
   return found ? new TypeError(`invalid plugin host frame: ${found}`) : cause;
 }

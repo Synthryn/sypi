@@ -6,7 +6,7 @@ import { buildLimits, limitWindow } from "./limit-windows.ts";
 import { retryAfterMs } from "./probe.ts";
 import { readSubscriptionUsage } from "./subscription-usage.ts";
 
-const ID_BY_MINUTES: Readonly<Record<number, { id: string; label: string }>> = {
+export const ID_BY_MINUTES: Readonly<Record<number, { id: string; label: string }>> = {
   300: { id: "5h", label: "5-hour" },
   10080: { id: "7d", label: "7-day" },
 };

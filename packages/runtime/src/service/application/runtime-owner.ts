@@ -1,6 +1,5 @@
 import { withEffortMemory } from "../../providers/_shared/effort-support.ts";
 import { deliverChildResult } from "./child-delivery.ts";
-import type { HostScope } from "../../plugins/dispatch.ts";
 import { randomUUID } from "node:crypto";
 import { SessionHistoryPages } from "../../sessions/history-pages.ts";
 import { bindRequestTransforms } from "../../plugins/request-transforms.ts";
@@ -25,17 +24,10 @@ import { AccountAffinity, accountForTurn } from "./account-routing.ts";
 import { selectPluginTools, type SelectedModelTool } from "../../plugins/tools.ts";
 import { resolvePluginCustomization } from "../../profiles/customization.ts";
 import type { SelectedMcpTool } from "../../agent/file-turn-core.ts";
-import { createOriginalStore } from "../../artifacts/originals.ts";
 import { join } from "node:path";
 import type { ResolvedProfile } from "../../profiles/resolve.ts";
-import {
-  RuntimeFileExecutionOwner,
-  type CapturedSubmissionConfiguration,
-} from "../../sessions/file-execution.ts";
-import type { RuntimeCommandApprovalOptions } from "../../sessions/command-execution.ts";
-import type { TrustedClientSubmitContext } from "../../sessions/client-submit.ts";
+import { RuntimeFileExecutionOwner } from "../../sessions/file-execution.ts";
 import type { ManagedFileOwnerPort } from "../../tools/managed-files/types.ts";
-import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
 import { initialSession, appendEvent, sessionIdentity } from "./session-state.ts";
 import {
   assertChildProviderBinding,
@@ -43,10 +35,9 @@ import {
   providerBindingForReferences,
   rolesOf,
 } from "./provider-binding.ts";
-import { controlValue } from "./rpc-frames.ts";
 import { latestSessionIn, recordSessionCwd, restoredSession } from "./session-home.ts";
-import type { SessionContext } from "./runtime-state.ts";
 import type { RuntimeContext } from "./context.ts";
+import { pluginToolOwner } from "./queued-plugins.ts";
 import {
   admittedWorkspace,
   ownersOfAdmitted,
@@ -398,25 +389,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
                       ]
                     : [],
                 ),
-                originals: createOriginalStore({
-                  directory: join(ctx.stateDirectory, "originals"),
-                  scope: admitted.admission.scope,
-                  journal: ctx.journal,
-                }),
-                scope: {
-                  ...admitted.admission.scope.identity,
-                  ...admitted.execution,
-                  operationId: admitted.admission.scope.submissionId,
-                },
-                owner: {
-                  identity: admitted.admission.scope.identity,
-                  ...runHostScope(ctx, admitted),
-                  configRevision: admitted.execution.configRevision,
-                  submissionId: admitted.admission.scope.submissionId,
-                  clientId: admitted.admission.scope.clientId,
-                  admittedConfig: controlValue(admitted.admission.profile) as PluginHostJson,
-                  permissionCeiling: route.permissions(runHostScope(ctx, admitted)),
-                },
+                ...pluginToolOwner(ctx, admitted, route),
               })
             : []),
         ];
@@ -460,15 +433,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
     },
   });
   ctx.childWork = childWork;
-  const childFamilies = new Map<
-    string,
-    {
-      tools: readonly SelectedModelTool[];
-      approval: RuntimeCommandApprovalOptions;
-      connectionId: string;
-      scope: HostScope;
-    }
-  >();
+  const childFamilies: RuntimeContext["childFamilies"] = new Map();
   ctx.childFamilies = childFamilies;
   const releaseChildOwner = ctx.options.pluginRoute?.dispatcher.children.bind(
     childWork,
@@ -476,24 +441,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   );
   ctx.releaseChildOwner = releaseChildOwner;
 
-  const packageDelegations = new Map<
-    string,
-    {
-      roleId: string;
-      roleRevision: string;
-      session: SessionContext;
-      selection: TrustedClientSubmitContext;
-      captured: CapturedSubmissionConfiguration;
-      approvalSettings: RuntimeCommandApprovalOptions;
-      signal: AbortSignal;
-      task: string;
-      /** The package's own tool the model-free run invokes instead of starting a child. */
-      handoff?: { tool: string; input: PluginHostJson };
-      caller: { origin: string; packageId: string; contributionId: string };
-      retirement: "quiescent" | "unknown";
-      settle(): void;
-    }
-  >();
+  const packageDelegations: RuntimeContext["packageDelegations"] = new Map();
   ctx.packageDelegations = packageDelegations;
 }
 

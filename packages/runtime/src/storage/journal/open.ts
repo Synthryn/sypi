@@ -23,8 +23,9 @@ import {
 } from "./schema.ts";
 import { NEWEST_EVENT_SQL, PURGED_EVENTS_KEY } from "./purge-markers.ts";
 import { type Database, type JournalBuild } from "./types.ts";
-import { transaction, validSequence } from "./events.ts";
+import { transaction } from "./events.ts";
 import { suspendQueuedAdmissions } from "./queue.ts";
+import { validSequenceCut } from "./validators.ts";
 
 /**
  * Two runtimes opening one fresh home both see an empty schema and race to create it; the loser fails
@@ -213,7 +214,7 @@ async function openDatabaseOnce(
       )
         throw new Error(`invalid SQLite journal schema for version ${schemaVersion}`);
       const lastSequence = values.get("last_sequence");
-      if (!lastSequence || !validSequence(lastSequence)) {
+      if (!lastSequence || !validSequenceCut(lastSequence)) {
         throw new Error(
           "unsupported or invalid SQLite journal format; refusing implicit migration or downgrade",
         );

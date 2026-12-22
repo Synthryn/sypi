@@ -16,14 +16,8 @@ import {
   type RawConversationSubmission,
   type RawSequence,
 } from "./types.ts";
-import {
-  conflict,
-  findSubmission,
-  identityValues,
-  transaction,
-  validIdentifier,
-  validSequence,
-} from "./events.ts";
+import { conflict, findSubmission, identityValues, transaction } from "./events.ts";
+import { validSequenceCut, validIdentifier } from "./validators.ts";
 
 export const MAX_CONVERSATION_RECORDS = 128;
 
@@ -89,7 +83,7 @@ export function conversationSequence(database: Database): string {
   const row = database
     .prepare("SELECT value FROM conversation_meta_v1 WHERE key = 'last_sequence'")
     .get() as RawSequence | undefined;
-  if (!row || !validSequence(row.value)) {
+  if (!row || !validSequenceCut(row.value)) {
     throw new Error("conversation sequence metadata is invalid");
   }
   return row.value;
@@ -97,7 +91,7 @@ export function conversationSequence(database: Database): string {
 
 function nextConversationSequence(database: Database): string {
   const next = (BigInt(conversationSequence(database)) + 1n).toString();
-  if (!validSequence(next)) throw new RangeError("conversation sequence exhausted");
+  if (!validSequenceCut(next)) throw new RangeError("conversation sequence exhausted");
   return next;
 }
 

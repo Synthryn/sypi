@@ -52,7 +52,7 @@ import {
 } from "../../../runtime/src/sessions/recorded-reply.ts";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-import { wireParams, resultObject, record } from "./wire.ts";
+import { wireParams, resultObject } from "./wire.ts";
 import { stopIdentifier } from "./queue-wire.ts";
 import type {
   RemoteRecordedSummaryPage,
@@ -60,6 +60,7 @@ import type {
   RemoteProfilePeerWithTransfer,
 } from "../remote-profile-peer.ts";
 import type { PeerContext } from "./peer-context.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 export function historyMethods(
   ctx: PeerContext,
@@ -387,9 +388,9 @@ export function historyMethods(
       const summaries: RemoteRecordedSummaryPage["summaries"][number][] = [];
       for (const row of rows) {
         if (
-          !record(row) ||
+          !isRecord(row) ||
           Object.keys(row).length !== 4 ||
-          !record(row["identity"]) ||
+          !isRecord(row["identity"]) ||
           Object.keys(row["identity"]).length !== 3 ||
           !stopIdentifier(row["identity"]["runtimeId"]) ||
           !stopIdentifier(row["identity"]["historyId"]) ||
@@ -523,7 +524,7 @@ export function historyMethods(
       const identities: EventHistoryIdentity[] = [];
       for (const item of sessions) {
         if (
-          !record(item) ||
+          !isRecord(item) ||
           Object.keys(item).length !== 3 ||
           !stopIdentifier(item["runtimeId"]) ||
           !stopIdentifier(item["historyId"]) ||

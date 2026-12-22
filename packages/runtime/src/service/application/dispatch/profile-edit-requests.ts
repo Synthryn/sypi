@@ -1,10 +1,6 @@
-import { isObject, toolDefinitionsWithDescriptions } from "../../../agent/file-turn.ts";
+import { toolDefinitionsWithDescriptions } from "../../../agent/file-turn.ts";
+import { isObject } from "../../../agent/session-tool-definitions.ts";
 import { hostSelectionsOf } from "../../../profiles/plugin-tool-selection.ts";
-import { withModelControls, providerFamily } from "../../../providers/_shared/model-controls.ts";
-import {
-  validateModelControls,
-  type ModelControls,
-} from "../../../../../protocol/src/model-controls.ts";
 import { isPluginHostSelections } from "../../../../../protocol/src/plugin-customization-contract.ts";
 import {
   isPluginExecutionOrder,
@@ -21,6 +17,7 @@ import {
   isProfilePluginSettings,
 } from "../../../profiles/plugin-packages.ts";
 import type { ControlObject } from "../../../../../protocol/src/session-contract.ts";
+import { isRecord } from "../../../../../protocol/src/value-guards.ts";
 import { parsePrivateProfileDraftGuard } from "../../../profiles/drafts/saved-sidebar.ts";
 import {
   APPEARANCE_COLOR_ROLES,
@@ -35,17 +32,55 @@ import {
   rpcError,
   response,
   objectParamsWithOptional,
-  isRecord,
   controlValue,
 } from "../rpc-frames.ts";
 import { resolvedView } from "../profile-view.ts";
-import { providerBindingForReferences } from "../provider-binding.ts";
+import { providerBindingForReferences, checkedModelControls } from "../provider-binding.ts";
 import type { RuntimeContext } from "../context.ts";
 import { ownersOf } from "../folder-owners.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 /** A tool definition costs about one token per four bytes. */
 const estimateTokens = (text: string): number => Math.ceil(Buffer.byteLength(text) / 4);
+
+const SECTION_SOURCES = {
+  context: {
+    invalid: "invalid Context source",
+    follow: "setContextFollowSource",
+    freeze: "freezeFollowedContext",
+    detach: "detachContextSource",
+  },
+  authReferences: {
+    invalid: "invalid auth reference source",
+    follow: "setAuthReferencesFollowSource",
+    freeze: "freezeFollowedAuthReferences",
+    detach: "detachAuthReferencesSource",
+  },
+  appearance: {
+    invalid: "invalid appearance source",
+    follow: "setAppearanceFollowSource",
+    freeze: "freezeFollowedAppearance",
+    detach: "detachAppearanceSource",
+  },
+  pluginConfiguration: {
+    invalid: "invalid plugin configuration source",
+    follow: "setPluginConfigurationFollowSource",
+    freeze: "freezeFollowedPluginConfiguration",
+    detach: "detachPluginConfigurationSource",
+  },
+  skills: {
+    invalid: "invalid Skills profile source",
+    follow: "setSkillsFollowSource",
+    freeze: "freezeFollowedSkills",
+    detach: "detachSkillsSource",
+  },
+  instructions: {
+    invalid: "invalid instructions source",
+    follow: "setInstructionsFollowSource",
+    freeze: "freezeFollowedInstructions",
+    detach: "detachInstructionsSource",
+  },
+} as const;
 
 export async function handleProfileEditRequest(
   ctx: RuntimeContext,
@@ -96,18 +131,9 @@ export async function handleProfileEditRequest(
         providers,
       );
       if (!binding) return rpcError(call, -32004, "provider binding is unavailable");
-      let controls: ModelControls;
-      try {
-        controls = validateModelControls(
-          providerFamily(binding),
-          binding.selection.model,
-          params["controls"] ?? {},
-          binding.modelReasoning?.(binding.selection.model),
-        );
-        withModelControls(binding, controls);
-      } catch {
+      const controls = checkedModelControls(binding, params["controls"] ?? {});
+      if (!controls)
         return rpcError(call, -32602, "Unsupported effort/thinking controls for selected model");
-      }
       const profileId = params["profileId"];
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
         return rpcError(call, -32004, "profile is unavailable");
@@ -169,8 +195,30 @@ export async function handleProfileEditRequest(
     }
     case "client.profile.context.follow":
     case "client.profile.context.freeze":
-    case "client.profile.context.detach": {
-      const follow = call.method === "client.profile.context.follow";
+    case "client.profile.context.detach":
+    case "client.profile.authReferences.follow":
+    case "client.profile.authReferences.freeze":
+    case "client.profile.authReferences.detach":
+    case "client.profile.appearance.follow":
+    case "client.profile.appearance.freeze":
+    case "client.profile.appearance.detach":
+    case "client.profile.pluginConfiguration.follow":
+    case "client.profile.pluginConfiguration.freeze":
+    case "client.profile.pluginConfiguration.detach":
+    case "client.profile.skills.follow":
+    case "client.profile.skills.freeze":
+    case "client.profile.skills.detach":
+    case "client.profile.instructions.follow":
+    case "client.profile.instructions.freeze":
+    case "client.profile.instructions.detach": {
+      const [, , section, action] = call.method.split(".") as [
+        string,
+        string,
+        keyof typeof SECTION_SOURCES,
+        "follow" | "freeze" | "detach",
+      ];
+      const source = SECTION_SOURCES[section];
+      const follow = action === "follow";
       const params = objectParams(
         call.params,
         follow ? ["profileId", "sourceProfileId"] : ["profileId"],
@@ -180,18 +228,29 @@ export async function handleProfileEditRequest(
         !identifier(params["profileId"]) ||
         (follow && !identifier(params["sourceProfileId"]))
       )
-        return rpcError(call, -32602, "invalid Context source");
+        return rpcError(
+          call,
+          -32602,
+          follow || section === "context" ? source.invalid : "invalid profile identity",
+        );
       const profileId = params["profileId"];
-      profileCatalog.openDraft(connectionId, profileId);
+      if (section === "skills" && profileCatalog.loadProfile(profileId)?.status !== "available")
+        return rpcError(call, -32004, "profile is unavailable");
+      // Freeze and detach open a draft only for Context and Skills; the rest need one already open.
+      if (follow || section === "context" || section === "skills")
+        profileCatalog.openDraft(connectionId, profileId);
       const result = follow
-        ? profileCatalog.setContextFollowSource(
+        ? profileCatalog[source.follow](
             connectionId,
             profileId,
             params["sourceProfileId"] as string,
           )
-        : call.method === "client.profile.context.freeze"
-          ? profileCatalog.freezeFollowedContext(connectionId, profileId)
-          : profileCatalog.detachContextSource(connectionId, profileId);
+        : profileCatalog[source[action]](connectionId, profileId);
+      if (
+        section === "skills" &&
+        (result.status === "updated" || result.status === "frozen" || result.status === "detached")
+      )
+        ctx.skillSettingsGeneration++;
       return response(call, {
         result,
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -303,120 +362,6 @@ export async function handleProfileEditRequest(
         call,
         resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
       );
-    }
-    case "client.profile.authReferences.follow": {
-      const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
-      if (!params || !identifier(params["profileId"]) || !identifier(params["sourceProfileId"]))
-        return rpcError(call, -32602, "invalid auth reference source");
-      const profileId = params["profileId"];
-      profileCatalog.openDraft(connectionId, profileId);
-      const result = profileCatalog.setAuthReferencesFollowSource(
-        connectionId,
-        profileId,
-        params["sourceProfileId"],
-      );
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
-    }
-    case "client.profile.authReferences.freeze": {
-      const params = objectParams(call.params, ["profileId"]);
-      if (!params || !identifier(params["profileId"]))
-        return rpcError(call, -32602, "invalid profile identity");
-      const profileId = params["profileId"];
-      const result = profileCatalog.freezeFollowedAuthReferences(connectionId, profileId);
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
-    }
-    case "client.profile.authReferences.detach": {
-      const params = objectParams(call.params, ["profileId"]);
-      if (!params || !identifier(params["profileId"]))
-        return rpcError(call, -32602, "invalid profile identity");
-      const profileId = params["profileId"];
-      const result = profileCatalog.detachAuthReferencesSource(connectionId, profileId);
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
-    }
-    case "client.profile.appearance.follow": {
-      const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
-      if (!params || !identifier(params["profileId"]) || !identifier(params["sourceProfileId"]))
-        return rpcError(call, -32602, "invalid appearance source");
-      const profileId = params["profileId"];
-      profileCatalog.openDraft(connectionId, profileId);
-      const result = profileCatalog.setAppearanceFollowSource(
-        connectionId,
-        profileId,
-        params["sourceProfileId"],
-      );
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
-    }
-    case "client.profile.appearance.freeze": {
-      const params = objectParams(call.params, ["profileId"]);
-      if (!params || !identifier(params["profileId"]))
-        return rpcError(call, -32602, "invalid profile identity");
-      const profileId = params["profileId"];
-      const result = profileCatalog.freezeFollowedAppearance(connectionId, profileId);
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
-    }
-    case "client.profile.appearance.detach": {
-      const params = objectParams(call.params, ["profileId"]);
-      if (!params || !identifier(params["profileId"]))
-        return rpcError(call, -32602, "invalid profile identity");
-      const profileId = params["profileId"];
-      const result = profileCatalog.detachAppearanceSource(connectionId, profileId);
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
-    }
-    case "client.profile.pluginConfiguration.follow": {
-      const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
-      if (!params || !identifier(params["profileId"]) || !identifier(params["sourceProfileId"]))
-        return rpcError(call, -32602, "invalid plugin configuration source");
-      const profileId = params["profileId"];
-      profileCatalog.openDraft(connectionId, profileId);
-      const result = profileCatalog.setPluginConfigurationFollowSource(
-        connectionId,
-        profileId,
-        params["sourceProfileId"],
-      );
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
-    }
-    case "client.profile.pluginConfiguration.freeze": {
-      const params = objectParams(call.params, ["profileId"]);
-      if (!params || !identifier(params["profileId"]))
-        return rpcError(call, -32602, "invalid profile identity");
-      const profileId = params["profileId"];
-      const result = profileCatalog.freezeFollowedPluginConfiguration(connectionId, profileId);
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
-    }
-    case "client.profile.pluginConfiguration.detach": {
-      const params = objectParams(call.params, ["profileId"]);
-      if (!params || !identifier(params["profileId"]))
-        return rpcError(call, -32602, "invalid profile identity");
-      const profileId = params["profileId"];
-      const result = profileCatalog.detachPluginConfigurationSource(connectionId, profileId);
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
     }
     case "client.profile.pluginSettings.get":
     case "client.profile.pluginSettings.set": {
@@ -780,93 +725,6 @@ export async function handleProfileEditRequest(
         call,
         resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
       );
-    }
-    case "client.profile.skills.follow": {
-      const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
-      if (!params || !identifier(params["profileId"]) || !identifier(params["sourceProfileId"]))
-        return rpcError(call, -32602, "invalid Skills profile source");
-      const profileId = params["profileId"];
-      if (profileCatalog.loadProfile(profileId)?.status !== "available")
-        return rpcError(call, -32004, "profile is unavailable");
-      profileCatalog.openDraft(connectionId, profileId);
-      const result = profileCatalog.setSkillsFollowSource(
-        connectionId,
-        profileId,
-        params["sourceProfileId"],
-      );
-      if (result.status === "updated") ctx.skillSettingsGeneration++;
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
-    }
-    case "client.profile.skills.freeze": {
-      const params = objectParams(call.params, ["profileId"]);
-      if (!params || !identifier(params["profileId"]))
-        return rpcError(call, -32602, "invalid profile identity");
-      const profileId = params["profileId"];
-      if (profileCatalog.loadProfile(profileId)?.status !== "available")
-        return rpcError(call, -32004, "profile is unavailable");
-      profileCatalog.openDraft(connectionId, profileId);
-      const result = profileCatalog.freezeFollowedSkills(connectionId, profileId);
-      if (result.status === "frozen") ctx.skillSettingsGeneration++;
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
-    }
-    case "client.profile.skills.detach": {
-      const params = objectParams(call.params, ["profileId"]);
-      if (!params || !identifier(params["profileId"]))
-        return rpcError(call, -32602, "invalid profile identity");
-      const profileId = params["profileId"];
-      if (profileCatalog.loadProfile(profileId)?.status !== "available")
-        return rpcError(call, -32004, "profile is unavailable");
-      profileCatalog.openDraft(connectionId, profileId);
-      const result = profileCatalog.detachSkillsSource(connectionId, profileId);
-      if (result.status === "detached") ctx.skillSettingsGeneration++;
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
-    }
-    case "client.profile.instructions.follow": {
-      const params = objectParams(call.params, ["profileId", "sourceProfileId"]);
-      if (!params || !identifier(params["profileId"]) || !identifier(params["sourceProfileId"]))
-        return rpcError(call, -32602, "invalid instructions source");
-      const profileId = params["profileId"];
-      profileCatalog.openDraft(connectionId, profileId);
-      const result = profileCatalog.setInstructionsFollowSource(
-        connectionId,
-        profileId,
-        params["sourceProfileId"],
-      );
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
-    }
-    case "client.profile.instructions.freeze": {
-      const params = objectParams(call.params, ["profileId"]);
-      if (!params || !identifier(params["profileId"]))
-        return rpcError(call, -32602, "invalid profile identity");
-      const profileId = params["profileId"];
-      const result = profileCatalog.freezeFollowedInstructions(connectionId, profileId);
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
-    }
-    case "client.profile.instructions.detach": {
-      const params = objectParams(call.params, ["profileId"]);
-      if (!params || !identifier(params["profileId"]))
-        return rpcError(call, -32602, "invalid profile identity");
-      const profileId = params["profileId"];
-      const result = profileCatalog.detachInstructionsSource(connectionId, profileId);
-      return response(call, {
-        result,
-        ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
-      });
     }
     case "client.profile.theme.revert": {
       const params = objectParams(call.params, ["profileId"]);

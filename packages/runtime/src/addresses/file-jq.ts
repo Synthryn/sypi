@@ -1,4 +1,5 @@
 import { AddressError } from "./types.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 /**
  * A jq subset for `?q=` on JSON files: paths (`.a`, `."a b"`, `.[0]`, `.[-1]`, `.[2:5]`, `.[]`, `?`),
@@ -23,9 +24,6 @@ const fail = (message: string): never => {
 const typeOf = (value: unknown): string =>
   value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
 const truthy = (value: unknown): boolean => value !== null && value !== false;
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 const RANK = ["null", "boolean", "number", "string", "array", "object"];
 /** jq's total order: null < false < true < numbers < strings < arrays < objects. */
 function compare(a: unknown, b: unknown): number {
@@ -41,7 +39,7 @@ function compare(a: unknown, b: unknown): number {
     }
     return a.length - b.length;
   }
-  if (isObject(a) && isObject(b)) {
+  if (isRecord(a) && isRecord(b)) {
     const [ka, kb] = [Object.keys(a).toSorted(), Object.keys(b).toSorted()];
     const keys = compare(ka, kb);
     if (keys !== 0) return keys;
@@ -89,7 +87,7 @@ function tokenize(text: string): Token[] {
 function index(value: unknown, key: unknown): unknown {
   if (typeof key === "string") {
     if (value === null) return null;
-    if (isObject(value)) return Object.hasOwn(value, key) ? value[key] : null;
+    if (isRecord(value)) return Object.hasOwn(value, key) ? value[key] : null;
     return fail(`cannot index ${typeOf(value)} with "${key}"`);
   }
   if (typeof key === "number") {
@@ -123,7 +121,7 @@ function arithmetic(op: string, a: unknown, b: unknown, spend: (n: number) => vo
       spend(a.length + b.length);
       return [...a, ...b];
     }
-    if (isObject(a) && isObject(b)) {
+    if (isRecord(a) && isRecord(b)) {
       spend(Object.keys(a).length + Object.keys(b).length);
       return { ...a, ...b };
     }
@@ -153,13 +151,13 @@ function lengthOf(value: unknown): number {
   if (typeof value === "number") return Math.abs(value);
   if (typeof value === "string") return Array.from(value).length;
   if (Array.isArray(value)) return value.length;
-  if (isObject(value)) return Object.keys(value).length;
+  if (isRecord(value)) return Object.keys(value).length;
   return fail("boolean has no length");
 }
 
 function iterate(value: unknown): unknown[] {
   if (Array.isArray(value)) return value;
-  if (isObject(value)) return Object.values(value);
+  if (isRecord(value)) return Object.values(value);
   return fail(`cannot iterate over ${typeOf(value)}`);
 }
 
@@ -175,7 +173,7 @@ const PLAIN: Record<string, (input: unknown, spend: (n: number) => void) => unkn
   keys: (v) =>
     Array.isArray(v)
       ? v.map((_, i) => i)
-      : isObject(v)
+      : isRecord(v)
         ? Object.keys(v).toSorted()
         : fail(`keys is not defined for ${typeOf(v)}`),
   first: (v) => index(v, 0),
@@ -428,7 +426,7 @@ function compile(program: string): Filter {
         });
       return node(function* (input) {
         for (const key of inner(input)) {
-          if (isObject(input) && typeof key === "string") yield Object.hasOwn(input, key);
+          if (isRecord(input) && typeof key === "string") yield Object.hasOwn(input, key);
           else if (Array.isArray(input) && typeof key === "number")
             yield key >= 0 && key < input.length;
           else fail(`cannot check ${typeOf(key)} key in ${typeOf(input)}`);

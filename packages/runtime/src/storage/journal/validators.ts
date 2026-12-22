@@ -21,14 +21,23 @@ import {
   type JournalSessionDiscoveryBatch,
   type JournalEnqueue,
   type JournalCommand,
+  type JournalConflictName,
   type JournalMessage,
   type JournalRequest,
 } from "./types.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 
 export class JournalConflictError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "JournalConflictError";
+  }
+}
+
+export class RequestCutLimitError extends RangeError {
+  constructor(message: string) {
+    super(message);
+    this.name = "RequestCutLimitError";
   }
 }
 
@@ -79,15 +88,16 @@ export function digest(value: ControlValue): string {
   return createHash("sha256").update(parsed.logicalIdentity).digest("hex");
 }
 
+const CONFLICT_NAMES: ReadonlySet<string> = new Set<JournalConflictName>([
+  "JournalConflictError",
+  "JournalHistoryIncompleteError",
+  "JournalAccountMismatchError",
+]);
+
 export function responseError(name: string, message: string): Error {
-  if (name === "JournalConflictError") return new JournalConflictError(message);
-  const error = new Error(message);
+  const error = CONFLICT_NAMES.has(name) ? new JournalConflictError(message) : new Error(message);
   error.name = name;
   return error;
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 export function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {

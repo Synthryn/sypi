@@ -5,7 +5,8 @@ import type {
   GroqChatCompletionsSettings,
   MoonshotChatCompletionsSettings,
 } from "./chat-completions-request.ts";
-import { isObject, text, validateVeniceModel } from "./chat-completions-options.ts";
+import { validateVeniceModel } from "./chat-completions-options.ts";
+import { isObject, text } from "../_shared/wire-values.ts";
 
 export function cerebrasDefaultReasoning(model: string): boolean | undefined {
   switch (model) {

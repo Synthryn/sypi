@@ -355,7 +355,7 @@ export class ProfileDraftCatalog {
   }
 
   detachAppearanceSource(clientId: string, profileId: string): ProfileDraftAppearanceDetachResult {
-    return sources.detachAppearanceSource(this.#sources, clientId, profileId);
+    return sources.detachSectionSource(this.#sources, clientId, profileId, "appearance");
   }
 
   setAuthReferencesFollowSource(
@@ -363,11 +363,13 @@ export class ProfileDraftCatalog {
     profileId: string,
     sourceProfileId: string,
   ): ProfileDraftAuthReferencesFollowResult {
-    return sources.setAuthReferencesFollowSource(
+    return sources.setSectionFollowSource(
       this.#sources,
       clientId,
       profileId,
       sourceProfileId,
+      "authReferences",
+      "auth reference",
     );
   }
 
@@ -382,7 +384,7 @@ export class ProfileDraftCatalog {
     clientId: string,
     profileId: string,
   ): ProfileDraftAuthReferencesDetachResult {
-    return sources.detachAuthReferencesSource(this.#sources, clientId, profileId);
+    return sources.detachSectionSource(this.#sources, clientId, profileId, "authReferences");
   }
 
   setPluginConfigurationFollowSource(
@@ -390,11 +392,13 @@ export class ProfileDraftCatalog {
     profileId: string,
     sourceProfileId: string,
   ): ProfileDraftPluginConfigurationFollowResult {
-    return sources.setPluginConfigurationFollowSource(
+    return sources.setSectionFollowSource(
       this.#sources,
       clientId,
       profileId,
       sourceProfileId,
+      "pluginConfiguration",
+      "plugin configuration",
     );
   }
 
@@ -402,14 +406,20 @@ export class ProfileDraftCatalog {
     clientId: string,
     profileId: string,
   ): ProfileDraftPluginConfigurationFreezeResult {
-    return sources.freezeFollowedPluginConfiguration(this.#sources, clientId, profileId);
+    return sources.freezeFollowedSection(
+      this.#sources,
+      clientId,
+      profileId,
+      "pluginConfiguration",
+      "plugin configuration",
+    );
   }
 
   detachPluginConfigurationSource(
     clientId: string,
     profileId: string,
   ): ProfileDraftPluginConfigurationDetachResult {
-    return sources.detachPluginConfigurationSource(this.#sources, clientId, profileId);
+    return sources.detachSectionSource(this.#sources, clientId, profileId, "pluginConfiguration");
   }
 
   setInstructionsFollowSource(

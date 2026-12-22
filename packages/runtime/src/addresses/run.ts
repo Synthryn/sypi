@@ -1,5 +1,5 @@
 import type { ChildWorkSnapshot } from "../../../protocol/src/child-work-contract.ts";
-import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { OriginalStore } from "../artifacts/originals.ts";
 import type { RuleFiles } from "../context/rule-files.ts";
 import type { ProfileAdmissionSnapshot } from "../profiles/drafts/types.ts";
@@ -9,6 +9,7 @@ import type { ManagedFileExecution, ManagedFileUserPolicy } from "../tools/manag
 import type { AddressServices } from "./services.ts";
 import type { SkillFiles } from "./skill-files.ts";
 import type { AddressConsent, AddressEntry, AddressRun, SettingEntry } from "./types.ts";
+import { isControlObject } from "../../../protocol/src/value-guards.ts";
 
 const SECRETISH = /secret|token|password|passphrase|credential|api.?key|private.?key/iu;
 const MAX_OUTPUTS = 64;
@@ -32,13 +33,10 @@ export function profileSettings(profile: ProfileAdmissionSnapshot): SettingEntry
     );
 }
 
-const isObject = (candidate: ControlValue | undefined): candidate is ControlObject =>
-  candidate !== null && typeof candidate === "object" && !Array.isArray(candidate);
-
 /** A saved tool result as the text the model would have read. */
 export function renderOriginal(value: ControlValue | undefined): string | undefined {
-  const result = isObject(value) ? value["result"] : undefined;
-  if (!isObject(result)) return undefined;
+  const result = isControlObject(value) ? value["result"] : undefined;
+  if (!isControlObject(result)) return undefined;
   if (typeof result["text"] === "string") return result["text"];
   if (typeof result["stdout"] === "string") {
     // Command output is stored with line feeds escaped; paging by line needs real ones.

@@ -52,9 +52,9 @@ import {
   type AdmittedChatCompletionsFileTurnResult,
   type AdmittedSubmission,
   LOOP_REQUEST_PREFIX,
-  isObject,
   result,
 } from "./chat-completions-file-turn.ts";
+import { isObject } from "./session-tool-definitions.ts";
 
 export async function executeTurn(
   input: {

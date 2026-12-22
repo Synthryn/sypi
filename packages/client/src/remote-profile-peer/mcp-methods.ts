@@ -1,9 +1,9 @@
 import { parseMcpOAuthChallenge, parseMcpOAuthView } from "../mcp-oauth.ts";
 import { mcpProjectFile } from "./mcp-project-file-wire.ts";
 import { mcpConnections, mcpSettings, mcpMutation } from "./mcp-wire.ts";
-import { record } from "./wire.ts";
 import type { PeerContext } from "./peer-context.ts";
 import type { RemoteProfilePeerWithTransfer } from "../remote-profile-peer.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 const INVALID_ATTACH = "private runtime returned an invalid ACP MCP attach result";
 
@@ -46,8 +46,8 @@ export function mcpMethods(
         servers,
         stdioApproved,
       });
-      const connected = record(result) ? result["connected"] : undefined;
-      const failed = record(result) ? result["failed"] : undefined;
+      const connected = isRecord(result) ? result["connected"] : undefined;
+      const failed = isRecord(result) ? result["failed"] : undefined;
       if (!Array.isArray(connected) || !connected.every((n) => typeof n === "string"))
         throw new Error(INVALID_ATTACH);
       if (!Array.isArray(failed)) throw new Error(INVALID_ATTACH);
@@ -55,7 +55,7 @@ export function mcpMethods(
         connected: connected.map(String),
         failed: failed.map((item) => {
           if (
-            !record(item) ||
+            !isRecord(item) ||
             typeof item["name"] !== "string" ||
             typeof item["error"] !== "string"
           )
@@ -109,7 +109,7 @@ export function mcpMethods(
     },
     async getMcpCredentialStatus(profileId, serverId) {
       const result = await call("client.mcp.credential.status", { profileId, serverId });
-      if (!record(result) || typeof result["stored"] !== "boolean")
+      if (!isRecord(result) || typeof result["stored"] !== "boolean")
         throw new Error("private runtime returned an invalid MCP credential status");
       return result["stored"];
     },
@@ -138,7 +138,7 @@ export function mcpMethods(
     },
     async getMcpEnvStatus(profileId, serverId, name) {
       const result = await call("client.mcp.env.status", { profileId, serverId, name });
-      if (!record(result) || typeof result["stored"] !== "boolean")
+      if (!isRecord(result) || typeof result["stored"] !== "boolean")
         throw new Error("private runtime returned an invalid MCP env status");
       return result["stored"];
     },
@@ -156,7 +156,7 @@ export function mcpMethods(
     },
     async getMcpHeaderStatus(profileId, serverId, name) {
       const result = await call("client.mcp.header.status", { profileId, serverId, name });
-      if (!record(result) || typeof result["stored"] !== "boolean")
+      if (!isRecord(result) || typeof result["stored"] !== "boolean")
         throw new Error("private runtime returned an invalid MCP header status");
       return result["stored"];
     },

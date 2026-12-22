@@ -17,11 +17,6 @@ export function keys(value: Fields, expected: readonly string[]): boolean {
     expected.every((key) => Object.hasOwn(value, key))
   );
 }
-export function integer(value: unknown, minimum: number, maximum: number): value is number {
-  return (
-    typeof value === "number" && Number.isSafeInteger(value) && value >= minimum && value <= maximum
-  );
-}
 export function text(value: unknown, nonempty = false): value is string {
   if (
     typeof value !== "string" ||

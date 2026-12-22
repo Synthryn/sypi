@@ -1,11 +1,11 @@
 import { resumeFileTurnSessions, type SelectedMcpTool } from "../../../agent/file-turn-core.ts";
 import type { EventHistoryIdentity } from "../../../../../protocol/src/event-contract.ts";
+import { isRecord } from "../../../../../protocol/src/value-guards.ts";
 import type { JournalScope } from "../../../storage/journal.ts";
 import {
   objectParams,
   rpcError,
   response,
-  isRecord,
   exactKeys,
   identifier,
   objectParamsWithOptional,

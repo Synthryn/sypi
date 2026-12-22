@@ -1,6 +1,7 @@
-import { finiteNumber, record } from "../_shared/limit-windows.ts";
+import { finiteNumber } from "../_shared/limit-windows.ts";
 import type { ProviderModelInfo } from "../_shared/model-info.ts";
 import { ProviderProbeError, probeJson } from "../_shared/probe.ts";
+import { object } from "../_shared/wire-values.ts";
 
 /** The model a new OpenRouter account starts on; its listing already names every other. */
 export const OPENROUTER_DEFAULT_MODEL = "anthropic/claude-sonnet-4.5";
@@ -133,11 +134,11 @@ function perMillion(value: unknown): number | null {
  * refuses them.
  */
 export function parseOpenRouterModels(json: unknown): ProviderModelInfo[] | undefined {
-  const data = record(json)?.["data"];
+  const data = object(json)?.["data"];
   if (!Array.isArray(data)) return undefined;
   const models: ProviderModelInfo[] = [];
   for (const item of data) {
-    const entry = record(item);
+    const entry = object(item);
     const id = entry?.["id"];
     if (
       !entry ||
@@ -150,8 +151,8 @@ export function parseOpenRouterModels(json: unknown): ProviderModelInfo[] | unde
     const parameters = Array.isArray(entry["supported_parameters"])
       ? entry["supported_parameters"]
       : undefined;
-    const modalities = record(entry["architecture"])?.["input_modalities"];
-    const pricing = record(entry["pricing"]);
+    const modalities = object(entry["architecture"])?.["input_modalities"];
+    const pricing = object(entry["pricing"]);
     const input = perMillion(pricing?.["prompt"]);
     const output = perMillion(pricing?.["completion"]);
     const name = entry["name"];
@@ -159,7 +160,7 @@ export function parseOpenRouterModels(json: unknown): ProviderModelInfo[] | unde
       id,
       name: typeof name === "string" && name.trim() ? name.trim().slice(0, 80) : id,
       contextWindow: finiteNumber(entry["context_length"]),
-      maxOutputTokens: finiteNumber(record(entry["top_provider"])?.["max_completion_tokens"]),
+      maxOutputTokens: finiteNumber(object(entry["top_provider"])?.["max_completion_tokens"]),
       tools: parameters === undefined ? null : parameters.includes("tools"),
       vision: Array.isArray(modalities) ? modalities.includes("image") : null,
       reasoning: ["reasoning", "include_reasoning", "reasoning_effort"].some((parameter) =>

@@ -100,7 +100,7 @@ interface ClientAdmissionUncertainAcknowledgment {
 type ClientSubmitter = (frame: Uint8Array) => Promise<ClientSubmitResult>;
 type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
-type ClientTurnProvider =
+export type ClientTurnProvider =
   | { readonly provider?: "responses"; readonly selection: ResponsesSelection }
   | {
       readonly provider: "acp";

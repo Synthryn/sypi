@@ -9,18 +9,12 @@ import {
 import {
   type DraftRecord,
   type FollowSourceCheck,
-  type ProfileDraftAppearanceDetachResult,
   type ProfileDraftAppearanceFollowResult,
   type ProfileDraftAppearanceFreezeResult,
-  type ProfileDraftAuthReferencesDetachResult,
-  type ProfileDraftAuthReferencesFollowResult,
   type ProfileDraftAuthReferencesFreezeResult,
   type ProfileDraftInstructionsDetachResult,
   type ProfileDraftInstructionsFollowResult,
   type ProfileDraftInstructionsFreezeResult,
-  type ProfileDraftPluginConfigurationDetachResult,
-  type ProfileDraftPluginConfigurationFollowResult,
-  type ProfileDraftPluginConfigurationFreezeResult,
   type ProfileRevision,
   type SourceMutationCheck,
 } from "./types.ts";
@@ -108,65 +102,6 @@ export function freezeFollowedAppearance(
   }
 }
 
-export function detachAppearanceSource(
-  host: SectionSourceHost,
-  clientId: string,
-  profileId: string,
-): ProfileDraftAppearanceDetachResult {
-  const check = checkSourceMutation(host, clientId, profileId);
-  if (check.status !== "ready") return check;
-  const { record } = check;
-
-  try {
-    const appearance = record.draft.sections.appearance;
-    if (!appearance?.source || appearance.source.kind === "none") return { status: "not-attached" };
-    host.updateDraft(clientId, profileId, {
-      ...record.draft.sections,
-      appearance: { ...appearance, source: { kind: "none" } },
-    });
-    return { status: "detached" };
-  } catch (error) {
-    if (error instanceof TypeError) return { status: "invalid", error: error.message };
-    throw error;
-  }
-}
-
-export function setAuthReferencesFollowSource(
-  host: SectionSourceHost,
-  clientId: string,
-  profileId: string,
-  sourceProfileId: string,
-): ProfileDraftAuthReferencesFollowResult {
-  const check = checkFollowSource(host, clientId, profileId, sourceProfileId, "auth reference");
-  if (check.status !== "ready") return check;
-  const { record } = check;
-
-  const sections = {
-    ...record.draft.sections,
-    authReferences: {
-      ...record.draft.sections.authReferences,
-      source: {
-        kind: "follow" as const,
-        profileId: sourceProfileId,
-        section: "authReferences" as const,
-      },
-    },
-  };
-  const candidate = host.makeDraft(sections);
-  const resolved = host.resolve(profileId, candidate);
-  if (resolved.draftError)
-    return {
-      status: "invalid",
-      reason: resolved.draftError.startsWith("section inheritance cycle at ")
-        ? "cycle"
-        : "invalid-draft",
-      error: resolved.draftError,
-    };
-
-  host.updateDraft(clientId, profileId, sections);
-  return { status: "updated" };
-}
-
 export function freezeFollowedAuthReferences(
   host: SectionSourceHost,
   clientId: string,
@@ -208,140 +143,7 @@ export function freezeFollowedAuthReferences(
   }
 }
 
-export function detachAuthReferencesSource(
-  host: SectionSourceHost,
-  clientId: string,
-  profileId: string,
-): ProfileDraftAuthReferencesDetachResult {
-  const check = checkSourceMutation(host, clientId, profileId);
-  if (check.status !== "ready") return check;
-  const { record } = check;
-
-  try {
-    const authReferences = record.draft.sections.authReferences;
-    if (!authReferences?.source || authReferences.source.kind === "none")
-      return { status: "not-attached" };
-    host.updateDraft(clientId, profileId, {
-      ...record.draft.sections,
-      authReferences: { ...authReferences, source: { kind: "none" } },
-    });
-    return { status: "detached" };
-  } catch (error) {
-    if (error instanceof TypeError) return { status: "invalid", error: error.message };
-    throw error;
-  }
-}
-
-export function setPluginConfigurationFollowSource(
-  host: SectionSourceHost,
-  clientId: string,
-  profileId: string,
-  sourceProfileId: string,
-): ProfileDraftPluginConfigurationFollowResult {
-  const check = checkFollowSource(
-    host,
-    clientId,
-    profileId,
-    sourceProfileId,
-    "plugin configuration",
-  );
-  if (check.status !== "ready") return check;
-  const { record } = check;
-
-  const sections = {
-    ...record.draft.sections,
-    pluginConfiguration: {
-      ...record.draft.sections.pluginConfiguration,
-      source: {
-        kind: "follow" as const,
-        profileId: sourceProfileId,
-        section: "pluginConfiguration" as const,
-      },
-    },
-  };
-  const candidate = host.makeDraft(sections);
-  const resolved = host.resolve(profileId, candidate);
-  if (resolved.draftError)
-    return {
-      status: "invalid",
-      reason: resolved.draftError.startsWith("section inheritance cycle at ")
-        ? "cycle"
-        : "invalid-draft",
-      error: resolved.draftError,
-    };
-
-  host.updateDraft(clientId, profileId, sections);
-  return { status: "updated" };
-}
-
-export function freezeFollowedPluginConfiguration(
-  host: SectionSourceHost,
-  clientId: string,
-  profileId: string,
-): ProfileDraftPluginConfigurationFreezeResult {
-  const check = checkSourceMutation(host, clientId, profileId);
-  if (check.status !== "ready") return check;
-  const { record } = check;
-
-  try {
-    if (host.resolve(profileId, record.draft).draftError)
-      return { status: "invalid", error: "profile draft is invalid" };
-
-    const pluginConfiguration = record.draft.sections.pluginConfiguration;
-    const source = pluginConfiguration?.source;
-    if (source?.kind !== "follow") return { status: "not-followed" };
-    if (source.section !== "pluginConfiguration")
-      return { status: "invalid", error: "plugin configuration source uses another section" };
-
-    host.editableDefinition(source.profileId);
-    const followed = host.resolve(source.profileId);
-    const sections = {
-      ...record.draft.sections,
-      pluginConfiguration: {
-        ...pluginConfiguration,
-        source: {
-          kind: "snapshot" as const,
-          section: snapshotSection(followed.sections[source.section]),
-        },
-      },
-    };
-    const candidate = host.makeDraft(sections);
-    if (host.resolve(profileId, candidate).draftError)
-      return { status: "invalid", error: "profile draft is invalid" };
-
-    host.updateDraft(clientId, profileId, sections);
-    return { status: "frozen" };
-  } catch (error) {
-    if (error instanceof TypeError) return { status: "invalid", error: error.message };
-    throw error;
-  }
-}
-
-export function detachPluginConfigurationSource(
-  host: SectionSourceHost,
-  clientId: string,
-  profileId: string,
-): ProfileDraftPluginConfigurationDetachResult {
-  const check = checkSourceMutation(host, clientId, profileId);
-  if (check.status !== "ready") return check;
-  const { record } = check;
-
-  try {
-    const pluginConfiguration = record.draft.sections.pluginConfiguration;
-    if (!pluginConfiguration?.source || pluginConfiguration.source.kind === "none")
-      return { status: "not-attached" };
-    host.updateDraft(clientId, profileId, {
-      ...record.draft.sections,
-      pluginConfiguration: { ...pluginConfiguration, source: { kind: "none" } },
-    });
-    return { status: "detached" };
-  } catch (error) {
-    if (error instanceof TypeError) return { status: "invalid", error: error.message };
-    throw error;
-  }
-}
-
-export function checkFollowSource(
+function checkFollowSource(
   host: SectionSourceHost,
   clientId: string,
   profileId: string,
@@ -396,8 +198,9 @@ export function setSectionFollowSource(
   profileId: string,
   sourceProfileId: string,
   section: ProfileSection,
+  label: string = section,
 ): ProfileDraftInstructionsFollowResult {
-  const check = checkFollowSource(host, clientId, profileId, sourceProfileId, section);
+  const check = checkFollowSource(host, clientId, profileId, sourceProfileId, label);
   if (check.status !== "ready") return check;
   const sections = {
     ...check.record.draft.sections,
@@ -425,6 +228,7 @@ export function freezeFollowedSection(
   clientId: string,
   profileId: string,
   section: ProfileSection,
+  label: string = section,
 ): ProfileDraftInstructionsFreezeResult {
   const check = checkSourceMutation(host, clientId, profileId);
   if (check.status !== "ready") return check;
@@ -436,7 +240,7 @@ export function freezeFollowedSection(
     const source = definition?.source;
     if (source?.kind !== "follow") return { status: "not-followed" };
     if (source.section !== section)
-      return { status: "invalid", error: `${section} source uses another section` };
+      return { status: "invalid", error: `${label} source uses another section` };
 
     host.editableDefinition(source.profileId);
     const followed = host.resolve(source.profileId);
@@ -485,7 +289,7 @@ export function detachSectionSource(
   }
 }
 
-export function checkSourceMutation(
+function checkSourceMutation(
   host: SectionSourceHost,
   clientId: string,
   profileId: string,

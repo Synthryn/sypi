@@ -1,4 +1,7 @@
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
+import { recordedCursor } from "./recorded-messages.ts";
+import { historyIdentifier } from "./history-page.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import {
   isConversationSearchQuery,
   parseConversationSearchHits,
@@ -23,53 +26,33 @@ export interface RecordedMessageSearchPage {
   readonly nextCursor: string | null;
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
   return (
     Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
   );
 }
 
-function identifier(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= 256 &&
-    !value.includes("\0") &&
-    new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      new TextEncoder().encode(value),
-    ) === value
-  );
-}
-
-function cursor(value: unknown): value is string {
-  return typeof value === "string" && /^[\x21-\x7e]{1,16384}$/u.test(value);
-}
-
 export function parseRecordedMessageSearchPage(
   value: unknown,
 ): RecordedMessageSearchPage | undefined {
-  if (!record(value) || !exactKeys(value, ["scope", "query", "hits", "cursor", "nextCursor"]))
+  if (!isRecord(value) || !exactKeys(value, ["scope", "query", "hits", "cursor", "nextCursor"]))
     return undefined;
   const rawScope = value["scope"];
   const query = value["query"];
   const rawHits = value["hits"];
   const current = value["cursor"];
   const next = value["nextCursor"];
-  if (!record(rawScope) || !exactKeys(rawScope, ["runtimeId", "historyId"])) return undefined;
+  if (!isRecord(rawScope) || !exactKeys(rawScope, ["runtimeId", "historyId"])) return undefined;
   const runtimeId = rawScope["runtimeId"];
   const historyId = rawScope["historyId"];
   if (
-    !identifier(runtimeId) ||
-    !identifier(historyId) ||
+    !historyIdentifier(runtimeId) ||
+    !historyIdentifier(historyId) ||
     !isConversationSearchQuery(query) ||
     !Array.isArray(rawHits) ||
     rawHits.length > 8 ||
-    !cursor(current) ||
-    (next !== null && !cursor(next)) ||
+    !recordedCursor(current) ||
+    (next !== null && !recordedCursor(next)) ||
     next === current ||
     (rawHits.length < 8 && next !== null)
   )
@@ -78,7 +61,7 @@ export function parseRecordedMessageSearchPage(
   const internalHits: Record<string, unknown>[] = [];
   for (const raw of rawHits) {
     if (
-      !record(raw) ||
+      !isRecord(raw) ||
       !exactKeys(raw, [
         "identity",
         "submissionId",
@@ -94,7 +77,7 @@ export function parseRecordedMessageSearchPage(
     const identity = raw["identity"];
     const excerpt = raw["excerpt"];
     if (
-      !record(identity) ||
+      !isRecord(identity) ||
       !exactKeys(identity, ["runtimeId", "historyId", "sessionId"]) ||
       identity["runtimeId"] !== runtimeId ||
       identity["historyId"] !== historyId ||

@@ -1,3 +1,4 @@
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { createHash, randomUUID } from "node:crypto";
 import type { JournalScope } from "../storage/journal.ts";
 
@@ -120,9 +121,6 @@ function validContributorSourceId(value: unknown, kind: string): boolean {
     generatedConversationSourceId(parts[1] ?? "", parts[2] ?? "") === value
   );
 }
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 const kinds: readonly string[] = [
   "profile-instructions",
   "selected-skill",
@@ -147,7 +145,7 @@ export function parseContributors(
   const result: RequestContributor[] = [];
   for (const [ordinal, candidate] of value.entries()) {
     if (
-      !object(candidate) ||
+      !isRecord(candidate) ||
       Object.keys(candidate).length !== 4 ||
       candidate["ordinal"] !== ordinal ||
       (version === 1 && candidate["sourceId"] !== "unknown")
@@ -155,7 +153,7 @@ export function parseContributors(
       return undefined;
     const redacted = candidate["redacted"];
     if (
-      !object(redacted) ||
+      !isRecord(redacted) ||
       Object.keys(redacted).length !== 4 ||
       redacted["policy"] !== "structure-only-v1" ||
       redacted["content"] !== "redacted" ||
@@ -210,7 +208,7 @@ const builtinToolOrigins = new WeakMap<
 >();
 function toolEntries(format: ContributorFormat, group: unknown): readonly unknown[] {
   return format === "generate-content" &&
-    object(group) &&
+    isRecord(group) &&
     Array.isArray(group["functionDeclarations"])
     ? group["functionDeclarations"]
     : [group];
@@ -228,9 +226,9 @@ export function registerBuiltinToolDefinitions<T extends readonly unknown[]>(
   const wrapper = wrapperKey(format);
   for (const group of definitions) {
     for (const entry of toolEntries(format, group)) {
-      if (!object(entry) || !Object.isFrozen(entry)) continue;
+      if (!isRecord(entry) || !Object.isFrozen(entry)) continue;
       const definition = wrapper ? entry[wrapper] : entry;
-      if (!object(definition) || !Object.isFrozen(definition)) continue;
+      if (!isRecord(definition) || !Object.isFrozen(definition)) continue;
       const name = Object.getOwnPropertyDescriptor(definition, "name")?.value;
       const description = Object.getOwnPropertyDescriptor(definition, "description");
       if (description && !("value" in description)) continue;
@@ -251,12 +249,12 @@ export function withToolContributors(
   const wrapper = wrapperKey(format);
   for (const group of definitions ?? []) {
     for (const entry of toolEntries(format, group)) {
-      if (!object(entry)) continue;
+      if (!isRecord(entry)) continue;
       const origin = builtinToolOrigins.get(entry);
       const sourceId = origin?.format === format ? origin.sourceId : "unknown";
       result.push(requestContributor("tool-definition", format, result.length, sourceId));
       const definition = wrapper ? entry[wrapper] : entry;
-      if (object(definition) && typeof definition["description"] === "string")
+      if (isRecord(definition) && typeof definition["description"] === "string")
         result.push(requestContributor("tool-description", format, result.length, sourceId));
     }
   }
@@ -264,9 +262,9 @@ export function withToolContributors(
 }
 export function parseContributorReadback(value: unknown): ContributorReadback | undefined {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== 5 ||
-    !object(value["identity"]) ||
+    !isRecord(value["identity"]) ||
     Object.keys(value["identity"]).length !== 3 ||
     typeof value["profileId"] !== "string" ||
     typeof value["submissionId"] !== "string" ||
@@ -282,7 +280,7 @@ export function parseContributorReadback(value: unknown): ContributorReadback | 
   const identity = value["identity"];
   for (const entry of value["requests"]) {
     if (
-      !object(entry) ||
+      !isRecord(entry) ||
       Object.keys(entry).length !== 4 ||
       typeof entry["effectId"] !== "string" ||
       typeof entry["intentSequence"] !== "string" ||

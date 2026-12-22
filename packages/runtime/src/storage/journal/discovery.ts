@@ -5,13 +5,7 @@ import {
   prepareSessionFilter,
   type SessionFilter,
 } from "../session-filter-pages.ts";
-import {
-  MAX_SEQUENCE_DIGITS,
-  SUBMISSION_RECOVERY_SQL,
-  sequenceValue,
-  validSequence,
-  validIdentifier,
-} from "./events.ts";
+import { MAX_SEQUENCE_DIGITS, SUBMISSION_RECOVERY_SQL, sequenceValue } from "./events.ts";
 import {
   MAX_JOURNAL_DISCOVERY_RESULTS,
   type Database,
@@ -23,6 +17,7 @@ import {
   type RawDiscoverySubmission,
   type RecoveryState,
 } from "./types.ts";
+import { validSequenceCut, validIdentifier } from "./validators.ts";
 
 export function discoverSessions(
   database: Database,
@@ -80,7 +75,7 @@ export function pageSessions(
   checkSessionDiscoveryScope(scope);
   const cut = sequenceCut ?? sequenceValue(database);
   if (
-    !validSequence(cut) ||
+    !validSequenceCut(cut) ||
     (sequenceCut === null ? afterSessionId !== null : !validIdentifier(afterSessionId))
   ) {
     throw new TypeError("journal session page cursor is invalid");
@@ -136,7 +131,7 @@ export function sessionCatalogCohort(
     throw new TypeError("invalid session filter scope");
   const cut = sequenceCut ?? sequenceValue(database);
   if (
-    !validSequence(cut) ||
+    !validSequenceCut(cut) ||
     (afterSessionId !== null && !filterIdentifier(afterSessionId)) ||
     (sequenceCut === null && afterSessionId !== null)
   )
@@ -316,10 +311,10 @@ export function pageSubmissions(
   }
   const cut = sequenceCut ?? sequenceValue(database);
   if (
-    !validSequence(cut) ||
+    !validSequenceCut(cut) ||
     (sequenceCut === null
       ? afterSequence !== null
-      : afterSequence !== null && (afterSequence === "0" || !validSequence(afterSequence))) ||
+      : afterSequence !== null && (afterSequence === "0" || !validSequenceCut(afterSequence))) ||
     (afterSequence !== null && compareSequences(afterSequence, cut) > 0)
   ) {
     throw new TypeError("journal submission page cursor is invalid");

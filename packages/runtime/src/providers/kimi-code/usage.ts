@@ -2,15 +2,10 @@ import type {
   ProviderLimits,
   ProviderLimitWindow,
 } from "../../../../protocol/src/provider-limits.ts";
-import {
-  buildLimits,
-  finiteNumber,
-  isoMillis,
-  limitWindow,
-  record,
-} from "../_shared/limit-windows.ts";
+import { buildLimits, finiteNumber, isoMillis, limitWindow } from "../_shared/limit-windows.ts";
 import { windowId } from "../_shared/window-id.ts";
 import { kimiCodeHeaders } from "./index.ts";
+import { object } from "../_shared/wire-values.ts";
 
 /** `endpoint` is the provider's chat endpoint; the usage document sits beside it. */
 export function kimiUsageRequest(
@@ -41,7 +36,7 @@ function quota(
   minutes: number | null,
   warnAt?: number,
 ): ProviderLimitWindow | undefined {
-  const raw = record(value);
+  const raw = object(value);
   const limit = finiteNumber(raw?.["limit"]);
   if (!raw || limit === null || limit <= 0) return undefined;
   const remaining = finiteNumber(raw["remaining"]);
@@ -55,15 +50,15 @@ export function parseKimiUsage(
   json: unknown,
   context: { provider: string; accountId: string; now: number; warnAt?: number },
 ): ProviderLimits | undefined {
-  const raw = record(json);
+  const raw = object(json);
   if (!raw) return undefined;
   const windows: ProviderLimitWindow[] = [];
   const overall = quota(raw["usage"], "plan", "Plan quota", null, context.warnAt);
   if (overall) windows.push(overall);
   const rows = Array.isArray(raw["limits"]) ? (raw["limits"] as unknown[]) : [];
   rows.forEach((row, index) => {
-    const entry = record(row);
-    const span = record(entry?.["window"]);
+    const entry = object(row);
+    const span = object(entry?.["window"]);
     const unit = UNIT_MINUTES[String(span?.["timeUnit"])];
     const length = finiteNumber(span?.["duration"]);
     const minutes = unit !== undefined && length !== null ? unit * length : null;

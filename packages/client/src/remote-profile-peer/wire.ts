@@ -3,10 +3,7 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
-
-export function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 /** The runtime answered with a JSON-RPC error, so the request's outcome is not a lost reply. */
 export class PrivateRuntimeRpcError extends Error {
@@ -22,7 +19,7 @@ export function text(value: unknown): value is string {
 }
 
 export function resultObject(value: unknown): Record<string, unknown> {
-  if (!record(value)) throw new Error("private runtime returned an invalid response");
+  if (!isRecord(value)) throw new Error("private runtime returned an invalid response");
   return value;
 }
 
@@ -35,7 +32,7 @@ export function controlValue(value: unknown): ControlValue {
 
 export function wireParams(value: unknown): ControlObject {
   const parsed = controlValue(value);
-  if (!record(parsed) || Array.isArray(parsed))
+  if (!isRecord(parsed) || Array.isArray(parsed))
     throw new Error("private runtime request must be an object");
   return parsed;
 }

@@ -21,7 +21,7 @@ function identifier(value: unknown): value is string {
   );
 }
 
-function cursor(value: unknown): value is string {
+export function recordedCursor(value: unknown): value is string {
   return typeof value === "string" && /^[\x21-\x7e]{1,16384}$/u.test(value);
 }
 
@@ -65,8 +65,8 @@ export function parseRecordedMessagePage(value: unknown): RecordedMessagePage | 
       !identifier(profileId) ||
       typeof sequence !== "string" ||
       !/^(?:0|[1-9]\d{0,127})$/u.test(sequence) ||
-      !cursor(current) ||
-      (next !== null && !cursor(next)) ||
+      !recordedCursor(current) ||
+      (next !== null && !recordedCursor(next)) ||
       next === current ||
       (messages.length === 0 && next !== null) ||
       (messages.at(-1)?.final === false && next === null)

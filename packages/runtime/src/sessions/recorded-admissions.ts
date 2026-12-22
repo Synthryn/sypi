@@ -1,4 +1,6 @@
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
+import { recordedCursor } from "./recorded-messages.ts";
+import { historyIdentifier } from "./history-page.ts";
 import {
   parseConversationAdmissions,
   type ConversationAdmission,
@@ -10,22 +12,6 @@ export interface RecordedAdmissionPage {
   readonly cursor: string;
   readonly nextCursor: string | null;
   readonly metadataTiming: "current-records";
-}
-
-function identifier(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= 256 &&
-    !value.includes("\0") &&
-    new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      new TextEncoder().encode(value),
-    ) === value
-  );
-}
-
-function cursor(value: unknown): value is string {
-  return typeof value === "string" && /^[\x21-\x7e]{1,16384}$/u.test(value);
 }
 
 export function parseRecordedAdmissionPage(value: unknown): RecordedAdmissionPage | undefined {
@@ -41,9 +27,9 @@ export function parseRecordedAdmissionPage(value: unknown): RecordedAdmissionPag
   if (
     Object.keys(identity).length !== 3 ||
     !["runtimeId", "historyId", "sessionId"].every((key) => Object.hasOwn(identity, key)) ||
-    !identifier(identity["runtimeId"]) ||
-    !identifier(identity["historyId"]) ||
-    !identifier(identity["sessionId"])
+    !historyIdentifier(identity["runtimeId"]) ||
+    !historyIdentifier(identity["historyId"]) ||
+    !historyIdentifier(identity["sessionId"])
   )
     return undefined;
   const admissions = parseConversationAdmissions(row["admissions"]);
@@ -51,8 +37,8 @@ export function parseRecordedAdmissionPage(value: unknown): RecordedAdmissionPag
   const next = row["nextCursor"];
   if (
     !admissions ||
-    !cursor(current) ||
-    (next !== null && !cursor(next)) ||
+    !recordedCursor(current) ||
+    (next !== null && !recordedCursor(next)) ||
     next === current ||
     (admissions.length === 0 && next !== null) ||
     row["metadataTiming"] !== "current-records"

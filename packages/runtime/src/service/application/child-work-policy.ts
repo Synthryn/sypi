@@ -1,6 +1,7 @@
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import { isAbsolute } from "node:path";
 import { DEFAULT_CHILD_DELEGATION, type ChildDelegationPolicy } from "./child-delegation-policy.ts";
-import { exactKeys, isRecord } from "./rpc-frames.ts";
+import { exactKeys } from "./rpc-frames.ts";
 
 /** The user's child-agent settings, as the client sends them with its runtime policy. */
 export interface ChildWorkPolicy {

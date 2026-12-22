@@ -25,6 +25,9 @@ import {
   type PluginHostPackage,
   type PluginHostScope,
 } from "../../../protocol/src/plugin-host-contract.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
+import { immutable } from "./manifest-cache.ts";
+import { exactKeys } from "./manifest-values.ts";
 
 export interface ContributionOwner {
   readonly instanceId: string;
@@ -50,30 +53,14 @@ export type { ContributionRegistryResult } from "../../../protocol/src/plugin-co
 function rejected(reason: ContributionRegistryError): ContributionRegistryResult {
   return { status: "rejected", reason };
 }
-
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-function exact(value: Record<string, unknown>, names: readonly string[]): boolean {
-  return (
-    Object.keys(value).length === names.length && names.every((name) => Object.hasOwn(value, name))
-  );
-}
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (object(value))
+  if (isRecord(value))
     return `{${Object.keys(value)
       .toSorted()
       .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
       .join(",")}}`;
   return JSON.stringify(value) ?? "";
-}
-function immutable<T>(value: T): T {
-  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const child of Object.values(value)) immutable(child);
-    Object.freeze(value);
-  }
-  return value;
 }
 function copy<T>(value: T): T {
   return immutable(structuredClone(value));
@@ -103,31 +90,32 @@ export function compareContributionKeys(
 }
 function validOwner(owner: unknown): owner is ContributionOwner {
   return (
-    object(owner) &&
-    exact(owner, ["instanceId", "generation", "package"]) &&
+    isRecord(owner) &&
+    exactKeys(owner, ["instanceId", "generation", "package"]) &&
     isPluginHostId(owner["instanceId"]) &&
     isPluginHostId(owner["generation"]) &&
     isPluginHostPackage(owner["package"])
   );
 }
 function mutation(value: unknown, mode: ContributionMode): value is ContributionMutation {
-  if (!object(value)) return false;
+  if (!isRecord(value)) return false;
   if (value["kind"] === "add")
     return (
-      exact(value, ["kind", "descriptor"]) && isContributionDescriptor(value["descriptor"], mode)
+      exactKeys(value, ["kind", "descriptor"]) &&
+      isContributionDescriptor(value["descriptor"], mode)
     );
   if (!isPluginHostId(value["registrationId"]) || !isPluginHostRevision(value["expectedRevision"]))
     return false;
   if (value["kind"] === "replace")
     return (
-      exact(value, ["kind", "registrationId", "expectedRevision", "descriptor"]) &&
+      exactKeys(value, ["kind", "registrationId", "expectedRevision", "descriptor"]) &&
       isContributionDescriptor(value["descriptor"], mode)
     );
   if (value["kind"] === "move")
-    return exact(value, ["kind", "registrationId", "expectedRevision", "placement"]);
+    return exactKeys(value, ["kind", "registrationId", "expectedRevision", "placement"]);
   return (
     (value["kind"] === "remove" || value["kind"] === "dispose") &&
-    exact(value, ["kind", "registrationId", "expectedRevision"])
+    exactKeys(value, ["kind", "registrationId", "expectedRevision"])
   );
 }
 function references(descriptor: ContributionDescriptor): readonly ContributionReference[] {
@@ -252,8 +240,8 @@ export class ContributionRegistry {
     const identity = ownerKey(owner);
     if (this.#revoked.has(identity)) return rejected("stale-generation");
     if (
-      !object(request) ||
-      !exact(request, ["instanceId", "expectedRegistryRevision", "mutations"]) ||
+      !isRecord(request) ||
+      !exactKeys(request, ["instanceId", "expectedRegistryRevision", "mutations"]) ||
       request["instanceId"] !== owner.instanceId
     )
       return rejected("not-authorized");
@@ -284,8 +272,8 @@ export class ContributionRegistry {
     const issue = (kind: string): string => `${this.#namespace}:${kind}:${++serial}`;
     for (const raw of batch) {
       if (
-        object(raw) &&
-        object(raw["descriptor"]) &&
+        isRecord(raw) &&
+        isRecord(raw["descriptor"]) &&
         typeof raw["descriptor"]["kind"] === "string"
       ) {
         const feature = contributionFeatureForKind(raw["descriptor"]["kind"]);
@@ -494,8 +482,8 @@ export class ContributionRegistry {
     if (!validOwner(owner) || this.#retained.size >= 128 || this.#revoked.has(ownerKey(owner)))
       return undefined;
     if (
-      !object(reference) ||
-      !exact(reference, ["registrationId", "expectedRevision"]) ||
+      !isRecord(reference) ||
+      !exactKeys(reference, ["registrationId", "expectedRevision"]) ||
       !isPluginHostId(reference["registrationId"]) ||
       !isPluginHostRevision(reference["expectedRevision"])
     )
@@ -592,8 +580,8 @@ export function captureContributionToolMetadata(
   const policyData = captureContributionData(policyInput);
   const records = captureContributionData(selectedAuthorizedRecordsInput);
   if (
-    !object(policyData) ||
-    !exact(policyData, ["revision", "maxBytes", "maxTools"]) ||
+    !isRecord(policyData) ||
+    !exactKeys(policyData, ["revision", "maxBytes", "maxTools"]) ||
     !isPluginHostRevision(policyData["revision"]) ||
     typeof policyData["maxBytes"] !== "number" ||
     !Number.isSafeInteger(policyData["maxBytes"]) ||
@@ -605,7 +593,7 @@ export function captureContributionToolMetadata(
     policyData["maxTools"] > 32 ||
     !Array.isArray(records) ||
     !records.every(
-      (record) => object(record) && object(record["key"]) && object(record["descriptor"]),
+      (record) => isRecord(record) && isRecord(record["key"]) && isRecord(record["descriptor"]),
     )
   )
     return undefined;

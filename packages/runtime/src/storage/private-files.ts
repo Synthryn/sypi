@@ -21,6 +21,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 const FILE_MODE = 0o600;
 const DIRECTORY_MODE = 0o700;
 
+export class PrivateTextError extends TypeError {}
+
 export class PrivateFileBusyError extends Error {
   /** Set when the lock is held by a process that is still alive. */
   readonly ownerPid: number | undefined;
@@ -159,7 +161,7 @@ export function readPrivateUtf8(path: string, maxBytes: number): string | undefi
   if (bytes === undefined) return undefined;
   const text = bytes.toString("utf8");
   if (!Buffer.from(text, "utf8").equals(bytes))
-    throw new TypeError("private state is not valid UTF-8");
+    throw new PrivateTextError("private state is not valid UTF-8");
   return text;
 }
 

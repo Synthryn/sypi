@@ -30,35 +30,12 @@ export function protocolError(reason: string): never {
   throw new BedrockProtocolError(reason);
 }
 
-export function object(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-export function text(value: unknown, label: string, max = 256): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > max ||
-    value.trim() !== value ||
-    hasControl(value)
-  ) {
-    throw new TypeError(`${label} must be a non-empty bounded string`);
-  }
-  return value;
-}
-
 export function ownData(selection: object, key: string): unknown {
   const descriptor = Object.getOwnPropertyDescriptor(selection, key);
   if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
     throw new TypeError("provider selection must contain data values");
   }
   return descriptor.value;
-}
-
-export function bytes(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
 }
 
 export function parseJsonObject(source: string, reason: string): ControlObject {
@@ -94,8 +71,4 @@ export function boundedIndex(value: ControlValue | undefined): number {
     protocolError("invalid-content-block-index");
   }
   return value;
-}
-
-export function asString(value: ControlValue | undefined): string | undefined {
-  return typeof value === "string" ? value : undefined;
 }

@@ -5,6 +5,7 @@ import { freezeMetadata } from "./catalogue-validation.ts";
 import { captureModernToolHeaders } from "./modern-http-headers.ts";
 import { createStatelessHttpTransport } from "./streamable-http-transport.ts";
 import { type StatelessHttpTransportOptions } from "./http-transport-shared.ts";
+import { isControlObject } from "../../../protocol/src/value-guards.ts";
 
 export interface ModernHttpGenerationOptions extends Omit<
   StatelessHttpTransportOptions,
@@ -29,13 +30,9 @@ export interface ModernHttpGeneration {
   createTransport(authorizeInvocation?: () => boolean): CurrentMcpTransport;
 }
 
-function object(value: ControlValue | undefined): value is ControlObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function implementationInfo(value: ControlValue | undefined): value is ControlObject {
   return (
-    object(value) &&
+    isControlObject(value) &&
     typeof value["name"] === "string" &&
     value["name"].length > 0 &&
     value["name"].length <= 128 &&
@@ -56,7 +53,7 @@ export async function prepareModernHttpGeneration(
   );
   if (
     captured.kind !== "request" ||
-    !object(captured.params) ||
+    !isControlObject(captured.params) ||
     !implementationInfo(captured.params["clientInfo"])
   ) {
     throw new TypeError("Modern MCP discovery requires client name and version");
@@ -113,13 +110,13 @@ export async function prepareModernHttpGeneration(
         response.kind !== "response" ||
         response.id !== id ||
         !("result" in response) ||
-        !object(response.result) ||
+        !isControlObject(response.result) ||
         (response.result["resultType"] !== undefined &&
           response.result["resultType"] !== "complete")
       ) {
         throw new TypeError("Modern MCP metadata requires a correlated completed result");
       }
-      if (response.result["_meta"] !== undefined && !object(response.result["_meta"])) {
+      if (response.result["_meta"] !== undefined && !isControlObject(response.result["_meta"])) {
         throw new TypeError("Modern MCP metadata has malformed result metadata");
       }
       return response.result;
@@ -143,21 +140,23 @@ export async function prepareModernHttpGeneration(
       throw new TypeError("Modern MCP discovery does not support the selected version");
     }
     if (
-      !object(capabilities) ||
-      Object.values(capabilities).some((capability) => !object(capability))
+      !isControlObject(capabilities) ||
+      Object.values(capabilities).some((capability) => !isControlObject(capability))
     ) {
       throw new TypeError("Modern MCP discovery has malformed capabilities");
     }
     const toolsCapability = capabilities["tools"];
     if (
-      object(toolsCapability) &&
+      isControlObject(toolsCapability) &&
       toolsCapability["listChanged"] !== undefined &&
       typeof toolsCapability["listChanged"] !== "boolean"
     ) {
       throw new TypeError("Modern MCP discovery has malformed tools capability");
     }
     const meta = discovery["_meta"];
-    const serverInfo = object(meta) ? meta["io.modelcontextprotocol/serverInfo"] : undefined;
+    const serverInfo = isControlObject(meta)
+      ? meta["io.modelcontextprotocol/serverInfo"]
+      : undefined;
     if (serverInfo !== undefined && !implementationInfo(serverInfo))
       throw new TypeError("Modern MCP discovery has malformed serverInfo");
     const tools: ControlObject[] = [];
@@ -177,10 +176,10 @@ export async function prepareModernHttpGeneration(
           throw new TypeError("Modern MCP tool listing has malformed tools");
         for (const definition of definitions) {
           if (
-            !object(definition) ||
+            !isControlObject(definition) ||
             typeof definition["name"] !== "string" ||
             !/^[A-Za-z0-9_.-]{1,128}$/u.test(definition["name"]) ||
-            !object(definition["inputSchema"]) ||
+            !isControlObject(definition["inputSchema"]) ||
             definition["inputSchema"]["type"] !== "object" ||
             (definition["description"] !== undefined &&
               typeof definition["description"] !== "string") ||

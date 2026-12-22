@@ -4,12 +4,12 @@ import {
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
 import { MAX_TOOL_CALLS, type CapturedChatCompletionsOptions } from "./chat-completions-request.ts";
-import { text } from "./chat-completions-options.ts";
 import type {
   ChatCompletionsRawEvent,
   MutableToolCall,
   PinnedSelection,
 } from "./chat-completions.ts";
+import { text } from "../_shared/wire-values.ts";
 
 export const MAX_STREAM_BYTES = 4 * 1_048_576;
 export const MAX_EVENTS = 4096;
@@ -28,14 +28,6 @@ export class ChatCompletionsProtocolError extends Error {
 
 export function protocolError(reason: string): never {
   throw new ChatCompletionsProtocolError(reason);
-}
-
-export function freezeTree<T>(value: T): T {
-  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const child of Object.values(value)) freezeTree(child);
-    Object.freeze(value);
-  }
-  return value;
 }
 
 export interface StreamState {
@@ -101,8 +93,4 @@ export function hasUnsupportedFields(
   supported: readonly string[],
 ): boolean {
   return Reflect.ownKeys(value).some((key) => typeof key !== "string" || !supported.includes(key));
-}
-
-export function bytes(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
 }

@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  isRecord,
   sha256Hex,
   type ExecutableReference,
   type HistoryDiagnostic,
@@ -13,6 +12,7 @@ import {
   type ImportedSession,
   type UnresolvedToolCall,
 } from "./model.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 
 /**
  * Durable imported-history store. Each import is a fresh, self-contained namespace of inert

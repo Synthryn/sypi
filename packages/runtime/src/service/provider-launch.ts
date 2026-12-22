@@ -1,8 +1,6 @@
 import { type CapturedChatCompletionsOptions } from "../providers/_dialects/chat-completions-request.ts";
-import {
-  captureChatCompletionsOptions,
-  text as captureProviderText,
-} from "../providers/_dialects/chat-completions-options.ts";
+import { captureChatCompletionsOptions } from "../providers/_dialects/chat-completions-options.ts";
+import { text as captureProviderText } from "../providers/_shared/wire-values.ts";
 import { validateChatCompletionsOptionsForModel } from "../providers/_dialects/chat-completions-models.ts";
 import { reflectsSelectedCredential } from "../providers/_shared/safe-progress.ts";
 import {

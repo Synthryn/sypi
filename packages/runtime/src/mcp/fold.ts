@@ -1,13 +1,11 @@
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { digest } from "./context-consent.ts";
+import { isControlObject } from "../../../protocol/src/value-guards.ts";
 
 const MAX_DESCRIBE_BYTES = 16_384;
 const MAX_SUMMARY = 160;
 const ACTIONS = ["list", "describe", "call"] as const;
-
-const isObject = (value: unknown): value is ControlObject =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
 
 const published = (member: SelectedMcpTool): boolean =>
   member.catalogue.entries?.includes(member.entry) === true;
@@ -68,6 +66,23 @@ export function foldMcpServer(input: {
   );
 }
 
+const foldedRequest = (
+  args: ControlObject,
+):
+  | { readonly action: "list" }
+  | { readonly action: "describe"; readonly tool: string }
+  | { readonly action: "call"; readonly tool: string; readonly nested: ControlObject }
+  | undefined => {
+  const keys = Object.keys(args);
+  const { action, tool, arguments: nested } = args;
+  if (action === "list") return keys.length === 1 ? { action } : undefined;
+  if (typeof tool !== "string") return undefined;
+  if (action === "describe") return keys.length === 2 ? { action, tool } : undefined;
+  if (action === "call" && keys.length === 3 && isControlObject(nested))
+    return { action, tool, nested };
+  return undefined;
+};
+
 /** Re-binds a folded tool to other bindings of the same tools, such as the consented ones. */
 export function dispatchFolded(
   base: SelectedMcpTool,
@@ -79,26 +94,11 @@ export function dispatchFolded(
       ? members.find((member) => member.entry.provenance.name === tool && published(member))
       : undefined;
   const entry = base.entry;
-  const request = (
-    args: ControlObject,
-  ):
-    | { readonly action: "list" }
-    | { readonly action: "describe"; readonly tool: string }
-    | { readonly action: "call"; readonly tool: string; readonly nested: ControlObject }
-    | undefined => {
-    const keys = Object.keys(args);
-    const { action, tool, arguments: nested } = args;
-    if (action === "list") return keys.length === 1 ? { action } : undefined;
-    if (typeof tool !== "string") return undefined;
-    if (action === "describe") return keys.length === 2 ? { action, tool } : undefined;
-    if (action === "call" && keys.length === 3 && isObject(nested)) return { action, tool, nested };
-    return undefined;
-  };
   return {
     ...base,
     folded: { members, authorizeList },
     authorizeInvocation: (input) => {
-      const call = request(input.arguments);
+      const call = foldedRequest(input.arguments);
       if (!call) return false;
       if (call.action !== "call")
         return members.some((member) =>
@@ -115,7 +115,7 @@ export function dispatchFolded(
         return members.some(published) ? [entry] : [];
       },
       async invokeTool(input) {
-        const call = request(input.arguments);
+        const call = foldedRequest(input.arguments);
         if (!call || input.entry !== entry || input.signal?.aborted || !members.some(published))
           return { status: "denied" };
         if (call.action === "list")

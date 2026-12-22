@@ -2,9 +2,7 @@ import { parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { ModernHttpGeneration } from "./modern-http-generation.ts";
 import { prepareModernMcpRequest } from "./modern-exchange.ts";
-
-const object = (value: ControlValue | undefined): value is ControlObject =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
+import { isControlObject } from "../../../protocol/src/value-guards.ts";
 const fields = {
   toolsListChanged: "notifications/tools/list_changed",
   promptsListChanged: "notifications/prompts/list_changed",
@@ -23,11 +21,11 @@ export async function listenModernMcp(input: {
   const notifications: Record<string, ControlValue> = {};
   for (const family of ["tools", "prompts", "resources"] as const) {
     const capability = input.generation.capabilities[family];
-    if (object(capability) && capability["listChanged"] === true)
+    if (isControlObject(capability) && capability["listChanged"] === true)
       notifications[`${family}ListChanged`] = true;
   }
   const resources = input.generation.capabilities["resources"];
-  if (object(resources) && resources["subscribe"] === true && input.resources.length)
+  if (isControlObject(resources) && resources["subscribe"] === true && input.resources.length)
     notifications["resourceSubscriptions"] = [...input.resources];
   if (!Object.keys(notifications).length) return () => {};
   const request = prepareModernMcpRequest(input.generation, "subscriptions/listen", {
@@ -70,7 +68,7 @@ export async function listenModernMcp(input: {
           if (
             !acknowledged ||
             !("result" in message) ||
-            !object(message.result) ||
+            !isControlObject(message.result) ||
             message.result["resultType"] !== "complete"
           )
             throw new Error("MCP listener ended without a completed subscription");
@@ -78,14 +76,17 @@ export async function listenModernMcp(input: {
         }
         if (
           message.kind !== "notification" ||
-          !object(message.params) ||
-          !object(message.params["_meta"]) ||
+          !isControlObject(message.params) ||
+          !isControlObject(message.params["_meta"]) ||
           message.params["_meta"]["io.modelcontextprotocol/subscriptionId"] !== envelope.id
         )
           throw new Error("MCP listener received an uncorrelated message");
         if (!acknowledged) {
           const honored = message.params["notifications"];
-          if (message.method !== "notifications/subscriptions/acknowledged" || !object(honored))
+          if (
+            message.method !== "notifications/subscriptions/acknowledged" ||
+            !isControlObject(honored)
+          )
             throw new Error("MCP listener requires acknowledgment first");
           for (const [field, value] of Object.entries(honored)) {
             const requested = notifications[field];

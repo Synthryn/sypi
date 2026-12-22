@@ -582,13 +582,7 @@ export class RuntimeChildWork {
     effect: Extract<ChildWorkEffect, { kind: "child.worktree" }>,
     caller: ChildCaller,
     assertCurrent: () => void,
-  ): Promise<{
-    state: "active" | "applied" | "discarded";
-    branch: string;
-    files: readonly string[];
-    stat: string;
-    patch: string;
-  }> {
+  ): ReturnType<typeof worktreeAction> {
     return this.serialize(() => worktreeAction(this.host, effect, caller, assertCurrent));
   }
 }

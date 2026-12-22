@@ -9,7 +9,7 @@ import type {
   ProfileDraftCopyResult,
   ProfileDraftCreateResult,
 } from "../../../runtime/src/profiles/drafts/types.ts";
-import { resultObject, record, text } from "./wire.ts";
+import { resultObject, text } from "./wire.ts";
 import { privateOmissions } from "./queue-wire.ts";
 import { importedDefinition, definition } from "./profile-wire.ts";
 import type {
@@ -18,10 +18,11 @@ import type {
 } from "../remote-profile-peer.ts";
 import { parseProfileGrants } from "./approval-wire.ts";
 import type { PeerContext } from "./peer-context.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 function assertStarterOffer(value: unknown, profileId: string): asserts value is StarterOffer {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== 8 ||
     value["profileId"] !== profileId ||
     !text(value["id"]) ||

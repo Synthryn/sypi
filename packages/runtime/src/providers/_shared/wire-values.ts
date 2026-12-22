@@ -5,6 +5,39 @@ export function isObject(value: ControlValue | undefined): value is ControlObjec
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+export function object(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+export function asText(value: ControlValue | undefined): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+export const stringOf = (value: unknown): string => (typeof value === "string" ? value : "");
+
+export function text(value: unknown, label: string, max = 256): string {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > max ||
+    value.trim() !== value ||
+    hasControl(value)
+  ) {
+    throw new TypeError(`${label} must be a non-empty bounded string`);
+  }
+  return value;
+}
+
+export function bytes(value: string): number {
+  return new TextEncoder().encode(value).byteLength;
+}
+
+export async function cancelBody(response: Response): Promise<void> {
+  await response.body?.cancel().catch(() => undefined);
+}
+
 export function hasControl(value: string): boolean {
   for (let index = 0; index < value.length; index++) {
     const code = value.charCodeAt(index);

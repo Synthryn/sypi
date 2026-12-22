@@ -1,16 +1,10 @@
 import { MAX_ACTIVITY_TEXT } from "../../../../../protocol/src/event-contract.ts";
+import { isRecord } from "../../../../../protocol/src/value-guards.ts";
 import { AddressError } from "../../../addresses/types.ts";
 import { builtinRedact } from "../../../tools/har/query.ts";
 import { userAddressRun } from "../addresses.ts";
 import type { AskAnswer } from "../../../tools/ask.ts";
-import {
-  objectParams,
-  isRecord,
-  exactKeys,
-  identifier,
-  rpcError,
-  response,
-} from "../rpc-frames.ts";
+import { objectParams, exactKeys, identifier, rpcError, response } from "../rpc-frames.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 

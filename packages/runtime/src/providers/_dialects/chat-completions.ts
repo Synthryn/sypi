@@ -14,7 +14,7 @@ import type {
   NovitaChatCompletionsSettings,
   OpenRouterChatCompletionsSettings,
 } from "./chat-completions-request.ts";
-import { captureChatCompletionsOptions, text } from "./chat-completions-options.ts";
+import { captureChatCompletionsOptions } from "./chat-completions-options.ts";
 import { validateChatCompletionsOptionsForModel } from "./chat-completions-models.ts";
 import { serializeChatCompletionsRequestBody } from "./chat-completions-body.ts";
 import {
@@ -30,12 +30,12 @@ import {
 } from "./chat-completions-protocol.ts";
 import {
   SseParser,
-  cancelBody,
   failureBase,
   localStreamProgress,
   processEvent,
 } from "./chat-completions-stream.ts";
 import { readCompletionJson } from "./chat-completions-completion.ts";
+import { text, cancelBody } from "../_shared/wire-values.ts";
 
 export { captureChatCompletionsOptions } from "./chat-completions-options.ts";
 export { serializeChatCompletionsRequestBody } from "./chat-completions-body.ts";

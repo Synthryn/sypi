@@ -1,3 +1,4 @@
+import { RequestCutLimitError } from "./journal/validators.ts";
 import type { CompactionCheckpoint } from "./compaction.ts";
 import { parseControlFrame, type ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { JournalScope } from "./journal/types.ts";
@@ -8,6 +9,8 @@ const MAX_CUT_RECORDS = 128;
 const MAX_CUT_BYTES = 4 * 1_048_576;
 const MAX_PLANNING_RECORDS = 1024;
 const MAX_PLANNING_BYTES = 32 * 1_048_576;
+
+export class UnboundedValueError extends TypeError {}
 
 /** Preparation may inspect more history; only ordinary cuts may be dispatched. */
 export function conversationCutLimits(requestId: string): { records: number; bytes: number } {
@@ -234,7 +237,7 @@ function encodeValue(value: ControlValue, label: string): string {
   try {
     parsed = parseControlFrame(new TextEncoder().encode(`${source}\n`));
   } catch {
-    throw new TypeError(`${label} must be a bounded JSON value`);
+    throw new UnboundedValueError(`${label} must be a bounded JSON value`);
   }
   return parsed.logicalIdentity;
 }
@@ -506,7 +509,7 @@ export function decodeConversationCut(cut: StoredConversationCut): ConversationR
     if (record.opaqueJson !== null) bytes += Buffer.byteLength(record.opaqueJson);
   }
   if (bytes > limits.bytes)
-    throw new Error("stored conversation request cut exceeds its byte limit");
+    throw new RequestCutLimitError("stored conversation request cut exceeds its byte limit");
   return freezeTree({
     ...cut.scope,
     requestId: cut.requestId,
@@ -526,7 +529,7 @@ function parseStoredValue(source: string, label: string): ControlValue {
   }
 }
 
-function freezeTree<T>(value: T, seen = new Set<object>()): T {
+export function freezeTree<T>(value: T, seen = new Set<object>()): T {
   if (value === null || typeof value !== "object" || seen.has(value)) return value;
   seen.add(value);
   for (const child of Object.values(value)) freezeTree(child, seen);

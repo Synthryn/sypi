@@ -2,7 +2,6 @@ import { performance } from "node:perf_hooks";
 import {
   MAX_CONTROL_FRAME_BYTES,
   type ControlObject,
-  type ControlValue,
 } from "../../../protocol/src/session-contract.ts";
 import type { ModernHttpGeneration } from "./modern-http-generation.ts";
 import {
@@ -17,6 +16,7 @@ import {
   type CurrentMcpContextFamily,
 } from "./tool-catalogue.ts";
 import type { CurrentMcpContextInvocation, CurrentMcpInvocationResult } from "./invocation.ts";
+import { isControlObject } from "../../../protocol/src/value-guards.ts";
 
 const CONTEXT_FAMILIES = ["resources", "prompts"] as const;
 interface ContextCatalogueState {
@@ -24,9 +24,6 @@ interface ContextCatalogueState {
   entries?: readonly CurrentMcpCatalogueEntry<CurrentMcpContextFamily>[];
 }
 type ModernMcpContextScope = Omit<CurrentMcpCatalogueScope, "createTransport">;
-const object = (value: ControlValue | undefined): value is ControlObject =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-
 /** Context requests share the captured HTTP generation, never a competing legacy reader. */
 export class ModernContextCatalogue {
   readonly #generation: ModernHttpGeneration;
@@ -59,7 +56,7 @@ export class ModernContextCatalogue {
     return this.#busy;
   }
   supportsFamily(family: CurrentMcpContextFamily): boolean {
-    return this.#current() && object(this.#generation.capabilities[family]);
+    return this.#current() && isControlObject(this.#generation.capabilities[family]);
   }
   contextEntries(
     family: CurrentMcpContextFamily,
@@ -76,7 +73,7 @@ export class ModernContextCatalogue {
       const capability = this.#generation.capabilities[family];
       if (
         method === `notifications/${family}/list_changed` &&
-        object(capability) &&
+        isControlObject(capability) &&
         capability["listChanged"] === true
       ) {
         state.revision++;
@@ -118,7 +115,8 @@ export class ModernContextCatalogue {
           timeoutMs: Math.max(1, Math.ceil(deadline - performance.now())),
           current: () => this.#current() && state.revision === revision,
           authorize: () => true,
-          validate: (value) => (object(value) && Array.isArray(value[family]) ? value : undefined),
+          validate: (value) =>
+            isControlObject(value) && Array.isArray(value[family]) ? value : undefined,
           notification: (method) => this.#notification(method),
           invalidate: () => {
             delete state.entries;

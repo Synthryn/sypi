@@ -2,7 +2,8 @@ import type {
   ProviderLimits,
   ProviderLimitWindow,
 } from "../../../../protocol/src/provider-limits.ts";
-import { buildLimits, finiteNumber, limitWindow, record } from "../_shared/limit-windows.ts";
+import { buildLimits, finiteNumber, limitWindow } from "../_shared/limit-windows.ts";
+import { object } from "../_shared/wire-values.ts";
 
 const USAGE_URL = "https://api.github.com/copilot_internal/user";
 
@@ -33,15 +34,15 @@ export function parseCopilotUsage(
   json: unknown,
   context: { provider: string; accountId: string; now: number; warnAt?: number },
 ): ProviderLimits | undefined {
-  const raw = record(json);
-  const snapshots = record(raw?.["quota_snapshots"]);
+  const raw = object(json);
+  const snapshots = object(raw?.["quota_snapshots"]);
   const plan = raw?.["copilot_plan"];
   if (!raw || (!snapshots && typeof plan !== "string")) return undefined;
   const resetText = raw["quota_reset_date_utc"] ?? raw["quota_reset_date"];
   const reset = typeof resetText === "string" ? Date.parse(resetText) : Number.NaN;
   const windows: ProviderLimitWindow[] = [];
   for (const [key, id, label] of SNAPSHOTS) {
-    const snapshot = record(snapshots?.[key]);
+    const snapshot = object(snapshots?.[key]);
     if (!snapshot || snapshot["unlimited"] === true) continue;
     const remainingPercent = finiteNumber(snapshot["percent_remaining"]);
     const entitlement = finiteNumber(snapshot["entitlement"]);

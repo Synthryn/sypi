@@ -1,8 +1,9 @@
 import type { ModelReasoning } from "../../../../protocol/src/model-controls.ts";
 import type { ProviderModelInfo } from "../_shared/model-info.ts";
 import { pricingOf } from "../_shared/openai-models.ts";
-import { finiteNumber, record } from "../_shared/limit-windows.ts";
+import { finiteNumber } from "../_shared/limit-windows.ts";
 import { anthropicSubscription } from "./subscription.ts";
+import { object } from "../_shared/wire-values.ts";
 
 /** The plan's starting model; the catalogs know Anthropic under its own id. */
 export const ANTHROPIC_PLAN_MODEL = {
@@ -31,14 +32,14 @@ export function anthropicModelsRequest(accessToken: string): {
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 function supported(value: unknown): boolean {
-  return record(value)?.["supported"] === true;
+  return object(value)?.["supported"] === true;
 }
 
 /** Effort levels and thinking switches the listing reports for one model. */
 function reasoning(capabilities: Record<string, unknown> | undefined): ModelReasoning | null {
-  const effort = record(capabilities?.["effort"]);
-  const thinking = record(capabilities?.["thinking"]);
-  const types = record(thinking?.["types"]);
+  const effort = object(capabilities?.["effort"]);
+  const thinking = object(capabilities?.["thinking"]);
+  const types = object(thinking?.["types"]);
   const efforts = supported(effort) ? EFFORTS.filter((level) => supported(effort?.[level])) : [];
   const on =
     supported(thinking) && (supported(types?.["adaptive"]) || supported(types?.["enabled"]));
@@ -59,16 +60,16 @@ function releaseDate(value: unknown): string | undefined {
 
 /** Models the plan lists, with the effort, thinking and lifecycle details the listing reports. */
 export function parseAnthropicModels(json: unknown): ProviderModelInfo[] | undefined {
-  const data = record(json)?.["data"];
+  const data = object(json)?.["data"];
   if (!Array.isArray(data)) return undefined;
   const models: ProviderModelInfo[] = [];
   for (const item of data) {
-    const entry = record(item);
+    const entry = object(item);
     const id = entry?.["id"];
     if (!entry || typeof id !== "string" || !/^[\x21-\x7e]{1,128}$/u.test(id)) continue;
     const name = entry["display_name"];
-    const capabilities = record(entry["capabilities"]);
-    const vision = record(capabilities?.["image_input"])?.["supported"];
+    const capabilities = object(entry["capabilities"]);
+    const vision = object(capabilities?.["image_input"])?.["supported"];
     const released = releaseDate(entry["created_at"]);
     models.push({
       id,

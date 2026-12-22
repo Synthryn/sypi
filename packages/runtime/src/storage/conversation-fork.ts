@@ -68,7 +68,7 @@ function refuse(message: string): never {
   throw new Error(message);
 }
 
-function bump(database: DatabaseSync, table: string, key: string): string {
+export function bump(database: DatabaseSync, table: string, key: string): string {
   const row = database.prepare(`SELECT value FROM ${table} WHERE key = ?`).get(key) as
     | { readonly value: string }
     | undefined;

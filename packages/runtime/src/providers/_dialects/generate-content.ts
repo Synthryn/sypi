@@ -7,7 +7,16 @@ import {
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
 import { createSafeProgress } from "../_shared/safe-progress.ts";
-import { freezeTree, hasControl, isObject, oneLineJson } from "../_shared/wire-values.ts";
+import {
+  freezeTree,
+  hasControl,
+  isObject,
+  oneLineJson,
+  object,
+  text,
+  bytes,
+  cancelBody,
+} from "../_shared/wire-values.ts";
 
 const ORIGIN = "https://generativelanguage.googleapis.com";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
@@ -174,25 +183,6 @@ function protocolError(reason: string): never {
   throw new GenerateContentProtocolError(reason);
 }
 
-function object(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function text(value: unknown, label: string, max = 256): string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > max ||
-    value.trim() !== value ||
-    hasControl(value)
-  ) {
-    throw new TypeError(`${label} must be a non-empty bounded string`);
-  }
-  return value;
-}
-
 function pinSelection(selection: GenerateContentSelection): PinnedSelection {
   if (selection === null || typeof selection !== "object") {
     throw new TypeError("provider selection is required");
@@ -313,10 +303,6 @@ export function serializeGenerateContentRequestBody(
     throw new TypeError("GenerateContent request body must be bounded JSON data");
   }
   return Object.freeze({ body: JSON.stringify(encoded.params), candidateCount });
-}
-
-function bytes(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
 }
 
 function parsedObject(data: string): ControlObject {
@@ -659,10 +645,6 @@ function completedResult(state: StreamState): GenerateContentResult {
     });
   }
   return Object.freeze({ ...resultBase(state, true), status: "completed" });
-}
-
-async function cancelBody(response: Response): Promise<void> {
-  await response.body?.cancel().catch(() => undefined);
 }
 
 function hasCompleteSseFrame(tail: string): boolean {

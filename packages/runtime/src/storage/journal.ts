@@ -87,7 +87,6 @@ import {
   checkedSessionDiscoveryBatch,
   checkedSessionDiscoveryScope,
   digest,
-  isRecord,
   journalPayload,
   parseJournalMessage,
   responseError,
@@ -95,6 +94,7 @@ import {
   validSequence,
   validSequenceCut,
 } from "./journal/validators.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 // Keep worker source in the selected input closure; its main-thread branch is inert.
 void journalWorkerModule;

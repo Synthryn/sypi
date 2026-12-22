@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import { markDeniedByPerson, type PluginConsentTarget } from "../../plugins/dispatch-effects.ts";
 import { reapStaleSessions, sessionRegistryDirectory } from "../../commands/session-registry.ts";
 import { chosenContextWindow } from "../../providers/_shared/model-controls.ts";
@@ -40,14 +41,15 @@ import type {
   PrivateRuntimeApproval,
   PrivateRuntimeCommandApproval,
 } from "./types.ts";
-import { digest, notify, controlValue, isRecord } from "./rpc-frames.ts";
+import { digest, notify, controlValue } from "./rpc-frames.ts";
 import {
   encodeApprovalBinding,
   publicApproval,
   commandApprovalTarget,
   approvalPrincipal,
 } from "./approval-encoding.ts";
-import { sameExecution, appendEvent } from "./session-state.ts";
+import { sameExecution } from "../../sessions/command-result.ts";
+import { appendEvent } from "./session-state.ts";
 import type { RuntimeContext } from "./context.ts";
 import {
   addedRootsIn,

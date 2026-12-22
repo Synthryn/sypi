@@ -23,6 +23,8 @@ import {
   type UsageReadback,
   type UsageReadbackCall,
 } from "../usage/reported.ts";
+import { identityValues, sameScope } from "./journal/events.ts";
+import { validIdentifier, validSequenceCut } from "./journal/validators.ts";
 
 const RECEIPT_BYTES = 16 * 1024;
 export interface UsageReceiptStore {
@@ -40,23 +42,6 @@ export interface UsageReceiptStore {
     | { readonly status: "present"; readonly call: UsageObservation["call"] }
     | { readonly status: "unknown" | "unavailable" };
 }
-function sameScope(left: UsageObservation["scope"], right: UsageObservation["scope"]): boolean {
-  return (
-    left.clientId === right.clientId &&
-    left.submissionId === right.submissionId &&
-    left.identity.runtimeId === right.identity.runtimeId &&
-    left.identity.historyId === right.identity.historyId &&
-    left.identity.sessionId === right.identity.sessionId
-  );
-}
-function identifier(candidate: unknown): boolean {
-  return (
-    typeof candidate === "string" &&
-    candidate.length > 0 &&
-    candidate.length <= 256 &&
-    !candidate.includes("\0")
-  );
-}
 function validObservation(value: UsageObservation): boolean {
   return (
     isRecord(value.scope) &&
@@ -70,9 +55,8 @@ function validObservation(value: UsageObservation): boolean {
       value.scope.clientId,
       value.scope.submissionId,
       value.effectId,
-    ].every(identifier) &&
-    typeof value.resultSequence === "string" &&
-    /^(?:0|[1-9]\d{0,127})$/u.test(value.resultSequence) &&
+    ].every(validIdentifier) &&
+    validSequenceCut(value.resultSequence) &&
     parseReportedUsage(value.call) !== undefined
   );
 }
@@ -130,16 +114,7 @@ export function openUsageReceiptStore(options: {
     join(
       directory,
       createHash("sha256")
-        .update(
-          JSON.stringify([
-            observation.scope.identity.runtimeId,
-            observation.scope.identity.historyId,
-            observation.scope.identity.sessionId,
-            observation.scope.clientId,
-            observation.scope.submissionId,
-            observation.effectId,
-          ]),
-        )
+        .update(JSON.stringify([...identityValues(observation.scope), observation.effectId]))
         .digest("hex") + ".json",
     );
   return Object.freeze({
@@ -348,12 +323,11 @@ function validReviewer(
       execution["runId"],
       execution["generation"],
       execution["configRevision"],
-    ].every(identifier) &&
+    ].every(validIdentifier) &&
     [value["effectId"], value["callId"], value["providerReference"], value["modelReference"]].every(
-      identifier,
+      validIdentifier,
     ) &&
-    typeof value["intentSequence"] === "string" &&
-    /^(?:0|[1-9]\d{0,127})$/u.test(value["intentSequence"]) &&
+    validSequenceCut(value["intentSequence"]) &&
     typeof value["operationDigest"] === "string" &&
     /^[a-f0-9]{64}$/u.test(value["operationDigest"]) &&
     typeof value["effectId"] === "string" &&
@@ -362,7 +336,7 @@ function validReviewer(
     Object.keys(scope).length === 3 &&
     Object.keys(scope["identity"]).length === 3 &&
     [scope["clientId"], scope["submissionId"], ...Object.values(scope["identity"])].every(
-      identifier,
+      validIdentifier,
     )
   );
 }

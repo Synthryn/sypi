@@ -11,6 +11,7 @@ import {
   encodeRpcNotification,
   parseRpcEnvelope,
 } from "../../../../../protocol/src/rpc-envelope.ts";
+import { isRecord } from "../../../../../protocol/src/value-guards.ts";
 import { REMOVE } from "../../../profiles/resolve.ts";
 import { profilesAfterWrite } from "../../../profiles/private-store.ts";
 import {
@@ -20,7 +21,6 @@ import {
   notify,
   identifier,
   objectParamsWithOptional,
-  isRecord,
 } from "../rpc-frames.ts";
 import { resolvedView, profileSummary } from "../profile-view.ts";
 import {

@@ -14,7 +14,11 @@ import type {
 } from "../providers/_dialects/chat-completions-request.ts";
 import type { ResponsesSelection, MetaResponsesOptions } from "../providers/_dialects/responses.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
-import { type ConversationRecordInput, prepareConversationWrite } from "../storage/conversation.ts";
+import {
+  type ConversationRecordInput,
+  prepareConversationWrite,
+  UnboundedValueError,
+} from "../storage/conversation.ts";
 import type { FileTurnToolResult } from "../agent/file-turn-core.ts";
 import { projectToolResult } from "../plugins/result-projection.ts";
 
@@ -149,10 +153,7 @@ export function preflightAssistantMessage(
   try {
     prepareConversationWrite(assistantMessageRecord({ ...snapshot, opaque }));
   } catch (error) {
-    if (
-      error instanceof RangeError ||
-      (error instanceof TypeError && error.message.endsWith("must be a bounded JSON value"))
-    ) {
+    if (error instanceof RangeError || error instanceof UnboundedValueError) {
       return "capacity-exceeded";
     }
     throw error;

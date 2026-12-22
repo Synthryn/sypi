@@ -1,5 +1,6 @@
 import type { ProviderLimits } from "../../../../protocol/src/provider-limits.ts";
-import { buildLimits, finiteNumber, limitWindow, record } from "../_shared/limit-windows.ts";
+import { buildLimits, finiteNumber, limitWindow } from "../_shared/limit-windows.ts";
+import { object } from "../_shared/wire-values.ts";
 
 const KEY_URL = "https://openrouter.ai/api/v1/key";
 
@@ -31,7 +32,7 @@ export function parseOpenRouterKey(
   json: unknown,
   context: { accountId: string; now: number; warnAt?: number },
 ): ProviderLimits | undefined {
-  const data = record(record(json)?.["data"]);
+  const data = object(object(json)?.["data"]);
   if (!data) return undefined;
   const usage = finiteNumber(data["usage"]);
   if (usage === null || usage < 0) return undefined;

@@ -1,4 +1,3 @@
-import { record } from "../_shared/limit-windows.ts";
 import {
   type SavedResets,
   type SpendParse,
@@ -6,6 +5,7 @@ import {
   stringOrNull,
 } from "../_shared/saved-resets.ts";
 import { codexUsageRequest } from "./usage.ts";
+import { object } from "../_shared/wire-values.ts";
 
 const RESETS_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
 
@@ -40,14 +40,14 @@ export function codexSpendRequest(
 
 /** The spendable credits and the provider's own count; undefined when the document has neither. */
 export function parseCodexResets(json: unknown): SavedResets | undefined {
-  const raw = record(json);
+  const raw = object(json);
   if (!raw) return undefined;
   const rows = raw["credits"];
   const reported = raw["available_count"];
   if (!Array.isArray(rows) && typeof reported !== "number") return undefined;
   const credits: SavedResets["credits"] = [];
   for (const row of Array.isArray(rows) ? rows : []) {
-    const credit = record(row);
+    const credit = object(row);
     const id = stringOrNull(credit?.["id"]);
     if (!credit || id === null || (credit["status"] ?? "available") !== "available") continue;
     credits.push({
@@ -66,7 +66,7 @@ export function parseCodexResets(json: unknown): SavedResets | undefined {
 
 /** The spend answer's `code`; a body without one is `http_<status>` on failure and malformed on success. */
 export function parseCodexSpend(status: number, json: unknown): SpendParse {
-  const code = record(json)?.["code"];
+  const code = object(json)?.["code"];
   if (typeof code === "string" && code !== "") return spendResult(code);
   return { failure: status >= 200 && status < 300 ? "malformed_response" : `http_${status}` };
 }

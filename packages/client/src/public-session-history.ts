@@ -13,20 +13,13 @@ import {
   type PublicLimits,
   type PublicSnapshot,
 } from "../../protocol/src/public-session-methods.ts";
+import { sameIdentity } from "../../protocol/src/event-decode.ts";
 
 type Repair =
   | Extract<PublicNotification, { method: "runtime.session.repair" }>["params"]["reason"]
   | "snapshot-required"
   | "replay-discontinuity";
 type Received = "applied" | "duplicate" | "covered-by-snapshot" | "repair-required" | "ignored";
-
-function sameIdentity(left: PublicIdentity, right: PublicIdentity): boolean {
-  return (
-    left.runtimeId === right.runtimeId &&
-    left.historyId === right.historyId &&
-    left.sessionId === right.sessionId
-  );
-}
 
 // One caller-owned authenticated connection lifetime; retained data never installs action bindings.
 export class PublicSessionHistory {

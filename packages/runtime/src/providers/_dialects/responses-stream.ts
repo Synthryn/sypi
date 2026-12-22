@@ -4,7 +4,13 @@ import {
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
 import { reflectsSelectedCredential } from "../_shared/safe-progress.ts";
-import { freezeTree, isObject, payloadReflectsCredential } from "../_shared/wire-values.ts";
+import {
+  freezeTree,
+  isObject,
+  payloadReflectsCredential,
+  bytes,
+  asText,
+} from "../_shared/wire-values.ts";
 import { validateMetaItems } from "./responses-request.ts";
 import type {
   ItemIdentity,
@@ -22,8 +28,6 @@ import {
   MAX_EVENT_BYTES,
   MAX_OUTPUT_ITEMS,
   MAX_TEXT_BYTES,
-  asText,
-  bytes,
   identity,
   protocolError,
   requiredText,
@@ -647,8 +651,4 @@ export function failureBase(
     return typeof index !== "number" || !state.calls.has(index) || safeCalls.has(index);
   });
   return responseResult(selection, events, partialText(state), status, error, usage);
-}
-
-export async function cancelBody(response: Response): Promise<void> {
-  await response.body?.cancel().catch(() => undefined);
 }

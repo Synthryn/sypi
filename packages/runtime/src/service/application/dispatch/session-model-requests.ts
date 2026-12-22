@@ -1,8 +1,5 @@
-import { withModelControls, providerFamily } from "../../../providers/_shared/model-controls.ts";
-import {
-  validateModelControls,
-  type ModelControls,
-} from "../../../../../protocol/src/model-controls.ts";
+import { providerFamily } from "../../../providers/_shared/model-controls.ts";
+import { validateModelControls } from "../../../../../protocol/src/model-controls.ts";
 import {
   objectParamsWithOptional,
   objectParams,
@@ -10,7 +7,7 @@ import {
   rpcError,
   response,
 } from "../rpc-frames.ts";
-import { providerBindingForReferences } from "../provider-binding.ts";
+import { providerBindingForReferences, checkedModelControls } from "../provider-binding.ts";
 import { prewarmSession } from "../prewarm.ts";
 import { setSessionModel } from "../session-home.ts";
 import type { RuntimeContext } from "../context.ts";
@@ -58,18 +55,9 @@ export async function handleSessionModelRequest(
       ctx.providers,
     );
     if (!binding) return rpcError(call, -32004, "provider binding is unavailable");
-    let controls: ModelControls;
-    try {
-      controls = validateModelControls(
-        providerFamily(binding),
-        binding.selection.model,
-        params["controls"] ?? {},
-        binding.modelReasoning?.(binding.selection.model),
-      );
-      withModelControls(binding, controls);
-    } catch {
+    const controls = checkedModelControls(binding, params["controls"] ?? {});
+    if (!controls)
       return rpcError(call, -32602, "Unsupported effort/thinking controls for selected model");
-    }
     await setSessionModel(ctx, session, {
       credentialReference: params["credentialReference"],
       modelReference: params["modelReference"],

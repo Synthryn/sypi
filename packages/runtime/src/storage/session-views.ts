@@ -17,10 +17,11 @@ import type {
   JournalSubmission,
   RecoveryState,
 } from "./journal/types.ts";
+import { validIdentifier, validSequenceCut, exactKeys } from "./journal/validators.ts";
+import { freezeTree } from "./conversation.ts";
 
 const SESSION_VIEW_LIMIT = 4 * 1_048_576;
 const MAX_FAILURE_DETAIL = 400;
-const SEQUENCE_PATTERN = /^(?:0|[1-9]\d{0,127})$/u;
 const STATUSES = new Set([
   "completed",
   "provider-failed",
@@ -153,9 +154,11 @@ function contribution(raw: unknown): SavedContribution {
         Object.hasOwn(raw, "kind") ? ["kind"] : [],
       ),
     ) ||
-    !fields.every((field) => identifier(raw[field])) ||
-    !["operationId", "runId"].every((field) => raw[field] === null || identifier(raw[field])) ||
-    (raw["viewId"] !== undefined && !identifier(raw["viewId"])) ||
+    !fields.every((field) => validIdentifier(raw[field])) ||
+    !["operationId", "runId"].every(
+      (field) => raw[field] === null || validIdentifier(raw[field]),
+    ) ||
+    (raw["viewId"] !== undefined && !validIdentifier(raw["viewId"])) ||
     (raw["kind"] !== undefined && raw["kind"] !== "notice") ||
     typeof raw["content"] !== "string" ||
     raw["content"].length > CONTRIBUTION_TEXT_LIMIT
@@ -196,9 +199,9 @@ function marker(raw: unknown): SavedMarker {
     !isRecord(raw) ||
     !exactKeys(raw, Object.hasOwn(raw, "title") ? [...keys, "title"] : keys) ||
     (Object.hasOwn(raw, "title") && raw["title"] !== "continuation") ||
-    !identifier(raw["id"]) ||
-    !identifier(raw["profileId"]) ||
-    (raw["submissionId"] !== null && !identifier(raw["submissionId"])) ||
+    !validIdentifier(raw["id"]) ||
+    !validIdentifier(raw["profileId"]) ||
+    (raw["submissionId"] !== null && !validIdentifier(raw["submissionId"])) ||
     !Number.isSafeInteger(raw["replaced"]) ||
     (raw["replaced"] as number) < 0 ||
     typeof raw["summary"] !== "string" ||
@@ -211,16 +214,6 @@ function marker(raw: unknown): SavedMarker {
 interface SessionViewStoreOptions {
   readonly stateDirectory: string;
   readonly workspaceDirectory: string;
-}
-
-function identifier(value: unknown): value is string {
-  return (
-    typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
-  );
-}
-
-function validSequence(value: unknown): value is string {
-  return typeof value === "string" && SEQUENCE_PATTERN.test(value);
 }
 
 function sessionKey(identity: EventHistoryIdentity): string {
@@ -242,11 +235,6 @@ function viewPath(
   return join(directory, `${session}.${event}.json`);
 }
 
-function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
-  const actual = Object.keys(value);
-  return actual.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
-}
-
 function allowedKeys(
   value: Record<string, unknown>,
   required: readonly string[],
@@ -257,13 +245,6 @@ function allowedKeys(
   return (
     required.every((key) => Object.hasOwn(value, key)) && actual.every((key) => allowed.has(key))
   );
-}
-
-function freezeTree<T>(value: T, seen = new Set<object>()): T {
-  if (value === null || typeof value !== "object" || seen.has(value)) return value;
-  seen.add(value);
-  for (const child of Object.values(value)) freezeTree(child, seen);
-  return Object.freeze(value);
 }
 
 function canonicalSequence(submission: JournalSubmission): string {
@@ -287,13 +268,13 @@ function expectedRecovery(effects: readonly JournalEffect[]): RecoveryState {
 
 function makeSavedView(input: SessionViewInput): SavedSessionView {
   if (
-    !identifier(input.identity.runtimeId) ||
-    !identifier(input.identity.historyId) ||
-    !identifier(input.identity.sessionId) ||
-    !identifier(input.clientId) ||
-    !identifier(input.submissionId) ||
-    !identifier(input.profileId) ||
-    !validSequence(input.sequence) ||
+    !validIdentifier(input.identity.runtimeId) ||
+    !validIdentifier(input.identity.historyId) ||
+    !validIdentifier(input.identity.sessionId) ||
+    !validIdentifier(input.clientId) ||
+    !validIdentifier(input.submissionId) ||
+    !validIdentifier(input.profileId) ||
+    !validSequenceCut(input.sequence) ||
     !STATUSES.has(input.status)
   ) {
     throw new TypeError("saved session view identity is invalid");
@@ -323,7 +304,7 @@ function makeSavedView(input: SessionViewInput): SavedSessionView {
     submission.scope.clientId !== input.clientId ||
     submission.scope.submissionId !== input.submissionId ||
     submission.admissionSequence !== input.sequence ||
-    !validSequence(submission.admissionSequence) ||
+    !validSequenceCut(submission.admissionSequence) ||
     !RECOVERY_STATES.has(submission.recovery)
   ) {
     throw new TypeError("saved session view does not match its SQLite submission");
@@ -335,10 +316,10 @@ function makeSavedView(input: SessionViewInput): SavedSessionView {
     const resultSequence =
       effect.resultSequence === null ? undefined : BigInt(effect.resultSequence);
     if (
-      !identifier(effect.effectId) ||
+      !validIdentifier(effect.effectId) ||
       effectIds.has(effect.effectId) ||
-      !validSequence(effect.intentSequence) ||
-      (effect.resultSequence !== null && !validSequence(effect.resultSequence)) ||
+      !validSequenceCut(effect.intentSequence) ||
+      (effect.resultSequence !== null && !validSequenceCut(effect.resultSequence)) ||
       (effect.outcome !== null && !EFFECT_OUTCOMES.has(effect.outcome)) ||
       !EFFECT_RECOVERY.has(effect.recovery) ||
       effect.recovery !== (effect.outcome ?? "outcome-unknown") ||
@@ -459,13 +440,13 @@ export class SessionViewStore {
   }
 
   private contributionPath(identity: EventHistoryIdentity): string {
-    if (![identity.runtimeId, identity.historyId, identity.sessionId].every(identifier))
+    if (![identity.runtimeId, identity.historyId, identity.sessionId].every(validIdentifier))
       throw new TypeError("session contribution identity is invalid");
     return join(this.#directory, `${digest(sessionKey(identity))}-contributions.json`);
   }
 
   private markerPath(identity: EventHistoryIdentity): string {
-    if (![identity.runtimeId, identity.historyId, identity.sessionId].every(identifier))
+    if (![identity.runtimeId, identity.historyId, identity.sessionId].every(validIdentifier))
       throw new TypeError("session marker identity is invalid");
     return join(this.#directory, `${digest(sessionKey(identity))}-markers.json`);
   }
@@ -587,7 +568,7 @@ export class SessionViewStore {
   ): SavedSessionView | undefined {
     if (
       ![identity.runtimeId, identity.historyId, identity.sessionId, clientId, submissionId].every(
-        identifier,
+        validIdentifier,
       )
     )
       throw new TypeError("session view identity is invalid");
@@ -607,9 +588,9 @@ export class SessionViewStore {
 
   loadSessionView(identity: EventHistoryIdentity): readonly SavedSessionView[] {
     if (
-      !identifier(identity.runtimeId) ||
-      !identifier(identity.historyId) ||
-      !identifier(identity.sessionId)
+      !validIdentifier(identity.runtimeId) ||
+      !validIdentifier(identity.historyId) ||
+      !validIdentifier(identity.sessionId)
     )
       throw new TypeError("session view identity is invalid");
     const prefix = `${digest(sessionKey(identity))}.`;

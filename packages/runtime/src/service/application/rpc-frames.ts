@@ -16,11 +16,8 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import type { PrivateRuntimeStopTarget } from "./runtime-state.ts";
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 export function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
   return (

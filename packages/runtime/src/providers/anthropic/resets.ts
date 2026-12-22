@@ -1,4 +1,3 @@
-import { record } from "../_shared/limit-windows.ts";
 import {
   type SavedReset,
   type SavedResets,
@@ -7,6 +6,7 @@ import {
   stringOrNull,
 } from "../_shared/saved-resets.ts";
 import { anthropicUsageRequest } from "./usage.ts";
+import { object } from "../_shared/wire-values.ts";
 
 const API = "https://api.anthropic.com";
 export const CEDAR = "cedar_ember";
@@ -57,8 +57,8 @@ export function claudeSpendRequest(
 }
 
 export function parseClaudeOrganization(json: unknown): string | undefined {
-  const raw = record(json);
-  const candidate = record(raw?.["organization"])?.["uuid"] ?? raw?.["organization_uuid"];
+  const raw = object(json);
+  const candidate = object(raw?.["organization"])?.["uuid"] ?? raw?.["organization_uuid"];
   return typeof candidate === "string" && ORGANIZATION_ID.test(candidate) ? candidate : undefined;
 }
 
@@ -81,7 +81,7 @@ function cedar(block: Record<string, unknown>, now: number): ClaudeProgramRead {
   const credits: SavedReset[] = [];
   let available = 0;
   for (const row of grants) {
-    const grant = record(row);
+    const grant = object(row);
     const id = stringOrNull(grant?.["id"]);
     const left = count(grant?.["resets_left"]);
     if (!grant || id === null || !GRANT_ID.test(id) || left === undefined)
@@ -141,11 +141,11 @@ export function parseClaudeResets(
 ): ClaudeProgramRead {
   if (NOT_OFFERED.has(status)) return { kind: "not-offered" };
   if (status < 200 || status >= 300) return failed(spendFailure(status));
-  const raw = record(json);
+  const raw = object(json);
   if (!raw) return failed("malformed_response");
   const block = raw[program];
   if (block === undefined || block === null) return { kind: "unknown" };
-  const parsed = record(block);
+  const parsed = object(block);
   if (!parsed) return failed("malformed_response");
   return program === CEDAR ? cedar(parsed, now) : juniper(parsed);
 }
@@ -163,7 +163,7 @@ const ALIASES: Readonly<Record<string, string>> = {
 /** Failures are `auth_error | rate_limited | http_N | malformed_response` or an unknown result code. */
 export function parseClaudeSpend(status: number, json: unknown): SpendParse {
   if (status < 200 || status >= 300) return { failure: spendFailure(status) };
-  const result = record(json)?.["result"];
+  const result = object(json)?.["result"];
   if (typeof result !== "string" || result.trim() === "") return { failure: "malformed_response" };
   const code = result.trim();
   return spendResult(ALIASES[code] ?? code);

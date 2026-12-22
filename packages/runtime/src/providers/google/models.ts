@@ -1,14 +1,15 @@
-import { finiteNumber, record } from "../_shared/limit-windows.ts";
+import { finiteNumber } from "../_shared/limit-windows.ts";
 import { pricingOf } from "../_shared/openai-models.ts";
 import type { ProviderModelInfo } from "../_shared/model-info.ts";
+import { object } from "../_shared/wire-values.ts";
 
 /** Gemini models that can generate content; the listing also carries embedding and image-only models. */
 export function parseGeminiModels(json: unknown): ProviderModelInfo[] | undefined {
-  const data = record(json)?.["models"];
+  const data = object(json)?.["models"];
   if (!Array.isArray(data)) return undefined;
   const models: ProviderModelInfo[] = [];
   for (const item of data) {
-    const entry = record(item);
+    const entry = object(item);
     const name = entry?.["name"];
     const methods = entry?.["supportedGenerationMethods"];
     if (
@@ -22,7 +23,7 @@ export function parseGeminiModels(json: unknown): ProviderModelInfo[] | undefine
     if (!/^[\x21-\x7e]{1,128}$/u.test(id)) continue;
     const display = entry["displayName"];
     // `thinking` is the listing's own flag; `capabilities` is what a gateway in front of Gemini states.
-    const stated = record(entry["capabilities"]);
+    const stated = object(entry["capabilities"]);
     const tools = stated?.["tools"];
     const vision = stated?.["vision"];
     models.push({

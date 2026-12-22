@@ -1,6 +1,7 @@
 import { isAbsolute } from "node:path";
 import type { ChildModelRef } from "../../../../protocol/src/child-work-contract.ts";
-import { exactKeys, isRecord } from "./rpc-frames.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
+import { exactKeys } from "./rpc-frames.ts";
 
 /** Reasoning efforts from least to most; a per-spawn cap compares positions in this list. */
 export const EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;

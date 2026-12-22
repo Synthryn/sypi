@@ -1,12 +1,12 @@
 import {
   SessionBuilder,
-  isRecord,
   isoOrNull,
   jsonLines,
   str,
   type ImportedPart,
   type ImportedSession,
 } from "./model.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 
 /**
  * Codex rollouts are JSONL files under `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`. Current

@@ -4,10 +4,10 @@ import {
   MAX_CONTROL_FRAME_BYTES,
   MAX_CONTROL_NESTING,
   parseControlValue,
-  isControlArray,
   type ControlObject,
   type ControlValue,
 } from "./session-contract.ts";
+import { asObject } from "./event-decode.ts";
 
 export type RpcId = string | number;
 export type RpcParams = ControlObject | readonly ControlValue[];
@@ -233,12 +233,6 @@ function encodeBoundedJsonFrame(value: ControlValue): Uint8Array {
     return invalidEnvelope();
   }
   return frame;
-}
-
-function asObject(value: ControlValue | undefined): ControlObject | undefined {
-  if (value === undefined || value === null || typeof value !== "object" || isControlArray(value))
-    return undefined;
-  return value;
 }
 
 function hasOnlyKeys(value: ControlObject, allowed: readonly string[]): boolean {

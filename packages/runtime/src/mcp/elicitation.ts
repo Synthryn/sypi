@@ -4,6 +4,7 @@ import type {
   PluginHostDialogValue,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { McpClientContext, McpClientFeature, McpClientReply } from "./client-requests.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 const MAX_FIELDS = 16;
 const MAX_OPTIONS = 16;
@@ -22,9 +23,6 @@ interface Field {
   readonly min?: number;
   readonly max?: number;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** Text from a server, shown to a person: no control characters, bounded. */
 function shown(value: unknown, max: number): string {

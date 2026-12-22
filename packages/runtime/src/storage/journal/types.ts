@@ -176,6 +176,11 @@ export interface JournalTransition {
   readonly effect?: JournalEffect;
 }
 
+export type JournalConflictName =
+  | "JournalConflictError"
+  | "JournalHistoryIncompleteError"
+  | "JournalAccountMismatchError";
+
 export type JournalCommand =
   | {
       readonly type: "session-metadata-read";

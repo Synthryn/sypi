@@ -3,14 +3,14 @@ import type {
   RuntimeCommandResultProjection,
   RuntimeCommandSettingsSummary,
 } from "../../../runtime/src/sessions/command-execution.ts";
-import { oneOf } from "../../../protocol/src/value-guards.ts";
-import { record, text } from "./wire.ts";
+import { oneOf, isRecord } from "../../../protocol/src/value-guards.ts";
+import { text } from "./wire.ts";
 import { privateRuntimeCommandApproval } from "./approval-wire.ts";
 import { privateRuntimeActiveStop, stopIdentifier } from "./queue-wire.ts";
 
 export function privateRuntimeCommandSettings(value: unknown): RuntimeCommandSettingsSummary {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     (Object.keys(value).length !== 2 && Object.keys(value).length !== 3) ||
     !Object.hasOwn(value, "mode") ||
     !Object.hasOwn(value, "grants")
@@ -28,7 +28,7 @@ export function privateRuntimeCommandSettings(value: unknown): RuntimeCommandSet
   let normalizedReviewer: RuntimeCommandSettingsSummary["reviewer"];
   if (reviewer !== undefined) {
     if (
-      !record(reviewer) ||
+      !isRecord(reviewer) ||
       Object.keys(reviewer).length !== 2 ||
       !oneOf(
         ["anthropic-messages", "google-generate-content", "openai-responses"],
@@ -49,7 +49,7 @@ export function privateRuntimeCommandSettings(value: unknown): RuntimeCommandSet
   }
   const normalizedGrants = grants.map((grant) => {
     if (
-      !record(grant) ||
+      !isRecord(grant) ||
       Object.keys(grant).length !== 5 ||
       !text(grant["id"]) ||
       !text(grant["executable"]) ||
@@ -76,7 +76,7 @@ export function privateRuntimeCommandSettings(value: unknown): RuntimeCommandSet
 
 export function privateRuntimeCommandState(value: unknown): PrivateRuntimeCommandState {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     Object.keys(value).length < 1 ||
     Object.keys(value).length > 3 ||
     !Object.hasOwn(value, "settings") ||
@@ -104,7 +104,7 @@ export function privateRuntimeCommandState(value: unknown): PrivateRuntimeComman
 function commandResultOutput(value: unknown): RuntimeCommandResultProjection["stdout"] | undefined {
   if (value === undefined) return undefined;
   if (
-    !record(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== 4 ||
     typeof value["text"] !== "string" ||
     Buffer.byteLength(value["text"], "utf8") > 384 ||
@@ -124,7 +124,7 @@ function commandResultOutput(value: unknown): RuntimeCommandResultProjection["st
 
 type CommandCleanup = NonNullable<RuntimeCommandResultProjection["cleanup"]>;
 function assertCommandCleanup(value: unknown): asserts value is CommandCleanup {
-  if (!record(value)) throw new Error("private runtime returned invalid command cleanup");
+  if (!isRecord(value)) throw new Error("private runtime returned invalid command cleanup");
   const signalSent = value["signalSent"];
   if (
     signalSent !== undefined &&
@@ -171,7 +171,7 @@ function commandResultCleanup(value: unknown): CommandCleanup {
 type CommandDecision = NonNullable<RuntimeCommandResultProjection["decision"]>;
 function assertCommandDecision(decision: unknown): asserts decision is CommandDecision {
   if (
-    !record(decision) ||
+    !isRecord(decision) ||
     (decision["mode"] !== "always-ask" &&
       decision["mode"] !== "auto-approve" &&
       decision["mode"] !== "approve-all") ||
@@ -197,7 +197,7 @@ function assertCommandDecision(decision: unknown): asserts decision is CommandDe
   const reviewer = decision["reviewer"];
   if (
     reviewer !== undefined &&
-    (!record(reviewer) ||
+    (!isRecord(reviewer) ||
       Object.keys(reviewer).length !== 3 ||
       !text(reviewer["provider"]) ||
       !text(reviewer["model"]) ||
@@ -211,7 +211,7 @@ export function privateRuntimeCommandResult(value: unknown): RuntimeCommandResul
   const required = ["identity", "submissionId", "callId", "execution", "status", "action"];
   const optional = ["reason", "stdout", "stderr", "exitCode", "signal", "cleanup", "decision"];
   if (
-    !record(value) ||
+    !isRecord(value) ||
     !required.every((key) => Object.hasOwn(value, key)) ||
     Object.keys(value).length < required.length ||
     Object.keys(value).length > required.length + optional.length ||
@@ -227,12 +227,12 @@ export function privateRuntimeCommandResult(value: unknown): RuntimeCommandResul
   const execution = value["execution"];
   const action = value["action"];
   if (
-    !record(identity) ||
+    !isRecord(identity) ||
     Object.keys(identity).length !== 3 ||
     !stopIdentifier(identity["runtimeId"]) ||
     !stopIdentifier(identity["historyId"]) ||
     !stopIdentifier(identity["sessionId"]) ||
-    !record(execution) ||
+    !isRecord(execution) ||
     Object.keys(execution).length !== 4 ||
     !stopIdentifier(execution["profileId"]) ||
     !stopIdentifier(execution["runId"]) ||
@@ -240,7 +240,7 @@ export function privateRuntimeCommandResult(value: unknown): RuntimeCommandResul
     !stopIdentifier(execution["configRevision"]) ||
     !stopIdentifier(value["submissionId"]) ||
     !stopIdentifier(value["callId"]) ||
-    !record(action) ||
+    !isRecord(action) ||
     Object.keys(action).length !== 6 ||
     !text(action["executable"]) ||
     !text(action["cwd"]) ||
@@ -253,7 +253,7 @@ export function privateRuntimeCommandResult(value: unknown): RuntimeCommandResul
     action["environment"].length > 128 ||
     !action["environment"].every(
       (entry) =>
-        record(entry) &&
+        isRecord(entry) &&
         Object.keys(entry).length === 2 &&
         text(entry["key"]) &&
         typeof entry["value"] === "string" &&

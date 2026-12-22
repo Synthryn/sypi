@@ -24,6 +24,29 @@ import { homeOfSession } from "../session-home.ts";
 import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
+type Retained = NonNullable<Awaited<ReturnType<RuntimeContext["readRetainedOriginal"]>>>;
+
+function captureFields({ captureStatus, storageLimitBytes }: Retained) {
+  return captureStatus ? { captureStatus, storageLimitBytes } : {};
+}
+
+/** What the receipt readers need about one submission of a session. */
+async function submissionReadback(ctx: RuntimeContext, sessionId: string, submissionId: string) {
+  const profileId = await homeOfSession(ctx, sessionId);
+  const scope = {
+    identity: sessionIdentity(ctx.stateDirectory, sessionId),
+    clientId: CLIENT_ID,
+    submissionId,
+  };
+  const submission = await ctx.journal.readUserSubmission(scope.identity, submissionId);
+  return {
+    scope: submission?.scope ?? scope,
+    profileId,
+    submission,
+    classify: classifyUsageRequest,
+  };
+}
+
 export async function handleOriginalRequest(
   ctx: RuntimeContext,
   rpcRequest: DispatchRequest,
@@ -139,15 +162,7 @@ export async function handleOriginalRequest(
       )
         return unavailable();
       if (original.expired)
-        return response(call, {
-          status: "expired",
-          ...(original.captureStatus
-            ? {
-                captureStatus: original.captureStatus,
-                storageLimitBytes: original.storageLimitBytes,
-              }
-            : {}),
-        });
+        return response(call, { status: "expired", ...captureFields(original) });
       if (offset > original.bytes.length) return unavailable();
       const end = Math.min(offset + length, original.bytes.length);
       const bytes = original.bytes.subarray(offset, end);
@@ -160,12 +175,7 @@ export async function handleOriginalRequest(
         offset,
         byteLength: bytes.length,
         totalBytes: original.bytes.length,
-        ...(original.captureStatus
-          ? {
-              captureStatus: original.captureStatus,
-              storageLimitBytes: original.storageLimitBytes,
-            }
-          : {}),
+        ...captureFields(original),
         partial: offset !== 0 || end < original.bytes.length,
         final: end === original.bytes.length,
         base64: bytes.toString("base64"),
@@ -190,15 +200,7 @@ export async function handleOriginalRequest(
       )
         return unavailable();
       if (original.expired)
-        return response(call, {
-          status: "expired",
-          ...(original.captureStatus
-            ? {
-                captureStatus: original.captureStatus,
-                storageLimitBytes: original.storageLimitBytes,
-              }
-            : {}),
-        });
+        return response(call, { status: "expired", ...captureFields(original) });
       const { bytes } = original;
       let end = Math.min(bytes.length, 8192);
       while (end > 0 && end < bytes.length && (bytes.readUInt8(end) & 0xc0) === 0x80) end--;
@@ -210,12 +212,7 @@ export async function handleOriginalRequest(
         text,
         truncated: end < bytes.length,
         totalBytes: bytes.length,
-        ...(original.captureStatus
-          ? {
-              captureStatus: original.captureStatus,
-              storageLimitBytes: original.storageLimitBytes,
-            }
-          : {}),
+        ...captureFields(original),
         reference: original.reference,
         origin: original.origin,
       });
@@ -281,44 +278,17 @@ export async function handleOriginalRequest(
       const params = objectParams(call.params, ["sessionId", "submissionId"]);
       if (!params || !identifier(params["sessionId"]) || !identifier(params["submissionId"]))
         return rpcError(call, -32602, "invalid parameters");
-      const profileId = await homeOfSession(ctx, params["sessionId"]);
-      const scope = {
-        identity: sessionIdentity(stateDirectory, params["sessionId"]),
-        clientId: CLIENT_ID,
-        submissionId: params["submissionId"],
-      };
-      const submission = await ctx.journal.readUserSubmission(scope.identity, scope.submissionId);
-      return response(
-        call,
-        readSubmissionUsage({
-          scope: submission?.scope ?? scope,
-          profileId,
-          submission,
-          store: ctx.usageReceipts,
-          classify: classifyUsageRequest,
-        }),
-      );
+      const readback = await submissionReadback(ctx, params["sessionId"], params["submissionId"]);
+      return response(call, readSubmissionUsage({ ...readback, store: ctx.usageReceipts }));
     }
     case "client.session.contributors.get": {
       const params = objectParams(call.params, ["sessionId", "submissionId"]);
       if (!params || !identifier(params["sessionId"]) || !identifier(params["submissionId"]))
         return rpcError(call, -32602, "invalid parameters");
-      const profileId = await homeOfSession(ctx, params["sessionId"]);
-      const scope = {
-        identity: sessionIdentity(stateDirectory, params["sessionId"]),
-        clientId: CLIENT_ID,
-        submissionId: params["submissionId"],
-      };
-      const submission = await ctx.journal.readUserSubmission(scope.identity, scope.submissionId);
+      const readback = await submissionReadback(ctx, params["sessionId"], params["submissionId"]);
       return response(
         call,
-        readSubmissionContributors({
-          scope: submission?.scope ?? scope,
-          profileId,
-          submission,
-          store: ctx.contributorReceipts,
-          classify: classifyUsageRequest,
-        }),
+        readSubmissionContributors({ ...readback, store: ctx.contributorReceipts }),
       );
     }
     default:

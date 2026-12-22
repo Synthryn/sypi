@@ -20,11 +20,11 @@ import {
   identityValues,
   nextSequence,
   transaction,
-  validSequence,
   writeEvent,
 } from "./events.ts";
 import { readQueue } from "./queue.ts";
 import { assertConversationScope } from "./conversation-records.ts";
+import { validSequenceCut } from "./validators.ts";
 
 function latestAdmissionQuery(allClients: boolean): string {
   return `
@@ -135,7 +135,7 @@ export function readAdmissionMetadata(
   if (!row) return undefined;
   if (
     typeof row.admission_sequence !== "string" ||
-    !validSequence(row.admission_sequence) ||
+    !validSequenceCut(row.admission_sequence) ||
     row.admission_sequence === "0"
   )
     throw new Error("journal admission sequence is invalid");

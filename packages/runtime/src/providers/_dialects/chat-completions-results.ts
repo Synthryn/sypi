@@ -1,6 +1,5 @@
 import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
 import { reflectsSelectedCredential } from "../_shared/safe-progress.ts";
-import { isObject } from "./chat-completions-options.ts";
 import type {
   ChatCompletionsError,
   ChatCompletionsResult,
@@ -9,6 +8,7 @@ import type {
   ResultBase,
 } from "./chat-completions.ts";
 import { type StreamState, partialText } from "./chat-completions-protocol.ts";
+import { isObject } from "../_shared/wire-values.ts";
 
 export function providerError(
   value: ControlValue | undefined,

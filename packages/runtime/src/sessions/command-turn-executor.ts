@@ -38,6 +38,7 @@ import type {
 import type { JournalEffect, OpenJournal } from "../storage/journal.ts";
 import type { ActivityEvent } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { createReviewerAccounting } from "../usage/reviewer.ts";
 import type { UsageReceiptStore } from "../storage/usage-receipts.ts";
 import {
@@ -45,7 +46,6 @@ import {
   captureApprovalOptions,
   safetyByCall,
   rememberedGrant,
-  isRecord,
   passedCommandEnvironment,
   PRIVILEGE_ELEVATION_EXECUTABLES,
   relativeWithin,
@@ -768,10 +768,11 @@ export function createCommandTurnExecutor(
     };
   };
 
-  const run = async (
+  /** With `allowed`, only the permission check runs: that value is returned where the command would start. */
+  const run = async <Allowed = never>(
     { call, requestId, signal }: Parameters<CommandToolExecutor["execute"]>[0],
-    decideOnly: boolean,
-  ): Promise<CommandToolResult> => {
+    allowed?: Allowed,
+  ): Promise<CommandToolResult | Allowed> => {
     const prepared = actionForCall(call, owner.workspaceRoot);
     if (prepared.status === "refused")
       return prepared.detail === undefined
@@ -809,9 +810,10 @@ export function createCommandTurnExecutor(
       };
     }
     const operation = operationFor(call.callId, execution, initialAuthorization.authorization);
-    const priorResult = decideOnly
-      ? undefined
-      : await reusePrior(call, requestId, initialAuthorization.authorization, operation);
+    const priorResult =
+      allowed !== undefined
+        ? undefined
+        : await reusePrior(call, requestId, initialAuthorization.authorization, operation);
     if (priorResult) return priorResult;
     const rationale =
       (input.isolatedRoot === undefined
@@ -843,7 +845,7 @@ export function createCommandTurnExecutor(
         }
       : selectedBackends;
     let denialNote: string | undefined;
-    const boundary = createCommandApprovalBoundary<ExecutionOutcome>({
+    const boundary = createCommandApprovalBoundary<CommandToolResult | Allowed>({
       hasPersistentConsent: (current) =>
         claims.get(current.callId)?.remembered === true &&
         claims.get(current.callId)?.claim?.current() === true,
@@ -913,18 +915,10 @@ export function createCommandTurnExecutor(
         return { status: "approved", binding: response["binding"] };
       },
       ...(reviewBackends === undefined ? {} : { reviewBackends }),
-      executeAuthorized: decideOnly
-        ? async () => ({
-            kind: "command-result" as const,
-            value: {
-              status: "started" as const,
-              operation: "command" as const,
-              jobId: "permission",
-              startedAt: Date.now(),
-              decision: { mode: settings.mode, source: "mode" as const },
-            },
-          })
-        : executeEffect,
+      executeAuthorized:
+        allowed !== undefined
+          ? async () => allowed
+          : async (command) => (await executeEffect(command)).value,
     });
     if (call.secretEnvironment !== undefined) secrets.set(call.callId, call.secretEnvironment);
     let result;
@@ -938,7 +932,7 @@ export function createCommandTurnExecutor(
     } finally {
       secrets.delete(call.callId);
     }
-    if (result.status === "executed") return result.result.value;
+    if (result.status === "executed") return result.result;
     // Cancelled means the stop came at the approval boundary: the command never started.
     if (result.status === "cancelled") return { status: "denied", reason: "stopped" };
     if (result.status !== "denied") {
@@ -962,8 +956,8 @@ export function createCommandTurnExecutor(
     };
   };
   return Object.freeze({
-    execute: (call: Parameters<CommandToolExecutor["execute"]>[0]) => run(call, false),
+    execute: (call: Parameters<CommandToolExecutor["execute"]>[0]) => run(call),
     decide: async (call: Parameters<CommandToolExecutor["execute"]>[0]) =>
-      (await run(call, true)).status === "started",
+      (await run(call, { status: "allowed" } as const)).status === "allowed",
   });
 }

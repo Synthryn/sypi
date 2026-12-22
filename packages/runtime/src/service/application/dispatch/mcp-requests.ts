@@ -25,8 +25,13 @@ export async function handleMcpRequest(
   } = ctx;
   const workspace = ctx.workspaceOf(connectionId);
   const workspaceIdentity = workspace.identity;
+  const effectiveServer = (profileId: string, serverId: string) =>
+    resolveEffectiveMcpSettings(mcpSettingsStore.read(), workspaceIdentity, profileId).servers[
+      serverId
+    ]?.definition;
   switch (call.method) {
     case "client.mcp.connection.list":
+
     case "client.mcp.connection.connect":
     case "client.mcp.connection.disconnect":
     case "client.mcp.connection.refresh": {
@@ -52,11 +57,7 @@ export async function handleMcpRequest(
           owned.add(controller);
           updateIdle();
           try {
-            const target = resolveEffectiveMcpSettings(
-              mcpSettingsStore.read(),
-              workspaceIdentity,
-              profileId,
-            ).servers[params["serverId"] as string]?.definition;
+            const target = effectiveServer(profileId, params["serverId"] as string);
             if (target?.transport.kind === "remote")
               await mcpOAuth.ensureFresh(
                 profileId,
@@ -100,11 +101,7 @@ export async function handleMcpRequest(
       const profileId = params["profileId"];
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
         return rpcError(call, -32004, "profile is unavailable");
-      const server = resolveEffectiveMcpSettings(
-        mcpSettingsStore.read(),
-        workspaceIdentity,
-        profileId,
-      ).servers[params["serverId"]]?.definition;
+      const server = effectiveServer(profileId, params["serverId"]);
       if (!server || server.transport.kind !== "remote")
         return rpcError(call, -32602, "configured remote MCP server required");
       if (call.method === "client.mcp.credential.status")
@@ -144,11 +141,7 @@ export async function handleMcpRequest(
       const profileId = params["profileId"];
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
         return rpcError(call, -32004, "profile is unavailable");
-      const server = resolveEffectiveMcpSettings(
-        mcpSettingsStore.read(),
-        workspaceIdentity,
-        profileId,
-      ).servers[params["serverId"]]?.definition;
+      const server = effectiveServer(profileId, params["serverId"]);
       if (!server || server.transport.kind !== "remote")
         return rpcError(call, -32602, "configured remote MCP server required");
       const remote = server as typeof server & { transport: { kind: "remote" } };
@@ -201,11 +194,7 @@ export async function handleMcpRequest(
       const profileId = params["profileId"];
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
         return rpcError(call, -32004, "profile is unavailable");
-      const server = resolveEffectiveMcpSettings(
-        mcpSettingsStore.read(),
-        workspaceIdentity,
-        profileId,
-      ).servers[params["serverId"]]?.definition;
+      const server = effectiveServer(profileId, params["serverId"]);
       if (!server || server.transport.kind !== "stdio")
         return rpcError(call, -32602, "configured stdio MCP server required");
       if (call.method === "client.mcp.env.status")
@@ -245,11 +234,7 @@ export async function handleMcpRequest(
       const profileId = params["profileId"];
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
         return rpcError(call, -32004, "profile is unavailable");
-      const server = resolveEffectiveMcpSettings(
-        mcpSettingsStore.read(),
-        workspaceIdentity,
-        profileId,
-      ).servers[params["serverId"]]?.definition;
+      const server = effectiveServer(profileId, params["serverId"]);
       if (!server || server.transport.kind !== "remote")
         return rpcError(call, -32602, "configured remote MCP server required");
       if (call.method === "client.mcp.header.status")

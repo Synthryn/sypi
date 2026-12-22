@@ -134,6 +134,12 @@ interface Launch {
   readonly core: HostCore;
   readonly session: PlacedSession;
 }
+class PluginExit extends Error {
+  constructor() {
+    super("plugin exited");
+  }
+}
+
 const BUSY_TICK_MS = 50;
 const QUIET_TICK_MS = 1000;
 
@@ -328,7 +334,7 @@ export class ProcessPluginHost {
       throw error;
     }
     this.lastBusy = this.clock.now();
-    void session.exited.then(() => this.fail(new Error("plugin exited")));
+    void session.exited.then(() => this.fail(new PluginExit()));
     void session.completed.then((result) => {
       const stopped =
         result.cleanup.status === "complete" || result.cleanup.status === "not_started";
@@ -348,7 +354,7 @@ export class ProcessPluginHost {
       clearTimeout(this.timer);
       this.settle();
       if (stopped) {
-        if (!core.failed) this.fail(new Error("plugin exited"));
+        if (!core.failed) this.fail(new PluginExit());
         this.retire(model);
       }
       parking?.resolve();
@@ -704,7 +710,7 @@ export class ProcessPluginHost {
     this.fence();
     if (this.core.failed) return;
     this.core.failed = true;
-    if (!this.shutdownSent || !(error instanceof Error) || error.message !== "plugin exited")
+    if (!this.shutdownSent || !(error instanceof PluginExit))
       this.failure = error instanceof Error ? error.message : String(error);
     this.core.readyGate.reject(error);
     this.core.registrationGate.reject(error);

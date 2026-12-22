@@ -1,5 +1,6 @@
-import { finiteNumber, record } from "./limit-windows.ts";
+import { finiteNumber } from "./limit-windows.ts";
 import type { ProviderModelInfo } from "./model-info.ts";
+import { object } from "./wire-values.ts";
 
 const MODEL_ID = /^[\x21-\x7e]{1,160}$/u;
 /** Listing `type` values that are not chat models (embeddings, images, speech, ...). */
@@ -15,7 +16,7 @@ function perMillion(value: unknown): number | null {
 }
 
 export function pricingOf(value: unknown): ProviderModelInfo["pricing"] {
-  const pricing = record(value);
+  const pricing = object(value);
   // Per-token strings (`prompt`/`completion`) versus per-million numbers (`input`/`output`).
   const perToken = perMillion(pricing?.["prompt"]);
   const perTokenOut = perMillion(pricing?.["completion"]);
@@ -27,11 +28,11 @@ export function pricingOf(value: unknown): ProviderModelInfo["pricing"] {
 
 function acceptsImages(entry: Record<string, unknown>): boolean | null {
   const modalities =
-    record(entry["architecture"])?.["input_modalities"] ??
+    object(entry["architecture"])?.["input_modalities"] ??
     entry["input_modalities"] ??
-    record(entry["modalities"])?.["input"];
+    object(entry["modalities"])?.["input"];
   if (Array.isArray(modalities)) return modalities.includes("image");
-  const capabilities = record(entry["capabilities"]);
+  const capabilities = object(entry["capabilities"]);
   for (const flag of [capabilities?.["vision"], entry["supports_image_input"]])
     if (typeof flag === "boolean") return flag;
   return null;
@@ -44,21 +45,21 @@ function acceptsImages(entry: Record<string, unknown>): boolean | null {
  * rather than guessed.
  */
 export function parseOpenAiCompatibleModels(json: unknown): ProviderModelInfo[] | undefined {
-  const entries = Array.isArray(json) ? json : record(json)?.["data"];
+  const entries = Array.isArray(json) ? json : object(json)?.["data"];
   if (!Array.isArray(entries)) return undefined;
   const models: ProviderModelInfo[] = [];
   for (const item of entries) {
-    const entry = record(item);
+    const entry = object(item);
     const id = entry?.["id"];
     if (!entry || typeof id !== "string" || !MODEL_ID.test(id)) continue;
     const type = entry["type"];
     if (typeof type === "string" && !Object.hasOwn(CHAT_TYPES, type)) continue;
-    const upstream = Array.isArray(entry["providers"]) ? entry["providers"].map(record) : [];
-    const wafer = record(entry["wafer"]);
+    const upstream = Array.isArray(entry["providers"]) ? entry["providers"].map(object) : [];
+    const wafer = object(entry["wafer"]);
     const parameters = Array.isArray(entry["supported_parameters"])
       ? entry["supported_parameters"]
       : undefined;
-    const stated = record(entry["capabilities"]);
+    const stated = object(entry["capabilities"]);
     const efforts = stated?.["reasoning"];
     const toolFlag = [
       entry["supports_tools"],
@@ -80,7 +81,7 @@ export function parseOpenAiCompatibleModels(json: unknown): ProviderModelInfo[] 
       maxOutputTokens: first(
         finiteNumber(entry["max_output_tokens"]),
         finiteNumber(entry["max_completion_tokens"]),
-        finiteNumber(record(entry["top_provider"])?.["max_completion_tokens"]),
+        finiteNumber(object(entry["top_provider"])?.["max_completion_tokens"]),
       ),
       tools: parameters === undefined ? (toolFlag ?? null) : parameters.includes("tools"),
       vision: acceptsImages(entry),
@@ -98,11 +99,11 @@ export function parseOpenAiCompatibleModels(json: unknown): ProviderModelInfo[] 
 
 /** Fireworks lists `{models: [{name: "accounts/<owner>/models/<id>", contextLength, ...}]}`. */
 export function parseFireworksModels(json: unknown): ProviderModelInfo[] | undefined {
-  const entries = record(json)?.["models"];
+  const entries = object(json)?.["models"];
   if (!Array.isArray(entries)) return undefined;
   const models: ProviderModelInfo[] = [];
   for (const item of entries) {
-    const entry = record(item);
+    const entry = object(item);
     const id = entry?.["name"];
     if (!entry || typeof id !== "string" || !MODEL_ID.test(id)) continue;
     const display = entry["displayName"];

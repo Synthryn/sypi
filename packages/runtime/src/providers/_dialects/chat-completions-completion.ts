@@ -4,15 +4,12 @@ import {
 } from "../../../../protocol/src/session-contract.ts";
 import { reflectsSelectedCredential } from "../_shared/safe-progress.ts";
 import { MAX_TOOL_CALLS } from "./chat-completions-request.ts";
-import { isObject, object } from "./chat-completions-options.ts";
 import { supportedOpenRouterReasoningDetails } from "./chat-completions-body.ts";
 import {
   ChatCompletionsProtocolError,
   MAX_COMPLETION_JSON_BYTES,
   MAX_TEXT_BYTES,
   type StreamState,
-  bytes,
-  freezeTree,
   hasUnsupportedFields,
   protocolError,
   requiredText,
@@ -21,12 +18,12 @@ import type { ChatCompletionsResult } from "./chat-completions.ts";
 import {
   appendReasoningDelta,
   appendToolDelta,
-  cancelBody,
   failureBase,
   finish,
   reflectsCompletedCredential,
   updateUsage,
 } from "./chat-completions-stream.ts";
+import { object, isObject, bytes, cancelBody, freezeTree } from "../_shared/wire-values.ts";
 
 function processCompletionJson(state: StreamState, raw: string): ChatCompletionsResult {
   const reflectedRaw =

@@ -6,7 +6,8 @@ import {
   isPluginHostRevision,
   isPluginHostScope,
 } from "./plugin-host-guards.ts";
-import { commandKeys, integer, keys, list, object, text } from "./plugin-hook-guards.ts";
+import { commandKeys, keys, list, object, text } from "./plugin-hook-guards.ts";
+import { integer } from "./plugin-contribution-guards.ts";
 import * as watch from "./plugin-stream-watch.ts";
 import { isPluginMessageCollapses, type PluginMessageCollapse } from "./plugin-message-collapse.ts";
 import {

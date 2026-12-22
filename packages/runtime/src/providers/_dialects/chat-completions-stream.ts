@@ -11,7 +11,6 @@ import {
   MAX_TOOL_CALLS,
   type CerebrasChatCompletionsSettings,
 } from "./chat-completions-request.ts";
-import { isObject, object } from "./chat-completions-options.ts";
 import {
   cerebrasDefaultReasoning,
   moonshotReasoningRequired,
@@ -23,8 +22,6 @@ import {
   MAX_EVENTS,
   MAX_TEXT_BYTES,
   type StreamState,
-  bytes,
-  freezeTree,
   hasUnsupportedFields,
   partialText,
   protocolError,
@@ -39,6 +36,7 @@ import type {
   PinnedSelection,
 } from "./chat-completions.ts";
 import { base, failure, providerError } from "./chat-completions-results.ts";
+import { object, isObject, bytes, freezeTree } from "../_shared/wire-values.ts";
 
 function cerebrasReasoningExpected(
   model: string,
@@ -586,10 +584,6 @@ export function failureBase(
   error: ChatCompletionsError,
 ): ChatCompletionsResult {
   return failure(selection, state, status, error);
-}
-
-export async function cancelBody(response: Response): Promise<void> {
-  await response.body?.cancel().catch(() => undefined);
 }
 
 export function localStreamProgress(

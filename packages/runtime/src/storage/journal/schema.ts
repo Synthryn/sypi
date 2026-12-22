@@ -3,7 +3,7 @@ import { createSessionCatalogSchema } from "../session-catalog.ts";
 import { createChildSchema } from "../child-work.ts";
 import { createCompactionSchema } from "../compaction-schema.ts";
 import { createGrantSchema, createGrantSettingsSchema } from "../../permissions/grants.ts";
-import { MAX_SEQUENCE_DIGITS, transaction, validSequence } from "./events.ts";
+import { MAX_SEQUENCE_DIGITS, transaction } from "./events.ts";
 import { MAX_CONVERSATION_RECORDS } from "./conversation-records.ts";
 import {
   PURGED_RECORDS_KEY,
@@ -11,6 +11,7 @@ import {
   readPurgeMarker,
 } from "./purge-markers.ts";
 import { type Database } from "./types.ts";
+import { validSequenceCut } from "./validators.ts";
 
 /** Oldest SQLite with the fix for the WAL-reset corruption bug (sqlite.org/wal.html#walresetbug). */
 export const MINIMUM_SQLITE_VERSION = "3.51.3";
@@ -251,7 +252,7 @@ export function validateConversationSchema(database: Database): void {
     rows.length !== 2 ||
     values.get("format") !== CONVERSATION_FORMAT ||
     !sequence ||
-    !validSequence(sequence)
+    !validSequenceCut(sequence)
   ) {
     throw new Error("unsupported or invalid SQLite conversation schema");
   }

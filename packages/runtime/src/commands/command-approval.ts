@@ -15,7 +15,8 @@ import {
   type CommandReviewResult,
   type CommandReviewerSelection,
 } from "./command-review.ts";
-import { hasExactKeys, isDenseArray, isPlainRecord, isRecord } from "./command-review-input.ts";
+import { hasExactKeys, isDenseArray, isPlainRecord } from "./command-review-input.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 /** Ask always, independent model review, or Approve all (danger), respectively. */
 export type CommandApprovalMode = "always-ask" | "auto-approve" | "approve-all";

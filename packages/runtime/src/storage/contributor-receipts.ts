@@ -13,6 +13,9 @@ import {
   type ContributorReadback,
   type RequestContributor,
 } from "../usage/contributors.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
+import { identityValues, sameScope } from "./journal/events.ts";
+import { validIdentifier, validSequenceCut } from "./journal/validators.ts";
 
 const RECEIPT_BYTES = 1024 * 1024;
 export interface ContributorReceiptStore {
@@ -23,34 +26,11 @@ export interface ContributorReceiptStore {
     | { readonly status: "available"; readonly contributors: readonly RequestContributor[] }
     | { readonly status: "unknown" | "unavailable" };
 }
-function sameScope(
-  left: ContributorObservation["scope"],
-  right: ContributorObservation["scope"],
-): boolean {
-  return (
-    left.clientId === right.clientId &&
-    left.submissionId === right.submissionId &&
-    left.identity.runtimeId === right.identity.runtimeId &&
-    left.identity.historyId === right.identity.historyId &&
-    left.identity.sessionId === right.identity.sessionId
-  );
-}
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-function identifier(candidate: unknown): boolean {
-  return (
-    typeof candidate === "string" &&
-    candidate.length > 0 &&
-    candidate.length <= 256 &&
-    !candidate.includes("\0")
-  );
-}
 function validBinding(value: Omit<ContributorObservation, "contributors">): boolean {
   return (
-    object(value.scope) &&
+    isRecord(value.scope) &&
     Object.keys(value.scope).length === 3 &&
-    object(value.scope.identity) &&
+    isRecord(value.scope.identity) &&
     Object.keys(value.scope.identity).length === 3 &&
     [
       value.scope.identity.runtimeId,
@@ -59,9 +39,8 @@ function validBinding(value: Omit<ContributorObservation, "contributors">): bool
       value.scope.clientId,
       value.scope.submissionId,
       value.effectId,
-    ].every(identifier) &&
-    typeof value.intentSequence === "string" &&
-    /^(?:0|[1-9]\d{0,127})$/u.test(value.intentSequence)
+    ].every(validIdentifier) &&
+    validSequenceCut(value.intentSequence)
   );
 }
 function boundContributors(
@@ -81,7 +60,7 @@ function parseReceipt(
   expected: Omit<ContributorObservation, "contributors">,
 ): readonly RequestContributor[] | undefined {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== 6 ||
     value["kind"] !== "request-contributors" ||
     (value["schemaVersion"] !== 1 && value["schemaVersion"] !== 2) ||
@@ -91,9 +70,9 @@ function parseReceipt(
     return undefined;
   const scope = value["scope"];
   if (
-    !object(scope) ||
+    !isRecord(scope) ||
     Object.keys(scope).length !== 3 ||
-    !object(scope["identity"]) ||
+    !isRecord(scope["identity"]) ||
     Object.keys(scope["identity"]).length !== 3
   )
     return undefined;
@@ -116,16 +95,7 @@ export function openContributorReceiptStore(options: {
     join(
       directory,
       createHash("sha256")
-        .update(
-          JSON.stringify([
-            observation.scope.identity.runtimeId,
-            observation.scope.identity.historyId,
-            observation.scope.identity.sessionId,
-            observation.scope.clientId,
-            observation.scope.submissionId,
-            observation.effectId,
-          ]),
-        )
+        .update(JSON.stringify([...identityValues(observation.scope), observation.effectId]))
         .digest("hex") + ".json",
     );
   return Object.freeze({

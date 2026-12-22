@@ -143,86 +143,23 @@ export type ProfileDraftCopyResult =
   | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
   | { readonly status: "invalid"; readonly error: string };
 
-export type ProfileDraftAppearanceFreezeResult =
-  | { readonly status: "frozen" }
-  | { readonly status: "not-followed" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
+export type ProfileDraftAppearanceFreezeResult = ProfileDraftInstructionsFreezeResult;
 
-export type ProfileDraftAppearanceDetachResult =
-  | { readonly status: "detached" }
-  | { readonly status: "not-attached" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
+export type ProfileDraftAppearanceDetachResult = ProfileDraftInstructionsDetachResult;
 
-export type ProfileDraftAppearanceFollowResult =
-  | { readonly status: "updated" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | {
-      readonly status: "invalid";
-      readonly reason:
-        | "missing-source"
-        | "deleted-source"
-        | "unavailable-source"
-        | "identity-mismatch"
-        | "cycle"
-        | "invalid-draft";
-      readonly error: string;
-    };
+export type ProfileDraftAppearanceFollowResult = ProfileDraftInstructionsFollowResult;
 
-export type ProfileDraftAuthReferencesFreezeResult =
-  | { readonly status: "frozen" }
-  | { readonly status: "not-followed" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
+export type ProfileDraftAuthReferencesFreezeResult = ProfileDraftInstructionsFreezeResult;
 
-export type ProfileDraftAuthReferencesDetachResult =
-  | { readonly status: "detached" }
-  | { readonly status: "not-attached" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
+export type ProfileDraftAuthReferencesDetachResult = ProfileDraftInstructionsDetachResult;
 
-export type ProfileDraftAuthReferencesFollowResult =
-  | { readonly status: "updated" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | {
-      readonly status: "invalid";
-      readonly reason:
-        | "missing-source"
-        | "deleted-source"
-        | "unavailable-source"
-        | "identity-mismatch"
-        | "cycle"
-        | "invalid-draft";
-      readonly error: string;
-    };
+export type ProfileDraftAuthReferencesFollowResult = ProfileDraftInstructionsFollowResult;
 
-export type ProfileDraftPluginConfigurationFreezeResult =
-  | { readonly status: "frozen" }
-  | { readonly status: "not-followed" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
+export type ProfileDraftPluginConfigurationFreezeResult = ProfileDraftInstructionsFreezeResult;
 
-export type ProfileDraftPluginConfigurationDetachResult =
-  | { readonly status: "detached" }
-  | { readonly status: "not-attached" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | { readonly status: "invalid"; readonly error: string };
+export type ProfileDraftPluginConfigurationDetachResult = ProfileDraftInstructionsDetachResult;
 
-export type ProfileDraftPluginConfigurationFollowResult =
-  | { readonly status: "updated" }
-  | { readonly status: "conflict"; readonly changedProfileIds: readonly string[] }
-  | {
-      readonly status: "invalid";
-      readonly reason:
-        | "missing-source"
-        | "deleted-source"
-        | "unavailable-source"
-        | "identity-mismatch"
-        | "cycle"
-        | "invalid-draft";
-      readonly error: string;
-    };
+export type ProfileDraftPluginConfigurationFollowResult = ProfileDraftInstructionsFollowResult;
 
 export type ProfileDraftInstructionsFreezeResult =
   | { readonly status: "frozen" }

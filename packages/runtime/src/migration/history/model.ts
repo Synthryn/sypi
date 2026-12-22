@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 
 /**
  * Neutral, inert model of another product's conversation history. Parsers only read text;
@@ -291,10 +292,6 @@ export class SessionBuilder {
       diagnostics: this.diagnostics,
     };
   }
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 export function str(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;

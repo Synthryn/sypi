@@ -16,6 +16,7 @@ import {
 } from "../tools/todo.ts";
 import { AskBroker } from "../tools/ask.ts";
 import { JobManager, type JobLimits } from "../commands/jobs.ts";
+import { clip } from "../../../plugin-sdk/src/text.ts";
 
 export type ActivitySink = (event: ActivityEvent) => void;
 
@@ -250,8 +251,6 @@ interface IntentSubject {
   };
 }
 
-const clip = (value: string): string => (value.length > 80 ? `${value.slice(0, 79)}…` : value);
-
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
 /** A package tool by its package and tool names, never the model-facing alias, with its role and task when it has them. */
@@ -261,7 +260,10 @@ function pluginIntent(
 ): string {
   const [role, task] = [text(args["role"]), text(args["task"])];
   const name = `${key.packageId} ${key.contributionId.replace(/-tool$/u, "")}`;
-  return clip(`Call ${name}${role === "" ? "" : ` (${role})`}${task === "" ? "" : `: ${task}`}`);
+  return clip(
+    `Call ${name}${role === "" ? "" : ` (${role})`}${task === "" ? "" : `: ${task}`}`,
+    80,
+  );
 }
 
 /** Verb plus target for a call the model gave no intent for. */
@@ -270,17 +272,17 @@ export function derivedIntent(call: IntentSubject): string {
     case "read":
       return `Read ${call.path}`;
     case "search":
-      return `Search ${call.path} for "${clip(call.query ?? "")}"`;
+      return `Search ${call.path} for "${clip(call.query ?? "", 80)}"`;
     case "workspace-search":
-      return `Search the workspace for "${clip(call.input?.query ?? "")}"`;
+      return `Search the workspace for "${clip(call.input?.query ?? "", 80)}"`;
     case "glob":
-      return `List files matching "${clip(call.input?.pattern ?? "")}"`;
+      return `List files matching "${clip(call.input?.pattern ?? "", 80)}"`;
     case "edit":
       return `Edit ${call.path}`;
     case "write":
       return `Write ${call.path}`;
     case "command":
-      return `Run ${clip([basename(call.executable ?? ""), ...(call.argv ?? [])].join(" "))}${call.background === true ? " in the background" : ""}`;
+      return `Run ${clip([basename(call.executable ?? ""), ...(call.argv ?? [])].join(" "), 80)}${call.background === true ? " in the background" : ""}`;
     case "skill-resource":
       return `Read skill resource ${call.skillId}/${call.path}`;
     case "mcp-tool":
@@ -292,7 +294,7 @@ export function derivedIntent(call: IntentSubject): string {
     case "har":
       return `Inspect the HAR capture (${call.args?.op})`;
     case "ask":
-      return `Ask you: ${clip(call.args?.question ?? "")}`;
+      return `Ask you: ${clip(call.args?.question ?? "", 80)}`;
     case "wait":
       return "Wait for background jobs";
     default:

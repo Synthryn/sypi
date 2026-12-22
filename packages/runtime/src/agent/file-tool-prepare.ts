@@ -33,7 +33,9 @@ import {
   REVISION,
   freezeFileTurnValue,
   isModelToolPublished,
+  hasExactKeys,
 } from "./file-turn-core.ts";
+import { isObject } from "./session-tool-definitions.ts";
 
 /** A path starting with @ is a meta address (read, search, write and edit take one): the runtime resolves it, or refuses it with its reason. */
 function validateToolPath(path: string): void {
@@ -393,15 +395,6 @@ const RESERVED_CALL_PREFIXES = [
   "__sypi_generate_content_file_loop_round_",
   "__sypi_chat_completions_file_loop_round_",
 ];
-function isObject(value: ControlValue): value is ControlObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function hasExactKeys(value: ControlObject, keys: readonly string[]): boolean {
-  const actual = Object.keys(value);
-  return actual.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
-}
-
 export function argumentsObject(value: string | ControlObject): ControlObject | undefined {
   let source: string | undefined;
   try {

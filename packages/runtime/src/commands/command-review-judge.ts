@@ -14,11 +14,11 @@ import {
   containsControl,
   hasExactKeys,
   isPlainRecord,
-  isRecord,
   maximumRiskAllows,
   text,
 } from "./command-review-input.ts";
 import { GEMINI_COMMAND_REVIEW_SCHEMA, risk } from "./command-review-schema.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 const MAX_CHAT_RESPONSE_BYTES = 12 * 1024;
 interface ChatReviewerCredential {

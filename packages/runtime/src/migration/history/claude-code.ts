@@ -1,12 +1,12 @@
 import {
   SessionBuilder,
-  isRecord,
   isoOrNull,
   jsonLines,
   str,
   type ImportedPart,
   type ImportedSession,
 } from "./model.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 
 /**
  * Claude Code stores one JSONL file per session under `~/.claude/projects/<project>/<id>.jsonl`.

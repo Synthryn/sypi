@@ -10,11 +10,11 @@ import { approvalDisplayAction, sanitizeCommandOutput } from "../commands/comman
 import type { OwnedCommandResult } from "../commands/process-runner.ts";
 import type { CommandToolCall, CommandToolResult } from "../agent/file-tool-prepare.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import type { AdmittedSubmission, Authorization, CapturedGrant } from "./command-execution.ts";
 import {
   canonicalExecutable,
   checkedRelativePath,
-  isRecord,
   passedCommandEnvironment,
   relativeWithin,
 } from "./command-policy.ts";

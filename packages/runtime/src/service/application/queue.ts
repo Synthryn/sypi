@@ -4,6 +4,7 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
+import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import type {
   JournalQueueReceipt,
   JournalScope,
@@ -18,7 +19,7 @@ import {
   providerBindingIdentity,
   providerBindingFor,
 } from "./provider-binding.ts";
-import { isRecord, controlValue, digest, asJsonFrame, notify } from "./rpc-frames.ts";
+import { controlValue, digest, asJsonFrame, notify } from "./rpc-frames.ts";
 import { admitForSession, initialSession, pauseKey, appendEvent } from "./session-state.ts";
 import { childProgress } from "./child-progress.ts";
 import { childInWindow } from "./child-scope.ts";

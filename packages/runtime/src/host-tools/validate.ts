@@ -5,9 +5,7 @@ import {
 } from "../../../protocol/src/host-tools-contract.ts";
 import { mcpValueReflectsCredential } from "../agent/file-turn-core.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 /**
  * Checks a connection's declared tools. `reserved` are the names the model already has (built-in
@@ -24,7 +22,7 @@ export function parseHostToolDeclarations(
   const seen = new Set<string>();
   return Object.freeze(
     value.map((raw: unknown, index): HostToolDeclaration => {
-      if (!isObject(raw)) throw new TypeError(`host tool #${index + 1} must be an object`);
+      if (!isRecord(raw)) throw new TypeError(`host tool #${index + 1} must be an object`);
       const { name, description, label, parameters } = raw;
       if (typeof name !== "string" || !HOST_TOOL_NAME.test(name))
         throw new TypeError(
@@ -49,7 +47,7 @@ export function parseHostToolDeclarations(
         );
       if (label !== undefined && typeof label !== "string")
         throw new TypeError(`host tool "${name}" label must be text`);
-      if (!isObject(parameters) || parameters["type"] !== "object")
+      if (!isRecord(parameters) || parameters["type"] !== "object")
         throw new TypeError(
           `host tool "${name}" parameters must be a JSON Schema with type "object"`,
         );

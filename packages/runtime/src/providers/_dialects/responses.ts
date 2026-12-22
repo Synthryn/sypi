@@ -4,9 +4,7 @@ import {
   ENCRYPTED_REASONING,
   MAX_STREAM_BYTES,
   ResponsesProtocolError,
-  object,
   protocolError,
-  text,
 } from "./responses-protocol.ts";
 import {
   boundedFrame,
@@ -16,13 +14,8 @@ import {
   validateXaiInput,
   validateXaiTools,
 } from "./responses-request.ts";
-import {
-  SseParser,
-  type StreamState,
-  cancelBody,
-  failureBase,
-  processEvent,
-} from "./responses-stream.ts";
+import { SseParser, type StreamState, failureBase, processEvent } from "./responses-stream.ts";
+import { object, text, cancelBody } from "../_shared/wire-values.ts";
 
 const OPENAI_ENDPOINT = "https://api.openai.com/v1/responses";
 /** V1 compaction endpoint of the OpenAI route; xai, azure, meta and the subscription backend have none. */

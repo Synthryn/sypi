@@ -27,12 +27,12 @@ import {
   type AdmittedSubmission,
   type FileTurnMode,
   TOOL_DEFINITIONS,
-  isObject,
   result,
   suspendedResult,
   toolDefinitionsWithDescriptions,
 } from "./file-turn.ts";
 import { executeTurn } from "./file-turn-execute.ts";
+import { isObject } from "./session-tool-definitions.ts";
 
 /** Runs one admitted message, one complete file-tool batch and one provider continuation. */
 export function runAdmittedResponsesFileTurn(input: {

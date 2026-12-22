@@ -1,5 +1,6 @@
+import { isRecord } from "../../../../../protocol/src/value-guards.ts";
 import { GRANT_ROUTES } from "../../grants.ts";
-import { rpcError, objectParams, controlValue, response, isRecord } from "../rpc-frames.ts";
+import { rpcError, objectParams, controlValue, response } from "../rpc-frames.ts";
 import { commandApprovalTarget, encodeApprovalBinding } from "../approval-encoding.ts";
 import { sessionCommandKey } from "../consent.ts";
 import type { RuntimeContext } from "../context.ts";

@@ -1,5 +1,6 @@
 import { isPluginHostId, isPluginHostJson } from "../../../protocol/src/plugin-host-guards.ts";
 import { type PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import type { ResolvedProfile } from "./resolve.ts";
 
 interface ProfilePluginPackage {
@@ -64,10 +65,6 @@ export function profilePluginSettings(profile: ResolvedProfile): readonly Profil
   return value;
 }
 
-function settingsRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 /** Read only the authenticated package's namespace from an admission, never live settings. */
 export function admittedPackageConfiguration(
   admitted: PluginHostJson,
@@ -77,16 +74,14 @@ export function admittedPackageConfiguration(
 ): PluginHostJson {
   // Accepts an admission snapshot ({ profile, revisions }) or the profile alone.
   const profile =
-    settingsRecord(admitted) && settingsRecord(admitted["profile"])
-      ? admitted["profile"]
-      : admitted;
-  if (!settingsRecord(profile)) return null;
+    isRecord(admitted) && isRecord(admitted["profile"]) ? admitted["profile"] : admitted;
+  if (!isRecord(profile)) return null;
   const sections = profile["sections"];
-  if (!settingsRecord(sections)) return null;
+  if (!isRecord(sections)) return null;
   const section = sections["pluginConfiguration"];
-  if (!settingsRecord(section)) return null;
+  if (!isRecord(section)) return null;
   const values = section["values"];
-  if (!settingsRecord(values)) return null;
+  if (!isRecord(values)) return null;
   const settings = values["hostSettings"] ?? [];
   if (profile["profileId"] !== profileId || !isProfilePluginSettings(settings))
     throw new TypeError("invalid admitted plugin settings");

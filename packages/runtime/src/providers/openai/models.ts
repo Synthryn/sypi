@@ -1,6 +1,7 @@
-import { finiteNumber, record } from "../_shared/limit-windows.ts";
+import { finiteNumber } from "../_shared/limit-windows.ts";
 import type { ProviderModelInfo } from "../_shared/model-info.ts";
 import { openaiSubscription } from "./subscription.ts";
+import { object } from "../_shared/wire-values.ts";
 
 /** The plan's model listing requires a client version; this is the version SyPi identifies as. */
 const CODEX_CLIENT_VERSION = "1.0.0";
@@ -28,18 +29,18 @@ export function codexModelsRequest(
 
 /** Entitled models for the signed-in plan; hidden entries are not offered. */
 export function parseCodexModels(json: unknown): ProviderModelInfo[] | undefined {
-  const raw = record(json);
+  const raw = object(json);
   const entries = raw?.["models"] ?? raw?.["data"];
   if (!Array.isArray(entries)) return undefined;
   const models: ProviderModelInfo[] = [];
   for (const item of entries) {
-    const entry = record(item);
+    const entry = object(item);
     const id = entry?.["slug"] ?? entry?.["id"];
     if (!entry || typeof id !== "string" || !/^[\x21-\x7e]{1,128}$/u.test(id)) continue;
     if (entry["visibility"] === "hide" || entry["visibility"] === "none") continue;
     const levels = Array.isArray(entry["supported_reasoning_levels"])
       ? entry["supported_reasoning_levels"].flatMap((level) => {
-          const effort = typeof level === "string" ? level : record(level)?.["effort"];
+          const effort = typeof level === "string" ? level : object(level)?.["effort"];
           return typeof effort === "string" && /^[a-z]{3,10}$/u.test(effort) ? [effort] : [];
         })
       : [];

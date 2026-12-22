@@ -50,6 +50,7 @@ import {
   freezeFileTurnValue,
   type SelectedModelTool,
   type FileTurnToolResult,
+  hasExactKeys,
 } from "./file-turn-core.ts";
 import { executeFileToolBatch } from "./file-tool-execute.ts";
 import { prepareFileToolBatch, type CommandToolExecutor } from "./file-tool-prepare.ts";
@@ -60,14 +61,9 @@ import {
   type FileTurnMode,
   INITIAL_REQUEST_ID,
   LOOP_REQUEST_PREFIX,
-  isObject,
   result,
 } from "./file-turn.ts";
-
-function hasExactKeys(value: ControlObject, keys: readonly string[]): boolean {
-  const actual = Object.keys(value);
-  return actual.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
-}
+import { isObject } from "./session-tool-definitions.ts";
 
 function responseOutput(response: ResponsesResult): readonly ControlValue[] | undefined {
   const event = response.events.findLast((candidate) => candidate.type === "response.completed");

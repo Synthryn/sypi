@@ -12,10 +12,11 @@ import {
   parseGrantDecision,
   parseProfileGrants,
 } from "./approval-wire.ts";
-import { record, wireParams, resultObject } from "./wire.ts";
+import { wireParams, resultObject } from "./wire.ts";
 import { privateRuntimeCommandSettings } from "./command-wire.ts";
 import type { PeerContext } from "./peer-context.ts";
 import type { RemoteProfilePeerWithTransfer } from "../remote-profile-peer.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 export function approvalMethods(
   ctx: PeerContext,
@@ -125,7 +126,7 @@ export function approvalMethods(
     async reviewApproval(approval, selection) {
       const reply = await call("client.approval.review", { approval, selection });
       if (
-        !record(reply) ||
+        !isRecord(reply) ||
         typeof reply["digest"] !== "string" ||
         typeof reply["review"] !== "string"
       )

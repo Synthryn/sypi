@@ -4,6 +4,7 @@ import { open, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeniedPath } from "../tools/denied-paths.ts";
+import { TREE_SKIP } from "./workspace-directories.ts";
 
 /**
  * Rule files other tools keep in a project, read live and read-only (never written): the text
@@ -41,8 +42,6 @@ const MAX_RULE_TOTAL_BYTES = 96 * 1024;
 const MAX_FOLDER_FILES = 64;
 const MAX_SCAN_ENTRIES = 4_000;
 const MAX_SCAN_DEPTH = 6;
-const SKIP_DIRECTORIES = new Set(["node_modules", "dist", "build", "target", "vendor"]);
-
 interface RuleFileSource {
   /** `rule-file` when included, `rule-file-skipped` when listed but not used. */
   readonly kind: "rule-file" | "rule-file-skipped";
@@ -297,7 +296,7 @@ async function workspaceFiles(root: string): Promise<string[]> {
         if (
           next.depth < MAX_SCAN_DEPTH &&
           !entry.name.startsWith(".") &&
-          !SKIP_DIRECTORIES.has(entry.name)
+          !TREE_SKIP.has(entry.name)
         )
           queue.push({ dir: path, depth: next.depth + 1 });
       } else found.push(path);

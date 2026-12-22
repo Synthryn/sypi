@@ -13,6 +13,7 @@ import {
   COMMAND_REVIEW_POLICY_REVISION,
   risk,
 } from "./command-review-schema.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 const MAX_REVIEW_STATE_BYTES = 48 * 1024;
 const MAX_CONTEXT_ITEMS = 12;
@@ -50,10 +51,6 @@ export class CommandReviewFailure extends Error {
     this.name = "CommandReviewFailure";
     this.reason = reason;
   }
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 export function isPlainRecord(value: unknown): value is Record<string, unknown> {
