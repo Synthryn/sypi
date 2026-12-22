@@ -26,7 +26,7 @@ describe("Model Dialog loading, error and fixed size", () => {
     const m = await mountModels(
       source,
       { models: { catalogHintDismissed: true } },
-      { columns: 120, rows: 30 },
+      { columns: 120, rows: 31 },
     );
     const opening = m.actions.run("model.pick");
     await m.settle();
@@ -73,7 +73,7 @@ describe("Model Dialog loading, error and fixed size", () => {
     const m = await mountModels(
       source,
       { models: { catalogHintDismissed: true } },
-      { columns: 120, rows: 30 },
+      { columns: 120, rows: 31 },
     );
     await m.actions.run("model.pick");
     await m.settle();
