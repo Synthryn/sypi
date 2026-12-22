@@ -1,6 +1,15 @@
-# Database (optional)
+# Database
 
-`@synthryn/sypi-database` is separately installed; core neither imports nor bundles it. It lets the model look at a database and, with your approval, change it. Connections are SQLite files (read with Node's own `node:sqlite`, nothing to install) and Postgres or MySQL servers (through the `psql` and `mysql` command-line clients you already have; nothing is downloaded).
+The plugin lets the model look at a database and, with your approval, change it. Connections are SQLite files (read with Node's own `node:sqlite`, nothing to install) and Postgres or MySQL servers (through the `psql` and `mysql` command-line clients you already have; nothing is downloaded).
+
+## Install
+
+```sh
+sypi --plugin install database
+```
+
+Or open `/plugins` in a session, choose **Database**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

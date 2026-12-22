@@ -19,3 +19,12 @@ vocabulary lives in memory for this run only.
 Limits: SyPi gives a package no view of the draft, so the package cannot underline a typo as you type or
 rewrite it; it works on what you sent. When another package (prompt-suggest word completion) also offers
 words, the newest offer is the one used.
+
+## Install
+
+```sh
+sypi --plugin install spelling
+```
+
+Or open `/plugins` in a session, choose **Spelling**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.

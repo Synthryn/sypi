@@ -1,19 +1,15 @@
-# Session export package
+# Export
 
-Optional, separately installed `@synthryn/sypi-export`; absent from the core artifact and startup. Requires Node.js 22.22.3+, 24.15+ or 26 and the public SyPi SDK at build time; the bundled process has no runtime npm dependencies and makes no network request.
+Adds `/export`, which writes the current session as a self-contained HTML page or Markdown file inside the workspace. It makes no network request.
 
-## Build and install
-
-From a prepared SyPi checkout, run the canonical `pnpm run build` first. Then:
+## Install
 
 ```sh
-cd plugins/export
-pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
-pnpm run build
-pnpm run pack
+sypi --plugin install export
 ```
 
-In SyPi's trusted plugin manager review and approve the absolute path to `sypi-export-0.1.0.tgz` and its SHA-256 digest. No restart is required for install or removal.
+Or open `/plugins` in a session, choose **Export**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Use
 

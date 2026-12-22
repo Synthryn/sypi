@@ -1,4 +1,4 @@
-# Debugger (debugger)
+# Debugger
 
 Debug a program from SyPi through the Debug Adapter Protocol: set breakpoints, run to a stop, step, read the stack and variables, evaluate expressions.
 
@@ -34,6 +34,15 @@ A missing adapter is named in the call's result and in the panel, with how to in
 ```
 
 `command` is looked up on `PATH` (a path with `/` is relative to the workspace), `args` are its arguments, `launch` and `attach` are default request fields merged under the call's own (`program`, `args`, `cwd`, `env`, `stopOnEntry`; `host`/`port` or `pid`). Set `"listen": true` for an adapter that serves DAP on a TCP port it announces (`listening at HOST:PORT`) instead of stdio, like `dlv dap`. Then `debug.launch {adapter: "my-gdb", program}`.
+
+## Install
+
+```sh
+sypi --plugin install debugger
+```
+
+Or open `/plugins` in a session, choose **Debugger**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Consent
 

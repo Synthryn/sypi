@@ -1,10 +1,19 @@
-# Remote hosts (ssh-hosts)
+# SSH hosts
 
 Work on remote machines from SyPi, through the system `ssh` you already have.
 
 - **Tools** (each separately consented by the host, like any plugin tool): `ssh.hosts`, `ssh.exec`,
   `ssh.read`, `ssh.ls`, `ssh.upload`, `ssh.download`.
 - **`/ssh` panel**: your hosts, approval, reachability, added hosts, limits and the most recent commands.
+
+## Install
+
+```sh
+sypi --plugin install ssh-hosts
+```
+
+Or open `/plugins` in a session, choose **SSH hosts**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Hosts
 
@@ -114,12 +123,3 @@ Type `<name> <value>` in the panel's setting box. An empty value resets text set
 - No file upload/download, ssh:// URLs, port forwarding, interactive sessions or `ssh-agent` management.
 - This is full-user-access process code, not a sandbox: an approved host runs whatever command the
   model sends, with your keys. Approve only hosts you would hand to that model.
-
-## Build and install
-
-```
-pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
-pnpm run build && pnpm run pack
-```
-
-Review the resulting `sypi-ssh-hosts-0.1.0.tgz` with the ordinary plugin installer.

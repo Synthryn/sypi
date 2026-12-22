@@ -1,17 +1,15 @@
-# Merge conflicts package
+# Merge conflicts
 
-Optional, separately installed `@synthryn/sypi-merge-conflicts`; absent from the core artifact and startup. Requires Node.js 22.22.3+, 24.15+ or 26, a `git` on `PATH` and the public SyPi SDK at build time; the bundled process has no runtime npm dependencies and makes no network request.
+Finds the files a merge, rebase, cherry-pick or revert left in conflict, shows each conflict side by side and applies your decision. It runs the `git` on your `PATH` and makes no network request.
 
-## Build and install
+## Install
 
 ```sh
-cd plugins/merge-conflicts
-pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
-pnpm run build
-pnpm run pack
+sypi --plugin install merge-conflicts
 ```
 
-In SyPi's trusted plugin manager review and approve the absolute path to `sypi-merge-conflicts-0.1.0.tgz` and its SHA-256 digest. Enable the tools you want for a profile; installation is not a permission grant.
+Or open `/plugins` in a session, choose **Merge conflicts**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it does
 

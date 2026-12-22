@@ -1,6 +1,15 @@
-# Project init (init)
+# Project init
 
 `/init` studies the workspace and drafts the instructions file a coding agent reads before working in it (an `AGENTS.md`-style file). Nothing is written until you approve.
+
+## Install
+
+```sh
+sypi --plugin install init
+```
+
+Or open `/plugins` in a session, choose **Project init**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Use
 

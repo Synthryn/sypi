@@ -1,8 +1,17 @@
-# Loop (optional)
+# Loop
 
-`@synthryn/sypi-loop` is separately installed; core neither imports nor bundles it. `/loop <prompt>` runs a prompt again and
+`/loop <prompt>` runs a prompt again and
 again until a stop condition holds, so you can say "keep checking the deploy" or "keep fixing until the tests pass"
 once and walk away.
+
+## Install
+
+```sh
+sypi --plugin install loop
+```
+
+Or open `/plugins` in a session, choose **Loop**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## `/loop`
 

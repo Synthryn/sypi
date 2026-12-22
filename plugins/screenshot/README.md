@@ -1,8 +1,17 @@
-# Screenshot (optional)
+# Screenshot
 
-`@synthryn/sypi-screenshot` is separately installed; core neither imports nor bundles it. It captures the screen, a
+The plugin captures the screen, a
 window or a region with the capture program your machine already has (nothing is downloaded), saves the
 picture in the package's own data folder and puts it on the message you are writing, so the model sees it.
+
+## Install
+
+```sh
+sypi --plugin install screenshot
+```
+
+Or open `/plugins` in a session, choose **Screenshot**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

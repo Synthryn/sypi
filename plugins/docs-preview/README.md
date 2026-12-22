@@ -1,6 +1,15 @@
-# Docs preview (docs-preview)
+# Docs preview
 
-Reads the workspace's Markdown docs like a web page, and checks their links. `@synthryn/sypi-docs-preview` is separately installed; core neither imports nor bundles it.
+Reads the workspace's Markdown docs like a web page, and checks their links.
+
+## Install
+
+```sh
+sypi --plugin install docs-preview
+```
+
+Or open `/plugins` in a session, choose **Docs preview**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 
@@ -52,10 +61,6 @@ Settings > Plugins tab > Package settings > Docs preview settings; every field i
 
 Files are read only inside the workspace after links are followed; symbolic links are not followed when listing.
 
-## Build
+## Tests
 
-```
-pnpm install --force && rm -f pnpm-lock.yaml && pnpm run build && pnpm run pack
-```
-
-Tests: `TMPDIR=/private/tmp pnpm exec vitest run --config vitest.base.ts --exclude ".cache/**" plugins/docs-preview/test` from the repository root.
+Tests run from the repository root with `pnpm test --files plugins/docs-preview/test/<file>.test.ts`; see CONTRIBUTING.md.

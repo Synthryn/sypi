@@ -1,9 +1,18 @@
-# Port manager (optional)
+# Port manager
 
-`@synthryn/sypi-port-manager` is separately installed; core neither imports nor bundles it. It answers "what is
+The plugin answers "what is
 holding port 3000?" without leaving the conversation: the TCP and UDP ports that listen on your machine, the
 process behind each, and which of them you started from this workspace. Nothing is downloaded; it reads the
 output of the listing commands already on your machine.
+
+## Install
+
+```sh
+sypi --plugin install port-manager
+```
+
+Or open `/plugins` in a session, choose **Port manager**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

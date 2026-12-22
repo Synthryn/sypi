@@ -1,8 +1,17 @@
-# Task runner (optional)
+# Task runner
 
-`@synthryn/sypi-task-runner` is separately installed; core neither imports nor bundles it. It finds the tasks a
+The plugin finds the tasks a
 project already defines, shows them in a `/tasks` panel and lets the agent (or you) run them, in the
 background when they take long.
+
+## Install
+
+```sh
+sypi --plugin install task-runner
+```
+
+Or open `/plugins` in a session, choose **Task runner**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 
@@ -76,12 +85,9 @@ Settings > Plugins tab > Package settings > Task runner settings; every field is
 | `endWithSession`   | `true`  | Stop a session's tasks that are not services when its last client leaves it.                                |
 | `hostJobs`         | `true`  | List running tasks in the host's Jobs tray and `/jobs` viewer, with their output.                           |
 
-## Build and test
+## Tests
 
-```sh
-pnpm install --force && rm -f pnpm-lock.yaml && pnpm run build && pnpm run pack
-TMPDIR=/private/tmp pnpm exec vitest run --config vitest.base.ts --exclude ".cache/**" plugins/task-runner
-```
+Tests run from the repository root with `pnpm test --files plugins/task-runner/test/<file>.test.ts`; see CONTRIBUTING.md.
 
 ## Services
 

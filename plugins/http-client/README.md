@@ -1,10 +1,19 @@
-# HTTP client (optional)
+# HTTP client
 
-`@synthryn/sypi-http-client` is separately installed; core neither imports nor bundles it. It is a small API
+The plugin is a small API
 client for the model and for you: send a request, read the response (status, timing, headers, a
 pretty-printed body), keep requests in collections with per-collection environments, import them from
 `.http` / `.rest` files and curl commands, and compare a response with the one from the previous run.
 It has no model calls and no static or conditional prompt text beyond the tool descriptions.
+
+## Install
+
+```sh
+sypi --plugin install http-client
+```
+
+Or open `/plugins` in a session, choose **HTTP client**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Tools
 
@@ -87,9 +96,6 @@ collection.
 | `userAgent`         | `sypi-http-client` | Sent when a request sets none; empty sends none  |
 | `defaultCollection` | `default`          | Collection used when a call names none           |
 
-## Build and test
+## Tests
 
-```sh
-pnpm install --force && rm -f pnpm-lock.yaml && pnpm run build && pnpm run pack
-TMPDIR=/private/tmp pnpm exec vitest run --config vitest.base.ts --exclude ".cache/**" plugins/http-client
-```
+Tests run from the repository root with `pnpm test --files plugins/http-client/test/<file>.test.ts`; see CONTRIBUTING.md.

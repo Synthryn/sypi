@@ -1,9 +1,18 @@
-# Computer use (optional, macOS)
+# Computer use
 
-`@synthryn/sypi-computer` is separately installed and is not in any bundle; core neither imports nor bundles it. It lets
-the model look at your desktop and, if you allow it, operate it. It uses only tools macOS already has
+The plugin lets
+the model look at your macOS desktop and, if you allow it, operate it. It uses only tools macOS already has
 (`screencapture`, `osascript` with JavaScript for Automation and System Events, `pbcopy`, `pbpaste`, `sips`); nothing
 is downloaded or compiled. On any other platform both tools answer that computer use is only supported on macOS.
+
+## Install
+
+```sh
+sypi --plugin install computer
+```
+
+Or open `/plugins` in a session, choose **Computer use**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Tools
 

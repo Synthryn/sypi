@@ -1,4 +1,4 @@
-# Checkpoints (checkpoints)
+# Checkpoints
 
 Keeps the bytes of every file the agent is about to edit or write, grouped per turn, so you can look at what a turn changed and put it back. Nothing leaves the machine; snapshots live in the package's private data folder, not in your workspace, and need no git.
 
@@ -10,6 +10,15 @@ Keeps the bytes of every file the agent is about to edit or write, grouped per t
 - **Inside a git repository** the panel also points at `git diff` and `git restore -- <path>` (setting `gitHint`); checkpoints are independent of git and cover changes since the agent started editing.
 
 A turn is one agent run. The snapshot is taken in the request hook just before the edit or write, and the result is read at the next model request, which is what a later restore expects to find.
+
+## Install
+
+```sh
+sypi --plugin install checkpoints
+```
+
+Or open `/plugins` in a session, choose **Checkpoints**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Package settings
 

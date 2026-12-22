@@ -1,8 +1,17 @@
-# Prompt Suggest (optional)
+# Prompt Suggest
 
-`@synthryn/sypi-prompt-suggest` is separately installed; core neither imports nor bundles it. After a reply it asks your fast
+After a reply it asks your fast
 model to guess what you will type next and shows the guess as dimmed ghost text in the empty message box. **Tab**
 accepts it into the box (you can edit it before sending); typing anything dismisses it. **Off by default.**
+
+## Install
+
+```sh
+sypi --plugin install prompt-suggest
+```
+
+Or open `/plugins` in a session, choose **Prompt Suggest**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Settings (Settings > Plugins)
 

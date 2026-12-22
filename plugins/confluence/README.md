@@ -1,9 +1,18 @@
-# Confluence (optional)
+# Confluence
 
-`@synthryn/sypi-confluence` is separately installed; core neither imports nor bundles it. It connects SyPi to
+The plugin connects SyPi to
 [Confluence Cloud](https://www.atlassian.com/software/confluence) through its REST APIs (v2 for pages and spaces,
 v1 only for CQL search, which v2 does not have): search pages, list spaces, read a page as Markdown, and create or
 append to a page (each held for your **Post**).
+
+## Install
+
+```sh
+sypi --plugin install confluence
+```
+
+Or open `/plugins` in a session, choose **Confluence**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

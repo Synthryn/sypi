@@ -1,9 +1,18 @@
-# Git graph (optional)
+# Git graph
 
-`@synthryn/sypi-git-graph` is separately installed; core neither imports nor bundles it. It shows a repository's
+The plugin shows a repository's
 history the way a web client does: branch lanes, one row per commit with its short hash, branch and tag
 chips, subject, author and age, and for any commit the files it changed with a diff of each. Nothing is
 downloaded and nothing leaves the machine; it runs the locally installed `git` in the workspace.
+
+## Install
+
+```sh
+sypi --plugin install git-graph
+```
+
+Or open `/plugins` in a session, choose **Git graph**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 
@@ -73,16 +82,3 @@ Set under Settings > Plugins tab > Package settings > Git graph settings; every 
 - A change is a host job that cannot be stopped from the tray: a half-done cherry-pick or revert is worse than
   a finished one. It has a 60-second limit.
 - No timers run at idle: the panel redraws when you act or when a tool changed the repository.
-
-## Build and install
-
-```sh
-cd plugins/git-graph
-pnpm install --force && rm -f pnpm-lock.yaml
-pnpm run build
-pnpm run pack
-```
-
-In SyPi's plugin manager review and approve `sypi-git-graph-0.1.0.tgz` and its SHA-256 digest. Enable the
-tools you want for a profile; installation is not a permission grant. Requires Node.js 22.22.3+, 24.15+ or 26 and a `git` on
-`PATH`.

@@ -1,11 +1,10 @@
-# Search and fetch (optional)
+# Web search and fetch
 
-`@synthryn/sypi-search-fetch` is separately installed; core neither imports nor bundles it.
-It adds the consented model tools `web.fetch` and `web.search`, no model calls,
-no static/conditional prompts, no browser runtime and no default search provider.
-Enabled tool schemas/descriptions and returned text consume model context; disabled
-registrations contribute zero schema/prompt bytes to future requests. In-flight
-requests retain their admitted generation and are never automatically retried.
+Adds the model tools `web.fetch` and `web.search`, each with its own consent.
+
+It makes no model calls, adds no static or conditional prompts, needs no browser and has no default search provider.
+Enabled tool schemas, descriptions and returned text use model context; disabled
+tools add nothing to requests. Requests are never retried automatically.
 
 Search can use several engines per profile, tried in a fallback order you set. DuckDuckGo
 (HTML results) and a self-hosted SearXNG need no key (SearXNG behind a login uses a user name and
@@ -14,15 +13,18 @@ destination. Only AI model/provider login or keys belong in SyPi's
 first-party authentication experience: engine keys live with the network destination, never in
 package settings, and the plugin never sees them.
 
-## Build and install
+## Install
 
-Build core first (`pnpm run build`), then in this directory run
-`pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false`
-and `pnpm run build`. Build dependencies are TypeScript, esbuild, Node types and the
-packed SyPi SDK; the installed process has only the Node runtime dependency.
+```sh
+sypi --plugin install search-fetch
+```
 
-The same unsigned package archive works for every profile. It contains no
-user-specific destinations or provider configuration. After installing, connect each address
+Or open `/plugins` in a session, choose **Web search and fetch**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
+
+## Configure
+
+The plugin contains no user-specific destinations or provider configuration. After installing, connect each address
 once with the palette action **Connect an HTTP API** (it saves a destination and lists it in this
 package's settings), then open **Settings → Plugins → Web search and fetch settings**:
 
@@ -171,15 +173,13 @@ up to 49152); `truncated: true` says the source continued past that cap. Pages w
 heads (some encyclopedia pages put 50 KB of navigation first) may therefore show only their
 header: there is no range or redirect following.
 
-Run `pnpm run pack`, then follow [managed installation](../../docs/plugin-installation.md)
-with `sypi-search-fetch-0.1.0.tgz`. Select each tool explicitly in the profile's
-plugin tool selections. Enable/disable/remove use the ordinary live lifecycle.
+Select each tool explicitly in the profile's plugin tool selections.
 The package requires `host.configuration.v1`; an older host refuses negotiation.
 Each invocation reads only this package's settings from the original admission.
 Later profile edits or switches cannot redirect admitted work. Explicit destination
 revocation still applies. Configuration changes require Save, not repacking,
 reinstallation, or restart. No project file, ambient environment or legacy
-`search-fetch.json` is read. Offline fixtures do not establish live provider support.
+`search-fetch.json` is read.
 
 ## Host authority and bounds
 
@@ -218,11 +218,11 @@ delivery uncertainty keeps the diagnostic and requires reconciliation, never a
 no-effect policy denial or automatic replay. A host-confirmed refusal before any
 request retains `effects: "none"` and does not require reconciliation.
 
-## Alpha scope
+## Scope
 
-Alpha v1 provides search and HTTP retrieval, not browser automation. No browser
+The plugin provides search and HTTP retrieval, not browser automation. No browser
 engine, browser-control backend, browser selector or reserved adapter contract is
 included. Do not install or launch a browser to use these tools. Browser integrations
-remain independently managed third-party MCP choices, outside Alpha acceptance.
+are a separate choice, for example a third-party MCP server.
 JavaScript-only or authenticated pages may be unavailable to ordinary HTTP fetch;
 there is no hidden headless-browser fallback; the only fallback is the engine order you configure.

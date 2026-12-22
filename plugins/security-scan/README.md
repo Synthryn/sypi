@@ -1,4 +1,4 @@
-# Security scan (security-scan)
+# Security scan
 
 Scans the workspace locally and offline. Nothing is downloaded and nothing leaves the machine.
 
@@ -6,6 +6,15 @@ Scans the workspace locally and offline. Nothing is downloaded and nothing leave
 - **Tool** `security.validate` (read-only consent; optional `scan` id, default `latest`): rechecks a stored scan's findings against the current files, each with its own rule at its own file. Every finding becomes `still-present`, `moved` (the rule now matches at another line; the stored line is updated), `fixed` (the rule no longer matches in the file) `file-gone`, or `unchecked` (the file is now a symlink, not a regular file or over the size limit, so it was not rechecked and nothing is claimed about it). The statuses are saved into the stored scan, shown in its summary and in `/findings/<fid>`; the scan's original counts are kept. The rules and limits are the ones the scan used.
 - **`/security`**: scans the workspace and shows a panel grouped by severity, then by finding, with a Scan again button.
 - **Address kind** `@security-scan` (read-only tool `address`): every `/security` run and `security.scan` call is kept in the package's state folder (the newest 20 scans, up to 5000 findings each; the folder is outside the workspace). `@security-scan/scans` lists them, `/scans/<id>` (or `/scans/latest`) is one scan's summary, `/scans/<id>/findings[?severity=&category=&limit=]` and `/findings/<fid>` read the findings, `/scans/<id>/coverage` says which files, rules and limits applied and what is not covered, `/scans/<id>/report` is a Markdown report and `/scans/<id>/sarif` is SARIF 2.1.0. Snippets are masked as in the card.
+
+## Install
+
+```sh
+sypi --plugin install security-scan
+```
+
+Or open `/plugins` in a session, choose **Security scan**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it finds
 

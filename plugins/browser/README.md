@@ -1,8 +1,16 @@
-# Browser (optional)
+# Browser
 
-`@synthryn/sypi-browser` is separately installed; core neither imports nor bundles it. Until it
-is installed there are no browser tools or commands, and uninstalling it removes them
-and stops its browser.
+The plugin gives the agent tools to drive a local browser; removing it removes them
+and stops the browser.
+
+## Install
+
+```sh
+sypi --plugin install browser
+```
+
+Or open `/plugins` in a session, choose **Browser**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Engine
 
@@ -185,10 +193,3 @@ returns are blocked unless the host was already approved.
 - Clicks and drags are real mouse events at the element's centre; hover and drag-and-drop
   between windows are not supported. Clicks inside cross-origin iframes that run in their own
   process are not checked. `networkIdle` ignores WebSocket and event streams.
-
-## Build
-
-Build core first (`pnpm run build`), then in this directory run
-`pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false`,
-`pnpm run build` and `pnpm run pack`. The installed process has only the Node runtime
-dependency.

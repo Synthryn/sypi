@@ -1,6 +1,15 @@
-# Code review (review)
+# Code review
 
 `/review` reviews your code changes with a read-only reviewer model and shows the findings as cards you can act on. Nothing is changed until you choose **Apply suggestion**.
+
+## Install
+
+```sh
+sypi --plugin install review
+```
+
+Or open `/plugins` in a session, choose **Code review**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Use
 

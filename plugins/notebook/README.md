@@ -1,4 +1,4 @@
-# Notebooks (notebook)
+# Notebooks
 
 Read and edit Jupyter notebooks (`.ipynb`, nbformat 4) from SyPi as the cells they are, not as one long JSON blob.
 
@@ -6,6 +6,15 @@ Read and edit Jupyter notebooks (`.ipynb`, nbformat 4) from SyPi as the cells th
 - **Cards**: a read draws as a notebook: each cell is an `In [n]` input (code, rendered Markdown, raw text) with the `Out [n]` block it printed under it, and output pictures inline. An edit asks for approval showing the change as a diff, and its result card shows the diff again.
 
 Nothing is downloaded and the package makes no network request. Paths are workspace-relative; a path (or a link) that leaves the workspace is refused.
+
+## Install
+
+```sh
+sypi --plugin install notebook
+```
+
+Or open `/plugins` in a session, choose **Notebooks**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## notebook.read
 
@@ -63,12 +72,3 @@ Settings > Plugins tab > Package settings > Notebooks settings, as a JSON value 
 An invalid value refuses the call before anything is read.
 
 The card's labels (`In [n]`, `Out [n]`, the cell count and number) are client settings under **Plugins** in SyPi's settings.
-
-## Build and install
-
-```
-pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
-pnpm run build && pnpm run pack
-```
-
-Review the resulting `sypi-notebook-0.1.0.tgz` with the ordinary plugin installer.

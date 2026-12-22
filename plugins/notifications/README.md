@@ -1,52 +1,19 @@
 # Notifications
 
-Optional full-host Node process; not an OS sandbox. Install only deliberately trusted
-bytes. It requests exactly `desktop.submit`, `network.request`, `presentation.publish`,
-`state.read` and `state.write`. There are no model tools, prompt additions, model
+Sends a terminal, desktop or webhook notification when a run finishes, fails or waits for you.
+
+The plugin runs as a full-access Node process, not an OS sandbox: install only bytes you trust. It requests exactly `desktop.submit`, `network.request`, `presentation.publish`,
+`state.read` and `state.write`. It has no model tools, prompt additions, model
 calls, runtime downloads, lifecycle scripts or runtime npm dependencies.
 
-## Build and pack
-
-Build the core archive first with the repository's canonical `pnpm run build`.
-Then in this directory, using a supported, prepared Node.js:
+## Install
 
 ```sh
-pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
-pnpm run build
-pnpm run pack
+sypi --plugin install notifications
 ```
 
-The build typechecks and bundles only the used public `@synthryn/sypi/sdk/*` exports from
-the pinned local core archive. `sypi`, TypeScript and esbuild are build-only inputs;
-the independent archive needs only the already prepared Node runtime, not the core
-application's dependency tree. No workspace membership or root dependency is added.
-`plugin-manifest.json` is the installer's generated single-line JSON copy of
-`sypi-plugin.json`; the metadata reader uses newline-delimited control frames.
-The manifest digest is declarative identity metadata, not the archive checksum;
-review the actual `.tgz` SHA-256 and origin in the install receipt. Unsigned does
-not mean publisher authenticated.
-
-`pnpm run pack` creates the flat, allowlisted tar archive required by the current
-installer; ordinary `npm pack` adds a `package/` prefix and is not installable
-through that route.
-
-The consumer and protocol tests require this preparation order too: core build,
-notification install, notification build, then notification pack. Their selected
-runner closure must include the installed `node_modules/@synthryn/sypi/dist` JavaScript
-identities, not only the root dependencies. Installing alone does not create the
-notification archive consumed by the integration fixtures.
-
-The subagents application tests also install this archive and exercise both child
-terminal outcomes through the real hosts and a consented loopback webhook. Their
-failed-child fixture uses an explicit provider rejection: a transport exception
-has an unknown outcome and must not be relabeled as a failed child.
-
-The runtime process-host factory supplies `SYPI_PLUGIN_PACKAGE` as the JSON
-serialized authenticated `instance.package` (including the reviewed archive
-SHA-256), and `SYPI_PLUGIN_REGISTRY_REVISION` as the registration base revision.
-It launches the staged entry during prepared-generation readiness and validates
-the package's registration against its reviewed manifest before publication.
-The runtime still checks every managed effect; bootstrap identity is not a grant.
+Or open `/plugins` in a session, choose **Notifications**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Preferences and status
 

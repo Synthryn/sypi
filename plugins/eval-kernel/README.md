@@ -1,4 +1,4 @@
-# Code kernels (eval-kernel)
+# Code kernels
 
 Run Python or JavaScript cells from SyPi in a kernel that keeps its variables between cells, like a notebook.
 
@@ -6,6 +6,15 @@ Run Python or JavaScript cells from SyPi in a kernel that keeps its variables be
 - **`/eval` panel**: which kernels run (version, pid, cells, last duration, uptime), the recent cells, a Reset button per kernel and the limits in force.
 
 Nothing is downloaded. Python is the system `python3` (searched on `PATH`, then `/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/snap/bin`); JavaScript is the Node that runs the plugin itself. Either can be pointed elsewhere in the package settings. Without a `python3` the call is refused and says so.
+
+## Install
+
+```sh
+sypi --plugin install eval-kernel
+```
+
+Or open `/plugins` in a session, choose **Code kernels**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Consent
 
@@ -88,12 +97,3 @@ An invalid value refuses the call before any code runs.
 ## Lifetime
 
 Kernels belong to the plugin process. They end when the plugin shuts down, is uninstalled or its runtime stops. Kernels stay in the plugin's process group, so the runtime's reaping of a dead runtime's plugin groups removes them even after a crash, and a kernel also exits when it sees its parent go (a closed channel, or a changed parent pid while a cell runs). Code that starts its own detached daemons is outside this.
-
-## Build and install
-
-```
-pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
-pnpm run build && pnpm run pack
-```
-
-Review the resulting `sypi-eval-kernel-0.1.0.tgz` with the ordinary plugin installer.

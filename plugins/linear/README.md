@@ -1,10 +1,19 @@
-# Linear (optional)
+# Linear
 
-`@synthryn/sypi-linear` is separately installed; core neither imports nor bundles it. It connects SyPi to
+The plugin connects SyPi to
 [Linear](https://linear.app) through its public GraphQL API (`https://api.linear.app/graphql`): search and
 list issues with server-side filters, read one with its comments, create, update and comment (each held for
 your **Post**), see **your issues grouped by state** in a panel and link one to the session you are working
 in.
+
+## Install
+
+```sh
+sypi --plugin install linear
+```
+
+Or open `/plugins` in a session, choose **Linear**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

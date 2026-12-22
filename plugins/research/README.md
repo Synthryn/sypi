@@ -1,9 +1,18 @@
-# Deep research (research)
+# Deep research
 
-`@synthryn/sypi-research` is separately installed; core neither imports nor bundles it. It answers a question that
+The plugin answers a question that
 needs several sources: a planner splits it into sub-questions, read-only researcher children search and
 read the web for them in parallel, the sources are merged and numbered, and you get a cited markdown
 report, drawn in a panel and saved to the package's data folder.
+
+## Install
+
+```sh
+sypi --plugin install research
+```
+
+Or open `/plugins` in a session, choose **Deep research**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 
@@ -86,9 +95,6 @@ Settings > Plugins tab > Package settings > Deep research settings; every field 
 
 The model's own call can lower `depth`, `breadth` and `maxSources` for one question.
 
-## Build and test
+## Tests
 
-```sh
-pnpm install --force && rm -f pnpm-lock.yaml && pnpm run build && pnpm run pack
-TMPDIR=/private/tmp pnpm exec vitest run --config vitest.base.ts --exclude ".cache/**" plugins/research
-```
+Tests run from the repository root with `pnpm test --files plugins/research/test/<file>.test.ts`; see CONTRIBUTING.md.

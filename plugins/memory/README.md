@@ -1,6 +1,6 @@
-# Profile memory
+# Memory
 
-Optional Alpha package; not a core dependency. Build core first with `pnpm run build`, then in `plugins/memory` run `pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false`, `pnpm run build`, and `pnpm run pack`. Install `sypi-memory-0.1.0.tgz` from the Plugins page after reviewing its digest, tools and permissions. This package requires Node.js 22.22.3+, 24.15+ or 26.
+Stores notes that persist across sessions in a profile, and recalls them for you and the model.
 
 Enable the package and explicitly select its tools in the profile editor. Installation alone adds no model tools. Unselected/disabled tools add no schemas, descriptions or prompts to provider requests. No runtime dependencies or static instructions are added, and no network call is made unless you turn on semantic recall (below), which talks only to an embedding server on this machine by default. The only model requests are a reflection you ask for (below); the only added request text is auto-recall's, which is off until you turn it on.
 
@@ -40,3 +40,12 @@ Restart and approved digest replacement retain the stable state namespace and da
 Address kind: `@memory` lists this profile's memories and `@memory/<id>` reads one with its source, as text. It is a read-only tool (`address`) with the same consent as the other lookups, reads only the admitted profile's store and exists only while the package is enabled.
 
 Review list: with `reviewMined` (on by default) a lesson found by auto-learn is not saved at once. `/memory-review` lists what waits (up to 32, oldest dropped), `/memory-accept <id|all>` saves it as a memory, `/memory-reject <id|all>` turns it down. Nothing waiting is recalled or searched. With `reviewMined: false` lessons are saved straight away.
+
+## Install
+
+```sh
+sypi --plugin install memory
+```
+
+Or open `/plugins` in a session, choose **Memory**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.

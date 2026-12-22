@@ -1,9 +1,18 @@
-# GitHub (optional)
+# GitHub
 
-`@synthryn/sypi-github` is separately installed; core neither imports nor bundles it. It connects SyPi to
+The plugin connects SyPi to
 GitHub or a GitHub Enterprise server: issues, pull requests (with checks and review comments),
 Actions runs and logs, code search and releases, with a pull request card in the session panel. It
 has no model calls, no static or conditional prompt text.
+
+## Install
+
+```sh
+sypi --plugin install github
+```
+
+Or open `/plugins` in a session, choose **GitHub**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 
@@ -127,6 +136,4 @@ any card is shown, naming the exact URL to add (for example `…/repos/acme/app/
 - Code search needs a login (GitHub refuses it anonymously). Anonymous reads of public repositories
   work through a token-less destination, with GitHub's low rate limit.
 
-Build as for the other packages: `pnpm install --force && rm -f pnpm-lock.yaml && pnpm run build && pnpm run pack`
-in this directory. Offline fixtures (hand-written from the documented API shapes) cover every call.
-They do not establish compatibility with every GitHub Enterprise release.
+Compatibility with every GitHub Enterprise release is not guaranteed. Tests run from the repository root with `pnpm test --files plugins/github/test/<file>.test.ts`; see CONTRIBUTING.md.

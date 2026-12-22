@@ -1,9 +1,18 @@
-# Stream rules (optional)
+# Stream rules
 
-`@synthryn/sypi-stream-rules` is separately installed; core neither imports nor bundles it. You write
+You write
 declarative rules that watch what the model says and what it calls, and the plugin reacts: it reminds
 the model, holds a call until you answered, or stops the turn. `/rules` shows every rule with how often it
 fired in this session.
+
+## Install
+
+```sh
+sypi --plugin install stream-rules
+```
+
+Or open `/plugins` in a session, choose **Stream rules**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 
@@ -126,7 +135,3 @@ Invalid settings are refused as a whole and `/rules` says why; until fixed no ru
 - The host does not hand `todo` calls to request hooks, so a rule cannot require "a todo call" to have
   happened; it can only react to the mention.
 - A matched reply is judged once; later requests that still contain it do not stop again.
-
-## Install
-
-Install `sypi-stream-rules-0.1.0.tgz` (see [managed installation](../../docs/plugin-installation.md)).

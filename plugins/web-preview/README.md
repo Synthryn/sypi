@@ -1,9 +1,18 @@
-# Web preview (optional)
+# Web preview
 
-`@synthryn/sypi-web-preview` is separately installed; core neither imports nor bundles it. It is for web app work:
+The plugin is for web app work:
 it starts the project's dev server, waits until it listens, shows its address, status, recent log and
 errors in a panel, takes screenshots of the running app at phone, tablet and desktop sizes, and ends the
 server when you stop it. Nothing is downloaded and nothing leaves the machine.
+
+## Install
+
+```sh
+sypi --plugin install web-preview
+```
+
+Or open `/plugins` in a session, choose **Web preview**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

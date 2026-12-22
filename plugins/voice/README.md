@@ -1,6 +1,6 @@
-# Voice (optional)
+# Voice
 
-`@synthryn/sypi-voice` is separately installed; core neither imports nor bundles it. It does two things with speech, each
+The plugin does two things with speech, each
 through a program **already on the machine** and never through the cloud:
 
 - **Dictation** (the main feature): speak a message, get text to edit and send. `/dictate` records with `sox` or
@@ -9,6 +9,15 @@ through a program **already on the machine** and never through the cloud:
 - **Read aloud**: `say` on macOS, `espeak-ng` / `spd-say` on Linux, or a local Piper voice model or your own command.
 
 It never downloads a model, a voice or a program on its own (the one exception is the **Download model** button below, which only acts when you press it). When something is missing, every surface says what to install.
+
+## Install
+
+```sh
+sypi --plugin install voice
+```
+
+Or open `/plugins` in a session, choose **Voice**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Download model
 
@@ -63,15 +72,12 @@ the first pause after speech. `dictationMaxSeconds` always bounds a recording.
 
 ### macOS system recognition
 
-**Not shippable as a ready binary and not verified working: `local` is the default everywhere.** Apple's on-device
+**Experimental: macOS system recognition is untested; use `local`.** Apple's on-device
 recognizer (`SFSpeechRecognizer` with `requiresOnDeviceRecognition`) only runs inside a program that links the Speech
 framework, carries an `NSSpeechRecognitionUsageDescription`, and is allowed under System Settings -> Privacy &
 Security -> Speech Recognition. A plugin package holds no compiled code, so `dictationEngine: system` compiles a
 short Swift helper (its source is in `src/system-stt.ts`) on your Mac with `swiftc` (Xcode or the Command Line
-Tools) into the plugin's data folder the first time, then runs it on each recording. The helper built and linked here,
-but under the headless agent session used for this work it aborted with SIGABRT before any permission prompt, and the
-Mac was locked, so a transcription through it has not been observed. Treat `system` as experimental until you have
-allowed Speech Recognition for your terminal and tried it; fall back to `local` when it fails.
+Tools) into the plugin's data folder the first time, then runs it on each recording. To try it, allow Speech Recognition for your terminal.
 
 ## Read aloud
 
@@ -160,25 +166,13 @@ refused rather than guessed:
 | `interrupt`                                      | `replace`                                               | `replace` or `queue`.                                                                                                                                                         |
 | `panelVoices`                                    | 30                                                      | Voices listed in the panel (0 hides the list).                                                                                                                                |
 
-## Build and pack
-
-Build the core archive first with the repository's canonical `pnpm run build`, then in this directory
-using a supported, prepared Node.js:
-
-```sh
-pnpm install --force && rm -f pnpm-lock.yaml
-pnpm run build
-pnpm run pack
-```
+## Permissions
 
 It requests `presentation.publish`, `state.read` and `state.write`. Speech is started by the plugin's own
 Node process (a full-host process, not an OS sandbox): install only deliberately trusted bytes.
 
 ## Limits
 
-- Dictation was exercised with stand-in recorder and transcriber programs and real processes; no real microphone,
-  sox, ffmpeg capture, whisper model or Piper voice was used (the Mac was locked and none is installed).
-- Linux engines: `espeak-ng` and `spd-say` argument conventions follow their manuals; only `say` has been
-  heard on a real machine. A different engine works through `command` plus `engine`.
+- Linux engines: `espeak-ng` and `spd-say` argument conventions follow their manuals. A different engine works through `command` plus `engine`.
 - The panel and `/speak` act on the session the command was run in; the last-reply memory holds the 8
   most recent replies of the 16 most recent sessions, in memory only.

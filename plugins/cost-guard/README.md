@@ -1,4 +1,4 @@
-# Cost guard (cost-guard)
+# Cost guard
 
 Counts what every model request costs and refuses the next one once a budget is used up. Nothing leaves the machine: the spend ledger is one small file in the package's private data folder.
 
@@ -9,6 +9,15 @@ Counts what every model request costs and refuses the next one once a budget is 
 - **Raise limit** (a button in the panel, or `/budget raise`): adds `raiseAmount` and `raiseTokens` to every limit for that one session, so the stop lifts for it and no other.
 
 A request that is already running is never cut off: the count is exact after each finished provider call, so a limit can be passed by at most one request.
+
+## Install
+
+```sh
+sypi --plugin install cost-guard
+```
+
+Or open `/plugins` in a session, choose **Cost guard**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Where the cost comes from
 

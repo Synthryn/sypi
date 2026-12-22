@@ -1,9 +1,18 @@
-# Terraform (optional)
+# Terraform
 
-`@synthryn/sypi-terraform` is separately installed; core neither imports nor bundles it. It works through the
+The plugin works through the
 `terraform` or `tofu` program already on your machine (nothing is downloaded) so the agent and you can
 plan a directory, review what changes, check it and apply exactly what was reviewed, with every apply
 asked about first.
+
+## Install
+
+```sh
+sypi --plugin install terraform
+```
+
+Or open `/plugins` in a session, choose **Terraform**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

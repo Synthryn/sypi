@@ -1,8 +1,17 @@
-# GitLab (optional)
+# GitLab
 
-`@synthryn/sypi-gitlab` is separately installed; core neither imports nor bundles it. It connects SyPi to
+The plugin connects SyPi to
 [GitLab](https://gitlab.com) (gitlab.com or your own server) through the REST API v4: merge requests, issues
 and pipelines of a project, and comments and job retries that wait for your **Post**.
+
+## Install
+
+```sh
+sypi --plugin install gitlab
+```
+
+Or open `/plugins` in a session, choose **GitLab**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

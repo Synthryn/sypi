@@ -24,6 +24,15 @@ Files are read from `<workspace>/.sypi/tools/*.tool.json` and `~/.sypi/tools/*.t
 - `timeoutSeconds`: default 30, at most 60. The session ends a nested command 120 s after it is admitted, and your approval of the command waits inside that time, so half is kept for it. Approving later than that cancels the command before it starts.
 - At most 32 tools, 8 KiB a file, and the first 48 `*.tool.json` files of each folder are read (the rest are one error). A file that is too large, a link, not plain JSON or not a valid definition is listed with its reason in `custom.list` and the others still load. Links are never followed.
 
+## Install
+
+```sh
+sypi --plugin install custom-tools
+```
+
+Or open `/plugins` in a session, choose **Custom tools**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
+
 ## Tools
 
 - `custom.list`: read-only; the tools found, their schemas and any refused file. The model calls it before `custom.run`.

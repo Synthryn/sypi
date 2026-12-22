@@ -1,9 +1,18 @@
-# Library docs (optional)
+# Library docs
 
-`@synthryn/sypi-docs-lookup` is separately installed; core neither imports nor bundles it. It gives the model
+The plugin gives the model
 current documentation for the libraries your workspace uses, at the version you have installed, instead
 of what it remembers from training. It has no model calls and no static or conditional prompt text
 beyond the tool descriptions.
+
+## Install
+
+```sh
+sypi --plugin install docs-lookup
+```
+
+Or open `/plugins` in a session, choose **Library docs**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Tools
 
@@ -75,7 +84,6 @@ message and copy the source path (when the client runs package buttons), reload,
 | `localFileBytes`                                                         | 262144                | Bytes read from one local file                                   |
 | `cacheMaxBytes` / `cacheMaxEntries` / `cacheTtlHours` / `timeoutSeconds` | 2 MB / 200 / 168 / 20 | Cache size, entries, freshness; time one request may take        |
 
-## Build and install
+## Tests
 
-Build core first (`pnpm run build`), then here: `pnpm install --force && rm -f pnpm-lock.yaml &&
-pnpm run build && pnpm run pack`. Tests: `pnpm exec vitest run --config vitest.base.ts plugins/docs-lookup`.
+Tests run from the repository root with `pnpm test --files plugins/docs-lookup/test/<file>.test.ts`; see CONTRIBUTING.md.

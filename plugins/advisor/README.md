@@ -1,8 +1,17 @@
-# Advisor (optional)
+# Advisor
 
-`@synthryn/sypi-advisor` is separately installed; core neither imports nor bundles it. It gives the main agent a
+The plugin gives the main agent a
 second opinion from a **separately configured model**: a bounded summary of the current turn goes to the
 advisor, the advice comes back as a card for you and as context for the main agent.
+
+## Install
+
+```sh
+sypi --plugin install advisor
+```
+
+Or open `/plugins` in a session, choose **Advisor**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 
@@ -44,7 +53,7 @@ question plus summary plus advice) per session (default 60 000); past it the adv
 
 ## Configure
 
-1. Install `sypi-advisor-0.1.0.tgz` (see [managed installation](../../docs/plugin-installation.md)).
+1. Install the plugin (see [Install](#install)).
 2. Pick the advisor model. The package never chooses a provider; you bind one as a **child role** in the
    profile (`pluginConfiguration.local.hostChildWork.roles`), one entry per contribution:
 
@@ -93,6 +102,4 @@ advice the card shows.
 - A held call is a refusal the model sees as a policy denial; the instruction that explains it arrives with
   the next request. If `advisor.consult` is not selected for the model, auto mode cannot be satisfied.
 
-Build: `pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false && pnpm run build &&
-pnpm run pack` in this directory. Tests: `plugins/advisor/test/*.test.ts` (unit tests plus a real runtime
-run with a scripted main agent and a scripted advisor model; they need the packed `.tgz`).
+Tests run from the repository root with `pnpm test --files plugins/advisor/test/<file>.test.ts`; see CONTRIBUTING.md.

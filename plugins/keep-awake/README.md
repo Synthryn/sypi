@@ -1,8 +1,17 @@
-# Keep Awake (optional)
+# Keep Awake
 
-`@synthryn/sypi-keep-awake` is separately installed; core neither imports nor bundles it. While SyPi is working on a run it keeps
+While SyPi is working on a run it keeps
 the computer from going to sleep, so a long task is not cut short when you walk away. It adds no command and no prompt
 text, and **does nothing until you turn it on**.
+
+## Install
+
+```sh
+sypi --plugin install keep-awake
+```
+
+Or open `/plugins` in a session, choose **Keep Awake**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Setting (Settings > Plugins)
 

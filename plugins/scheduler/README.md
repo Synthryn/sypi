@@ -1,9 +1,18 @@
-# Scheduler (optional)
+# Scheduler
 
-`@synthryn/sypi-scheduler` is separately installed; core neither imports nor bundles it. It runs prompts and shows
+The plugin runs prompts and shows
 reminders at times you choose: once (`in 20m`, `at 9am`, `2026-12-24 8:00`) or repeatedly (`every 2h`,
 `every weekday 9:00`, or a cron expression). It adds no prompt text and makes no model call until a scheduled
 prompt is due.
+
+## Install
+
+```sh
+sypi --plugin install scheduler
+```
+
+Or open `/plugins` in a session, choose **Scheduler**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## `/schedule` (aliases `/cron`, `/remind`)
 

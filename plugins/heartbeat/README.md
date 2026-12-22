@@ -1,9 +1,18 @@
-# Heartbeat (optional)
+# Heartbeat
 
-`@synthryn/sypi-heartbeat` is separately installed; core neither imports nor bundles it. It makes SyPi check in on its own:
+The plugin makes SyPi check in on its own:
 every so often the agent works through a checklist you wrote and you hear about it **only when something needs
 you**. A check-in that finds nothing is recorded in the panel and costs you no attention. It adds no prompt text to
 your own turns and makes no model call until a check-in is due.
+
+## Install
+
+```sh
+sypi --plugin install heartbeat
+```
+
+Or open `/plugins` in a session, choose **Heartbeat**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## `/heartbeat`
 

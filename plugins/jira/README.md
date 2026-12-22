@@ -1,8 +1,17 @@
-# Jira (optional)
+# Jira
 
-`@synthryn/sypi-jira` is separately installed; core neither imports nor bundles it. It connects SyPi to Jira through the REST
+The plugin connects SyPi to Jira through the REST
 API: **Jira Cloud** (`*.atlassian.net`, REST v3) and **Jira Data Center / Server** (REST v2). Read your issues, search
 by JQL, move them through their workflow, comment, create issues and link one to the session you are working in.
+
+## Install
+
+```sh
+sypi --plugin install jira
+```
+
+Or open `/plugins` in a session, choose **Jira**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 
@@ -96,8 +105,7 @@ Profile editor, **Settings → Plugins → Package settings**, as a JSON value f
 
 ## Limits
 
-- Fixtures in the tests follow the shapes Jira's REST references document; no live site was available when this was
-  written, so a Data Center version that differs from them may need a fix.
+- A Jira Data Center version whose REST responses differ from Jira's documented shapes may not work.
 - Cloud descriptions and comments are Atlassian documents: they are shown as markdown (headings, emphasis, links, lists,
   code, quotes, tables, mentions; media as `[attachment]`) and written as documents from markdown paragraphs, headings,
   bullet and numbered lists, code blocks, bold, inline code and links. Data Center text is wiki markup: shown as markdown

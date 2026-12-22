@@ -2,6 +2,15 @@
 
 One tool, `run`, takes a small JavaScript program that calls the session's other tools (built-in, MCP and other packages') so the model can sequence, branch, loop and parallelize calls and return only what it needs.
 
+## Install
+
+```sh
+sypi --plugin install codemode
+```
+
+Or open `/plugins` in a session, choose **Code mode**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
+
 ## Trust model
 
 The package asks for two host capabilities, shown at install review:
@@ -17,4 +26,4 @@ Parsed with acorn (a build-time dependency, bundled), then run by an owned inter
 
 Settings: time limit, most tool calls, largest result, calls at once, catalog size.
 
-Build and test: `pnpm run build` here, then `pnpm exec vitest run --config vitest.base.ts plugins/codemode/test`.
+Tests run from the repository root with `pnpm test --files plugins/codemode/test/<file>.test.ts`; see CONTRIBUTING.md.

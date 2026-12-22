@@ -1,18 +1,19 @@
 # Subagents
 
-Separately installed `@synthryn/sypi-subagents`; absent from the core artifact and default prompt. It declares `/delegate`, the `delegate-tool` and `delegate-apply` model tools (per-tool consent), and a portable session-panel status view. It has no runtime package dependencies beyond the user-provided Node 22 runtime; SDK code is bundled at build time. Child provider calls, context bytes and token cost depend on the chosen role/task and are not zero or known in advance.
+Adds `/delegate` and model tools that run child agents with their own roles and apply their changes.
 
-## Build and install
+It declares the `delegate-tool` and `delegate-apply` model tools (per-tool consent) and a status view in the session panel. It has no runtime package dependencies beyond Node. Child provider calls, context bytes and token cost depend on the chosen role and task, and are not known in advance.
 
-From the repository root, run the canonical `pnpm run build`. Then in `plugins/subagents`:
+Installing grants no child authority. Disabling lets existing work finish before switching, and cancel-and-disable cascades Stop. Session and child receipts are retained.
+
+## Install
 
 ```sh
-pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
-pnpm run build
-pnpm run pack
+sypi --plugin install subagents
 ```
 
-Review and approve `sypi-subagents-0.1.0.tgz` through SyPi's managed package installation UI. Installation does not grant child authority. Enable/disable/remove uses the ordinary managed package lifecycle; disabling drains existing work before switching, and cancel-and-disable cascades Stop. Session and child receipts are retained; no arbitrary code-unload claim is made.
+Or open `/plugins` in a session, choose **Subagents**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Configure roles
 
@@ -79,11 +80,6 @@ The portable panel reports current invocation status and results. The host queue
 - `subagents.directorMode` (off) adds coordination guidance to the `delegate-tool` description.
 - `subagents.autoApprove` (off) skips the tool approval for `delegate-tool`, `agent-message`, `agent-revive` and `agent-collect`; each helper is model-billed. `delegate-apply` and any tool that asks on every call always ask.
 
-## Focused tests
+## Tests
 
-After building and packing this package, write the prepared input list and use the root canonical runner:
-
-```sh
-node scripts/test-inputs.mjs .cache/external-inputs.json --plugins
-node scripts/test.mjs --process-scope group --files plugins/subagents/test/application.test.ts --external-inputs .cache/external-inputs.json --deadline-ms 120000
-```
+Tests run from the repository root with `pnpm test --files plugins/subagents/test/<file>.test.ts`; see CONTRIBUTING.md.

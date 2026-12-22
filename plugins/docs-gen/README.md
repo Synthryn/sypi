@@ -1,10 +1,19 @@
-# Documentation generator (optional)
+# Documentation generator
 
-`@synthryn/sypi-docs-gen` is separately installed; core neither imports nor bundles it. It drafts documentation
+The plugin drafts documentation
 from what the repository already says: a README, doc comments for exported symbols that lack them, a
 changelog entry from the staged diff, and an architecture overview of a folder. Every draft is a diff in
 the panel; nothing is written until you approve that file in the host's approval dock. It makes no model
 calls and adds no prompt text beyond the two tool descriptions.
+
+## Install
+
+```sh
+sypi --plugin install docs-gen
+```
+
+Or open `/plugins` in a session, choose **Documentation generator**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## `/docs-gen` (aliases `/gendocs`, `/document`)
 
@@ -100,10 +109,3 @@ Every field is optional (Settings > Plugins tab > Package settings > Documentati
 - `explain` follows imports in TypeScript/JavaScript (relative), Python (relative and top-level modules) and
   Rust (`mod`, `use crate::`); Go files are listed with their package comment but not linked.
 - The explain table lists the first 60 files; the rest are counted.
-
-## Build
-
-```sh
-pnpm --dir plugins/docs-gen build   # tsc + esbuild bundle + plugin-manifest.json
-pnpm --dir plugins/docs-gen pack    # sypi-docs-gen-0.1.0.tgz
-```

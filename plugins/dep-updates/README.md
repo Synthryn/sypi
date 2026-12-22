@@ -1,8 +1,17 @@
-# Dependency updates (optional)
+# Dependency updates
 
-`@synthryn/sypi-dep-updates` is separately installed; core neither imports nor bundles it. It shows which of a
+The plugin shows which of a
 project's dependencies are behind, how big each step is, where to read what changed and whether the audit
 knows a security problem, and it upgrades one with the project's own package manager, after you approve it.
+
+## Install
+
+```sh
+sypi --plugin install dep-updates
+```
+
+Or open `/plugins` in a session, choose **Dependency updates**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 
@@ -126,9 +135,6 @@ Settings > Plugins tab > Package settings > Dependency updates settings; every f
 
 Default `askPrompt`: `Upgrade {name} ({ecosystem}) from {current} to {latest}: read its changelog, make the {jump} upgrade, fix what breaks and run the tests.`
 
-## Build and test
+## Tests
 
-```sh
-pnpm install --force && rm -f pnpm-lock.yaml && pnpm run build && pnpm run pack
-TMPDIR=/private/tmp pnpm exec vitest run --config vitest.base.ts --exclude ".cache/**" plugins/dep-updates   # from the repository root
-```
+Tests run from the repository root with `pnpm test --files plugins/dep-updates/test/<file>.test.ts`; see CONTRIBUTING.md.

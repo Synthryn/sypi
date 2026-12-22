@@ -1,6 +1,15 @@
-# Note vaults (vault)
+# Note vaults
 
 Reads and writes folders of Markdown notes (Obsidian-style vaults) as the `@vault` address. Optional: it is in no default bundle. Nothing leaves the machine.
+
+## Install
+
+```sh
+sypi --plugin install vault
+```
+
+Or open `/plugins` in a session, choose **Note vaults**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Package settings
 

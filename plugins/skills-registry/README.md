@@ -1,9 +1,18 @@
-# Skills registry (optional)
+# Skills
 
-`@synthryn/sypi-skills-registry` is separately installed; core neither imports nor bundles it. It finds,
+The plugin finds,
 installs, updates and removes skills (folders with a `SKILL.md`) from a git repository or a local
 folder, and lets the model draft a new skill for you to review. It has no model calls, no static
 or conditional prompt text and no default source.
+
+## Install
+
+```sh
+sypi --plugin install skills-registry
+```
+
+Or open `/plugins` in a session, choose **Skills**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Commands
 
@@ -110,11 +119,6 @@ All settings are optional. In Settings, go to: Plugins tab > Package settings > 
 - `sshCommand`: replaces `ssh -o BatchMode=yes` for git over ssh. The plugin does not inherit your
   environment, so an agent socket is not visible; name a key here if your key needs no passphrase.
 
-## Build
+## Tests
 
-```
-pnpm install && pnpm run build && pnpm run pack
-```
-
-Tests: `TMPDIR=/private/tmp pnpm exec vitest run --config vitest.base.ts plugins/skills-registry/test/`
-(needs `git`; the packaged-plugin test needs `pnpm run build && pnpm run pack` first).
+Tests run from the repository root with `pnpm test --files plugins/skills-registry/test/<file>.test.ts`; see CONTRIBUTING.md.

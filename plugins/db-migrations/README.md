@@ -1,9 +1,18 @@
-# Database migrations (optional)
+# Database migrations
 
-`@synthryn/sypi-db-migrations` is separately installed; core neither imports nor bundles it. It finds the migration
+The plugin finds the migration
 tool a project uses from its files, shows the migrations in the order they run with their applied or pending
 state and the SQL (or code) of each, and creates, applies or rolls back migrations with the project's own tool,
 after you approve it. A production-looking database is refused unless you confirm.
+
+## Install
+
+```sh
+sypi --plugin install db-migrations
+```
+
+Or open `/plugins` in a session, choose **Database migrations**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

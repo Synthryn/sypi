@@ -1,19 +1,23 @@
-# Optional code intelligence
+# Code intelligence
 
-This separately installed package adds eighteen individually consented model tools (a nineteenth, `code.ask`, only when its setting is on):
+Gives the model language-server tools: diagnostics, definitions, references, rename, structural search and rewrite, and more.
+
+It adds eighteen individually consented model tools (a nineteenth, `code.ask`, only when its setting is on):
 `code.diagnostics`, `code.definition`, `code.references`, `code.hover`, `code.implementation`,
 `code.type-definition`, `code.actions`, `code.rename`, `code.rename-apply`, `code.apply-action`,
 `code.rename-file`, `code.symbols`, `code.servers`, `code.outline`, `code.ask`, `code.ast-edit`, `code.ast-search`,
-`code.ast-rewrite` and `code.ast-rewrite-apply`. Core does not include this package or its
-TypeScript dependency. Installation does not select tools or grant invocation.
+`code.ast-rewrite` and `code.ast-rewrite-apply`. Installation does not select tools or grant invocation.
 
-## Build and install
+## Install
 
-Build core first (`pnpm run build` at the repository root). In this directory run
-`pnpm install --ignore-workspace --ignore-scripts --lockfile=false`, then
-`pnpm run build` and `pnpm run pack`. Review the resulting
-`sypi-code-intelligence-0.1.0.tgz` with the ordinary user plugin installer.
-Enable it and select the desired tools in the profile.
+```sh
+sypi --plugin install code-intelligence
+```
+
+Or open `/plugins` in a session, choose **Code intelligence**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
+
+## Servers and TypeScript
 
 External server commands are read only from `code-intelligence.json` in the
 trusted runtime state directory, outside installed package contents. The host
@@ -64,23 +68,23 @@ accepts an optional file; symbols takes `query`. Definition, references, hover, 
 type definition, code actions and rename take file and a position. Rename also takes `name`.
 
 Every successful result is `{ "json": "..." }`, containing JSON language-service
-results. Rename and AST refactors return proposals only, never direct writes.
+results. `code.rename` returns a proposal only, never a direct write.
 TypeScript proposals contain `file`, `start`, `length`, `oldText`, `newText`.
 Apply them using the host's ordinary core `edit` tool, with its **separate managed
 file-edit consent**. Re-read before applying a stale proposal; invocation consent
 is not edit consent. External rename returns the server's LSP WorkspaceEdit;
-resource operations (create, rename or delete a file) are not executed. AST edit without `refactor`/`action` lists
-available language-service refactors for `position`/`end`; pass a listed pair to
-obtain edits. Refactors that create new files are refused; only edits to existing
-workspace files can be proposed. This is not arbitrary AST pattern replacement.
+resource operations (create, rename or delete a file) are not executed.
+
+`code.ast-edit` is listed but always refuses: AST refactors such as extract function or constant are not
+available with the TypeScript 7 compiler, and other languages are not supported. Use `code.rename`, or
+`code.actions` for the language server's fixes and organize imports.
 
 ## Versioned edits and server cards
 
 External `didOpen` versions follow the saved content (never a fixed number), and a
 rename answer computed for a different document version, or after a named file changed
 on disk, is rejected as `Stale:` rather than returned; the server stays up and the
-caller requests again. Bundled TypeScript proposals are likewise checked against the
-text the service analysed. Language coverage is limited to servers with an admitted
+caller requests again. Language coverage is limited to servers with an admitted
 card in `cards/`; other languages are candidates only.
 
 ## Limits and trust
@@ -93,7 +97,8 @@ workspace, including symlinks. Project compiler resolution can read outside it.
 Process supervision covers the owned POSIX group, not descendants that explicitly
 escape into another session. Unavailable reconciliation is a cleanup error.
 
-Only saved files are supported; no editor-buffer synchronization or file watcher.
+Only saved files are supported; no editor-buffer synchronization. There is no file watcher unless `diagnosticsOnWrite` or
+`diagnosticsOnEdit` is on (see below).
 Restart the package after changing project configuration/file membership.
 TypeScript symbols cap at 100; results over 24,000 UTF-8 bytes fail explicitly
 instead of silently truncating edits. External server capabilities differ:
@@ -106,7 +111,7 @@ does not promise atomic multi-file edits. `code.rename` and AST edits never writ
 
 ## Structural search
 
-`code.ast-search` finds code by shape using the bundled TypeScript parser (read-only,
+`code.ast-search` finds code by shape using the downloaded TypeScript compiler (read-only,
 no server). It returns at most `maxResults` matches; `skip` passes over earlier ones, and a cut result says
 which `skip` value gives the next page. The pattern is ordinary code in which `$NAME` matches any one node (a
 repeated name must match equal text) and `$$$NAME` matches zero or more list items
@@ -127,9 +132,8 @@ server is consulted for structural search.
 The `languages` package setting (default `typescript,javascript`) chooses the languages structural
 search and rewrite work on. Beyond those two, `python`, `go`, `rust`, `java`, `c`, `cpp`, `bash`,
 `json`, `yaml`, `toml`, `css`, `html` and `markdown` use tree-sitter WebAssembly grammars through
-the optional `web-tree-sitter` runtime (an optional dependency, added to `dist/node_modules` by
-`CODE_INTELLIGENCE_TREE_SITTER=1 pnpm build`; without it these languages report the runtime as
-unavailable). A grammar is not shipped: the first use asks once (address, size and SHA-256 are shown),
+the optional `web-tree-sitter` runtime. The default build does not include it, and these
+languages then report the runtime as unavailable. A grammar is not shipped: the first use asks once (address, size and SHA-256 are shown),
 downloads it, checks it against the checksum pinned in `src/grammars.ts` and keeps it in the package's
 `grammars/` data folder; a mismatching download is discarded. Without consent nothing is fetched.
 Set `language` per call (`py`, `golang`, `rs`, `sh`, `yml`, `md` also work); files are chosen by
@@ -174,12 +178,12 @@ the largest file read and `snippetLines` (10, 0–50) the lines shown per match.
 `code.outline` (`file`) returns a table (`line`, `kind`, `signature`) of a file's functions, classes, interfaces,
 enums, types, constants and members: signatures only, bodies left out, members indented under their owner. The
 `outlineLanguages` setting (default `typescript,javascript,python,go,rust,java,c`) names the languages it reads; any
-other file, and files over `maxFileBytes`, are refused. TypeScript and JavaScript use the bundled parser. Python, Go,
+other file, and files over `maxFileBytes`, are refused. TypeScript and JavaScript are parsed by the downloaded TypeScript compiler. Python, Go,
 Rust, Java and C use a declaration scanner in this package: it masks comments and strings, follows braces (indentation
 for Python) and reads each declaration's head. It has no dependencies and works offline, where tree-sitter would add
 wasm grammars to the archive; the cost is that it is heuristic, not a syntax tree. A member written on the same line as
-its container's opening brace (`trait T { fn f(); }`) is not listed. `code.ast-search`, `code.ast-rewrite` and
-`code.ast-edit` stay TypeScript and JavaScript only. `outlineMaxSymbols` (100, 1-200) bounds the rows; the result
+its container's opening brace (`trait T { fn f(); }`) is not listed. `code.ast-search` and `code.ast-rewrite` have
+their own list, the `languages` setting (see More languages). `outlineMaxSymbols` (100, 1-200) bounds the rows; the result
 still counts every declaration and says when it is truncated.
 
 With `outlineOnRead` on (off by default) a read of a file of `outlineOnReadMinBytes` (20000) or more adds that file's
@@ -227,7 +231,7 @@ compares each file with what its previous check of that file saw (same severity 
 what is new; `summary` reads "No new diagnostics" when nothing is. Call once with `onlyNew: false` before editing to
 record the baseline; without a baseline every finding is new. The memory lives in the package process. A file that
 cannot be checked (outside the workspace, unsupported language, server unavailable) fails the whole call with the file
-named. The slash command and transcript rendering belong to the client; this package never runs by itself after an edit.
+named. The slash command and transcript rendering belong to the client; by default this package does not run by itself after an edit (the settings below change that).
 
 ### After the agent's own edits
 
@@ -250,7 +254,7 @@ recursive watcher, each top-level folder is watched on its own, so a `node_modul
 reported before for that file in the session; off repeats a changed file's errors every time.
 `diagnosticsSubagentEdits` (on) also checks what a subagent changed, for that subagent's next request; the host
 reports a subagent's finished calls like the main run's. `diagnosticsBudgetMs` (3000, 200-4000) bounds the wait; a file
-not checked in time, in a language with no server (TypeScript and JavaScript use the bundled service; add
+not checked in time, in a language with no server (TypeScript and JavaScript use the downloaded compiler; add
 `serverPresets` for others) or that failed is skipped silently. The note arrives with the next request, not inside the
 tool result. These settings add no hook before a tool call: reads still run in parallel and no write or edit is
 refused because of them.
@@ -278,7 +282,7 @@ approval like any write, and the agent is told "Repaired syntax at file:line". A
 breaks or cannot be written is rejected and the break is reported with its location for the agent to fix. One attempt
 per edit; a valid edit, a language without a checker, or the setting off makes no model call.
 
-TypeScript and JavaScript are parsed by the bundled compiler. Other languages use their tree-sitter grammar when it is
+TypeScript and JavaScript are parsed by the downloaded compiler. Other languages use their tree-sitter grammar when it is
 already cached (never downloaded for this) and otherwise the bracket scanner, which finds only unbalanced brackets.
 While the setting is on, the hook before calls makes reads run one at a time and the host refuses a write or edit over
 8192 characters, as with `outlineOnRead`.
@@ -318,7 +322,7 @@ restarts. `serverPrompt` (on by default) turns that offer off: with it off only 
 `servers` file can start a server. Checks that run by themselves (the after-edit notes, `/diagnostics`)
 never ask: they use a server only if it is listed or you already agreed in this session, and skip the file
 otherwise. Declining refuses the request and starts nothing. Presets add convenience only: the cards still
-mark these servers as candidates, and only the TypeScript service is bundled.
+mark these servers as candidates, and TypeScript and JavaScript use the compiler downloaded from `/diagnostics` instead.
 
 Project servers: `localBinaries` (on by default) looks in the workspace's `node_modules/.bin`, `.venv/bin`,
 `venv/bin` and `vendor/bin` before the machine-wide folders, so the server matches the repository's own
@@ -342,8 +346,7 @@ and `code.diagnostics` with `files` use for these languages.
 ## Hover, implementations, code actions, rename and file moves
 
 `code.hover`, `code.implementation`, `code.type-definition` and `code.actions` are read-only and use the position
-arguments above (TypeScript and JavaScript use the bundled service, except `code.actions`: use `code.ast-edit`
-there). Hover returns text (cut at 8000 characters); the other two return matches like definition.
+arguments above. Hover returns text (cut at 8000 characters); the other two return matches like definition.
 `code.actions` lists the language server's actions as a numbered table (`#`, kind, title); the server is sent the
 diagnostics on that line so its quick fixes appear.
 
@@ -358,7 +361,7 @@ since the server answered is refused):
 - `code.rename-file` (`file` and `to`, inside the workspace and not existing) asks the server (`workspace/willRenameFiles`)
   for the import edits, asks the person to confirm the move, writes the edits one approved diff at a time, and moves
   the file only when every edit was written. A server that offers no file-rename edits just moves the file after the
-  confirmation. TypeScript and JavaScript use the bundled service for the edits.
+  confirmation.
 
 Limits: the move itself is not a host effect, so it happens inside this package after that confirmation rather than
 through a host write; server resource operations in an edit are refused; command-only actions are not run.
@@ -367,13 +370,12 @@ through a host write; server resource operations in an edit are refused; command
 
 `repoMap` (off by default) adds one instruction to each request of the main run: the most-imported TypeScript and
 JavaScript files of the workspace with their exported symbols, ranked by how many files import them and cut to
-`repoMapBudget` tokens (1000, 200–8000; about four bytes per token). It is read with the bundled parser from at most
+`repoMapBudget` tokens (1000, 200–8000; about four bytes per token). It is read with the downloaded TypeScript compiler from at most
 1500 files within three seconds, cached for a minute, and never sent by this package anywhere but into the request.
 
 ## Results
 
 Every tool returns a typed result the client draws as a card, never a JSON string: hover is text, implementations and type definitions are matches, code actions a numbered table, the edit tools a summary of what was written or refused, diagnostics are a
 table (file, line, severity, message) sorted by file, definition and references are matches at their
-lines, symbols are a file tree, `code.ast-edit` lists refactors as a table, and `code.rename` and
-`code.ast-edit` proposals are a diff plus the exact edits (`path`, `start`, `length`, `oldText`,
+lines, symbols are a file tree, and `code.rename` proposals are a diff plus the exact edits (`path`, `start`, `length`, `oldText`,
 `newText`) to apply through the managed edit tool. The diff may be shortened; the edits never are.

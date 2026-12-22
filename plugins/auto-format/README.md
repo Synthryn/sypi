@@ -1,8 +1,17 @@
-# Auto-format (optional)
+# Auto-format
 
-`@synthryn/sypi-auto-format` is separately installed; core neither imports nor bundles it. After the agent edits or
+After the agent edits or
 writes a file it runs **your project's formatter** on that file and tells the agent what the formatter
 changed, so the agent's next edit starts from the file as it now is.
+
+## Install
+
+```sh
+sypi --plugin install auto-format
+```
+
+Or open `/plugins` in a session, choose **Auto-format**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 
@@ -89,12 +98,3 @@ and no diff. Files of a child run are formatted at that run's own next request.
   file in its own tool result; the following request has the note.
 - `/format` paths are separated by spaces, so a path with a space needs the model tool.
 - State (what is waiting to be formatted, the recent runs shown in the panel) is in memory and ends with the plugin process.
-
-## Build and install
-
-```
-pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
-pnpm run build && pnpm run pack
-```
-
-Review the resulting `sypi-auto-format-0.1.0.tgz` with the ordinary plugin installer.

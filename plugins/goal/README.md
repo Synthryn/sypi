@@ -1,18 +1,17 @@
 # Goal
 
-Independent optional package for SyPi, host protocol 1.1, Node.js 22.22.3+, 24.15+ or 26. No runtime dependencies beyond Node and SyPi. The core does not install, load or prompt for this package.
+Keeps the agent working toward a goal you set, across turns, until it is done, paused, blocked or out of budget.
 
-## Build and install
+After installing, select the `goal-checkpoint` and `goal-complete` tools in the profile so the agent can report progress and finish the goal. Removing the plugin withdraws its command, view, hooks and tools without deleting conversations or saved goal state.
 
-From a prepared SyPi checkout, run the canonical `pnpm run build`, then in `plugins/goal`:
+## Install
 
 ```sh
-pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
-pnpm run build
-pnpm run pack
+sypi --plugin install goal
 ```
 
-Use the Plugins page to review and install `sypi-goal-0.1.0.tgz`, then enable its command and session-panel view. Select the `goal-checkpoint` and `goal-complete` tools in the profile so the agent can report progress and finish the goal. Removal withdraws the command, view, hooks and tools without deleting conversations or saved goal state.
+Or open `/plugins` in a session, choose **Goal**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Use
 

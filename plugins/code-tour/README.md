@@ -1,9 +1,18 @@
-# Code tour (optional)
+# Code tour
 
-`@synthryn/sypi-code-tour` is separately installed; core neither imports nor bundles it. It plays guided
+The plugin plays guided
 walkthroughs of a codebase: a tour is a list of steps, each a file, a line range, a title and a markdown
 note, and the panel shows one step at a time with the code beside the explanation. The agent can write
 tours for you. It makes no model calls and adds no prompt text beyond the tool description.
+
+## Install
+
+```sh
+sypi --plugin install code-tour
+```
+
+Or open `/plugins` in a session, choose **Code tour**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## `/tour-code` (aliases `/walkthrough`, `/ct`)
 
@@ -75,7 +84,6 @@ steps and why, so the model fixes them. The write goes through the host's approv
 | `showDots`, `showProgress`            | true                       | The dots row and the progress bar               |
 | `nextLabel`, `backLabel`, `openLabel` | Next, Back, Open in editor | Button words                                    |
 
-## Build
+## Tests
 
-`npm run build` bundles `dist/main.js` and writes `plugin-manifest.json`; `npm run pack` makes
-`sypi-code-tour-0.1.0.tgz`. Tests: `plugins/code-tour/test/` (run by `npm test`).
+Tests run from the repository root with `pnpm test --files plugins/code-tour/test/<file>.test.ts`; see CONTRIBUTING.md.

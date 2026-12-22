@@ -1,11 +1,20 @@
-# Discord (optional)
+# Discord
 
-`@synthryn/sypi-discord` is separately installed; core neither imports nor bundles it. It connects SyPi to
+The plugin connects SyPi to
 [Discord](https://discord.com) through the REST API (`https://discord.com/api/v10`) with a **bot token**: see the
 channels and active threads your bot can read, read a channel or a thread, and post, reply or share a summary or
 a code block — each send held for your **Post**. It is also a **two-way channel**: direct messages and mentions from the
 Discord users you list reach the agent, its answers come back to Discord, and you can approve a file or command from
 Discord (see [Talk to the agent from Discord](#talk-to-the-agent-from-discord)).
+
+## Install
+
+```sh
+sypi --plugin install discord
+```
+
+Or open `/plugins` in a session, choose **Discord**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

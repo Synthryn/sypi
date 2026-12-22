@@ -1,6 +1,15 @@
-# Kubernetes (optional)
+# Kubernetes
 
-`@synthryn/sypi-kubernetes` is separately installed; core neither imports nor bundles it. It lets the model look at a cluster and, with your approval on every call, change it. It runs the `kubectl` you already have (nothing is downloaded), with the kubeconfig and credentials kubectl already uses.
+The plugin lets the model look at a cluster and, with your approval on every call, change it. It runs the `kubectl` you already have (nothing is downloaded), with the kubeconfig and credentials kubectl already uses.
+
+## Install
+
+```sh
+sypi --plugin install kubernetes
+```
+
+Or open `/plugins` in a session, choose **Kubernetes**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

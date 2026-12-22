@@ -6,6 +6,15 @@ Keeps secret values out of what is sent to the model provider. Off until `enable
 - When the model uses a placeholder in a tool call (command arguments, paths, search text, edit and write content), the real value is put back before the tool runs.
 - The transcript you read still shows the real values; only the provider-bound request is changed.
 
+## Install
+
+```sh
+sypi --plugin install secrets
+```
+
+Or open `/plugins` in a session, choose **Secrets**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
+
 ## Package settings
 
 | Setting       | Meaning                                                                                                                                                                                   | Default |

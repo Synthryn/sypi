@@ -1,9 +1,18 @@
-# Containers (optional)
+# Containers
 
-`@synthryn/sypi-containers` is separately installed; core neither imports nor bundles it. It works through the
+The plugin works through the
 container command line client already on your machine (`docker`, `podman` or `nerdctl`, found on `PATH`;
 nothing is downloaded) so the agent and you can see what runs, read logs, and start, stop or rebuild things,
 with every change asked about first.
+
+## Install
+
+```sh
+sypi --plugin install containers
+```
+
+Or open `/plugins` in a session, choose **Containers**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

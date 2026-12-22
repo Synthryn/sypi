@@ -1,12 +1,21 @@
-# Shell hooks (optional)
+# Shell hooks
 
-`@synthryn/sypi-shell-hooks` is separately installed; core neither imports nor bundles it. You list shell
+You list shell
 commands, and the plugin runs them when something happens in a session: before a tool call (to allow or
 refuse it), after a call (to lint or check what it did and tell the model), when you send a prompt (to add
 context or block it) and when a turn ends (a notification, a test run). `/hooks` lists every hook with
 whether it may run and how its last run ended.
 
 Nothing runs until you write a hook **and grant it**.
+
+## Install
+
+```sh
+sypi --plugin install shell-hooks
+```
+
+Or open `/plugins` in a session, choose **Shell hooks**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

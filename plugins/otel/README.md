@@ -1,8 +1,17 @@
-# OpenTelemetry export (otel)
+# OpenTelemetry export
 
 Sends how SyPi runs as OpenTelemetry **traces and metrics** over OTLP/HTTP JSON to a collector you choose: Grafana, Honeycomb, Datadog's OTLP intake, an OpenTelemetry Collector, Jaeger. For teams that want to see model cost, speed and tool use of their agents next to everything else they run.
 
 Nothing is sent until you connect a collector, and **no message text, tool argument, command, file path or tool output is ever exported**. The plugin only wakes when the runtime reports something, sends when a run ends, and never keeps a timer at idle.
+
+## Install
+
+```sh
+sypi --plugin install otel
+```
+
+Or open `/plugins` in a session, choose **OpenTelemetry export**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Connect a collector
 

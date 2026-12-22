@@ -1,9 +1,8 @@
-# Reader formats (optional)
+# Reader formats
 
-`@synthryn/sypi-reader-formats` is separately installed; core neither imports nor bundles it.
-PDFs are read by the core `read` tool (settings `pdf.*`), not here. It gives the model bounded, structured, read-only access to files that are not plain
+Gives the model bounded, structured, read-only access to files that are not plain
 text. It needs no network, no native module, no download and no capability beyond the
-per-tool `tool.invoke` consent.
+per-tool `tool.invoke` consent. PDFs are read by the core `read` tool (settings `pdf.*`), not by this plugin.
 
 | Tool            | What it does                                                                                                                                                                                                                                                                                                                                                                          |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -12,6 +11,15 @@ per-tool `tool.invoke` consent.
 | `archive.read`  | One text entry (at most 16000 bytes) read without extracting anything to disk. Binary entries are refused.                                                                                                                                                                                                                                                                            |
 | `sqlite.query`  | One `SELECT`/`WITH` statement or `PRAGMA table_info(table)` against a database opened read-only, at most 128 rows. Without `sql` it lists tables, views and columns.                                                                                                                                                                                                                  |
 | `json.query`    | A jq-like path over a JSON or JSON Lines file: `.a.b[0]`, `["odd key"]`, `[-1]`, `[2:5]`, `[*]`, then one of `\| length`, `\| keys`, `\| type`. `offset` pages through long results.                                                                                                                                                                                                  |
+
+## Install
+
+```sh
+sypi --plugin install reader-formats
+```
+
+Or open `/plugins` in a session, choose **Reader formats**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Settings
 
@@ -56,12 +64,4 @@ bytes (the host also caps arrays at 128 items); whatever was cut sets `truncated
   after 8 seconds. If `node:sqlite` is missing the tool says so and refuses.
 - Failures carry `effects: "none"`; nothing is written anywhere.
 
-## Build and install
-
-Build core first (`pnpm run build`), then in this directory run
-`pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false`,
-`pnpm run build` and `pnpm run pack`, then follow
-[managed installation](../../docs/plugin-installation.md) with
-`sypi-reader-formats-0.1.0.tgz`. Select each tool explicitly in the profile's plugin
-tool selections; every tool has its own consent. Disabled tools add no schema or
-prompt bytes to future requests.
+Select each tool explicitly in the profile's plugin tool selections; every tool has its own consent. Disabled tools add no schema or prompt bytes to future requests.

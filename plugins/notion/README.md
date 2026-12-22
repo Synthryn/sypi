@@ -1,9 +1,18 @@
-# Notion (optional)
+# Notion
 
-`@synthryn/sypi-notion` is separately installed; core neither imports nor bundles it. It connects SyPi to
+The plugin connects SyPi to
 [Notion](https://www.notion.so) through its public REST API (`https://api.notion.com`, version `2022-06-28`,
 pinned in every request): search pages and databases, read a page as Markdown, query a database with a
 simple filter, and append to or create a page (each held for your **Post**).
+
+## Install
+
+```sh
+sypi --plugin install notion
+```
+
+Or open `/plugins` in a session, choose **Notion**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 
@@ -44,8 +53,8 @@ any network effect. Search and database queries are `POST` requests but only rea
 
 A write tool never sends on its own. It looks up the page (or the database's title property), converts the
 Markdown to Notion blocks, then **stages** the change: the panel shows `Approve: <action>` with the target,
-the block count and the Markdown, and the tool call waits for you. **Post** sends exactly the previewed
-request(s); **Discard** (or no answer before the call's deadline) sends nothing and tells the model so. Each
+the block count and a preview of the Markdown limited to 1,500 characters, and the tool call waits for you.
+**Post** sends the whole staged change, including any text beyond the preview; **Discard** (or no answer before the call's deadline) sends nothing and tells the model so. Each
 write tool also asks the host for consent on every call. The panel's own drafts stage the same card.
 
 A proposal no destination covers is refused before anything is shown. Long text goes out in several requests

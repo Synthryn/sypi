@@ -1,4 +1,4 @@
-# Autoresearch (ALPHA)
+# Autoresearch
 
 A metric-driven experiment loop. You give a goal, a benchmark command and a metric; the model proposes
 changes, the benchmark scores them, and only improvements are kept.
@@ -19,6 +19,15 @@ Set the benchmark, metric and caps in the package settings:
 | Most iterations   | agent steps per experiment                                                                                                                             | 10      |
 | Most minutes      | wall time per experiment                                                                                                                               | 30      |
 | Benchmark timeout | seconds per benchmark run                                                                                                                              | 300     |
+
+## Install
+
+```sh
+sypi --plugin install autoresearch
+```
+
+Or open `/plugins` in a session, choose **Autoresearch**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Safety
 

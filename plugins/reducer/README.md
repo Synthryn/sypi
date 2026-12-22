@@ -1,23 +1,23 @@
-# Optional output reducer
+# Reducer
 
-`@synthryn/sypi-reducer` provides deterministic, failure-first projections of retained core
-`read`, `search`, and `command` results on user-admitted turns. It does not select
-another loop/provider, execute user code, summarize with a model, or retry tasks.
+Shortens long `read`, `search` and `command` results before the model sees them, keeping failures first. The full result stays retrievable.
 
-Build the canonical host first (`pnpm run build`), then in `plugins/reducer`:
+The projections are deterministic: the plugin does not select another loop or provider, execute code, summarize with a model or retry tasks.
 
-```sh
-pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
-pnpm run build
-pnpm run pack
-```
-
-Review and install `sypi-reducer-0.1.0.tgz` through the trusted plugin installer.
-Enable it for the desired profile. Enabled `tool.after_result` hooks are captured
+Enabled `tool.after_result` hooks are captured
 at admission; `pluginConfiguration.hostExecutionOrder` chooses package priority,
 then stable package identity resolves ties. The first supporting projector wins;
 a failure uses a bounded ordinary view. Live disable withdraws future admissions;
 existing admitted generations drain under the ordinary plugin lifecycle.
+
+## Install
+
+```sh
+sypi --plugin install reducer
+```
+
+Or open `/plugins` in a session, choose **Reducer**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Per-tool settings
 
@@ -109,30 +109,6 @@ protection. This package adds no permanent pin or duplicate archive. Existing
 original control-frame/storage limits still apply. Results without an authorized
 retained original, extension/MCP outputs, and independently admitted child runs
 are not reduced by this package.
-
-## Offline comparison
-
-Use the existing fixture with the same packed host and 32-KiB versioned input:
-
-```sh
-SYPI_PACKED_ROOT=/absolute/extracted/package \
-SYPI_TOOL_OUTPUT_WARMUPS=0 SYPI_TOOL_OUTPUT_REPEATS=1 \
-node --test --test-concurrency=1 tests/unit/bench/tool-output-workload.test.mjs
-```
-
-Repeat with `SYPI_REDUCER_PACKAGE=/absolute/sypi-reducer-0.1.0.tgz`. The fixture
-explicitly reviews/installs the package and simulates exact human read consent;
-it retains byte reconstruction, source-deletion stability, revocation/no-replay,
-and acquisition-cancellation assertions. Reports measure serialized request
-bytes and elapsed time, not provider tokens, dollars or real-model quality.
-
-To qualify explicitly selected model retrieval offline, also set
-`SYPI_REDUCER_RETRIEVE=1`. This seeds a fixture profile selecting only
-`original-read`, approves its exact tool invocation, removes the producer before
-retrieval, and checks that the model receives 8192 exact stored bytes without a
-producer replay. The ordinary comparison leaves the retrieval tool unselected
-and asserts that installation alone does not expose it. The shared fixture also
-checks that live grant revocation refuses subsequent user original reads.
 
 ## Which commands are reduced
 

@@ -1,11 +1,20 @@
-# API mock (optional)
+# API mock
 
-`@synthryn/sypi-api-mock` is separately installed; core neither imports nor bundles it. It serves a local mock HTTP
+The plugin serves a local mock HTTP
 server from an OpenAPI 3 or Swagger 2 spec of your workspace (json or yaml), so a client you are building (or
 the agent) can call the API before it exists, and shows every request the mock answered.
 
 The server runs as a job in the Jobs tray (the tray's stop ends it), listens on `127.0.0.1` only unless the
 `host` setting says otherwise, and stops when the plugin process ends. It never writes a file in your project.
+
+## Install
+
+```sh
+sypi --plugin install api-mock
+```
+
+Or open `/plugins` in a session, choose **API mock**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

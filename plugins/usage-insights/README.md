@@ -1,6 +1,15 @@
-# Usage insights (usage-insights)
+# Usage insights
 
 Records how you use SyPi, on this machine only, and shows it in `/insights`: tokens, cost, speed, tools and approvals by day, model and project. Nothing leaves the machine and nothing is timed at idle: the plugin only wakes when the runtime reports something, and it counts it.
+
+## Install
+
+```sh
+sypi --plugin install usage-insights
+```
+
+Or open `/plugins` in a session, choose **Usage insights**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What is recorded
 

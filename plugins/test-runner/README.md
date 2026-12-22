@@ -1,8 +1,17 @@
-# Test runner (optional)
+# Test runner
 
-`@synthryn/sypi-test-runner` is separately installed; core neither imports nor bundles it. It runs **your project's own
+The plugin runs **your project's own
 tests**, reads the result and gives it back as a tree of files, suites and tests, with each failure's message,
 location and expected-against-actual diff.
+
+## Install
+
+```sh
+sypi --plugin install test-runner
+```
+
+Or open `/plugins` in a session, choose **Test runner**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 
@@ -90,12 +99,3 @@ Settings > Plugins tab > Package settings > Test runner settings, as a JSON valu
 - Expected-against-actual is read from messages that name both sides (chai/vitest, jest, pytest `assert a == b`, node
   assert, Rust `assert_eq!`, Go `got/want` and testify). Other failures show their message as printed.
 - The last run is kept in the package's data folder, so a restart still knows what failed; earlier runs are one line.
-
-## Build and install
-
-```
-pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
-pnpm run build && pnpm run pack
-```
-
-Review the resulting `sypi-test-runner-0.1.0.tgz` with the ordinary plugin installer.

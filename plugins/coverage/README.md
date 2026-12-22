@@ -1,9 +1,18 @@
-# Coverage (optional)
+# Coverage
 
-`@synthryn/sypi-coverage` is separately installed; core neither imports nor bundles it. It reads the test coverage
+The plugin reads the test coverage
 report your tools already write, shows which lines your tests do not run, and lets the agent write tests
 for exactly those lines. It only reads: the one thing it can start is the command you configure, and that
 runs as a job in the Jobs tray.
+
+## Install
+
+```sh
+sypi --plugin install coverage
+```
+
+Or open `/plugins` in a session, choose **Coverage**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

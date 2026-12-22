@@ -1,10 +1,19 @@
-# API specs (optional)
+# API specs
 
-`@synthryn/sypi-openapi` is separately installed; core neither imports nor bundles it. It reads the OpenAPI 3.x and
+The plugin reads the OpenAPI 3.x and
 Swagger 2 specs of your workspace (json or yaml), or one from a URL you have approved, so you and the agent can
 answer "which endpoint does this?" without pasting a spec into the chat. It never writes a file in your
 project. The model's tools only read; a request is sent only from the panel's **Try it** form, to an address you
 connected, after you approve the exact request on a card.
+
+## Install
+
+```sh
+sypi --plugin install openapi
+```
+
+Or open `/plugins` in a session, choose **API specs**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## What it adds
 

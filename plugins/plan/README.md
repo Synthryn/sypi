@@ -1,19 +1,17 @@
-# Plan mode, planning checklist and change review
+# Plan
 
-Optional, separately installed `@synthryn/sypi-plan`; absent from the core artifact and startup. Requires Node.js 22.22.3+, 24.15+ or 26 and the public SyPi SDK at build time; the bundled process has no runtime npm dependencies. It registers two request hooks (`model.before_request`, `tool.before_effect`) and a settle hook (`run.before_settle`) that do nothing while plan mode is off, one model tool (`submit`), and no provider, loop or reviewer.
+Adds plan mode, a planning checklist and a change review: `/plan` holds edits and commands until you approve a plan.
 
-## Build and install
+Its hooks (`model.before_request`, `tool.before_effect`, `run.before_settle`) do nothing while plan mode is off. It adds one model tool (`submit`) and has no runtime npm dependencies.
 
-From a prepared SyPi checkout, run the canonical `pnpm run build` first. Then:
+## Install
 
 ```sh
-cd plugins/plan
-pnpm install --offline --ignore-workspace --ignore-scripts --lockfile=false
-pnpm run build
-pnpm run pack
+sypi --plugin install plan
 ```
 
-In SyPi's trusted plugin manager review and approve the absolute path to `sypi-plan-0.1.0.tgz` and its SHA-256 digest. Review the declared runtime, capabilities and impact before installation. Enable for the desired profile; installation is not a permission grant. No restart is required for install or removal.
+Or open `/plugins` in a session, choose **Plan**, review it and press **Install**. Installing grants nothing by
+itself: tools and commands ask for consent. Enable, disable or remove the plugin from `/plugins`.
 
 ## Plan mode
 
