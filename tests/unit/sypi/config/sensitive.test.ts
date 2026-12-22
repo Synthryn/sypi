@@ -71,6 +71,13 @@ const MUST_EXCLUDE_PROJECT = [
   "approvals.moreLabel",
   "approvals.scopeLabel",
   "studio.exportDirectory",
+  "onboarding.grantsSandbox",
+  "onboarding.grantsConfirm",
+  "usage.savedResets",
+  "savedResets.autoSpendAfterMinutes",
+  "savedResets.keepInReserve",
+  "savedResets.salvageExpiring",
+  "savedResets.spendBeforeExpiryHours",
 ];
 
 /** A key that ends like this names a program, a place or a protection; it is flagged or reviewed below. */
@@ -88,6 +95,8 @@ const REVIEWED_SAFE = [
   "onboarding.importSecrets",
   "prompts.newCommand",
   "prompts.editCommand",
+  // A switch that only offers /fast; the user still has to run it.
+  "models.fastCommand",
 ];
 
 describe("sensitive settings", () => {

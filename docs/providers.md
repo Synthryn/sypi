@@ -656,16 +656,17 @@ an empty list for a model turns failover off for it. The failure kinds, account 
 `usage.savedResets` (off) shows the saved rate-limit resets of each Anthropic and OpenAI Codex
 subscription account in `/usage`; `/usage reset` spends one after you confirm. This uses the
 providers' unofficial endpoints. On top of it, these settings spend or announce resets for you.
-They apply to every account that has saved resets, and all spending is off by default:
+They apply to every account that has saved resets, and all spending is off by default. A project
+file cannot turn on saved resets or a spend:
 
-| Setting                               | Default | Meaning                                                                                          |
-| ------------------------------------- | ------- | ------------------------------------------------------------------------------------------------ |
-| `usage.resets.autoSpendAfterMinutes`  | 0 (off) | Spend one reset of an account whose usage limit has blocked it this many minutes, once per block |
-| `usage.resets.keepInReserve`          | 0       | Resets per account that the automatic spend after a block leaves alone (a notice says so)        |
-| `usage.resets.salvageExpiring`        | false   | Spend a reset that expires within `spendBeforeExpiryHours`, ignoring the reserve                 |
-| `usage.resets.spendBeforeExpiryHours` | 6       | How close to expiry, in hours, expiry salvage spends a reset                                     |
-| `usage.resets.notifyBeforeExpiry`     | true    | Post a notice, once per reset, before it expires                                                 |
-| `usage.resets.expiryNoticeHours`      | 24      | How many hours before expiry the notice appears                                                  |
+| Setting                              | Default | Meaning                                                                                          |
+| ------------------------------------ | ------- | ------------------------------------------------------------------------------------------------ |
+| `savedResets.autoSpendAfterMinutes`  | 0 (off) | Spend one reset of an account whose usage limit has blocked it this many minutes, once per block |
+| `savedResets.keepInReserve`          | 0       | Resets per account that the automatic spend after a block leaves alone (a notice says so)        |
+| `savedResets.salvageExpiring`        | false   | Spend a reset that expires within `spendBeforeExpiryHours`, ignoring the reserve                 |
+| `savedResets.spendBeforeExpiryHours` | 6       | How close to expiry, in hours, expiry salvage spends a reset                                     |
+| `savedResets.notifyBeforeExpiry`     | true    | Post a notice, once per reset, before it expires                                                 |
+| `savedResets.expiryNoticeHours`      | 24      | How many hours before expiry the notice appears                                                  |
 
 An automatic spend picks the reset for the blocked window that expires first. Resets are read
 every 30 minutes while `usage.savedResets` is on, so the expiry notice and salvage are only as

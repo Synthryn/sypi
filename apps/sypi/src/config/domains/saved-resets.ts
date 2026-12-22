@@ -1,59 +1,69 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, sensitive, type SettingDefinition } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Saved resets" } as const;
 
-/** Off until chosen: the provider endpoints behind saved resets are not official. */
-export const savedResets = boolSetting({
-  id: "usage.savedResets",
-  default: false,
-  description:
-    "Show the saved rate-limit resets of each subscription account in /usage and offer /usage reset to spend one. Uses unofficial provider endpoints; a reset is only ever spent after you confirm.",
-  ui: { ...UI, label: "Saved rate-limit resets" },
-});
+/** Off until chosen: the provider endpoints behind saved resets are not official. A project file cannot choose it or a spend. */
+export const savedResets = sensitive(
+  boolSetting({
+    id: "usage.savedResets",
+    default: false,
+    description:
+      "Show the saved rate-limit resets of each subscription account in /usage and offer /usage reset to spend one. Uses unofficial provider endpoints; a reset is only ever spent after you confirm.",
+    ui: { ...UI, label: "Saved rate-limit resets" },
+  }),
+);
 
 const AUTO = { ...UI, group: "Saved resets (automatic)" } as const;
 
 /** Spending on your behalf is the risky part, so every automatic spend setting starts off. */
-export const autoSpendAfterMinutes = intSetting({
-  id: "usage.resets.autoSpendAfterMinutes",
-  default: 0,
-  min: 0,
-  max: 1440,
-  description:
-    "Spend one saved reset of a subscription account that has been blocked by a usage limit for this many minutes (any vendor with saved resets). 0 never spends automatically. Needs usage.savedResets.",
-  ui: { ...AUTO, label: "Auto-spend after blocked minutes" },
-});
+export const autoSpendAfterMinutes = sensitive(
+  intSetting({
+    id: "savedResets.autoSpendAfterMinutes",
+    default: 0,
+    min: 0,
+    max: 1440,
+    description:
+      "Spend one saved reset of a subscription account that has been blocked by a usage limit for this many minutes (any vendor with saved resets). 0 never spends automatically. Needs usage.savedResets.",
+    ui: { ...AUTO, label: "Auto-spend after blocked minutes" },
+  }),
+);
 
-export const keepInReserve = intSetting({
-  id: "usage.resets.keepInReserve",
-  default: 0,
-  min: 0,
-  max: 20,
-  description:
-    "How many saved resets per account an automatic spend after a block leaves unspent. Expiry salvage may still spend a reset that is about to be lost.",
-  ui: { ...AUTO, label: "Keep in reserve" },
-});
+export const keepInReserve = sensitive(
+  intSetting({
+    id: "savedResets.keepInReserve",
+    default: 0,
+    min: 0,
+    max: 20,
+    description:
+      "How many saved resets per account an automatic spend after a block leaves unspent. Expiry salvage may still spend a reset that is about to be lost.",
+    ui: { ...AUTO, label: "Keep in reserve" },
+  }),
+);
 
-export const salvageExpiring = boolSetting({
-  id: "usage.resets.salvageExpiring",
-  default: false,
-  description:
-    "Spend a saved reset that would otherwise expire within usage.resets.spendBeforeExpiryHours, ignoring the reserve. Needs usage.savedResets.",
-  ui: { ...AUTO, label: "Salvage expiring resets" },
-});
+export const salvageExpiring = sensitive(
+  boolSetting({
+    id: "savedResets.salvageExpiring",
+    default: false,
+    description:
+      "Spend a saved reset that would otherwise expire within savedResets.spendBeforeExpiryHours, ignoring the reserve. Needs usage.savedResets.",
+    ui: { ...AUTO, label: "Salvage expiring resets" },
+  }),
+);
 
-export const spendBeforeExpiryHours = intSetting({
-  id: "usage.resets.spendBeforeExpiryHours",
-  default: 6,
-  min: 1,
-  max: 720,
-  description: "How close to its expiry, in hours, a saved reset is spent by expiry salvage.",
-  ui: { ...AUTO, label: "Spend before expiry (hours)" },
-});
+export const spendBeforeExpiryHours = sensitive(
+  intSetting({
+    id: "savedResets.spendBeforeExpiryHours",
+    default: 6,
+    min: 1,
+    max: 720,
+    description: "How close to its expiry, in hours, a saved reset is spent by expiry salvage.",
+    ui: { ...AUTO, label: "Spend before expiry (hours)" },
+  }),
+);
 
 export const notifyBeforeExpiry = boolSetting({
-  id: "usage.resets.notifyBeforeExpiry",
+  id: "savedResets.notifyBeforeExpiry",
   default: true,
   description:
     "Post a notice, once per reset, when a saved reset is about to expire. Needs usage.savedResets.",
@@ -61,7 +71,7 @@ export const notifyBeforeExpiry = boolSetting({
 });
 
 export const expiryNoticeHours = intSetting({
-  id: "usage.resets.expiryNoticeHours",
+  id: "savedResets.expiryNoticeHours",
   default: 24,
   min: 1,
   max: 720,

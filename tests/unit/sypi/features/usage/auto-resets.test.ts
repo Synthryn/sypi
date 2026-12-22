@@ -36,7 +36,7 @@ function setup(
   );
   const config = testConfig({
     usage: { savedResets: options.saved ?? true },
-    "usage.resets": resets,
+    savedResets: resets,
   });
   const auto = followAutoResets({
     pauses,
