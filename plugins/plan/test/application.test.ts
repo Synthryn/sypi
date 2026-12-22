@@ -71,7 +71,7 @@ it.each(["allow-once", "always-workspace"] as const)(
     let reviewToolNames: string[] = [];
     let readText = "";
     let coreRead: unknown;
-    const artifact = join(packageRoot, "sypi-plan-0.1.0.tgz");
+    const artifact = join(packageRoot, `sypi-plan-${version()}.tgz`);
     const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
     let app: PrivateRuntimeApplication | undefined;
     let connection: PrivateLocalConnection | undefined;

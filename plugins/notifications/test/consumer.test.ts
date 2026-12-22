@@ -187,7 +187,7 @@ async function fixture(
   const manifest = JSON.parse(
     readFileSync(join(packageRoot, "sypi-plugin.json"), "utf8"),
   ) as PluginManifest;
-  const artifactPath = join(packageRoot, "sypi-notifications-0.1.0.tgz");
+  const artifactPath = join(packageRoot, `sypi-notifications-${version()}.tgz`);
   const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
   const instance = {
     runtimeId: originalScope.runtimeId,

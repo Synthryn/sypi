@@ -1,3 +1,4 @@
+import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -173,7 +174,7 @@ export async function planApp(agent: Script) {
     );
   };
   await attach();
-  const artifact = resolve(import.meta.dirname, "../sypi-plan-0.1.0.tgz");
+  const artifact = resolve(import.meta.dirname, `../sypi-plan-${version()}.tgz`);
   const review = await peer.reviewPlugin(
     artifact,
     `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`,

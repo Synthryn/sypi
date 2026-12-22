@@ -79,7 +79,7 @@ function reply(block: ControlObject) {
     { headers: { "content-type": "text/event-stream" } },
   );
 }
-const artifact = resolve(import.meta.dirname, "../sypi-subagents-0.1.0.tgz");
+const artifact = resolve(import.meta.dirname, `../sypi-subagents-${version()}.tgz`);
 
 /** The subagents package under another id, so it installs beside the original. */
 function renamedPackage(directory: string, id: string): [string, string] {
@@ -487,7 +487,9 @@ async function fixture({
       if (!destination) throw new Error("Missing notification destination");
       await detach?.();
       detach = undefined;
-      const notificationArtifact = resolve("plugins/notifications/sypi-notifications-0.1.0.tgz");
+      const notificationArtifact = resolve(
+        `plugins/notifications/sypi-notifications-${version()}.tgz`,
+      );
       const notificationReview = await peer.reviewPlugin(
         notificationArtifact,
         `sha256:${createHash("sha256").update(readFileSync(notificationArtifact)).digest("hex")}`,
