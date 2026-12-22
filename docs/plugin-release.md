@@ -1,4 +1,4 @@
-# Official package release candidates (dry run)
+# Official package archives
 
 First-party optional packages live in `plugins/<id>` and are built into reproducible,
 catalog-pinned archives by `node scripts/catalog.mjs`. They are independent of the core
@@ -26,8 +26,5 @@ archive whose bytes or manifest differ from the catalog pin and any package whos
 or if the built `dist/` contains optional package content (`dist/plugins/<id>/…` or a package
 archive), whether or not the package's command is enabled.
 
-There is no publish mode. Publishing waits for explicit owner authorization and a final
-license/provenance review. The community metadata index has its own repository,
-`Synthryn/sypi-plugin-index`, which the `plugin-index` workflow updates (see
-[plugin installation](plugin-installation.md)); creating it needs a token with
-`write:organization` scope.
+This script has no publish mode; see [releasing](releasing.md). For the community metadata index, see
+[plugin installation](plugin-installation.md).

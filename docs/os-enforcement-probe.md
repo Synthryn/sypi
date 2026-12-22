@@ -1,6 +1,6 @@
 # OS enforcement probe: threat model and capability reporting
 
-This is an experiment record, not an enforcement claim. SyPi's managed file and
+SyPi's managed file and
 command permissions are **host mediation**: the runtime checks a request against
 profile grants before it acts (see [permissions](permissions.md)). Nothing here
 makes a hostile executable, a plugin or the same OS account unable to act outside
@@ -36,7 +36,7 @@ A request that needs a restriction the host cannot report as `measured-restricte
 must be rejected, or must ask for an explicit unrestricted (full user access)
 execution that names the missing capability. It must never run unconfined while
 the interface shows a restricted state. The conditions for offering that
-unrestricted choice, and which mechanism SyPi adopts, are owner decisions (A04/A05);
+unrestricted choice, and which mechanism SyPi adopts, are not decided;
 this probe does not select or ship one.
 
 ## What was run

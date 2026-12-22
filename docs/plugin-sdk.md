@@ -99,7 +99,7 @@ service whose answers are larger belongs behind its own paging parameters (strea
 Host strings are at most 16 KiB, except a network result's body, which may use the frame: a package built
 with an SDK older than this change refuses a longer body (the call fails), so rebuild it before raising its cap.
 See the [optional web package](../plugins/search-fetch/README.md) for installation
-and provider configuration. Alpha v1 includes search/HTTP retrieval, not a browser
+and provider configuration. It includes search/HTTP retrieval, not a browser
 engine or custom browser-control adapter; browser MCPs remain independent third-party choices.
 All network effects require separate destination/revision/method consent, including
 declared-capability packages. Installation's generic `network.request` permission
@@ -227,7 +227,7 @@ test fixtures, not distributed SDKs or production protocol validators. They
 consume the shared `control-values.json` corpus and exercise the same
 `ProcessPluginHost` lifecycle as the Node peer.
 
-Run the separate Rust cell explicitly with Node 22 and `rustc` on `PATH`:
+Run the Rust peer test with Node 22 and `rustc` on `PATH`:
 
 ```sh
 node --test --test-concurrency=1 tests/consumer/rust-peer.test.mjs

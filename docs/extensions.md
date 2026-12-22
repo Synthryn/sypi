@@ -139,8 +139,8 @@ it disappears on its own when the asker stops waiting. The card's wording and co
   (`mcpContext.insertPrompts`). While mappings load, or if they failed, an unknown slash message
   is held instead of reaching the model (`mcpContext.hold`).
 
-See [permissions](permissions.md) and the [capability inventory](capability-support.md) for what
-is and is not qualified.
+See [permissions](permissions.md) and the [what works](capability-support.md) for the
+status of each feature.
 
 ## Timeouts
 
@@ -186,8 +186,8 @@ drawn as search and fetch cards (`search.*`). It needs no paid service.
 ## Official packages
 
 Each is a separate, optional package: core neither imports nor bundles it, installation grants
-nothing, and each tool or command asks for its own consent. Evidence per package is in the
-[capability inventory](capability-support.md#separately-installed-official-packages).
+nothing, and each tool or command asks for its own consent. The status of every package is in
+[what works](capability-support.md#plugins).
 
 | Package             | Adds                                                                                                                                                                                                                                                                                             |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

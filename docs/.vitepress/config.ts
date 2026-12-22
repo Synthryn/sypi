@@ -99,7 +99,7 @@ const sidebar = [
   ]),
   group("Providers", [
     page("Providers and sign-in", "providers"),
-    page("Provider coverage", "provider-coverage"),
+    page("Provider routes", "provider-coverage"),
     page("Private provider selection", "private-provider-selection"),
     page("Prompt cache", "prompt-cache"),
   ]),
@@ -108,10 +108,7 @@ const sidebar = [
     page("Permissions", "permissions"),
     page("OS enforcement probe", "os-enforcement-probe"),
   ]),
-  group("Reference", [
-    page("Command line", "cli"),
-    page("Capability inventory", "capability-support"),
-  ]),
+  group("Reference", [page("Command line", "cli"), page("What works", "capability-support")]),
 ];
 
 export default {

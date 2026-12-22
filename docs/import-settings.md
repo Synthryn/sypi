@@ -38,8 +38,7 @@ Resource directories report only the documented settings files inside them, not 
 agent directory (which also contains credentials and sessions).
 The `.opencode` resource directory is unsupported as a settings document.
 Codex `config.toml` settings other than its MCP servers are not imported; its MCP servers are read by **Find other tools** below.
-Old SyPi discovery requires an owner-pinned legacy revision and location/format
-inventory; none is available, so no legacy paths or translations are invented.
+Settings from older SyPi versions are not discovered or translated.
 
 ## Find other tools
 
