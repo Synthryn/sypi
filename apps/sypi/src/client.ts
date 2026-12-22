@@ -332,8 +332,9 @@ async function main(): Promise<void> {
       handle.exit();
     });
     diagnostics.hold();
-    handle = mount();
+    // Before the mount, which takes the terminal: a signal in between would leave it in raw mode.
     closeOnSignals(() => handle.exit());
+    handle = mount();
     // The stand-in session is replaced once the runtime attached; a failed attach ends the run.
     let attachFailure: { readonly error: unknown } | undefined;
     const followAttach = async (pending: Promise<RuntimeSession>): Promise<void> => {
