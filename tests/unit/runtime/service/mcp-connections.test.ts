@@ -639,3 +639,73 @@ it("pending MCP startup retires on runtime-shutdown without launching a server",
     await fixture.close();
   }
 }, 8000);
+
+it("a connected stdio MCP server outlives the command time limit and still stops", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-long-lived-"));
+  const workspaceDirectory = join(root, "workspace");
+  const stateDirectory = join(root, "state");
+  mkdirSync(workspaceDirectory);
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  const fixture = fileURLToPath(new URL("../../../fixtures/mcp-revisions.mjs", import.meta.url));
+  let application: PrivateRuntimeApplication | undefined;
+  const clients: PrivateLocalConnection[] = [];
+  try {
+    application = await startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      commandPolicy: { limits: { deadlineMs: 2000 } },
+    });
+    for (let index = 0; index < 2; index++)
+      clients.push(
+        await connectPrivateLocalService({
+          socketPath: application.socketPath,
+          credentialPath: application.credentialPaths.user,
+        }),
+      );
+    const [user, control] = clients;
+    if (!user || !control) throw new Error("private fixture clients are unavailable");
+    const peer = createRemoteProfilePeer(user);
+    const created = await peer.createProfile("Long-lived MCP");
+    if (created.status !== "created") throw new Error("profile creation failed");
+    const id = created.profile.id;
+    user.onFrame((frame) => {
+      const notice = parseRpcEnvelope(frame);
+      if (notice.kind !== "notification" || notice.method !== "runtime.command.approval.pending")
+        return;
+      const value = object(notice.params);
+      const target = {
+        approvalId: value["approvalId"],
+        callId: value["callId"],
+        execution: value["execution"],
+        binding: object(value["bindings"])["decision"],
+      };
+      void rpc(control, "client.command.approval.decide", {
+        target,
+        decision: "allow-once",
+      }).catch(() => {});
+    });
+    await peer.setMcpSettings(id, "profile", 0, {
+      id: "long-lived",
+      name: "Long-lived peer",
+      enabled: true,
+      transport: {
+        kind: "stdio",
+        command: realpathSync(process.execPath),
+        argv: [fixture, "2025-11-25", join(workspaceDirectory, "starts.txt"), "ignore-eof"],
+      },
+    });
+    await peer.connectMcpServer(id, "long-lived");
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(await peer.listMcpConnections(id)).toMatchObject([
+      { status: "connected", commandOutcome: "running", tools: 1 },
+    ]);
+    // Disconnect resolves only once the server's process group is gone.
+    expect(await peer.disconnectMcpServer(id, "long-lived")).toMatchObject([
+      { status: "disconnected" },
+    ]);
+  } finally {
+    await application?.close();
+    for (const client of clients) await client.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 8000);

@@ -83,6 +83,8 @@ export function createCommandTurnExecutor(
       readonly maxPendingStdinBytes: number;
       readonly onStdout: (chunk: Buffer) => void;
       readonly onSession: (session: OwnedSession) => void;
+      // A server outlives the command time limit; its owner stops it.
+      readonly longLived?: boolean;
     };
     readonly journal: OpenJournal;
     /** Where `background` commands run; without it they are denied. */
@@ -482,6 +484,7 @@ export function createCommandTurnExecutor(
       if (input.session) {
         streaming = startOwnedSession({
           ...runnerInput,
+          ...(input.session.longLived ? { deadlineMs: 2_147_483_647 } : {}),
           maxPendingStdinBytes: input.session.maxPendingStdinBytes,
           onStdout: input.session.onStdout,
         });

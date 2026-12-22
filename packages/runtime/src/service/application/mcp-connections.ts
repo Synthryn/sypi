@@ -199,6 +199,7 @@ export function mcpLauncher(
       isCurrentOperation: () => !signal.aborted && isCurrent(),
       session: {
         maxPendingStdinBytes: 1024 * 1024,
+        longLived: true,
         onStdout,
         onSession: (owned) => {
           acquired = true;
