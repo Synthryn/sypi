@@ -68,10 +68,6 @@ function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-function archiveName(name, version) {
-  return `packages/${name}-${version}.tgz`;
-}
-
 function checkRuntime() {
   const [major, minor, patch] = process.versions.node.split(".").map(Number);
   // Each floor is the first release of that line that bundles SQLite 3.51.3 (the journal's minimum).
@@ -122,7 +118,7 @@ function verifyBundle(bundle) {
 
   const seen = new Set();
   for (const entry of manifest.packages) {
-    const expectedArchive = archiveName(entry.name, entry.version);
+    const expectedArchive = `packages/${entry.name}-${entry.version}.tgz`;
     if (seen.has(entry.name) || entry.archive !== expectedArchive) {
       fail(`unexpected or duplicate SyTUI archive entry: ${entry.name}`);
     }
