@@ -96,11 +96,11 @@ const capture = (command, args, options = {}) =>
 
 /** Packs a staged directory; run outside the checkout so npm ignores its pnpm setting. */
 function pack(directory) {
-  const [packed] = JSON.parse(
-    capture("npm", ["pack", directory, "--json", "--pack-destination", TARBALLS], {
-      cwd: tmpdir(),
-    }),
-  );
+  const output = capture("npm", ["pack", directory, "--json", "--pack-destination", TARBALLS], {
+    cwd: tmpdir(),
+  });
+  // npm 10 reports an array, npm 12 an object keyed by package name.
+  const [packed] = Object.values(JSON.parse(output));
   return join(TARBALLS, packed.filename);
 }
 
