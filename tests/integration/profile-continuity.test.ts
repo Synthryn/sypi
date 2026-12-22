@@ -15,6 +15,7 @@ import {
   type PrivateRuntimeApplication,
 } from "../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeProvider } from "../../packages/runtime/src/service/application/types.ts";
+import { withoutRequestContext } from "../helpers/request-context.ts";
 
 function reply(id: string, text: string): Response {
   const item = {
@@ -207,8 +208,11 @@ it("keeps old work on its recorded profile and admits the next selection while i
     expect(requests[0]).toMatchObject({
       binding: "a",
       authorization: "Bearer synthetic-key-a",
-      body: { model: "model-a", input: [{ role: "user", content: "Original question." }] },
+      body: { model: "model-a" },
     });
+    expect(withoutRequestContext(requests[0]?.body["input"])).toEqual([
+      { role: "user", content: "Original question." },
+    ]);
     // Admission must retain copy B even though the UI now selects source A.
     expect(queued).toMatchObject({ kind: "response", result: { status: "admitted" } });
     expect(await bounded(queuedTerminal.promise, "queued terminal")).toMatchObject({
@@ -221,8 +225,11 @@ it("keeps old work on its recorded profile and admits the next selection while i
     expect(requests[1]).toMatchObject({
       binding: "b",
       authorization: "Bearer synthetic-key-b",
-      body: { model: "model-b", input: [{ role: "user", content: "Queued question." }] },
+      body: { model: "model-b" },
     });
+    expect(withoutRequestContext(requests[1]?.body["input"])).toEqual([
+      { role: "user", content: "Queued question." },
+    ]);
   } finally {
     held.resolve();
     unsubscribe?.();

@@ -106,11 +106,14 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     const calls = tools.filter((tool) => tool.tool === "command" || tool.tool === "edit");
     expect(calls.length).toBeGreaterThan(0);
     for (const entry of calls) expect(entry.durationMs).toEqual(expect.any(Number));
-    // The last turn's read, test run and edit read as the mockup's cards: 2.1s, 2.2s and 2.3s.
+    // The last turn's read, test run and edit carry the mockup cards' times (2.1s, 2.2s and 2.3s);
+    // the real work adds to them, more on a slow machine.
     const lastTurn = tools.slice(-3);
     expect(lastTurn.map((entry) => entry.tool)).toEqual(["read", "command", "edit"]);
-    const seconds = lastTurn.map((entry) => Math.round(Number(entry.durationMs) / 100) / 10);
-    expect(seconds).toEqual([2.1, 2.2, 2.3]);
+    const [read, run, edit] = lastTurn.map((entry) => Number(entry.durationMs));
+    expect(read).toBeGreaterThanOrEqual(2_060);
+    expect(run).toBeGreaterThanOrEqual(2_130);
+    expect(edit).toBeGreaterThanOrEqual(2_260);
     const users = runtime.transcript.filter((entry) => entry.kind === "user");
     expect(users).toHaveLength(4);
     expect(users.at(-1)).toMatchObject({

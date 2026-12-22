@@ -372,7 +372,9 @@ it("external capabilities compose across compaction and recovery without re-exec
     assert(requests.every((body) => !body.includes(resourceText) && !body.includes("unmapped")));
 
     // Approved compaction: nothing is sent to the model until the user decides.
-    await peer.setContextSettings(profileId, { updates: { warningThreshold: 1, summaryPrompt } });
+    await peer.setContextSettings(profileId, {
+      updates: { warningThreshold: 1, keepRecentTokens: 0, summaryPrompt },
+    });
     script.push(
       (body) => {
         assert(body.includes(summaryPrompt), "summary request lacks the configured prompt");

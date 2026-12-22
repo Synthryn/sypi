@@ -37,6 +37,7 @@ it("core metadata names optional packages but ships none of their implementation
   // metadata only. The docs site's config and media stay out of the package.
   expect(root.files.toSorted()).toEqual([
     "!docs/.vitepress",
+    "!docs/media-src",
     "!docs/public",
     "README.md",
     "dist",
@@ -45,7 +46,8 @@ it("core metadata names optional packages but ships none of their implementation
   // docs ships prose and embedding examples only: no plugin code, and nothing reaching outside it.
   const docs = readdirSync("docs", { recursive: true, withFileTypes: true }).filter(
     (entry) =>
-      !entry.isDirectory() && !/^docs\/(?:\.vitepress|public)(?:\/|$)/u.test(entry.parentPath),
+      !entry.isDirectory() &&
+      !/^docs\/(?:\.vitepress|media-src|public)(?:\/|$)/u.test(entry.parentPath),
   );
   expect(docs).not.toHaveLength(0);
   for (const entry of docs) {

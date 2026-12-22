@@ -280,13 +280,14 @@ export function mockupAges(now: Date): Readonly<Record<string, number>> {
   const since = (weekday: number): number => ((now.getDay() - weekday + 7) % 7 || 7) * DAY;
   // Never closer than the row above it, so the ages stay in the mockup's order whatever today is.
   const tuesday = Math.max(since(2), 2 * DAY);
+  const monday = Math.max(since(1), tuesday + DAY);
   return {
     "Refactor auth middleware": 0,
     "Fix flaky retry test": 2 * HOUR,
     "Draft release notes": DAY,
     "Bump tokio to 1.40": tuesday,
-    "Explain build.rs": Math.max(since(1), tuesday + DAY),
-    "Audit CI cache keys": 8 * DAY,
+    "Explain build.rs": monday,
+    "Audit CI cache keys": Math.max(8 * DAY, monday + HOUR),
     "Plan the storage migration": 9 * DAY,
   };
 }

@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { setPdfOptions } from "../../../../packages/runtime/src/tools/pdf/read.ts";
 import { objectStreamPdf, samplePdf, scannedPdf } from "./pdf-fixtures.ts";
 import { createOriginalStore } from "../../../../packages/runtime/src/artifacts/originals.ts";
@@ -35,6 +35,7 @@ const PNG = Buffer.from(
 );
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   setMaxLineChars(2000);
   setImageMaxBytes(600_000);
   setPdfOptions({ pageImages: "auto", maxImagePages: 4, imageScale: 150 });
@@ -44,6 +45,25 @@ afterEach(async () => {
   setCommandTimeoutMax(300);
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
+
+/**
+ * Puts a `pdftoppm` on PATH that writes a PNG header and 2 * dpi * dpi bytes, so page images are
+ * tested where poppler is not installed. Its last argument is the output name without extension.
+ */
+function fakePdftoppm(): void {
+  const bin = mkdtempSync(join(realpathSync(tmpdir()), "sypi-poppler-"));
+  writeFileSync(
+    join(bin, "pdftoppm"),
+    `#!/bin/sh
+dpi=0
+while [ $# -gt 1 ]; do [ "$1" = -r ] && dpi=$2; shift; done
+{ printf '\\211PNG\\r\\n\\032\\n'; head -c $((2 * dpi * dpi)) /dev/zero; } > "$1.png"
+`,
+    { mode: 0o755 },
+  );
+  vi.stubEnv("PATH", `${bin}:${process.env["PATH"]}`);
+  cleanups.push(() => rmSync(bin, { recursive: true, force: true }));
+}
 
 async function workspace(files: Record<string, string | Buffer>) {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-core-tools-"));
@@ -240,6 +260,7 @@ describe("pdf read", () => {
   });
 
   it("attaches page images per pdf.pageImages: none, scanned pages only, or the first pages", async () => {
+    fakePdftoppm();
     const w = await workspace({ "a.pdf": samplePdf() });
     setPdfOptions({ pageImages: "off" });
     expect(await readPath(w, "a.pdf")).not.toHaveProperty("images");
@@ -259,6 +280,7 @@ describe("pdf read", () => {
   });
 
   it("attaches a scanned page in auto mode, and leaves out a page image over the byte limit", async () => {
+    fakePdftoppm();
     const w = await workspace({ "scan.pdf": scannedPdf() });
     setPdfOptions({ pageImages: "auto" });
     const scan = await readPath(w, "scan.pdf");
