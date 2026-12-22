@@ -17,7 +17,7 @@ const edit = (id: string, revision = `sha256:${"0".repeat(64)}`) =>
     type: "tool_use",
     id,
     name: "edit",
-    input: { path: ".env", expectedRevision: revision, replacement: "KEY=2\n" },
+    input: { path: "settings.ini", expectedRevision: revision, replacement: "KEY=2\n" },
   });
 /** After approval the agent reads the file and makes the edit it was held from before. */
 const carryOn: Script = (raw) => {
@@ -26,7 +26,12 @@ const carryOn: Script = (raw) => {
   const done = toolResults(since);
   const revision = /revision\\":\\"(sha256:[0-9a-f]{64})/u.exec(since)?.[1];
   if (done === 0)
-    return reply({ type: "tool_use", id: "read-env", name: "read", input: { path: ".env" } });
+    return reply({
+      type: "tool_use",
+      id: "read-env",
+      name: "read",
+      input: { path: "settings.ini" },
+    });
   return done === 1 && revision
     ? edit("approved-edit", revision)
     : reply({ type: "text", text: "ok" });
@@ -49,14 +54,16 @@ const planner =
 it("plan mode holds edits, takes the plan as a card, and an approved plan is pinned in every request", async () => {
   const app = await planApp(planner(carryOn));
   try {
-    write(app.repo.root, ".env", "KEY=1\n");
+    write(app.repo.root, "settings.ini", "KEY=1\n");
     expect(await app.command("")).toContain("Phase: planning");
     expect(await app.submit("Plan the login change")).toMatchObject({
       params: { status: "completed" },
     });
-    expect(readFileSync(join(app.repo.root, ".env"), "utf8")).toBe("KEY=1\n");
+    expect(readFileSync(join(app.repo.root, "settings.ini"), "utf8")).toBe("KEY=1\n");
     expect(app.bodies[0]).toContain("Plan mode is on");
-    expect(app.bodies.some((body) => body.includes("Plan mode refused your edit .env"))).toBe(true);
+    expect(
+      app.bodies.some((body) => body.includes("Plan mode refused your edit settings.ini")),
+    ).toBe(true);
     expect(app.bodies.at(-1)).toContain("three");
     expect(app.bodies.at(-1)).toContain("Waiting for the user to approve, revise or cancel");
     const waiting = await app.panel();
@@ -67,7 +74,7 @@ it("plan mode holds edits, takes the plan as a card, and an approved plan is pin
 
     expect(await app.press("approve")).toContain("Phase: approved");
     expect(await app.submit("Carry on")).toMatchObject({ params: { status: "completed" } });
-    expect(readFileSync(join(app.repo.root, ".env"), "utf8")).toBe("KEY=2\n");
+    expect(readFileSync(join(app.repo.root, "settings.ini"), "utf8")).toBe("KEY=2\n");
     const pinned = app.bodies.at(-1) ?? "";
     expect(pinned).toContain("The user approved this plan");
     expect(pinned).toContain("1. Read the session code [files: src/b.txt]");
@@ -103,7 +110,7 @@ it("revise sends the plan back with the feedback; cancel leaves plan mode", asyn
 it("the agent cannot submit a plan while plan mode is off", async () => {
   const app = await planApp(planner());
   try {
-    write(app.repo.root, ".env", "KEY=1\n");
+    write(app.repo.root, "settings.ini", "KEY=1\n");
     await app.submit("Plan the login change");
     expect(app.bodies.some((body) => body.includes("Plan mode refused"))).toBe(false);
     expect(app.bodies.at(-1)).toContain("Plan mode is off");
@@ -115,17 +122,19 @@ it("the agent cannot submit a plan while plan mode is off", async () => {
 it("a held edit does not poison the session: the next message in plan mode runs normally", async () => {
   const app = await planApp(planner());
   try {
-    write(app.repo.root, ".env", "KEY=1\n");
+    write(app.repo.root, "settings.ini", "KEY=1\n");
     await app.command("");
     expect(await app.submit("Plan the login change")).toMatchObject({
       params: { status: "completed" },
     });
-    expect(app.bodies.some((body) => body.includes("Plan mode refused your edit .env"))).toBe(true);
+    expect(
+      app.bodies.some((body) => body.includes("Plan mode refused your edit settings.ini")),
+    ).toBe(true);
     expect(await app.submit("What did you find?")).toMatchObject({
       params: { status: "completed" },
     });
     expect(app.bodies.at(-1)).toContain("What did you find?");
-    expect(readFileSync(join(app.repo.root, ".env"), "utf8")).toBe("KEY=1\n");
+    expect(readFileSync(join(app.repo.root, "settings.ini"), "utf8")).toBe("KEY=1\n");
   } finally {
     await app.close();
   }

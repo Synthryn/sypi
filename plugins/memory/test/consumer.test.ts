@@ -24,7 +24,7 @@ import { replayEventProjection } from "../../../packages/protocol/src/event-proj
 import { PluginCommandDispatcher } from "../../../packages/runtime/src/plugins/dispatch.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
-const artifactPath = join(packageRoot, "sypi-memory-0.1.0.tgz");
+const artifactPath = join(packageRoot, `sypi-memory-${version()}.tgz`);
 const digest = (path: string) =>
   `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
 
@@ -53,7 +53,7 @@ it("packed core excludes optional memory code, schemas and dependencies", () => 
   });
   expect(
     JSON.parse(packed.join("")),
-    "sypi-memory-0.1.0.tgz is stale: run `pnpm --dir plugins/memory run build && pnpm --dir plugins/memory run pack`",
+    `sypi-memory-${version()}.tgz is stale: run \`pnpm --dir plugins/memory run build && pnpm --dir plugins/memory run pack\``,
   ).toEqual(manifest);
   expect(manifest.requestedCapabilities).toEqual([
     "state.read",
@@ -100,6 +100,14 @@ it("installed memory tools traverse application consent, isolate profiles and re
                           contributionId: tool.contributionId,
                         })),
                 },
+                // Auto-retain (on by default) would save notes of its own into the counted listing.
+                hostSettings: [
+                  {
+                    origin: "local:sypi-memory",
+                    packageId: "memory",
+                    value: { autoRetain: false },
+                  },
+                ],
               },
             },
           },

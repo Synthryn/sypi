@@ -1,3 +1,4 @@
+import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -52,7 +53,13 @@ async function memoryApp() {
           pluginConfiguration: {
             local: {
               hostSelections: { loop: { kind: "core" }, tools: [selector("memory.write")] },
-              hostSettings: [{ origin: ORIGIN, packageId: "memory", value: { autoRecall: true } }],
+              hostSettings: [
+                {
+                  origin: ORIGIN,
+                  packageId: "memory",
+                  value: { autoRecall: true, autoRetain: false },
+                },
+              ],
               hostChildWork: {
                 roles: ["memory.reflect", "memory-reflect"].map((contributionId) => ({
                   ...selector(contributionId),
@@ -156,7 +163,7 @@ async function memoryApp() {
     );
   };
   await attach();
-  const artifact = resolve(import.meta.dirname, "../sypi-memory-0.1.0.tgz");
+  const artifact = resolve(import.meta.dirname, `../sypi-memory-${version()}.tgz`);
   const review = await peer.reviewPlugin(
     artifact,
     `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`,

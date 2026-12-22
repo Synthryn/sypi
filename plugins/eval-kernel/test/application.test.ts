@@ -1,3 +1,5 @@
+import { withoutRequestContext } from "../../../tests/helpers/request-context.ts";
+import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -64,7 +66,7 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
       [],
     ),
   ).toEqual([]);
-  const artifact = join(packageRoot, "sypi-eval-kernel-0.1.0.tgz");
+  const artifact = join(packageRoot, `sypi-eval-kernel-${version()}.tgz`);
   const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
   const calls = vi.spyOn(ProcessPluginHost.prototype, "invoke");
   const requests: { messages: unknown; tools: { name: string; description: string }[] }[] = [];
@@ -90,7 +92,9 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
         fetcher: async (_url: unknown, init?: RequestInit) => {
           const body = JSON.parse(init?.body as string) as (typeof requests)[number];
           requests.push(body);
-          const latest = (body.messages as { content: unknown }[]).at(-1)?.content;
+          const latest = (withoutRequestContext(body.messages) as { content: unknown }[]).at(
+            -1,
+          )?.content;
           const run = body.tools.find((entry) => entry.description.startsWith("Run one cell"));
           const stop = body.tools.find((entry) => entry.description.startsWith("Stop the Python"));
           const asked = Object.keys(CELLS).find(
@@ -214,7 +218,7 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
       });
       await finished;
     };
-    const lastResult = () => JSON.stringify(requests.at(-1)?.messages);
+    const lastResult = () => JSON.stringify(withoutRequestContext(requests.at(-1)?.messages));
 
     expect(await command()).toContain("not running");
 

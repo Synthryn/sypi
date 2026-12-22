@@ -1,3 +1,4 @@
+import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
@@ -135,7 +136,7 @@ it("installed notifications consent to a host destination, dedup real approval p
     )[0];
     if (!destination) throw new Error("destination missing");
     await peer.openWorkspace();
-    const artifact = resolve("plugins/notifications/sypi-notifications-0.1.0.tgz");
+    const artifact = resolve(`plugins/notifications/sypi-notifications-${version()}.tgz`);
     const review = object(
       await rpc("client.plugins.review", {
         artifactPath: artifact,
@@ -248,7 +249,9 @@ it("installed notifications consent to a host destination, dedup real approval p
       "deny",
     );
     await terminal;
-    await peer.setContextSettings(profileId, { updates: { warningThreshold: 1 } });
+    await peer.setContextSettings(profileId, {
+      updates: { warningThreshold: 1, keepRecentTokens: 0 },
+    });
     const compactionPending = notification(connection, "runtime.context.consent.pending");
     const secondTerminal = notification(connection, "runtime.session.terminal");
     const secondApproval = new Promise<PluginApproval>((settle) => {

@@ -1,3 +1,5 @@
+import { withoutRequestContext } from "../../../tests/helpers/request-context.ts";
+import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -104,7 +106,7 @@ it("installs, stays closed until the user approves a host in /ssh, then the mode
       [],
     ),
   ).toEqual([]);
-  const artifact = join(packageRoot, "sypi-ssh-hosts-0.1.0.tgz");
+  const artifact = join(packageRoot, `sypi-ssh-hosts-${version()}.tgz`);
   const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
   const calls = vi.spyOn(ProcessPluginHost.prototype, "invoke");
   const requests: { messages: unknown; tools: { name: string; description: string }[] }[] = [];
@@ -129,7 +131,9 @@ it("installs, stays closed until the user approves a host in /ssh, then the mode
           const body = JSON.parse(init?.body as string) as (typeof requests)[number];
           requests.push(body);
           const tool = body.tools.find((entry) => entry.description.startsWith("Run one command"));
-          const latest = (body.messages as { content: unknown }[]).at(-1)?.content;
+          const latest = (withoutRequestContext(body.messages) as { content: unknown }[]).at(
+            -1,
+          )?.content;
           if (tool && typeof latest === "string" && latest.startsWith("Run on web"))
             return reply({
               type: "tool_use",
@@ -243,7 +247,7 @@ it("installs, stays closed until the user approves a host in /ssh, then the mode
       });
       await finished;
     };
-    const lastResult = () => JSON.stringify(requests.at(-1)?.messages);
+    const lastResult = () => JSON.stringify(withoutRequestContext(requests.at(-1)?.messages));
 
     await command();
     await act("set", { kind: "input", text: `sshPath ${fake.path}` });

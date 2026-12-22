@@ -1,3 +1,5 @@
+import { withoutRequestContext } from "../../../tests/helpers/request-context.ts";
+import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -93,7 +95,7 @@ it("debugs a program through the runtime: consent, breakpoint, stack, variables,
       [],
     ),
   ).toEqual([]);
-  const artifact = join(packageRoot, "sypi-debugger-0.1.0.tgz");
+  const artifact = join(packageRoot, `sypi-debugger-${version()}.tgz`);
   const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
   const calls = vi.spyOn(ProcessPluginHost.prototype, "invoke");
   const requests: { messages: unknown; tools: { name: string; description: string }[] }[] = [];
@@ -118,7 +120,9 @@ it("debugs a program through the runtime: consent, breakpoint, stack, variables,
         fetcher: async (_url: unknown, init?: RequestInit) => {
           const body = JSON.parse(init?.body as string) as (typeof requests)[number];
           requests.push(body);
-          const latest = (body.messages as { content: unknown }[]).at(-1)?.content;
+          const latest = (withoutRequestContext(body.messages) as { content: unknown }[]).at(
+            -1,
+          )?.content;
           const asked = Object.keys(PLAN)
             .toSorted((a, b) => b.length - a.length)
             .find((key) => typeof latest === "string" && latest.startsWith(key));
@@ -226,7 +230,7 @@ it("debugs a program through the runtime: consent, breakpoint, stack, variables,
       });
       await finished;
     };
-    const lastResult = () => JSON.stringify(requests.at(-1)?.messages);
+    const lastResult = () => JSON.stringify(withoutRequestContext(requests.at(-1)?.messages));
 
     expect(await command()).toContain("Nothing is being debugged");
 
