@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// `pnpm run start [-- <options>]`: launches the built client, which defaults to a private
-// per-user state directory and the directory pnpm was invoked from as the workspace.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";

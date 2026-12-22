@@ -1,4 +1,3 @@
-// A real PTY session for the perf runs: spawns the client under pty-host.py and timestamps its output.
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -9,7 +8,7 @@ const TERMINAL_CONTROL = new RegExp(
   String.raw`\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|_[^\x1b]*\x1b\\|[()][0-2A-Z]|[78=>])`,
   "gu",
 );
-const stripped = (text) => text.replace(TERMINAL_CONTROL, "");
+export const stripped = (text) => text.replace(TERMINAL_CONTROL, "");
 
 /** Output events are `{ t, text }` with `t` in epoch ms; `waitFor` resolves with the time a pattern first shows. */
 export function startPty(command, { cols = 120, rows = 36, env = {}, cwd, silent = false } = {}) {
@@ -75,5 +74,3 @@ export function startPty(command, { cols = 120, rows = 36, env = {}, cwd, silent
     },
   });
 }
-
-export { stripped };

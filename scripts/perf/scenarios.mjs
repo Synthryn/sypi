@@ -1,8 +1,8 @@
-// The PTY scenarios: each starts the built client in a real PTY and returns the measured numbers.
+import { writeFileSync } from "node:fs";
 import { startPty } from "./pty.mjs";
 import { bursts, CLIENT, percentile, ROOT, sample, scratch, sleep, stopRuntimes } from "./lib.mjs";
 
-export const COMPOSER = "Message SyPi";
+const COMPOSER = "Message SyPi";
 /** The axes of the run: `layout` is the real `ui.mode` setting, `term` is `kitty` (graphics) or `cells` (a silent legacy PTY). */
 export const context = { layout: "full", term: "kitty", cols: 160, rows: 45 };
 const NODE = process.execPath;
@@ -33,7 +33,7 @@ export function launch(dirs, extra = [], env = {}) {
   });
 }
 
-/** Types one key per call and returns when its (unique, wide) character is drawn. */
+/** Each call types a different wide character, so its echo cannot be mistaken for an earlier one. */
 let keyIndex = 0;
 export async function echo(pty) {
   const char = String.fromCodePoint(0x4e00 + (keyIndex++ % 5000));
@@ -46,7 +46,7 @@ export async function echo(pty) {
   return chunk.t - sentAt;
 }
 
-export async function echoes(pty, count, spacingMs) {
+async function echoes(pty, count, spacingMs) {
   const times = [];
   for (let i = 0; i < count; i++) {
     times.push(await echo(pty));
@@ -59,7 +59,6 @@ export async function echoes(pty, count, spacingMs) {
   return times;
 }
 
-/** Spawn to the composer painted, against the real runtime; `warm` reuses a runtime and home that already ran. */
 async function start(dirs) {
   const spawned = Date.now();
   const pty = launch(dirs);
@@ -90,7 +89,6 @@ export async function warmStart() {
   }
 }
 
-/** Idle typing and CPU, on the real runtime: the composer is up and nothing is happening. */
 export async function idle() {
   const dirs = scratch("idle");
   try {
@@ -118,7 +116,6 @@ export async function idle() {
   }
 }
 
-/** Typing while 100 words per second stream in, and how many frames the stream paints per second. */
 export async function streaming() {
   const dirs = scratch("stream");
   const pty = launch(dirs, ["--fixture", "stream"]);
@@ -145,7 +142,6 @@ export async function streaming() {
   }
 }
 
-/** A 10,000-message session: time to the tail painted, scroll frame times, memory. */
 export async function tenThousand() {
   const dirs = scratch("history");
   const spawned = Date.now();
@@ -181,14 +177,12 @@ export async function tenThousand() {
   }
 }
 
-/** A changed setting on disk to the new text drawn (detection, reload and repaint together). */
 export async function hotReload() {
   const dirs = scratch("reload");
   const pty = launch(dirs, ["--fixture", "answer"]);
   try {
     await pty.waitFor((text) => text.includes(COMPOSER), { timeoutMs: 30000 });
     await sleep(2000);
-    const { writeFileSync } = await import("node:fs");
     const writtenAt = Date.now();
     writeFileSync(
       `${dirs.home}/config/settings.toml`,

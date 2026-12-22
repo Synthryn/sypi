@@ -326,7 +326,7 @@ async function run() {
       for (const [index, text] of fixture.prior.entries()) {
         priorIndex = index;
         const execution = await currentExecution();
-        const terminal = await submit(`context-prior-${index + 1}`, text, execution);
+        const terminal = await submit(`context-prior-${index + 1}`, text);
         assert.equal(terminal.text, fixture.priorAnswers[index]);
         report.priorTurns.push({ execution, terminal });
       }
@@ -334,7 +334,7 @@ async function run() {
     }
     const submissionId = `${fixture.version}-submission`;
     const finalExecution = fixture.prior ? await currentExecution() : initialExecution;
-    report.terminal = await submit(submissionId, fixture.user, finalExecution);
+    report.terminal = await submit(submissionId, fixture.user);
     assert.equal(report.terminal.text, fixture.answer);
     assert.equal(report.requests.length, fixture.prior ? 5 : 2);
     report.contributors = await createRemoteProfilePeer(connection).getSessionContributors(

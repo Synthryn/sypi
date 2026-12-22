@@ -1,9 +1,5 @@
 #!/usr/bin/env node
-// Dry-run release candidates for the first-party optional packages, plus the core-closure gate.
-//
-//   node scripts/plugin-release.mjs --dry-run [--package <id>]   (needs `node scripts/catalog.mjs` first)
-//   node scripts/plugin-release.mjs --check-closure              (needs `pnpm run build` first)
-//
+// `--dry-run` needs `node scripts/catalog.mjs` first; `--check-closure` needs `pnpm run build`.
 // There is deliberately no publish mode: publication needs the owner's explicit authorization
 // and a final license/provenance review.
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";

@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-// Regenerates apps/sypi/src/features/hero/art/mountain-data.ts from the source drawing.
-// Needs rsvg-convert and ImageMagick; the generated file is committed, so builds do not.
-// Usage: node scripts/hero-art.mjs <drawing.svg> <braille.ans>
+// Needs rsvg-convert and ImageMagick; the generated files are committed, so builds do not.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

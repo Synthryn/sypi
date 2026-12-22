@@ -1,5 +1,3 @@
-// Catalog verification reports every refused package at once, with the reason and the fix, so a
-// change to shared code that every bundle inlines is named once instead of failing one package.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
@@ -12,8 +10,8 @@ export class PinRefusal extends Error {
   }
 }
 
-// Packs every entry even after a refusal, at most `concurrency` at a time, and returns the
-// refusals in catalog order whatever order the packs finish in.
+// Packs every entry even after a refusal, so a change to shared code that every bundle inlines is
+// reported once. Refusals come back in catalog order whatever order the packs finish in.
 export async function packEach(entries, pack, concurrency = 1) {
   const outcomes = Array.from({ length: entries.length });
   let next = 0;

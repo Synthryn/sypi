@@ -4,12 +4,8 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// Contributor E08 fixture: run task-cost-workload.test.mjs with Node's built-in test runner.
-// Select SYPI_PACKED_ROOT, external SYPI_TASK_COST_DIRECTORY, and an external
-// SYPI_TASK_COST_HELPER_MANIFEST containing sourceSha256, javascriptPath,
-// javascriptSha256, and qualificationEvidence for the unchanged compiled measurement helper.
-// Artifact paths exclude the owning checkout, including its .worktrees, and the packed root.
-// This synthetic workload measures neither live model quality nor billed cost.
+// SYPI_TASK_COST_HELPER_MANIFEST names the compiled measurement helper: sourceSha256, javascriptPath,
+// javascriptSha256, qualificationEvidence. All artifacts stay outside the checkout and packed root.
 
 export const fixture = Object.freeze({
   version: "coding-attempt-v1",
@@ -63,7 +59,7 @@ function response(id, items, usage) {
   });
 }
 
-// The coordinator separately compiles and qualifies the unchanged helper; this never compiles source.
+// The helper is compiled and qualified outside this run; nothing here compiles source.
 export async function loadMeasurement(manifestPath, packedRoot) {
   assert.ok(isAbsolute(manifestPath));
   externalDirectory(dirname(realpathSync(manifestPath)), packedRoot);
@@ -307,10 +303,9 @@ export async function runSample({ packedRoot, directory, summarizeTaskCosts }) {
                     status: "completed",
                     content: [{ type: "output_text", text: "Fixture finished." }],
                   };
-            const items = [item];
             const result = response(
               `response-${index}-${round}`,
-              items,
+              [item],
               index === 1 ? { input_tokens: 11, output_tokens: 7, total_tokens: 18 } : undefined,
             );
             request.syntheticCallbackNs = (process.hrtime.bigint() - callbackStart).toString();

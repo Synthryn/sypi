@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// `pnpm run perf [--out file.json] [--runs 3] [--only name,name]`: measures the section 12
-// budgets against the built client (run `pnpm run build` first; the script does) in real PTYs.
+// `pnpm run perf [--out file.json] [--runs 3] [--only name,name] [--layouts a,b] [--terms a,b]`
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { loadavg, cpus } from "node:os";

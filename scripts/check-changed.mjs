@@ -87,7 +87,7 @@ function planFor(paths) {
     );
   if (unsupported.length || missing.length)
     reasons.push(
-      `Coordinator qualification required for unknown/shared/configuration/asset or deleted paths: ${[...new Set([...unsupported, ...missing])].join(", ")}`,
+      `Broader qualification required for unknown/shared/configuration/asset or deleted paths: ${[...new Set([...unsupported, ...missing])].join(", ")}`,
     );
   let broad = reasons.length > 0;
   let selected = tests.filter((path) => existing.includes(path));
@@ -193,7 +193,6 @@ function planFor(paths) {
     broaderQualificationRequired: broad,
     integrationCommand: "pnpm run check",
     outcome: "not-run",
-    typecheckConstraint: "One monolithic existing TypeScript project; root check retained.",
   };
 }
 try {
@@ -210,7 +209,7 @@ try {
       if (command.kind === "selected-test") {
         if (remaining < 120000)
           throw new Error(
-            "Cannot reserve the existing selected supervisor whole deadline; coordinator qualification required.",
+            "Not enough time left for a selected test's deadline; broader qualification required.",
           );
         runSelectedSupervisor(command.command, command.args, command.cwd);
         continue;

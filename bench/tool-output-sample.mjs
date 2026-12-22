@@ -7,12 +7,12 @@ import { pathToFileURL } from "node:url";
 import { createTaskCostFixture, summarizeTaskRequests } from "./task-request-measurement.mjs";
 
 const CASE = "packed tool-output workflow retrieves bounded original ranges without replay";
-const GRANT_ID = "e06-tool-output-read-grant";
-const SUBMISSION_ID = "e06-tool-output-read";
-const CALL_ID = "e06-tool-output-read-once";
+const GRANT_ID = "tool-output-read-grant";
+const SUBMISSION_ID = "tool-output-read";
+const CALL_ID = "tool-output-read-once";
 const OUTPUT_BYTES = 32_768;
 const retrieve = process.env["SYPI_REDUCER_RETRIEVE"] === "1";
-const ORIGINAL_CALL_ID = "e06-model-original-read";
+const ORIGINAL_CALL_ID = "tool-output-original-read";
 const matchedCost = process.env["SYPI_MATCHED_TASK_COST"] === "1";
 const line = "E06 tool output seed 376: é retained; range marker amber.\n";
 const lineBytes = Buffer.byteLength(line, "utf8");
@@ -41,7 +41,7 @@ const errorText = (error) => (error instanceof Error ? error.message : String(er
 const event = (type, fields) => `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
 
 function providerResponse(round, originalTool, usage) {
-  const responseId = `e06-tool-output-response-${round}`;
+  const responseId = `tool-output-response-${round}`;
   const calling = round === 1 || (retrieve && round === 2);
   const item = calling
     ? {
@@ -276,8 +276,8 @@ async function run(cancelAt) {
             sections: {
               authReferences: {
                 local: {
-                  credentialReference: "e06-synthetic-credential",
-                  modelReference: "e06-synthetic-model-reference",
+                  credentialReference: "tool-output-credential",
+                  modelReference: "tool-output-model-reference",
                 },
               },
               pluginConfiguration: {
@@ -310,13 +310,13 @@ async function run(cancelAt) {
       grants: [{ id: GRANT_ID, directory: "allowed", operations: ["read"] }],
       provider: {
         kind: "responses",
-        label: "Synthetic E06 transport",
-        credentialReference: "e06-synthetic-credential",
-        modelReference: "e06-synthetic-model-reference",
+        label: "Synthetic tool-output transport",
+        credentialReference: "tool-output-credential",
+        modelReference: "tool-output-model-reference",
         selection: {
-          accountId: "e06-synthetic-account",
-          apiKey: "synthetic-e06-key",
-          model: "e06-synthetic-model",
+          accountId: "tool-output-account",
+          apiKey: "synthetic-tool-output-key",
+          model: "tool-output-model",
         },
         toolDescriptions: { read: "Read the permitted synthetic output once." },
         fetcher: async (_url, init) => {
@@ -328,7 +328,7 @@ async function run(cancelAt) {
             assert.ok(round <= (retrieve ? 3 : 2), "unexpected provider replay");
             const raw = init.body;
             const body = JSON.parse(raw);
-            assert.equal(body.model, "e06-synthetic-model");
+            assert.equal(body.model, "tool-output-model");
             assert.ok(body.tools.some((tool) => tool.name === "read"));
             const calls = body.input.filter((item) => item.type === "function_call");
             if (round === 1) {
@@ -446,7 +446,7 @@ async function run(cancelAt) {
     let rpcId = 0;
     const rpc = async (method, params) => {
       const envelope = parseRpcEnvelope(
-        await connection.sendFrame(encodeRpcRequest(method, `e06-${++rpcId}`, params)),
+        await connection.sendFrame(encodeRpcRequest(method, `tool-output-${++rpcId}`, params)),
       );
       assert.equal(envelope.kind, "response");
       assert.equal("error" in envelope, false, JSON.stringify(envelope));

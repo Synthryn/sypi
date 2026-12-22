@@ -3,7 +3,6 @@
 // the client socket path must pass that literal. Aliasing or passing `dispatchCore` on would hide calls.
 // Enabled for packages/runtime/src in .oxlintrc.json, with the definition files and the socket path off.
 
-/** `dispatchCore`, `x.dispatchCore` or `x["dispatchCore"]`. */
 function isNamed(node) {
   if (node?.type === "Identifier") return node.name === "dispatchCore";
   if (node?.type !== "MemberExpression") return false;

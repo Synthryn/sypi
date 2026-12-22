@@ -1,4 +1,3 @@
-// Shared helpers for the perf scenarios: statistics, process sampling, scratch directories.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,9 +15,8 @@ export function percentile(values, p) {
 export const median = (values) => percentile(values, 50);
 
 /**
- * A private SyPi home (onboarding done, the one-time first-launch intro already played: it is a
- * 1.6 s ceremony over the first frame, not what every later start costs) and state directory; the
- * runtime refuses symlinked paths.
+ * Onboarding and the first-launch intro are marked done: the 1.6 s intro is not what later starts
+ * cost. `realpath` because the runtime refuses symlinked paths.
  */
 export function scratch(label) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), `sypi-perf-${label}-`)));
@@ -74,7 +72,6 @@ const running = (state) => {
   }
 };
 
-/** Stops every runtime started for `state` (SIGTERM, then SIGKILL) and fails if one survives. */
 export async function stopRuntimes(state) {
   for (const signal of ["-TERM", "-KILL"]) {
     if (running(state).length === 0) return;

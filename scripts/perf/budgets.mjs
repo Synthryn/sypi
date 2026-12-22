@@ -1,4 +1,4 @@
-// The section 12 budgets: `metric` is the key a scenario reports; every limit is an upper bound.
+// `metric` is the key a scenario reports; every limit is an upper bound.
 export const BUDGETS = [
   { metric: "coldStartMs", label: "cold start to composer", limit: 600, unit: "ms" },
   { metric: "warmStartMs", label: "warm start to composer", limit: 250, unit: "ms" },

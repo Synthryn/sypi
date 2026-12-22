@@ -1,12 +1,6 @@
 #!/usr/bin/env node
-// Generates the static hosted plugin metadata index (index.json) from declared sources.
-//
-//   node scripts/plugin-index.mjs --sources catalog/index-sources.json --out <dir>
-//        [--previous <index.json>] [--no-verify-artifacts] [--strict]
-//
-// The crawl reads publisher metadata over bounded, SSRF-checked HTTPS and stores references
-// only: nothing fetched is executed, unpacked or mirrored. Output: <dir>/index.json and
-// <dir>/report.json. Rejected sources are reported; --strict turns any rejection into exit 1.
+// The crawl reads publisher metadata over bounded, SSRF-checked HTTPS and stores references only:
+// nothing fetched is executed, unpacked or mirrored.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { crawlIndex, parseIndexSources } from "../packages/runtime/src/plugins/index/crawler.ts";

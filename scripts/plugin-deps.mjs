@@ -1,9 +1,6 @@
-// The plugin typecheck (plugins/tsconfig.json) resolves each plugin's imports from that plugin's
-// own node_modules. Plugins live outside the pnpm workspace, so a checkout has none until each
-// plugin is installed, and code-intelligence imports the TypeScript 7 JavaScript API (a dev
-// dependency of the plugin), which the root TypeScript does not provide. A full plugin install
-// needs the built SyPi package tarball (also a devDependency), so only the runtime dependencies
-// and the TypeScript package are installed here, which needs no build.
+// Plugins live outside the pnpm workspace, so the plugin typecheck finds no node_modules in a fresh
+// checkout. A full plugin install needs the built SyPi tarball, so only the runtime dependencies and
+// the plugin's own TypeScript (code-intelligence imports the TypeScript 7 API) are installed here.
 
 import { execFileSync } from "node:child_process";
 import {

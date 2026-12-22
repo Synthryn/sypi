@@ -1,5 +1,3 @@
-// What a user feels past the first frame: held-key list scrolling, live setting changes, a 10,000
-// message conversation under the hands, and CPU and memory while idle, scrolling and streaming.
 import { percentile, sleep } from "./lib.mjs";
 import { hold, react, resources, session, spread } from "./drive.mjs";
 import { context, echo } from "./scenarios.mjs";
@@ -17,7 +15,6 @@ const IDLE_SECONDS = Number(process.env.PERF_IDLE_SECONDS ?? 30);
 const PALETTE = { full: "Type a command", zen: "Command palette", minimal: "Help and first steps" };
 const SETTINGS = { full: "Search settings", zen: "Settings", minimal: "Search settings" };
 
-/** Opens a list surface, holds Down then Up at 30 keys/s and reports per-press latency, backlog and CPU. */
 async function scroll(pty, dirs, name, open, marker, presses = 24) {
   if (open !== "") await react(pty, open, marker);
   await sleep(600);
@@ -38,7 +35,6 @@ async function scroll(pty, dirs, name, open, marker, presses = 24) {
   };
 }
 
-/** Settings, model picker, sessions, hotkeys sheet and palette scrolled with held keys. */
 export async function heldKeys() {
   return session(MOCKUP, async (pty, dirs) => {
     const out = {};
@@ -73,7 +69,6 @@ export async function heldKeys() {
   });
 }
 
-/** Settings whose preview updates live: a toggle, a dropdown and a number edit, key to first and settled frame. */
 export async function settingsChange() {
   return session(MOCKUP, async (pty) => {
     await react(pty, "\x13", SETTINGS[context.layout]);
@@ -110,7 +105,6 @@ export async function settingsChange() {
   });
 }
 
-/** Wheel-scrolls 100 events at 30/s over a conversation; the same on `history` (10,000 messages). */
 async function wheel(pty, dirs, name) {
   const { result, cpuPercent, rssMb } = await resources(pty, dirs, () => hold(pty, WHEEL_UP, 100));
   return {
@@ -121,7 +115,6 @@ async function wheel(pty, dirs, name) {
   };
 }
 
-/** A 10,000 message conversation: held wheel scrolling, typing at the bottom, open settings over it. */
 export async function longConversation() {
   return session(["--fixture", "history"], async (pty, dirs) => {
     await pty.waitFor((text) => text.includes("Answer 9999"), { timeoutMs: 30000 });
@@ -144,7 +137,6 @@ export async function longConversation() {
   });
 }
 
-/** CPU and RSS over IDLE_SECONDS with no input: the bare composer, settings open, and a 10,000 message conversation. */
 export async function idleCpu() {
   const out = {};
   const window = async (pty, dirs, name) => {
@@ -168,7 +160,6 @@ export async function idleCpu() {
   return out;
 }
 
-/** CPU and RSS while a long reply streams, and held-wheel scrolling during it. */
 export async function streamCpu() {
   return session(["--fixture", "stream"], async (pty, dirs) => {
     await pty.waitFor((text) => text.includes("quick"), { timeoutMs: 30000 });

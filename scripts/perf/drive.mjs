@@ -1,4 +1,3 @@
-// Shared drivers for the interaction scenarios: send keys and time the frames that answer them.
 import { bursts, percentile, sample, scratch, sleep, stopRuntimes } from "./lib.mjs";
 import { stripped } from "./pty.mjs";
 import { launch } from "./scenarios.mjs";
@@ -57,7 +56,6 @@ export async function calm(pty, dirs, limitMs = 60000) {
   }
 }
 
-/** One client in a PTY on scratch dirs; `body(pty, dirs)` runs once its output has gone quiet. */
 export async function session(extra, body) {
   const dirs = scratch("surf");
   const pty = launch(dirs, extra);
@@ -72,14 +70,12 @@ export async function session(extra, body) {
   }
 }
 
-/** p50, p95 and max of `values` as `<name>P50Ms`, `<name>P95Ms` and `<name>MaxMs`. */
 export const spread = (name, values) => ({
   [`${name}P50Ms`]: percentile(values, 50),
   [`${name}P95Ms`]: percentile(values, 95),
   [`${name}MaxMs`]: Math.max(...values),
 });
 
-/** CPU percent (client plus runtime) and RSS over the window that `body` takes. */
 export async function resources(pty, dirs, body) {
   const before = sample(pty.pid, dirs.state);
   const start = Date.now();
@@ -94,11 +90,9 @@ export async function resources(pty, dirs, body) {
 }
 
 /**
- * Holds a key like auto-repeat: `count` presses `1000 / hz` ms apart. A press is answered by the
- * end of the first frame (an output burst) that starts after it; `drainMs` is how long output
- * kept coming after the last press, so a growing backlog shows as latency that climbs with the
- * press index and a large drain. A press that changes nothing (the list's end) draws nothing and
- * is not counted.
+ * Auto-repeat. A press is answered by the end of the first output burst that starts after it.
+ * `drainMs` is how long output kept coming after the last press, which grows with a backlog.
+ * A press that changes nothing (the list's end) draws nothing and is not counted.
  */
 export async function hold(pty, key, count, hz = 30) {
   const gap = 1000 / hz;

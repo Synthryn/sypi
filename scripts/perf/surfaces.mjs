@@ -1,5 +1,3 @@
-// Interaction scenarios per layout and terminal: open a surface to its settled frame, close it,
-// type bursts, typing with tool cards. "Settled" = the last output burst of the reaction.
 import { median, percentile, scratch, sleep } from "./lib.mjs";
 import { react, session } from "./drive.mjs";
 import { context, echo, launch } from "./scenarios.mjs";
@@ -16,8 +14,6 @@ const CTRL_O = "\x0f";
 const ESC = "\x1b";
 const ALT_O = "\x1bo";
 
-const med = (values) => median(values);
-/** Opens and closes one surface three times; the medians of the three. */
 async function cycle(pty, open, marker, close = ESC, between) {
   const opened = [];
   const closed = [];
@@ -28,10 +24,9 @@ async function cycle(pty, open, marker, close = ESC, between) {
     pty.send("\x15"); // minimal's palette leaves its "/" in the composer
     await sleep(300);
   }
-  return { open: med(opened), close: med(closed) };
+  return { open: median(opened), close: median(closed) };
 }
 
-/** Palette, settings (and a page switch), sessions and the model picker: open and Esc-close to the settled frame. */
 export async function surfaces() {
   return session(MOCKUP, async (pty) => {
     const out = {};
@@ -54,12 +49,11 @@ export async function surfaces() {
       pty.send("\x15");
       await sleep(300);
     }
-    out.modelOpenMs = med(model);
+    out.modelOpenMs = median(model);
     return out;
   });
 }
 
-/** A permission dialog: time from the allow key to the first frame answering it. */
 export async function permission() {
   const dirs = scratch("perm");
   const pty = launch(dirs, ["--fixture", "tools", "--fixture-approval", "manual"]);
@@ -73,7 +67,6 @@ export async function permission() {
   }
 }
 
-/** 30 keys 10 ms apart: delay from the last key to its echo, and burst size seen. */
 export async function typing() {
   return session(["--fixture", "answer"], async (pty) => {
     const runs = [];
@@ -98,13 +91,12 @@ export async function typing() {
       await sleep(500);
     }
     return {
-      typingBurstLastMs: med(runs.map((run) => run[0])),
-      typingBurstTotalMs: med(runs.map((run) => run[1])),
+      typingBurstLastMs: median(runs.map((run) => run[0])),
+      typingBurstTotalMs: median(runs.map((run) => run[1])),
     };
   });
 }
 
-/** Typing while a tool card is still running, then once the cards have settled. */
 export async function toolCards() {
   return session(["--fixture", "tools"], async (pty) => {
     await pty.waitFor((text) => text.includes("tests"), { timeoutMs: 30000 });

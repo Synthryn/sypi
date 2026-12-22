@@ -1,5 +1,4 @@
-// In-process measurements on the built client (no PTY): palette filtering and config hot reload.
-// Prints one JSON object. Run as a child of run.mjs so each repeat starts a cold process.
+// run.mjs runs this as a child process so each repeat starts cold. Prints one JSON object.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -32,8 +31,6 @@ const timed = (fn) => {
   return performance.now() - started;
 };
 
-// Palette: every entry ranked for a query (commands, sessions, settings share this), and the
-// message scope over a 10,000-message session.
 const items = Array.from({ length: 10_000 }, (_, i) => ({
   id: `i${i}`,
   label: `Entry ${i} ${text(i, 4)}`,
@@ -85,7 +82,6 @@ const messages = paletteSources(testConfig(), { list: () => [] }, client).find(
 );
 const messageTimes = queries.map((query) => timed(() => messages.items(`@messages ${query}`)));
 
-// Hot reload: file written -> watcher detects it (settings observe) -> the live config store holds it.
 const dirs = scratch("inproc");
 const settings = new Settings({ registry: SETTINGS, home: dirs.home, workspace: dirs.workspace });
 const config = createStore(configFrom(settings, dirs.home));

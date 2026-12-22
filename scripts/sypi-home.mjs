@@ -1,5 +1,4 @@
-// The one SyPi home (`~/.sypi`, override `SYPI_HOME`) and the one-time, explicit migration of the
-// legacy XDG state directory into it. The legacy directory is only ever read.
+// The legacy XDG state directory is only ever read.
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -31,19 +30,16 @@ export const HOME_DIRECTORIES = [
 
 const MARKER = ".state-migrated.json";
 
-/** `SYPI_HOME` when absolute, otherwise `~/.sypi`. */
 export function resolveHome({ env, home }) {
   const override = env.SYPI_HOME;
   return override && isAbsolute(override) ? override : join(home, ".sypi");
 }
 
-/** The pre-home state directory: `$XDG_STATE_HOME/sypi` (absolute only) or `~/.local/state/sypi`. */
 export function legacyStateDirectory({ env, home }) {
   const xdg = env.XDG_STATE_HOME;
   return join(xdg && isAbsolute(xdg) ? xdg : join(home, ".local", "state"), "sypi");
 }
 
-/** Creates the home layout with mode 0700 (re-applied when it already exists). */
 export function ensureHome(homeDirectory) {
   mkdirSync(homeDirectory, { recursive: true, mode: 0o700 });
   chmodSync(homeDirectory, 0o700);
@@ -87,10 +83,6 @@ function walk(root, directory, plan) {
   }
 }
 
-export function migrationState(homeDirectory) {
-  return existsSync(join(homeDirectory, MARKER)) ? "done" : "pending";
-}
-
 /**
  * What a migration would copy, without writing anything. Throws while an old runtime owns the
  * legacy directory, or when the target state directory already holds files.
@@ -99,7 +91,7 @@ export function planMigration({ legacy, home: homeDirectory }) {
   if (!existsSync(legacy)) return undefined;
   if (!lstatSync(legacy).isDirectory())
     throw new Error(`legacy state path is not a directory: ${legacy}`);
-  if (migrationState(homeDirectory) === "done")
+  if (existsSync(join(homeDirectory, MARKER)))
     throw new Error(`state already migrated into ${homeDirectory}`);
   for (const lock of [join(legacy, "runtime.sock.lock"), join(legacy, "runtime-starting.pid")])
     if (pidAlive(lock))
@@ -114,7 +106,6 @@ export function planMigration({ legacy, home: homeDirectory }) {
   return plan;
 }
 
-/** Human-readable preview of a plan: every path that would be copied and every one left. */
 export function describePlan(plan) {
   const lines = [`Would copy ${plan.files.length} file(s) from ${plan.legacy} to ${plan.target}:`];
   for (const file of plan.files) lines.push(`  copy  ${file.path} (${file.size} bytes)`);
@@ -123,7 +114,6 @@ export function describePlan(plan) {
   return lines.join("\n");
 }
 
-/** Copies the plan, verifies every file by SHA-256, then records the switch. Returns the report. */
 export function applyMigration(plan, homeDirectory) {
   ensureHome(homeDirectory);
   const created = [];
