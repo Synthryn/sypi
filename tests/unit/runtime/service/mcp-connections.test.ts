@@ -283,7 +283,8 @@ it("configured stdio MCP preserves command and tool approval without a model-sco
       { status: "connected", tools: 1 },
     ]);
     expect(await peer.disconnectMcpServer(profileId, server.id)).toMatchObject([
-      { status: "disconnected", commandOutcome: "completed", tools: 0 },
+      // A shared server stays warm for the idle window, so its command is still running.
+      { status: "disconnected", commandOutcome: "running", tools: 0 },
     ]);
     await expect(
       rpc(user, "client.plugins.approve", { reviewId: withMcp["reviewId"] }),
