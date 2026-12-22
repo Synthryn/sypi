@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import type { ActivityEvent } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
@@ -282,7 +282,13 @@ it("a turn journals todos, emits intents (model and derived) and times a long co
     if (!submission.admitted) throw new Error("not admitted");
     const admitted = await startAdmitted(journal, submission.admitted);
     const events: ActivityEvent[] = [];
-    tools.bind(admitted.admission.scope, (event) => events.push(event));
+    let reported!: () => void;
+    const longRunning = new Promise<void>((resolve) => (reported = resolve));
+    tools.bind(admitted.admission.scope, (event) => {
+      events.push(event);
+      const beats = events.filter((seen) => seen.kind === "tool.elapsed");
+      if (beats.length >= 2 && (beats.at(-1)?.elapsedMs ?? 0) >= 100) reported();
+    });
 
     const rounds: (readonly ControlObject[])[] = [
       [
@@ -315,11 +321,7 @@ it("a turn journals todos, emits intents (model and derived) and times a long co
         timeoutMs: 30_000,
         execute: async () => {
           // Finish only once heartbeats have reported a long-running command.
-          await vi.waitFor(() => {
-            const beats = events.filter((event) => event.kind === "tool.elapsed");
-            expect(beats.length).toBeGreaterThanOrEqual(2);
-            expect(beats.at(-1)?.elapsedMs).toBeGreaterThanOrEqual(100);
-          });
+          await longRunning;
           return { status: "denied", reason: "policy" };
         },
       },

@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -18,7 +19,7 @@ const boxes: string[] = [];
 afterEach(() => boxes.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 function open() {
-  const root = mkdtempSync(join(tmpdir(), "sypi-dirs-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-dirs-"));
   boxes.push(root);
   mkdirSync(join(root, "workspace"));
   const state = join(root, "state");

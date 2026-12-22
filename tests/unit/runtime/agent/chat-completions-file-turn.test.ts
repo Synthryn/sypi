@@ -1949,8 +1949,9 @@ it("deepseek tool turns retain provider thinking provenance", async () => {
 
     const retainedReasoning = "Small reasoning remains available.";
     const retainedText = "Small visible answer.";
-    const oversizedReasoning = "r".repeat(900 * 1024);
-    const oversizedText = "v".repeat(100 * 1024);
+    // A trailing dot keeps the loop guard from scanning the whole filler on every chunk.
+    const oversizedReasoning = `${"r".repeat(900 * 1024 - 1)}.`;
+    const oversizedText = `${"v".repeat(100 * 1024 - 1)}.`;
     const capacityRequests: Record<string, unknown>[] = [];
     const commandCallIds: string[] = [];
     let capacityRequestCount = 0;
@@ -3093,7 +3094,8 @@ it("fireworks tool turns retain model and reasoning provenance", async () => {
       "fireworks-capacity",
       "session-fireworks-capacity",
     );
-    const largeReasoning = "r".repeat(524_288);
+    // A trailing dot keeps the loop guard from scanning the whole filler on every chunk.
+    const largeReasoning = `${"r".repeat(524_287)}.`;
     let capacityRequests = 0;
     const capacity = await runAdmittedChatCompletionsFileLoop({
       admitted: await startAdmitted(journal, capacityAdmission),
@@ -3307,7 +3309,8 @@ it("deepinfra tool turns preserve admitted authority and history", async () => {
         ]);
       }
       if (requestCount === 4) {
-        const largeContent = "r".repeat(524_288);
+        // A trailing dot keeps the loop guard from scanning the whole filler on every chunk.
+        const largeContent = `${"r".repeat(524_287)}.`;
         return stream([
           chatChunk(
             {
@@ -4701,7 +4704,8 @@ it("oversized stopped Chat Completions text closes the turn without a canonical 
   const temporary = mkdtempSync(
     join(realpathSync(tmpdir()), "sypi-stopped-chat-completions-text-"),
   );
-  const largeText = "x".repeat(600_000);
+  // A trailing dot keeps the loop guard from scanning the whole filler on every chunk.
+  const largeText = `${"x".repeat(599_999)}.`;
   let journal: Journal | undefined;
   try {
     const workspace = join(temporary, "workspace");

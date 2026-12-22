@@ -73,9 +73,7 @@ try {
   assert.equal(readdirSync(directory).filter((name) => name.endsWith(".lifetime")).length, 1);
   const path = join(directory, files[0]);
   unlinkSync(path);
-  const fifo = spawnSync("/usr/bin/mkfifo", [path], {
-    timeout: 1000, killSignal: "SIGKILL", maxBuffer: 16384, encoding: "utf8",
-  });
+  const fifo = spawnSync("/usr/bin/mkfifo", [path], { maxBuffer: 16384, encoding: "utf8" });
   assert.ifError(fifo.error);
   assert.equal(fifo.status, 0, fifo.stderr);
   assert.equal(await store.read(completed), undefined);

@@ -1,12 +1,11 @@
 import { constants, realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { setTimeout as delay } from "node:timers/promises";
 import * as fs from "node:fs/promises";
 import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { previewExternalImport } from "../../../../packages/runtime/src/profiles/external-import.ts";
 import { parsePortableCoreProfile } from "../../../../packages/runtime/src/profiles/import-export.ts";
 import {
@@ -522,7 +521,6 @@ it.skipIf(process.platform === "win32")(
     const file = join(root, "instructions.md");
     const originalLstat = fs.lstat;
     const originalOpen = fs.open;
-    const deadline = new AbortController();
     let pending: Promise<unknown> | undefined;
     let swapped = false;
     let inspections = 0;
@@ -530,7 +528,7 @@ it.skipIf(process.platform === "win32")(
       const info = await originalLstat(...args);
       if (args[0] === file && ++inspections === 2) {
         await rm(file);
-        execFileSync("mkfifo", [file], { timeout: 1_000 });
+        execFileSync("mkfifo", [file]);
         swapped = true;
       }
       return info;
@@ -541,23 +539,20 @@ it.skipIf(process.platform === "win32")(
         () => "accepted",
         (error: unknown) => error,
       );
-      // A real deadline detects an OS open blocked on a writerless FIFO.
-      const result = await Promise.race([
-        pending,
-        delay(1_000, "timeout", { signal: deadline.signal }),
-      ]);
+      // An OS open blocked on the writerless FIFO never settles: the test timeout catches it, and
+      // a writer then releases the reader.
+      onTestFinished(async () => {
+        if (swapped)
+          await (
+            await originalOpen(file, constants.O_RDWR | constants.O_NONBLOCK).catch(() => undefined)
+          )?.close();
+      });
+      const result = await pending;
       expect(swapped).toBe(true);
       expect(result).toBeInstanceOf(TypeError);
       expect((result as Error).message).toContain("unchanged regular UTF-8 file");
     } finally {
-      deadline.abort();
       spy.mockRestore();
-      // Release a blocking reader on regression so the failed test leaves no pending I/O.
-      if (swapped) {
-        const rescue = await originalOpen(file, constants.O_RDWR | constants.O_NONBLOCK);
-        await pending;
-        await rescue.close();
-      }
       await rm(root, { recursive: true, force: true });
     }
   },

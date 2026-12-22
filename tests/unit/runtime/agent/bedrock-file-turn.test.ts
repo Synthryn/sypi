@@ -675,7 +675,8 @@ it("Bedrock follow-up after a stop with no text keeps user and assistant turns a
 
 it("oversized stopped Bedrock text closes the turn without a canonical record", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-stopped-bedrock-text-"));
-  const largeText = "x".repeat(600_000);
+  // A trailing dot keeps the loop guard from scanning the whole filler on every chunk.
+  const largeText = `${"x".repeat(599_999)}.`;
   let journal: Journal | undefined;
   try {
     const workspace = join(temporary, "workspace");

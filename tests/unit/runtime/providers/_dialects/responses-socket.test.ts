@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   ResponsesSockets,
   socketSession,
@@ -43,6 +43,9 @@ async function server(
 ): Promise<Fake> {
   const fake: Fake = { url: "", creates: [], upgrades: 0, conns: [], stop: async () => {} };
   const http: Server = createServer();
+  // A refused upgrade stays half-open until the client lets go, which close() would wait seconds for.
+  const accepted = new Set<Socket>();
+  http.on("connection", (socket) => accepted.add(socket));
   http.on("upgrade", (request, socket: Socket) => {
     fake.upgrades++;
     if (fake.upgrades <= refuse) {
@@ -100,7 +103,7 @@ async function server(
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
   fake.url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}`;
   fake.stop = async () => {
-    for (const conn of fake.conns) conn.socket.destroy();
+    for (const socket of accepted) socket.destroy();
     await new Promise((resolve) => http.close(resolve));
   };
   return fake;
@@ -270,7 +273,9 @@ it("another provider or endpoint stays on SSE", async () => {
 
 it("a silent socket after the send is stopped by the idle wait, with one create", async () => {
   sockets.set(true);
-  fake = await server(() => {});
+  let created!: () => void;
+  const sent = new Promise<void>((resolve) => (created = resolve));
+  fake = await server(() => created());
   const guards: RetryGuards = {
     stall: () => ({ firstEventMs: 5000, idleMs: 150 }),
     oversizeBytes: 0,
@@ -284,9 +289,17 @@ it("a silent socket after the send is stopped by the idle wait, with one create"
     () => ({ maxAttempts: 3, baseDelayMs: 1, maxDelayMs: 1 }),
     guards,
   );
-  await expect(post(wrapped, request([user("a")]))).rejects.toThrow(
-    /providers\.streamIdleTimeoutSeconds/u,
-  );
+  // The idle wait runs on fake time, so it cannot fire before the server has the request.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const posted = post(wrapped, request([user("a")]));
+    void posted.catch(() => undefined);
+    await sent;
+    await vi.advanceTimersByTimeAsync(150);
+    await expect(posted).rejects.toThrow(/providers\.streamIdleTimeoutSeconds/u);
+  } finally {
+    vi.useRealTimers();
+  }
   expect(fake.creates).toHaveLength(1);
 });
 
