@@ -20,6 +20,8 @@ const SWEEP_MS = 30 * MINUTE;
 const expiry = (credit: ResetCredit): number =>
   credit.expiresAt === null ? Number.POSITIVE_INFINITY : Date.parse(credit.expiresAt);
 
+const creditKey = (accountId: string, creditId: string): string => `${accountId}\u0000${creditId}`;
+
 /**
  * The credit an automatic spend uses: one for the blocked window if there is one, and among those
  * the one that expires first, so the reset about to be lost goes before the one that keeps.
@@ -58,6 +60,8 @@ export function followAutoResets(deps: {
 }): { readonly tick: () => Promise<void>; readonly stop: () => void } {
   const now = deps.now ?? Date.now;
   const attempted = new Set<string>();
+  // Credits a spend was tried on: a failed request may still have used one, so none is tried twice.
+  const spent = new Set<string>();
   const announced = new Set<string>();
   let lastSweep = Number.NEGATIVE_INFINITY;
   let busy = false;
@@ -67,6 +71,7 @@ export function followAutoResets(deps: {
     account: ResetAccount,
     credit: ResetCredit,
   ): Promise<void> => {
+    spent.add(creditKey(account.accountId, credit.id));
     const ui = deps.config();
     let line: string;
     try {
@@ -100,8 +105,10 @@ export function followAutoResets(deps: {
         postNotice(deps.client, fill(ui.reserve, { account: label, count: listed.available }));
         return;
       }
-      const credit = pickCredit(listed.credits, view.window);
-      if (credit !== undefined) await spend(source, { accountId: credential, label }, credit);
+      const accountId = credential;
+      const unused = listed.credits.filter((c) => !spent.has(creditKey(accountId, c.id)));
+      const credit = pickCredit(unused, view.window);
+      if (credit !== undefined) await spend(source, { accountId, label }, credit);
     } catch (error) {
       const message = reason(error);
       postNotice(
@@ -139,12 +146,11 @@ export function followAutoResets(deps: {
       }
       for (const credit of credits) {
         const left = (expiry(credit) - now()) / HOUR;
-        const key = `${account.accountId}\u0000${credit.id}`;
-        if (!(left > 0) || announced.has(key)) continue;
+        const key = creditKey(account.accountId, credit.id);
+        if (!(left > 0) || spent.has(key)) continue;
         if (ui.salvageExpiring && left <= ui.spendBeforeExpiryHours) {
-          announced.add(key);
           await spend(source, account, credit);
-        } else if (ui.notifyBeforeExpiry && left <= ui.expiryNoticeHours) {
+        } else if (ui.notifyBeforeExpiry && left <= ui.expiryNoticeHours && !announced.has(key)) {
           announced.add(key);
           postNotice(
             deps.client,

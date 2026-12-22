@@ -26,6 +26,7 @@ function setup(
   resets: Record<string, unknown>,
   options: { paused?: boolean; saved?: boolean; fake?: FakeResets } = {},
 ) {
+  let clock = NOW;
   const fake = options.fake ?? new FakeResets();
   const client = createClientStore({ schedule: () => () => undefined });
   client.switchSession("s1");
@@ -45,7 +46,7 @@ function setup(
     credential: () => Promise.resolve("cred1"),
     config: () => config.savedResets,
     client,
-    now: () => NOW,
+    now: () => clock,
     intervalMs: 1_000_000,
   });
   const notices = () => {
@@ -54,7 +55,8 @@ function setup(
       .map((block) => block.text)
       .join("\n");
   };
-  return { fake, auto, notices, pauses };
+  const advance = (h: number) => (clock += h * 3_600_000);
+  return { fake, auto, notices, pauses, advance };
 }
 
 describe("pickCredit", () => {
@@ -161,6 +163,37 @@ describe("automatic saved resets", () => {
     await t.auto.tick();
     t.auto.stop();
     expect(fake.spends).toEqual([["cred1", "soon"]]);
+  });
+
+  it("still salvages a reset it has already announced, and only once", async () => {
+    const fake = new FakeResets();
+    fake.resets = {
+      ...fake.resets,
+      credits: [{ id: "c1", title: null, window: "weekly", expiresAt: hours(10) }],
+    };
+    const t = setup({ salvageExpiring: true }, { fake, paused: false });
+    await t.auto.tick();
+    expect(t.notices()).toContain("expires in 10 h");
+    expect(fake.spends).toEqual([]);
+    t.advance(7);
+    await t.auto.tick();
+    t.advance(1);
+    await t.auto.tick();
+    t.auto.stop();
+    expect(fake.spends).toEqual([["cred1", "c1"]]);
+  });
+
+  it("does not spend the same reset for a block and again as salvage", async () => {
+    const fake = new FakeResets();
+    fake.spendError = "saved resets for cred1: http 500";
+    fake.resets = {
+      ...fake.resets,
+      credits: [{ id: "c1", title: null, window: "weekly", expiresAt: hours(3) }],
+    };
+    const t = setup({ autoSpendAfterMinutes: 30, salvageExpiring: true }, { fake });
+    await t.auto.tick();
+    t.auto.stop();
+    expect(fake.spends).toEqual([["cred1", "c1"]]);
   });
 
   it("never salvages while the switch is off, however close the expiry", async () => {
