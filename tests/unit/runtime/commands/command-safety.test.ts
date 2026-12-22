@@ -89,6 +89,118 @@ describe("wrapper programs with options", () => {
   });
 });
 
+describe("shell syntax around a command", () => {
+  it.each([
+    "if true; then git push --force; fi",
+    "if git push --force; then :; fi",
+    "if false; then :; elif git push -f; then :; fi",
+    "if false; then :; else git push -f; fi",
+    "for x in 1; do git push -f; done",
+    "while git push -f; do :; done",
+    "until git push -f; do :; done",
+    "! git push -f",
+    "time ! git push -f",
+    "{ git push -f; }",
+    "(git push -f)",
+    "f() { git push -f; }; f",
+    "function f { git push -f; }; f",
+    "coproc git push -f",
+    ">out git push -f",
+    "> 'a b' git push -f",
+    "2>&1 git push -f",
+    "&>out git push -f",
+    ">>out <in git push -f",
+    "{fd}>out git push -f",
+    "git >out push -f",
+    "git &>out push -f",
+    "git push -f>out",
+    "FOO+=1 git push -f",
+    "git \\\npush -f",
+    'git push "\\\n-f"',
+    'echo "$(git push -f "$(pwd)")"',
+    "rm -rf ${HOME}",
+    "cat <(git push -f)",
+    "coproc P { git push -f; }",
+    "{ : } always { git push -f }",
+    "# don't\ngit push -f",
+    "cat <<EOF\ndon't\nEOF\ngit push -f",
+    "cat <<-'EOF'\n\t\"\n\tEOF\ngit push -f",
+    "cat <<EOF\n'$(git push -f)'\nEOF",
+    "bash <<'EOF'\ngit push -f\nEOF",
+    "echo \"$(echo ')'; git push -f)\"",
+    'echo "$(case x in x) git push -f;; esac)"',
+    'echo "$(# )\ngit push -f)"',
+    'echo "$\\\n(git push -f)"',
+    'echo "${x:-\'}"; git push -f',
+    "echo ${x:- #}; git push -f",
+    "echo $(( #x )); git push -f",
+    "echo $(echo)#; git push -f",
+    "echo a\u00a0#; git push -f",
+    "echo $'\\''; git push -f",
+    "$'\\x67it' push -f",
+    'echo "${ git push -f; }"',
+    "bash <<<'git push -f'",
+    "eval 'git push -f'",
+    "trap 'git push -f' EXIT",
+    "alias g='git push -f'",
+    "x[0]=1 git push -f",
+    "builtin eval 'git push -f'",
+    "noglob git push -f",
+    "repeat 1 git push -f",
+    "timeout -s KILL 5 git push -f",
+  ])("sees the command in %j", (script) => {
+    const pieces = commandPieces("/bin/sh", ["-c", script]);
+    expect(criticalCommandReason(pieces)).toBeTypeOf("string");
+  });
+
+  it.each([
+    [["-c", "--", "git push -f"]],
+    [["-c", "-e", "git push -f"]],
+    [["-c", "-", "git push -f"]],
+    [["-c", "-o", "pipefail", "git push -f"]],
+    [["-co", "pipefail", "git push -f"]],
+    [["-Ec", "git push -f"]],
+    [["-xc", "git push -f"]],
+    [["-c", "-oerrexit", "git push -f"]],
+  ])("reads the script of bash %j", (argv) => {
+    expect(critical("/bin/bash", ...argv)).toBeTypeOf("string");
+  });
+
+  it.each([
+    "echo 'then git push'",
+    'echo "if x; then git push; fi"',
+    "echo then git push",
+    "echo do git push",
+    "echo '>' git push",
+    "echo hi > git push",
+    "grep -r '! git push' .",
+    "echo ${HOME} git push",
+    'echo "$(date) then git push"',
+    "ls >git 2>&1",
+    "echo '{' git push",
+    "echo hi # ; git push",
+    "echo '$(git push)'",
+    'echo "\\$(git push)"',
+    "grep <<<'git push' x",
+    "trap 'rm -f x' EXIT",
+    'echo "$(case x in x) echo;; esac) git push"',
+    "echo \"$(echo ')') git push\"",
+    "ls # don't\necho git push",
+    "echo x &>git",
+    "timeout 5 echo git push",
+  ])("does not see a git push in %j", (script) => {
+    expect(denied("/bin/sh", ["-c", script], "git push")).toBeUndefined();
+  });
+});
+
+it("reads `&>` as bash does for bash and both ways for sh", () => {
+  expect(critical("/bin/sh", "-c", "true &>out git push -f")).toBeTypeOf("string");
+  expect(critical("/bin/dash", "-c", "true &>out git push -f")).toBeTypeOf("string");
+  expect(critical("/bin/zsh", "-c", "{git push -f}")).toBeTypeOf("string");
+  expect(denied("/bin/bash", ["-c", "git &>out push"], "git push")).toBe("git push");
+  expect(critical("/bin/zsh", "-c", "-oerrexit", "git push -f")).toBeTypeOf("string");
+});
+
 describe("a deny entry's reason", () => {
   it("is returned with the matched pattern", () => {
     const pieces = commandPieces("/usr/bin/git", ["push"]);
