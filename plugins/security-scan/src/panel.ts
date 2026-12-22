@@ -1,7 +1,6 @@
 import { SEVERITIES } from "./config.ts";
 import { countsLine, type Report } from "./report.ts";
-import { longLineNote } from "./scan.ts";
-import type { Finding } from "./scan.ts";
+import { longLineNote, type Finding } from "./scan.ts";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
