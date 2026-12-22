@@ -8,7 +8,7 @@ import { fill } from "../../text/template.ts";
 import { EmptyState } from "../../ui/card.tsx";
 import { Icon } from "../../ui/icon.tsx";
 import { useSearchRows } from "../../ui/list.tsx";
-import { SearchSheet } from "../../ui/search-sheet.tsx";
+import { fieldChromeRows, SearchSheet } from "../../ui/search-sheet.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { typeAhead } from "../../ui/type-ahead.ts";
 import { useFullscreen } from "../modal-sheet.tsx";
@@ -156,8 +156,7 @@ export function PaletteSheet({
   const fieldRows = useSearchRows();
   // The field and its gap: the sheet takes them off its height before the list gets the rest.
   const chromeRows =
-    fieldRows +
-    1 +
+    fieldChromeRows(fieldRows) +
     (headerBar === undefined ? 0 : headerBarRows + 1) +
     (scopeRows > 0 ? scopeRows + 1 : 0) +
     (footerRows > 0 ? footerRows + 1 : 0);
@@ -329,7 +328,11 @@ export function PaletteSheet({
           />
         ) : hints === "" ? null : (
           <MinimalInset on={mode === "minimal"}>
-            <PaletteHints hints={hints} scopes={scopeWordsList} />
+            <PaletteHints
+              hints={hints}
+              scopes={scopeWordsList}
+              quiet={spotlight !== undefined}
+            />
           </MinimalInset>
         )}
         {footer}

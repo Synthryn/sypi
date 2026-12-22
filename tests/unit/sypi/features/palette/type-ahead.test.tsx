@@ -79,11 +79,11 @@ describe("palette type-ahead", () => {
     await m.settle();
     for (const c of "item number") typeAhead.take(press(c === " " ? " " : c, c));
     await m.settle();
-    await m.view.user.hover(m.view.getByRole("option", { name: "Item number 3" }));
+    await m.view.user.hover(m.view.getByRole("option", { name: "Item number 2" }));
     await m.settle();
     // The shell offers a key to type-ahead first; one it leaves goes on to the focused row.
     if (!typeAhead.take(press("Enter"))) await m.view.user.keyboard("{Enter}");
     await m.settle();
-    expect(m.ran).toEqual(["item3"]);
+    expect(m.ran).toEqual(["item2"]);
   });
 });

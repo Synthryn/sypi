@@ -45,10 +45,11 @@ describe("Command Palette @scope filter chips", () => {
     expect(m.view.frame()).not.toContain("Alpha command");
   });
 
-  it("keeps the @scope footer to one line that fits at 45x60 and 50x30", async () => {
+  it("keeps the @scope footer to one line that fits at 45x60, 50x30 and 120x40", async () => {
     for (const size of [
       { columns: 45, rows: 60 },
       { columns: 50, rows: 30 },
+      { columns: 120, rows: 40 },
     ]) {
       const m = await mountFeature(paletteFeature, ["palette"], size);
       unmount = () => m.view.unmount();

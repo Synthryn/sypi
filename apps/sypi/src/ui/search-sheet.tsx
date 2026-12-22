@@ -16,6 +16,9 @@ export interface SheetSearch {
   readonly onEscape?: () => void;
 }
 
+/** Rows of a sheet of fixed height that the field and its spacing take from the results. */
+export const fieldChromeRows = (fieldRows: 2 | 3): number => fieldRows + (fieldRows === 2 ? 1 : 2);
+
 /**
  * Every modal with a search bar: the sheet's title, the search field pinned under it and the
  * results scrolling below. The field's spacing is the sheet's, so none of them differ. Unless the
@@ -79,7 +82,7 @@ export function SearchSheet({
           {...(search.onKeyDown === undefined ? {} : { onKeyDown: search.onKeyDown })}
         />
       }
-      {...(height === undefined ? {} : { height: height - fieldRows - (fieldRows === 2 ? 1 : 2) })}
+      {...(height === undefined ? {} : { height: height - fieldChromeRows(fieldRows) })}
       {...(footer === undefined ? {} : { footer })}
       {...(testId === undefined ? {} : { testId })}
       {...(fit === undefined ? {} : { fit })}
