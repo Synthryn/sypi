@@ -1,6 +1,7 @@
 name: Nightly
 
-# Publishes staging under dist-tag next, after SyTUI's 06:00 UTC nightly.
+# Publishes staging under dist-tag next, after SyTUI's 06:00 UTC nightly. Every night, changed or
+# not: SyTUI's @next reaches sypi@next only through a new SyPi version.
 on:
   workflow_dispatch:
   schedule:
@@ -19,27 +20,22 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: staging
-          fetch-depth: 0
+          fetch-depth: 0 # release tags decide the version
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22.23.2"
-      - name: skip an unchanged staging
-        id: version
+      - id: version
         run: |
-          published=$(npm view @synthryn/sypi@next sypiCommit 2>/dev/null || true)
-          if [[ "$published" == "$(git rev-parse HEAD)" ]]; then
-            echo "staging is already published"
-          else
-            echo "version=$(node scripts/version.mjs next)" >> "$GITHUB_OUTPUT"
-          fi
+          set -euo pipefail
+          version="$(node scripts/version.mjs next)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   publish:
     needs: plan
-    if: needs.plan.outputs.version != ''
-    uses: ./.github/workflows/release.yml
+    uses: ./.github/workflows/publish.yml
     permissions:
-      contents: write
+      contents: read
       id-token: write
     secrets: inherit
     with:

@@ -18,6 +18,7 @@ import { validatePluginManifestGraph } from "../packages/runtime/src/plugins/man
 import { archiveDrift, inlinedDrift, packEach, PinRefusal, report } from "./catalog-drift.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const SOURCE_BASE = "https://github.com/Synthryn/sypi/tree";
 const args = process.argv.slice(2);
 let update = false;
 let stale = false;
@@ -131,9 +132,10 @@ function sha256Of(file) {
 
 async function pack(entry, artifact, log) {
   const cwd = join(root, "plugins", entry.id);
-  const revision = new URL(entry.source).pathname.match(
-    /\/commit\/([a-f0-9]{40})\/plugins\/([a-z0-9-]+)$/u,
-  );
+  // The GitHub form, or a /commit/ URL not yet moved to it.
+  const revision = entry.source.startsWith(`${SOURCE_BASE}/`)
+    ? entry.source.slice(SOURCE_BASE.length).match(/^\/([a-f0-9]{40})\/plugins\/([a-z0-9-]+)$/u)
+    : new URL(entry.source).pathname.match(/\/commit\/([a-f0-9]{40})\/plugins\/([a-z0-9-]+)$/u);
   if (entry.provenance !== "official" || !revision || revision[2] !== entry.id)
     throw new PinRefusal(
       "entry",
@@ -157,8 +159,8 @@ async function pack(entry, artifact, log) {
   // --repin moves the source pin of a changed package to HEAD, which must hold its sources.
   if (repin && diff.status !== 0) {
     const head = await run("git", ["rev-parse", "HEAD"], root);
-    entry.source = entry.source.replace(revision[1], head.stdout.trim());
     revision[1] = head.stdout.trim();
+    entry.source = `${SOURCE_BASE}/${revision[1]}/plugins/${entry.id}`;
     diff = await run("git", ["diff", "--exit-code", "HEAD", "--", `plugins/${entry.id}`], root);
   }
   const untracked = await run(

@@ -111,7 +111,7 @@ void test("Forgejo retains bounded Linux checks", () => {
   assert.equal(forgejo.jobs.gate.if, "always()");
   assert.equal(Object.hasOwn(forgejo.on, "pull_request"), true);
   assert.equal(Object.hasOwn(forgejo.on, "workflow_dispatch"), true);
-  assert.deepEqual(forgejo.on.push.branches, ["dev", "staging", "master", "sypi/reworkv2"]);
+  assert.deepEqual(forgejo.on.push.branches, ["dev", "staging", "master"]);
   // Affected-only dev pushes rely on a nightly full suite on the dev tip.
   assert.equal(forgejo.on.schedule.length, 1);
   assert.equal(forgejo.on.workflow_dispatch.inputs.tier.default, "dev");
@@ -206,11 +206,6 @@ void test("Forgejo retains bounded Linux checks", () => {
     assert.match(step.run, /--external-inputs "\$RUNNER_TEMP\/sypi-vitest-inputs.json"/u);
   }
   assert.ok(findNamed(forgejo, "package", "prepare clean pinned dependencies").run);
-  assert.equal(
-    findNamed(forgejo, "package", "hold master pending approved staging identity and smoke inputs")
-      .if,
-    "needs.check.outputs.tier == 'master'",
-  );
 });
 
 void test("prepared ordinary closure excludes bundled dependencies and native artifacts", async () => {

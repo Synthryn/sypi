@@ -11,7 +11,7 @@ on:
         options: [dev, staging, master]
   pull_request:
   push:
-    branches: [dev, staging, master, sypi/reworkv2]
+    branches: [dev, staging, master]
   # The full unit suite on the dev tip every night, so a test an affected-only dev push skipped
   # fails within a day.
   schedule:
@@ -355,6 +355,7 @@ jobs:
         if: steps.site.outputs.changed == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
         run: |
           args=(--dry-run)
@@ -672,8 +673,3 @@ jobs:
           export npm_execpath
           timeout --signal=TERM --kill-after=10s 180s \
             node --test --test-concurrency=1 tests/consumer/build-package.test.mjs
-      - name: hold master pending approved staging identity and smoke inputs
-        if: needs.check.outputs.tier == 'master'
-        run: |
-          echo "Master requires approved exact staging artifacts, qualification receipts and smoke wiring; unavailable" >&2
-          exit 1

@@ -59,7 +59,7 @@ export function publishedManifest(root, sytuiSpec, commit) {
     engines: root.engines,
     dependencies: { ...root.dependencies, [key]: sytuiSpec },
     publishConfig: { access: "public" },
-    // The nightly skips a commit that is already published.
+    // The pushed commit the package was built from.
     sypiCommit: commit,
   };
 }
@@ -115,6 +115,12 @@ function checkDependencies(dist, manifest) {
     throw new Error(`dist imports undeclared packages: ${[...missing].join(", ")}`);
 }
 
+/** A nightly repins plugin sources to its local version commit, which is never pushed. */
+function publishSources(index, commit) {
+  const head = capture("git", ["rev-parse", "HEAD"]).trim();
+  if (head !== commit) writeFileSync(index, readFileSync(index, "utf8").replaceAll(head, commit));
+}
+
 function stageApp(root, sytuiSpec, commit) {
   const directory = join(OUT, "sypi");
   const manifest = publishedManifest(root, sytuiSpec, commit);
@@ -138,6 +144,7 @@ function stageApp(root, sytuiSpec, commit) {
       throw new Error(`${name} does not match its catalog pin; run node scripts/catalog.mjs`);
     cpSync(source, join(archives, name));
   }
+  publishSources(join(directory, "dist", "catalog", "packages.json"), commit);
   writeJson(join(directory, "package.json"), manifest);
   return directory;
 }
