@@ -6,7 +6,6 @@ import { mount as mountComposer } from "./features/composer/harness.tsx";
 import { mountFeature } from "./features/testing.tsx";
 import { PALETTE_OPEN, paletteFeature } from "../../../apps/sypi/src/features/palette/index.tsx";
 import { SETTINGS } from "../../../apps/sypi/src/config/definitions.ts";
-import { tabsOf } from "../../../apps/sypi/src/features/settings/model.ts";
 import { mountSettings } from "./features/settings/harness.tsx";
 import { COMMAND, mount as mountApprovals } from "./features/approvals/harness.tsx";
 import {
@@ -74,25 +73,19 @@ const duplicates = (ids: readonly string[]): string[] =>
   ids.filter((id, at) => ids.indexOf(id) !== at);
 
 describe("data-testid", () => {
-  it("is unique per frame on the settings page, on every tab", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 40, still: true });
-    cleanups.push(() => m.view.unmount());
-    await m.open();
-    const first = await frameIds(m.settle);
-    expect(first).toContain("settings-tab-keys");
-    // The sidebar scrolls, so reach each tab with the Tab key, which steps through them in order.
-    const order = tabsOf(SETTINGS.definitions);
-    const at = (tab: string): number => order.indexOf(tab);
-    let on = 0;
-    for (const tab of ["Keys", "Theme", "Interface"].toSorted((a, b) => at(a) - at(b))) {
-      await m.keys("{Tab}".repeat(at(tab) - on));
-      on = at(tab);
-      await m.settle();
+  it.each(["Keys", "Theme", "Interface"])(
+    "is unique per frame on the settings page's %s tab",
+    async (tab) => {
+      const m = await mountSettings({}, [], { columns: 120, rows: 40, still: true });
+      cleanups.push(() => m.view.unmount());
+      const setting = SETTINGS.definitions.find((definition) => definition.ui.tab === tab);
+      await m.open(setting?.id);
+      expect(m.frame()).toContain(setting?.ui.label);
       const ids = await frameIds(m.settle);
-      expect(duplicates(ids), tab).toEqual([]);
-    }
-    expect(duplicates(first)).toEqual([]);
-  });
+      expect(ids).toContain("settings-tab-keys");
+      expect(duplicates(ids)).toEqual([]);
+    },
+  );
 
   it("is unique per frame on onboarding, step by step", async () => {
     const m = await mountOnboarding(freshRoot(), seededSource());

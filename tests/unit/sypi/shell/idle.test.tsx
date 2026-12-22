@@ -2,9 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Profiler, type ReactElement } from "react";
-import { setTimeout as delay } from "node:timers/promises";
 import { render } from "@synthryn/sytui/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
 import { App } from "../../../../apps/sypi/src/app.tsx";
@@ -31,6 +30,9 @@ const catalog = buildCatalog(builtinThemes());
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const step of cleanups.splice(0).toReversed()) await step();
+  // A frame still queued on the fake clock would stall every later draw.
+  await vi.runOnlyPendingTimersAsync();
+  vi.useRealTimers();
 });
 
 /**
@@ -39,6 +41,11 @@ afterEach(async () => {
  * `tools` fixture's scripted turn to its end.
  */
 async function mountCounted(turn: boolean) {
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"],
+    // The status line repaints on each new minute: start on one, so none falls in the window.
+    now: new Date(2026, 0, 1, 12, 0),
+  });
   const root = mkdtempSync(join(tmpdir(), "sypi-idle-"));
   const home = join(root, "home");
   mkdirSync(join(home, "config"), { recursive: true });
@@ -96,20 +103,17 @@ async function mountCounted(turn: boolean) {
   return { view, actions, commits: () => commits };
 }
 
-/** Commits while nothing happens: after the screen has come to rest, over a second and a half of real time. */
-async function commitsAtRest(t: Awaited<ReturnType<typeof mountCounted>>): Promise<number> {
-  // Let entry motion (arrival fade, hero stage, list reveal) finish first.
-  await delay(1200);
-  const before = t.commits();
-  await delay(1500);
-  return t.commits() - before;
+/** Plays the screen's own clock until it shows what is asked for. */
+async function play(ready: () => boolean): Promise<void> {
+  while (!ready()) await vi.advanceTimersByTimeAsync(20);
 }
 
-async function until(
-  t: Awaited<ReturnType<typeof mountCounted>>,
-  ready: (frame: string) => boolean,
-): Promise<void> {
-  for (let waited = 0; !ready(t.view.frame()) && waited < 8000; waited += 50) await delay(50);
+/** Commits over 45 seconds of the screen's own clock, once entry motion and a turn have played out. */
+async function commitsAtRest(t: Awaited<ReturnType<typeof mountCounted>>): Promise<number> {
+  await vi.advanceTimersByTimeAsync(10_000);
+  const before = t.commits();
+  await vi.advanceTimersByTimeAsync(45_000);
+  return t.commits() - before;
 }
 
 describe("an idle screen draws nothing", () => {
@@ -122,16 +126,18 @@ describe("an idle screen draws nothing", () => {
   it("on Settings", async () => {
     const t = await mountCounted(false);
     await t.actions.run(SETTINGS_OPEN);
-    await until(t, (frame) => frame.includes("Search settings"));
+    await play(() => t.view.frame().includes("Search settings"));
+    const commits = await commitsAtRest(t);
     expect(t.view.frame()).toContain("Search settings");
-    expect(await commitsAtRest(t)).toBe(0);
+    expect(commits).toBe(0);
   });
 
-  it("in a chat whose turn has finished", { timeout: 30_000 }, async () => {
+  it("in a chat whose turn has finished", async () => {
     const t = await mountCounted(true);
-    await until(t, (frame) => /\bidle\b/u.test(frame));
+    await play(() => /\bidle\b/u.test(t.view.frame()));
+    const commits = await commitsAtRest(t);
     expect(t.view.frame()).toMatch(/\bidle\b/u);
     expect(t.view.frame()).toContain("bash pnpm test");
-    expect(await commitsAtRest(t)).toBe(0);
+    expect(commits).toBe(0);
   });
 });

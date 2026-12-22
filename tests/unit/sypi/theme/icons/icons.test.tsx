@@ -50,7 +50,8 @@ async function mountApp() {
     client.dispose();
     await view.unmount();
   });
-  for (let waited = 0; !view.frame().includes("Todos") && waited < 6000; waited += 20) {
+  // The fixture plays in real time; the read card arrives with the todos or after them.
+  while (!view.frame().includes("Todos") || !view.frame().includes("\u25b8 \u2261 read")) {
     await view.user.advanceTime(20);
     await new Promise((resolve) => setTimeout(resolve, 20));
   }

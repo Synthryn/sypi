@@ -22,6 +22,9 @@ const catalog = buildCatalog(builtinThemes());
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const step of cleanups.splice(0).toReversed()) await step();
+  // A frame still queued on the fake clock would stall every later draw.
+  await vi.runOnlyPendingTimersAsync();
+  vi.useRealTimers();
 });
 
 /** The whole client over the `tools` fixture, which stops at the approval until it is answered. */
@@ -29,6 +32,9 @@ async function mountLive(
   size: { columns: number; rows: number },
   settings: Record<string, Record<string, unknown>> = {},
 ) {
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"],
+  });
   const config = testConfig(settings);
   const configStore = createStore(config);
   const client = createClientStore();
@@ -67,15 +73,13 @@ async function mountLive(
     client.dispose();
     await view.unmount();
   });
-  /** Waits for `text` on screen; the fixture plays in real time. */
-  const until = async (text: string): Promise<void> => {
-    for (let waited = 0; !view.frame().includes(text) && waited < 6000; waited += 20) {
-      await view.user.advanceTime(20);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-  };
-  return { view, client, configStore, until };
+  return { view, client, configStore };
 }
+
+/** Plays the screen's own clock until it shows what is asked for. */
+const play = async (ready: () => boolean): Promise<void> => {
+  while (!ready()) await vi.advanceTimersByTimeAsync(20);
+};
 
 const lineOf = (frame: string, text: string): number =>
   frame.split("\n").findIndex((line) => line.includes(text));
@@ -85,7 +89,9 @@ async function waiting(
   settings: Record<string, Record<string, unknown>> = {},
 ) {
   const t = await mountLive(size, settings);
-  await t.until("Permission needed");
+  await play(() => t.view.frame().includes("Permission needed"));
+  // The dock glides into place.
+  await vi.advanceTimersByTimeAsync(1000);
   return t;
 }
 
@@ -134,12 +140,9 @@ describe("the live fixture through the whole shell", () => {
   it("a larger minimum transcript height pushes the approval panel down", async () => {
     const small = await waiting({ columns: 60, rows: 30 }, { layout: { minTranscriptRows: 2 } });
     const large = await waiting({ columns: 60, rows: 30 }, { layout: { minTranscriptRows: 20 } });
-    // The dock glides into place, so compare once both have landed.
-    await vi.waitFor(() => {
-      expect(lineOf(large.view.frame(), "Permission needed")).toBeGreaterThan(
-        lineOf(small.view.frame(), "Permission needed"),
-      );
-    });
+    expect(lineOf(large.view.frame(), "Permission needed")).toBeGreaterThan(
+      lineOf(small.view.frame(), "Permission needed"),
+    );
   });
 
   it("at 80x30 the approval's answers stay on screen while its arguments scroll", async () => {

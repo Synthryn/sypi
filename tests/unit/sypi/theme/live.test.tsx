@@ -43,8 +43,7 @@ const watch = (directory: string): ThemeWatch => {
 const aurora = (name = "Aurora") =>
   JSON.stringify({ id: "aurora", name, extends: builtinThemes()[0]?.id });
 const until = async (done: () => boolean): Promise<void> => {
-  for (let tries = 0; tries < 200 && !done(); tries++) await sleep(10);
-  expect(done()).toBe(true);
+  while (!done()) await sleep(10);
 };
 
 afterEach(() => {

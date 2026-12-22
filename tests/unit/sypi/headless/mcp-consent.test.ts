@@ -75,6 +75,22 @@ const started = async (rig: ReturnType<typeof withPrompts>): Promise<void> => {
   await vi.waitFor(() => rig.runId(), { timeout: 20_000 });
 };
 
+const MAX_TIME = "3600";
+
+/**
+ * The run's `--max-time` limit, fired by the test: a short real one races the run's start-up.
+ * Call before the run; the returned function ends it.
+ */
+function heldMaxTime(): () => void {
+  const timers = vi.spyOn(globalThis, "setTimeout");
+  return () => {
+    const limit = timers.mock.calls.find(([, ms]) => ms === Number(MAX_TIME) * 1000);
+    timers.mockRestore();
+    expect(limit).toBeDefined();
+    limit?.[0]();
+  };
+}
+
 describe("sypi --mode ndjson MCP consent", () => {
   it("asks the caller for a configured server's tool, and an allow or a deny reaches the runtime", async () => {
     const rig = withPrompts(await start());
@@ -234,16 +250,18 @@ describe("sypi --print MCP consent", () => {
     expect(await run(rig.runtime, ["--print", "first question"], io())).toBe(0);
     const [earlier] = rig.runIds();
     expect(earlier).toBeDefined();
+    const endRun = heldMaxTime();
     const streams = io();
     const finished = run(
       rig.runtime,
-      ["--print", "hang forever", "--continue=last", "--allow", "fetch", "--max-time", "2"],
+      ["--print", "hang forever", "--continue=last", "--allow", "fetch", "--max-time", MAX_TIME],
       streams,
     );
     await started(rig);
     expect(rig.runIds()).toContain(earlier);
     rig.raise("earlier", {}, earlier);
     rig.raise("earlier-allowed", { tool: "fetch" }, earlier);
+    endRun();
     await finished;
     expect(rig.decided).toEqual([]);
     expect(streams.err).not.toContain("needs approval");
@@ -265,16 +283,18 @@ describe("sypi --print MCP consent", () => {
 
   it("lets --allow approve it", async () => {
     const rig = withPrompts(await start());
+    const endRun = heldMaxTime();
     const streams = io();
     // The model never answers, so --max-time ends the run once the prompt was answered.
     const finished = run(
       rig.runtime,
-      ["--print", "hang forever", "--allow", "search", "--max-time", "2"],
+      ["--print", "hang forever", "--allow", "search", "--max-time", MAX_TIME],
       streams,
     );
     await started(rig);
     rig.raise("p1");
     await vi.waitFor(() => expect(rig.decided).toEqual([["p1", true]]));
+    endRun();
     await finished;
     expect(streams.err).not.toContain("needs approval");
   }, 60_000);

@@ -54,7 +54,7 @@ afterEach(async () => {
   const server = live;
   await new Promise<void>((done) => (server === undefined ? done() : server.close(() => done())));
   live = undefined;
-  // A runtime started by a test leaves on its idle timeout; wait for it to release its home.
+  // Wait for each runtime a test started to release its home.
   await vi.waitFor(
     () => {
       if (existsSync(join(state, "runtime-user.token"))) throw new Error("runtime still running");
@@ -224,7 +224,7 @@ process.send({ kind: "runtime-failed", message: "journal is locked by another ow
   });
 
   it("concurrent launchers on a fresh home attach to the one runtime that won the lease", async () => {
-    const args = ["--state-directory", state, "--workspace", first, "--idle-timeout-ms", "1000"];
+    const args = ["--state-directory", state, "--workspace", first, "--idle-timeout-ms", "60000"];
     const launches = await Promise.all(
       [0, 1, 2].map(() => attachOrStartRuntime(state, first, args, RUNTIME)),
     );
@@ -234,7 +234,7 @@ process.send({ kind: "runtime-failed", message: "journal is locked by another ow
   });
 
   it("a started runtime records the build of the entry it was started from, which a rebuilt entry no longer matches", async () => {
-    const args = ["--state-directory", state, "--workspace", first, "--idle-timeout-ms", "1000"];
+    const args = ["--state-directory", state, "--workspace", first, "--idle-timeout-ms", "60000"];
     await attachOrStartRuntime(state, first, args, RUNTIME);
     const stamp = buildStamp(fileURLToPath(RUNTIME));
     expect(stamp).not.toBe("");
@@ -251,7 +251,7 @@ process.send({ kind: "runtime-failed", message: "journal is locked by another ow
       "--workspace",
       workspace,
       "--idle-timeout-ms",
-      "1000",
+      "60000",
     ];
     const launches = await Promise.all([
       attachOrStartRuntime(state, first, args(first), RUNTIME),

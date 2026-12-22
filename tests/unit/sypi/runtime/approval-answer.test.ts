@@ -222,11 +222,10 @@ describe("answering an approval while the workspace is re-read", () => {
       resync: async () => undefined,
       exclusive,
     } as unknown as ApprovalDeps;
-    const releaseAll = async () => {
-      for (let turn = 0; turn < 10; turn++) {
-        releases.splice(0).forEach((release) => release());
-        await new Promise((next) => setTimeout(next, 0));
-      }
+    /** Lets every read through, those asked for later too, until `done` settles. */
+    const releaseAll = async (done: Promise<unknown>) => {
+      const pump = setInterval(() => releases.splice(0).forEach((release) => release()), 0);
+      await done.finally(() => clearInterval(pump));
     };
     return { deps, resync, calls, releaseAll, most: () => most };
   }
@@ -235,7 +234,7 @@ describe("answering an approval while the workspace is re-read", () => {
     const { deps, resync, calls, releaseAll, most } = overlapping();
     const reread = resync();
     const answered = answerApproval(deps, "c1", "session");
-    await releaseAll();
+    await releaseAll(Promise.all([reread, answered]));
     expect(await answered).toEqual({ ok: true });
     await reread;
     expect(most()).toBe(1);
@@ -247,7 +246,7 @@ describe("answering an approval while the workspace is re-read", () => {
     const answered = answerApproval(deps, "c1", "session");
     await new Promise((next) => setTimeout(next, 0));
     const reread = resync();
-    await releaseAll();
+    await releaseAll(Promise.all([reread, answered]));
     expect(await answered).toEqual({ ok: true });
     await reread;
     expect(most()).toBe(1);

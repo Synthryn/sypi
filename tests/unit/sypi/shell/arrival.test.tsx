@@ -12,6 +12,7 @@ function Probe({ app, mode }: { readonly app: AppStore; readonly mode: UiMode })
 
 const views: { unmount: () => Promise<void> }[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const view of views.splice(0)) await view.unmount();
 });
 
@@ -33,8 +34,11 @@ describe("switching between Full and Zen", () => {
   it("fades the presentation switched to in, and it is whole once the motion is over", async () => {
     const app = store();
     await draw(app, "full");
+    // Motion reads this clock: held still, a slow draw cannot finish the fade before it is seen.
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
     const view = await draw(app, "zen");
-    expect(view.frame()).toMatch(/faded 0\.\d\d/);
+    expect(view.frame()).toContain("faded 0.00");
+    clock.mockReturnValue(1000);
     await vi.waitFor(async () => {
       await view.settle();
       expect(view.frame()).toContain("whole");
