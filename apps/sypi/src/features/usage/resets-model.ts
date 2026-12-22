@@ -134,8 +134,12 @@ export function createResets(deps: {
       patch({ message: undefined, mode: "view" });
       if (!ui.enabled) return patch({ message: ui.disabled });
       await self.load();
-      if (choicesOf(state.get().rows).length === 0)
+      const { rows, message } = state.get();
+      if (choicesOf(rows).length === 0) {
+        // A failed listing already says why; "no credit" would hide it.
+        if (message !== undefined || rows.some((row) => row.error !== undefined)) return;
         return patch({ message: fill(ui.noCredit, { account: ui.anyAccount }) });
+      }
       patch({ mode: "pick", selected: 0 });
     },
     select(delta) {
@@ -174,6 +178,8 @@ export function createResets(deps: {
       }
       patch({ mode: "view", message });
       await self.load();
+      // A failed reload must not replace what happened to the spent reset.
+      patch({ message });
     },
   };
   return self;

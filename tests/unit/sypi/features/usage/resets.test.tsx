@@ -7,6 +7,8 @@ import type {
   SpendOutcome,
 } from "../../../../../apps/sypi/src/runtime/resets.ts";
 import { usageFeature, USAGE_OPEN } from "../../../../../apps/sypi/src/features/usage/index.tsx";
+import { createResets } from "../../../../../apps/sypi/src/features/usage/resets-model.ts";
+import type { SavedResetsConfig } from "../../../../../apps/sypi/src/config/domains/saved-resets.ts";
 import { mountFeature } from "../testing.tsx";
 
 export class FakeResets implements ResetsSource {
@@ -188,5 +190,45 @@ describe("saved resets in /usage", () => {
     expect(m.flat()).toContain(
       "spending a saved reset on openai-codex me@x.test failed: provider said http_500",
     );
+  });
+});
+
+describe("resets model failures", () => {
+  const texts = {
+    enabled: true,
+    noCredit: "no credit",
+    anyWindow: "any",
+    windowName: "{window}",
+    reset: "{account} reset",
+  };
+  const config = () => texts as SavedResetsConfig;
+  const account = { accountId: "cred1", label: "me" };
+
+  it("keeps the account-listing error instead of saying there is no credit", async () => {
+    const model = createResets({
+      source: () => new FakeResets(),
+      accounts: () => Promise.reject(new Error("runtime is gone")),
+      config,
+    });
+    await model.startPick();
+    expect(model.state.get().message).toBe("runtime is gone");
+  });
+
+  it("keeps the result of a spent reset when the reload fails", async () => {
+    const fake = new FakeResets();
+    let gone = false;
+    const model = createResets({
+      source: () => fake,
+      accounts: () =>
+        gone ? Promise.reject(new Error("runtime is gone")) : Promise.resolve([account]),
+      config,
+    });
+    await model.startPick();
+    model.choose();
+    gone = true;
+    await model.confirm();
+    expect(fake.spends).toHaveLength(1);
+    expect(model.state.get().message).toContain("me");
+    expect(model.state.get().message).not.toBe("runtime is gone");
   });
 });
