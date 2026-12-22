@@ -58,7 +58,7 @@ async function asked(
   rawInput: unknown,
   frame: Partial<AcpToolFrame> = { kind: "execute" },
   announced?: string,
-): Promise<CommandToolCall> {
+): Promise<CommandToolCall & { readonly person?: string }> {
   const mirror = new ActionMirror(
     workspace,
     { started: () => {}, settled: () => {} },
@@ -66,14 +66,17 @@ async function asked(
   );
   const base = { toolCallId: "p", content: [], locations: [] };
   if (announced !== undefined) mirror.frame({ ...base, kind: announced });
-  const calls: CommandToolCall[] = [];
+  const calls: (CommandToolCall & { readonly person?: string })[] = [];
   const host = createAcpHost({
     cwd: workspace,
     executable: process.execPath,
     tools: {} as ManagedFileToolPort,
     commands: {
       execute: () => Promise.reject(new Error("the agent runs its own commands")),
-      decide: ({ call }) => Promise.resolve(calls.push(call) > 0),
+      decide: ({ call, personMustDecide }) =>
+        Promise.resolve(
+          calls.push({ ...call, ...(personMustDecide && { person: personMustDecide }) }) > 0,
+        ),
     },
     mirror,
   });
@@ -105,7 +108,10 @@ describe("a command the agent asks to run", () => {
   it("always goes to a person, with the agent's title, when it cannot be read", async () => {
     for (const rawInput of [
       undefined,
-      { command: ["rm", "-rf", "/"] },
+      { command: ["rm", 1] },
+      { command: ["git push"] },
+      { command: "+e; git push --force" },
+      { command: " -x; git push" },
       { command: " " },
       { command: "rm", args: ["-rf", "/"] },
       { command: "ls", cmd: "rm -rf /" },
@@ -115,7 +121,25 @@ describe("a command the agent asks to run", () => {
     ]) {
       const call = await asked(rawInput);
       expect(call.argv).toContain("Run the cleanup");
-      expect(verdict(call).critical).toBeDefined();
+      expect(call.argv).toContain(JSON.stringify(rawInput) ?? "no input");
+      expect(call.person).toBeDefined();
+    }
+  });
+
+  it("is judged as argv when it is given as a list of words", async () => {
+    setCommandSafety({ deny: ["git push"] });
+    try {
+      for (const command of [
+        ["git", "push"],
+        ["bash", "-lc", "git push"],
+      ])
+        expect(verdict(await asked({ command })).refusal).toContain("git push");
+      expect(verdict(await asked({ command: ["rm", "-rf", "/"] })).critical).toBeDefined();
+      const quoted = await asked({ command: ["echo", "it's; git push"] });
+      expect(verdict(quoted)).toEqual({});
+      expect(quoted.person).toBeUndefined();
+    } finally {
+      setCommandSafety({ deny: [] });
     }
   });
 });
@@ -132,7 +156,12 @@ describe("a command request with an unusual shape", () => {
   it("takes a missing kind from the tool call announced under the same id", async () => {
     const call = await asked(undefined, {}, "execute");
     expect(call.argv).toContain("Run the cleanup");
-    expect(verdict(call).critical).toBeDefined();
+    expect(call.person).toBeDefined();
+  });
+
+  it("stays a command when it was announced as one and then asked about as something else", async () => {
+    const call = await asked(undefined, { kind: "read" }, "execute");
+    expect(call.person).toBeDefined();
   });
 
   it("is asked about in the folder it names inside the workspace", async () => {

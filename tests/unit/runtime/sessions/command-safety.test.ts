@@ -13,6 +13,7 @@ import { basename, dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { grantConsent } from "../../../helpers/grant-consent.ts";
 import { startAdmitted } from "../../../helpers/service-provider-rpc.ts";
+import { privateRuntimeCommandApproval } from "../../../../packages/client/src/remote-profile-peer/approval-wire.ts";
 import type { CommandToolCall } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
 import type {
@@ -119,6 +120,7 @@ async function harness(options: {
   });
   if (admitted.status !== "admitted") throw new Error("admission failed");
   const prompts: { reason: string; rationale: string }[] = [];
+  const requests: object[] = [];
   const owner = new RuntimeCommandExecutionOwner({
     workspaceRoot: workspace,
     originalsDirectory: join(temporary, "originals"),
@@ -138,12 +140,14 @@ async function harness(options: {
     ...(options.consent ? { grants: service.enforcement } : {}),
     requestUserApproval: (request) => {
       prompts.push({ reason: request.reason, rationale: request.rationale });
+      requests.push(request);
       return { status: "denied", binding: request.bindings.decision };
     },
   });
   let count = 0;
   return {
     prompts,
+    requests,
     run: async (call: Partial<CommandToolCall> & Pick<CommandToolCall, "executable" | "argv">) => {
       const id = `call-${++count}`;
       return executor.execute({
@@ -151,6 +155,12 @@ async function harness(options: {
         requestId: id,
       });
     },
+    decide: (personMustDecide: string) =>
+      executor.decide?.({
+        call: { kind: "command", callId: "ask", executable: node, argv: [], cwd: ".", why: "t" },
+        requestId: "ask",
+        personMustDecide,
+      }),
     close: async () => {
       await journal.close();
       rmSync(temporary, { recursive: true, force: true });
@@ -287,5 +297,19 @@ it("a remembered grant never covers an isolated agent's command: it always asks 
   } finally {
     await own.close();
     await isolated.close();
+  }
+});
+
+it("a call a person must decide asks even in Approve all, with the reason", async () => {
+  const h = await harness({ mode: "approve-all", consent: false, configured: [node] });
+  try {
+    expect(await h.decide("cannot be read")).toBe(false);
+    expect(h.prompts).toHaveLength(1);
+    expect(h.prompts[0]?.rationale).toContain("cannot be read");
+    // A remote client must accept what the runtime now sends.
+    const sent = privateRuntimeCommandApproval({ ...h.requests[0], approvalId: "a" });
+    expect(sent?.personMustDecide).toBe("cannot be read");
+  } finally {
+    await h.close();
   }
 });

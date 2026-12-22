@@ -204,6 +204,8 @@ export interface CommandToolExecutor {
     readonly call: CommandToolCall;
     readonly requestId: string;
     readonly signal?: AbortSignal;
+    /** Why no mode or remembered grant may settle this one; it completes the critical-command notice. */
+    readonly personMustDecide?: string;
   }) => Promise<boolean>;
 }
 

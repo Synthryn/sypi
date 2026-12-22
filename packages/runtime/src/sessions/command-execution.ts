@@ -80,6 +80,8 @@ export interface RuntimeCommandApprovalPrompt extends CommandUserApprovalRequest
   readonly grantId: string;
   /** Set when the command runs in an isolated agent's own copy. */
   readonly isolatedRoot?: string;
+  /** Why only a person may answer, when the command itself does not show it. */
+  readonly personMustDecide?: string;
 }
 
 interface RuntimeCommandGrantSummary {

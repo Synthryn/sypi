@@ -137,6 +137,7 @@ export function createCommandTurnExecutor(
   const timeoutCalls = new Map<string, number>();
   const nonInteractiveCalls = new Map<string, boolean>();
   const safetyOf = safetyByCall();
+  const mustAsk = new Map<string, string>();
   const authorize = (
     call: {
       readonly callId: string;
@@ -190,6 +191,7 @@ export function createCommandTurnExecutor(
         // A critical command asks a person whatever the mode or any remembered grant says.
         userApprovalRequired:
           safety.critical !== undefined ||
+          mustAsk.has(call.callId) ||
           matches.some((candidate) => candidate.requireUserApproval) ||
           (consent !== undefined && claims.get(call.callId)?.remembered !== true),
       },
@@ -818,13 +820,13 @@ export function createCommandTurnExecutor(
         ? undefined
         : await reusePrior(call, requestId, initialAuthorization.authorization, operation);
     if (priorResult) return priorResult;
+    const personMustDecide = mustAsk.get(call.callId);
+    const critical = personMustDecide ?? safety.critical;
     const rationale =
       (input.isolatedRoot === undefined
         ? ""
         : `Runs in an isolated agent's own copy, ${input.isolatedRoot}, not in your files. `) +
-      (safety.critical === undefined
-        ? ""
-        : `Critical command, always asks: it ${safety.critical}. `) +
+      (critical === undefined ? "" : `Critical command, always asks: it ${critical}. `) +
       safeRationale(call.why, owner.workspaceRoot);
     const selectedBackends = input.reviewBackends ?? owner.reviewBackends;
     const chat = selectedBackends?.chat;
@@ -885,6 +887,7 @@ export function createCommandTurnExecutor(
             ...approval,
             rationale,
             grantId: initialAuthorization.authorization.grant.id,
+            ...(personMustDecide !== undefined && { personMustDecide }),
             ...(input.isolatedRoot !== undefined && { isolatedRoot: owner.workspaceRoot }),
           },
           initialAuthorization.authorization.action,
@@ -960,7 +963,10 @@ export function createCommandTurnExecutor(
   };
   return Object.freeze({
     execute: (call: Parameters<CommandToolExecutor["execute"]>[0]) => run(call),
-    decide: async (call: Parameters<CommandToolExecutor["execute"]>[0]) =>
-      (await run(call, { status: "allowed" } as const)).status === "allowed",
+    decide: async (asked: Parameters<NonNullable<CommandToolExecutor["decide"]>>[0]) => {
+      if (asked.personMustDecide !== undefined)
+        mustAsk.set(asked.call.callId, asked.personMustDecide);
+      return (await run(asked, { status: "allowed" } as const)).status === "allowed";
+    },
   });
 }

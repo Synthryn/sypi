@@ -440,7 +440,7 @@ function assertPrivateRuntimeCommandApproval(
 ): asserts value is PrivateRuntimeCommandApproval {
   if (
     !isRecord(value) ||
-    Object.keys(value).length !== 9 ||
+    Object.keys(value).length !== (Object.hasOwn(value, "personMustDecide") ? 10 : 9) ||
     ![
       "approvalId",
       "callId",
@@ -468,6 +468,7 @@ function assertPrivateRuntimeCommandApproval(
     !text(value["approvalId"]) ||
     !text(value["callId"]) ||
     !text(value["grantId"]) ||
+    (Object.hasOwn(value, "personMustDecide") && !text(value["personMustDecide"])) ||
     (value["mode"] !== "always-ask" &&
       value["mode"] !== "auto-approve" &&
       value["mode"] !== "approve-all") ||

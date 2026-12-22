@@ -28,9 +28,6 @@ const SYSTEM_DIRECTORIES = new Set([
 const HOME_WORD = /^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/u;
 const POWER = new Set(["shutdown", "reboot", "halt", "poweroff"]);
 
-/** Stands where a command should be when an external agent did not say what it will run. */
-export const UNREADABLE_COMMAND = "<unreadable-agent-command>";
-
 /** Whether `target` is a system directory, the home directory, or everything directly inside one. */
 function rootish(target: string): boolean {
   let path = target;
@@ -74,8 +71,6 @@ function criticalPiece(piece: readonly string[]): string | undefined {
   const [head, ...args] = withoutGitGlobals(piece);
   if (head === undefined) return undefined;
   if (head === UNRECOGNISED_WRAPPER) return "runs something the safety checks cannot follow";
-  if (head === UNREADABLE_COMMAND)
-    return "is run by an external agent that did not clearly say what it runs or where";
   const name = foldCase(basename(head));
   if (name === "rm") {
     const { recursive, targets } = recursiveTargets(args);

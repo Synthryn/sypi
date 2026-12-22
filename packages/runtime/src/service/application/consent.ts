@@ -596,6 +596,7 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
       // Allowed for this session: the exact same action runs again without asking.
       if (
         active &&
+        prompt.personMustDecide === undefined &&
         !prompt.action["redacted"] &&
         !prompt.action["truncated"] &&
         sessionCommandGrants.has(sessionCommandKey(ownerOf(active), consentAction))

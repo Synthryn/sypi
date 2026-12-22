@@ -47,7 +47,7 @@ export function describeCommandApproval(
       : path;
   const line = [program, ...args].map(shellWord).join(" ");
   // The runtime asks a person about a critical command whatever the mode or a remembered grant says.
-  const critical = criticalCommandReason(commandPieces(path, args));
+  const critical = approval.personMustDecide ?? criticalCommandReason(commandPieces(path, args));
   const base = {
     tool: "command",
     arguments: [`command: ${line}`, `directory: ${String(cwd)}`].join("\n"),

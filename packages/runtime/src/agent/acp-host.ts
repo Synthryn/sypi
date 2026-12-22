@@ -1,10 +1,10 @@
 import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { AcpHost, AcpTerminalResult } from "../acp/connection.ts";
 import { AGENT_REQUEST_ID, type AcpToolFrame } from "../acp/frames.ts";
 import { RpcError, INVALID_PARAMS } from "../acp/rpc.ts";
 import type { ActionMirror } from "../acp/mirror.ts";
-import { UNREADABLE_COMMAND } from "../commands/critical-command.ts";
 import { relativeWithin } from "../sessions/command-policy.ts";
 import type { ManagedFileToolPort } from "../tools/managed-files/types.ts";
 import type { CommandToolExecutor } from "./file-tool-prepare.ts";
@@ -57,27 +57,34 @@ function folderInside(cwd: string, folder: unknown): string | undefined {
   }
 }
 
+/** Why a request whose command cannot be read is never settled by a mode or a remembered grant. */
+const UNREADABLE = "is run by an external agent that did not clearly say what it runs or where";
+
 /**
- * The shell command a request names, as the arguments and folder of `sh`, so the safety rules judge
- * what will run. One that cannot be read is marked so a person is asked every time, by its title.
+ * The command a request names as one shell line, a list of words quoted as the argv it is, so the
+ * safety rules judge what will run. Undefined when that cannot be told.
  */
-function shellCall(
-  raw: Record<string, unknown> | undefined,
-  title: string,
-  workspace: string,
-): { argv: string[]; cwd: string } {
+function commandLine(raw: Record<string, unknown> | undefined): string | undefined {
   const command = raw?.["command"];
   const cmd = raw?.["cmd"];
-  const line = command ?? cmd;
-  const cwd = raw?.["cwd"] === undefined ? "." : folderInside(workspace, raw["cwd"]);
-  // Two lines that differ, or separate `args`, leave it open what would really run.
-  return cwd !== undefined &&
-    typeof line === "string" &&
-    line.trim() !== "" &&
-    (cmd === undefined || cmd === line) &&
-    raw?.["args"] === undefined
-    ? { argv: ["-c", line], cwd }
-    : { argv: ["-c", UNREADABLE_COMMAND, title], cwd: cwd ?? "." };
+  const given = command ?? cmd;
+  // Two commands that differ, or separate `args`, leave it open what would really run.
+  if (raw?.["args"] !== undefined || (cmd !== undefined && !isDeepStrictEqual(cmd, given)))
+    return undefined;
+  if (Array.isArray(given)) {
+    const words = given.filter((word): word is string => typeof word === "string");
+    const [program] = words;
+    // A lone word with blanks may be a whole line rather than a program.
+    return words.length === given.length &&
+      program !== undefined &&
+      !(words.length === 1 && /\s/u.test(program))
+      ? words.map((word) => `'${word.replaceAll("'", "'\\''")}'`).join(" ")
+      : undefined;
+  }
+  // A leading `-` or `+` would be read as an option of the shell, not as the script.
+  return typeof given === "string" && given.trim() !== "" && !/^\s*[-+]/u.test(given)
+    ? given
+    : undefined;
 }
 
 function clip(text: string): { text: string; truncated: boolean } {
@@ -108,28 +115,41 @@ export function createAcpHost(input: {
     async permission(frame: AcpToolFrame, signal: AbortSignal): Promise<boolean> {
       mirror.echo(frame);
       if (commands?.decide === undefined || signal.aborted) return false;
-      const kind = frame.kind ?? mirror.kindOf(frame.toolCallId) ?? "other";
+      const announced = mirror.kindOf(frame.toolCallId);
+      const kind = frame.kind ?? announced ?? "other";
       const raw = frame.rawInput as Record<string, unknown> | undefined;
       const target =
         frame.locations[0]?.path ?? frame.content.find((item) => item.type === "diff")?.path ?? "";
       const title = frame.title ?? kind;
-      // `kind` is optional and the agent's own word: a request that names a command is judged as one.
-      const shell =
-        kind === "execute" || raw?.["command"] !== undefined || raw?.["cmd"] !== undefined
-          ? shellCall(raw, title, cwd)
-          : undefined;
+      // `kind` is optional and the agent's own word: either one saying `execute`, or a request that
+      // names a command, is judged as a command.
+      const runs =
+        frame.kind === "execute" ||
+        announced === "execute" ||
+        raw?.["command"] !== undefined ||
+        raw?.["cmd"] !== undefined;
+      const folder = !runs || raw?.["cwd"] === undefined ? "." : folderInside(cwd, raw["cwd"]);
+      const line = runs && folder !== undefined ? commandLine(raw) : undefined;
+      const unreadable = runs && line === undefined;
       return commands.decide({
         call: {
           kind: "command",
           callId: next("acp-permission"),
-          executable: shell === undefined ? input.executable : "/bin/sh",
-          // What the person is asked about: the shell command, or the kind of action and what it touches.
-          argv: shell?.argv ?? [kind, ...(target === "" ? [] : [target])],
-          cwd: shell?.cwd ?? ".",
+          executable: line === undefined ? input.executable : "/bin/sh",
+          // What the person is asked about: the shell command, everything the agent sent when that
+          // cannot be read, or the kind of action and what it touches.
+          argv:
+            line !== undefined
+              ? ["-c", line]
+              : unreadable
+                ? ["unreadable command", title, JSON.stringify(raw) ?? "no input"]
+                : [kind, ...(target === "" ? [] : [target])],
+          cwd: folder ?? ".",
           why: `The agent asks to: ${title}`,
         },
         requestId: AGENT_REQUEST_ID,
         signal,
+        ...(unreadable ? { personMustDecide: UNREADABLE } : {}),
       });
     },
 
