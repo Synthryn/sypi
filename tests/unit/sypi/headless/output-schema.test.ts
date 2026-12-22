@@ -72,6 +72,7 @@ it("refuses by name every keyword it does not check, at any depth", () => {
     expect(load({ properties: { a: { anyOf: [{ items: { [key]: 1 } }] } } })).toThrow(message);
   }
   expect(load({ items: [{ type: "string" }] })).toThrow("items");
+  expect(load({ pattern: String.raw`^\d{3}\-\d{4}$` })).toThrow("pattern");
   expect(load({ properties: { a: false } })).toThrow("properties");
 });
 

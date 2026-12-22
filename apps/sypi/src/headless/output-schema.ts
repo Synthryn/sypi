@@ -54,10 +54,21 @@ export function loadOutputSchema(value: string, directory: string): OutputSchema
   return { schema: parsed, strict: mode !== "lenient" };
 }
 
+function compiles(pattern: unknown): boolean {
+  if (typeof pattern !== "string") return false;
+  try {
+    RegExp(pattern, "u");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The first thing in `schema` that `validate` would not apply. */
 function findUnsupported(schema: Record<string, unknown>): string | undefined {
   for (const [key, value] of Object.entries(schema)) {
     if (!SUPPORTED.has(key)) return key;
+    if (key === "pattern" && !compiles(value)) return `pattern with ${JSON.stringify(value)}`;
     let parts: unknown[] = [];
     if (key === "properties" && isObject(value)) parts = Object.values(value);
     else if (key === "items") parts = [value];

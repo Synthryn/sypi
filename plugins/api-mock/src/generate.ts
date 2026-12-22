@@ -105,7 +105,7 @@ function number(schema: Obj, rand: () => number, whole: boolean): number {
   const openLow = above !== undefined || schema["exclusiveMinimum"] === true;
   const openHigh = below !== undefined || schema["exclusiveMaximum"] === true;
   const most = below ?? maximum;
-  const low = above ?? minimum ?? Math.min(0, (most ?? 100) - 100);
+  const low = above ?? minimum ?? (most !== undefined && most <= 0 ? most - 100 : 0);
   const high = most ?? Math.max(low + 100, 100);
   if (whole) {
     const first = openLow ? Math.floor(low) + 1 : Math.ceil(low);

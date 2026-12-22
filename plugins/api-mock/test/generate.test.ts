@@ -20,6 +20,7 @@ describe("generated values", () => {
       expect(made(schema)).toBeLessThan(1);
     }
     expect(made({ type: "number", maximum: -5 })).toBeLessThanOrEqual(-5);
+    expect(made({ type: "integer", maximum: 5 })).toBeGreaterThanOrEqual(0);
     expect(made({ type: "integer", exclusiveMinimum: 0.5, maximum: 1 })).toBe(1);
   });
 
