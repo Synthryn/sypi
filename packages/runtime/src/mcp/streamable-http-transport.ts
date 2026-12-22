@@ -24,6 +24,7 @@ import {
   objectValue,
   parameterHeaders,
   mirrorParameters,
+  RECEIVE_WINDOW_MS,
 } from "./http-transport-shared.ts";
 
 /** No lifecycle, discovery or replay: callers drive the protocol. */
@@ -54,6 +55,7 @@ export function createStatelessHttpTransport(
   let queuedBytes = 0;
   let receivedFrames = 0;
   let receivedBytes = 0;
+  let windowStart = performance.now();
   let activePosts = 0;
   let activeControlPosts = 0;
   let stopped: Error | undefined;
@@ -118,6 +120,12 @@ export function createStatelessHttpTransport(
 
   const deliver = (frame: Uint8Array) => {
     assertCurrent();
+    const now = performance.now();
+    if (now - windowStart >= RECEIVE_WINDOW_MS) {
+      windowStart = now;
+      receivedFrames = 0;
+      receivedBytes = 0;
+    }
     if (
       receivedFrames + 1 > limits.maxReceivedFrames ||
       receivedBytes + frame.byteLength > limits.maxReceivedBytes
@@ -213,11 +221,13 @@ export function createStatelessHttpTransport(
   const consumeSse = async (
     body: ReadableStream<Uint8Array>,
     ownerRequest: string,
+    subscription: boolean,
   ): Promise<void> => {
     const reader = body.getReader();
     readers.add(reader);
     const decoder = new TextDecoder("utf-8", { fatal: true });
     let rawBytes = 0;
+    let rawStart = performance.now();
     let lineBytes = 0;
     let eventBytes = 0;
     let previousWasCr = false;
@@ -304,6 +314,11 @@ export function createStatelessHttpTransport(
           return;
         }
         assertCurrent();
+        // A subscription stream never ends, so its byte limit is per window.
+        if (subscription && performance.now() - rawStart >= RECEIVE_WINDOW_MS) {
+          rawStart = performance.now();
+          rawBytes = 0;
+        }
         if (rawBytes + next.value.byteLength > limits.maxResponseBytes) {
           stopWith(new RangeError("MCP HTTP response exceeded its raw byte limit"));
         }
@@ -515,7 +530,11 @@ export function createStatelessHttpTransport(
         throw new TypeError("MCP HTTP server returned an unsupported response media type");
       }
       responseStreamOwnsPost = true;
-      const processing = consumeSse(response.body, requestKey).catch((error: unknown) => {
+      const processing = consumeSse(
+        response.body,
+        requestKey,
+        message.method === "subscriptions/listen",
+      ).catch((error: unknown) => {
         if (!stopped) terminate(asError(error));
       });
       void processing;
@@ -559,7 +578,7 @@ export function createStatelessHttpTransport(
         await response.body?.cancel();
         throw new Error("MCP server advertised updates but its notification stream is unavailable");
       }
-      void consumeSse(response.body, "").catch((error: unknown) => terminate(asError(error)));
+      void consumeSse(response.body, "", true).catch((error: unknown) => terminate(asError(error)));
     },
     receive() {
       assertCurrent();

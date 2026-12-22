@@ -33,6 +33,8 @@ const MAX_RECEIVED_FRAMES = 16_384;
 const MAX_RECEIVED_BYTES = MAX_CONTROL_FRAME_BYTES * 64;
 const MAX_ACTIVE_REQUESTS = 16;
 const MAX_LIFETIME_MS = 240 * 60_000;
+// Receive totals renew each window: they stop floods, not long-lived servers.
+export const RECEIVE_WINDOW_MS = 60_000;
 
 export interface StatelessHttpTransportLimits {
   readonly maxResponseBytes: number;

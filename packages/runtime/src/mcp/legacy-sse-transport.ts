@@ -18,6 +18,7 @@ import {
   checkedLimits,
   normalizeRpc,
   mediaType,
+  RECEIVE_WINDOW_MS,
 } from "./http-transport-shared.ts";
 
 const checkedResponse = (response: Response, url: string) => {
@@ -59,6 +60,7 @@ export async function createLegacySseTransport(
   let bytes = 0;
   let queuedBytes = 0;
   let frames = 0;
+  let windowStart = performance.now();
   let posts = 0;
   let stopped: Error | undefined;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -163,6 +165,12 @@ export async function createLegacySseTransport(
       const chunk = await raceStopped(reader.read());
       current();
       if (chunk.done) throw new Error("Legacy MCP SSE stream closed");
+      const now = performance.now();
+      if (now - windowStart >= RECEIVE_WINDOW_MS) {
+        windowStart = now;
+        bytes = 0;
+        frames = 0;
+      }
       bytes += chunk.value.byteLength;
       if (bytes > limits.maxReceivedBytes)
         throw new RangeError("Legacy MCP receive byte limit exceeded");

@@ -3,6 +3,7 @@ import { parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
 import type { OwnedSession, OwnedCommandResult } from "../commands/process-runner.ts";
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";
+import { RECEIVE_WINDOW_MS } from "./http-transport-shared.ts";
 
 interface OwnedMcpStdioTransport extends CurrentMcpTransport {
   /** Resolves only after the trusted launcher acquires an approved owned session. */
@@ -25,6 +26,7 @@ export function openMcpStdioTransport(input: {
   let queuedBytes = 0;
   let receivedBytes = 0;
   let receivedFrames = 0;
+  let windowStart = performance.now();
   let closed: Error | undefined;
   let receiver: { resolve(frame: Uint8Array): void; reject(error: Error): void } | undefined;
   let session: OwnedSession | undefined;
@@ -57,6 +59,12 @@ export function openMcpStdioTransport(input: {
   const stdout = (chunk: Buffer) => {
     if (closed) return;
     try {
+      const now = performance.now();
+      if (now - windowStart >= RECEIVE_WINDOW_MS) {
+        windowStart = now;
+        receivedBytes = 0;
+        receivedFrames = 0;
+      }
       receivedBytes += chunk.length;
       if (receivedBytes > MAX_CONTROL_FRAME_BYTES * 64)
         throw new Error("MCP stdio receive allowance exceeded");
