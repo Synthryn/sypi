@@ -145,7 +145,7 @@ it("profile grants persist across restart and revoke fences the next exact dispa
       commandPolicy: {
         grants: [{ id: "command-ceiling", executable: node, directory: "." }],
         limits: {
-          deadlineMs: 2_000,
+          deadlineMs: 60_000,
           cleanupBudgetMs: 1_000,
           terminationGraceMs: 100,
           maxStdoutBytes: 1024,

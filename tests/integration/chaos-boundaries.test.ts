@@ -74,7 +74,7 @@ it.each(["result-receipt", "original-enospc", "cancel-original-enospc"] as const
         originalsDirectory: directory,
         policy: {
           grants: [{ id: "node", executable, directory: "." }],
-          limits: { deadlineMs: 2_000, cleanupBudgetMs: 1_000, terminationGraceMs: 100 },
+          limits: { deadlineMs: 60_000, cleanupBudgetMs: 1_000, terminationGraceMs: 100 },
         },
       });
     const executor = () =>

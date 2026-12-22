@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { startWakes } from "../../packages/runtime/src/wake/start.ts";
+import { startWakeHost } from "../../packages/runtime/src/wake/host.ts";
+import { openWakeViews } from "../../packages/runtime/src/wake/views.ts";
 import { channelJourney, modelReply } from "../helpers/channel-journey.ts";
 
 const SECRET = `ghp_${"a1b2c3d4e5".repeat(4)}`;
@@ -117,7 +118,22 @@ it("a command approval is answered once from the channel by an approver; a non-a
 it("a wake due while no client is attached runs its command; a client attaching later sees the result", async () => {
   const j = await channelJourney({ respond: () => modelReply({ type: "text", text: "unused" }) });
   // The runtime's own, client-less session, as `sypi-runtime --background` starts it.
-  const stopWakes = await startWakes(j.application.openWakeSession(), j.stateDirectory);
+  const views = await openWakeViews(j.application.openWakeSession());
+  // The wake's timer is the test's own, so it cannot come due while a client is still attached.
+  const armed = Promise.withResolvers<() => void>();
+  let skew = 0;
+  const stopHost = startWakeHost({
+    views,
+    file: join(j.stateDirectory, "wakes.json"),
+    timers: {
+      now: () => Date.now() + skew,
+      set: (run) => {
+        armed.resolve(run);
+        return run;
+      },
+      clear: () => {},
+    },
+  });
   try {
     const first = j.plugins;
     const opened = await j.peer.openWorkspace();
@@ -141,12 +157,15 @@ it("a wake due while no client is attached runs its command; a client attaching 
       profileId: "profile",
       expectedConfigRevision: snapshot.configRevision,
       submissionId: "arm-1",
-      arguments: { text: "800" },
+      arguments: { text: "3600000" },
     });
-    // Nobody is attached from here: the wake is due in 800 ms.
+    const due = await armed.promise;
+    // Nobody is attached from here: the wake is due in an hour.
     await detach();
     await Promise.all(j.connections().map((client) => client.close()));
     expect(existsSync(j.marker)).toBe(false);
+    skew = 3_600_000;
+    due();
     await vi.waitFor(() => expect(existsSync(j.marker)).toBe(true), { timeout: 10_000 });
     expect(readFileSync(j.marker, "utf8")).toBe("fired:go\n");
     // A client that attaches afterwards finds what the command published, and the wake spent.
@@ -172,7 +191,8 @@ it("a wake due while no client is attached runs its command; a client attaching 
     }
     expect(readFileSync(j.marker, "utf8")).toBe("fired:go\n");
   } finally {
-    await stopWakes();
+    stopHost();
+    await views.close();
     await j.close();
   }
 }, 40_000);

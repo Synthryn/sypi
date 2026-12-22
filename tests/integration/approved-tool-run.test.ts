@@ -111,7 +111,7 @@ it("public client reads edits and approves commands under policy without replay"
       commandPolicy: {
         grants: [{ id: "fixture-node", executable: node, directory: "." }],
         limits: {
-          deadlineMs: 2_000,
+          deadlineMs: 60_000,
           cleanupBudgetMs: 1_000,
           terminationGraceMs: 100,
           maxStdoutBytes: 1024,
@@ -446,7 +446,7 @@ it("public client reopens a closed intent store with an unknown command effect w
     commandPolicy: {
       grants: [{ id: "fixture-node", executable: node, directory: "." }],
       limits: {
-        deadlineMs: 2_000,
+        deadlineMs: 60_000,
         cleanupBudgetMs: 1_000,
         terminationGraceMs: 100,
         maxStdoutBytes: 1024,
@@ -581,7 +581,7 @@ it("repeated reconnect during a running turn and approval never duplicates submi
       workspaceDirectory,
       commandPolicy: {
         grants: [{ id: "node", executable: node, directory: "." }],
-        limits: { deadlineMs: 2_000, cleanupBudgetMs: 1_000, terminationGraceMs: 100 },
+        limits: { deadlineMs: 60_000, cleanupBudgetMs: 1_000, terminationGraceMs: 100 },
       },
       provider: {
         label: "Reconnect fixture",

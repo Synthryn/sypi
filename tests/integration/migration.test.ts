@@ -228,11 +228,10 @@ it("an independent import supports a provider-backed coding task while subscript
     void submitted.catch(() => undefined);
     for (const operation of ["read", "edit"]) {
       let approval = (await controlPeer.openWorkspace()).pendingApproval;
-      for (let waited = 0; !approval && waited < 5_000; waited += 25) {
+      while (!approval) {
         await new Promise((resolve) => setTimeout(resolve, 25));
         approval = (await controlPeer.openWorkspace()).pendingApproval;
       }
-      assert.ok(approval, `${operation} approval was not presented`);
       assert.equal(approval.operation, operation);
       assert.equal(readFileSync(notes, "utf8"), before, "the edit waits for its approval");
       await controlPeer.decideApproval(approval, "allow-once");

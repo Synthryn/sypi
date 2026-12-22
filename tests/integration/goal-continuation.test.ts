@@ -260,12 +260,11 @@ async function harness(script: Script, tokensPerRequest: number | undefined, sta
       .map((ask) => object(ask))
       .filter((ask) => typeof ask["question"] === "string" && ask["question"].startsWith("Allow "));
   };
-  /** Waits up to `ms` for a consent prompt; undefined when none shows. */
-  const prompt = async (ms: number) => {
-    const deadline = Date.now() + ms;
+  /** Waits for a consent prompt; the test's timeout bounds a prompt that never shows. */
+  const prompt = async () => {
     for (;;) {
       const [waiting] = await prompts();
-      if (waiting || Date.now() > deadline) return waiting;
+      if (waiting) return waiting;
       await new Promise((wake) => setTimeout(wake, 20));
     }
   };
@@ -283,13 +282,10 @@ async function harness(script: Script, tokensPerRequest: number | undefined, sta
     await invokeGoal(text, true);
     // The runtime sends the outcome only to a caller that stays subscribed, so watch the saved
     // goal move instead; the host asks for consent when the command settles just after.
-    const deadline = Date.now() + 10_000;
-    while (JSON.stringify(saved()) === before && Date.now() < deadline)
-      await new Promise((wake) => setTimeout(wake, 10));
-    const asked = await prompt(2_000);
-    if (!asked) throw new Error("the host did not ask for consent");
+    while (JSON.stringify(saved()) === before) await new Promise((wake) => setTimeout(wake, 10));
+    const asked = await prompt();
+    // The runtime arms the allowance before the answer's reply reaches this client.
     if (reply !== undefined) await answer(asked, reply);
-    await new Promise((wake) => setTimeout(wake, 100));
   };
   /** Sends a user message; `terminal` resolves with how the turn ended. */
   const send = async (text: string) => {
@@ -316,9 +312,7 @@ async function harness(script: Script, tokensPerRequest: number | undefined, sta
   };
   /** Waits for the saved goal to reach `status`; the package saves from observers, just after a turn ends. */
   const reaches = async (status: string) => {
-    const deadline = Date.now() + 5_000;
-    while (saved()?.status !== status && Date.now() < deadline)
-      await new Promise((wake) => setTimeout(wake, 10));
+    while (saved()?.status !== status) await new Promise((wake) => setTimeout(wake, 10));
     return saved();
   };
   return {
@@ -450,7 +444,7 @@ const PLAIN_MAX_REQUESTS = 12;
 it("asks the person in the host's own words and arms a bounded allowance only on Allow", async () => {
   const run = await harness(working(), 10_000);
   await run.invokeGoal(BUDGET, true);
-  const asked = await run.prompt(5_000);
+  const asked = await run.prompt();
   expect(asked).toMatchObject({
     mode: "single",
     options: [{ label: "Deny" }, { label: "Allow" }],
@@ -464,7 +458,7 @@ it("asks the person in the host's own words and arms a bounded allowance only on
   expect(await early.terminal).toMatchObject({ status: "completed" });
   expect(run.requests.length).toBeLessThanOrEqual(PLAIN_MAX_REQUESTS);
   expect((await run.reaches("paused"))?.turns).toBeLessThanOrEqual(3);
-  if (asked) await run.answer(asked, "Allow");
+  await run.answer(asked, "Allow");
   await run.goal("resume");
   expect(await (await run.send("Carry on.")).terminal).toMatchObject({ status: "completed" });
   expect((await run.reaches("limited"))?.turns).toBeGreaterThan(5);
@@ -483,10 +477,12 @@ it("Deny arms nothing: the goal pauses at the profile limit with a note and neve
 it("a command the client ran on its own cannot request an allowance", async () => {
   const run = await harness(working(), 10_000);
   await run.invokeGoal(BUDGET, false);
-  expect(await run.prompt(1_500)).toBeUndefined();
+  await run.reaches("active");
   expect(await (await run.send("Begin the goal.")).terminal).toMatchObject({ status: "completed" });
   expect(run.requests.length).toBeLessThanOrEqual(PLAIN_MAX_REQUESTS);
   expect((await run.reaches("paused"))?.turns).toBeLessThanOrEqual(3);
+  // A whole turn has run since the command, so a prompt it raised would be waiting by now.
+  expect(await run.prompts()).toEqual([]);
 });
 
 it("a command the runtime's own wake service ran cannot request one, even claiming to be interactive", async () => {
@@ -523,10 +519,10 @@ it("a command the runtime's own wake service ran cannot request one, even claimi
   });
   // The commands ran (the goal exists) yet nothing was asked and nothing armed.
   expect((await run.reaches("active"))?.status).toBe("active");
-  expect(await run.prompt(1_500)).toBeUndefined();
   expect(await (await run.send("Begin the goal.")).terminal).toMatchObject({ status: "completed" });
   expect(run.requests.length).toBeLessThanOrEqual(PLAIN_MAX_REQUESTS);
   expect((await run.reaches("paused"))?.turns).toBeLessThanOrEqual(3);
+  expect(await run.prompts()).toEqual([]);
   await wake.connection.close();
 });
 
@@ -538,10 +534,10 @@ it("a request while an allowance is in use is refused and never refills it", asy
   await hold.seen;
   // The turn is past the profile limit on the allowance now; resuming asks again but is refused.
   await run.invokeGoal("resume", true);
-  expect(await run.prompt(1_500)).toBeUndefined();
   hold.release();
   expect(await sent.terminal).toMatchObject({ status: "completed" });
   const goal = await run.reaches("limited");
+  expect(await run.prompts()).toEqual([]);
   expect(goal?.used).toBeGreaterThanOrEqual(150_000);
   // Still bounded by the one allowance the person gave; a refill would have run on far longer.
   expect(run.requests.length).toBeLessThan(24);

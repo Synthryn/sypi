@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, it } from "vitest";
+import { afterEach, it, vi } from "vitest";
 import {
   attachSession,
   startSession,
@@ -156,7 +156,7 @@ it("abort cancels a run waiting on an approval, repeatedly and harmlessly", asyn
   assert.equal((await next.result).submissionId, next.submissionId);
 });
 
-it("reports failures as typed errors", async () => {
+it("reports misuse of a session as typed errors", async () => {
   const world = fixture();
   const session = await start(world);
   const run = await session.prompt("Read and update the selected file.");
@@ -170,7 +170,10 @@ it("reports failures as typed errors", async () => {
     session.prompt("late"),
     (error) => error instanceof SypiSdkError && error.code === "disposed",
   );
+});
 
+it("reports a runtime it cannot start or reach as typed errors", async () => {
+  const world = fixture();
   await assert.rejects(
     startSession({
       stateDirectory: join(world.stateDirectory, "other"),
@@ -207,19 +210,29 @@ it("stops a runtime that never reports ready", async () => {
     entry,
     `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`,
   );
-  await assert.rejects(
-    startSession({
-      stateDirectory: world.stateDirectory,
-      workspaceDirectory: world.workspaceDirectory,
-      runtimeEntry: new URL(`file://${entry}`),
-      startTimeoutMs: 500,
-      stopTimeoutMs: 1000,
-    }),
-    (error) =>
-      error instanceof SypiSdkError &&
-      error.code === "runtime-start-failed" &&
-      /did not report ready/.test((error.cause as Error).message),
-  );
+  // The start deadline passes only once the runtime is up, however long Node takes to start.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const refused = assert.rejects(
+      startSession({
+        stateDirectory: world.stateDirectory,
+        workspaceDirectory: world.workspaceDirectory,
+        runtimeEntry: new URL(`file://${entry}`),
+        startTimeoutMs: 500,
+        stopTimeoutMs: 1000,
+      }),
+      (error) =>
+        error instanceof SypiSdkError &&
+        error.code === "runtime-start-failed" &&
+        /did not report ready/.test((error.cause as Error).message),
+    );
+    while (!existsSync(pidFile) || readFileSync(pidFile, "utf8") === "")
+      await new Promise((resolve) => setImmediate(resolve));
+    await vi.advanceTimersByTimeAsync(500);
+    await refused;
+  } finally {
+    vi.useRealTimers();
+  }
   const pid = Number(readFileSync(pidFile, "utf8"));
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 });

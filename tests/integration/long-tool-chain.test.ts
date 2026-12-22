@@ -26,19 +26,27 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).toReversed()) await close();
 });
 
-async function start(stateRoot?: string, stepMs?: number) {
+/** `holdAt` keeps that model request (1-based) unanswered until it is aborted. */
+async function start(stateRoot?: string, holdAt?: number) {
   const root = stateRoot ?? realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-chain-")));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
   mkdirSync(workspaceDirectory, { recursive: true });
   writeFileSync(join(workspaceDirectory, "notes.txt"), "step-1 and step-2 live here\n");
-  const provider = createChainProviderFixture(stepMs === undefined ? {} : { stepMs });
+  const provider = createChainProviderFixture();
   const bodies: string[] = [];
   const inner = provider.fetcher;
+  const held = Promise.withResolvers<void>();
   const recording: typeof fetch = (input, init) => {
     bodies.push(typeof init?.body === "string" ? init.body : "");
-    return inner(input, init);
+    if (bodies.length !== holdAt) return inner(input, init);
+    held.resolve();
+    return new Promise((_, reject) =>
+      init?.signal?.addEventListener("abort", () =>
+        reject(new DOMException("The operation was aborted", "AbortError")),
+      ),
+    );
   };
   const app: PrivateRuntimeApplication = await startPrivateRuntimeApplication({
     stateDirectory,
@@ -116,7 +124,7 @@ async function start(stateRoot?: string, stepMs?: number) {
     rmSync(root, { recursive: true, force: true });
     expect(handlerErrors).toEqual([]);
   });
-  return { root, bodies, peer, profileId, submit, closeAll };
+  return { root, bodies, held: held.promise, peer, profileId, submit, closeAll };
 }
 
 const outputs = (body: string): number => body.split("function_call_output").length - 1;
@@ -158,9 +166,9 @@ it("zero removes the request budget", async () => {
 });
 
 it("Stop in the middle of a chain ends the turn without finishing the chain", async () => {
-  const f = await start(undefined, 150);
+  const f = await start(undefined, 2);
   const terminal = f.submit("chain 10");
-  await expect.poll(() => f.bodies.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
+  await f.held;
   const snapshot = await f.peer.openWorkspace();
   const running = snapshot.runtime.projection.submissions.findLast(
     (entry) => entry.terminal === null && entry.execution !== null,
@@ -174,16 +182,15 @@ it("Stop in the middle of a chain ends the turn without finishing the chain", as
   );
   const ended = (await terminal).params as ControlObject;
   expect(ended["status"]).not.toBe("completed");
-  const seen = f.bodies.length;
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  expect(f.bodies.length).toBe(seen);
-  expect(seen).toBeLessThan(11);
+  // A closed runtime has finished every dispatch, so no later request can still be on its way.
+  await f.closeAll();
+  expect(f.bodies).toHaveLength(2);
 });
 
 it("after the runtime is killed mid-chain nothing is replayed", async () => {
-  const first = await start(undefined, 200);
+  const first = await start(undefined, 3);
   void first.submit("chain 10").catch(() => undefined);
-  await expect.poll(() => first.bodies.length, { timeout: 8_000 }).toBeGreaterThanOrEqual(3);
+  await first.held;
   await first.closeAll().catch(() => undefined);
   const second = await start(first.root);
   // The request that was in flight has an unknown outcome: Continue is refused, never silently re-sent.
