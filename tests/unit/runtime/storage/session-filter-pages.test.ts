@@ -32,22 +32,26 @@ async function save(journal: Awaited<ReturnType<typeof openJournal>>, scope: Con
   });
 }
 
+// Two full pages of 32 and a part of a third.
+const SESSIONS = 70;
+const newest = `session-0${SESSIONS - 1}`;
+
 it("filtered sessions use latest saved profile and recovery across collection", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-session-filters-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   try {
-    for (let index = 0; index < 350; index++)
+    for (let index = 0; index < SESSIONS; index++)
       await save(journal, target(`session-${String(index).padStart(3, "0")}`));
-    const changed = target("session-349", "second", "\uFEFF Exact 😀 ");
+    const changed = target(newest, "second", "\uFEFF Exact 😀 ");
     await save(journal, changed);
     await journal.recordIntent(changed, "effect", { text: "private-operation-sentinel" });
     const exact = { profileId: changed.profileId, recovery: "outcome-unknown" as const };
     const filtered = await journal.pageFilteredSessions(collection, exact);
     expect(filtered.sessions).toEqual([
       {
-        sessionId: "session-349",
+        sessionId: newest,
         submissionId: "second",
-        admissionSequence: "351",
+        admissionSequence: String(SESSIONS + 1),
         profileId: changed.profileId,
         recovery: "outcome-unknown",
       },
@@ -83,8 +87,8 @@ it("filtered sessions use latest saved profile and recovery across collection", 
       rows.push(...next.sessions);
       cursor = next.nextCursor;
     }
-    expect(rows).toHaveLength(350);
-    expect(new Set(rows.map((row) => row.sessionId)).size).toBe(350);
+    expect(rows).toHaveLength(SESSIONS);
+    expect(new Set(rows.map((row) => row.sessionId)).size).toBe(SESSIONS);
     expect(rows.at(-1)).toMatchObject({
       sessionId: "session-000",
       submissionId: "first",
@@ -96,7 +100,7 @@ it("filtered sessions use latest saved profile and recovery across collection", 
     expect(
       (await journal.pageFilteredSessions(collection, { profileId: null, recovery: "terminal" }))
         .sessions[0]?.sessionId,
-    ).toBe("session-349");
+    ).toBe(newest);
   } finally {
     await journal.close();
     rmSync(directory, { recursive: true, force: true });

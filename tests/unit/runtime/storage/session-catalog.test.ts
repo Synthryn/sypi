@@ -137,23 +137,25 @@ it("session metadata upgrades version seven without changing execution or conver
   }
 });
 
-it("session catalogue orders and searches 300 sessions without loading transcripts", async () => {
+// Two full pages of 32 and a part of a third.
+const CATALOGUE = 70;
+const PINNED = [1, 40, CATALOGUE - 1];
+const id = (index: number) => `session-${String(index).padStart(3, "0")}`;
+
+it("session catalogue orders and searches several pages of sessions without loading transcripts", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-catalogue-pages-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   try {
     // Seeding in parallel keeps the worker's queue full; one write per round trip is too slow.
     await Promise.all(
-      Array.from({ length: 300 }, async (_, index) => {
-        const target = scope(
-          `session-${String(index).padStart(3, "0")}`,
-          index % 2 ? "profile-b" : "profile-a",
-        );
+      Array.from({ length: CATALOGUE }, async (_, index) => {
+        const target = scope(id(index), index % 2 ? "profile-b" : "profile-a");
         await save(journal, target);
         expect(
           (
             await journal.updateSessionMetadata(collection, target.identity, "0", {
               title: `Topic ${String(index).padStart(3, "0")}`,
-              pinned: [1, 150, 299].includes(index),
+              pinned: PINNED.includes(index),
               archived: index === 20 || index === 21,
             })
           ).status,
@@ -162,21 +164,20 @@ it("session catalogue orders and searches 300 sessions without loading transcrip
     );
     const query = { ...DEFAULT_SESSION_CATALOG_QUERY, order: "title" as const };
     const rows = await collect(journal, query);
-    const pinned = [1, 150, 299];
     const expected = [
-      ...pinned,
-      ...Array.from({ length: 300 }, (_, index) => index).filter(
-        (index) => !pinned.includes(index) && index !== 20 && index !== 21,
+      ...PINNED,
+      ...Array.from({ length: CATALOGUE }, (_, index) => index).filter(
+        (index) => !PINNED.includes(index) && index !== 20 && index !== 21,
       ),
-    ].map((index) => `session-${String(index).padStart(3, "0")}`);
+    ].map(id);
     expect(rows.map((row) => row.identity.sessionId)).toEqual(expected);
     expect(JSON.stringify(rows)).not.toContain("private conversation sentinel");
     expect(JSON.stringify(rows)).not.toContain("private admission sentinel");
     expect(
-      (await collect(journal, { ...query, title: "tOpIc 15" })).map(
+      (await collect(journal, { ...query, title: "tOpIc 05" })).map(
         (row) => row.identity.sessionId,
       ),
-    ).toEqual(Array.from({ length: 10 }, (_, index) => `session-${150 + index}`));
+    ).toEqual(Array.from({ length: 10 }, (_, index) => id(50 + index)));
     expect(
       (await collect(journal, { ...query, view: "archived" })).map((row) => row.identity.sessionId),
     ).toEqual(["session-020", "session-021"]);
@@ -184,15 +185,15 @@ it("session catalogue orders and searches 300 sessions without loading transcrip
       (await collect(journal, { ...query, pinnedOnly: true, profileId: "profile-a" })).map(
         (row) => row.identity.sessionId,
       ),
-    ).toEqual(["session-150"]);
+    ).toEqual([id(40)]);
     const unicode = [
       ["ascii", "Unicode A"],
       ["bmp", "Unicode \uE000"],
       ["smp", "Unicode 𐀀"],
       ["emoji", "Unicode 😀"],
     ] as const;
-    for (const [id, title] of unicode) {
-      const target = scope(id);
+    for (const [name, title] of unicode) {
+      const target = scope(name);
       await save(journal, target);
       await journal.updateSessionMetadata(collection, target.identity, "0", {
         title,

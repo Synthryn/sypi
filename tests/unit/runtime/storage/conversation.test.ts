@@ -808,7 +808,7 @@ it("oversized planning refuses before materializing large record payloads", asyn
         ...scope,
         recordId: `large-${index}`,
         kind: index === 0 ? "user-message" : "assistant-message",
-        content: { text: "界".repeat(300_000) },
+        content: { text: "small until the store is closed" },
         ...(index === 0
           ? {}
           : { provider: { providerId: "provider", accountBindingId: "account" } }),
@@ -817,6 +817,10 @@ it("oversized planning refuses before materializing large record payloads", asyn
     await journal.close();
   }
   const database = new DatabaseSync(path);
+  // Grown in one statement: one durable write each through the journal made this disk-bound.
+  database
+    .prepare("UPDATE conversation_records_v1 SET content_json = ?")
+    .run(JSON.stringify({ text: "界".repeat(300_000) }));
   let rows = 0;
   let bytes = 0;
   const prepare = database.prepare.bind(database);

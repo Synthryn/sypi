@@ -32,14 +32,16 @@ async function admit(journal: Awaited<ReturnType<typeof openJournal>>, scope: Co
   return transition.sequence;
 }
 
-// ~700 durable writes, each committed alone by the journal worker: fsync-bound under CI disk load.
+// The twelve matching sessions and enough unrelated ones around them.
+const SESSIONS = 40;
+
 it("saved message search pages authoritative text across recorded identities", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-message-search-pages-"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
   try {
     const query = "é%_😀";
     const admitted: { readonly scope: ConversationScope; readonly sequence: string }[] = [];
-    for (let index = 0; index < 350; index++) {
+    for (let index = 0; index < SESSIONS; index++) {
       const scope: ConversationScope = {
         ...baseScope,
         identity: { ...baseScope.identity, sessionId: `session-${String(index).padStart(3, "0")}` },
@@ -124,7 +126,7 @@ it("saved message search pages authoritative text across recorded identities", a
     expect(first.hits).toEqual(ordered.slice(0, 8));
     expect(first.nextCursor).toBeTypeOf("string");
 
-    const newestScope = admitted[349]?.scope;
+    const newestScope = admitted[SESSIONS - 1]?.scope;
     if (!newestScope) throw new Error("expected the final recorded session");
     await journal.conversation.appendRecord({
       ...newestScope,
@@ -139,7 +141,9 @@ it("saved message search pages authoritative text across recorded identities", a
     expect(second.cursor).toBe(nextCursor);
     expect(second.hits).toEqual(ordered.slice(8));
     expect(second.nextCursor).toBeUndefined();
-    expect(second.hits.some((hit) => hit.submissionId === "submission-349")).toBe(false);
+    expect(second.hits.some((hit) => hit.submissionId === `submission-${SESSIONS - 1}`)).toBe(
+      false,
+    );
 
     const otherClient = await journal.searchConversationMessages(
       { ...collection, clientId: otherClientScope.clientId },

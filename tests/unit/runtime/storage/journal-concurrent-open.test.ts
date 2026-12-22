@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 
-it("runtimes opening one fresh home at once all get the journal", async () => {
-  for (let round = 0; round < 5; round++) {
+// Each round is one more chance for the opens to collide.
+it.each([1, 2, 3, 4, 5])(
+  "runtimes opening one fresh home at once all get the journal (round %i)",
+  async () => {
     const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-race-"));
     try {
       const results = await Promise.allSettled(
@@ -18,5 +20,6 @@ it("runtimes opening one fresh home at once all get the journal", async () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  }
-}, 60_000);
+  },
+  60_000,
+);
