@@ -1,4 +1,9 @@
-import { boolSetting, choiceSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  type SettingDefinition,
+  type ReadSetting,
+} from "../registry.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Chat", group, label });
 
@@ -143,7 +148,7 @@ export interface ChatConfig {
   readonly showLinkUrl: "auto" | "always" | "never";
 }
 
-export function chatConfig(get: <T>(definition: SettingDefinition<T>) => T): ChatConfig {
+export function chatConfig(get: ReadSetting): ChatConfig {
   return {
     userAlign: get(userAlign),
     avatar: get(avatar),

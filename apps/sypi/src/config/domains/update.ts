@@ -3,7 +3,7 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Behaviour", group: "Updates", label });
@@ -61,7 +61,7 @@ export interface UpdateConfig {
   readonly lastVersion: string;
 }
 
-export const updateConfig = (get: <T>(definition: SettingDefinition<T>) => T): UpdateConfig => ({
+export const updateConfig = (get: ReadSetting): UpdateConfig => ({
   check: get(updateCheck),
   changelog: get(startupChangelog),
   lastCheck: get(updateLastCheck),

@@ -1,4 +1,5 @@
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
+import { refusalReason } from "./refusal-reason.ts";
 import type { ExtensionsSource } from "./extensions.ts";
 
 /** One secret setting an installed package declares, with the names that have a value (never the values). */
@@ -40,9 +41,6 @@ export function unavailablePluginSecrets(): PluginSecretsSource {
   };
 }
 
-const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message : "the runtime refused the request";
-
 function namesOf(value: unknown): readonly string[] {
   const names = (value as { names?: unknown } | null)?.names;
   if (!Array.isArray(names) || !names.every((name) => typeof name === "string"))
@@ -73,7 +71,7 @@ export function peerPluginSecrets(
       };
       return { ok: true, names: namesOf(await request(method, params)) };
     } catch (error) {
-      return { ok: false, reason: reasonOf(error) };
+      return { ok: false, reason: refusalReason(error) };
     }
   };
   return {

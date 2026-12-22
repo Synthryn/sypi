@@ -1,4 +1,4 @@
-import { intSetting, renamesWord, textSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, renamesWord, textSetting, type ReadSetting, commaList } from "../registry.ts";
 import { profileEditorContextLabels as contextLabels } from "./profile-editor-context-labels.ts";
 import { profileEditorLabels as labels } from "./profile-editor-labels.ts";
 import { profileEditorPruneLabels as pruneLabels } from "./profile-editor-prune-labels.ts";
@@ -100,19 +100,14 @@ export type ProfileEditorConfig = ReturnType<typeof labels.read> &
     readonly labelWidth: number;
   };
 
-export function profileEditorConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ProfileEditorConfig {
+export function profileEditorConfig(get: ReadSetting): ProfileEditorConfig {
   return {
     ...labels.read(get),
     ...contextLabels.read(get),
     ...pruneLabels.read(get),
     importName: get(profileEditorImportName),
     renamedNote: get(profileEditorRenamedNote),
-    rows: get(profileEditorRows)
-      .split(",")
-      .map((part) => part.trim())
-      .filter((part) => part !== ""),
+    rows: commaList(get(profileEditorRows)),
     instructionLines: get(profileEditorInstructionLines),
     listLimit: get(profileEditorRevealLimit),
     visibleRows: get(profileEditorVisibleRows),

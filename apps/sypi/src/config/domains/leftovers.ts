@@ -1,4 +1,4 @@
-import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, textSetting, type SettingDefinition, type ReadSetting } from "../registry.ts";
 
 const text = (key: string, value: string, description: string, label: string) =>
   textSetting({
@@ -65,9 +65,7 @@ export interface LeftoversConfig {
   readonly failed: string;
 }
 
-type Get = <T>(definition: SettingDefinition<T>) => T;
-
-export function leftoversConfig(get: Get): LeftoversConfig {
+export function leftoversConfig(get: ReadSetting): LeftoversConfig {
   return {
     enabled: get(leftoversEnabled),
     title: get(leftoversTitle),

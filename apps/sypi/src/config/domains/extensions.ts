@@ -2,8 +2,8 @@ import {
   boolSetting,
   choiceSetting,
   intSetting,
-  type SettingDefinition,
   sensitive,
+  type ReadSetting,
 } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 import {
@@ -374,9 +374,7 @@ export type ExtensionsConfig = ReturnType<typeof labels.read> &
     readonly upgradeNoticeDone: boolean;
   };
 
-export function extensionsConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ExtensionsConfig {
+export function extensionsConfig(get: ReadSetting): ExtensionsConfig {
   return {
     ...labels.read(get),
     ...capabilities.read(get),

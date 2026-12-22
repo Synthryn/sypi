@@ -14,7 +14,7 @@ export const imagesFeature = (intake: ImageIntake): Feature => ({
   id: "images",
   install({ slots, client, actions, config }) {
     slots.declare("composer.attachments", () => <AttachmentTray client={client} intake={intake} />);
-    const undo = actions.provide({
+    return actions.provide({
       id: "images.attach",
       title: "Attach a picture",
       palette: false,
@@ -31,6 +31,5 @@ export const imagesFeature = (intake: ImageIntake): Feature => ({
         return { ok: true };
       },
     });
-    return undo;
   },
 });

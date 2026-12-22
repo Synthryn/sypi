@@ -1,4 +1,10 @@
-import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  type SettingDefinition,
+  type ReadSetting,
+} from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 import { REPLAY_KEYS } from "./replay-keys.ts";
 
@@ -280,7 +286,7 @@ export type ReplayConfig = TextValues<typeof REPLAY_TEXT> &
     >;
   };
 
-export function replayConfig(get: <T>(definition: SettingDefinition<T>) => T): ReplayConfig {
+export function replayConfig(get: ReadSetting): ReplayConfig {
   return {
     ...textValues(REPLAY_TEXT, get),
     ...textValues(REPLAY_KEYS, get),

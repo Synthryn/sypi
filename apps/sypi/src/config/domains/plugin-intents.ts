@@ -1,4 +1,4 @@
-import { choiceSetting, intSetting, type SettingDefinition, sensitive } from "../registry.ts";
+import { choiceSetting, intSetting, sensitive, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("pluginViews", "Package buttons", {
@@ -99,9 +99,7 @@ export type PluginIntentsConfig = ReturnType<typeof labels.read> & {
   readonly maxPayloadBytes: number;
 };
 
-export function pluginIntentsConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): PluginIntentsConfig {
+export function pluginIntentsConfig(get: ReadSetting): PluginIntentsConfig {
   return {
     ...labels.read(get),
     clipboardRead: get(pluginViewsClipboardRead),

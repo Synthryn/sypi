@@ -1,5 +1,5 @@
 import { version } from "../../../../../packages/runtime/src/package-version.ts";
-import { useEffect, useState, type ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { McpSource } from "../../runtime/mcp.ts";
 import { useStore } from "../../state/store.ts";
@@ -12,7 +12,7 @@ import { ModalSheet } from "../modal-sheet.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { messageMarkdown, plainText } from "../context-menu/text.ts";
 import type { Feature } from "../feature.ts";
-import { useCopy } from "../tool-cards/copy.ts";
+import { CopyBridge } from "../tool-cards/copy.ts";
 import { codeBlocks } from "../transcript/code-blocks.ts";
 import { fill } from "../../text/template.ts";
 
@@ -42,15 +42,6 @@ type Sheet =
   | { readonly kind: "bug"; readonly environment: string }
   | { readonly kind: "copy"; readonly replies: readonly Reply[] }
   | { readonly kind: "status"; readonly rows: readonly (readonly [string, string])[] };
-
-/** Hands the terminal's clipboard writer, which only a drawn component can reach, to the action. */
-function CopyBridge({ sink }: { readonly sink: { current: (text: string) => void } }): null {
-  const copy = useCopy();
-  useEffect(() => {
-    sink.current = copy;
-  });
-  return null;
-}
 
 /** `/bug`: two fields and the environment already filled in; Copy report puts the whole on the clipboard. */
 function BugSheet({

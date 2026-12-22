@@ -96,6 +96,16 @@ function Swatch({ swatch }: { readonly swatch: SwatchTriple }): ReactElement {
   );
 }
 
+/** The node of a choice, scrolled into view while it is the chosen one. */
+function useRevealed(chosen: boolean) {
+  const reveal = useContext(Reveal);
+  const node = useRef<DirectHandle>(null);
+  useEffect(() => {
+    if (chosen && node.current !== null) reveal(node.current);
+  }, [chosen, reveal]);
+  return node;
+}
+
 function ThemeRow({
   theme,
   chosen,
@@ -110,11 +120,7 @@ function ThemeRow({
   const { config, theme: look } = useEnvironment();
   const text = config.onboarding.text;
   const refocus = useContext(Refocus);
-  const reveal = useContext(Reveal);
-  const node = useRef<DirectHandle>(null);
-  useEffect(() => {
-    if (chosen && node.current !== null) reveal(node.current);
-  }, [chosen, reveal]);
+  const node = useRevealed(chosen);
   return (
     <div
       ref={node}
@@ -154,11 +160,7 @@ function ThemeCard({
   const { config, theme: look } = useEnvironment();
   const text = config.onboarding.text;
   const refocus = useContext(Refocus);
-  const reveal = useContext(Reveal);
-  const node = useRef<DirectHandle>(null);
-  useEffect(() => {
-    if (chosen && node.current !== null) reveal(node.current);
-  }, [chosen, reveal]);
+  const node = useRevealed(chosen);
   return (
     <div
       ref={node}

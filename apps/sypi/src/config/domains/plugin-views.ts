@@ -3,7 +3,7 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 import {
@@ -361,9 +361,7 @@ export type PluginViewsConfig = ReturnType<typeof labels.read> &
     readonly imageCellPixels: number;
   };
 
-export function pluginViewsConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): PluginViewsConfig {
+export function pluginViewsConfig(get: ReadSetting): PluginViewsConfig {
   return {
     ...labels.read(get),
     ...pluginIntentsConfig(get),

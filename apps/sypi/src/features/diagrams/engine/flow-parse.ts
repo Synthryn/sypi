@@ -206,7 +206,7 @@ function statements(line: string): string[] {
   return out.map((part) => part.trim()).filter((part) => part !== "");
 }
 
-const DIRECTIONS: Readonly<Record<string, Direction>> = {
+export const DIRECTIONS: Readonly<Record<string, Direction>> = {
   TD: "TB",
   TB: "TB",
   BT: "BT",

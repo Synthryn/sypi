@@ -1,4 +1,4 @@
-import { choiceSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import { choiceSetting, sensitive, textSetting, type ReadSetting } from "../registry.ts";
 import { svg } from "./diagrams.ts";
 import {
   MAX_APPENDED_INSTRUCTIONS,
@@ -89,9 +89,7 @@ export const PROMPT_KNOB_SETTINGS = [
 ] as const;
 
 /** The tool and instruction choices the runtime is launched with, in the field names its `--tuning` argument reads. */
-export function promptKnobsTuning(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): Record<string, unknown> {
+export function promptKnobsTuning(get: ReadSetting): Record<string, unknown> {
   return {
     allowTools: get(toolsAllowed)
       .split(",")

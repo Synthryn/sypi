@@ -1,5 +1,5 @@
 import { textTable, textValues, type TextValues } from "../text-table.ts";
-import type { SettingDefinition } from "../registry.ts";
+import type { ReadSetting } from "../registry.ts";
 
 const UI = { tab: "Labels", group: "Switching sessions" } as const;
 
@@ -30,6 +30,6 @@ export const SWITCHING_SETTINGS = Object.values(SWITCHING_TEXT);
 
 export type SwitchingConfig = TextValues<typeof SWITCHING_TEXT>;
 
-export function switchingConfig(get: <T>(definition: SettingDefinition<T>) => T): SwitchingConfig {
+export function switchingConfig(get: ReadSetting): SwitchingConfig {
   return textValues(SWITCHING_TEXT, get);
 }

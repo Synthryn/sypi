@@ -3,7 +3,8 @@ import {
   choiceSetting,
   sensitive,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
+  commaList,
 } from "../registry.ts";
 
 const knob = { scopes: ["global"], hot: false } as const;
@@ -132,26 +133,18 @@ export const COMMAND_SAFETY_SETTINGS = [
   commandDirenv,
 ] as const;
 
-const names = (value: string) =>
-  value
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry !== "");
-
 /** The command safety choices the runtime is launched with, as its `--tuning` argument reads them. */
-export function commandSafetyTuning(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): Record<string, unknown> {
+export function commandSafetyTuning(get: ReadSetting): Record<string, unknown> {
   return {
-    commandDeny: names(get(commandDeny)),
-    commandAsk: names(get(commandAsk)),
+    commandDeny: commaList(get(commandDeny)),
+    commandAsk: commaList(get(commandAsk)),
     commandSplitAnd: get(commandSplitAnd),
     commandNonInteractive: get(commandNonInteractive),
     commandDirenv: get(commandDirenv),
     sandboxMode: get(sandboxMode),
     sandboxNetwork: get(sandboxNetwork),
     gitGuard: get(gitGuard),
-    gitGuardAllow: names(get(gitGuardAllow)),
-    gitGuardDeny: names(get(gitGuardDeny)),
+    gitGuardAllow: commaList(get(gitGuardAllow)),
+    gitGuardDeny: commaList(get(gitGuardDeny)),
   };
 }

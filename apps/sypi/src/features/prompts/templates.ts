@@ -74,13 +74,6 @@ export function serializeTemplate(parts: {
   return lines.length === 0 ? body : `---\n${lines.join("\n")}\n---\n${body}`;
 }
 
-/** Arguments as a shell would split them: whitespace separates, quotes group. */
-export function splitArguments(text: string): string[] {
-  return [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/gu)].map(
-    (match) => match[1] ?? match[2] ?? match[3] ?? "",
-  );
-}
-
 export const hasPlaceholders = (body: string): boolean => new RegExp(PLACEHOLDER).test(body);
 
 /** What the command takes: the file's `arguments`, else the placeholders its text uses (`$1 $2`, `$ARGUMENTS`). */

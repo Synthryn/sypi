@@ -1,4 +1,4 @@
-import { choiceSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { choiceSetting, intSetting, textSetting, type ReadSetting } from "../registry.ts";
 
 const ui = (tab: string, label: string) => ({ tab, group: "Large diffs", label });
 
@@ -89,7 +89,7 @@ export interface DiffConfig {
   readonly copyLabel: string;
 }
 
-export function diffConfig(get: <T>(definition: SettingDefinition<T>) => T): DiffConfig {
+export function diffConfig(get: ReadSetting): DiffConfig {
   return {
     modalLines: get(diffModalLines),
     longLines: get(diffLongLines),

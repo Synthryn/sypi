@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Context" } as const;
@@ -224,9 +224,7 @@ export type ContextViewConfig = TextValues<typeof CONTEXT_TEXT> & {
   readonly pruneKeepLast: number;
 };
 
-export function contextViewConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ContextViewConfig {
+export function contextViewConfig(get: ReadSetting): ContextViewConfig {
   return {
     ...textValues(CONTEXT_TEXT, get),
     confirmClear: get(contextConfirmClear),

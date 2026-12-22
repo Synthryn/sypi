@@ -1,6 +1,12 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  intSetting,
+  type ReadSetting,
+  commaList,
+} from "../registry.ts";
 import { composerSkillRoots } from "./composer.ts";
 import { labelSettings } from "./label-table.ts";
 import { chosenFolders, switchSetting } from "./switches.ts";
@@ -97,19 +103,11 @@ const skillsSources = switchSetting({
 });
 
 /** `composer.skillRoots` followed by the chosen skill sources, `~/` made absolute, each root once. */
-export function allSkillRoots(get: <T>(definition: SettingDefinition<T>) => T): string {
+export function allSkillRoots(get: ReadSetting): string {
   const chosen = chosenFolders(get(skillsSources), SOURCE_FOLDERS).map((folder) =>
     folder.startsWith("~/") ? join(homedir(), folder.slice(2)) : folder,
   );
-  return [
-    ...new Set([
-      ...get(composerSkillRoots)
-        .split(",")
-        .map((root) => root.trim())
-        .filter((root) => root !== ""),
-      ...chosen,
-    ]),
-  ].join(",");
+  return [...new Set([...commaList(get(composerSkillRoots)), ...chosen])].join(",");
 }
 
 export const SKILLS_SETTINGS = [
@@ -126,7 +124,7 @@ export type SkillsConfig = ReturnType<typeof labels.read> & {
   readonly previewLines: number;
 };
 
-export function skillsConfig(get: <T>(definition: SettingDefinition<T>) => T): SkillsConfig {
+export function skillsConfig(get: ReadSetting): SkillsConfig {
   return {
     ...labels.read(get),
     writeScope: get(skillsWriteScope),

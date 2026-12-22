@@ -1,4 +1,10 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+  type ReadSetting,
+} from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Context menu" } as const;
@@ -318,9 +324,7 @@ export interface ContextMenuConfig extends TextValues<typeof TEXT> {
   readonly quotePrefix: string;
 }
 
-export function contextMenuConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ContextMenuConfig {
+export function contextMenuConfig(get: ReadSetting): ContextMenuConfig {
   return {
     ...textValues(TEXT, get),
     enabled: get(enabled),

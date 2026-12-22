@@ -1,4 +1,4 @@
-import { intSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Older history" } as const;
@@ -60,7 +60,7 @@ export type HistoryConfig = TextValues<typeof HISTORY_TEXT> & {
   readonly trigger: number;
 };
 
-export function historyConfig(get: <T>(definition: SettingDefinition<T>) => T): HistoryConfig {
+export function historyConfig(get: ReadSetting): HistoryConfig {
   return {
     ...textValues(HISTORY_TEXT, get),
     pageSize: get(historyPageSize),

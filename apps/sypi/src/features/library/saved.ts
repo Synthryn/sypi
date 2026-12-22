@@ -97,6 +97,15 @@ export function createSaved(ctx: SavedContext) {
     return view?.items[view.selected];
   };
 
+  /** Reads the next page, if there is one, and selects the first item of it. */
+  async function more(): Promise<void> {
+    const view = ctx.view();
+    if (view?.next === undefined) return;
+    const from = view.items.length;
+    await read(view.next);
+    patch({ selected: Math.min(from, (ctx.view()?.items.length ?? 1) - 1) });
+  }
+
   return {
     async admissions(): Promise<void> {
       const session = ctx.selectedSession();
@@ -118,21 +127,10 @@ export function createSaved(ctx: SavedContext) {
       const view = ctx.view();
       if (view === undefined || view.items.length === 0) return;
       const target = view.selected + delta;
-      if (target >= view.items.length && view.next !== undefined) {
-        const from = view.items.length;
-        await read(view.next);
-        patch({ selected: Math.min(from, (ctx.view()?.items.length ?? 1) - 1) });
-        return;
-      }
+      if (target >= view.items.length && view.next !== undefined) return more();
       patch({ selected: Math.min(view.items.length - 1, Math.max(0, target)) });
     },
-    async more(): Promise<void> {
-      const view = ctx.view();
-      if (view?.next === undefined) return;
-      const from = view.items.length;
-      await read(view.next);
-      patch({ selected: Math.min(from, (ctx.view()?.items.length ?? 1) - 1) });
-    },
+    more,
     /** Shows the metadata of the selected admission, reading it once; again hides it. */
     async preview(): Promise<void> {
       const view = ctx.view();

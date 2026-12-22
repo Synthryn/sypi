@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, sensitive, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, sensitive, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (group: string, label: string, tab = "Interface") => ({ tab, group, label });
@@ -279,7 +279,7 @@ export interface AskConfig extends TextValues<typeof ASK_TEXT> {
   readonly showKeys: boolean;
 }
 
-export function askConfig(get: <T>(definition: SettingDefinition<T>) => T): AskConfig {
+export function askConfig(get: ReadSetting): AskConfig {
   return {
     ...textValues(ASK_TEXT, get),
     enabled: get(askEnabled),

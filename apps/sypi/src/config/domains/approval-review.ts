@@ -1,4 +1,4 @@
-import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Change-by-change approval" } as const;
@@ -103,9 +103,7 @@ export type ApprovalReviewConfig = TextValues<typeof REVIEW_TEXT> & {
   readonly reviewEdit: boolean;
 };
 
-export function approvalReviewConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ApprovalReviewConfig {
+export function approvalReviewConfig(get: ReadSetting): ApprovalReviewConfig {
   return {
     ...textValues(REVIEW_TEXT, get),
     reviewEnabled: get(reviewEnabled),

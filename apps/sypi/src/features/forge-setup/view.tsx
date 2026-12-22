@@ -25,6 +25,8 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
   const labels = config.forgeSetup;
   const state = useStore(setup.state, (s) => s);
   const mask = config.pluginCredentials.maskGlyph;
+  const directory =
+    state.offersDirectory && state.form.directory ? directoryUrl(state.form) : undefined;
   return (
     <div
       className={`flex flex-col ${theme.spacing[config.density].gap} px-2 py-1 ${theme.typography.body}`}
@@ -80,15 +82,11 @@ function Form({ setup }: { readonly setup: ForgeSetup }): ReactElement {
           </FieldFrame>
         </Labeled>
         <span className="text-subtle break-words">{labels.tokenRisk}</span>
-        {state.offersDirectory &&
-          state.form.directory &&
-          directoryUrl(state.form) !== undefined && (
-            <span className="text-warning break-words">
-              {fill(labels.directoryNotice, {
-                url: directoryUrl(state.form) ?? "",
-              })}
-            </span>
-          )}
+        {directory !== undefined && (
+          <span className="text-warning break-words">
+            {fill(labels.directoryNotice, { url: directory })}
+          </span>
+        )}
         <Row>
           {state.offersDirectory && (
             <Btn

@@ -1,5 +1,11 @@
 import { isRecord } from "../files.ts";
-import { objectSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  objectSetting,
+  sensitive,
+  textSetting,
+  type SettingDefinition,
+  type ReadSetting,
+} from "../registry.ts";
 
 /** A model, its account and a reasoning effort kept under a name; `label` is only for display. */
 export interface ModelPreset {
@@ -113,9 +119,7 @@ export interface ModelPresetsConfig {
   readonly unavailable: string;
 }
 
-export function modelPresetsConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ModelPresetsConfig {
+export function modelPresetsConfig(get: ReadSetting): ModelPresetsConfig {
   return {
     presets: get(modelPresets),
     title: get(groupTitle),

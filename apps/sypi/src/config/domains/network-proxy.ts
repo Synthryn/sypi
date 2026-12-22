@@ -1,4 +1,4 @@
-import { sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import { sensitive, textSetting, type ReadSetting } from "../registry.ts";
 
 const networkProxy = sensitive(
   textSetting({
@@ -18,8 +18,6 @@ const networkProxy = sensitive(
 export const NETWORK_PROXY_SETTINGS = [networkProxy] as const;
 
 /** The proxy choice the runtime is launched with, as its `--tuning` argument reads it. */
-export function networkProxyTuning(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): Record<string, unknown> {
+export function networkProxyTuning(get: ReadSetting): Record<string, unknown> {
   return { networkProxy: get(networkProxy) };
 }

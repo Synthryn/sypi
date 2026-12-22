@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sypiHome } from "../../config/home.ts";
 import type { IconId } from "../../theme/tokens.ts";
+import { countLines } from "./model.ts";
 
 /** What a large paste can become; `chip` is the collapsed default the draft already shows. */
 export type PasteChoice = "chip" | "fence" | "quote" | "file" | "raw";
@@ -40,8 +41,6 @@ export function guessLanguage(text: string): string {
   return GUESSES.find(([, pattern]) => pattern.test(text))?.[0] ?? "";
 }
 
-const lineCount = (text: string): number => text.split("\n").length;
-
 /** The text as a Markdown code block, its fence longer than any run of backticks inside. */
 export function fenced(text: string): string {
   const longest = Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
@@ -51,7 +50,7 @@ export function fenced(text: string): string {
 
 /** The text in a tag that marks it as one pasted attachment rather than the person's own words. */
 export function quoted(text: string): string {
-  return `<pasted-text lines="${lineCount(text)}">\n${text.replace(/\n+$/u, "")}\n</pasted-text>`;
+  return `<pasted-text lines="${countLines(text)}">\n${text.replace(/\n+$/u, "")}\n</pasted-text>`;
 }
 
 /** The session's scratch folder: pasted files land here, never in the workspace. */

@@ -1,4 +1,4 @@
-import { boolSetting, choiceSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, type ReadSetting } from "../registry.ts";
 
 const TOKEN_RATE_IDLE = ["last", "hidden"] as const;
 
@@ -25,6 +25,6 @@ export interface TokenRateConfig {
   readonly idle: (typeof TOKEN_RATE_IDLE)[number];
 }
 
-export function tokenRateConfig(get: <T>(definition: SettingDefinition<T>) => T): TokenRateConfig {
+export function tokenRateConfig(get: ReadSetting): TokenRateConfig {
   return { statusSegment: get(tokenRateStatusSegment), idle: get(tokenRateIdle) };
 }

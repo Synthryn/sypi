@@ -3,8 +3,8 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
   sensitive,
+  type ReadSetting,
 } from "../registry.ts";
 import {
   CONTINUITY_SETTINGS,
@@ -331,7 +331,7 @@ export interface SessionConfig {
   };
 }
 
-export function sessionConfig(get: <T>(definition: SettingDefinition<T>) => T): SessionConfig {
+export function sessionConfig(get: ReadSetting): SessionConfig {
   return {
     contextShow: get(sessionContextShow),
     contextLabel: get(sessionContextLabel),

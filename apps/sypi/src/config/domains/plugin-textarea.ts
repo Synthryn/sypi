@@ -1,4 +1,4 @@
-import { choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { choiceSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const group = "Package text areas";
@@ -39,9 +39,7 @@ export interface PluginTextAreaConfig {
   readonly textAreaMaxRows: number;
 }
 
-export function pluginTextAreaConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): PluginTextAreaConfig {
+export function pluginTextAreaConfig(get: ReadSetting): PluginTextAreaConfig {
   return {
     ...labels.read(get),
     submitKey: get(pluginViewsSubmitKey),

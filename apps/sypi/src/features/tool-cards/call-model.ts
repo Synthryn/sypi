@@ -1,10 +1,6 @@
 import type { ToolsConfig } from "../../config/domains/tools.ts";
 import type { JobEntity, JobStatus } from "../../state/entities.ts";
-
-const record = (value: unknown): Readonly<Record<string, unknown>> | undefined =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+import { record } from "./json.ts";
 
 const json = (text: string): Readonly<Record<string, unknown>> | undefined => {
   try {

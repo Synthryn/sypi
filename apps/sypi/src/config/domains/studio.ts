@@ -1,11 +1,5 @@
 import { join } from "node:path";
-import {
-  boolSetting,
-  intSetting,
-  textSetting,
-  type SettingDefinition,
-  sensitive,
-} from "../registry.ts";
+import { boolSetting, intSetting, textSetting, sensitive, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Appearance", group, label });
@@ -318,10 +312,7 @@ export interface StudioConfig {
   readonly text: TextValues<typeof TEXT>;
 }
 
-export function studioConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-  home: string,
-): StudioConfig {
+export function studioConfig(get: ReadSetting, home: string): StudioConfig {
   const exportDirectory = get(studioExportDirectory);
   return {
     nudge: get(studioNudge),

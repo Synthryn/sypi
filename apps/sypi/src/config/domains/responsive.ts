@@ -4,6 +4,7 @@ import {
   intSetting,
   textSetting,
   type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Small screens", label });
@@ -149,9 +150,7 @@ export interface ResponsiveConfig {
   readonly loadMoreLabel: string;
 }
 
-export function responsiveConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ResponsiveConfig {
+export function responsiveConfig(get: ReadSetting): ResponsiveConfig {
   return {
     autoCompact: get(autoCompact),
     compactBelowColumns: get(compactBelowColumns),

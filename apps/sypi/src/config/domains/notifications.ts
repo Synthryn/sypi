@@ -5,9 +5,9 @@ import {
   textSetting,
   type SettingDefinition,
   sensitive,
+  type ReadSetting,
+  capitalize,
 } from "../registry.ts";
-
-type Get = <T>(definition: SettingDefinition<T>) => T;
 
 const NOTIFICATION_EVENTS = [
   "runFinished",
@@ -25,7 +25,6 @@ export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
 const GROUP = "Notifications";
 const ui = (label: string, tab = "Behaviour") => ({ tab, group: GROUP, label });
-const cap = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/u;
 
 const EVENT_LABELS: Record<NotificationEvent, string> = {
@@ -54,21 +53,21 @@ const TITLES: Record<NotificationEvent, readonly [string, string]> = {
 
 const eventFlag = (event: NotificationEvent) =>
   boolSetting({
-    id: `notifications.on${cap(event)}`,
+    id: `notifications.on${capitalize(event)}`,
     default: event !== "planReady",
     description: `Notify when ${EVENT_LABELS[event]}.`,
     ui: ui(`Notify when ${EVENT_LABELS[event]}`),
   });
 const channelFlag = (channel: NotificationChannel, fallback: boolean, description: string) =>
   boolSetting({
-    id: `notifications.channel${cap(channel)}`,
+    id: `notifications.channel${capitalize(channel)}`,
     default: fallback,
     description,
     ui: ui(`${channel} channel`),
   });
 const eventText = (event: NotificationEvent, part: "title" | "body") =>
   textSetting({
-    id: `notifications.text${cap(event)}${cap(part)}`,
+    id: `notifications.text${capitalize(event)}${capitalize(part)}`,
     default: TITLES[event][part === "title" ? 0 : 1],
     description: `The ${part} of the ${event} notification; {state} is filled in for run, subscription, job and pane events. Never include secrets.`,
     ui: ui(`${event} ${part}`, "Labels"),
@@ -196,7 +195,7 @@ export interface NotificationsConfig {
   >;
 }
 
-export function notificationsConfig(get: Get): NotificationsConfig {
+export function notificationsConfig(get: ReadSetting): NotificationsConfig {
   const text = (event: NotificationEvent) => ({
     title: get(eventTexts[event].title),
     body: get(eventTexts[event].body),

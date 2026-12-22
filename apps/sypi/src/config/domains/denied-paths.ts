@@ -1,4 +1,4 @@
-import { choiceSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import { choiceSetting, sensitive, textSetting, type ReadSetting, commaList } from "../registry.ts";
 
 const ENTRY = "[^,\\u0000-\\u001f]*[^,\\s\\u0000-\\u001f][^,\\u0000-\\u001f]*";
 
@@ -35,14 +35,9 @@ const envFiles = sensitive(
 export const DENIED_PATH_SETTINGS = [deniedPaths, envFiles] as const;
 
 /** The path denylist the runtime is launched with, as its `--tuning` argument reads it. */
-export function deniedPathsTuning(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): Record<string, unknown> {
+export function deniedPathsTuning(get: ReadSetting): Record<string, unknown> {
   return {
     envFiles: get(envFiles),
-    deniedPaths: get(deniedPaths)
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter((entry) => entry !== ""),
+    deniedPaths: commaList(get(deniedPaths)),
   };
 }

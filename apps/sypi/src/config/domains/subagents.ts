@@ -6,6 +6,8 @@ import {
   textSetting,
   type SettingDefinition,
   sensitive,
+  type ReadSetting,
+  capitalize,
 } from "../registry.ts";
 import { isRecord } from "../files.ts";
 import type { FallbackModel } from "./model-fallback.ts";
@@ -77,7 +79,6 @@ const REASON_TEXT: Record<FallbackReason, string> = {
 };
 
 const ui = (group: string, label: string) => ({ tab: "Agents", group, label });
-const cap = (word: string) => word.slice(0, 1).toUpperCase() + word.slice(1);
 const camel = (word: string) => word.replace(/-(\w)/gu, (_all, c: string) => c.toUpperCase());
 const text = (key: string, value: string, label: string, description: string, group = "Agents") =>
   textSetting({
@@ -216,7 +217,7 @@ const subagentsNoAgents = text(
 
 const subagentsGlyphs = forEach(SUBAGENT_STATES, (state) =>
   text(
-    `glyph${cap(state)}`,
+    `glyph${capitalize(state)}`,
     GLYPHS[state],
     `Glyph: ${state}`,
     `Marker of an agent that is ${state}.`,
@@ -225,7 +226,7 @@ const subagentsGlyphs = forEach(SUBAGENT_STATES, (state) =>
 );
 const subagentsColors = forEach(SUBAGENT_STATES, (state) =>
   choiceSetting({
-    id: `subagents.color${cap(state)}`,
+    id: `subagents.color${capitalize(state)}`,
     default: COLORS[state],
     options: TODO_COLORS,
     description: `Theme colour of an agent that is ${state}.`,
@@ -234,7 +235,7 @@ const subagentsColors = forEach(SUBAGENT_STATES, (state) =>
 );
 const subagentsOutcomes = forEach(OUTCOME_STATES, (state) =>
   text(
-    `outcome${cap(state)}`,
+    `outcome${capitalize(state)}`,
     OUTCOME_TEXT[state],
     `Outcome: ${state}`,
     `Word on the row of a finished agent whose state is ${state}.`,
@@ -243,7 +244,7 @@ const subagentsOutcomes = forEach(OUTCOME_STATES, (state) =>
 );
 const subagentsReasons = forEach(FALLBACK_REASONS, (reason) =>
   text(
-    `reason${cap(camel(reason))}`,
+    `reason${capitalize(camel(reason))}`,
     REASON_TEXT[reason],
     `Reason: ${reason}`,
     `Words for a model passed over with reason ${reason}.`,
@@ -355,7 +356,7 @@ export interface SubagentsConfig {
   readonly hub: SubagentHubConfig;
 }
 
-export function subagentsConfig(get: <T>(definition: SettingDefinition<T>) => T): SubagentsConfig {
+export function subagentsConfig(get: ReadSetting): SubagentsConfig {
   const pick = <K extends string, V>(table: Record<K, SettingDefinition<V>>, keys: readonly K[]) =>
     forEach(keys, (key) => get(table[key]));
   return {

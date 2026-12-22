@@ -12,7 +12,8 @@ export interface Look {
   readonly titleOpacity: number;
 }
 
-const span = (p: number, from: number, to: number): number =>
+/** How far `p` is through `from`..`to`, 0-1. */
+export const span = (p: number, from: number, to: number): number =>
   Math.min(1, Math.max(0, (p - from) / (to - from)));
 
 /**

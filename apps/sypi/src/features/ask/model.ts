@@ -37,6 +37,13 @@ export const isDialog = (ask: AskEntity): boolean => ask.callId.startsWith("dial
 export const sameQueue = (a: AskQueue, b: AskQueue): boolean =>
   a.current === b.current && a.queued === b.queued;
 
+export interface KeyEvent {
+  readonly key: string;
+  readonly modifiers: readonly string[];
+  preventDefault(): void;
+  stopPropagation(): void;
+}
+
 /** The person's work on the question on screen: what is ticked, what is typed, what is in flight. */
 interface AskUi {
   /** The question this state belongs to; a different one resets it. */

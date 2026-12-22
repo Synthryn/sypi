@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import { useSlots } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
@@ -9,7 +9,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import type { UiMode } from "../../slots/registry.ts";
 import { fitSegments, type Placed, type SegmentTone } from "./layout.ts";
 import { separatorOf } from "./placement.ts";
-import { probes } from "./probes.ts";
+import { probes, useProbes } from "./probes.ts";
 import { latestRun, workspaceLabel, type SegmentData, type SegmentRender } from "./segments.ts";
 import { useMinuteTick } from "./minute.ts";
 import { useSecondTick } from "./second.ts";
@@ -61,11 +61,7 @@ export function useStatusParts(
     .flat()
     .join(",");
   const tick = useMinuteTick(/\b(clock|focus|load|battery|elapsed)\b/u.test(listed));
-  useEffect(() => {
-    probes.show(owner, listed.split(","));
-    return () => probes.show(owner, []);
-  }, [owner, listed]);
-  useEffect(() => probes.refresh(), [tick]);
+  useProbes(owner, listed, tick);
   const data: SegmentData = {
     app: appState,
     run,

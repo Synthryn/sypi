@@ -7,6 +7,7 @@ import type { RoleBinding } from "../../config/domains/model-roles.ts";
 import type { EffortLevel } from "../../config/domains/model-tuning.ts";
 import type { ModelEntry, ModelListing, ModelsSource } from "../../runtime/models.ts";
 import { controlsFor, withLevel } from "../effort/model.ts";
+import { refersTo } from "./role-marks.ts";
 import { searchItems } from "./search.ts";
 
 export type ModelChoice =
@@ -66,8 +67,7 @@ export async function resolveModel(
     if (binding === undefined)
       return fail(`no model is bound to the ${role} role; choose one in Settings`);
     for (const entry of models) {
-      const refs = await source.refs(entry);
-      if (refs.ok && refs.credential === binding.credential && refs.model === binding.model) {
+      if (refersTo(await source.refs(entry), binding)) {
         return { ok: true, entry, ...(binding.effort === "" ? {} : { effort: binding.effort }) };
       }
     }

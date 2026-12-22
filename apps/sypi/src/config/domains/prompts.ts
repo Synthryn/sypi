@@ -4,8 +4,8 @@ import {
   intSetting,
   objectSetting,
   textSetting,
-  type SettingDefinition,
   sensitive,
+  type ReadSetting,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 import { chosenFolders, switchSetting } from "./switches.ts";
@@ -175,10 +175,7 @@ export type PromptsConfig = TextValues<typeof PROMPTS_TEXT> & {
   readonly previewLines: number;
 };
 
-export function promptsConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-  home: string,
-): PromptsConfig {
+export function promptsConfig(get: ReadSetting, home: string): PromptsConfig {
   const directory = get(promptsDirectory);
   return {
     ...textValues(PROMPTS_TEXT, get),

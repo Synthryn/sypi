@@ -1,4 +1,10 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+  type ReadSetting,
+} from "../registry.ts";
 import { textTable, textValues } from "../text-table.ts";
 
 const ui = (label: string) => ({ tab: "Interface", group: "Home dashboard", label });
@@ -174,7 +180,7 @@ export interface HomeConfig {
   readonly text: Readonly<Record<keyof typeof HOME_TEXT, string>>;
 }
 
-export function homeConfig(get: <T>(definition: SettingDefinition<T>) => T): HomeConfig {
+export function homeConfig(get: ReadSetting): HomeConfig {
   return {
     enabled: get(homeEnabled),
     show: {

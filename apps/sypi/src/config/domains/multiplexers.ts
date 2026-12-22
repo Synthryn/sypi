@@ -3,8 +3,8 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
   sensitive,
+  type ReadSetting,
 } from "../registry.ts";
 
 const MODES = ["auto", "on", "off"] as const;
@@ -202,9 +202,7 @@ export interface MultiplexersConfig {
   readonly unavailable: string;
 }
 
-export function multiplexersConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): MultiplexersConfig {
+export function multiplexersConfig(get: ReadSetting): MultiplexersConfig {
   return {
     panes: get(multiplexersPanes),
     jobs: get(multiplexersJobs),

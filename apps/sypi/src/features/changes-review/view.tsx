@@ -11,6 +11,7 @@ import { PageShell, type PageKey } from "../page-shell.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { FileList } from "./file-list.tsx";
 import { HunkCard, type HunkAction } from "./hunk-card.tsx";
+import { totalsOf } from "../changes/model.ts";
 import { sameReview, selectReview } from "./model.ts";
 import { selectionOf, type Review } from "./review.ts";
 
@@ -83,9 +84,7 @@ export function ReviewView({
     0,
   );
   const totals = {
-    files: files.length,
-    added: files.reduce((sum, file) => sum + file.added, 0),
-    removed: files.reduce((sum, file) => sum + file.removed, 0),
+    ...totalsOf(files),
     hunks: files.reduce((sum, file) => sum + file.hunks.length, 0),
     kept,
   };

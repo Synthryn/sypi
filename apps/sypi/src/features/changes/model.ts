@@ -5,10 +5,10 @@ import {
   diffOf,
   filePathOf,
   isWorkspacePath,
-  linesOf,
   parseCall,
   writtenDiff,
 } from "../tool-cards/model.ts";
+import { hunksOf } from "../changes-review/hunks.ts";
 
 export interface FileChange {
   readonly path: string;
@@ -21,31 +21,21 @@ const NONE: readonly FileChange[] = [];
 /** Tool calls are immutable entities, so what one changed is worked out once. */
 const perCall = new WeakMap<ToolCallEntity, readonly FileChange[]>();
 
-/** Per-file line counts of one edit's diff; a unified diff with file headers names its own files. */
+/** Per-file line counts of one edit's diff. */
 function changesOf(call: ToolCallEntity): readonly FileChange[] {
   const cached = perCall.get(call);
   if (cached !== undefined) return cached;
   const parsed = parseCall(call.name, call.input);
-  const lines = linesOf(writtenDiff(parsed) || diffOf(parsed, call.output));
-  const files: { path: string; added: number; removed: number }[] = [];
-  let current = { path: filePathOf("edit", parsed), added: 0, removed: 0 };
-  files.push(current);
-  lines.forEach((line, index) => {
-    if (line.startsWith("--- ") && lines[index + 1]?.startsWith("+++ ")) return;
-    if (line.startsWith("+++ ") && lines[index - 1]?.startsWith("--- ")) {
-      const path = line.slice(4).replace(/^b\//u, "").split("\t")[0] ?? "";
-      if (current.added + current.removed > 0 || current.path === "") {
-        current = { path, added: 0, removed: 0 };
-        files.push(current);
-      } else current.path = path;
-      return;
-    }
-    if (line.startsWith("+")) current.added += 1;
-    else if (line.startsWith("-")) current.removed += 1;
-  });
-  const result = files.filter(
-    (file) => file.path !== "" && isWorkspacePath(file.path) && file.added + file.removed > 0,
-  );
+  const result = hunksOf(
+    writtenDiff(parsed) || diffOf(parsed, call.output),
+    filePathOf("edit", parsed),
+  )
+    .map(({ path, hunks }) => ({
+      path,
+      added: hunks.reduce((sum, hunk) => sum + hunk.added, 0),
+      removed: hunks.reduce((sum, hunk) => sum + hunk.removed, 0),
+    }))
+    .filter((file) => isWorkspacePath(file.path) && file.added + file.removed > 0);
   perCall.set(call, result);
   return result;
 }

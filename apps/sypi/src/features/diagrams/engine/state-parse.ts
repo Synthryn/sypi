@@ -1,14 +1,6 @@
-import type { Flow, FlowNode, Group } from "./flow-parse.ts";
+import { DIRECTIONS, type Flow, type FlowNode, type Group } from "./flow-parse.ts";
 import { cleanText, SyntaxProblem, sourceLines } from "./source.ts";
 import type { Direction } from "./layout.ts";
-
-const DIRECTIONS: Readonly<Record<string, Direction>> = {
-  TB: "TB",
-  TD: "TB",
-  BT: "BT",
-  LR: "LR",
-  RL: "RL",
-};
 
 /** The state diagram in `source` as a flow: states are rounded boxes, `[*]` the start and end marks. */
 export function parseState(source: string): Flow {

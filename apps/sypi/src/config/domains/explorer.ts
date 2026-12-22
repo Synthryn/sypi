@@ -3,7 +3,8 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
+  commaList,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
@@ -217,17 +218,14 @@ export type ExplorerConfig = TextValues<typeof TEXT> & {
   readonly closedGlyph: string;
 };
 
-export function explorerConfig(get: <T>(definition: SettingDefinition<T>) => T): ExplorerConfig {
+export function explorerConfig(get: ReadSetting): ExplorerConfig {
   return {
     ...textValues(TEXT, get),
     enabled: get(enabled),
     sidebar: get(sidebar),
     showHidden: get(showHidden),
     respectGitignore: get(respectGitignore),
-    ignore: get(ignore)
-      .split(",")
-      .map((part) => part.trim())
-      .filter((part) => part !== ""),
+    ignore: commaList(get(ignore)),
     sort: get(sort),
     foldersFirst: get(foldersFirst),
     maxDepth: get(maxDepth),

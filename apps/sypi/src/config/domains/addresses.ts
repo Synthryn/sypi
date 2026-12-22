@@ -3,7 +3,7 @@ import {
   choiceSetting,
   intSetting,
   sensitive,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
@@ -164,7 +164,7 @@ export interface AddressesConfig extends TextValues<typeof ADDRESSES_TEXT> {
   readonly linkStyle: (typeof LINK_STYLES)[number];
 }
 
-export function addressesConfig(get: <T>(definition: SettingDefinition<T>) => T): AddressesConfig {
+export function addressesConfig(get: ReadSetting): AddressesConfig {
   return {
     ...textValues(ADDRESSES_TEXT, get),
     modelWrites: get(addressesModelWrites),

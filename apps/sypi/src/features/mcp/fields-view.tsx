@@ -1,10 +1,9 @@
 import type { ReactElement } from "react";
 import { isHidden, type McpServerView } from "../../runtime/mcp.ts";
-import { graphemes } from "../../text/graphemes.ts";
 import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Btn, Field, Heading, Row } from "../extensions/kit.tsx";
-import type { Mcp, McpForm } from "./model.ts";
+import { maskText, type Mcp, type McpForm } from "./model.ts";
 
 /** The extra headers a remote server receives: names shown, values only ever as masks. */
 export function Headers({
@@ -26,7 +25,7 @@ export function Headers({
           <span className="text-ink">{entry.name}</span>
           <span className="text-subtle">
             {entry.value !== undefined
-              ? labels.maskGlyph.repeat(graphemes(entry.value).length)
+              ? maskText(entry.value, labels.maskGlyph)
               : stored.includes(entry.name)
                 ? labels.headerSet
                 : labels.headerUnset}
@@ -42,7 +41,7 @@ export function Headers({
         />
         <Field
           placeholder={labels.headerValuePlaceholder}
-          value={labels.maskGlyph.repeat(graphemes(form.headerValue).length)}
+          value={maskText(form.headerValue, labels.maskGlyph)}
           onChange={mcp.editHeaderValue}
         />
         <Btn label={labels.headerAddLabel} onClick={mcp.addHeader} />

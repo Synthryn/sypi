@@ -7,9 +7,16 @@ export type Role = "sun" | "line" | "fill";
 
 export type Tint = "theme" | "original" | "mono";
 
+/** The red, green and blue of entry `at` of an rgba `palette`. */
+export const rgbOf = (palette: Uint8Array, at: number): readonly [number, number, number] => [
+  palette[at * 4] ?? 0,
+  palette[at * 4 + 1] ?? 0,
+  palette[at * 4 + 2] ?? 0,
+];
+
 /** Entry `at` of `palette`: its role and lightness (0 dark, 1 white). */
 export function classify(palette: Uint8Array, at: number): { role: Role; light: number } {
-  return classifyRgb(palette[at * 4] ?? 0, palette[at * 4 + 1] ?? 0, palette[at * 4 + 2] ?? 0);
+  return classifyRgb(...rgbOf(palette, at));
 }
 
 function classifyRgb(r: number, g: number, b: number): { role: Role; light: number } {
@@ -58,12 +65,7 @@ export function recolour(
   const palette = new Uint8Array(picture.palette);
   for (let at = 0; at < palette.length / 4; at++) {
     const { role, light } = classify(picture.palette, at);
-    const rgb = [
-      picture.palette[at * 4] ?? 0,
-      picture.palette[at * 4 + 1] ?? 0,
-      picture.palette[at * 4 + 2] ?? 0,
-    ] as const;
-    const out = parseHex(tinted(rgb, role, light, tint, theme));
+    const out = parseHex(tinted(rgbOf(picture.palette, at), role, light, tint, theme));
     palette[at * 4] = out.r;
     palette[at * 4 + 1] = out.g;
     palette[at * 4 + 2] = out.b;

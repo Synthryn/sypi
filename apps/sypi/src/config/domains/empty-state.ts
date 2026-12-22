@@ -1,6 +1,6 @@
 import { PROJECTS_SETTINGS } from "./projects.ts";
 import { homeConfig, HOME_SETTINGS, type HomeConfig } from "./home.ts";
-import { intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, textSetting, type ReadSetting } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Empty state", label });
 
@@ -107,9 +107,7 @@ export interface EmptyStateConfig {
   readonly home: HomeConfig;
 }
 
-export function emptyStateConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): EmptyStateConfig {
+export function emptyStateConfig(get: ReadSetting): EmptyStateConfig {
   return {
     title: get(emptyStateTitle),
     suggestions: get(emptyStateSuggestions)

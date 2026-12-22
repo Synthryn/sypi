@@ -5,6 +5,7 @@ import {
   sensitive,
   textSetting,
   type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { launchQuiet } from "./ui.ts";
 
@@ -195,7 +196,7 @@ export interface HeroConfig {
   readonly reverse: boolean;
 }
 
-export function heroConfig(get: <T>(definition: SettingDefinition<T>) => T): HeroConfig {
+export function heroConfig(get: ReadSetting): HeroConfig {
   return {
     enabled: get(enabled) && !get(launchQuiet),
     art: get(art),

@@ -6,6 +6,8 @@ import {
   intSetting,
   textSetting,
   type SettingDefinition,
+  type ReadSetting,
+  capitalize,
 } from "../registry.ts";
 /** The card families; every tool name maps to one of them. */
 export const TOOL_KINDS = [
@@ -42,8 +44,6 @@ const WORD: Record<ToolKind, string> = {
 };
 const START_OPEN: ReadonlySet<ToolKind> = new Set(["edit", "bash", "wait", "ask"]);
 const ui = (group: string, label: string) => ({ tab: "Chat", group, label });
-const cap = (kind: ToolKind): string => kind.charAt(0).toUpperCase() + kind.slice(1);
-
 const perKind = <T>(make: (kind: ToolKind) => SettingDefinition<T>) =>
   Object.fromEntries(TOOL_KINDS.map((kind) => [kind, make(kind)])) as Record<
     ToolKind,
@@ -52,7 +52,7 @@ const perKind = <T>(make: (kind: ToolKind) => SettingDefinition<T>) =>
 
 const collapsed = perKind((kind) =>
   boolSetting({
-    id: `tools.collapsed${cap(kind)}`,
+    id: `tools.collapsed${capitalize(kind)}`,
     default: !START_OPEN.has(kind),
     description: `${WORD[kind]} cards start collapsed to their header line.`,
     ui: ui("Tool cards", `Collapse ${WORD[kind].toLowerCase()} cards`),
@@ -60,7 +60,7 @@ const collapsed = perKind((kind) =>
 );
 const titles = perKind((kind) =>
   textSetting({
-    id: `tools.title${cap(kind)}`,
+    id: `tools.title${capitalize(kind)}`,
     default: kind === "other" ? "" : kind,
     empty: true,
     description: `Title of a ${WORD[kind].toLowerCase()} card; empty shows the tool's own name.`,
@@ -69,7 +69,7 @@ const titles = perKind((kind) =>
 );
 const icons = perKind((kind) =>
   textSetting({
-    id: `tools.icon${cap(kind)}`,
+    id: `tools.icon${capitalize(kind)}`,
     default: "",
     empty: true,
     description: `Marker of a ${WORD[kind].toLowerCase()} card, drawn before its title; empty shows none.`,
@@ -353,7 +353,7 @@ export interface ToolsConfig {
   readonly ranBy: string;
 }
 
-export function toolsConfig(get: <T>(definition: SettingDefinition<T>) => T): ToolsConfig {
+export function toolsConfig(get: ReadSetting): ToolsConfig {
   const read = <T>(table: Record<ToolKind, SettingDefinition<T>>) =>
     Object.fromEntries(TOOL_KINDS.map((kind) => [kind, get(table[kind])])) as Record<ToolKind, T>;
   return {

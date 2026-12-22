@@ -3,6 +3,7 @@ import type { ClientStore } from "../../../state/client-store.ts";
 import type { TodoPhase, TodoStatus } from "../../../state/entities.ts";
 import { createStore, type Store } from "../../../state/create-store.ts";
 import { fill } from "../../../text/template.ts";
+import { cardKey } from "../done-clock.ts";
 
 export const BOARD_OPEN = "todos.board.open";
 
@@ -26,8 +27,6 @@ export interface BoardColumn {
   /** Drawn as its heading and count only; its cards cannot be selected. */
   readonly folded: boolean;
 }
-
-const cardKey = (phase: string, content: string): string => `${phase}\u0000${content}`;
 
 interface Span {
   readonly start: number;

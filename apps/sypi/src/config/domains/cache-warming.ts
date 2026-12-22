@@ -4,7 +4,7 @@ import {
   choiceSetting,
   intSetting,
   sensitive,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 // Each ping is a real (cheap) request on the account, so a project file must not turn it on.
@@ -83,7 +83,7 @@ export const cacheWarmingSettings = [
 
 /** The keep-alive part of the request tuning; each part is absent while its switch is off. */
 export function cacheWarmingTuning(
-  get: <T>(definition: SettingDefinition<T>) => T,
+  get: ReadSetting,
 ): Pick<RequestTuning, "cacheWarming" | "cacheKeepalive"> {
   return {
     ...(get(cacheKeepalive) ? { cacheKeepalive: true as const } : {}),
@@ -91,9 +91,7 @@ export function cacheWarmingTuning(
   };
 }
 
-function warmingTuning(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): Pick<RequestTuning, "cacheWarming"> {
+function warmingTuning(get: ReadSetting): Pick<RequestTuning, "cacheWarming"> {
   if (!get(cacheWarming)) return {};
   return {
     cacheWarming: {

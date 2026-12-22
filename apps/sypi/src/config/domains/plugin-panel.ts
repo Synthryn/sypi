@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition, sensitive } from "../registry.ts";
+import { boolSetting, intSetting, sensitive, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const group = "Plugin panel";
@@ -114,9 +114,7 @@ export interface PluginPanelConfig {
   readonly confirmDestructive: boolean;
 }
 
-export function pluginPanelConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): PluginPanelConfig {
+export function pluginPanelConfig(get: ReadSetting): PluginPanelConfig {
   return {
     ...labels.read(get),
     maxRows: get(pluginViewsMaxRows),

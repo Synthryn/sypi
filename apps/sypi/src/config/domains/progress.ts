@@ -3,7 +3,7 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Progress", label });
@@ -128,7 +128,7 @@ export interface ProgressConfig {
   readonly smoothStreaming: boolean;
 }
 
-export function progressConfig(get: <T>(definition: SettingDefinition<T>) => T): ProgressConfig {
+export function progressConfig(get: ReadSetting): ProgressConfig {
   return {
     reduceMotion: get(reduceMotion),
     livePulse: get(livePulse),

@@ -12,6 +12,7 @@ import {
   sensitive,
   textSetting,
   type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 /** The effort words `/effort` takes; `max` is the highest the model lists. */
@@ -331,9 +332,7 @@ export interface ModelTuningConfig {
   readonly requestTuning: RequestTuning;
 }
 
-export function modelTuningConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ModelTuningConfig {
+export function modelTuningConfig(get: ReadSetting): ModelTuningConfig {
   const sampling: Record<string, number | string> = {};
   const decimals = {
     temperature,

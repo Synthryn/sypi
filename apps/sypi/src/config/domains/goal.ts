@@ -4,13 +4,13 @@ import {
   intSetting,
   textSetting,
   type SettingDefinition,
+  type ReadSetting,
+  capitalize,
 } from "../registry.ts";
 import { TODO_COLORS, type TodoColor } from "./todos.ts";
 
 const GOAL_STATUSES = ["active", "paused", "limited", "blocked", "complete"] as const;
 export type GoalStatus = (typeof GOAL_STATUSES)[number];
-
-const cap = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
 
 const text = (key: string, value: string, group: string, label: string, description: string) =>
   textSetting({
@@ -138,29 +138,29 @@ const perStatus = <T>(
 
 const goalStatusLabels = perStatus((status) =>
   text(
-    `label${cap(status)}`,
+    `label${capitalize(status)}`,
     DEFAULT_LABELS[status],
     "Goal",
-    `${cap(status)} label`,
+    `${capitalize(status)} label`,
     `Word for a ${status} goal.`,
   ),
 );
 const goalStatusGlyphs = perStatus((status) =>
   text(
-    `glyph${cap(status)}`,
+    `glyph${capitalize(status)}`,
     DEFAULT_GLYPHS[status],
     "Goal",
-    `${cap(status)} marker`,
+    `${capitalize(status)} marker`,
     `Marker in front of a ${status} goal.`,
   ),
 );
 const goalStatusColors = perStatus((status) =>
   choiceSetting({
-    id: `goal.color${cap(status)}`,
+    id: `goal.color${capitalize(status)}`,
     default: DEFAULT_COLORS[status],
     options: TODO_COLORS,
     description: `Theme colour of a ${status} goal.`,
-    ui: { tab: "Appearance", group: "Goal", label: `${cap(status)} colour` },
+    ui: { tab: "Appearance", group: "Goal", label: `${capitalize(status)} colour` },
   }),
 );
 
@@ -208,7 +208,7 @@ export interface GoalConfig {
   readonly colors: Readonly<Record<GoalStatus, TodoColor>>;
 }
 
-export function goalConfig(get: <T>(definition: SettingDefinition<T>) => T): GoalConfig {
+export function goalConfig(get: ReadSetting): GoalConfig {
   const each = <T>(table: Record<GoalStatus, SettingDefinition<T>>): Record<GoalStatus, T> => ({
     active: get(table.active),
     paused: get(table.paused),

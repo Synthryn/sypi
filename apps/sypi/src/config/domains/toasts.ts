@@ -1,4 +1,4 @@
-import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (label: string) => ({ tab: "Interface", group: "Toasts", label });
@@ -132,7 +132,7 @@ export type ToastsConfig = TextValues<typeof TEXT> & {
   readonly countdown: boolean;
 };
 
-export function toastsConfig(get: <T>(definition: SettingDefinition<T>) => T): ToastsConfig {
+export function toastsConfig(get: ReadSetting): ToastsConfig {
   return {
     ...textValues(TEXT, get),
     enabled: get(toastsEnabled),

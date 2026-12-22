@@ -1,4 +1,4 @@
-import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 import { LIBRARY_DELETE_TEXT } from "./library-delete.ts";
 import { LIBRARY_TOOLBAR_TEXT } from "./library-toolbar.ts";
@@ -374,7 +374,7 @@ export type LibraryConfig = TextValues<typeof LIBRARY_TEXT> &
     readonly confirmDelete: boolean;
   };
 
-export function libraryConfig(get: <T>(definition: SettingDefinition<T>) => T): LibraryConfig {
+export function libraryConfig(get: ReadSetting): LibraryConfig {
   return {
     ...textValues(LIBRARY_TEXT, get),
     ...textValues(LIBRARY_DELETE_TEXT, get),

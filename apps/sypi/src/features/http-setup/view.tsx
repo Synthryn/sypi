@@ -1,13 +1,12 @@
 import type { ReactElement, ReactNode } from "react";
 import { idle } from "../../state/setup-phase.ts";
 import { useStore } from "../../state/store.ts";
-import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Btn, Card, Field } from "../extensions/kit.tsx";
-import { editMasked } from "../mcp/model.ts";
+import { editMasked, maskText } from "../mcp/model.ts";
 import { SheetPage } from "../sheet-page.tsx";
-import type { HttpSetup } from "./model.ts";
+import { keyOf, type HttpSetup } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
 /** Columns of the window the sheet, the form and its card take beside a field. */
@@ -40,7 +39,7 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
   const labels = config.httpSetup;
   const state = useStore(setup.state, (s) => s);
   const mask = config.pluginCredentials.maskGlyph;
-  const target = state.targets.find((t) => `${t.origin} ${t.id}` === state.target);
+  const target = state.targets.find((t) => keyOf(t) === state.target);
   // Stacked on a phone, each answer is one equal-width tap target.
   const wide = useMetrics().touch ? "w-full" : undefined;
   return (
@@ -91,7 +90,7 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
           <Field
             reserve={FIELD_RESERVE}
             placeholder={labels.tokenPlaceholder}
-            value={mask.repeat(graphemes(state.form.token).length)}
+            value={maskText(state.form.token, mask)}
             onChange={(display) =>
               setup.patchForm({ token: editMasked(state.form.token, display, mask) })
             }

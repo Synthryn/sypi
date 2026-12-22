@@ -1,4 +1,4 @@
-import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const BOARD_DENSITIES = ["compact", "comfortable"] as const;
@@ -108,7 +108,7 @@ export type TodoBoardConfig = TodoBoardText & {
   readonly clearDoneSeconds: number;
 };
 
-export function todoBoardConfig(get: <T>(definition: SettingDefinition<T>) => T): TodoBoardConfig {
+export function todoBoardConfig(get: ReadSetting): TodoBoardConfig {
   return {
     ...textValues(BOARD_TEXT, get),
     enabled: get(boardEnabled),

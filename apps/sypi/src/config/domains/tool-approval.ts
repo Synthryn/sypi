@@ -1,4 +1,4 @@
-import { sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import { sensitive, textSetting, type ReadSetting, commaList } from "../registry.ts";
 
 const ENTRY = "[^,=\\u0000-\\u001f\\s][^,=\\u0000-\\u001f]*=(?:allow|ask|deny)";
 
@@ -22,13 +22,8 @@ const approval = sensitive(
 export const TOOL_APPROVAL_SETTINGS = [approval] as const;
 
 /** The tool rules the runtime is launched with, as its `--tuning` argument reads it. */
-export function toolApprovalTuning(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): Record<string, unknown> {
+export function toolApprovalTuning(get: ReadSetting): Record<string, unknown> {
   return {
-    toolApproval: get(approval)
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter((entry) => entry !== ""),
+    toolApproval: commaList(get(approval)),
   };
 }

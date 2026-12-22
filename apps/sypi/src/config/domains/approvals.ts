@@ -1,10 +1,4 @@
-import {
-  boolSetting,
-  intSetting,
-  textSetting,
-  type SettingDefinition,
-  sensitive,
-} from "../registry.ts";
+import { boolSetting, intSetting, textSetting, sensitive, type ReadSetting } from "../registry.ts";
 import {
   APPROVAL_REVIEW_SETTINGS,
   approvalReviewConfig,
@@ -342,7 +336,7 @@ export interface ApprovalsConfig extends ApprovalReviewConfig {
   readonly runsTool: string;
 }
 
-export function approvalsConfig(get: <T>(definition: SettingDefinition<T>) => T): ApprovalsConfig {
+export function approvalsConfig(get: ReadSetting): ApprovalsConfig {
   return {
     ...approvalReviewConfig(get),
     enabled: get(approvalsEnabled),

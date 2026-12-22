@@ -1,5 +1,5 @@
 import { textTable, textValues, type TextValues } from "../text-table.ts";
-import type { SettingDefinition } from "../registry.ts";
+import type { ReadSetting } from "../registry.ts";
 
 const UI = { tab: "Behaviour", group: "Added directories" } as const;
 
@@ -69,8 +69,6 @@ export const DIRECTORIES_SETTINGS = Object.values(DIRECTORIES_TEXT);
 
 export type DirectoriesConfig = TextValues<typeof DIRECTORIES_TEXT>;
 
-export function directoriesConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): DirectoriesConfig {
+export function directoriesConfig(get: ReadSetting): DirectoriesConfig {
   return textValues(DIRECTORIES_TEXT, get);
 }

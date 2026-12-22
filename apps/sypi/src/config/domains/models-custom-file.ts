@@ -1,4 +1,4 @@
-import type { SettingDefinition } from "../registry.ts";
+import type { ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const CUSTOM_FILE_TEXT = textTable(
@@ -46,6 +46,5 @@ const CUSTOM_FILE_TEXT = textTable(
 
 export const MODELS_CUSTOM_FILE_SETTINGS = Object.values(CUSTOM_FILE_TEXT);
 export type ModelsCustomFileConfig = TextValues<typeof CUSTOM_FILE_TEXT>;
-export const modelsCustomFileConfig = (
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ModelsCustomFileConfig => textValues(CUSTOM_FILE_TEXT, get);
+export const modelsCustomFileConfig = (get: ReadSetting): ModelsCustomFileConfig =>
+  textValues(CUSTOM_FILE_TEXT, get);

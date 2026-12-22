@@ -1,11 +1,10 @@
 import type { ReactElement } from "react";
 import { offeredTools, type McpServerView } from "../../runtime/mcp.ts";
-import { graphemes } from "../../text/graphemes.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Card, Row, gapY } from "../../ui/index.ts";
 import { Btn, Field, Heading } from "../extensions/kit.tsx";
 import { Headers, Limits } from "./fields-view.tsx";
-import type { Mcp, McpForm } from "./model.ts";
+import { maskText, type Mcp, type McpForm } from "./model.ts";
 
 /** The variables a command server starts with: names shown, values only ever as masks. */
 function Env({
@@ -27,7 +26,7 @@ function Env({
           <span className="text-ink">{entry.name}</span>
           <span className="text-subtle">
             {entry.value !== undefined
-              ? labels.maskGlyph.repeat(graphemes(entry.value).length)
+              ? maskText(entry.value, labels.maskGlyph)
               : stored.includes(entry.name)
                 ? labels.envKeep
                 : labels.envEmpty}
@@ -43,7 +42,7 @@ function Env({
         />
         <Field
           placeholder={labels.envValuePlaceholder}
-          value={labels.maskGlyph.repeat(graphemes(form.envValue).length)}
+          value={maskText(form.envValue, labels.maskGlyph)}
           onChange={mcp.editEnvValue}
         />
         <Btn label={labels.envAddLabel} onClick={mcp.addEnv} />
@@ -117,7 +116,7 @@ export function McpServerForm({
           <Row wrap gap={1}>
             <Field
               placeholder={form.hasSecret ? labels.tokenKeep : labels.tokenPlaceholder}
-              value={labels.maskGlyph.repeat(graphemes(form.secret ?? "").length)}
+              value={maskText(form.secret ?? "", labels.maskGlyph)}
               onChange={mcp.editSecret}
             />
             {form.hasSecret && <Btn label={labels.removeTokenLabel} onClick={mcp.removeSecret} />}

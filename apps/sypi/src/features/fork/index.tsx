@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import type { ActionResult } from "../../actions/registry.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
+import type { ForkConfig } from "../../config/domains/fork.ts";
 import { postNotice } from "../../state/notice.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -131,6 +132,19 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
         return sent.ok ? { ok: true } : failed(sent.reason);
       }
 
+      /** Asks whether to summarize what was left, unless the setting leaves the question empty. */
+      function offerSummary(ui: ForkConfig): void {
+        if (ui.summaryOffer.trim() === "") return;
+        question.set({
+          title: ui.summaryTitle,
+          body: ui.summaryOffer,
+          yes: ui.summaryYes,
+          no: ui.summaryNo,
+          session: client.get().activeSessionId,
+          accept: () => void summarizeLeft(),
+        });
+      }
+
       async function fork(messageId?: string): Promise<ActionResult> {
         const forkControl = control.fork;
         if (forkControl === undefined) return fail(words().unavailable);
@@ -154,15 +168,7 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
               ? undefined
               : { sessionId: activeId, messageId };
           if (left !== undefined && ui.summarize === "always") return await summarizeLeft();
-          if (left !== undefined && ui.summarize === "ask" && ui.summaryOffer.trim() !== "")
-            question.set({
-              title: ui.summaryTitle,
-              body: ui.summaryOffer,
-              yes: ui.summaryYes,
-              no: ui.summaryNo,
-              session: client.get().activeSessionId,
-              accept: () => void summarizeLeft(),
-            });
+          if (left !== undefined && ui.summarize === "ask") offerSummary(ui);
           return { ok: true };
         } finally {
           busy = false;
@@ -202,15 +208,7 @@ export function forkFeature(deps: { readonly control: RuntimeControl }): Feature
         left = point === undefined ? undefined : { sessionId: from, messageId: point };
         if (left === undefined || ui.summarizeOnSwitch === "never") return { ok: true };
         if (ui.summarizeOnSwitch === "always") return await summarizeLeft();
-        if (ui.summaryOffer.trim() !== "")
-          question.set({
-            title: ui.summaryTitle,
-            body: ui.summaryOffer,
-            yes: ui.summaryYes,
-            no: ui.summaryNo,
-            session: client.get().activeSessionId,
-            accept: () => void summarizeLeft(),
-          });
+        offerSummary(ui);
         return { ok: true };
       }
 

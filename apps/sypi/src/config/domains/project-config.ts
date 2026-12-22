@@ -1,4 +1,4 @@
-import { boolSetting, sensitive, type SettingDefinition } from "../registry.ts";
+import { boolSetting, sensitive, type ReadSetting } from "../registry.ts";
 
 export const PROJECT_WALK_UP_ID = "config.projectWalkUp";
 
@@ -19,6 +19,6 @@ export interface ProjectConfig {
   readonly walkUp: boolean;
 }
 
-export const projectConfig = (get: <T>(definition: SettingDefinition<T>) => T): ProjectConfig => ({
+export const projectConfig = (get: ReadSetting): ProjectConfig => ({
   walkUp: get(projectWalkUp),
 });

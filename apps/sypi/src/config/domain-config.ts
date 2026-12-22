@@ -1,4 +1,4 @@
-import type { SettingDefinition } from "./registry.ts";
+import type { ReadSetting } from "./registry.ts";
 import { gitConfig, type GitConfig } from "./domains/git.ts";
 import { schemeConfig, type SchemeConfig } from "./domains/scheme.ts";
 import { appearanceConfig, type AppearanceConfig } from "./domains/appearance.ts";
@@ -255,10 +255,7 @@ export interface DomainConfig {
 }
 
 /** Reads every feature domain from `get`, the applied value of a setting; `home` places default folders. */
-export function domainConfigFrom(
-  get: <T>(definition: SettingDefinition<T>) => T,
-  home: string,
-): DomainConfig {
+export function domainConfigFrom(get: ReadSetting, home: string): DomainConfig {
   return {
     prompts: promptsConfig(get, home),
     statusline: statuslineConfig(get),

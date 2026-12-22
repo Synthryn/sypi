@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, textSetting, type ReadSetting } from "../registry.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
 
@@ -221,9 +221,7 @@ export interface SettingsUiConfig {
   readonly keyScope: string;
 }
 
-export function settingsUiConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): SettingsUiConfig {
+export function settingsUiConfig(get: ReadSetting): SettingsUiConfig {
   return {
     title: get(settingsUiTitle),
     placeholder: get(settingsUiPlaceholder),

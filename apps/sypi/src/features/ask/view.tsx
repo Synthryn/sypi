@@ -17,20 +17,21 @@ import { PermissionCard } from "./permission.tsx";
 import { SettingChangeCard } from "./setting-card.tsx";
 import { fill } from "../../text/template.ts";
 import { useNarrow } from "../../shell/responsive.ts";
-import { isDialog, cardLimit, sameQueue, selectAskQueue, timeLeft, type Asks } from "./model.ts";
+import {
+  isDialog,
+  cardLimit,
+  sameQueue,
+  selectAskQueue,
+  timeLeft,
+  type Asks,
+  type KeyEvent,
+} from "./model.ts";
 import { CliAsk } from "./cli.tsx";
 import { useAskMentions } from "./mentions.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ComposerSources } from "../composer/sources.ts";
 import { useUiMode } from "../../slots/slot.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
-
-interface KeyEvent {
-  readonly key: string;
-  readonly modifiers: readonly string[];
-  preventDefault(): void;
-  stopPropagation(): void;
-}
 
 function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());

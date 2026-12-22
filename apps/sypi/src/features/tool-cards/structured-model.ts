@@ -1,3 +1,6 @@
+import { isRecord } from "../../../../../packages/protocol/src/value-guards.ts";
+import { num, text } from "./json.ts";
+
 export interface Entry {
   readonly path: string;
   readonly size: number | undefined;
@@ -22,23 +25,18 @@ export interface Reading {
   readonly meta: readonly (readonly [string, string])[];
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
-const num = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isFinite(value) ? value : undefined;
 const shown = (value: unknown): string =>
   typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value);
 
 function metaOf(value: unknown): readonly (readonly [string, string])[] {
   if (Array.isArray(value)) {
     return value.flatMap((item): [string, string][] =>
-      isObject(item) && typeof item["key"] === "string"
+      isRecord(item) && typeof item["key"] === "string"
         ? [[item["key"], shown(item["value"])]]
         : [],
     );
   }
-  return isObject(value) ? Object.entries(value).map(([key, item]) => [key, shown(item)]) : [];
+  return isRecord(value) ? Object.entries(value).map(([key, item]) => [key, shown(item)]) : [];
 }
 
 /** The object or list inside a JSON reader's text; `undefined` when it is cut off or only a scalar. */
@@ -133,7 +131,7 @@ export interface CommandOutput {
  * `ssh.exec` returns); `undefined` for any other object.
  */
 export function commandOutputOf(value: unknown): CommandOutput | undefined {
-  if (!isObject(value) || typeof value["command"] !== "string" || !("exitCode" in value))
+  if (!isRecord(value) || typeof value["command"] !== "string" || !("exitCode" in value))
     return undefined;
   if (typeof value["stdout"] !== "string" && typeof value["stderr"] !== "string") return undefined;
   const code = value["exitCode"];
@@ -197,7 +195,7 @@ function outcomeOf(value: Record<string, unknown>): Reading | undefined {
 
 /** A result in the reader shape (a `type` or `kind`, with a summary, path, rows or entries), else `undefined`. */
 export function readingOf(value: unknown): Reading | undefined {
-  if (!isObject(value)) return undefined;
+  if (!isRecord(value)) return undefined;
   const type = text(value["type"]) || text(value["kind"]);
   // A bare `{ text, truncated }` (command-style output) reads as its text, not as key/value rows.
   const bareText =
@@ -229,7 +227,7 @@ export function readingOf(value: unknown): Reading | undefined {
     : [];
   const entries = Array.isArray(value["entries"])
     ? value["entries"].flatMap((item): Entry[] =>
-        isObject(item) && typeof item["path"] === "string"
+        isRecord(item) && typeof item["path"] === "string"
           ? [{ path: item["path"], size: num(item["size"]), dir: item["dir"] === true }]
           : [],
       )
@@ -270,7 +268,7 @@ export function tableOfObjects(
 ):
   | { readonly columns: readonly string[]; readonly rows: readonly (readonly string[])[] }
   | undefined {
-  if (!Array.isArray(value) || value.length < 2 || !value.every(isObject)) return undefined;
+  if (!Array.isArray(value) || value.length < 2 || !value.every(isRecord)) return undefined;
   const columns = Object.keys(value[0] ?? {});
   const flat = value.every(
     (item) =>
@@ -307,11 +305,11 @@ export interface Search {
  * object. An empty list reads as a search only when the tool counted it or said why it is empty.
  */
 export function searchOf(value: unknown): Search | undefined {
-  if (!isObject(value) || !Array.isArray(value["matches"])) return undefined;
+  if (!isRecord(value) || !Array.isArray(value["matches"])) return undefined;
   const hits: Hit[] = [];
   for (const item of value["matches"]) {
-    const line = isObject(item) ? num(item["startLine"]) : undefined;
-    if (!isObject(item) || typeof item["path"] !== "string" || line === undefined) return undefined;
+    const line = isRecord(item) ? num(item["startLine"]) : undefined;
+    if (!isRecord(item) || typeof item["path"] !== "string" || line === undefined) return undefined;
     hits.push({
       path: item["path"],
       startLine: line,

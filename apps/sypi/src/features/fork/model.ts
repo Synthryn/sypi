@@ -21,6 +21,10 @@ export interface PickItem {
   readonly description: string;
 }
 
+/** The ids the runtime names as messages: the ones a fork can end at. */
+export const forkable = (id: string): boolean =>
+  id.startsWith("user-") || id.startsWith("assistant-");
+
 /**
  * The messages of a session a fork can end at, newest first: what the user wrote and what the
  * assistant answered. A turn that failed, and anything the runtime did not name as a message, is left out.
@@ -30,7 +34,7 @@ export function pickItems(state: ClientState, sessionId: string, ui: ForkConfig)
   for (const id of selectMessageIds(state, sessionId)) {
     const message = state.entities.messages[id];
     if (message === undefined || message.failure !== undefined) continue;
-    if (!id.startsWith("user-") && !id.startsWith("assistant-")) continue;
+    if (!forkable(id)) continue;
     const text = message.blockIds
       .map((blockId) => state.entities.blocks[blockId])
       .flatMap((block) => (block?.kind === "text" ? [block.text] : []))
@@ -52,6 +56,10 @@ export interface TreeRow {
   readonly depth: number;
   readonly link: SessionForkLink | undefined;
 }
+
+const compareSequence = (a: string, b: string): number => a.length - b.length || a.localeCompare(b);
+const bySequence = (a: LibrarySession, b: LibrarySession): number =>
+  compareSequence(a.sequence, b.sequence);
 
 /**
  * The family of `currentId`: the session it descends from at the top, then every fork under its
@@ -78,9 +86,7 @@ export function sessionFamily(
     rows.push({ session, depth, link: linkOf.get(id) });
     const children = sessions
       .filter((child) => linkOf.get(child.id)?.parentSessionId === id)
-      .toSorted(
-        (a, b) => a.sequence.length - b.sequence.length || a.sequence.localeCompare(b.sequence),
-      );
+      .toSorted(bySequence);
     for (const child of children) walk(child.id, depth + 1);
   };
   walk(root, 0);
@@ -135,10 +141,6 @@ export interface BranchGroup {
   readonly members: readonly string[];
 }
 
-const compareSequence = (a: string, b: string): number => a.length - b.length || a.localeCompare(b);
-const bySequence = (a: LibrarySession, b: LibrarySession): number =>
-  compareSequence(a.sequence, b.sequence);
-
 /** Groups of two or more sessions, oldest latest-fork first, from the fork links of the sessions the catalogue lists (handoffs are not branches). */
 export function branchGroups(
   sessions: readonly LibrarySession[],
@@ -173,9 +175,7 @@ export function branchGroups(
 
 /** The messages of a session a fork can end at, in order: the same rule a fork copies by. */
 const forkableIds = (state: ClientState, sessionId: string): readonly string[] =>
-  selectMessageIds(state, sessionId).filter(
-    (id) => id.startsWith("user-") || id.startsWith("assistant-"),
-  );
+  selectMessageIds(state, sessionId).filter(forkable);
 
 /**
  * The message `member` says next after the fork point: its first own message, where the branches

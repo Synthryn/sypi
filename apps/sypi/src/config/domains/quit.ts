@@ -1,4 +1,10 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  intSetting,
+  textSetting,
+  type SettingDefinition,
+  type ReadSetting,
+} from "../registry.ts";
 
 const text = (key: string, value: string, label: string, description: string) =>
   textSetting({
@@ -181,9 +187,7 @@ export interface QuitConfig {
   readonly closeSettingsLabel: string;
 }
 
-type Get = <T>(definition: SettingDefinition<T>) => T;
-
-export function quitConfig(get: Get): QuitConfig {
+export function quitConfig(get: ReadSetting): QuitConfig {
   return {
     dialogWidth: get(quitDialogWidth),
     runtimeWaitMs: get(quitRuntimeWaitMs),

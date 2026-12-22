@@ -1,10 +1,4 @@
-import {
-  boolSetting,
-  intSetting,
-  textSetting,
-  type SettingDefinition,
-  sensitive,
-} from "../registry.ts";
+import { boolSetting, intSetting, textSetting, sensitive, type ReadSetting } from "../registry.ts";
 import { LOADING_LABEL, labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("forgeSetup", "Git host setup", {
@@ -197,9 +191,7 @@ export type ForgeSetupConfig = ReturnType<typeof labels.read> & {
   readonly maxResponseBytes: number;
 };
 
-export function forgeSetupConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ForgeSetupConfig {
+export function forgeSetupConfig(get: ReadSetting): ForgeSetupConfig {
   return {
     ...labels.read(get),
     credentialReference: get(forgeSetupReference),

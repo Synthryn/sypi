@@ -36,6 +36,16 @@ function Button({
   );
 }
 
+/** A button pressed in a panel held the keys; when the panel goes they return to the composer. */
+function useReturnFocus(actions: Props["actions"], shown: boolean): void {
+  useEffect(() => {
+    if (!shown) return undefined;
+    return () => {
+      if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
+    };
+  }, [actions, shown]);
+}
+
 function MovePanel({ commands, actions }: Props): ReactElement | null {
   const { theme, config } = useEnvironment();
   const move = useStore(commands.ui, (state) => state.move);
@@ -43,13 +53,7 @@ function MovePanel({ commands, actions }: Props): ReactElement | null {
   const settings = config.session.cd;
   const { gap } = theme.spacing[config.density];
   const shown = move.phase !== "idle";
-  // A button pressed here held the keys; when the panel goes they return to the composer.
-  useEffect(() => {
-    if (!shown) return undefined;
-    return () => {
-      if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
-    };
-  }, [actions, shown]);
+  useReturnFocus(actions, shown);
   if (!shown) return null;
   if (move.phase === "failed") {
     return (
@@ -98,12 +102,7 @@ function ClearPanel({ commands, actions }: Props): ReactElement | null {
   const words = config.contextView;
   const { gap } = theme.spacing[config.density];
   const shown = clear.phase !== "idle";
-  useEffect(() => {
-    if (!shown) return undefined;
-    return () => {
-      if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
-    };
-  }, [actions, shown]);
+  useReturnFocus(actions, shown);
   if (!shown) return null;
   if (clear.phase === "failed") {
     return (

@@ -4,9 +4,9 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
   sensitive,
   appliesWhen,
+  type ReadSetting,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
@@ -254,7 +254,7 @@ export interface DiagramsConfig extends TextValues<typeof DIAGRAMS_TEXT>, Option
   readonly rows: number;
 }
 
-export function diagramsConfig(get: <T>(definition: SettingDefinition<T>) => T): DiagramsConfig {
+export function diagramsConfig(get: ReadSetting): DiagramsConfig {
   return {
     ...textValues(DIAGRAMS_TEXT, get),
     mermaid: get(mermaid),

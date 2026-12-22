@@ -5,7 +5,6 @@ import type { ExtensionsSource } from "../../runtime/extensions.ts";
 import type { ModelsSource } from "../../runtime/models.ts";
 import type { ProfileAdmin } from "../../runtime/profile-admin.ts";
 import type { Settings } from "../../config/settings.ts";
-import type { SlotRegistry } from "../../slots/registry.ts";
 import type { Feature } from "../feature.ts";
 import { createOnboardingPage, type OnboardingPage, type ThemeChoice } from "./page.ts";
 import { useUiMode } from "../../slots/slot.tsx";
@@ -68,8 +67,8 @@ export function onboardingFeature(deps: {
         models: deps.models,
       });
       let shown: (() => void) | undefined;
-      const show = (slotsOf: SlotRegistry): (() => void) => {
-        const held = slotsOf.register({
+      const show = (): (() => void) => {
+        const held = slots.register({
           slot: "takeover",
           owner: OWNER,
           op: { kind: "add" },
@@ -81,7 +80,7 @@ export function onboardingFeature(deps: {
       };
       const sync = (): void => {
         const open = page.state.get().open;
-        if (open && shown === undefined) shown = show(slots);
+        if (open && shown === undefined) shown = show();
         else if (!open && shown !== undefined) {
           shown();
           shown = undefined;

@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, textSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/u;
@@ -196,7 +196,7 @@ export type CenterConfig = TextValues<typeof TEXT> & {
   readonly schedule: { readonly enabled: boolean; readonly from: string; readonly to: string };
 };
 
-export function centerConfig(get: <T>(definition: SettingDefinition<T>) => T): CenterConfig {
+export function centerConfig(get: ReadSetting): CenterConfig {
   return {
     ...textValues(TEXT, get),
     enabled: get(centerEnabled),

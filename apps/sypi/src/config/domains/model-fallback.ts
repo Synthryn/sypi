@@ -6,6 +6,7 @@ import {
   objectSetting,
   sensitive,
   type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 export interface FallbackModel {
@@ -222,9 +223,7 @@ export interface ModelFallbackConfig {
   readonly contextPromotionTargets: Readonly<Record<string, FallbackModel>>;
 }
 
-export const modelFallbackConfig = (
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ModelFallbackConfig => ({
+export const modelFallbackConfig = (get: ReadSetting): ModelFallbackConfig => ({
   fallbackChain: get(fallbackChain),
   fallbackChains: get(fallbackChains),
   fallbackRevert: get(fallbackRevert),

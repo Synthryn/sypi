@@ -1,4 +1,4 @@
-import { intSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, type ReadSetting } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Plugins", group: "Bundles", label });
 
@@ -46,9 +46,7 @@ export interface BundleLayoutConfig {
   readonly bundleGridMinWidth: number;
 }
 
-export function bundleLayoutConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): BundleLayoutConfig {
+export function bundleLayoutConfig(get: ReadSetting): BundleLayoutConfig {
   return {
     reviewWidth: get(reviewWidth),
     bundleSplitColumns: get(splitColumns),

@@ -1,4 +1,4 @@
-import { intSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, sensitive, textSetting, type ReadSetting } from "../registry.ts";
 import { LOADING_LABEL, labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("trackerSetup", "Work tracker setup", {
@@ -97,9 +97,7 @@ export type TrackerSetupConfig = ReturnType<typeof labels.read> & {
   readonly maxResponseBytes: number;
 };
 
-export function trackerSetupConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): TrackerSetupConfig {
+export function trackerSetupConfig(get: ReadSetting): TrackerSetupConfig {
   return {
     ...labels.read(get),
     credentialReference: get(trackerSetupReference),

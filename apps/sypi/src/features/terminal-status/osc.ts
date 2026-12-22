@@ -1,4 +1,5 @@
 import { openSync, writeSync } from "node:fs";
+import { clipLine } from "../../../../../packages/plugin-sdk/src/text.ts";
 
 /** What OSC 7501 reports about the agent. */
 export type RunState = "idle" | "working" | "blocked" | "done" | "error";
@@ -35,19 +36,14 @@ export interface StatusFields {
 }
 
 const MSG_LIMIT = 120;
-const clip = (text: string): string => {
-  const flat = text.replace(/\s+/gu, " ").trim();
-  return flat.length > MSG_LIMIT ? `${flat.slice(0, MSG_LIMIT - 1)}…` : flat;
-};
-
 /** The Program Status Protocol record: `state=<state>:app=sypi` plus what is known; a blocked run says what it waits on. */
 export function statusRecord(fields: StatusFields): string {
   const parts = [`state=${fields.state}`];
   if (fields.state === "blocked" && fields.kind) parts.push(`kind=${fields.kind}`);
   parts.push("app=sypi");
   if (fields.id !== undefined) parts.push(`id=${escapeField(fields.id)}`);
-  if (fields.title) parts.push(`title=${escapeField(clip(fields.title))}`);
-  if (fields.msg) parts.push(`msg=${escapeField(clip(fields.msg))}`);
+  if (fields.title) parts.push(`title=${escapeField(clipLine(fields.title, MSG_LIMIT))}`);
+  if (fields.msg) parts.push(`msg=${escapeField(clipLine(fields.msg, MSG_LIMIT))}`);
   if (fields.model) parts.push(`model=${escapeField(fields.model)}`);
   if (fields.tokens !== undefined) parts.push(`tokens=${Math.max(0, Math.round(fields.tokens))}`);
   return `\x1b]7501;${parts.join(":")}${ST}`;

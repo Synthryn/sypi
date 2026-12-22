@@ -1,4 +1,4 @@
-import { boolSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("reload", "Reload", {
@@ -26,6 +26,6 @@ export const RELOAD_SETTINGS = [...labels.list, reloadAuto] as const;
 
 export type ReloadConfig = ReturnType<typeof labels.read> & { readonly auto: boolean };
 
-export function reloadConfig(get: <T>(definition: SettingDefinition<T>) => T): ReloadConfig {
+export function reloadConfig(get: ReadSetting): ReloadConfig {
   return { ...labels.read(get), auto: get(reloadAuto) };
 }

@@ -1,4 +1,4 @@
-import { boolSetting, choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, textSetting, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("planMode", "Plan mode", {
@@ -199,7 +199,7 @@ export interface PlanModeConfig {
   readonly prewalkAuto: boolean;
 }
 
-export function planModeConfig(get: <T>(definition: SettingDefinition<T>) => T): PlanModeConfig {
+export function planModeConfig(get: ReadSetting): PlanModeConfig {
   return {
     ...labels.read(get),
     enabled: get(planModeEnabled),

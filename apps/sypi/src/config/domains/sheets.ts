@@ -1,4 +1,4 @@
-import type { SettingDefinition } from "../registry.ts";
+import type { ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("sheets", "Full-screen sheets", {
@@ -13,6 +13,6 @@ export const SHEETS_SETTINGS = [...labels.list] as const;
 
 export type SheetsConfig = ReturnType<typeof labels.read>;
 
-export function sheetsConfig(get: <T>(definition: SettingDefinition<T>) => T): SheetsConfig {
+export function sheetsConfig(get: ReadSetting): SheetsConfig {
   return labels.read(get);
 }

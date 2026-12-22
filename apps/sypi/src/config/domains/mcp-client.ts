@@ -3,7 +3,7 @@ import {
   choiceSetting,
   intSetting,
   sensitive,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 const UI = { tab: "MCP", group: "Server access" } as const;
@@ -126,7 +126,7 @@ export type McpClientConfig = {
   readonly namespaceThreshold: number;
 };
 
-export function mcpClientConfig(get: <T>(definition: SettingDefinition<T>) => T): McpClientConfig {
+export function mcpClientConfig(get: ReadSetting): McpClientConfig {
   return {
     injectInstructions: get(injectInstructions),
     roots: get(roots),

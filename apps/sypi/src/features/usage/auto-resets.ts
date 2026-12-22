@@ -7,6 +7,7 @@ import { fill } from "../../text/template.ts";
 import type { SavedResetsConfig } from "../../config/domains/saved-resets.ts";
 import {
   OUTCOME_TEXT,
+  reason,
   windowText,
   withoutResetsPrefix,
   type ResetAccount,
@@ -15,8 +16,6 @@ import {
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
 const SWEEP_MS = 30 * MINUTE;
-
-const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const expiry = (credit: ResetCredit): number =>
   credit.expiresAt === null ? Number.POSITIVE_INFINITY : Date.parse(credit.expiresAt);

@@ -1,4 +1,4 @@
-import { intSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, type ReadSetting } from "../registry.ts";
 
 const RESTART = " Read when the runtime starts.";
 const knob = { tab: "Runtime", scopes: ["global"], hot: false } as const;
@@ -27,9 +27,7 @@ const backgroundModelSeconds = intSetting({
 export const BACKGROUND_MODEL_SETTINGS = [backgroundModelTokens, backgroundModelSeconds] as const;
 
 /** The background-call fields of the runtime's `--tuning` argument; offline mode reaches the runtime as policy. */
-export function backgroundModelTuning(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): Record<string, unknown> {
+export function backgroundModelTuning(get: ReadSetting): Record<string, unknown> {
   return {
     backgroundModelTokens: get(backgroundModelTokens),
     backgroundModelSeconds: get(backgroundModelSeconds),

@@ -8,7 +8,8 @@ import type { Bundles } from "./bundles.ts";
 import type { Extensions } from "./model.ts";
 import type { PluginProfile } from "./profile.ts";
 import type { Sources } from "./sources.ts";
-import { ExtensionsManager, type ManagerTab } from "./view.tsx";
+import type { ManagerTab } from "./manager-tabs.tsx";
+import { ExtensionsManager } from "./view.tsx";
 
 /** The manager as a full-size sheet over the app, behind `extensions.open`. */
 export function ExtensionsSheet({

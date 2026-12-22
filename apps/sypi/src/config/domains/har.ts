@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
@@ -84,7 +84,7 @@ export interface HarConfig extends TextValues<typeof HAR_TEXT> {
   readonly maxPerPrompt: number;
 }
 
-export function harConfig(get: <T>(definition: SettingDefinition<T>) => T): HarConfig {
+export function harConfig(get: ReadSetting): HarConfig {
   return {
     ...textValues(HAR_TEXT, get),
     attachOnPaste: get(harAttachOnPaste),

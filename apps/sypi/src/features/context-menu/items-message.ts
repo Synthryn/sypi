@@ -2,7 +2,7 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import { annotate, canAnnotate } from "../annotate/index.tsx";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessage } from "../../state/selectors.ts";
-import { excerpt } from "../fork/model.ts";
+import { excerpt, forkable } from "../fork/model.ts";
 import { appendToDraft, quoted, replaceDraft } from "./draft.ts";
 import type { Pins } from "./pins.ts";
 import type { MenuEntry, TargetRef } from "./registry.ts";
@@ -22,9 +22,6 @@ export interface MessageDeps {
 type Entry = MenuEntry<MessageTarget>;
 const markdownOf = (client: ClientStore, target: TargetRef<MessageTarget>): string =>
   messageMarkdown(client.get(), target.payload.ids);
-
-/** The ids the runtime names as messages: the ones a fork can end at. */
-const forkable = (id: string): boolean => id.startsWith("user-") || id.startsWith("assistant-");
 
 /** The request a message stands for: its own text for a user message, else the one it answers. */
 export function requestOf(client: ClientStore, id: string): string {

@@ -14,7 +14,7 @@ export interface Arguments {
   /** Start the runtime with its deterministic private provider instead of a configured one. */
   readonly fixtureProvider: boolean;
   /** Scripted behaviour of that provider; `subagents` has the model delegate to three child agents. */
-  readonly fixtureScenario: "subagents" | "ask" | "tools" | "jobs" | "chain" | "mockup" | undefined;
+  readonly fixtureScenario: "subagents" | "ask" | "tools" | "jobs" | "chain" | undefined;
 }
 
 /** What `--continue` and `--resume` ask for at launch. */
@@ -161,7 +161,7 @@ export function runtimeArguments(
   toolHeartbeatMs: number,
   fixtureProvider = false,
   access?: ToolAccess,
-  fixtureScenario?: "subagents" | "ask" | "tools" | "jobs" | "chain" | "mockup",
+  fixtureScenario?: "subagents" | "ask" | "tools" | "jobs" | "chain",
 ): string[] {
   const commands = access?.commands.filter((path) => existsSync(path)) ?? [];
   return [

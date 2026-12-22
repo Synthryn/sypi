@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, textSetting, type ReadSetting } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Outline", label });
 const text = (key: string, value: string, label: string, description: string) =>
@@ -99,7 +99,7 @@ export interface OutlineConfig {
   readonly untitled: string;
 }
 
-export function outlineConfig(get: <T>(definition: SettingDefinition<T>) => T): OutlineConfig {
+export function outlineConfig(get: ReadSetting): OutlineConfig {
   return {
     enabled: get(enabled),
     sidebar: get(sidebar),

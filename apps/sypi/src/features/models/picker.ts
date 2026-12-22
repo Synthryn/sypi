@@ -21,7 +21,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { startingControls } from "../effort/model.ts";
 import { isFavourite, levelOf, takesReasoning, visibleModels } from "./model.ts";
 import { relisted } from "./relist.ts";
-import { roleMarks } from "./role-marks.ts";
+import { boundModel, roleMarks } from "./role-marks.ts";
 import { tuningActions, type TuningDeps } from "./picker-tuning.ts";
 import { fill } from "../../text/template.ts";
 
@@ -172,13 +172,8 @@ export function createPicker(
     for (const role of order) {
       const binding = deps.roles()[role];
       if (binding === undefined) continue;
-      for (const model of listing.models.filter((entry) => entry.name === binding.label)) {
-        const refs = await deps.source.refs(model);
-        if (refs.ok && refs.credential === binding.credential && refs.model === binding.model) {
-          if (!found.includes(model)) found.push(model);
-          break;
-        }
-      }
+      const model = await boundModel(listing.models, binding, deps.source);
+      if (model !== undefined && !found.includes(model)) found.push(model);
     }
     return found;
   };
@@ -345,20 +340,17 @@ export function createPicker(
       if (preset === undefined) return refuse(fill(deps.presets().unknown, { name }));
       const listing = await deps.source.models();
       if (!listing.ok) return refuse(listing.reason);
-      for (const model of listing.models.filter((entry) => entry.name === preset.label)) {
-        const refs = await deps.source.refs(model);
-        if (!refs.ok || refs.credential !== preset.credential || refs.model !== preset.model)
-          continue;
-        state.set({ ...CLOSED, listing, recent: recents() });
-        await apply(
-          model,
-          preset.effort === "" ? startingControls(model, deps.config()) : { effort: preset.effort },
-        );
-        return state.get().stage === "notice"
-          ? { ok: true }
-          : { ok: true, message: `${name}: ${model.name}` };
-      }
-      return refuse(fill(deps.presets().unavailable, { name, model: preset.label }));
+      const model = await boundModel(listing.models, preset, deps.source);
+      if (model === undefined)
+        return refuse(fill(deps.presets().unavailable, { name, model: preset.label }));
+      state.set({ ...CLOSED, listing, recent: recents() });
+      await apply(
+        model,
+        preset.effort === "" ? startingControls(model, deps.config()) : { effort: preset.effort },
+      );
+      return state.get().stage === "notice"
+        ? { ok: true }
+        : { ok: true, message: `${name}: ${model.name}` };
     },
     async savePreset(name) {
       const listing = await deps.source.models();

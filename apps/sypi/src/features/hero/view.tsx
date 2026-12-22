@@ -246,7 +246,8 @@ function UserArtView({
   if (art.kind === "image") {
     // A picture of the user's own cannot be dimmed: it stays until half way, then goes.
     if (!pixels || opacity < 0.5) return null;
-    const box = fitBox(pngSize(art.data) ?? {}, {
+    const size = pngSize(art.data);
+    const box = fitBox(size ?? {}, {
       columns,
       rows,
       ratio: config.images.cellRatio,
@@ -259,7 +260,7 @@ function UserArtView({
         source={{
           mimeType: art.mimeType,
           data: art.data,
-          ...pngSize(art.data),
+          ...size,
         }}
       />
     );

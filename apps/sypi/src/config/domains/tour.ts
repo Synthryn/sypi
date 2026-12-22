@@ -4,7 +4,7 @@ import {
   intSetting,
   renamesWord,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { textTable, textValues } from "../text-table.ts";
 
@@ -249,7 +249,7 @@ export interface TourConfig {
   readonly text: Readonly<Record<string, string>>;
 }
 
-export function tourConfig(get: <T>(definition: SettingDefinition<T>) => T): TourConfig {
+export function tourConfig(get: ReadSetting): TourConfig {
   return {
     done: get(tourDone),
     steps: get(tourSteps)

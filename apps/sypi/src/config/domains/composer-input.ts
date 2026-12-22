@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, textSetting, type ReadSetting } from "../registry.ts";
 import { composerGhostText } from "./plugin-ghost.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Composer", group, label });
@@ -112,9 +112,7 @@ export interface ComposerInputConfig {
   readonly ghostText: boolean;
 }
 
-export function composerInputConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ComposerInputConfig {
+export function composerInputConfig(get: ReadSetting): ComposerInputConfig {
   return {
     argEnabled: get(argEnabled),
     argMaxResults: get(argMaxResults),

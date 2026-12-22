@@ -1,8 +1,10 @@
 import type { ToolKind } from "../../config/domains/tools.ts";
 import { parseMetaAddress } from "../../../../../packages/protocol/src/meta-address.ts";
+import { isRecord } from "../../../../../packages/protocol/src/value-guards.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { summarizeJson } from "../../text/summary.ts";
 import { currentAddressKinds } from "../addresses/kinds.ts";
+import { num } from "./json.ts";
 
 /** The slot id suffix of a tool: lower case, anything a slot id does not allow becomes `-`. */
 export function slug(name: string): string {
@@ -77,8 +79,8 @@ export function parseCall(name: string, input: string): Call {
   if (trimmed.startsWith("{")) {
     try {
       const value: unknown = JSON.parse(trimmed);
-      if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-        return { name, args: value as Args, text: "" };
+      if (isRecord(value)) {
+        return { name, args: value, text: "" };
       }
     } catch {
       // Not JSON after all: a title that happens to start with a brace.
@@ -104,9 +106,6 @@ export function filePathOf(kind: ToolKind, call: Call): string {
     ? str(call.args, "path", "file", "filePath", "file_path") || call.text
     : "";
 }
-
-const num = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
 /** `path:lines` or `path bytes a-b`, as the argument summary of a read. */
 export function readRange(args: Args): { first: number; last: number | undefined } | undefined {

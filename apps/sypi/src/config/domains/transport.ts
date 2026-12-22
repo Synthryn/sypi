@@ -7,7 +7,7 @@ import {
   withEditor,
   sensitive,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 const extensionTools = { tab: "Plugins", group: "Plugin tools" } as const;
@@ -199,10 +199,7 @@ export interface TransportConfig {
   readonly customProviders: { readonly enabled: boolean; readonly path: string };
 }
 
-export function transportConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-  home: string,
-): TransportConfig {
+export function transportConfig(get: ReadSetting, home: string): TransportConfig {
   return {
     retry: {
       maxAttempts: get(retryMaxAttempts),

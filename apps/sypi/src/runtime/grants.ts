@@ -1,3 +1,4 @@
+import { refusalReason } from "./refusal-reason.ts";
 import type {
   ProfileGrants,
   RemoteProfilePeerWithTransfer as Peer,
@@ -70,23 +71,21 @@ export function unavailableGrants(): GrantsSource {
   };
 }
 
-const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message : "the runtime refused the request";
-
 const draftUnattended = (peer: Peer, profileId: string): UnattendedRuns =>
   unattendedRunsOf(
     peer.resolveDraft(profileId).sections.pluginConfiguration.values["hostUnattended"],
   );
 
+async function listing(work: () => Promise<ProfileGrants>): Promise<GrantsListing> {
+  try {
+    return { ok: true, view: await work() };
+  } catch (error) {
+    return { ok: false, reason: refusalReason(error) };
+  }
+}
+
 /** The runtime's grants over the private peer. */
 export function peerGrants(peer: Peer, profile: () => string | undefined): GrantsSource {
-  const listing = async (work: () => Promise<ProfileGrants>): Promise<GrantsListing> => {
-    try {
-      return { ok: true, view: await work() };
-    } catch (error) {
-      return { ok: false, reason: reasonOf(error) };
-    }
-  };
   return {
     profile,
     profileName: (profileId) => peer.listProfiles().find((entry) => entry.id === profileId)?.label,
@@ -102,7 +101,7 @@ export function peerGrants(peer: Peer, profile: () => string | undefined): Grant
         await peer.loadDraft(profileId);
         return { ok: true, profileId, offer: await peer.getStarterOffer(profileId) };
       } catch (error) {
-        return { ok: false, reason: reasonOf(error) };
+        return { ok: false, reason: refusalReason(error) };
       }
     },
     confirm: (offer) => listing(() => peer.confirmStarter(offer)),
@@ -111,7 +110,7 @@ export function peerGrants(peer: Peer, profile: () => string | undefined): Grant
         await peer.deleteProfile(profileId);
         return { ok: true };
       } catch (error) {
-        return { ok: false, reason: reasonOf(error) };
+        return { ok: false, reason: refusalReason(error) };
       }
     },
     unattended: async (profileId) => {
@@ -119,7 +118,7 @@ export function peerGrants(peer: Peer, profile: () => string | undefined): Grant
         await reread(() => peer.openDraft(profileId));
         return { ok: true, value: draftUnattended(peer, profileId) };
       } catch (error) {
-        return { ok: false, reason: reasonOf(error) };
+        return { ok: false, reason: refusalReason(error) };
       }
     },
     async setUnattended(profileId, value) {
@@ -130,7 +129,7 @@ export function peerGrants(peer: Peer, profile: () => string | undefined): Grant
         await peer.setUnattendedRuns(profileId, value);
         return { ok: true, value: draftUnattended(peer, profileId) };
       } catch (error) {
-        return { ok: false, reason: reasonOf(error) };
+        return { ok: false, reason: refusalReason(error) };
       }
     },
   };

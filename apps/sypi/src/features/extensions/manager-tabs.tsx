@@ -7,6 +7,8 @@ import { BundleActions, BundleOutcomeNote, BundleReviewBody } from "./bundle-vie
 import { BundleWorkspace } from "./bundle-preview.tsx";
 import type { Bundles } from "./bundles.ts";
 
+export type ManagerTab = "extensions" | "bundles";
+
 /**
  * Plugins and Bundles tab strip with live counts; hidden once the runtime is known to offer no
  * bundles, so a plain manager has no tab to tap. Kept while the list is still loading so the strip
@@ -20,8 +22,8 @@ export function ManagerTabs({
 }: {
   readonly bundles: Bundles;
   readonly pluginCount?: number;
-  readonly tab: "extensions" | "bundles";
-  readonly onTab: (tab: "extensions" | "bundles") => void;
+  readonly tab: ManagerTab;
+  readonly onTab: (tab: ManagerTab) => void;
 }): ReactElement | null {
   const { config } = useEnvironment();
   const labels = config.extensions;
@@ -38,7 +40,7 @@ export function ManagerTabs({
     event.stopPropagation();
     onTab(next);
   };
-  const labelFor = (id: "extensions" | "bundles"): string => {
+  const labelFor = (id: ManagerTab): string => {
     const base = config.onboarding.text[`${id}Tab`] ?? id;
     if (id === "extensions" && pluginCount !== undefined && pluginCount > 0)
       return `${base} (${pluginCount})`;
@@ -51,7 +53,7 @@ export function ManagerTabs({
         testId="extensions-tab"
         label={labels.title}
         value={tab}
-        onChange={(id) => onTab(id as "extensions" | "bundles")}
+        onChange={(id) => onTab(id as ManagerTab)}
         segments={ids.map((id) => ({
           id,
           label: labelFor(id),

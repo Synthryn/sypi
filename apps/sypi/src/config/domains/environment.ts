@@ -8,7 +8,7 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 const environmentCopyOnSelect = choiceSetting({
@@ -154,9 +154,7 @@ export interface EnvironmentConfig {
   readonly multiplexers: MultiplexersConfig;
 }
 
-export function environmentConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): EnvironmentConfig {
+export function environmentConfig(get: ReadSetting): EnvironmentConfig {
   const mode = get(environmentCopyOnSelect);
   const links = get(environmentHyperlinks);
   const colorDepth = get(environmentColorDepth);

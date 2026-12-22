@@ -95,12 +95,6 @@ export function ApprovalDock({
   const leave = (): void => approvals.whole.set(current.id);
 
   const chords = new Map(defaultCatalog(config).actions.map((action) => [action.id, action.keys]));
-  const label: Record<ApprovalChoice, string> = {
-    once: settings.once,
-    session: settings.session,
-    always: settings.always,
-    deny: settings.deny,
-  };
   const detail = current.detail;
   const change = settings.showDiff ? detail?.diff : undefined;
   // The diff names the file and says what changes; the argument lines would only repeat it.
@@ -154,8 +148,8 @@ export function ApprovalDock({
   const chordLabel = (choice: ApprovalChoice): string => {
     const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
     return settings.showKeys && !narrow && chord !== undefined
-      ? `${label[choice]} (${chord})`
-      : label[choice];
+      ? `${settings[choice]} (${chord})`
+      : settings[choice];
   };
   // Each answer takes its label and its key cap (4 cells of padding); the card keeps 7 of border, padding and page margin.
   const rowNeed = choices.reduce((sum, [choice]) => sum + chordLabel(choice).length + 4, 7);

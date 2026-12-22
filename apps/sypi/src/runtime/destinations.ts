@@ -1,4 +1,5 @@
 import type { RemoteProfilePeerWithTransfer as Peer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { refusalReason } from "./refusal-reason.ts";
 import type { NetworkDestination } from "../../../../packages/runtime/src/plugins/backends/destinations.ts";
 
 export type { NetworkDestination };
@@ -51,9 +52,6 @@ export function unavailableDestinations(): DestinationsSource {
   return { list: refused, save: refused, remove: refused };
 }
 
-const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message : "the runtime refused the request";
-
 /** The runtime's destinations over the private peer; its refusal text is the reason shown. */
 export function peerDestinations(peer: Peer): DestinationsSource {
   const run = async (
@@ -65,7 +63,7 @@ export function peerDestinations(peer: Peer): DestinationsSource {
         ? { ok: false, reason: UNAVAILABLE }
         : { ok: true, destinations };
     } catch (error) {
-      return { ok: false, reason: reasonOf(error) };
+      return { ok: false, reason: refusalReason(error) };
     }
   };
   const credential = async (
@@ -75,7 +73,7 @@ export function peerDestinations(peer: Peer): DestinationsSource {
       const stored = await work();
       return stored === undefined ? { ok: false, reason: UNAVAILABLE } : { ok: true, stored };
     } catch (error) {
-      return { ok: false, reason: reasonOf(error) };
+      return { ok: false, reason: refusalReason(error) };
     }
   };
   return {

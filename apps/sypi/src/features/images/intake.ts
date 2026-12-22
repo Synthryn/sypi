@@ -131,10 +131,53 @@ export interface PasteOutcome {
   readonly notice?: string;
 }
 
-type Drafts = Readonly<Record<string, readonly ImageAttachment[]>>;
+export type Drafts<T> = Readonly<Record<string, readonly T[]>>;
+
+/** What each session's next prompt carries, following the stand-in session to the opened one. */
+export function createDrafts<T extends { readonly id: string }>() {
+  const drafts = createStore<Drafts<T>>({});
+  // A render still on the stand-in session keeps naming it after the drafts moved on.
+  const moved = new Map<string, string>();
+  const key = (sessionId: string): string => moved.get(sessionId) ?? sessionId;
+  const of = (sessionId: string): readonly T[] => drafts.get()[key(sessionId)] ?? [];
+  return {
+    drafts,
+    key,
+    of,
+    add: (sessionId: string, item: T): void =>
+      drafts.set((all) => ({ ...all, [key(sessionId)]: [...of(sessionId), item] })),
+    remove: (sessionId: string, id: string): void =>
+      drafts.set((all) => ({
+        ...all,
+        [key(sessionId)]: of(sessionId).filter((item) => item.id !== id),
+      })),
+    clear: (sessionId: string): void => drafts.set(({ [key(sessionId)]: _gone, ...rest }) => rest),
+    move: (from: string, to: string): void => {
+      if (from === to) return;
+      moved.set(from, to);
+      drafts.set(({ [from]: carried = [], ...rest }) =>
+        carried.length === 0 ? rest : { ...rest, [to]: [...(rest[to] ?? []), ...carried] },
+      );
+    },
+  };
+}
+
+export function pasteOutcome(
+  session: string,
+  pasted: string,
+  attached: number,
+  failures: readonly string[],
+): PasteOutcome {
+  return {
+    session,
+    // Only a paste that attached everything leaves the draft; a refused path stays as the text typed.
+    ...(failures.length === 0 && attached > 0 ? { strip: pasted } : {}),
+    ...(failures.length === 0 ? {} : { notice: failures.join(" ") }),
+  };
+}
 
 export interface ImageIntake {
-  readonly drafts: Store<Drafts>;
+  readonly drafts: Store<Drafts<ImageAttachment>>;
   load(path: string, workspace: string): Promise<Loaded>;
   add(sessionId: string, image: ImageAttachment): void;
   /**
@@ -173,7 +216,6 @@ export function createImageIntake(deps: {
   /** The host SyPi runs on when the terminal is another machine (SSH); `undefined` when local. */
   readonly remoteHost?: () => string | undefined;
 }): ImageIntake {
-  const drafts = createStore<Drafts>({});
   let counter = 0;
   const settings = () => deps.config.get().images;
 
@@ -230,12 +272,7 @@ export function createImageIntake(deps: {
     return await attachable(name, read.bytes, absolute);
   }
 
-  const moved = new Map<string, string>();
-  const key = (sessionId: string): string => moved.get(sessionId) ?? sessionId;
-  const of = (sessionId: string): readonly ImageAttachment[] => drafts.get()[key(sessionId)] ?? [];
-
-  const add = (sessionId: string, image: ImageAttachment): void =>
-    drafts.set((all) => ({ ...all, [key(sessionId)]: [...of(sessionId), image] }));
+  const { drafts, key, of, add, remove, clear, move } = createDrafts<ImageAttachment>();
 
   return {
     drafts,
@@ -246,19 +283,9 @@ export function createImageIntake(deps: {
       if (loaded.ok) add(sessionId, loaded.image);
       return loaded;
     },
-    remove: (sessionId, id) =>
-      drafts.set((all) => ({
-        ...all,
-        [key(sessionId)]: of(sessionId).filter((i) => i.id !== id),
-      })),
-    clear: (sessionId) => drafts.set(({ [key(sessionId)]: _gone, ...rest }) => rest),
-    move(from, to) {
-      if (from === to) return;
-      moved.set(from, to);
-      drafts.set(({ [from]: carried = [], ...rest }) =>
-        carried.length === 0 ? rest : { ...rest, [to]: [...(rest[to] ?? []), ...carried] },
-      );
-    },
+    remove,
+    clear,
+    move,
     async pasteClipboard(sessionId, receive) {
       const t = settings();
       const receipt = await receive("", t.maxBytes);
@@ -318,12 +345,7 @@ export function createImageIntake(deps: {
             take(await load(path, workspace));
           }
         }
-        return {
-          session: key(sessionId),
-          // Only a paste that attached everything leaves the draft; a refused path stays as the text typed.
-          ...(failures.length === 0 && attached > 0 ? { strip: pasted } : {}),
-          ...(failures.length === 0 ? {} : { notice: failures.join(" ") }),
-        };
+        return pasteOutcome(key(sessionId), pasted, attached, failures);
       })();
     },
   };

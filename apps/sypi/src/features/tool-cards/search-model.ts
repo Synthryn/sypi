@@ -1,4 +1,5 @@
 import type { SearchConfig } from "../../config/domains/search.ts";
+import { record } from "./json.ts";
 
 /** What a file or workspace search found, as the runtime keeps it. */
 export interface SearchMatches {
@@ -8,11 +9,6 @@ export interface SearchMatches {
   readonly paths: readonly string[];
   readonly truncated: boolean;
 }
-
-const record = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
 
 /**
  * The matches of a JSON search result (`{ matches: [{ path, line | offset }] }`) as one line each:

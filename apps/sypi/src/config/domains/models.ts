@@ -1,7 +1,6 @@
 import { MODEL_ROLE_SETTINGS } from "./model-roles.ts";
 import { modelsDetailsWidth, modelsPickerRows, modelsPickerWidth } from "./models-layout.ts";
 import {
-  list,
   MODELS_EXTRA_SETTINGS,
   modelsExtraConfig,
   type ModelsExtraConfig,
@@ -19,8 +18,9 @@ import {
   boolSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
   sensitive,
+  commaList,
+  type ReadSetting,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
@@ -367,7 +367,7 @@ export type ModelsConfig = TextValues<typeof MODELS_TEXT> &
     readonly keyMask: string;
   };
 
-export function modelsConfig(get: <T>(definition: SettingDefinition<T>) => T): ModelsConfig {
+export function modelsConfig(get: ReadSetting): ModelsConfig {
   return {
     ...textValues(MODELS_TEXT, get),
     ...modelsExtraConfig(get),
@@ -379,7 +379,7 @@ export function modelsConfig(get: <T>(definition: SettingDefinition<T>) => T): M
     showReasoning: get(modelsShowReasoning),
     showVision: get(modelsShowVision),
     showCost: get(modelsShowCost),
-    favourites: list(get(modelsFavourites)),
+    favourites: commaList(get(modelsFavourites)),
     recentCount: get(modelsRecentCount),
     pickerWidth: get(modelsPickerWidth),
     pickerRows: get(modelsPickerRows),

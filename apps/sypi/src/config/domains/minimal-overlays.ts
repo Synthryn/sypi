@@ -1,4 +1,4 @@
-import { intSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, type ReadSetting } from "../registry.ts";
 
 const size = (
   key: string,
@@ -74,9 +74,7 @@ export interface MinimalOverlaysConfig {
   readonly pickerRows: number;
 }
 
-export function minimalOverlaysConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): MinimalOverlaysConfig {
+export function minimalOverlaysConfig(get: ReadSetting): MinimalOverlaysConfig {
   return {
     paletteWidth: get(paletteWidth),
     paletteRows: get(paletteRows),

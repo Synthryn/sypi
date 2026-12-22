@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, type SettingDefinition, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Projects" } as const;
@@ -86,7 +86,7 @@ export interface ProjectsConfig {
   readonly text: TextValues<typeof PROJECTS_TEXT>;
 }
 
-export function projectsConfig(get: <T>(definition: SettingDefinition<T>) => T): ProjectsConfig {
+export function projectsConfig(get: ReadSetting): ProjectsConfig {
   return {
     listSize: get(listSize),
     card: get(card),

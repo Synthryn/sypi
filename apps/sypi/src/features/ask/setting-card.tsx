@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { SETTING_CHANGE_CHOICES } from "../../../../../packages/protocol/src/event-contract.ts";
 import type { AskEntity } from "../../state/entities.ts";
@@ -8,6 +8,7 @@ import { DockActions, DockCard, DockHeader } from "../../ui/dock-card.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { cardLimit, type Asks } from "./model.ts";
+import { useGuard } from "./permission.tsx";
 
 /**
  * The approval card for a settings change the agent proposed: the setting, its value today and
@@ -27,12 +28,7 @@ export function SettingChangeCard({
   const { rows } = useRenderContext().viewport;
   const limit = cardLimit(config.ask, rows);
   const more = useMoreBelow();
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    // Presses are ignored this long after the card appears, so keys typed for the composer approve nothing.
-    const timer = setTimeout(() => setReady(true), config.ask.settingGuardMillis);
-    return () => clearTimeout(timer);
-  }, [config.ask.settingGuardMillis]);
+  const ready = useGuard(config.ask.settingGuardMillis);
   const seen = asks.inspect(ask.change);
   const text = config.ask;
   const rowsOf: readonly (readonly [string, string])[] = [

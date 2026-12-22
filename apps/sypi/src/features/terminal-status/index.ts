@@ -5,7 +5,7 @@ import type { SubagentView } from "../../runtime/subagents.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import type { Feature } from "../feature.ts";
-import { userMessages } from "../quit/resume-hint.ts";
+import { userMessageCount } from "../quit/resume-hint.ts";
 import {
   childClear,
   forMultiplexer,
@@ -137,7 +137,7 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
     const keep =
       id !== undefined &&
       id !== CONNECTING_SESSION &&
-      userMessages(state.entities, id) > 0 &&
+      userMessageCount(state.entities, id) > 0 &&
       deps.private?.() !== true;
     const next = keep ? id : undefined;
     if (next === resumed) return;

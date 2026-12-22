@@ -1,4 +1,4 @@
-import { intSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("extensionOps", "Plugin updates and removal", {
@@ -253,8 +253,6 @@ export const EXTENSION_OPS_SETTINGS = [...labels.list, extensionOpsPollMs] as co
 
 export type ExtensionOpsConfig = ReturnType<typeof labels.read> & { readonly pollMs: number };
 
-export function extensionOpsConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ExtensionOpsConfig {
+export function extensionOpsConfig(get: ReadSetting): ExtensionOpsConfig {
   return { ...labels.read(get), pollMs: get(extensionOpsPollMs) };
 }

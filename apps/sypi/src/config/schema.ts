@@ -66,7 +66,7 @@ import { commandReviewer, runtimeTuning } from "./domains/runtime-limits.ts";
 import { backgroundModelTuning } from "./domains/background-model.ts";
 import type { ThemeOverrides } from "./domains/theme.ts";
 import type { ActionOverrides } from "../actions/catalog.ts";
-import type { SettingDefinition } from "./registry.ts";
+import type { ReadSetting } from "./registry.ts";
 import { Settings } from "./settings.ts";
 import { domainConfigFrom, type DomainConfig } from "./domain-config.ts";
 import { composerInputConfig, type ComposerInputConfig } from "./domains/composer-input.ts";
@@ -238,10 +238,7 @@ export interface SypiConfig extends DomainConfig {
 export const configFrom = (settings: Settings, home: string): SypiConfig =>
   configFromGetter((definition) => settings.get(definition), home);
 /** The same configuration from any source of values, such as the Settings page's staged choices. */
-export function configFromGetter(
-  get: <T>(definition: SettingDefinition<T>) => T,
-  home: string,
-): SypiConfig {
+export function configFromGetter(get: ReadSetting, home: string): SypiConfig {
   const directory = get(themeDirectory);
   return {
     theme: {

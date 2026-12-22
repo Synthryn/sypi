@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, type SettingDefinition, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Annotations" } as const;
@@ -78,7 +78,7 @@ export interface AnnotateConfig extends TextValues<typeof TEXT> {
   readonly editorMaxRows: number;
 }
 
-export function annotateConfig(get: <T>(definition: SettingDefinition<T>) => T): AnnotateConfig {
+export function annotateConfig(get: ReadSetting): AnnotateConfig {
   return {
     ...textValues(TEXT, get),
     enabled: get(enabled),

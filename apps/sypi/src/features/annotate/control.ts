@@ -25,14 +25,14 @@ export function withAnnotations(
     const sessionId = deps.client.get().activeSessionId;
     const block =
       sessionId === undefined || !ui.enabled ? "" : deps.annotations.block(sessionId, ui);
-    if (block === "") return control.send(text, attachments, images);
-    const sentIds = (deps.annotations.notes.get()[sessionId ?? ""] ?? []).map((n) => n.id);
+    if (sessionId === undefined || block === "") return control.send(text, attachments, images);
+    const sentIds = (deps.annotations.notes.get()[sessionId] ?? []).map((n) => n.id);
     const result = await control.send(
       text === "" ? block : `${text}\n\n${block}`,
       attachments,
       images,
     );
-    if (result.ok && sessionId !== undefined) deps.annotations.drop(sessionId, sentIds);
+    if (result.ok) deps.annotations.drop(sessionId, sentIds);
     return result;
   }
   return new Proxy(control, {

@@ -1,6 +1,7 @@
 import type {
   ExtensionBundle,
   ExtensionOffer,
+  ExtensionDetails,
   ExtensionReview,
   ExtensionsSource,
 } from "../../runtime/extensions.ts";
@@ -163,6 +164,9 @@ export function firstRunBundles(
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+const capabilitiesOf = (permissions: ExtensionDetails["permissions"]): readonly string[] =>
+  permissions.mode === "required" ? permissions.capabilities : [];
+
 /**
  * Bundle install and removal over the same source and consent review as single packages: the
  * review lists every package of every chosen bundle, and only what it showed is installed.
@@ -192,8 +196,7 @@ export function createBundles(
     if (!listing.ok) return patch({ status: "failed", error: listing.reason });
     const installedCaps: Record<string, readonly string[]> = { ...state.get().knownCapabilities };
     for (const item of listing.installed) {
-      installedCaps[item.id] =
-        item.permissions.mode === "required" ? item.permissions.capabilities : [];
+      installedCaps[item.id] = capabilitiesOf(item.permissions);
     }
     patch({
       status: "ready",
@@ -235,11 +238,10 @@ export function createBundles(
       try {
         const result = await source.review({ kind: "catalog", id });
         if (result.ok) {
-          const { permissions } = result.review.details;
           patch({
             knownCapabilities: {
               ...state.get().knownCapabilities,
-              [id]: permissions.mode === "required" ? permissions.capabilities : [],
+              [id]: capabilitiesOf(result.review.details.permissions),
             },
           });
         } else patch({ unreadable: { ...state.get().unreadable, [id]: result.reason } });
@@ -283,8 +285,7 @@ export function createBundles(
       }
       const nextCaps: Record<string, readonly string[]> = { ...state.get().knownCapabilities };
       for (const item of reviews) {
-        nextCaps[item.details.id] =
-          item.details.permissions.mode === "required" ? item.details.permissions.capabilities : [];
+        nextCaps[item.details.id] = capabilitiesOf(item.details.permissions);
       }
       patch({ busy: false, knownCapabilities: nextCaps, review: { reviews, failures } });
     },

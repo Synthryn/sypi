@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, sensitive, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, sensitive, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Saved resets" } as const;
@@ -186,9 +186,7 @@ export type SavedResetsConfig = TextValues<typeof RESETS_TEXT> & {
   readonly expiryNoticeHours: number;
 };
 
-export function savedResetsConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): SavedResetsConfig {
+export function savedResetsConfig(get: ReadSetting): SavedResetsConfig {
   return {
     ...textValues(RESETS_TEXT, get),
     enabled: get(savedResets),

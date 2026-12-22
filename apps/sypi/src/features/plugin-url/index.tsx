@@ -1,19 +1,10 @@
-import { createElement, useEffect } from "react";
+import { createElement } from "react";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import { openLink } from "../context-menu/open.ts";
 import type { Feature } from "../feature.ts";
 import { showToast } from "../toasts/hub.ts";
-import { useCopy } from "../tool-cards/copy.ts";
+import { CopyBridge } from "../tool-cards/copy.ts";
 import { remoteTerminal } from "./remote.ts";
-
-/** Hands the terminal's clipboard writer, which only a drawn component can reach, to `show`. */
-function CopyBridge({ sink }: { readonly sink: { current: (text: string) => void } }): null {
-  const copy = useCopy();
-  useEffect(() => {
-    sink.current = copy;
-  });
-  return null;
-}
 
 /**
  * A package's Open button for an address whose origin the person already approved: a local session

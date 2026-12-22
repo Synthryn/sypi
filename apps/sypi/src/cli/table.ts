@@ -329,7 +329,7 @@ export const FLAGS: readonly FlagSpec[] = [
     flag: "--fixture-scenario",
     section: "tools",
     value: "name",
-    choices: ["subagents", "ask", "tools", "jobs", "chain", "mockup"],
+    choices: ["subagents", "ask", "tools", "jobs", "chain"],
     summary: "What the scripted provider does; needs --fixture-provider.",
   },
   {

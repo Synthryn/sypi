@@ -68,6 +68,16 @@ function PlaceholderCard({
     height: dimension(image.height, t),
     size: rawSize,
   });
+  const openButton = (
+    <Button
+      label={opened ?? t.openLabel}
+      size="compact"
+      variant="quiet"
+      iconOnly={false}
+      testId="image-open"
+      onPress={() => void show()}
+    />
+  );
   if (ascii) {
     const rule = `+${"-".repeat(Math.max(12, label.length + 2))}+`;
     return (
@@ -80,14 +90,7 @@ function PlaceholderCard({
             |
           </span>
           <span className="flex-1 min-w-0 break-words text-ink">{label}</span>
-          <Button
-            label={opened ?? t.openLabel}
-            size="compact"
-            variant="quiet"
-            iconOnly={false}
-            testId="image-open"
-            onPress={() => void show()}
-          />
+          {openButton}
           <span aria-hidden="true" className="text-subtle">
             |
           </span>
@@ -104,14 +107,7 @@ function PlaceholderCard({
     <Card fill="bg-surface" outline="border-hair">
       <div className={`flex flex-row items-center ${gap}`}>
         <span className="flex-1 min-w-0 break-words text-ink">{label}</span>
-        <Button
-          label={opened ?? t.openLabel}
-          size="compact"
-          variant="quiet"
-          iconOnly={false}
-          testId="image-open"
-          onPress={() => void show()}
-        />
+        {openButton}
       </div>
       {note !== undefined && <span className="text-subtle">{note}</span>}
       {failure !== undefined && <span className="text-danger">{failure}</span>}

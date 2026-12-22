@@ -3,8 +3,8 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
   sensitive,
+  type ReadSetting,
 } from "../registry.ts";
 
 /** The pane kinds that run an external program; each has its own `<kind>*` settings. */
@@ -241,7 +241,7 @@ export interface PanesConfig {
   readonly programs: string;
 }
 
-export function panesConfig(get: <T>(definition: SettingDefinition<T>) => T): PanesConfig {
+export function panesConfig(get: ReadSetting): PanesConfig {
   const kind = (id: PaneKind): PaneKindConfig => ({
     command: get(KINDS[id].command),
     args: get(KINDS[id].args),

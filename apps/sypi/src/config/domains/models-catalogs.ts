@@ -4,6 +4,7 @@ import {
   textSetting,
   withEditor,
   type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { isRecord } from "../files.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
@@ -161,9 +162,7 @@ export type ModelsCatalogConfig = TextValues<typeof CATALOG_TEXT> & {
   readonly providerNames: Readonly<Record<string, string>>;
 };
 
-export const modelsCatalogConfig = (
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ModelsCatalogConfig => ({
+export const modelsCatalogConfig = (get: ReadSetting): ModelsCatalogConfig => ({
   ...textValues(CATALOG_TEXT, get),
   sources: modelSources(get(modelsSources)),
   catalogHintDismissed: get(modelsCatalogHintDismissed),

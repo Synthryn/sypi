@@ -1,10 +1,4 @@
-import {
-  boolSetting,
-  intSetting,
-  sensitive,
-  textSetting,
-  type SettingDefinition,
-} from "../registry.ts";
+import { boolSetting, intSetting, sensitive, textSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Behaviour", group: "Handoff" } as const;
@@ -192,7 +186,7 @@ export type HandoffConfig = TextValues<typeof HANDOFF_TEXT> & {
   readonly directory: string;
 };
 
-export function handoffConfig(get: <T>(definition: SettingDefinition<T>) => T): HandoffConfig {
+export function handoffConfig(get: ReadSetting): HandoffConfig {
   return {
     ...textValues(HANDOFF_TEXT, get),
     modelRole: get(handoffModelRole),

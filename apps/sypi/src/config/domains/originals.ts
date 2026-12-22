@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Original outputs" } as const;
@@ -174,7 +174,7 @@ export type OriginalsConfig = TextValues<typeof ORIGINALS_TEXT> & {
   readonly valueChars: number;
 };
 
-export function originalsConfig(get: <T>(definition: SettingDefinition<T>) => T): OriginalsConfig {
+export function originalsConfig(get: ReadSetting): OriginalsConfig {
   return {
     ...textValues(ORIGINALS_TEXT, get),
     windowBytes: get(windowBytes),

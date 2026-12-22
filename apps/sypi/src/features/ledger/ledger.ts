@@ -5,6 +5,8 @@
  * a day.
  */
 
+import { floorDay } from "./rollups.ts";
+
 export const UNDATED = "undated";
 
 /** What one model, under one provider API, used on one day. */
@@ -124,8 +126,7 @@ export function addMessage(ledger: Ledger, day: string, session: string): void {
 
 /** Drops dated days older than the `keep` newest calendar days ending at `today`. */
 export function prune(ledger: Ledger, today: string, keep: number): void {
-  const [year = 0, month = 1, day = 1] = today.split("-").map(Number);
-  const floor = new Date(Date.UTC(year, month - 1, day - keep + 1)).toISOString().slice(0, 10);
+  const floor = floorDay(today, keep);
   for (const key of Object.keys(ledger.days)) {
     if (key !== UNDATED && key < floor) Reflect.deleteProperty(ledger.days, key);
   }

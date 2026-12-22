@@ -2,6 +2,7 @@ import type { MemoryConfig } from "../../config/domains/memory.ts";
 import type { MemoryItem, MemorySource, PendingReflection } from "../../runtime/memory.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { clockText, type ClockFormat } from "../../text/clock.ts";
+import { dayKey } from "../ledger/ledger.ts";
 
 interface MemoryState {
   readonly open: boolean;
@@ -40,8 +41,6 @@ export function filterMemories(items: readonly MemoryItem[], query: string): rea
   );
 }
 
-const pad = (n: number): string => String(n).padStart(2, "0");
-
 const UNITS: readonly [Intl.RelativeTimeFormatUnit, number][] = [
   ["day", 86_400_000],
   ["hour", 3_600_000],
@@ -55,10 +54,7 @@ export function whenText(
   mode: MemoryConfig["whenFormat"],
   clock: ClockFormat,
 ): string {
-  if (mode === "absolute") {
-    const date = new Date(learnedAt);
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clockText(learnedAt, clock)}`;
-  }
+  if (mode === "absolute") return `${dayKey(learnedAt, false)} ${clockText(learnedAt, clock)}`;
   const format = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
   const elapsed = learnedAt - now;
   const [unit, size] = UNITS.find(([, ms]) => Math.abs(elapsed) >= ms) ?? ["minute", 60_000];

@@ -1,4 +1,4 @@
-import { intSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, type ReadSetting } from "../registry.ts";
 import { BUNDLE_SETTINGS, bundleText } from "./bundles.ts";
 import { labelSettings } from "./label-table.ts";
 
@@ -88,7 +88,7 @@ export const ONBOARDING_UI_SETTINGS = [
   onboardingFoundRows,
   ...BUNDLE_SETTINGS,
 ] as const;
-export const onboardingUiText = (get: <T>(definition: SettingDefinition<T>) => T) => ({
+export const onboardingUiText = (get: ReadSetting) => ({
   ...labels.read(get),
   ...cli.read(get),
   ...bundleText(get),

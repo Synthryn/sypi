@@ -3,8 +3,8 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
   sensitive,
+  type ReadSetting,
 } from "../registry.ts";
 
 const text = (key: string, label: string, fallback: string, description: string) =>
@@ -236,7 +236,7 @@ export interface MemoryConfig {
   readonly whenFormat: "relative" | "absolute";
 }
 
-export function memoryConfig(get: <T>(definition: SettingDefinition<T>) => T): MemoryConfig {
+export function memoryConfig(get: ReadSetting): MemoryConfig {
   return {
     title: get(memoryTitle),
     searchPlaceholder: get(memorySearchPlaceholder),

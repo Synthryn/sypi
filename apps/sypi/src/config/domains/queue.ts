@@ -4,6 +4,7 @@ import {
   intSetting,
   textSetting,
   type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 const text = (key: string, value: string, label: string, description: string) =>
@@ -177,9 +178,7 @@ export interface QueueConfig {
   readonly failed: string;
 }
 
-type Get = <T>(definition: SettingDefinition<T>) => T;
-
-export function queueConfig(get: Get): QueueConfig {
+export function queueConfig(get: ReadSetting): QueueConfig {
   return {
     enabled: get(queueEnabled),
     collapseBelowColumns: get(queueCollapseBelow),

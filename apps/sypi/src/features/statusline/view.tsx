@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type ReactElement } from "react";
+import { useRef, useSyncExternalStore, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { useHostFacts } from "./host-facts.ts";
 import { Gap } from "./gap.tsx";
@@ -28,7 +28,7 @@ import { useMinuteTick } from "./minute.ts";
 import { useSecondTick } from "./second.ts";
 import { useNow } from "../subscription/clock.ts";
 import { focusEnd } from "./focus.ts";
-import { probes } from "./probes.ts";
+import { probes, useProbes } from "./probes.ts";
 import { placement, separatorOf } from "./placement.ts";
 import { graphemes } from "../../text/graphemes.ts";
 import { fill as fillTemplate } from "../../text/template.ts";
@@ -211,11 +211,7 @@ export function StatusLine({
   const tick = useMinuteTick(minute);
   // The machine segments read only while listed, and load and battery again at each minute.
   const listed = lists.flat().join(",");
-  useEffect(() => {
-    probes.show(owner, listed.split(","));
-    return () => probes.show(owner, []);
-  }, [owner, listed]);
-  useEffect(() => probes.refresh(), [tick]);
+  useProbes(owner, listed, tick);
   const draw = (items: readonly Placed[]): ReactElement => (
     <Draw items={items} chips={chips} separator={separator} touch={touch} />
   );

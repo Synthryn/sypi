@@ -1,3 +1,6 @@
+import { isRecord } from "../../../../../packages/protocol/src/value-guards.ts";
+import { num, text } from "./json.ts";
+
 /** What one output of a cell printed. */
 interface CellOutput {
   /** `stream`, `result`, `display` or `error`; any other word draws as plain output. */
@@ -29,21 +32,15 @@ export interface Notebook {
   readonly cells: readonly NotebookCell[];
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
-const num = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isFinite(value) ? value : undefined;
-
 /**
  * A result with a `cells` list (each with an `index`, a `kind` and its `source`, and optionally
  * `outputs` of `kind` and `text`); `undefined` for any other object.
  */
 export function notebookOf(value: unknown): Notebook | undefined {
-  if (!isObject(value) || !Array.isArray(value["cells"])) return undefined;
+  if (!isRecord(value) || !Array.isArray(value["cells"])) return undefined;
   const cells: NotebookCell[] = [];
   for (const item of value["cells"] as unknown[]) {
-    if (!isObject(item)) return undefined;
+    if (!isRecord(item)) return undefined;
     const index = num(item["index"]);
     if (
       index === undefined ||
@@ -60,7 +57,7 @@ export function notebookOf(value: unknown): Notebook | undefined {
       cut: item["sourceTruncated"] === true,
       outputs: Array.isArray(item["outputs"])
         ? item["outputs"].flatMap((out): CellOutput[] =>
-            isObject(out) && typeof out["text"] === "string"
+            isRecord(out) && typeof out["text"] === "string"
               ? [{ kind: text(out["kind"]), text: out["text"] }]
               : [],
           )

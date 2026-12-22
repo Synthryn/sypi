@@ -7,6 +7,7 @@ import {
   textSetting,
   type SettingDefinition,
   sensitive,
+  type ReadSetting,
 } from "../registry.ts";
 
 const TEXT_TAB = "Labels";
@@ -240,9 +241,7 @@ export interface RedactionConfig {
   readonly storedSecrets: boolean;
 }
 
-type Get = <T>(definition: SettingDefinition<T>) => T;
-
-export function subscriptionConfig(get: Get): SubscriptionConfig {
+export function subscriptionConfig(get: ReadSetting): SubscriptionConfig {
   return {
     enabled: get(subscriptionEnabled),
     banner: get(subscriptionBanner),
@@ -260,7 +259,7 @@ export function subscriptionConfig(get: Get): SubscriptionConfig {
   };
 }
 
-export function redactionConfig(get: Get): RedactionConfig {
+export function redactionConfig(get: ReadSetting): RedactionConfig {
   return {
     transcript: get(redactionTranscript),
     log: get(redactionLog),

@@ -1,4 +1,4 @@
-import type { SettingDefinition } from "../registry.ts";
+import type { SettingDefinition, ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const TEXTS = {
@@ -201,6 +201,6 @@ const DEFINED = textTable("editors", { group: "Editors" }, TEXTS);
 
 export const EDITORS_SETTINGS: readonly SettingDefinition<string>[] = Object.values(DEFINED);
 
-export function editorsConfig(get: <T>(definition: SettingDefinition<T>) => T): EditorsConfig {
+export function editorsConfig(get: ReadSetting): EditorsConfig {
   return textValues(DEFINED, get);
 }

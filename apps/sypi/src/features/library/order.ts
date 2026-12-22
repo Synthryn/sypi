@@ -5,7 +5,7 @@ import type { SessionForkLink } from "../../runtime/fork-control.ts";
 import { sessionTitleKey } from "../../../../../packages/protocol/src/session-catalog.ts";
 
 /** Larger admission sequence first; sequences are decimal strings of any length. */
-const recent = (a: LibrarySession, b: LibrarySession): number =>
+export const recent = (a: LibrarySession, b: LibrarySession): number =>
   b.sequence.length - a.sequence.length || b.sequence.localeCompare(a.sequence);
 
 /** The most recent of `sessions` but the open one: where a first open of the library lands, not on a pinned older one. */

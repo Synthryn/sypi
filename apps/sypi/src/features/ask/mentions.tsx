@@ -6,13 +6,7 @@ import { CompletionList, useCompletionRows } from "../composer/completion-list.t
 import { findTrigger, type Candidate } from "../composer/providers.ts";
 import type { ComposerSources } from "../composer/sources.ts";
 import { useRemoteCandidates } from "../composer/use-remote-candidates.ts";
-
-interface KeyEvent {
-  readonly key: string;
-  readonly modifiers: readonly string[];
-  preventDefault(): void;
-  stopPropagation(): void;
-}
+import type { KeyEvent } from "./model.ts";
 
 /**
  * `@` file completion in a question's answer field, the composer's own providers and rows: only

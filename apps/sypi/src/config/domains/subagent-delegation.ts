@@ -6,7 +6,7 @@ import {
   objectSetting,
   sensitive,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { isRecord } from "../files.ts";
 
@@ -206,9 +206,7 @@ export interface DelegationConfig {
   readonly autoApprove: boolean;
 }
 
-export function delegationConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): DelegationConfig {
+export function delegationConfig(get: ReadSetting): DelegationConfig {
   return {
     rolesDirs: get(subagentsRolesDirs),
     allowedModels: get(subagentsAllowedModels),

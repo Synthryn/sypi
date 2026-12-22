@@ -1,4 +1,4 @@
-import { boolSetting, renamesWord, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, renamesWord, textSetting, type ReadSetting, commaList } from "../registry.ts";
 import { ONBOARDING_PROFILE_SETTINGS, onboardingProfileText } from "./onboarding-profile.ts";
 import { onboardingBundleCompact, onboardingBundleWide } from "./bundles.ts";
 import {
@@ -363,24 +363,16 @@ export interface OnboardingConfig {
   readonly text: Readonly<Record<string, string>>;
 }
 
-const list = (value: string): string[] =>
-  value
-    .split(",")
-    .map((part) => part.trim())
-    .filter((part) => part !== "");
-
-export function onboardingConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): OnboardingConfig {
+export function onboardingConfig(get: ReadSetting): OnboardingConfig {
   return {
     done: get(onboardingDone),
     // The flow and its text settings (`onboarding.grantsTitle`…) still key that step as `grants`.
-    steps: list(get(onboardingSteps)).map((id) => (id === "permissions" ? "grants" : id)),
-    themes: list(get(onboardingThemes)),
-    starters: list(get(onboardingStarters)),
+    steps: commaList(get(onboardingSteps)).map((id) => (id === "permissions" ? "grants" : id)),
+    themes: commaList(get(onboardingThemes)),
+    starters: commaList(get(onboardingStarters)),
     keyActions: get(onboardingKeyActions)
       .split(";")
-      .map(list)
+      .map(commaList)
       .filter((group) => group.length > 0),
     cardWidth: get(onboardingCardWidth),
     cardRows: get(onboardingCardRows),

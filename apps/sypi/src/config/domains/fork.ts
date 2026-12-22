@@ -1,4 +1,4 @@
-import { boolSetting, choiceSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { DIRECTORIES_SETTINGS } from "./directories.ts";
 import { HANDOFF_SETTINGS } from "./handoff.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
@@ -181,7 +181,7 @@ export type ForkConfig = TextValues<typeof FORK_TEXT> & {
   readonly summarizeOnSwitch: (typeof SUMMARIZE)[number];
 };
 
-export function forkConfig(get: <T>(definition: SettingDefinition<T>) => T): ForkConfig {
+export function forkConfig(get: ReadSetting): ForkConfig {
   return {
     ...textValues(FORK_TEXT, get),
     excerptChars: get(forkExcerptChars),

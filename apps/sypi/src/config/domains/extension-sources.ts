@@ -3,7 +3,7 @@ import {
   objectSetting,
   sensitive,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
@@ -105,7 +105,7 @@ export const EXTENSION_SOURCES_SETTINGS = [
   ...labels.list,
 ] as const;
 
-export function extensionSourcesConfig(get: <T>(definition: SettingDefinition<T>) => T) {
+export function extensionSourcesConfig(get: ReadSetting) {
   return {
     ...labels.read(get),
     list: get(extensionSourceList),

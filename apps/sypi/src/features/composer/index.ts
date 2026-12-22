@@ -2,10 +2,11 @@ import { createElement } from "react";
 import type { Feature } from "../feature.ts";
 import type { HarIntake } from "../har/intake.ts";
 import type { ImageIntake } from "../images/intake.ts";
-import { Composer, COMPOSER_SEND, RUN_STOP } from "./composer.tsx";
+import { Composer, RUN_STOP } from "./composer.tsx";
 import { COMPOSER_EOF, COMPOSER_INTERRUPT, eofKey, interruptKey } from "./exit-keys.ts";
 import type { ComposerMemory } from "./model.ts";
 import { localSources, type ComposerSources } from "./sources.ts";
+import { COMPOSER_SEND } from "./submit-draft.ts";
 
 export { COMPOSER_SEND, RUN_STOP };
 export { withMentions } from "./mentions.ts";

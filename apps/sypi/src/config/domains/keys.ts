@@ -1,4 +1,4 @@
-import { textSetting, type SettingDefinition } from "../registry.ts";
+import { textSetting, type SettingDefinition, type ReadSetting } from "../registry.ts";
 
 const CHORD = /^((ctrl|alt|shift|super)\+)*[a-z0-9,.]+$/iu;
 
@@ -182,7 +182,7 @@ export const KEY_ACTION_SETTINGS: readonly SettingDefinition[] = Object.values(A
 
 export type KeyActionChords = { readonly [K in keyof typeof ACTION_KEYS]: string };
 
-export function keyActionChords(get: <T>(definition: SettingDefinition<T>) => T): KeyActionChords {
+export function keyActionChords(get: ReadSetting): KeyActionChords {
   return Object.fromEntries(
     Object.entries(ACTION_KEYS).map(([name, definition]) => [name, get(definition)]),
   ) as KeyActionChords;

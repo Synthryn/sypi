@@ -355,9 +355,9 @@ export class RollupStore {
       )
       .all(profile, limit) as Row[];
     return rows.map((row) => {
-      const output = row["output"] === null ? null : num(row["output"]);
-      const genMs = row["gen_ms"] === null ? null : num(row["gen_ms"]);
       const nullable = (key: string): number | null => (row[key] === null ? null : num(row[key]));
+      const output = nullable("output");
+      const genMs = nullable("gen_ms");
       return {
         key: String(row["call_key"]),
         day: String(row["day"]),

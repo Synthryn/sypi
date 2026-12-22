@@ -10,7 +10,7 @@ export interface DoneClock {
   since(sessionId: string, phase: string, content: string): number | undefined;
 }
 
-const key = (phase: string, content: string): string => `${phase}\u0000${content}`;
+export const cardKey = (phase: string, content: string): string => `${phase}\u0000${content}`;
 const clocks = new WeakMap<ClientStore, DoneClock>();
 
 /**
@@ -31,7 +31,7 @@ export function doneClock(client: ClientStore, clock: () => number = () => Date.
       for (const phase of activity.todos) {
         for (const item of phase.items) {
           if (item.status !== "done") continue;
-          const id = key(phase.name, item.content);
+          const id = cardKey(phase.name, item.content);
           live.add(id);
           if (!session.has(id)) session.set(id, now);
         }
@@ -42,7 +42,7 @@ export function doneClock(client: ClientStore, clock: () => number = () => Date.
   read();
   client.subscribe(read);
   const made: DoneClock = {
-    since: (sessionId, phase, content) => seen.get(sessionId)?.get(key(phase, content)),
+    since: (sessionId, phase, content) => seen.get(sessionId)?.get(cardKey(phase, content)),
   };
   clocks.set(client, made);
   return made;

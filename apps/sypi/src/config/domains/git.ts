@@ -1,4 +1,4 @@
-import { boolSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, type ReadSetting } from "../registry.ts";
 
 const gitEnabled = boolSetting({
   id: "git.enabled",
@@ -14,6 +14,6 @@ export interface GitConfig {
   readonly enabled: boolean;
 }
 
-export function gitConfig(get: <T>(definition: SettingDefinition<T>) => T): GitConfig {
+export function gitConfig(get: ReadSetting): GitConfig {
   return { enabled: get(gitEnabled) };
 }

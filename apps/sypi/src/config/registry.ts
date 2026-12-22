@@ -195,6 +195,17 @@ export function objectSetting<T extends object>(
   return define(spec, "object", spec.parse);
 }
 
+/** Reads one setting's effective value. */
+export type ReadSetting = <T>(definition: SettingDefinition<T>) => T;
+
+export const commaList = (value: string): string[] =>
+  value
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+
+export const capitalize = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
+
 /** The problem with a definition's id or default, if any. */
 export function checkDefinition(definition: SettingDefinition): string | undefined {
   if (!/^[a-z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*$/u.test(definition.id)) {

@@ -3,7 +3,7 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
@@ -170,9 +170,7 @@ export type PromptHistoryConfig = TextValues<typeof TEXT> & {
   readonly cancelKey: string;
 };
 
-export function promptHistoryConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): PromptHistoryConfig {
+export function promptHistoryConfig(get: ReadSetting): PromptHistoryConfig {
   return {
     ...textValues(TEXT, get),
     scope: get(startScope),

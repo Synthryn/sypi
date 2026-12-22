@@ -33,6 +33,10 @@ export function editMasked(secret: string, display: string, mask: string): strin
   return graphemes(secret).slice(0, kept).join("") + typed;
 }
 
+/** `secret` as its masked field shows it: one `mask` glyph per character. */
+export const maskText = (secret: string, mask: string): string =>
+  mask.repeat(graphemes(secret).length);
+
 export interface McpForm {
   readonly mode: "new" | "edit";
   readonly id: string;
@@ -149,6 +153,14 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
     const { form } = state.get();
     if (form !== undefined) patch({ form: { ...form, ...next } });
   };
+  /** A masked field changed to `display`: work out the value behind the masks. */
+  const editMaskedField =
+    (field: "secret" | "envValue" | "headerValue") =>
+    (display: string): void => {
+      const { form } = state.get();
+      if (form === undefined) return;
+      patchForm({ [field]: editMasked(form[field] ?? "", display, config().maskGlyph) });
+    };
   const signIn = createSignIn({ source, config, changed: refresh });
   // `source` may be a forwarding proxy whose runtime arrives later, so look when asked and call
   // through it each time (never keep a method bound to the runtime of the moment).
@@ -246,17 +258,9 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
       });
     },
     patchForm,
-    editSecret(display) {
-      const { form } = state.get();
-      if (form === undefined) return;
-      patchForm({ secret: editMasked(form.secret ?? "", display, config().maskGlyph) });
-    },
+    editSecret: editMaskedField("secret"),
     removeSecret: () => patchForm({ secret: "", hasSecret: false }),
-    editEnvValue(display) {
-      const { form } = state.get();
-      if (form === undefined) return;
-      patchForm({ envValue: editMasked(form.envValue, display, config().maskGlyph) });
-    },
+    editEnvValue: editMaskedField("envValue"),
     addEnv() {
       const { form } = state.get();
       if (form === undefined) return;
@@ -276,11 +280,7 @@ export function createMcp(source: McpSource, config: () => McpConfig): Mcp {
       const { form } = state.get();
       if (form !== undefined) patchForm({ env: form.env.filter((entry) => entry.name !== name) });
     },
-    editHeaderValue(display) {
-      const { form } = state.get();
-      if (form === undefined) return;
-      patchForm({ headerValue: editMasked(form.headerValue, display, config().maskGlyph) });
-    },
+    editHeaderValue: editMaskedField("headerValue"),
     addHeader() {
       const { form } = state.get();
       if (form === undefined) return;

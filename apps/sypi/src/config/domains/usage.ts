@@ -1,4 +1,4 @@
-import type { SettingDefinition } from "../registry.ts";
+import type { ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const USAGE_TEXT = textTable(
@@ -49,6 +49,6 @@ export const USAGE_SETTINGS = Object.values(USAGE_TEXT);
 
 export type UsageConfig = TextValues<typeof USAGE_TEXT>;
 
-export function usageConfig(get: <T>(definition: SettingDefinition<T>) => T): UsageConfig {
+export function usageConfig(get: ReadSetting): UsageConfig {
   return textValues(USAGE_TEXT, get);
 }

@@ -1,5 +1,5 @@
 import { isAbsolute } from "node:path";
-import { objectSetting, sensitive, type SettingDefinition } from "../registry.ts";
+import { objectSetting, sensitive, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const ui = { tab: "Plugins", group: "Plugin bundles" } as const;
@@ -100,7 +100,7 @@ export const PLUGIN_BUNDLES_SETTINGS = [
   ...labels.list,
 ] as const;
 
-export const pluginBundlesConfig = (get: <T>(definition: SettingDefinition<T>) => T) => ({
+export const pluginBundlesConfig = (get: ReadSetting) => ({
   ...labels.read(get),
   directories: get(pluginBundleDirectories),
 });

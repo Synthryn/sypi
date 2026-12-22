@@ -1,15 +1,15 @@
 import type { SearchConfig } from "../../config/domains/search.ts";
 
-type Json = Record<string, unknown>;
+import { record, type Json } from "./json.ts";
 
 /** The runtime's JSON result of a file tool when it is one of `operations`; `undefined` for any other output. */
 function resultOf(output: string, ...operations: string[]): Json | undefined {
   if (!output.includes('"operation"')) return undefined;
   try {
-    const value: unknown = JSON.parse(output);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-    const record = value as Json;
-    return operations.includes(String(record["operation"])) ? record : undefined;
+    const value = record(JSON.parse(output));
+    return value !== undefined && operations.includes(String(value["operation"]))
+      ? value
+      : undefined;
   } catch {
     return undefined;
   }

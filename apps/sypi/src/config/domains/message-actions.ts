@@ -1,4 +1,10 @@
-import { boolSetting, choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  boolSetting,
+  choiceSetting,
+  textSetting,
+  type SettingDefinition,
+  type ReadSetting,
+} from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Message actions" } as const;
@@ -85,9 +91,7 @@ export interface MessageActionsConfig extends TextValues<typeof TEXT> {
   readonly reserveRow: boolean;
 }
 
-export function messageActionsConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): MessageActionsConfig {
+export function messageActionsConfig(get: ReadSetting): MessageActionsConfig {
   return {
     ...textValues(TEXT, get),
     enabled: get(enabled),

@@ -1,4 +1,4 @@
-import { boolSetting, textSetting, type SettingDefinition, sensitive } from "../registry.ts";
+import { boolSetting, textSetting, sensitive, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("mcpContext", "MCP context", {
@@ -208,9 +208,7 @@ export type McpContextConfig = ReturnType<typeof labels.read> & {
   readonly slashPrefix: string;
 };
 
-export function mcpContextConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): McpContextConfig {
+export function mcpContextConfig(get: ReadSetting): McpContextConfig {
   return {
     ...labels.read(get),
     hold: get(mcpContextHold),

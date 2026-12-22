@@ -1,4 +1,4 @@
-import type { SettingDefinition } from "../registry.ts";
+import type { ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("onboarding", "Onboarding profile steps", {
@@ -305,6 +305,4 @@ const labels = labelSettings("onboarding", "Onboarding profile steps", {
 
 export const ONBOARDING_PROFILE_SETTINGS = labels.list;
 export type OnboardingProfileText = ReturnType<typeof labels.read>;
-export const onboardingProfileText = (
-  get: <T>(definition: SettingDefinition<T>) => T,
-): OnboardingProfileText => labels.read(get);
+export const onboardingProfileText = (get: ReadSetting): OnboardingProfileText => labels.read(get);

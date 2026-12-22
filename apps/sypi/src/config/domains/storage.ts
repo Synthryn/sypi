@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, type ReadSetting } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Behaviour", group: "Storage", label });
 
@@ -65,7 +65,7 @@ export interface PackConfig {
   readonly maxBytes: number;
 }
 
-export function packConfig(get: <T>(definition: SettingDefinition<T>) => T): PackConfig {
+export function packConfig(get: ReadSetting): PackConfig {
   return { includeFiles: get(packFiles), maxBytes: get(packMegabytes) * 1024 * 1024 };
 }
 
@@ -76,7 +76,7 @@ export interface StorageConfig {
   readonly retentionDays: number;
 }
 
-export function storageConfig(get: <T>(definition: SettingDefinition<T>) => T): StorageConfig {
+export function storageConfig(get: ReadSetting): StorageConfig {
   return {
     blobs: get(gcBlobs),
     archive: get(gcArchive),

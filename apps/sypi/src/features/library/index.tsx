@@ -134,11 +134,8 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
       const rename = async (name: string | undefined): Promise<ActionResult> => {
         const ui = config.get().library;
         const id = client.get().activeSessionId;
-        const failed = (reason: string): ActionResult => {
-          postNotice(client, fill(ui.renameFailed, { reason }));
-          return { ok: false, reason };
-        };
-        if (control.library === undefined) return failed("this runtime has no session library");
+        if (control.library === undefined)
+          return fail(ui.renameFailed, "this runtime has no session library");
         const nothing = (): ActionResult => {
           postNotice(client, ui.renameNothing);
           return { ok: false, reason: ui.renameNothing };
@@ -169,7 +166,7 @@ export function libraryFeature(deps: { readonly control: RuntimeControl }): Feat
           postNotice(client, fill(ui.renamed, { title }));
           return { ok: true };
         } catch (error) {
-          return failed(error instanceof Error ? error.message : String(error));
+          return fail(ui.renameFailed, error instanceof Error ? error.message : String(error));
         }
       };
       const undo = [

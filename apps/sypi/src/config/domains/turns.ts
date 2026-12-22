@@ -1,4 +1,4 @@
-import { boolSetting, choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, textSetting, type ReadSetting } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Chat", group: "Turn headers", label });
 const text = (key: string, value: string, label: string, description: string) =>
@@ -175,7 +175,7 @@ export interface TurnsConfig {
   readonly cacheMissLabel: string;
 }
 
-export function turnsConfig(get: <T>(definition: SettingDefinition<T>) => T): TurnsConfig {
+export function turnsConfig(get: ReadSetting): TurnsConfig {
   return {
     timestamps: get(timestamps),
     clock: get(turnsClock),

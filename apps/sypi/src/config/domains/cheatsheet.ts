@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (label: string) => ({ tab: "Interface", group: "Hotkey sheet", label });
@@ -98,9 +98,7 @@ export type CheatsheetConfig = TextValues<typeof TEXT> & {
   readonly maxKeys: number;
 };
 
-export function cheatsheetConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): CheatsheetConfig {
+export function cheatsheetConfig(get: ReadSetting): CheatsheetConfig {
   return {
     ...textValues(TEXT, get),
     questionMark: get(questionMark),

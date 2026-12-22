@@ -1,4 +1,11 @@
-import { intSetting, sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import {
+  intSetting,
+  sensitive,
+  textSetting,
+  type SettingDefinition,
+  type ReadSetting,
+  commaList,
+} from "../registry.ts";
 import { textTable, textValues } from "../text-table.ts";
 
 const SIGN_IN_TEXT = textTable(
@@ -18,23 +25,18 @@ const SIGN_IN_TEXT = textTable(
   },
 );
 export const MODELS_SIGN_IN_TEXT: readonly SettingDefinition[] = Object.values(SIGN_IN_TEXT);
-export const modelsSignInText = (get: <T>(definition: SettingDefinition<T>) => T) =>
-  textValues(SIGN_IN_TEXT, get);
+export const modelsSignInText = (get: ReadSetting) => textValues(SIGN_IN_TEXT, get);
 
 /** `provider=value` pairs separated by commas, as the sign-in settings write them. */
 const pairs = (value: string): Record<string, string> =>
   Object.fromEntries(
-    value
-      .split(",")
-      .map((part) => part.trim())
-      .filter((part) => part !== "")
-      .map((pair) => {
-        const at = pair.indexOf("=");
-        return at < 0 ? [pair, ""] : [pair.slice(0, at).trim(), pair.slice(at + 1).trim()];
-      }),
+    commaList(value).map((pair) => {
+      const at = pair.indexOf("=");
+      return at < 0 ? [pair, ""] : [pair.slice(0, at).trim(), pair.slice(at + 1).trim()];
+    }),
   );
 
-export const modelsSignInConfig = (get: <T>(definition: SettingDefinition<T>) => T) => ({
+export const modelsSignInConfig = (get: ReadSetting) => ({
   signInModels: pairs(get(modelsSignInModels)),
   signInUrls: Object.fromEntries(
     Object.entries(pairs(get(modelsSignInUrls))).map(([id, url]) => [

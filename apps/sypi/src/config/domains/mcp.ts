@@ -3,8 +3,8 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
   sensitive,
+  type ReadSetting,
 } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 import { MCP_FIELD_LABELS } from "./mcp-fields.ts";
@@ -311,7 +311,7 @@ export type McpConfig = ReturnType<typeof labels.read> &
     readonly client: McpClientConfig;
   };
 
-export function mcpConfig(get: <T>(definition: SettingDefinition<T>) => T): McpConfig {
+export function mcpConfig(get: ReadSetting): McpConfig {
   return {
     ...labels.read(get),
     ...MCP_FIELD_LABELS.read(get),

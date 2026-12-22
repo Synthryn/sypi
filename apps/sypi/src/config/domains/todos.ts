@@ -3,7 +3,7 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { TODO_BOARD_SETTINGS } from "./todo-board.ts";
 
@@ -184,7 +184,7 @@ export interface TodosConfig {
   };
 }
 
-export function todosConfig(get: <T>(definition: SettingDefinition<T>) => T): TodosConfig {
+export function todosConfig(get: ReadSetting): TodosConfig {
   return {
     enabled: get(todosEnabled),
     title: get(todosTitle),

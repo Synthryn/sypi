@@ -3,7 +3,7 @@ import {
   intSetting,
   sensitive,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { LOADING_LABEL, labelSettings } from "./label-table.ts";
 
@@ -145,7 +145,7 @@ export type HttpSetupConfig = ReturnType<typeof labels.read> & {
     | "basic";
 };
 
-export function httpSetupConfig(get: <T>(definition: SettingDefinition<T>) => T): HttpSetupConfig {
+export function httpSetupConfig(get: ReadSetting): HttpSetupConfig {
   return {
     ...labels.read(get),
     destinationPrefix: get(httpSetupPrefix),

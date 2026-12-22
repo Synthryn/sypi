@@ -36,7 +36,6 @@ import {
   useCompletionRows,
 } from "./completion-list.tsx";
 import { ComposerFrame } from "./frame.tsx";
-import { usePlaceholder } from "./hint.ts";
 import { CliFrame } from "./cli.tsx";
 import { useCatalog } from "./use-catalog.ts";
 import { useRunning } from "./use-running.ts";
@@ -55,7 +54,6 @@ import { fieldInk } from "../../ui/text-box.tsx";
 import { argumentGhost, useGhost } from "./ghost.ts";
 import { usePasteImage } from "./use-paste-image.ts";
 
-export { COMPOSER_SEND } from "./submit-draft.ts";
 /** Action id the composer stops a run with; the runtime adapter registers the real handler. */
 export const RUN_STOP = "run.stop";
 
@@ -124,7 +122,7 @@ export function Composer(props: ComposerProps): ReactElement {
   };
 
   const ghost = useGhost(context.app, draft, cursor, setDraft);
-  const placeholder = usePlaceholder(ghost.text, false);
+  const placeholder = ghost.text !== "" ? ghost.text : app.labels.composerPlaceholder;
   const argumentHint = argumentGhost(
     draft,
     config.slashPrefix,
@@ -287,9 +285,9 @@ export function Composer(props: ComposerProps): ReactElement {
       }
       return;
     }
-    const view = { client, sessionId, draft, remembered, config, cursor, setDraft };
-    const walking = { ...view, walk: app.promptHistory.walk, width };
-    if (plain && editing === undefined && walkPrompt(event.key, walking)) consume();
+    const view = { client, sessionId, draft, remembered, config, cursor, setDraft, width };
+    const walk = app.promptHistory.walk;
+    if (plain && editing === undefined && walkPrompt(event.key, { ...view, walk })) consume();
   };
 
   return (

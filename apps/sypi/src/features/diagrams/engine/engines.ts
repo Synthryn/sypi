@@ -39,18 +39,16 @@ const runnable = (path: string): boolean => {
   }
 };
 
+/** `first`, then the places programs are installed to that a launched app's PATH often lacks. */
+const searchPathFrom = (first: string | undefined): string =>
+  [first, join(homedir(), ".local", "bin"), join(homedir(), ".npm-global", "bin"), DEFAULT_PATH]
+    .filter(Boolean)
+    .join(delimiter);
+
 /** The executable `name` names: a path as given, or the first match on the search path. */
 export function find(name: string, searchPath = process.env["PATH"]): string | undefined {
   if (isAbsolute(name) || name.includes("/")) return runnable(name) ? name : undefined;
-  const search = [
-    searchPath,
-    join(homedir(), ".local", "bin"),
-    join(homedir(), ".npm-global", "bin"),
-    DEFAULT_PATH,
-  ]
-    .filter(Boolean)
-    .join(delimiter);
-  for (const directory of search.split(delimiter).filter(Boolean)) {
+  for (const directory of searchPathFrom(searchPath).split(delimiter).filter(Boolean)) {
     const candidate = join(directory, name);
     if (runnable(candidate)) return candidate;
   }
@@ -61,14 +59,7 @@ export function find(name: string, searchPath = process.env["PATH"]): string | u
 function environment(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const tmp = process.env["TMPDIR"];
   return {
-    PATH: [
-      process.env["PATH"],
-      join(homedir(), ".local", "bin"),
-      join(homedir(), ".npm-global", "bin"),
-      DEFAULT_PATH,
-    ]
-      .filter(Boolean)
-      .join(delimiter),
+    PATH: searchPathFrom(process.env["PATH"]),
     HOME: homedir(),
     LANG: "C.UTF-8",
     TERM: "dumb",

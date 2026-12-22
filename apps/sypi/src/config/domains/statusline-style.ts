@@ -3,7 +3,8 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
+  commaList,
 } from "../registry.ts";
 
 const ID = "[a-z][a-z0-9.-]*";
@@ -270,11 +271,7 @@ export interface StatuslineStyleConfig {
   readonly workspaceStyle: (typeof WORKSPACE_STYLES)[number];
 }
 
-export const segmentList = (value: string): readonly string[] =>
-  value
-    .split(",")
-    .map((id) => id.trim())
-    .filter((id) => id !== "");
+export const segmentList = (value: string): readonly string[] => commaList(value);
 
 const map = (value: string): Readonly<Record<string, string>> =>
   Object.fromEntries(
@@ -284,9 +281,7 @@ const map = (value: string): Readonly<Record<string, string>> =>
     }),
   );
 
-export function statuslineStyleConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): StatuslineStyleConfig {
+export function statuslineStyleConfig(get: ReadSetting): StatuslineStyleConfig {
   return {
     center: segmentList(get(statuslineCenter)),
     narrowBelow: get(statuslineNarrowBelow),

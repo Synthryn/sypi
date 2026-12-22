@@ -1,4 +1,5 @@
 import type { CenterConfig } from "../../config/domains/center.ts";
+import { dayKey } from "../ledger/ledger.ts";
 import { inQuietHours, type Notice } from "../notifications/notifier.ts";
 import type { ToastButton, ToastRequest, ToastSource, ToastTone } from "../toasts/hub.ts";
 
@@ -154,10 +155,6 @@ export function cycle<T>(all: readonly T[], current: T | undefined): T | undefin
   return all[all.indexOf(current) + 1];
 }
 
-const pad = (n: number): string => String(n).padStart(2, "0");
-const dayOf = (at: Date): string =>
-  `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-
 export interface Day {
   readonly label: string;
   readonly entries: readonly Entry[];
@@ -165,14 +162,15 @@ export interface Day {
 
 /** Entries (newest first) under their day: today, yesterday, then the date. */
 export function groupByDay(entries: readonly Entry[], now: number, words: CenterConfig): Day[] {
-  const today = new Date(now);
-  const yesterday = new Date(now);
-  yesterday.setDate(today.getDate() - 1);
+  const today = dayKey(now, false);
+  const before = new Date(now);
+  before.setDate(before.getDate() - 1);
+  const yesterday = dayKey(before.getTime(), false);
   const label = (day: string): string =>
-    day === dayOf(today) ? words.today : day === dayOf(yesterday) ? words.yesterday : day;
+    day === today ? words.today : day === yesterday ? words.yesterday : day;
   const days: { label: string; entries: Entry[] }[] = [];
   for (const entry of entries) {
-    const name = label(dayOf(new Date(entry.at)));
+    const name = label(dayKey(entry.at, false));
     const last = days.at(-1);
     if (last?.label === name) last.entries.push(entry);
     else days.push({ label: name, entries: [entry] });

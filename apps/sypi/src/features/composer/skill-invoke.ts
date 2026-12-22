@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { SkillInfo } from "../../runtime/skills.ts";
+import { escapeRegExp } from "./mentions.ts";
 import { skillRoots } from "./shell.ts";
 import type { ComposerSources } from "./sources.ts";
 
@@ -16,8 +17,6 @@ export type SkillExpansion =
 
 const readSkillFile = (path: string): Promise<string | undefined> =>
   readFile(path, "utf8").catch(() => undefined);
-
-const escaped = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
 /** Whether the prompt invokes a skill and skills with slash commands are on; checked before any await so a plain send takes no extra tick. */
 export const namesSkill = (text: string, config: SypiConfig["composer"]): boolean =>
@@ -46,7 +45,7 @@ export async function expandSkillInvocations(
   slashPrefix: string,
   read: (path: string) => Promise<string | undefined> = readSkillFile,
 ): Promise<SkillExpansion | undefined> {
-  const word = new RegExp(`(^|\\s)${escaped(slashPrefix)}skill:(\\S*)`, "gu");
+  const word = new RegExp(`(^|\\s)${escapeRegExp(slashPrefix)}skill:(\\S*)`, "gu");
   const named = [...text.matchAll(word)];
   if (named.length === 0) return undefined;
   const blocks: string[] = [];

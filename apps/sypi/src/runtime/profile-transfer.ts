@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { refusalReason } from "./refusal-reason.ts";
 import { resolve } from "node:path";
 import type { RemoteProfilePeerWithTransfer as Peer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { StaleProfileReply } from "../../../../packages/client/src/remote-profile-peer/peer-state.ts";
@@ -98,9 +99,6 @@ export interface TransferSource {
   confirmImport(view: ImportView, name: string, serve?: boolean): Promise<Reply<Imported>>;
 }
 
-const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message : "the runtime refused the request";
-
 /** Export is a pure read: a draft change of the same profile may supersede it, so it is read again. */
 async function exportRead(peer: Peer, profileId: string): Promise<ExportView> {
   try {
@@ -118,7 +116,7 @@ async function guarded<T>(work: () => Promise<T>): Promise<Reply<T>> {
   try {
     return { ok: true, value: await work() };
   } catch (error) {
-    return { ok: false, reason: reasonOf(error) };
+    return { ok: false, reason: refusalReason(error) };
   }
 }
 

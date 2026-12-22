@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useClipboard } from "sytui";
 
 /** Where copied text goes when no terminal is running (unit tests); `undefined` uses the terminal's clipboard. */
@@ -26,6 +27,15 @@ export function useCopy(): (text: string) => void {
     else void clipboard?.write(text, { target: "clipboard" });
     for (const listener of listeners) listener(text);
   };
+}
+
+/** Hands the terminal's clipboard writer, which only a drawn component can reach, to code outside the tree. */
+export function CopyBridge({ sink }: { readonly sink: { current: (text: string) => void } }): null {
+  const copy = useCopy();
+  useEffect(() => {
+    sink.current = copy;
+  });
+  return null;
 }
 
 /** Where a clipboard read is answered in unit tests; `undefined` asks the terminal. */

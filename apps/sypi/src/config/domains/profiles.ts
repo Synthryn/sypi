@@ -1,4 +1,4 @@
-import { textSetting, type SettingDefinition } from "../registry.ts";
+import { textSetting, type ReadSetting } from "../registry.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Interface", group, label });
 
@@ -174,7 +174,7 @@ export interface ProfilesConfig {
   readonly hints: string;
 }
 
-export function profilesConfig(get: <T>(definition: SettingDefinition<T>) => T): ProfilesConfig {
+export function profilesConfig(get: ReadSetting): ProfilesConfig {
   return {
     active: get(profilesActive),
     title: get(profilesTitle),

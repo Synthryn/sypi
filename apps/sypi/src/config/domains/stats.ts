@@ -4,6 +4,7 @@ import {
   intSetting,
   type SettingDefinition,
   type SettingUi,
+  type ReadSetting,
 } from "../registry.ts";
 import { textTable, textValues } from "../text-table.ts";
 import {
@@ -356,7 +357,7 @@ export interface StatsConfig extends Readonly<Record<keyof typeof STATS_TEXT, st
   readonly tokenFormat: "grouped" | "compact" | "plain";
 }
 
-export function statsConfig(get: <T>(definition: SettingDefinition<T>) => T): StatsConfig {
+export function statsConfig(get: ReadSetting): StatsConfig {
   return {
     ...textValues(STATS_TEXT, get),
     defaultMetric: get(metric),

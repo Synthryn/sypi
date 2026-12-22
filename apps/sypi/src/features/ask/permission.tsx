@@ -8,6 +8,16 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { MoreBelow, useMoreBelow } from "../../ui/more-below.tsx";
 import { cardLimit, type Asks } from "./model.ts";
 
+/** False until `millis` after the card appears, so keys typed for the composer answer nothing. */
+export function useGuard(millis: number): boolean {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setReady(true), millis);
+    return () => clearTimeout(timer);
+  }, [millis]);
+  return ready;
+}
+
 /**
  * A request the app puts to the person for a package: who asks comes from the app's own record
  * (`origin`), never from the question's words. The host lists the safe option first (it holds the
@@ -29,12 +39,7 @@ export function PermissionCard({
   const { rows } = useRenderContext().viewport;
   const limit = cardLimit(config.ask, rows);
   const more = useMoreBelow();
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    // Presses are ignored this long after the card appears, so keys typed for the composer answer nothing.
-    const timer = setTimeout(() => setReady(true), config.ask.permissionGuardMillis);
-    return () => clearTimeout(timer);
-  }, [config.ask.permissionGuardMillis]);
+  const ready = useGuard(config.ask.permissionGuardMillis);
   return (
     <DockCard maxRows={limit}>
       <DockHeader icon="warning" tone="warning" title={config.ask.permissionTitle} />

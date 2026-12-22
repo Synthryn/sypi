@@ -9,7 +9,7 @@ import { canAnnotate } from "../annotate/index.tsx";
 import { useContextTarget } from "../context-menu/target.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import type { ReviewHunk } from "./model.ts";
-import { diffTarget, type Decision } from "./review.ts";
+import { diffTarget, diffText, type Decision } from "./review.ts";
 
 export type HunkAction = "keep" | "revert" | "copy" | "open" | "annotate" | "rework";
 
@@ -136,12 +136,7 @@ export function HunkCard({
             <StatusBadge ui={ui} decision={decision} />
           </div>
         )}
-        <DiffBody
-          diff={[hunk.header, ...hunk.lines].join("\n")}
-          bare
-          mode={layout}
-          context={ui.context}
-        />
+        <DiffBody diff={diffText(hunk)} bare mode={layout} context={ui.context} />
       </Card>
     </div>
   );

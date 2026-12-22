@@ -5,14 +5,7 @@ import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 import { useStore } from "../../state/store.ts";
-import type { Asks } from "./model.ts";
-
-interface KeyEvent {
-  readonly key: string;
-  readonly modifiers: readonly string[];
-  preventDefault(): void;
-  stopPropagation(): void;
-}
+import type { Asks, KeyEvent } from "./model.ts";
 
 /** The minimal question: a plain list in the transcript's column, one answer key before each option. */
 export function CliAsk({

@@ -5,7 +5,7 @@ import { splitImageMentions } from "../images/control.ts";
 import type { ImageIntake } from "../images/intake.ts";
 import type { ComposerSources } from "./sources.ts";
 
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+export const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
 /** Trailing sentence punctuation that is not part of an unquoted path. */
 const TRAILING = /[.,;:!?)\]}'"]+$/u;

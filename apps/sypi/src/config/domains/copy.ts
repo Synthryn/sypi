@@ -4,6 +4,7 @@ import {
   textSetting,
   type SettingDefinition,
   sensitive,
+  type ReadSetting,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
@@ -140,7 +141,7 @@ export interface CopyConfig extends TextValues<typeof COPY_TEXT>, TextValues<typ
   readonly shellLanguages: string;
 }
 
-export function copyConfig(get: <T>(definition: SettingDefinition<T>) => T): CopyConfig {
+export function copyConfig(get: ReadSetting): CopyConfig {
   return {
     ...textValues(COPY_TEXT, get),
     ...textValues(TOOLBAR_TEXT, get),

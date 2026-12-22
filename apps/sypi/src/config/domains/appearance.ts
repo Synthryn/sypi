@@ -6,7 +6,7 @@ import {
   intSetting,
   objectSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Accessibility", label });
@@ -169,9 +169,7 @@ export interface AppearanceConfig {
   readonly iconOverrides: Readonly<Record<string, string>>;
 }
 
-export function appearanceConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): AppearanceConfig {
+export function appearanceConfig(get: ReadSetting): AppearanceConfig {
   return {
     ascii: get(appearanceAscii),
     highContrast: get(appearanceHighContrast),

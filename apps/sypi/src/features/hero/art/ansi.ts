@@ -1,6 +1,6 @@
-import { toHex } from "../../../theme/color.ts";
+import { parseHex, toHex } from "../../../theme/color.ts";
 import type { Indexed } from "./png.ts";
-import type { Run } from "./braille.ts";
+import { DOT_BITS, pushRun, type Run } from "./braille.ts";
 
 /** One terminal cell of an art file: its character and truecolor foreground, when it has one. */
 export interface Cell {
@@ -46,21 +46,10 @@ export function parseAnsi(text: string): Cell[][] {
 export function toRuns(rows: readonly (readonly Cell[])[]): Run[][] {
   return rows.map((cells) => {
     const runs: Run[] = [];
-    for (const { char, color } of cells) {
-      const last = runs.at(-1);
-      if (last !== undefined && last.color === color)
-        runs[runs.length - 1] = { text: last.text + char, color };
-      else runs.push({ text: char, color });
-    }
+    for (const { char, color } of cells) pushRun(runs, char, color);
     return runs;
   });
 }
-
-/** The braille bits of U+2800..U+28FF by (column, row) of the dot. */
-const BIT = [
-  [0x01, 0x02, 0x04, 0x40],
-  [0x08, 0x10, 0x20, 0x80],
-] as const;
 
 /**
  * Braille art as a dot picture (2 x 4 pixels a cell): a raised dot is a pixel of its cell's colour,
@@ -82,12 +71,12 @@ export function dotsOf(rows: readonly (readonly Cell[])[]): Indexed {
       if (index === undefined) {
         index = colours.size + 1;
         colours.set(key, index);
-        const value = Number.parseInt(key.slice(1), 16);
-        entries.push((value >> 16) & 255, (value >> 8) & 255, value & 255, 255);
+        const { r, g, b } = parseHex(key);
+        entries.push(r, g, b, 255);
       }
       for (let x = 0; x < 2; x++)
         for (let y = 0; y < 4; y++)
-          if ((bits & (BIT[x]?.[y] ?? 0)) !== 0 && colours.size < 256)
+          if ((bits & (DOT_BITS[x]?.[y] ?? 0)) !== 0 && colours.size < 256)
             pixels[(row * 4 + y) * width + column * 2 + x] = index;
     });
   });

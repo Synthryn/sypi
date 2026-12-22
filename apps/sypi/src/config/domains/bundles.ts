@@ -1,4 +1,4 @@
-import { intSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const icon = (label: string, glyph: string) =>
@@ -136,4 +136,4 @@ export const BUNDLE_SETTINGS = [
   onboardingBundleWide,
   onboardingBundleCompact,
 ] as const;
-export const bundleText = (get: <T>(definition: SettingDefinition<T>) => T) => labels.read(get);
+export const bundleText = (get: ReadSetting) => labels.read(get);

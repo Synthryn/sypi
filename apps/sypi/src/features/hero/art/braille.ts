@@ -1,7 +1,7 @@
-import { toHex } from "../../../theme/color.ts";
+import { parseHex, toHex } from "../../../theme/color.ts";
 import type { Theme } from "../../../theme/tokens.ts";
 import type { Indexed } from "./png.ts";
-import { classify, tinted, type Tint } from "./tint.ts";
+import { classify, rgbOf, tinted, type Tint } from "./tint.ts";
 
 /** A stretch of one row in one colour (`undefined`: the default text colour). */
 export interface Run {
@@ -9,11 +9,19 @@ export interface Run {
   readonly color: string | undefined;
 }
 
-/** The dot of a braille cell at column `x` (0-1) and row `y` (0-3). */
-const DOT_BITS = [
+/** The braille bits of U+2800..U+28FF by (column, row) of the dot. */
+export const DOT_BITS = [
   [0x01, 0x02, 0x04, 0x40],
   [0x08, 0x10, 0x20, 0x80],
 ] as const;
+
+/** Appends `text` to the row, joined to the last run when the colour is the same. */
+export function pushRun(runs: Run[], text: string, color: string | undefined): void {
+  const last = runs.at(-1);
+  if (last !== undefined && last.color === color)
+    runs[runs.length - 1] = { text: last.text + text, color };
+  else runs.push({ text, color });
+}
 
 export interface BrailleOptions {
   readonly columns: number;
@@ -39,15 +47,16 @@ export function toBraille(picture: Indexed, options: BrailleOptions): Run[][] {
   for (let at = 0; at < entries; at++) {
     const { role, light } = classify(picture.palette, at);
     weight[at] = (picture.palette[at * 4 + 3] ?? 0) / 255;
-    const rgb = [
-      picture.palette[at * 4] ?? 0,
-      picture.palette[at * 4 + 1] ?? 0,
-      picture.palette[at * 4 + 2] ?? 0,
-    ] as const;
     // Lit dots are never the paper body, however pale the colour.
-    const hex = tinted(rgb, role === "fill" ? "line" : role, light, tint, theme);
-    const value = Number.parseInt(hex.slice(1), 16);
-    colour.set([(value >> 16) & 255, (value >> 8) & 255, value & 255], at * 3);
+    const hex = tinted(
+      rgbOf(picture.palette, at),
+      role === "fill" ? "line" : role,
+      light,
+      tint,
+      theme,
+    );
+    const { r, g, b } = parseHex(hex);
+    colour.set([r, g, b], at * 3);
   }
   const area = new Float32Array(dotsX * dotsY);
   const cover = new Float32Array(dotsX * dotsY);
@@ -93,10 +102,7 @@ export function toBraille(picture: Indexed, options: BrailleOptions): Run[][] {
               g: (total[1] ?? 0) / weighted,
               b: (total[2] ?? 0) / weighted,
             });
-      const last = runs.at(-1);
-      if (last !== undefined && last.color === color)
-        runs[runs.length - 1] = { text: last.text + text, color };
-      else runs.push({ text, color });
+      pushRun(runs, text, color);
     }
     lines.push(runs);
   }

@@ -1,4 +1,4 @@
-import { boolSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Instruction preview" } as const;
@@ -75,8 +75,6 @@ export type InstructionsConfig = TextValues<typeof INSTRUCTIONS_TEXT> & {
   readonly showSources: boolean;
 };
 
-export function instructionsConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): InstructionsConfig {
+export function instructionsConfig(get: ReadSetting): InstructionsConfig {
   return { ...textValues(INSTRUCTIONS_TEXT, get), showSources: get(showSources) };
 }

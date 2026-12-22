@@ -3,7 +3,7 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Behaviour", group: "Session commands", label });
@@ -76,9 +76,7 @@ export interface ContinuityConfig {
   readonly recapTemplate: string;
 }
 
-export function continuityConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ContinuityConfig {
+export function continuityConfig(get: ReadSetting): ContinuityConfig {
   return {
     idleCompactMinutes: get(idleCompactMinutes),
     idleCompactTokens: get(idleCompactTokens),

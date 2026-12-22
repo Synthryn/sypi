@@ -1,4 +1,4 @@
-import { boolSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, type SettingDefinition, type ReadSetting } from "../registry.ts";
 
 export const headlessHostTools = boolSetting({
   id: "headless.hostTools",
@@ -14,6 +14,6 @@ export interface HeadlessConfig {
   readonly hostTools: boolean;
 }
 
-export const headlessConfig = (
-  get: <T>(definition: SettingDefinition<T>) => T,
-): HeadlessConfig => ({ hostTools: get(headlessHostTools) });
+export const headlessConfig = (get: ReadSetting): HeadlessConfig => ({
+  hostTools: get(headlessHostTools),
+});

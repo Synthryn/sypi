@@ -1,23 +1,17 @@
 import type { HarConfig } from "../../config/domains/har.ts";
 import { fill } from "../../text/template.ts";
+import { record, text, type Json } from "./json.ts";
 
-type Json = Record<string, unknown>;
-
-const object = (value: unknown): Json | undefined =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Json)
-    : undefined;
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
 const count = (value: unknown): number => (typeof value === "number" ? value : 0);
 const list = (value: unknown): Json[] =>
   Array.isArray(value)
-    ? value.flatMap((item) => (object(item) === undefined ? [] : [item as Json]))
+    ? value.flatMap((item) => (record(item) === undefined ? [] : [item as Json]))
     : [];
 
 function side(label: string, part: Json | undefined): string[] {
   if (part === undefined) return [];
   const headers = list(part["headers"]).map((h) => `  ${text(h["name"])}: ${text(h["value"])}`);
-  const body = object(part["body"]);
+  const body = record(part["body"]);
   const shown = text(body?.["text"]);
   const note = text(body?.["omitted"]);
   return [
@@ -36,7 +30,7 @@ function side(label: string, part: Json | undefined): string[] {
 export function harLines(output: string, t: HarConfig): string[] | undefined {
   let data: Json | undefined;
   try {
-    data = object(JSON.parse(output));
+    data = record(JSON.parse(output));
   } catch {
     return undefined;
   }
@@ -91,8 +85,8 @@ export function harLines(output: string, t: HarConfig): string[] | undefined {
         url: text(data["url"]),
         status: count(data["status"]),
       }),
-      ...side(t.requestLabel, object(data["request"])),
-      ...side(t.responseLabel, object(data["response"])),
+      ...side(t.requestLabel, record(data["request"])),
+      ...side(t.responseLabel, record(data["response"])),
     ];
   }
   return undefined;

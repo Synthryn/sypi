@@ -1,4 +1,4 @@
-import type { SettingDefinition } from "../registry.ts";
+import type { ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const FAILURE_TEXT = textTable(
@@ -42,6 +42,6 @@ export const FAILURE_SETTINGS = Object.values(FAILURE_TEXT);
 
 export type FailureConfig = TextValues<typeof FAILURE_TEXT>;
 
-export function failureConfig(get: <T>(definition: SettingDefinition<T>) => T): FailureConfig {
+export function failureConfig(get: ReadSetting): FailureConfig {
   return textValues(FAILURE_TEXT, get);
 }

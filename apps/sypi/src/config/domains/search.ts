@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, textSetting, type ReadSetting } from "../registry.ts";
 
 const ui = (group: string, label: string, tab = "Appearance") => ({ tab, group, label });
 const text = (key: string, label: string, fallback: string, description: string) =>
@@ -262,7 +262,7 @@ export interface SearchConfig {
   readonly fetchLessLabel: string;
 }
 
-export function searchConfig(get: <T>(definition: SettingDefinition<T>) => T): SearchConfig {
+export function searchConfig(get: ReadSetting): SearchConfig {
   return {
     showUrl: get(searchShowUrl),
     numbered: get(searchNumbered),

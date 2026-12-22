@@ -4,7 +4,7 @@ import {
   boolSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
@@ -132,9 +132,7 @@ export type KeyPresetsConfig = TextValues<typeof TEXT> & {
   readonly pagePercent: number;
 };
 
-export function keyPresetsConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): KeyPresetsConfig {
+export function keyPresetsConfig(get: ReadSetting): KeyPresetsConfig {
   return {
     ...textValues(TEXT, get),
     preset: get(keyPreset),

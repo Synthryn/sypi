@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const CHANGES_TEXT = textTable(
@@ -46,7 +46,7 @@ export type ChangesConfig = TextValues<typeof CHANGES_TEXT> & {
   readonly maxRows: number;
 };
 
-export function changesConfig(get: <T>(definition: SettingDefinition<T>) => T): ChangesConfig {
+export function changesConfig(get: ReadSetting): ChangesConfig {
   return {
     ...textValues(CHANGES_TEXT, get),
     inSidebar: get(changesInSidebar),

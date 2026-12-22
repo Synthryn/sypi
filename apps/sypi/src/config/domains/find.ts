@@ -3,7 +3,7 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
@@ -182,7 +182,7 @@ export type FindConfig = TextValues<typeof TEXT> & {
   readonly currentTone: FindTone;
 };
 
-export function findConfig(get: <T>(definition: SettingDefinition<T>) => T): FindConfig {
+export function findConfig(get: ReadSetting): FindConfig {
   return {
     ...textValues(TEXT, get),
     enabled: get(enabled),

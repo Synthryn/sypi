@@ -53,7 +53,8 @@ export const OUTCOME_TEXT: Record<SpendOutcome, (ui: SavedResetsConfig) => strin
   nothing_to_reset: (ui) => ui.nothingToReset,
 };
 
-const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+export const reason = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 /** The runtime names the account in its failure; the UI names it by label, so drop that prefix once. */
 export function withoutResetsPrefix(accountId: string, message: string): string {

@@ -18,7 +18,7 @@ import {
 import type { Bundles } from "./bundles.ts";
 import { PluginDetailDialog, UninstallConfirmDialog, type PluginDetailTarget } from "./dialogs.tsx";
 import { Field, Row } from "./kit.tsx";
-import { BundlesPanel, ManagerTabs } from "./manager-tabs.tsx";
+import { BundlesPanel, ManagerTabs, type ManagerTab } from "./manager-tabs.tsx";
 import type { Extensions } from "./model.ts";
 import { PluginProfilePanel } from "./ops.tsx";
 import {
@@ -32,8 +32,6 @@ import type { PluginProfile } from "./profile.ts";
 import { ReviewSheet } from "./review.tsx";
 import type { Sources } from "./sources.ts";
 import { SourcesPanel } from "./sources-view.tsx";
-
-export type ManagerTab = "extensions" | "bundles";
 
 export function ExtensionsManager({
   extensions,

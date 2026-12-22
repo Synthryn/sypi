@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { SessionUsage } from "../../runtime/control.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
@@ -269,3 +270,12 @@ function createProbes() {
 
 /** The one set of readings of this client; the status line feature attaches it. */
 export const probes = createProbes();
+
+/** Keeps the listed segments read while the bar is mounted, and again on each `tick`. */
+export function useProbes(owner: symbol, listed: string, tick: number): void {
+  useEffect(() => {
+    probes.show(owner, listed.split(","));
+    return () => probes.show(owner, []);
+  }, [owner, listed]);
+  useEffect(() => probes.refresh(), [tick]);
+}

@@ -2,8 +2,10 @@ import type { ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 
+export type Hint = readonly [key: string, meaning: string];
+
 /** A hint line as `[key, meaning]` pairs: entries split on two spaces, the first word is the key. */
-export function parseHints(hints: string): readonly (readonly [string, string])[] {
+export function parseHints(hints: string): readonly Hint[] {
   return hints
     .split(/\s{2,}/u)
     .map((entry) => entry.trim())
@@ -13,8 +15,6 @@ export function parseHints(hints: string): readonly (readonly [string, string])[
       return [key, rest.join(" ")] as const;
     });
 }
-
-export type Hint = readonly [key: string, meaning: string];
 
 /** Cells an entry takes: its keycap padding (2), a space before the meaning, and the gap after it (3). */
 const sizeOf = ([key, meaning]: Hint): number =>

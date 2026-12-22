@@ -1,4 +1,4 @@
-import { boolSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, type ReadSetting } from "../registry.ts";
 
 const pluginEditorEnabled = boolSetting({
   id: "pluginEditor.enabled",
@@ -20,8 +20,6 @@ export interface PluginEditorConfig {
   readonly line: boolean;
 }
 
-export function pluginEditorConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): PluginEditorConfig {
+export function pluginEditorConfig(get: ReadSetting): PluginEditorConfig {
   return { enabled: get(pluginEditorEnabled), line: get(pluginEditorLine) };
 }

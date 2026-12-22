@@ -3,7 +3,7 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Controls", label });
@@ -247,7 +247,7 @@ export interface LaunchConfig {
   readonly quiet: boolean;
 }
 
-export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiConfig {
+export function uiConfig(get: ReadSetting): UiConfig {
   return {
     mode: get(mode),
     buttonSize: get(buttonSize),
@@ -270,7 +270,7 @@ export function uiConfig(get: <T>(definition: SettingDefinition<T>) => T): UiCon
   };
 }
 
-export function launchConfig(get: <T>(definition: SettingDefinition<T>) => T): LaunchConfig {
+export function launchConfig(get: ReadSetting): LaunchConfig {
   return {
     mode: get(launchQuiet) ? "off" : get(launchMode),
     played: get(launchPlayed),

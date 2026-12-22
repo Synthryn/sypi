@@ -1,4 +1,4 @@
-import { boolSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Saved requests" } as const;
@@ -275,7 +275,7 @@ export type ReceiptsConfig = TextValues<typeof RECEIPTS_TEXT> & {
   readonly showAllowance: boolean;
 };
 
-export function receiptsConfig(get: <T>(definition: SettingDefinition<T>) => T): ReceiptsConfig {
+export function receiptsConfig(get: ReadSetting): ReceiptsConfig {
   return {
     ...textValues(RECEIPTS_TEXT, get),
     fields: textValues(FIELD_TEXT, get),

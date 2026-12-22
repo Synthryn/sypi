@@ -3,7 +3,7 @@ import {
   choiceSetting,
   intSetting,
   sensitive,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 const RESTART = " Read when the runtime starts.";
@@ -161,9 +161,7 @@ export const CORE_TOOL_SETTINGS = [
 ] as const;
 
 /** The core-tool choices the runtime is launched with, in the field names its `--tuning` argument reads. */
-export function toolsTuning(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): Record<string, unknown> {
+export function toolsTuning(get: ReadSetting): Record<string, unknown> {
   return {
     parallelReads: get(parallelReads),
     commandTimeoutMax: get(commandTimeoutMax),

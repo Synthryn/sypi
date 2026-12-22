@@ -57,7 +57,7 @@ const LOOPBACK_HOST = /^(localhost|127\.|\[?::1\]?$)/u;
 
 class Refused extends Error {}
 
-const keyOf = (t: HttpTarget): string => `${t.origin} ${t.id}`;
+export const keyOf = (t: HttpTarget): string => `${t.origin} ${t.id}`;
 
 interface Listed {
   readonly destinationId: string;

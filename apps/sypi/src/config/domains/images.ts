@@ -5,7 +5,7 @@ import {
   intSetting,
   sensitive,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 import { DIAGRAMS_SETTINGS } from "./diagrams.ts";
@@ -310,7 +310,7 @@ export interface ImagesConfig extends TextValues<typeof IMAGES_TEXT> {
   readonly block: boolean;
 }
 
-export function imagesConfig(get: <T>(definition: SettingDefinition<T>) => T): ImagesConfig {
+export function imagesConfig(get: ReadSetting): ImagesConfig {
   return {
     ...textValues(IMAGES_TEXT, get),
     enabled: get(imagesEnabled),

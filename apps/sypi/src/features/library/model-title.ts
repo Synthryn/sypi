@@ -42,6 +42,35 @@ const modelTitle = (answer: string, length: number): string | undefined =>
   deriveTitle(answer.replace(/^["'`“”‘’\s]+|["'`“”‘’.\s]+$/g, ""), length);
 
 /**
+ * Puts one exchange, after `heading`, to the fast role; `undefined` when it cannot be asked, or
+ * the request fails or times out.
+ */
+async function askFast(
+  deps: Parameters<typeof titleSession>[0],
+  askId: string,
+  instructions: string,
+  heading: string,
+  { user, reply }: { readonly user: string; readonly reply: string },
+): Promise<string | undefined> {
+  const { handoff, side } = deps.control();
+  if (handoff === undefined) return undefined;
+  const material = `${heading}User: ${user.slice(0, USER_CHARS)}\n\nAssistant: ${reply.slice(0, REPLY_CHARS)}`;
+  const timer = setTimeout(() => void side?.cancel(askId), deps.timeoutMs ?? TITLE_TIMEOUT_MS);
+  try {
+    const answer = await handoff.summarize(askId, { instructions, material, role: "fast" });
+    if (answer.status === "answered") return answer.text;
+    noteLocalRoleFailure(deps.localRoles?.() ?? [], "fast", answer, (t) =>
+      postNotice(deps.client, t),
+    );
+    return undefined;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Gives a session a title from its first exchange: the fast-role model when `mode` is `model` and
  * a reply exists, else the first message. A session the user named is left alone unless `force`.
  * Returns the title given, or `undefined` when nothing was named.
@@ -59,7 +88,7 @@ export async function titleSession(
   mode: "model" | "local",
   force: boolean,
 ): Promise<string | undefined> {
-  const { library, handoff, side } = deps.control();
+  const { library } = deps.control();
   const ui = deps.config();
   if (library === undefined) return undefined;
   const current = async () =>
@@ -68,35 +97,15 @@ export async function titleSession(
         session.id === sessionId && (force || (session.title === null && session.revision === "0")),
     );
   if ((await current()) === undefined) return undefined;
-  const { user, reply } = firstExchange(deps.client.get(), sessionId);
-  if (user === "") return undefined;
+  const exchange = firstExchange(deps.client.get(), sessionId);
+  if (exchange.user === "") return undefined;
   let title: string | undefined;
-  if (
-    mode === "model" &&
-    handoff !== undefined &&
-    reply !== "" &&
-    deps.client.get().activeSessionId === sessionId
-  ) {
-    const askId = `title-${sessionId}`;
-    const timer = setTimeout(() => void side?.cancel(askId), deps.timeoutMs ?? TITLE_TIMEOUT_MS);
-    try {
-      const answer = await handoff.summarize(askId, {
-        instructions: INSTRUCTIONS,
-        material: `User: ${user.slice(0, USER_CHARS)}\n\nAssistant: ${reply.slice(0, REPLY_CHARS)}`,
-        role: "fast",
-      });
-      if (answer.status === "answered") title = modelTitle(answer.text, ui.autoTitleLength);
-      else
-        noteLocalRoleFailure(deps.localRoles?.() ?? [], "fast", answer, (t) =>
-          postNotice(deps.client, t),
-        );
-    } catch {
-      // The local title below stands in.
-    } finally {
-      clearTimeout(timer);
-    }
+  const active = deps.client.get().activeSessionId === sessionId;
+  if (mode === "model" && exchange.reply !== "" && active) {
+    const answer = await askFast(deps, `title-${sessionId}`, INSTRUCTIONS, "", exchange);
+    if (answer !== undefined) title = modelTitle(answer, ui.autoTitleLength);
   }
-  title ??= deriveTitle(user, ui.autoTitleLength);
+  title ??= deriveTitle(exchange.user, ui.autoTitleLength);
   // Read again: a rename made while the model answered wins.
   const session = title === undefined ? undefined : await current();
   if (session === undefined || title === undefined) return undefined;
@@ -128,29 +137,18 @@ async function driftedTitle(
   sessionId: string,
   title: string,
 ): Promise<string | undefined> {
-  const { handoff, side } = deps.control();
-  const { user, reply } = recentExchange(deps.client.get(), sessionId);
-  if (handoff === undefined || user === "" || reply === "") return undefined;
-  const askId = `title-refresh-${sessionId}`;
-  const timer = setTimeout(() => void side?.cancel(askId), deps.timeoutMs ?? TITLE_TIMEOUT_MS);
-  try {
-    const answer = await handoff.summarize(askId, {
-      instructions: REFRESH_INSTRUCTIONS,
-      material: `Title: ${title}\n\nUser: ${user.slice(0, USER_CHARS)}\n\nAssistant: ${reply.slice(0, REPLY_CHARS)}`,
-      role: "fast",
-    });
-    if (answer.status !== "answered")
-      noteLocalRoleFailure(deps.localRoles?.() ?? [], "fast", answer, (t) =>
-        postNotice(deps.client, t),
-      );
-    if (answer.status !== "answered" || /^same\b/i.test(answer.text.trim())) return undefined;
-    const next = modelTitle(answer.text, deps.config().autoTitleLength);
-    return next === title ? undefined : next;
-  } catch {
-    return undefined;
-  } finally {
-    clearTimeout(timer);
-  }
+  const exchange = recentExchange(deps.client.get(), sessionId);
+  if (exchange.user === "" || exchange.reply === "") return undefined;
+  const answer = await askFast(
+    deps,
+    `title-refresh-${sessionId}`,
+    REFRESH_INSTRUCTIONS,
+    `Title: ${title}\n\n`,
+    exchange,
+  );
+  if (answer === undefined || /^same\b/i.test(answer.trim())) return undefined;
+  const next = modelTitle(answer, deps.config().autoTitleLength);
+  return next === title ? undefined : next;
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { SettingDefinition } from "../registry.ts";
+import type { SettingDefinition, ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Slash commands" } as const;
@@ -127,6 +127,4 @@ export const SLASH_COMMAND_SETTINGS: readonly SettingDefinition[] = Object.value
 
 export type SlashCommandsConfig = TextValues<typeof TEXT>;
 
-export const slashCommandsConfig = (
-  get: <T>(definition: SettingDefinition<T>) => T,
-): SlashCommandsConfig => textValues(TEXT, get);
+export const slashCommandsConfig = (get: ReadSetting): SlashCommandsConfig => textValues(TEXT, get);

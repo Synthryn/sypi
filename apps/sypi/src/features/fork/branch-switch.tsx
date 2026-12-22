@@ -1,5 +1,4 @@
 import type { ReactElement } from "react";
-import type { ForkConfig } from "../../config/domains/fork.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Store } from "../../state/create-store.ts";
 import { useStore } from "../../state/store.ts";
@@ -12,10 +11,6 @@ import { branchOfMessage, type BranchGroup } from "./model.ts";
 export interface BranchProps {
   readonly ids: readonly string[];
 }
-
-/** The mark between the arrows: the place of a branch and how many there are. */
-const branchText = (ui: ForkConfig, index: number, total: number): string =>
-  fill(ui.branchIndicator, { index: String(index + 1), total: String(total) });
 
 /**
  * `‹ 2/3 ›` under a message where the branches of the session family differ: each arrow moves to
@@ -58,7 +53,9 @@ export function BranchSwitch({
         testId="message-branch-previous"
         onPress={() => step(-1)}
       />
-      <span className={theme.typography.chrome}>{branchText(ui, index, total)}</span>
+      <span className={theme.typography.chrome}>
+        {fill(ui.branchIndicator, { index: String(index + 1), total: String(total) })}
+      </span>
       <Button
         label={ui.branchNext}
         lead="›"

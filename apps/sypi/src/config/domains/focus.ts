@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Focus mode", label });
@@ -59,7 +59,7 @@ export type FocusConfig = TextValues<typeof TEXT> & {
   readonly startOn: boolean;
 };
 
-export function focusConfig(get: <T>(definition: SettingDefinition<T>) => T): FocusConfig {
+export function focusConfig(get: ReadSetting): FocusConfig {
   return {
     ...textValues(TEXT, get),
     width: get(focusWidth),

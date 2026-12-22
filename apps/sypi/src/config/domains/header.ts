@@ -1,4 +1,4 @@
-import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, textSetting, type SettingDefinition, type ReadSetting } from "../registry.ts";
 import { RESPONSIVE_SETTINGS } from "./responsive.ts";
 
 const ui = (label: string) => ({ tab: "Header", group: "Header", label });
@@ -77,7 +77,7 @@ export interface HeaderConfig {
   readonly sidebarSettingsLabel: string;
 }
 
-export function headerConfig(get: <T>(definition: SettingDefinition<T>) => T): HeaderConfig {
+export function headerConfig(get: ReadSetting): HeaderConfig {
   return {
     showSession: get(headerShowSession),
     showModel: get(headerShowModel),

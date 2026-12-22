@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, textSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (label: string) => ({ tab: "Interface", group: "Command palette", label });
@@ -259,7 +259,7 @@ export type PaletteConfig = TextValues<typeof PALETTE_TEXT> & {
   readonly labelLength: number;
 };
 
-export function paletteConfig(get: <T>(definition: SettingDefinition<T>) => T): PaletteConfig {
+export function paletteConfig(get: ReadSetting): PaletteConfig {
   return {
     ...textValues(PALETTE_TEXT, get),
     recents: get(paletteRecents),

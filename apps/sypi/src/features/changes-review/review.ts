@@ -59,7 +59,7 @@ export function diffTarget(path: string, hunk: ReviewHunk): Target {
   return { where: path, lines: hunk.lines, numbers };
 }
 
-const diffText = (hunk: ReviewHunk): string => [hunk.header, ...hunk.lines].join("\n");
+export const diffText = (hunk: ReviewHunk): string => [hunk.header, ...hunk.lines].join("\n");
 
 export interface Review {
   readonly state: Store<ReviewState>;

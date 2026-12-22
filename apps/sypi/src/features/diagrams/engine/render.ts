@@ -73,20 +73,11 @@ interface Plan {
 }
 
 function plan(kind: Kind, source: string, config: Options): Plan {
-  if (kind === "dot") {
-    const program = find(config.dotPath);
-    if (!program) throw missing("dot", "dotPath");
-    return { kind, type: "dot", engine: "dot", program };
-  }
-  if (kind === "svg") {
-    const program = find(config.svgPath);
-    if (!program) throw missing("svg", "svgPath");
-    return { kind, type: "svg", engine: "svg", program };
-  }
-  if (kind === "plantuml") {
-    const program = find(config.plantumlPath);
-    if (!program) throw missing("plantuml", "plantumlPath");
-    return { kind, type: "plantuml", engine: "plantuml", program };
+  if (kind !== "mermaid") {
+    const setting = `${kind}Path` as const;
+    const program = find(config[setting]);
+    if (!program) throw missing(kind, setting);
+    return { kind, type: kind, engine: kind, program };
   }
   const type = mermaidType(source);
   const known = (BUILTIN_TYPES as readonly string[]).includes(type);

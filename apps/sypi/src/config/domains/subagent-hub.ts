@@ -1,4 +1,4 @@
-import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, textSetting, type ReadSetting } from "../registry.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Agents", group, label });
 const text = (key: string, value: string, label: string, description: string) =>
@@ -110,9 +110,7 @@ export interface SubagentHubConfig {
   readonly steerRequest: string;
 }
 
-export function subagentHubConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): SubagentHubConfig {
+export function subagentHubConfig(get: ReadSetting): SubagentHubConfig {
   return {
     tree: get(hubTree),
     filter: get(hubFilter),

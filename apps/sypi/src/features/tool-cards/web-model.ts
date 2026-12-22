@@ -1,3 +1,5 @@
+import { record, text, type Json } from "./json.ts";
+
 export interface SearchHit {
   readonly title: string;
   readonly url: string;
@@ -26,24 +28,15 @@ export interface FetchOutput {
     | undefined;
 }
 
-type Json = Record<string, unknown>;
-
-const object = (value: unknown): Json | undefined =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Json)
-    : undefined;
-
 /** The tool result as an object: the JSON itself, or JSON inside a `{ result: "<json>" }` envelope. */
 function parse(output: string): Json | undefined {
   try {
-    const value = object(JSON.parse(output));
+    const value = record(JSON.parse(output));
     return typeof value?.["result"] === "string" ? parse(value["result"]) : value;
   } catch {
     return undefined;
   }
 }
-
-const string = (value: unknown): string => (typeof value === "string" ? value : "");
 
 /** Results of a search tool; `undefined` when the output is not the tool's result (an error message, say). */
 export function parseSearch(output: string): SearchOutput | undefined {
@@ -52,16 +45,16 @@ export function parseSearch(output: string): SearchOutput | undefined {
   if (data === undefined || !Array.isArray(results)) return undefined;
   return {
     hits: results.flatMap((item): SearchHit[] => {
-      const hit = object(item);
-      const url = string(hit?.["url"]);
+      const hit = record(item);
+      const url = text(hit?.["url"]);
       return hit === undefined || url === ""
         ? []
         : [
             {
               url,
-              title: string(hit["title"]),
-              text: string(hit["text"] ?? hit["snippet"] ?? hit["content"]),
-              engine: string(hit["engine"]),
+              title: text(hit["title"]),
+              text: text(hit["text"] ?? hit["snippet"] ?? hit["content"]),
+              engine: text(hit["engine"]),
             },
           ];
     }),
@@ -88,10 +81,10 @@ export function parseFetch(output: string, fallbackUrl: string): FetchOutput | u
           next: typeof nextOffset === "number" ? nextOffset : undefined,
         }
       : undefined,
-    url: string(data["sourceUrl"] ?? data["url"]) || fallbackUrl,
+    url: text(data["sourceUrl"] ?? data["url"]) || fallbackUrl,
     text: data["text"],
     truncated: data["truncated"] === true,
-    contentType: string(data["contentType"]).split(";")[0]?.trim() ?? "",
+    contentType: text(data["contentType"]).split(";")[0]?.trim() ?? "",
     status: typeof status === "number" ? status : undefined,
   };
 }

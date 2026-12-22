@@ -47,19 +47,20 @@ export function handoffFeature(deps: { readonly control: RuntimeControl }): Feat
         if (handoff === undefined) return fail(ui.unavailable);
         if (sheet.get() !== undefined) return { ok: true };
         const sessionId = client.get().activeSessionId ?? "";
-        const local = ui.modelRole === LOCAL_BRIEF_ROLE;
-        const brief = local ? localBrief(client.get(), sessionId, ui, focus) : undefined;
-        const request = local ? undefined : handoffRequest(client.get(), sessionId, ui, focus);
-        if (brief === undefined && request === undefined) {
+        const nothing = (): ActionResult => {
           postNotice(client, ui.empty);
           return { ok: false, reason: ui.empty };
-        }
-        const askId = `handoff-${(counter += 1)}`;
-        if (brief !== undefined) {
-          sheet.set({ phase: "ready", askId, text: brief, reason: "" });
+        };
+        const nextAskId = (): string => `handoff-${(counter += 1)}`;
+        if (ui.modelRole === LOCAL_BRIEF_ROLE) {
+          const brief = localBrief(client.get(), sessionId, ui, focus);
+          if (brief === undefined) return nothing();
+          sheet.set({ phase: "ready", askId: nextAskId(), text: brief, reason: "" });
           return { ok: true };
         }
-        if (request === undefined) return { ok: true };
+        const request = handoffRequest(client.get(), sessionId, ui, focus);
+        if (request === undefined) return nothing();
+        const askId = nextAskId();
         sheet.set({ phase: "generating", askId, text: "", reason: "" });
         const summary = handoff.summarize(askId, { ...request, role: ui.modelRole });
         let timer: ReturnType<typeof setTimeout> | undefined;

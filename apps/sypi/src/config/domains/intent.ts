@@ -3,7 +3,8 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
+  commaList,
 } from "../registry.ts";
 import { graphemes } from "../../text/graphemes.ts";
 
@@ -98,7 +99,7 @@ export interface IntentConfig {
   readonly hiddenTools: readonly string[];
 }
 
-export function intentConfig(get: <T>(definition: SettingDefinition<T>) => T): IntentConfig {
+export function intentConfig(get: ReadSetting): IntentConfig {
   const style = get(intentSpinnerStyle);
   return {
     enabled: get(intentEnabled),
@@ -109,9 +110,6 @@ export function intentConfig(get: <T>(definition: SettingDefinition<T>) => T): I
     separator: get(intentSeparator),
     unitSeconds: get(intentUnitSeconds),
     unitMinutes: get(intentUnitMinutes),
-    hiddenTools: get(intentHiddenTools)
-      .split(",")
-      .map((name) => name.trim())
-      .filter((name) => name !== ""),
+    hiddenTools: commaList(get(intentHiddenTools)),
   };
 }

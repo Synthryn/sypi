@@ -1,4 +1,4 @@
-import { choiceSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { choiceSetting, textSetting, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("pluginCredentials", "Plugin tokens", {
@@ -87,9 +87,7 @@ export type PluginCredentialsConfig = ReturnType<typeof labels.read> & {
     | "basic";
 };
 
-export function pluginCredentialsConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): PluginCredentialsConfig {
+export function pluginCredentialsConfig(get: ReadSetting): PluginCredentialsConfig {
   return {
     ...labels.read(get),
     maskGlyph: get(pluginCredentialsMaskGlyph),

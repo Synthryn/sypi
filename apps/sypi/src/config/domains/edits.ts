@@ -7,7 +7,7 @@ import {
   sensitive,
   textSetting,
   withEditor,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 /** How the model states an edit: the whole file, a unified diff, line-anchored edits, search/replace blocks, or a patch set over several files. */
@@ -147,7 +147,7 @@ export interface EditsConfig {
   readonly generatedBlock: (typeof GENERATED_KINDS)[number];
 }
 
-export function editsConfig(get: <T>(definition: SettingDefinition<T>) => T): EditsConfig {
+export function editsConfig(get: ReadSetting): EditsConfig {
   return {
     profileFormats: get(editsProfileFormats),
     modelFormats: get(editsModelFormats),

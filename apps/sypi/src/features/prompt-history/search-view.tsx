@@ -1,3 +1,4 @@
+import { oneLine } from "../../../../../packages/plugin-sdk/src/text.ts";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { buildCatalog } from "../../actions/catalog.ts";
 import type { SavedMessageHit } from "../../runtime/control.ts";
@@ -15,8 +16,6 @@ import { fill } from "../../text/template.ts";
 
 /** How long typing pauses before the saved sessions are searched. */
 const SAVED_DELAY_MS = 150;
-
-const oneLine = (text: string): string => text.replace(/\s+/gu, " ").trim();
 
 const fromHit = (hit: SavedMessageHit): Prompt => ({
   key: `${hit.submissionId}:${hit.sequence}`,

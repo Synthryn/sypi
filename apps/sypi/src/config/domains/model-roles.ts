@@ -9,6 +9,7 @@ import {
   textSetting,
   type SettingDefinition,
   sensitive,
+  type ReadSetting,
 } from "../registry.ts";
 
 /** A model and account bound to one role, by the runtime's references; `label` is only for display. */
@@ -146,9 +147,7 @@ export interface ModelRolesConfig {
   readonly allowRemoteLocal: boolean;
 }
 
-export function modelRolesConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ModelRolesConfig {
+export function modelRolesConfig(get: ReadSetting): ModelRolesConfig {
   const roles: Partial<Record<ModelRole, RoleBinding>> = {};
   for (const id of MODEL_ROLES) {
     const bound = get(modelRoleSettings[id]);

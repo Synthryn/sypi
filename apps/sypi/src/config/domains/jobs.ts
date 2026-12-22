@@ -5,6 +5,7 @@ import {
   sensitive,
   textSetting,
   type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { TODO_COLORS, type TodoColor } from "./todos.ts";
 
@@ -308,7 +309,7 @@ export interface JobsConfig {
   readonly chips: Readonly<Record<JobState, string>>;
 }
 
-export function jobsConfig(get: <T>(definition: SettingDefinition<T>) => T): JobsConfig {
+export function jobsConfig(get: ReadSetting): JobsConfig {
   const pick = <V>(table: Record<JobState, SettingDefinition<V>>) =>
     forEach(JOB_STATES, (state) => get(table[state]));
   return {

@@ -1,4 +1,4 @@
-import { boolSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, textSetting, type ReadSetting } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Theme", label });
 
@@ -32,6 +32,6 @@ export interface SchemeConfig {
   readonly light: string;
 }
 
-export function schemeConfig(get: <T>(definition: SettingDefinition<T>) => T): SchemeConfig {
+export function schemeConfig(get: ReadSetting): SchemeConfig {
   return { auto: get(themeAuto), dark: get(themeDark), light: get(themeLight) };
 }

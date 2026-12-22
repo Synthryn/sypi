@@ -1,4 +1,4 @@
-import { boolSetting, intSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, intSetting, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("grants", "Permissions", {
@@ -328,7 +328,7 @@ export type GrantsConfig = ReturnType<typeof labels.read> & {
   readonly allowForgetAll: boolean;
 };
 
-export function grantsConfig(get: <T>(definition: SettingDefinition<T>) => T): GrantsConfig {
+export function grantsConfig(get: ReadSetting): GrantsConfig {
   return {
     ...labels.read(get),
     listLimit: get(grantsListLimit),

@@ -1,4 +1,5 @@
 import type { RemoteProfilePeerWithTransfer as Peer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import { refusalReason } from "./refusal-reason.ts";
 import { contextSettings } from "../../../../packages/runtime/src/profiles/context-settings.ts";
 import {
   profilePluginSettings,
@@ -22,9 +23,6 @@ const CONFLICT =
   "another client changed this profile; your edits are kept, save again after review";
 const DONE = new Set(["updated", "frozen", "detached"]);
 
-const reasonOf = (error: unknown): string =>
-  error instanceof Error ? error.message : "the runtime refused the request";
-
 const linkOf = (kind: Kind, from: string | undefined): Link =>
   kind === "follow"
     ? { kind: "follow", from: from ?? "" }
@@ -40,6 +38,15 @@ function refusal(result: unknown): string | undefined {
   if (status === "conflict") return CONFLICT;
   if (typeof error === "string") return error;
   return typeof reason === "string" ? reason : `the runtime refused: ${JSON.stringify(status)}`;
+}
+
+async function plain(work: () => Promise<unknown>) {
+  try {
+    await work();
+    return { ok: true } as const;
+  } catch (error) {
+    return { ok: false, reason: refusalReason(error) } as const;
+  }
 }
 
 /** The runtime's profile catalog over the private peer; `active` is the profile it serves now. */
@@ -97,7 +104,7 @@ export function peerProfileEditor(
       const bad = refusal(await work());
       return bad === undefined ? { ok: true, draft: draftOf(id) } : { ok: false, reason: bad };
     } catch (error) {
-      return { ok: false, reason: reasonOf(error) };
+      return { ok: false, reason: refusalReason(error) };
     }
   };
   /** The call of a method this runtime may lack: the refusal says so. */
@@ -133,14 +140,6 @@ export function peerProfileEditor(
           ? peer.freezeFollowedPluginConfiguration(id)
           : peer.detachPluginConfigurationSource(id),
   };
-  const plain = async (work: () => Promise<unknown>) => {
-    try {
-      await work();
-      return { ok: true } as const;
-    } catch (error) {
-      return { ok: false, reason: reasonOf(error) } as const;
-    }
-  };
   const made = async (work: () => Promise<unknown>) => {
     try {
       const result = (await work()) as {
@@ -158,7 +157,7 @@ export function peerProfileEditor(
         profile: { id: result.profile.id, name: result.profile.displayName },
       } as const;
     } catch (error) {
-      return { ok: false, reason: reasonOf(error) } as const;
+      return { ok: false, reason: refusalReason(error) } as const;
     }
   };
   return {
@@ -178,7 +177,7 @@ export function peerProfileEditor(
           return { ok: true, draft: draftOf(id) } as const;
         });
       } catch (error) {
-        return { ok: false, reason: reasonOf(error) };
+        return { ok: false, reason: refusalReason(error) };
       }
     },
     async savedPackages(id) {
@@ -190,7 +189,7 @@ export function peerProfileEditor(
         }));
         return { ok: true, packages: saved };
       } catch (error) {
-        return { ok: false, reason: reasonOf(error) };
+        return { ok: false, reason: refusalReason(error) };
       }
     },
     async bindings() {
@@ -205,7 +204,7 @@ export function peerProfileEditor(
           })),
         };
       } catch (error) {
-        return { ok: false, reason: reasonOf(error) };
+        return { ok: false, reason: refusalReason(error) };
       }
     },
     rename: (id, name) => edit(id, () => peer.updateDraftName(id, name)),
@@ -241,7 +240,10 @@ export function peerProfileEditor(
           return peer.setPluginSettings(id, next, guard);
         };
         return write().catch(async (error: unknown) => {
-          if (!reasonOf(error).includes("read back before editing") || peer.hasUnsavedChanges(id))
+          if (
+            !refusalReason(error).includes("read back before editing") ||
+            peer.hasUnsavedChanges(id)
+          )
             throw error;
           await refreshDraft(peer, id);
           return write();
@@ -258,7 +260,7 @@ export function peerProfileEditor(
           reason: refusal(result) ?? UNAVAILABLE,
         };
       } catch (error) {
-        return { ok: false, conflict: false, reason: reasonOf(error) };
+        return { ok: false, conflict: false, reason: refusalReason(error) };
       }
     },
     async discard(id) {
@@ -267,7 +269,7 @@ export function peerProfileEditor(
         await peer.loadDraft(id);
         return { ok: true, draft: draftOf(id) };
       } catch (error) {
-        return { ok: false, reason: reasonOf(error) };
+        return { ok: false, reason: refusalReason(error) };
       }
     },
     create: (name) => made(() => peer.createProfile(name)),

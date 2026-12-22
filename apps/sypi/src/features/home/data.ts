@@ -2,6 +2,7 @@ import type { HomeConfig } from "../../config/domains/home.ts";
 import type { StatsConfig } from "../../config/domains/stats.ts";
 import type { LibraryControl, LibrarySession } from "../../runtime/control.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
+import { recent } from "../library/order.ts";
 import type { ActivityBook } from "./activity.ts";
 import { todayUsage, type Today } from "./today.ts";
 import type { readWorkspace, WorkspaceInfo } from "./workspace.ts";
@@ -32,11 +33,6 @@ export interface HomeData {
   /** The tip index for this opening; every call moves on by one. */
   nextTip(count: number): number;
 }
-
-const byRecency = (a: { sequence: string }, b: { sequence: string }): number => {
-  const diff = BigInt(b.sequence) - BigInt(a.sequence);
-  return diff > 0n ? 1 : diff < 0n ? -1 : 0;
-};
 
 export function createHomeData(deps: {
   readonly library: () => LibraryControl | undefined;
@@ -113,7 +109,7 @@ export function createHomeData(deps: {
             : session.title;
         const rows = listed
           .filter((session) => !session.archived && session.id !== deps.active())
-          .toSorted(byRecency)
+          .toSorted(recent)
           .map((session): SessionRow => ({
             id: session.id,
             title: named(session),

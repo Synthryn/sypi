@@ -3,7 +3,7 @@ import {
   choiceSetting,
   intSetting,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { PRESETS } from "../../features/statusline/presets.ts";
 import {
@@ -211,9 +211,7 @@ export interface StatuslineConfig extends StatuslineStyleConfig {
   };
 }
 
-export function statuslineConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): StatuslineConfig {
+export function statuslineConfig(get: ReadSetting): StatuslineConfig {
   const preset = PRESETS.find((entry) => entry.id === get(statuslinePreset));
   const style = statuslineStyleConfig(get);
   return {

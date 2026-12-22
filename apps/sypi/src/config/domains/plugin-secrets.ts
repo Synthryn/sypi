@@ -1,4 +1,4 @@
-import { textSetting, type SettingDefinition } from "../registry.ts";
+import { textSetting, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 import { PLUGIN_SETTINGS_SETTINGS } from "./plugin-settings.ts";
 
@@ -62,8 +62,6 @@ export const PLUGIN_SECRETS_SETTINGS = [
 
 export type PluginSecretsConfig = ReturnType<typeof labels.read> & { readonly maskGlyph: string };
 
-export function pluginSecretsConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): PluginSecretsConfig {
+export function pluginSecretsConfig(get: ReadSetting): PluginSecretsConfig {
   return { ...labels.read(get), maskGlyph: get(pluginSecretsMaskGlyph) };
 }

@@ -5,11 +5,10 @@ import { mix } from "../../theme/color.ts";
 import { Slot } from "../../slots/slot.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { curve, scaledMs, useTransition } from "../../ui/motion.ts";
+import { span } from "../launch/timeline.ts";
 
 /** The longest the welcome waits for the terminal to report what it draws. */
 const PROBE_GRACE_MS = 2500;
-const span = (p: number, from: number, to: number): number =>
-  Math.min(1, Math.max(0, (p - from) / (to - from)));
 
 /** The welcome step's animation: on a fixed layout, the title and words fade up and a rule draws out under the title. */
 export interface Intro {

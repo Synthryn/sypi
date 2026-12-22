@@ -1,4 +1,4 @@
-import { boolSetting, choiceSetting, type SettingDefinition } from "../registry.ts";
+import { boolSetting, choiceSetting, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("destinations", "Network destinations", {
@@ -150,9 +150,7 @@ export type DestinationsConfig = ReturnType<typeof labels.read> & {
   readonly showRevision: boolean;
 };
 
-export function destinationsConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): DestinationsConfig {
+export function destinationsConfig(get: ReadSetting): DestinationsConfig {
   return {
     ...labels.read(get),
     defaultMethod: get(destinationsDefaultMethod),

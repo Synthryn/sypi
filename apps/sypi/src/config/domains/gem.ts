@@ -1,4 +1,4 @@
-import { choiceSetting, intSetting, textSetting, type SettingDefinition } from "../registry.ts";
+import { choiceSetting, intSetting, textSetting, type ReadSetting } from "../registry.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Brand mark", label });
 
@@ -58,7 +58,7 @@ export interface GemConfig {
   readonly seam: string;
 }
 
-export function gemConfig(get: <T>(definition: SettingDefinition<T>) => T): GemConfig {
+export function gemConfig(get: ReadSetting): GemConfig {
   return {
     mark: get(gemMark),
     rows: get(gemRows),

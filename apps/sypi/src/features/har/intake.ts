@@ -1,8 +1,8 @@
 import { isAbsolute, basename, relative } from "node:path";
 import type { SypiConfig } from "../../config/schema.ts";
-import { createStore, type Store } from "../../state/create-store.ts";
+import type { Store } from "../../state/create-store.ts";
 import { absolutePath, droppedImagePaths } from "../images/media.ts";
-import { type PasteOutcome } from "../images/intake.ts";
+import { createDrafts, pasteOutcome, type Drafts, type PasteOutcome } from "../images/intake.ts";
 import { fill } from "../../text/template.ts";
 
 /** A HAR capture waiting to go with the next prompt of a session. */
@@ -13,10 +13,8 @@ export interface HarAttachment {
   readonly name: string;
 }
 
-type Drafts = Readonly<Record<string, readonly HarAttachment[]>>;
-
 export interface HarIntake {
-  readonly drafts: Store<Drafts>;
+  readonly drafts: Store<Drafts<HarAttachment>>;
   /**
    * A paste into the composer. `undefined` when it is not a list of `.har` paths (the caller keeps it
    * as text); otherwise resolves once they are attached or refused.
@@ -31,12 +29,8 @@ export interface HarIntake {
 const HAR_EXTENSION: ReadonlySet<string> = new Set(["har"]);
 
 export function createHarIntake(deps: { readonly config: Store<SypiConfig> }): HarIntake {
-  const drafts = createStore<Drafts>({});
+  const { drafts, key, of, add, remove, clear, move } = createDrafts<HarAttachment>();
   let counter = 0;
-  // A render still on the stand-in session keeps naming it after the drafts moved on.
-  const moved = new Map<string, string>();
-  const key = (sessionId: string): string => moved.get(sessionId) ?? sessionId;
-  const of = (sessionId: string): readonly HarAttachment[] => drafts.get()[key(sessionId)] ?? [];
   return {
     drafts,
     paste(sessionId, workspace, pasted) {
@@ -55,28 +49,14 @@ export function createHarIntake(deps: { readonly config: Store<SypiConfig> }): H
           break;
         } else if (!of(sessionId).some((draft) => draft.path === inside)) {
           counter += 1;
-          const draft = { id: `har-${counter}`, path: inside, name: basename(inside) };
-          drafts.set((all) => ({ ...all, [key(sessionId)]: [...of(sessionId), draft] }));
+          add(sessionId, { id: `har-${counter}`, path: inside, name: basename(inside) });
           attached += 1;
         }
       }
-      const outcome: PasteOutcome = {
-        session: key(sessionId),
-        // Only a paste that attached everything leaves the draft; a refused path stays as the text typed.
-        ...(failures.length === 0 && attached > 0 ? { strip: pasted } : {}),
-        ...(failures.length === 0 ? {} : { notice: failures.join(" ") }),
-      };
-      return Promise.resolve(outcome);
+      return Promise.resolve(pasteOutcome(key(sessionId), pasted, attached, failures));
     },
-    remove: (sessionId, id) =>
-      drafts.set((all) => ({ ...all, [key(sessionId)]: of(sessionId).filter((h) => h.id !== id) })),
-    clear: (sessionId) => drafts.set(({ [key(sessionId)]: _gone, ...rest }) => rest),
-    move(from, to) {
-      if (from === to) return;
-      moved.set(from, to);
-      drafts.set(({ [from]: carried = [], ...rest }) =>
-        carried.length === 0 ? rest : { ...rest, [to]: [...(rest[to] ?? []), ...carried] },
-      );
-    },
+    remove,
+    clear,
+    move,
   };
 }

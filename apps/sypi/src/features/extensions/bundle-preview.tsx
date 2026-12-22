@@ -15,6 +15,7 @@ import { capabilitiesForPlugins } from "./capabilities.ts";
 import { CapabilityList } from "./capability-list.tsx";
 import type { Bundles } from "./bundles.ts";
 import { BundleGrid } from "./bundle-views.tsx";
+import { matchesOffer } from "./plugin-rows.tsx";
 
 function BundleCapabilityPane({
   bundles,
@@ -88,9 +89,7 @@ function CustomPluginPicker({ bundles }: { readonly bundles: Bundles }): ReactEl
   if (available.length === 0) return null;
 
   const needle = query.trim().toLowerCase();
-  const matches = available.filter(
-    (offer) => needle === "" || `${offer.id} ${offer.description}`.toLowerCase().includes(needle),
-  );
+  const matches = available.filter((offer) => matchesOffer(offer, needle));
   const badge =
     state.custom.length > 0 ? <Chip tone="accent" text={`${state.custom.length} picked`} /> : null;
 

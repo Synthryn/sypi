@@ -90,7 +90,7 @@ export function diffEdit(before: string, after: string): Edit {
   };
 }
 
-const countLines = (text: string): number => text.split("\n").length;
+export const countLines = (text: string): number => text.split("\n").length;
 
 /** Whether a paste of `text` is big enough for the paste menu. */
 export const pasteMenuOffered = (text: string, config: ComposerConfig): boolean =>

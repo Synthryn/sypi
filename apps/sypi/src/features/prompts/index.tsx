@@ -22,10 +22,10 @@ import {
   expandTemplate,
   findTemplate,
   hasPlaceholders,
-  splitArguments,
   TEMPLATE_NAME,
   type PromptTemplate,
 } from "./templates.ts";
+import { splitArguments } from "../panes/programs.ts";
 import { PromptsSheet } from "./view.tsx";
 import { fill } from "../../text/template.ts";
 

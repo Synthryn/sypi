@@ -1,4 +1,4 @@
-import { intSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, type ReadSetting } from "../registry.ts";
 import { labelSettings } from "./label-table.ts";
 
 const labels = labelSettings("importSheet", "Import sheet", {
@@ -95,9 +95,7 @@ export type ImportSheetConfig = ReturnType<typeof labels.read> & {
   readonly folderRows: number;
 };
 
-export function importSheetConfig(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ImportSheetConfig {
+export function importSheetConfig(get: ReadSetting): ImportSheetConfig {
   return {
     ...labels.read(get),
     previewLines: get(importSheetPreviewLines),

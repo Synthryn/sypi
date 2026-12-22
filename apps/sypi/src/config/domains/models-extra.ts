@@ -5,6 +5,8 @@ import {
   textSetting,
   withEditor,
   type SettingDefinition,
+  type ReadSetting,
+  commaList,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 import { MODELS_CATALOG_SETTINGS, modelsCatalogConfig } from "./models-catalogs.ts";
@@ -357,12 +359,6 @@ export const MODELS_EXTRA_SETTINGS: readonly SettingDefinition[] = [
   ...MODELS_CUSTOM_FILE_SETTINGS,
 ] as readonly SettingDefinition[];
 
-export const list = (value: string): string[] =>
-  value
-    .split(",")
-    .map((part) => part.trim())
-    .filter((part) => part !== "");
-
 export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> &
   ReturnType<typeof modelsCatalogConfig> &
   ReturnType<typeof modelsSignInText> &
@@ -379,20 +375,18 @@ export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> &
     readonly recentKeys: readonly string[];
   };
 
-export const modelsExtraConfig = (
-  get: <T>(definition: SettingDefinition<T>) => T,
-): ModelsExtraConfig => ({
+export const modelsExtraConfig = (get: ReadSetting): ModelsExtraConfig => ({
   ...textValues(EXTRA_TEXT, get),
   ...modelsCatalogConfig(get),
   ...modelsSignInText(get),
   ...modelTuningConfig(get),
   ...modelFallbackConfig(get),
   ...modelsCustomFileConfig(get),
-  providerOrder: list(get(modelsProviderOrder)),
-  hidden: list(get(modelsHidden)),
-  disabledProviders: list(get(modelsDisabledProviders)),
-  cycleOrder: list(get(modelsCycleOrder)) as ModelRole[],
+  providerOrder: commaList(get(modelsProviderOrder)),
+  hidden: commaList(get(modelsHidden)),
+  disabledProviders: commaList(get(modelsDisabledProviders)),
+  cycleOrder: commaList(get(modelsCycleOrder)) as ModelRole[],
   cycleFavourites: get(modelsCycleFavourites),
   maxResults: get(modelsMaxResults),
-  recentKeys: list(get(modelsRecent)),
+  recentKeys: commaList(get(modelsRecent)),
 });

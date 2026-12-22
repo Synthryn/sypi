@@ -1,4 +1,4 @@
-import { sensitive, textSetting, type SettingDefinition } from "../registry.ts";
+import { sensitive, textSetting, type SettingDefinition, type ReadSetting } from "../registry.ts";
 
 export const LOADING_LABEL = [
   "Loading text",
@@ -29,7 +29,7 @@ export function labelSettings<const K extends string>(
   ) as Record<K, SettingDefinition<string>>;
   return {
     list: Object.values<SettingDefinition<string>>(defs),
-    read: (get: <T>(definition: SettingDefinition<T>) => T) =>
+    read: (get: ReadSetting) =>
       Object.fromEntries(keys.map((key) => [key, get(defs[key])])) as Record<K, string>,
   };
 }

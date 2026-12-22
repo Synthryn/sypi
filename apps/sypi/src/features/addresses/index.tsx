@@ -26,19 +26,13 @@ export function addressesFeature(deps: { readonly control: RuntimeControl }): Fe
         viewed.set({ address, phase: "loading", text: "", reason: "" });
         const result = await deps.control.readAddress(address);
         if (mine !== reading || viewed.get() === undefined) return { ok: true as const };
-        viewed.set(
-          result.ok
-            ? { address, phase: "done", text: result.text, reason: "" }
-            : {
-                address,
-                phase: "failed",
-                text: "",
-                reason: fill(ui.notFound, { reason: result.reason }),
-              },
-        );
-        return result.ok
-          ? { ok: true as const }
-          : { ok: false as const, reason: fill(ui.notFound, { reason: result.reason }) };
+        if (!result.ok) {
+          const reason = fill(ui.notFound, { reason: result.reason });
+          viewed.set({ address, phase: "failed", text: "", reason });
+          return { ok: false as const, reason };
+        }
+        viewed.set({ address, phase: "done", text: result.text, reason: "" });
+        return { ok: true as const };
       }
 
       const registration = slots.register({

@@ -1,4 +1,4 @@
-import { boolSetting, sensitive, type SettingDefinition } from "../registry.ts";
+import { boolSetting, sensitive, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const UI = { tab: "Behaviour", group: "Privacy" } as const;
@@ -49,7 +49,7 @@ export type PrivacyConfig = TextValues<typeof PRIVACY_TEXT> & {
   readonly offline: boolean;
 };
 
-export function privacyConfig(get: <T>(definition: SettingDefinition<T>) => T): PrivacyConfig {
+export function privacyConfig(get: ReadSetting): PrivacyConfig {
   return {
     ...textValues(PRIVACY_TEXT, get),
     private: get(sessionPrivate),

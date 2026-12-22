@@ -4,7 +4,7 @@ import {
   intSetting,
   sensitive,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 
 const knob = { tab: "Runtime", scopes: ["global"], hot: false } as const;
@@ -124,9 +124,7 @@ export const TURN_GUARD_SETTINGS = [
 ] as const;
 
 /** The turn-guard fields of the runtime's `--tuning` argument. */
-export function turnGuardTuning(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): Record<string, unknown> {
+export function turnGuardTuning(get: ReadSetting): Record<string, unknown> {
   return {
     loopGuard: get(loopGuard),
     loopGuardReasoning: get(loopGuardReasoning),

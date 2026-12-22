@@ -6,7 +6,7 @@ import type { Store } from "../../state/create-store.ts";
 import type { Entities } from "../../state/entities.ts";
 
 /** How many messages the person wrote in `sessionId`; a session of notices alone has none. */
-export function userMessages(entities: Entities, sessionId: string): number {
+export function userMessageCount(entities: Entities, sessionId: string): number {
   return (entities.sessions[sessionId]?.messageIds ?? []).filter(
     (id) => entities.messages[id]?.role === "user",
   ).length;
@@ -46,7 +46,7 @@ export function exitResumeHint(deps: {
   if (!deps.config.get().quit.printResume) return undefined;
   return resumeHint({
     id: activeSessionId,
-    userMessages: userMessages(entities, activeSessionId ?? ""),
+    userMessages: userMessageCount(entities, activeSessionId ?? ""),
     private: deps.config.get().privacy.private,
     workspace: deps.workspace,
     cwd: realpathSync(process.cwd()),

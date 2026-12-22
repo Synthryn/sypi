@@ -5,7 +5,7 @@ import {
   objectSetting,
   sensitive,
   textSetting,
-  type SettingDefinition,
+  type ReadSetting,
 } from "../registry.ts";
 import { isRecord } from "../files.ts";
 import { commandSafetyTuning } from "./command-safety.ts";
@@ -335,9 +335,7 @@ export const RUNTIME_LIMIT_SETTINGS = [
 const names = (value: string) => value.split(",").filter((entry) => entry !== "");
 
 /** The limits and tool choices the runtime is launched with, as its `--tuning` argument reads them. */
-export function runtimeTuning(
-  get: <T>(definition: SettingDefinition<T>) => T,
-): Record<string, unknown> {
+export function runtimeTuning(get: ReadSetting): Record<string, unknown> {
   return {
     commandTimeoutSeconds: get(commandTimeoutSeconds),
     commandIdleSeconds: get(commandIdleSeconds),
@@ -373,7 +371,7 @@ export function runtimeTuning(
 }
 
 /** The command reviewer to launch the runtime with; undefined unless provider, model and credential are all set. */
-export function commandReviewer(get: <T>(definition: SettingDefinition<T>) => T) {
+export function commandReviewer(get: ReadSetting) {
   const provider = get(reviewerProvider);
   const model = get(reviewerModel);
   const credential = get(reviewerCredential);

@@ -1,4 +1,4 @@
-import { intSetting, type SettingDefinition } from "../registry.ts";
+import { intSetting, type ReadSetting } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Split view", label });
@@ -138,7 +138,7 @@ export type SplitConfig = TextValues<typeof TEXT> & {
   readonly listLimit: number;
 };
 
-export function splitConfig(get: <T>(definition: SettingDefinition<T>) => T): SplitConfig {
+export function splitConfig(get: ReadSetting): SplitConfig {
   return {
     ...textValues(TEXT, get),
     minColumns: get(splitMinColumns),
