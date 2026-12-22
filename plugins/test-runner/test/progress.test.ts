@@ -1,37 +1,76 @@
-import { afterAll, describe, expect, it } from "vitest";
-import { CALC, GREEN, harness, makeWorkspace, SLOW, sleep } from "./helpers.ts";
+import { setImmediate, setTimeout as pause } from "node:timers/promises";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CALC, GREEN, GROUPED, harness, makeWorkspace, SLOW, type Workspace } from "./helpers.ts";
 
-const slow = makeWorkspace({ "slow.test.js": SLOW });
-afterAll(() => slow.remove());
+let slow: Workspace;
+beforeEach(() => {
+  slow = makeWorkspace({ "slow.test.js": SLOW });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  slow.remove();
+});
+
+/** The product's deadlines and progress ticks pass only when a test advances them. */
+const fakeTime = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+/** Lets the run go on until `done`, one progress tick of fake time per real poll. */
+const tickUntil = async (done: () => boolean, stepMs = 1000) => {
+  while (!done()) {
+    await vi.advanceTimersByTimeAsync(stepMs);
+    // node:timers/promises stays real, so the child process gets time to report.
+    await pause(10);
+  }
+};
+const statuses = (app: ReturnType<typeof harness>) =>
+  app.published.map((p) => (p.view.root.children[0] as { text: string }).text);
+const release = (workspace: Workspace) => workspace.write("release", "");
+/** Waits until the run has counted the two quick tests. */
+const twoPassed = async (app: ReturnType<typeof harness>) => {
+  for (;;) {
+    await app.command("");
+    if (app.panelText().includes("2 passed")) return;
+    await pause(10);
+  }
+};
 
 describe("a run that takes a while", () => {
   it("refreshes the panel with the tests finished so far, every progressSeconds", async () => {
+    fakeTime();
     const app = harness(slow, { progressSeconds: 1 });
-    const result = await app.invoke({});
-    expect(result["passed"]).toBe(3);
-    const during = app.published.length;
-    expect(during).toBeGreaterThanOrEqual(3);
-    const running = app.published.map((p) => (p.view.root.children[0] as { text: string }).text);
-    expect(
-      running.some((text) =>
-        /Running node \(all tests\) for \d+ s: 2 passed, 0 failed/u.test(text),
-      ),
-    ).toBe(true);
+    const call = app.invoke({}, 100_000_000);
+    const running = /Running node \(all tests\) for \d+ s: 2 passed, 0 failed/u;
+    await tickUntil(
+      () => app.published.length >= 2 && statuses(app).some((text) => running.test(text)),
+    );
+    release(slow);
+    expect((await call)["passed"]).toBe(3);
+    expect(app.published.length).toBeGreaterThanOrEqual(3);
     // The last publish is the finished run.
     expect(app.panelText()).toMatch(/^✓ node: 3 passed/u);
   }, 20_000);
 
   it("a longer progressSeconds means no refresh before the run ends, so no panel at all for the tool", async () => {
+    fakeTime();
     const calm = harness(slow, { progressSeconds: 30 });
-    await calm.invoke({});
+    const call = calm.invoke({});
+    await tickUntil(() => vi.getTimerCount() > 0, 0);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(calm.published).toHaveLength(0);
+    release(slow);
+    await call;
     expect(calm.published).toHaveLength(0);
   }, 20_000);
 
   it("a call that cannot wait long enough says the run is going and a second call waits for it", async () => {
+    fakeTime();
     const app = harness(slow);
-    const early = await app.invoke({}, 4000);
+    let returned = false;
+    const call = app.invoke({}, 4000).finally(() => (returned = true));
+    await tickUntil(() => returned);
+    const early = await call;
     expect(early["running"]).toBe(true);
     expect(early["summary"]).toMatch(/still going after \d+ s\. Call tests\.run again/u);
+    release(slow);
     const second = await app.invoke({});
     expect([second["running"], second["passed"]]).toEqual([false, 3]);
   }, 20_000);
@@ -39,9 +78,9 @@ describe("a run that takes a while", () => {
   it("refuses a different run while one is going", async () => {
     const app = harness(slow);
     const first = app.invoke({});
-    await sleep(300);
     const other = await app.invoke({ name: "one" });
     expect(other["summary"]).toMatch(/^Not run: A run is already going \(all tests\)/u);
+    release(slow);
     expect((await first)["passed"]).toBe(3);
   }, 20_000);
 
@@ -57,8 +96,9 @@ describe("a run that takes a while", () => {
   it("stops when the call is cancelled", async () => {
     const app = harness(slow);
     const controller = new AbortController();
-    const call = app.invoke({}, 60_000, controller.signal);
-    await sleep(400);
+    const call = app.invoke({}, 600_000, controller.signal);
+    // The fake host answers in microtasks, so the run is going after one turn.
+    await setImmediate();
     controller.abort();
     const result = await call;
     expect(result["summary"]).toMatch(/\(stopped\)$/u);
@@ -68,26 +108,19 @@ describe("a run that takes a while", () => {
 
 describe("progress counts", () => {
   it("count tests, not the suites that hold them", async () => {
-    const grouped = makeWorkspace({
-      "g.test.js": `const test = require("node:test");
-test.describe("group", () => {
-  test.it("a", () => {});
-  test.it("b", () => {});
-});
-test("slow", async () => { await new Promise((resolve) => setTimeout(resolve, 2500)); });
-`,
-    });
+    const grouped = makeWorkspace({ "g.test.js": GROUPED });
     try {
+      fakeTime();
       const app = harness(grouped);
-      const result = await app.invoke({});
-      expect(result.passed).toBe(3);
-      const texts = app.published.map((p) => (p.view.root.children[0] as { text: string }).text);
-      expect(texts.some((text) => text.endsWith("2 passed, 0 failed, 0 skipped so far"))).toBe(
-        true,
+      const call = app.invoke({}, 100_000_000);
+      await tickUntil(() =>
+        statuses(app).some((text) => text.endsWith("2 passed, 0 failed, 0 skipped so far")),
       );
-      expect(texts.some((text) => text.includes("3 passed, 0 failed, 0 skipped so far"))).toBe(
-        false,
-      );
+      release(grouped);
+      expect((await call).passed).toBe(3);
+      expect(
+        statuses(app).some((text) => text.includes("3 passed, 0 failed, 0 skipped so far")),
+      ).toBe(false);
     } finally {
       grouped.remove();
     }
@@ -96,13 +129,19 @@ test("slow", async () => { await new Promise((resolve) => setTimeout(resolve, 25
 
 describe("the panel", () => {
   it("/tests waits within its deadline, then Refresh waits for the rest", async () => {
+    fakeTime();
     const app = harness(slow);
-    const started = await app.command("all", 4000);
+    const command = app.command("all", 4000);
+    await twoPassed(app);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const started = await command;
     expect(started.status).toMatch(/^Running node \(all tests\); press Refresh/u);
     expect(app.panelText()).toMatch(/Running node.*2 passed/su);
     expect(app.panelText()).toContain("[Stop the run]");
     expect(app.panelText()).not.toContain("[Run all tests]");
-    const refreshed = await app.press("refresh");
+    const refresh = app.press("refresh");
+    release(slow);
+    const refreshed = await refresh;
     expect(refreshed.status).toBe(
       "✓ node: 3 passed in " + /\d+\.\d+ s/u.exec(app.panelText())?.[0],
     );
@@ -110,8 +149,12 @@ describe("the panel", () => {
   }, 20_000);
 
   it("Stop ends the run and the panel says so", async () => {
+    fakeTime();
     const app = harness(slow);
-    await app.command("all", 4000);
+    const command = app.command("all", 4000);
+    await twoPassed(app);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await command;
     const stopped = await app.press("stop");
     expect(stopped.status).toBe("Stopped the run.");
     expect(app.panelText()).toContain("✗ node: 2 passed");

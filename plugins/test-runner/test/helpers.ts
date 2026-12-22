@@ -135,12 +135,12 @@ export function harness(
     },
     invoke: async (
       input: unknown,
-      remainingMs = 60_000,
+      remainingMs = 600_000,
       signal: AbortSignal = new AbortController().signal,
     ): Promise<Result> =>
       (await app.invoke("occ", scope(), input as never, remainingMs, signal)) as unknown as Result,
-    command: (text: string, remainingMs = 10_000) => app.command("occ", scope(), text, remainingMs),
-    press: (nodeId: string, remainingMs = 30_000) =>
+    command: (text: string, remainingMs = 600_000) => app.command("occ", scope(), text, remainingMs),
+    press: (nodeId: string, remainingMs = 600_000) =>
       app.action({
         instanceId: "instance",
         invocationId: "inv",
@@ -169,10 +169,20 @@ export function harness(
   };
 }
 
-/** Two quick tests, then one that takes a while: progress shows two passed before the end. */
+const HOLD = `const fs = require("node:fs");
+  while (!fs.existsSync("release") && fs.existsSync(__filename))
+    await new Promise((resolve) => setTimeout(resolve, 20));`;
+/** Two quick tests, then one that runs until the workspace gets a `release` file. */
 export const SLOW = `const test = require("node:test");
 test("one", () => {});
 test("two", () => {});
-test("slow", async () => { await new Promise((resolve) => setTimeout(resolve, 2500)); });
+test("slow", async () => { ${HOLD} });
 `;
-export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The same, with the quick tests in a suite. */
+export const GROUPED = `const test = require("node:test");
+test.describe("group", () => {
+  test.it("a", () => {});
+  test.it("b", () => {});
+});
+test("slow", async () => { ${HOLD} });
+`;
