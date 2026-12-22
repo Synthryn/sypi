@@ -1,8 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   encodeRpcNotification,
   encodeRpcRequest,
@@ -578,7 +579,29 @@ it("selected MCP tool dispatch preserves admitted authority and exact binding", 
   }
 });
 
-it("selected MCP tool exchange retains consumed completion and bounds notification floods", async () => {
+it.each([
+  "permit",
+  "tool-error",
+  "list-changed",
+  "accepted-cancel",
+  "unread-cancel",
+  "accepted-send-rejection",
+  "accepted-timeout",
+  "send-failure",
+  "late-revocation",
+  "late-cancel",
+  "authority-cancel",
+  "authority-unavailable",
+  "notification-abort",
+  "notification-overflow",
+  "arbitrary-object",
+  "non-object",
+  "rpc-error",
+  "bad-content",
+  "bad-structured",
+  "bad-is-error",
+  "bad-resource",
+] as const)("selected MCP tool exchange retains consumed completion: %s", async (mode) => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-exchange-"));
   mkdirSync(join(directory, "workspace"));
   const journal = await openJournal(join(directory, "journal.sqlite"));
@@ -610,517 +633,503 @@ it("selected MCP tool exchange retains consumed completion and bounds notificati
     structuredContent: { retained: true },
     extension: { retained: true },
   };
-  const modes = [
-    "permit",
-    "tool-error",
-    "list-changed",
-    "accepted-cancel",
-    "unread-cancel",
-    "accepted-send-rejection",
-    "accepted-timeout",
-    "send-failure",
-    "late-revocation",
-    "late-cancel",
-    "authority-cancel",
-    "authority-unavailable",
-    "notification-abort",
-    "notification-overflow",
-    "arbitrary-object",
-    "non-object",
-    "rpc-error",
-    "bad-content",
-    "bad-structured",
-    "bad-is-error",
-    "bad-resource",
-  ] as const;
+  if (mode === "accepted-timeout") {
+    // The deadline passes only at the barrier below, never because the machine is slow.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.spyOn(performance, "now").mockReturnValue(performance.now());
+  }
   try {
-    for (const mode of modes) {
-      const controller = new AbortController();
-      let invocationAuthority = true;
-      const catalogue = new CurrentMcpCatalogue("tools");
-      let effects = 0;
-      let sentParameters: unknown;
-      let requests = 0;
-      let closed = false;
-      let closeCount = 0;
-      let flood = false;
-      let floodFrames = 0;
-      let replyQueued = false;
-      let replyDelivered = false;
-      let afterReply = false;
-      let resolveSend: (() => void) | undefined;
-      let rejectSend: ((reason: Error) => void) | undefined;
-      const frames: Uint8Array[] = [];
-      let receiver: ((frame: Uint8Array) => void) | undefined;
-      let rejectReceiver: ((reason: Error) => void) | undefined;
-      const push = (frame: Uint8Array) => {
-        if (receiver) {
-          const deliver = receiver;
-          receiver = undefined;
-          rejectReceiver = undefined;
-          if (replyQueued) replyDelivered = true;
-          deliver(frame);
-        } else frames.push(frame);
-      };
-      const notification = encodeRpcNotification("notifications/progress", { progress: 1 });
-      const transport: CurrentMcpTransport = {
-        send: (frame) => {
-          const call = parseRpcEnvelope(frame);
-          if (call.kind !== "request") return Promise.resolve();
-          if (call.method === "initialize")
-            push(
-              encodeRpcResponse(call.id, {
-                result: {
-                  protocolVersion: "2025-11-25",
-                  serverInfo: { name: "synthetic", version: "1" },
-                  capabilities: { tools: { listChanged: true } },
-                },
-              }),
-            );
-          if (call.method === "tools/list")
-            push(
-              encodeRpcResponse(call.id, {
-                result: {
-                  tools: [{ name: "echo", inputSchema: { type: "object" } }],
-                },
-              }),
-            );
-          if (call.method !== "tools/call") return Promise.resolve();
-          effects++;
-          sentParameters = call.params;
-          if (mode === "send-failure") return Promise.reject(new Error("send failed before reply"));
-          if (mode === "notification-abort" || mode === "notification-overflow") {
-            flood = true;
-            push(notification);
-            if (mode === "notification-abort") {
-              // The reader must yield to this abort rather than exhaust the finite sentinel.
-              void yieldToEventLoop().then(() => {
-                if (!closed) controller.abort();
-                return undefined;
-              });
-            }
-            return Promise.resolve();
-          }
-          let value: ControlValue = mode === "tool-error" ? { ...valid, isError: true } : valid;
-          if (mode === "arbitrary-object") value = { arbitrary: true };
-          if (mode === "non-object") value = "safe";
-          if (mode === "bad-content") value = { content: [{ type: "image", data: "AA==" }] };
-          if (mode === "bad-structured") value = { content: [], structuredContent: [] };
-          if (mode === "bad-is-error") value = { content: [], isError: "false" };
-          if (mode === "bad-resource")
-            value = { content: [{ type: "resource", resource: { uri: "file:///safe" } }] };
-          const send = new Promise<void>((resolve, reject) => {
-            resolveSend = resolve;
-            rejectSend = reject;
-          });
-          if (mode === "unread-cancel") controller.abort();
-          replyQueued = true;
+    const controller = new AbortController();
+    let invocationAuthority = true;
+    const catalogue = new CurrentMcpCatalogue("tools");
+    let effects = 0;
+    let sentParameters: unknown;
+    let requests = 0;
+    let closed = false;
+    let closeCount = 0;
+    let flood = false;
+    let floodFrames = 0;
+    let replyQueued = false;
+    let replyDelivered = false;
+    let afterReply = false;
+    let resolveSend: (() => void) | undefined;
+    let rejectSend: ((reason: Error) => void) | undefined;
+    const frames: Uint8Array[] = [];
+    let receiver: ((frame: Uint8Array) => void) | undefined;
+    let rejectReceiver: ((reason: Error) => void) | undefined;
+    const push = (frame: Uint8Array) => {
+      if (receiver) {
+        const deliver = receiver;
+        receiver = undefined;
+        rejectReceiver = undefined;
+        if (replyQueued) replyDelivered = true;
+        deliver(frame);
+      } else frames.push(frame);
+    };
+    const notification = encodeRpcNotification("notifications/progress", { progress: 1 });
+    const transport: CurrentMcpTransport = {
+      send: (frame) => {
+        const call = parseRpcEnvelope(frame);
+        if (call.kind !== "request") return Promise.resolve();
+        if (call.method === "initialize")
           push(
-            encodeRpcResponse(
-              call.id,
-              mode === "rpc-error"
-                ? { error: { code: -32603, message: "unknown tool outcome" } }
-                : { result: value },
-            ),
+            encodeRpcResponse(call.id, {
+              result: {
+                protocolVersion: "2025-11-25",
+                serverInfo: { name: "synthetic", version: "1" },
+                capabilities: { tools: { listChanged: true } },
+              },
+            }),
           );
-          if (mode === "unread-cancel") resolveSend?.();
-          return send;
+        if (call.method === "tools/list")
+          push(
+            encodeRpcResponse(call.id, {
+              result: {
+                tools: [{ name: "echo", inputSchema: { type: "object" } }],
+              },
+            }),
+          );
+        if (call.method !== "tools/call") return Promise.resolve();
+        effects++;
+        sentParameters = call.params;
+        if (mode === "send-failure") return Promise.reject(new Error("send failed before reply"));
+        if (mode === "notification-abort" || mode === "notification-overflow") {
+          flood = true;
+          push(notification);
+          if (mode === "notification-abort") {
+            // The reader must yield to this abort rather than exhaust the finite sentinel.
+            void yieldToEventLoop().then(() => {
+              if (!closed) controller.abort();
+              return undefined;
+            });
+          }
+          return Promise.resolve();
+        }
+        let value: ControlValue = mode === "tool-error" ? { ...valid, isError: true } : valid;
+        if (mode === "arbitrary-object") value = { arbitrary: true };
+        if (mode === "non-object") value = "safe";
+        if (mode === "bad-content") value = { content: [{ type: "image", data: "AA==" }] };
+        if (mode === "bad-structured") value = { content: [], structuredContent: [] };
+        if (mode === "bad-is-error") value = { content: [], isError: "false" };
+        if (mode === "bad-resource")
+          value = { content: [{ type: "resource", resource: { uri: "file:///safe" } }] };
+        const send = new Promise<void>((resolve, reject) => {
+          resolveSend = resolve;
+          rejectSend = reject;
+        });
+        if (mode === "unread-cancel") controller.abort();
+        replyQueued = true;
+        push(
+          encodeRpcResponse(
+            call.id,
+            mode === "rpc-error"
+              ? { error: { code: -32603, message: "unknown tool outcome" } }
+              : { result: value },
+          ),
+        );
+        if (mode === "unread-cancel") resolveSend?.();
+        return send;
+      },
+      receive: () => {
+        if (closed) return Promise.reject(new Error("closed"));
+        if (replyDelivered && !afterReply) {
+          // A subsequent receive is a barrier after production reply consumption.
+          afterReply = true;
+          if (mode === "accepted-cancel") controller.abort();
+          if (mode === "accepted-send-rejection") rejectSend?.(new Error("late send failure"));
+          if (mode === "list-changed") {
+            frames.push(encodeRpcNotification("notifications/tools/list_changed"));
+          } else if (mode === "accepted-timeout") vi.advanceTimersByTime(100);
+          else resolveSend?.();
+        } else if (afterReply && mode === "list-changed") {
+          // The invalidation has now also been consumed before send settles.
+          resolveSend?.();
+        }
+        if (closed) return Promise.reject(new Error("closed"));
+        const frame = frames.shift();
+        if (frame) {
+          if (replyQueued && !replyDelivered) replyDelivered = true;
+          return Promise.resolve(frame);
+        }
+        if (flood) {
+          if (++floodFrames > 300) return Promise.reject(new Error("finite flood sentinel"));
+          return Promise.resolve(notification);
+        }
+        return new Promise((resolve, reject) => {
+          receiver = resolve;
+          rejectReceiver = reject;
+        });
+      },
+      close: () => {
+        closeCount++;
+        closed = true;
+        rejectReceiver?.(new Error("closed"));
+        rejectSend?.(new Error("closed"));
+        receiver = undefined;
+        rejectReceiver = undefined;
+      },
+    };
+    try {
+      const [entry] = await catalogue.enable({
+        source: "server",
+        context: "workspace",
+        account: "synthetic",
+        version: "1",
+        generation: "1",
+        enabled: true,
+        signal: new AbortController().signal,
+        ...(mode === "accepted-timeout" ? { timeoutMs: 100 } : {}),
+        isCurrentAuthority: () => true,
+        createTransport: () => transport,
+      });
+      if (!entry) throw new Error("missing tool");
+      const submitted = await createClientSubmitHandler({
+        runtime,
+        trusted: {
+          identity: { ...identity, sessionId: mode },
+          clientId: "client",
+          execution,
         },
-        receive: () => {
-          if (closed) return Promise.reject(new Error("closed"));
-          if (replyDelivered && !afterReply) {
-            // A subsequent receive is a barrier after production reply consumption.
-            afterReply = true;
-            if (mode === "accepted-cancel") controller.abort();
-            if (mode === "accepted-send-rejection") rejectSend?.(new Error("late send failure"));
-            if (mode === "list-changed") {
-              frames.push(encodeRpcNotification("notifications/tools/list_changed"));
-            } else if (mode !== "accepted-timeout") resolveSend?.();
-          } else if (afterReply && mode === "list-changed") {
-            // The invalidation has now also been consumed before send settles.
-            resolveSend?.();
-          }
-          if (closed) return Promise.reject(new Error("closed"));
-          const frame = frames.shift();
-          if (frame) {
-            if (replyQueued && !replyDelivered) replyDelivered = true;
-            return Promise.resolve(frame);
-          }
-          if (flood) {
-            if (++floodFrames > 300) return Promise.reject(new Error("finite flood sentinel"));
-            return Promise.resolve(notification);
-          }
-          return new Promise((resolve, reject) => {
-            receiver = resolve;
-            rejectReceiver = reject;
-          });
-        },
-        close: () => {
-          closeCount++;
-          closed = true;
-          rejectReceiver?.(new Error("closed"));
-          rejectSend?.(new Error("closed"));
-          receiver = undefined;
-          rejectReceiver = undefined;
+      })(submitFrame(mode, "Use selected echo"));
+      if (!submitted.admitted) throw new Error("missing admission");
+      const admitted = await startAdmitted(journal, submitted.admitted);
+      const binding: SelectedMcpTool = {
+        alias: "selected_echo",
+        catalogue,
+        entry,
+        execution: admitted.execution,
+        authorizeInvocation: () => {
+          if (afterReply && mode === "authority-cancel") controller.abort();
+          if (afterReply && mode === "authority-unavailable")
+            throw new Error("authority unavailable");
+          return invocationAuthority;
         },
       };
-      try {
-        const [entry] = await catalogue.enable({
-          source: "server",
-          context: "workspace",
-          account: "synthetic",
-          version: "1",
-          generation: "1",
-          enabled: true,
-          signal: new AbortController().signal,
-          ...(mode === "accepted-timeout" ? { timeoutMs: 100 } : {}),
-          isCurrentAuthority: () => true,
-          createTransport: () => transport,
-        });
-        if (!entry) throw new Error("missing tool");
-        const submitted = await createClientSubmitHandler({
-          runtime,
-          trusted: {
-            identity: { ...identity, sessionId: mode },
-            clientId: "client",
-            execution,
-          },
-        })(submitFrame(mode, "Use selected echo"));
-        if (!submitted.admitted) throw new Error("missing admission");
-        const admitted = await startAdmitted(journal, submitted.admitted);
-        const binding: SelectedMcpTool = {
-          alias: "selected_echo",
-          catalogue,
-          entry,
-          execution: admitted.execution,
-          authorizeInvocation: () => {
-            if (afterReply && mode === "authority-cancel") controller.abort();
-            if (afterReply && mode === "authority-unavailable")
-              throw new Error("authority unavailable");
-            return invocationAuthority;
-          },
-        };
-        const selectedJournal = {
-          ...journal,
-          recordResult: async (...args: Parameters<typeof journal.recordResult>) => {
-            const receipt = await journal.recordResult(...args);
-            if (args[1] === "call") {
-              if (mode === "late-revocation") invocationAuthority = false;
-              if (mode === "late-cancel") controller.abort();
-            }
-            return receipt;
-          },
-        };
-        const invoke = () =>
-          runAdmittedResponsesFileLoop({
-            admitted,
-            journal: selectedJournal,
-            signal: controller.signal,
-            selection: { accountId: "synthetic", apiKey: "dummy", model: "synthetic" },
-            mcpTools: [binding],
-            maxModelRequests: 2,
-            fetcher: async () =>
-              ++requests === 1
-                ? syntheticResponse("first", [
-                    {
-                      id: "item",
-                      type: "function_call",
-                      call_id: "call",
-                      name: "selected_echo",
-                      arguments: '{"text":"safe"}',
-                    },
-                  ])
-                : syntheticResponse("second", [
-                    {
-                      id: "answer",
-                      type: "message",
-                      role: "assistant",
-                      content: [{ type: "output_text", text: "done" }],
-                    },
-                  ]),
-          });
-        const result = await invoke();
-        const projected = mode === "permit" || mode === "tool-error";
-        const known =
-          projected ||
-          mode === "list-changed" ||
-          mode === "accepted-cancel" ||
-          mode === "accepted-send-rejection" ||
-          mode === "accepted-timeout" ||
-          mode === "late-revocation" ||
-          mode === "late-cancel" ||
-          mode === "authority-cancel" ||
-          mode === "authority-unavailable";
-        expect(result.status).toBe(projected ? "completed" : "reconciliation-required");
-        expect(requests).toBe(projected ? 2 : 1);
-        expect(effects).toBe(1);
-        const recorded = await journal.readSubmission(admitted.admission.scope);
-        const effect = recorded?.effects.find((receipt) => receipt.effectId === "call");
-        expect(effect?.outcome === "completed").toBe(known);
-        expect(effect?.recovery === "outcome-unknown").toBe(!known);
-        expect(result.toolResults).toEqual(
-          projected
-            ? [
-                {
-                  callId: "call",
-                  result: {
-                    status: "completed",
-                    operation: "mcp-tool",
-                    value: mode === "tool-error" ? { ...valid, isError: true } : valid,
+      const selectedJournal = {
+        ...journal,
+        recordResult: async (...args: Parameters<typeof journal.recordResult>) => {
+          const receipt = await journal.recordResult(...args);
+          if (args[1] === "call") {
+            if (mode === "late-revocation") invocationAuthority = false;
+            if (mode === "late-cancel") controller.abort();
+          }
+          return receipt;
+        },
+      };
+      const invoke = () =>
+        runAdmittedResponsesFileLoop({
+          admitted,
+          journal: selectedJournal,
+          signal: controller.signal,
+          selection: { accountId: "synthetic", apiKey: "dummy", model: "synthetic" },
+          mcpTools: [binding],
+          maxModelRequests: 2,
+          fetcher: async () =>
+            ++requests === 1
+              ? syntheticResponse("first", [
+                  {
+                    id: "item",
+                    type: "function_call",
+                    call_id: "call",
+                    name: "selected_echo",
+                    arguments: '{"text":"safe"}',
                   },
+                ])
+              : syntheticResponse("second", [
+                  {
+                    id: "answer",
+                    type: "message",
+                    role: "assistant",
+                    content: [{ type: "output_text", text: "done" }],
+                  },
+                ]),
+        });
+      const result = await invoke();
+      const projected = mode === "permit" || mode === "tool-error";
+      const known =
+        projected ||
+        mode === "list-changed" ||
+        mode === "accepted-cancel" ||
+        mode === "accepted-send-rejection" ||
+        mode === "accepted-timeout" ||
+        mode === "late-revocation" ||
+        mode === "late-cancel" ||
+        mode === "authority-cancel" ||
+        mode === "authority-unavailable";
+      expect(result.status).toBe(projected ? "completed" : "reconciliation-required");
+      expect(requests).toBe(projected ? 2 : 1);
+      expect(effects).toBe(1);
+      const recorded = await journal.readSubmission(admitted.admission.scope);
+      const effect = recorded?.effects.find((receipt) => receipt.effectId === "call");
+      expect(effect?.outcome === "completed").toBe(known);
+      expect(effect?.recovery === "outcome-unknown").toBe(!known);
+      expect(result.toolResults).toEqual(
+        projected
+          ? [
+              {
+                callId: "call",
+                result: {
+                  status: "completed",
+                  operation: "mcp-tool",
+                  value: mode === "tool-error" ? { ...valid, isError: true } : valid,
                 },
-              ]
-            : [],
-        );
-        expect(sentParameters).toEqual({ name: "echo", arguments: { text: "safe" } });
-        expect(await invoke()).toBe(result);
-        expect(effects).toBe(1);
-        const cancelled =
-          mode === "accepted-cancel" ||
-          mode === "unread-cancel" ||
-          mode === "late-cancel" ||
-          mode === "authority-cancel" ||
-          mode === "notification-abort";
-        expect(controller.signal.aborted).toBe(cancelled);
-        expect(floodFrames > 0).toBe(
-          mode === "notification-abort" || mode === "notification-overflow",
-        );
-        expect(floodFrames).toBeLessThan(mode === "notification-abort" ? 256 : 300);
-      } finally {
-        catalogue.disable();
-        expect(closed).toBe(true);
-        expect(closeCount).toBe(1);
-        expect(receiver).toBeUndefined();
-        expect(rejectReceiver).toBeUndefined();
-      }
+              },
+            ]
+          : [],
+      );
+      expect(sentParameters).toEqual({ name: "echo", arguments: { text: "safe" } });
+      expect(await invoke()).toBe(result);
+      expect(effects).toBe(1);
+      const cancelled =
+        mode === "accepted-cancel" ||
+        mode === "unread-cancel" ||
+        mode === "late-cancel" ||
+        mode === "authority-cancel" ||
+        mode === "notification-abort";
+      expect(controller.signal.aborted).toBe(cancelled);
+      expect(floodFrames > 0).toBe(
+        mode === "notification-abort" || mode === "notification-overflow",
+      );
+      expect(floodFrames).toBeLessThan(mode === "notification-abort" ? 256 : 300);
+    } finally {
+      catalogue.disable();
+      expect(closed).toBe(true);
+      expect(closeCount).toBe(1);
+      expect(receiver).toBeUndefined();
+      expect(rejectReceiver).toBeUndefined();
     }
   } finally {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     await journal.close();
     rmSync(directory, { recursive: true, force: true });
   }
 });
 
-it("MCP once approval cannot survive changed arguments server identity or revocation", async () => {
-  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-consent-"));
-  const journal = await openJournal(join(directory, "journal.sqlite"));
-  let effects = 0;
-  try {
-    for (const mode of ["permit", "arguments", "identity", "revocation", "schema"] as const) {
-      let current = true;
-      const admittedExecution = { ...execution, profileId: mode };
-      const context = {
-        execution: admittedExecution,
-        scope: { identity, submissionId: mode, clientId: "client" },
-      };
-      const generation = await prepareModernHttpGeneration({
-        protocolVersion: "2026-07-28",
-        endpoint: "http://127.0.0.1:43123/mcp",
-        clientInfo: { name: "SyPi", version: "test" },
-        signal: new AbortController().signal,
-        isCurrentAuthority: () => current,
-        limits: {
-          maxResponseBytes: 100_000,
-          maxSseEventBytes: 100_000,
-          maxSseLineBytes: 50_000,
-          maxQueuedFrames: 16,
-          maxQueuedBytes: 200_000,
-          maxReceivedFrames: 128,
-          maxReceivedBytes: 400_000,
-          maxActiveRequests: 1,
-          maxLifetimeMs: 10_000,
-        },
-        fetch: async (_endpoint, init) => {
-          if (typeof init.body !== "string") throw new Error("missing MCP request body");
-          const call = parseRpcEnvelope(new TextEncoder().encode(init.body));
-          if (call.kind !== "request") throw new Error("expected MCP request");
-          const result =
-            call.method === "server/discover"
-              ? {
-                  resultType: "complete",
-                  supportedVersions: ["2026-07-28"],
-                  capabilities: { tools: {} },
-                }
-              : call.method === "tools/list"
+it.each(["permit", "arguments", "identity", "revocation", "schema"] as const)(
+  "MCP once approval cannot survive changed arguments server identity or revocation: %s",
+  async (mode) => {
+    const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-consent-"));
+    const journal = await openJournal(join(directory, "journal.sqlite"));
+    let effects = 0;
+    try {
+      {
+        let current = true;
+        const admittedExecution = { ...execution, profileId: mode };
+        const context = {
+          execution: admittedExecution,
+          scope: { identity, submissionId: mode, clientId: "client" },
+        };
+        const generation = await prepareModernHttpGeneration({
+          protocolVersion: "2026-07-28",
+          endpoint: "http://127.0.0.1:43123/mcp",
+          clientInfo: { name: "SyPi", version: "test" },
+          signal: new AbortController().signal,
+          isCurrentAuthority: () => current,
+          limits: {
+            maxResponseBytes: 100_000,
+            maxSseEventBytes: 100_000,
+            maxSseLineBytes: 50_000,
+            maxQueuedFrames: 16,
+            maxQueuedBytes: 200_000,
+            maxReceivedFrames: 128,
+            maxReceivedBytes: 400_000,
+            maxActiveRequests: 1,
+            maxLifetimeMs: 10_000,
+          },
+          fetch: async (_endpoint, init) => {
+            if (typeof init.body !== "string") throw new Error("missing MCP request body");
+            const call = parseRpcEnvelope(new TextEncoder().encode(init.body));
+            if (call.kind !== "request") throw new Error("expected MCP request");
+            const result =
+              call.method === "server/discover"
                 ? {
                     resultType: "complete",
-                    tools: [{ name: "echo", inputSchema: { type: "object" } }],
+                    supportedVersions: ["2026-07-28"],
+                    capabilities: { tools: {} },
                   }
-                : { resultType: "complete", content: [{ type: "text", text: "safe" }] };
-          if (call.method === "tools/call") effects++;
-          return new Response(JSON.stringify({ jsonrpc: "2.0", id: call.id, result }), {
-            headers: { "content-type": "application/json" },
-          });
-        },
-      });
-      const scope = {
-        source: "server",
-        context: "workspace",
-        account: "account-ref",
-        version: "config-1",
-        serverIdentity: "endpoint-launch-config-account-1",
-        generation: "1",
-        enabled: true,
-        signal: new AbortController().signal,
-        isCurrentAuthority: () => current,
-      };
-      const catalogue = new ModernToolCatalogue(generation, scope);
-      const entry = catalogue.entries?.[0];
-      if (!entry) throw new Error("missing tool");
-      const grants = createGrantService({
-        store: journal.grants,
-        workspaceId: "workspace",
-        notify() {},
-      });
-      let revoke: (() => Promise<unknown>) | undefined;
-      if (mode === "revocation") {
-        const target = {
-          approvalId: "sibling",
-          execution: admittedExecution,
-          target: { binding: "sibling" },
-          selectors: [
-            {
-              family: "mcp" as const,
-              serverIdentity: "other-server",
-              tool: "other-tool",
-              schemaBinding: "other-schema",
-              argumentsDigest: "other-args",
-            },
-          ],
+                : call.method === "tools/list"
+                  ? {
+                      resultType: "complete",
+                      tools: [{ name: "echo", inputSchema: { type: "object" } }],
+                    }
+                  : { resultType: "complete", content: [{ type: "text", text: "safe" }] };
+            if (call.method === "tools/call") effects++;
+            return new Response(JSON.stringify({ jsonrpc: "2.0", id: call.id, result }), {
+              headers: { "content-type": "application/json" },
+            });
+          },
+        });
+        const scope = {
+          source: "server",
+          context: "workspace",
+          account: "account-ref",
+          version: "config-1",
+          serverIdentity: "endpoint-launch-config-account-1",
+          generation: "1",
+          enabled: true,
+          signal: new AbortController().signal,
+          isCurrentAuthority: () => current,
         };
-        const offers = await grants.offers(target);
-        const workspace = offers.offers.find((offer) => offer.scope.kind === "workspace");
-        if (!workspace) throw new Error("missing workspace offer");
-        const receipt = await grants.decide(
-          "sibling",
-          target.target,
-          {
-            decision: "always-workspace",
-            offerId: workspace.id,
-            revision: offers.revision,
-            expectedEpoch: offers.epoch,
-            highRiskConfirmed: true,
-          },
-          () => true,
-        );
-        const grant = receipt.receipt.grant;
-        if (!grant) throw new Error("missing grant");
-        revoke = () =>
-          grants.revoke({
-            profileId: mode,
-            incarnation: offers.incarnation,
-            expectedEpoch: receipt.receipt.epoch,
-            grantId: grant.id,
-            expectedRevision: grant.revision,
-            revokedAt: new Date().toISOString(),
-          });
-      }
-      const args = { text: "reviewed" };
-      let decisions = 0;
-      const [tool] = consentMcpTools(
-        [
-          {
-            alias: "selected_echo",
-            catalogue,
-            entry,
+        const catalogue = new ModernToolCatalogue(generation, scope);
+        const entry = catalogue.entries?.[0];
+        if (!entry) throw new Error("missing tool");
+        const grants = createGrantService({
+          store: journal.grants,
+          workspaceId: "workspace",
+          notify() {},
+        });
+        let revoke: (() => Promise<unknown>) | undefined;
+        if (mode === "revocation") {
+          const target = {
+            approvalId: "sibling",
             execution: admittedExecution,
-            authorizeInvocation: () => true,
-          },
-        ],
-        context,
-        grants.enforcement,
-        async (target) => {
-          decisions++;
-          if (decisions > 1) return false;
+            target: { binding: "sibling" },
+            selectors: [
+              {
+                family: "mcp" as const,
+                serverIdentity: "other-server",
+                tool: "other-tool",
+                schemaBinding: "other-schema",
+                argumentsDigest: "other-args",
+              },
+            ],
+          };
           const offers = await grants.offers(target);
-          await grants.decide(
-            target.approvalId,
+          const workspace = offers.offers.find((offer) => offer.scope.kind === "workspace");
+          if (!workspace) throw new Error("missing workspace offer");
+          const receipt = await grants.decide(
+            "sibling",
             target.target,
             {
-              decision: ["permit", "identity", "schema"].includes(mode)
-                ? "always-workspace"
-                : "allow-once",
-              offerId: offers.defaultOfferId,
+              decision: "always-workspace",
+              offerId: workspace.id,
               revision: offers.revision,
               expectedEpoch: offers.epoch,
-              highRiskConfirmed: false,
+              highRiskConfirmed: true,
             },
             () => true,
           );
-          if (mode === "arguments") args.text = "unreviewed";
-          if (mode === "identity" || mode === "schema") current = false;
-          await revoke?.();
-          return true;
-        },
-        await grants.enforcement.capture(admittedExecution.profileId),
-      );
-      if (!tool) throw new Error("missing consent tool");
-      const invoke = () =>
-        tool.catalogue.invokeTool({
-          entry,
-          arguments: args,
-          authorizeInvocation: () =>
-            tool.authorizeInvocation?.({ ...context, entry, arguments: args }) === true,
-        });
-      expect((await invoke()).status).toBe(mode === "permit" ? "completed" : "denied");
-      expect((await invoke()).status).toBe("denied");
-      // Reconnect revalidates the same configured identity, never the consumed once receipt.
-      current = true;
-      const replacementGeneration =
-        mode === "schema"
-          ? {
-              ...generation,
-              tools: [{ ...entry.descriptor, description: "Changed reviewed schema" }],
-            }
-          : generation;
-      const replacement = new ModernToolCatalogue(replacementGeneration, {
-        ...scope,
-        generation: "2",
-        serverIdentity:
-          mode === "identity" ? "different-endpoint-config-account" : scope.serverIdentity,
-      });
-      const replacementEntry = replacement.entries?.[0];
-      if (!replacementEntry) throw new Error("missing reconnected tool");
-      const freshIdentities: string[] = [];
-      const [reconnected] = consentMcpTools(
-        [
-          {
-            alias: "selected_echo",
-            catalogue: replacement,
-            entry: replacementEntry,
-            execution: admittedExecution,
-            authorizeInvocation: () => true,
+          const grant = receipt.receipt.grant;
+          if (!grant) throw new Error("missing grant");
+          revoke = () =>
+            grants.revoke({
+              profileId: mode,
+              incarnation: offers.incarnation,
+              expectedEpoch: receipt.receipt.epoch,
+              grantId: grant.id,
+              expectedRevision: grant.revision,
+              revokedAt: new Date().toISOString(),
+            });
+        }
+        const args = { text: "reviewed" };
+        let decisions = 0;
+        const [tool] = consentMcpTools(
+          [
+            {
+              alias: "selected_echo",
+              catalogue,
+              entry,
+              execution: admittedExecution,
+              authorizeInvocation: () => true,
+            },
+          ],
+          context,
+          grants.enforcement,
+          async (target) => {
+            decisions++;
+            if (decisions > 1) return false;
+            const offers = await grants.offers(target);
+            await grants.decide(
+              target.approvalId,
+              target.target,
+              {
+                decision: ["permit", "identity", "schema"].includes(mode)
+                  ? "always-workspace"
+                  : "allow-once",
+                offerId: offers.defaultOfferId,
+                revision: offers.revision,
+                expectedEpoch: offers.epoch,
+                highRiskConfirmed: false,
+              },
+              () => true,
+            );
+            if (mode === "arguments") args.text = "unreviewed";
+            if (mode === "identity" || mode === "schema") current = false;
+            await revoke?.();
+            return true;
           },
-        ],
-        context,
-        grants.enforcement,
-        async (target) => {
-          freshIdentities.push(target.target.selector.serverIdentity);
-          return false;
-        },
-        await grants.enforcement.capture(admittedExecution.profileId),
-      );
-      if (!reconnected) throw new Error("missing reconnected consent tool");
-      expect(
-        await reconnected.catalogue.invokeTool({
-          entry: replacementEntry,
-          arguments: { text: "reviewed" },
-          authorizeInvocation: () => true,
-        }),
-      ).toEqual(
-        mode === "permit"
-          ? {
-              status: "completed",
-              value: { resultType: "complete", content: [{ type: "text", text: "safe" }] },
-            }
-          : { status: "denied" },
-      );
-      expect(freshIdentities).toEqual(
-        mode === "permit" ? [] : [replacementEntry.provenance.serverIdentity],
-      );
+          await grants.enforcement.capture(admittedExecution.profileId),
+        );
+        if (!tool) throw new Error("missing consent tool");
+        const invoke = () =>
+          tool.catalogue.invokeTool({
+            entry,
+            arguments: args,
+            authorizeInvocation: () =>
+              tool.authorizeInvocation?.({ ...context, entry, arguments: args }) === true,
+          });
+        expect((await invoke()).status).toBe(mode === "permit" ? "completed" : "denied");
+        expect((await invoke()).status).toBe("denied");
+        // Reconnect revalidates the same configured identity, never the consumed once receipt.
+        current = true;
+        const replacementGeneration =
+          mode === "schema"
+            ? {
+                ...generation,
+                tools: [{ ...entry.descriptor, description: "Changed reviewed schema" }],
+              }
+            : generation;
+        const replacement = new ModernToolCatalogue(replacementGeneration, {
+          ...scope,
+          generation: "2",
+          serverIdentity:
+            mode === "identity" ? "different-endpoint-config-account" : scope.serverIdentity,
+        });
+        const replacementEntry = replacement.entries?.[0];
+        if (!replacementEntry) throw new Error("missing reconnected tool");
+        const freshIdentities: string[] = [];
+        const [reconnected] = consentMcpTools(
+          [
+            {
+              alias: "selected_echo",
+              catalogue: replacement,
+              entry: replacementEntry,
+              execution: admittedExecution,
+              authorizeInvocation: () => true,
+            },
+          ],
+          context,
+          grants.enforcement,
+          async (target) => {
+            freshIdentities.push(target.target.selector.serverIdentity);
+            return false;
+          },
+          await grants.enforcement.capture(admittedExecution.profileId),
+        );
+        if (!reconnected) throw new Error("missing reconnected consent tool");
+        expect(
+          await reconnected.catalogue.invokeTool({
+            entry: replacementEntry,
+            arguments: { text: "reviewed" },
+            authorizeInvocation: () => true,
+          }),
+        ).toEqual(
+          mode === "permit"
+            ? {
+                status: "completed",
+                value: { resultType: "complete", content: [{ type: "text", text: "safe" }] },
+              }
+            : { status: "denied" },
+        );
+        expect(freshIdentities).toEqual(
+          mode === "permit" ? [] : [replacementEntry.provenance.serverIdentity],
+        );
+      }
+      expect(effects).toBe(mode === "permit" ? 2 : 0);
+    } finally {
+      await journal.close();
+      rmSync(directory, { recursive: true, force: true });
     }
-    expect(effects).toBe(2);
-  } finally {
-    await journal.close();
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
+  },
+);
