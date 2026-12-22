@@ -12,7 +12,6 @@ export interface ModelVision {
   readonly vision: boolean | null;
 }
 
-/** Looks the session's model up in the runtime's model list; `undefined` when none is selected. */
 export async function modelVision(models: ModelsSource): Promise<ModelVision | undefined> {
   const listing = await models.models();
   if (!listing.ok) return undefined;

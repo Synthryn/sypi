@@ -149,7 +149,6 @@ export function validate(schema: Schema, value: Json, path = "$"): string[] {
   return problems;
 }
 
-/** What a finished `--print` run's text breaks in the schema; empty when it fits. */
 export function checkAnswer(output: OutputSchema, text: string): string[] {
   const answer = answerJson(text);
   return answer.ok ? validate(output.schema, answer.value) : [answer.error];

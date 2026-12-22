@@ -15,7 +15,6 @@ export interface HttpForm {
   readonly url: string;
   /** Short name the destination ids and the credential carry; derived from the address when empty. */
   readonly name: string;
-  /** The token as typed (the view draws a mask). */
   readonly token: string;
   /** The email or user name sent with the token when the scheme is basic. */
   readonly username: string;
@@ -45,9 +44,7 @@ export interface HttpSetup {
   readonly open: (hint?: string) => void;
   readonly close: () => void;
   readonly patchForm: (change: Partial<HttpForm>) => void;
-  /** Switch to the next way of sending the token. */
   readonly nextScheme: () => void;
-  /** Switch to the next package the destinations are added to. */
   readonly nextTarget: () => void;
   /** Create the destinations, add them to the package settings of the active profile, store the token. */
   readonly connect: () => Promise<void>;

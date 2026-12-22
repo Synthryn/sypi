@@ -32,7 +32,6 @@ const vim = (id: string, title: string): ActionMeta => ({
   palette: false,
 });
 
-/** The scroll actions and the vim preset's actions; only the vim ones have no key outside their preset. */
 export function presetMeta(keys: SypiConfig["keys"]): ActionMeta[] {
   return [
     scroll(SCROLL_ACTIONS.lineUp, "Scroll up", keys.scrollLineUp),
@@ -56,7 +55,6 @@ export function presetMeta(keys: SypiConfig["keys"]): ActionMeta[] {
   ];
 }
 
-/** What each vim normal-mode action does when it is not a mode change: the action it runs. */
 export const VIM_RUNS: Readonly<Record<string, string>> = {
   "vim.down": SCROLL_ACTIONS.lineDown,
   "vim.up": SCROLL_ACTIONS.lineUp,

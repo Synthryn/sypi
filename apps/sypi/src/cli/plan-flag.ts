@@ -1,6 +1,5 @@
 import type { FlagSpec } from "./table.ts";
 
-/** Plan mode starts on only when this flag (or `planMode.startOn`) says so. */
 export const PLAN_FLAG: FlagSpec = {
   flag: "--plan",
   default: "off",

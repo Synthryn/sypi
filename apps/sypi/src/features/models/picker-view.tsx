@@ -23,16 +23,13 @@ import type { Picker } from "./picker.ts";
 import type { ActionResult } from "../../actions/registry.ts";
 import { fill } from "../../text/template.ts";
 
-/** The model picker: a searchable list, then a reasoning level for a model that takes one. */
 export function PickerView({
   picker,
   signIn,
   said,
 }: {
   readonly picker: Picker;
-  /** Opens the sign-in for the provider entry `id`. */
   readonly signIn: (id: string) => void;
-  /** Tells the user what a picker key did (turning the catalogs on). */
   readonly said: (result: ActionResult) => void;
 }): ReactElement | null {
   const { config, theme } = useEnvironment();
@@ -54,7 +51,6 @@ export function PickerView({
   const { listing, pending, signedOut, recent, marks } = state;
   const { roles, unbound } = config.modelRoles;
   const { modelPresets: presets } = config;
-  // The tier of the model in use: only a provider that has one shows the control.
   const provider = listing?.models.find((model) => model.key === listing.current)?.provider;
   const control = TIER_CONTROLS.find((own) => own.provider === provider);
   const tierValue =
@@ -122,16 +118,15 @@ export function PickerView({
   const catalogs = catalogHintShown(text);
   const onlyDefault = listing === undefined ? [] : defaultOnlyProviders(listing.models);
   const effort = state.role === undefined;
-  const effortValue = text.effortDefault;
   const footer =
     effort || catalogs || onlyDefault.length > 0 ? (
-      <div className={`flex flex-col -mx-col-2`} data-testid="models-footer">
+      <div className="flex flex-col -mx-col-2" data-testid="models-footer">
         {effort && (
           <div className="border-t border-hair px-col-2">
             <EffortRow
               title={text.effortLabel}
               hint={text.effortHint}
-              value={effortValue}
+              value={text.effortDefault}
               options={picker.effortChoices}
               onChange={(level) => {
                 const saved = picker.setEffort(level);

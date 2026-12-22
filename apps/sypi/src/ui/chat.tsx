@@ -19,7 +19,6 @@ export interface ThinkingProps {
   readonly children: ReactNode;
 }
 
-/** Collapsible reasoning block (`Thought for Ns` / `Thinking…`) with subtle left indent rail. */
 export function Thinking({
   secs = 0,
   live = false,
@@ -62,7 +61,6 @@ export function Thinking({
   );
 }
 
-/** Semantic tone threshold for context usage percentage. */
 export function contextGaugeTone(pct: number): Tone {
   if (pct >= 90) return "danger";
   if (pct >= 80) return "warning";
@@ -81,7 +79,6 @@ export interface ContextGaugeProps {
   readonly testId?: string;
 }
 
-/** Compact clickable context window usage bar and percentage readout. */
 export function ContextGauge({
   pct,
   onPress,
@@ -144,7 +141,6 @@ export interface SeparatorProps {
   readonly children: ReactNode;
 }
 
-/** Centered label divider for fork, compaction, model switch, or date boundaries. */
 export function Separator({
   icon,
   tone = "muted",
@@ -205,7 +201,6 @@ export interface OutputProps {
   readonly testId?: string;
 }
 
-/** Monospace command/tool output block with automatic long-output collapse (>8 lines) and toggle. */
 export function Output({
   lines,
   children,

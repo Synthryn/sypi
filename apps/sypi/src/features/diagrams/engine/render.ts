@@ -30,7 +30,6 @@ export const KINDS: readonly Kind[] = ["mermaid", "dot", "plantuml", "svg"];
 
 export interface Rendered {
   readonly path: string;
-  /** The PNG itself. */
   readonly bytes: Uint8Array;
   readonly kind: Kind;
   /** What drew it: "builtin", "mmdc", "dot", "plantuml" or "svg". */

@@ -12,7 +12,6 @@ export interface StatsState {
   readonly detail: boolean;
   readonly range: StatsRange;
   readonly metric: StatsMetric;
-  /** History is being read. */
   readonly reading: boolean;
   /** Requests read from history since the page opened. */
   readonly read: number;

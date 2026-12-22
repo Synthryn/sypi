@@ -50,7 +50,6 @@ export interface UninstallDeps {
   readonly runtime?: RuntimeControl;
   readonly tmp?: string;
   readonly checkout?: string;
-  /** Runs ovnfs with these arguments and returns its output. */
   readonly ovnfs?: (args: readonly string[]) => Promise<string>;
 }
 

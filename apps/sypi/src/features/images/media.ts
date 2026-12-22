@@ -20,7 +20,6 @@ const u32 = (b: Uint8Array, at: number): number => u16(b, at) * 65536 + u16(b, a
 const ascii = (b: Uint8Array, at: number, length: number): string =>
   String.fromCharCode(...b.subarray(at, at + length));
 
-/** Pixel size from a JPEG's first start-of-frame marker. */
 function jpegSize(bytes: Uint8Array): { width: number; height: number } | undefined {
   let at = 2;
   while (at + 9 < bytes.length) {
@@ -33,7 +32,6 @@ function jpegSize(bytes: Uint8Array): { width: number; height: number } | undefi
   return undefined;
 }
 
-/** What `bytes` is, by its signature; `undefined` for anything that is not PNG, JPEG, GIF or WebP. */
 export function sniff(bytes: Uint8Array): Header | undefined {
   if (bytes.length >= 24 && ascii(bytes, 1, 3) === "PNG" && bytes[0] === 0x89)
     return { mimeType: "image/png", width: u32(bytes, 16), height: u32(bytes, 20) };
@@ -76,17 +74,13 @@ export function shrinkSide(
   return bytes.length > maxBytes ? Math.min(maxSide, longest === 0 ? maxSide : longest) : undefined;
 }
 
-/** `name` with the extension of the JPEG a shrunk image became. */
 export const jpegName = (name: string): string => `${name.replace(/\.[^./]+$/u, "")}.jpg`;
 
 export type Described =
   | { readonly ok: true; readonly image: ImageData }
   | { readonly ok: false; readonly reason: "unsupported" | "too-large" };
 
-/**
- * An attachable image from `bytes`, the one entry every source of image bytes goes through (a file
- * path now; a terminal upload or clipboard read later): it checks the signature and the size limit.
- */
+/** The one check every source of image bytes goes through: signature and size limit. */
 export function describeImage(name: string, bytes: Uint8Array, maxBytes: number): Described {
   const header = sniff(bytes);
   if (header === undefined) return { ok: false, reason: "unsupported" };
@@ -142,7 +136,6 @@ function words(text: string): string[] {
   return out;
 }
 
-/** A `file://` address as its path; anything else unchanged. */
 function fromUrl(word: string): string {
   if (!word.startsWith("file://")) return word;
   try {

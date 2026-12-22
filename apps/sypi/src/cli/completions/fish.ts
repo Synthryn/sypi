@@ -20,7 +20,6 @@ function values(spec: CompFlag): string | undefined {
   return undefined;
 }
 
-/** Where a flag is offered: outside any mode (`''`) or inside the modes that take it. */
 function where(modes: readonly string[], needs?: CompFlag["needs"]): string {
   const after =
     needs === undefined
@@ -44,7 +43,6 @@ function option(spec: CompFlag, short: string | undefined, condition: string): s
   return parts.filter((part) => part !== "").join(" ");
 }
 
-/** The `--flag=<value>` candidates for flags whose value is optional. */
 function equalsFunction(): string[] {
   const arms = VISIBLE.filter((spec) => spec.optional === true && values(spec) !== undefined).map(
     (spec) => {
@@ -67,7 +65,6 @@ function equalsFunction(): string[] {
       ];
 }
 
-/** The modes (by flag) that take a flag, for a table flag; all of a mode's own flags belong to it. */
 function takenBy(flag: string): string[] {
   return MODE_WORDS.filter((mode) => mode.flags.some((entry) => entry.flag === flag)).map(
     (mode) => mode.flag,

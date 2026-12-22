@@ -1,8 +1,4 @@
-/**
- * Semantic tone vocabulary shared across the SyPi UI kit.
- * Accepts both `"error"`/`"danger"` and `"muted"`/`"neutral"` aliases so callers
- * using either naming convention resolve to the same theme tokens.
- */
+/** `error` and `danger` are aliases; so are `muted` and `neutral` except for their background tints. */
 export type Tone =
   | "accent"
   | "success"
@@ -13,7 +9,6 @@ export type Tone =
   | "muted"
   | "neutral";
 
-/** Foreground text colour token per tone. */
 export const TONE_TEXT: Readonly<Record<Tone, string>> = {
   accent: "text-accent",
   success: "text-success",
@@ -25,7 +20,6 @@ export const TONE_TEXT: Readonly<Record<Tone, string>> = {
   neutral: "text-subtle",
 };
 
-/** Solid fill token per tone (dots, bars, active marks). */
 export const TONE_FILL: Readonly<Record<Tone, string>> = {
   accent: "bg-accent",
   success: "bg-success",
@@ -37,7 +31,6 @@ export const TONE_FILL: Readonly<Record<Tone, string>> = {
   neutral: "bg-subtle",
 };
 
-/** Soft tinted background token per tone that keeps `TONE_TEXT` legible. */
 export const TONE_SOFT: Readonly<Record<Tone, string>> = {
   accent: "bg-selected",
   success: "bg-success-soft",
@@ -49,7 +42,6 @@ export const TONE_SOFT: Readonly<Record<Tone, string>> = {
   neutral: "bg-raised",
 };
 
-/** Hairline ring token per tone: the outline sits inside the box, taking no layout space. */
 export const TONE_RING: Readonly<Record<Tone, string>> = {
   accent: "ring-accent",
   success: "ring-success",
@@ -61,7 +53,6 @@ export const TONE_RING: Readonly<Record<Tone, string>> = {
   neutral: "ring-hair",
 };
 
-/** Paired fill and ink classes for chips and compact status labels. */
 export const TONE_CHIP: Readonly<Record<Tone, string>> = {
   neutral: "bg-raised text-subtle",
   muted: "bg-mist text-subtle",

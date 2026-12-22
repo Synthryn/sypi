@@ -34,7 +34,6 @@ export function createSubscriptionSource(call?: SubscriptionCall): SubscriptionS
   };
 }
 
-/** Reads the pauses the runtime already holds. */
 export async function loadPauses(
   source: SubscriptionSource,
   read: () => Promise<unknown>,

@@ -37,7 +37,6 @@ function KeyBinding({ id, actions }: { id: string; actions: ActionRegistry }): n
   return null;
 }
 
-/** Providers: theme scope, view environment and key bindings around the shell. */
 export function App({
   store,
   catalog,

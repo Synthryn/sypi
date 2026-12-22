@@ -27,27 +27,6 @@ export function Card({
   );
 }
 
-/** A label column and a value column that line up across the rows of one list. */
-export function Labelled({
-  label,
-  width,
-  children,
-}: {
-  readonly label: string;
-  /** Cells of the label column. */
-  readonly width: number;
-  readonly children: ReactNode;
-}): ReactElement {
-  return (
-    <div className="flex flex-row gap-2">
-      <span className="text-subtle shrink-0" style={{ width: `${width}rem` }}>
-        {label}
-      </span>
-      <div className="flex flex-row flex-1 min-w-0 gap-2 text-ink">{children}</div>
-    </div>
-  );
-}
-
 /**
  * What a list shows while it has nothing to list: an icon, a title, one line of explanation and
  * the one action that fills it.

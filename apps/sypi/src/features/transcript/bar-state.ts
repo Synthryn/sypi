@@ -6,7 +6,6 @@ import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { contextMenus } from "../context-menu/controller.ts";
 import type { ContextTargetProps } from "../context-menu/target.ts";
 
-/** Whether `messageId` is the last assistant message of its session (a scan from the end). */
 function isNewestReply(state: ClientState, messageId: string): boolean {
   const message = state.entities.messages[messageId];
   if (message?.role !== "assistant") return false;

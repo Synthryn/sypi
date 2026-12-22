@@ -12,27 +12,6 @@ export function Btn(props: ButtonProps): ReactElement {
   return <Button size="regular" refocus {...props} />;
 }
 
-/** Progress dots, one per step: passed, current and coming each have their own marker. */
-export function StepDots({
-  step,
-  total,
-}: {
-  readonly step: number;
-  readonly total: number;
-}): ReactElement {
-  const { config } = useEnvironment();
-  const text = config.onboarding.text;
-  return (
-    <div className="flex flex-row gap-1">
-      {Array.from({ length: total }, (_, at) => (
-        <span key={at} className={at <= step ? "text-accent" : "text-subtle"}>
-          {at < step ? text["dotDone"] : at === step ? text["dotCurrent"] : text["dotTodo"]}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 /** How much each starter lets run without asking, as a chip tone. */
 export const RISK_TONE: Readonly<Record<string, Tone>> = {
   none: "success",
@@ -100,7 +79,6 @@ export function OptionCard({
   );
 }
 
-/** A heading with the rows under it, for the lists of the grants and import steps. */
 export function Panel({
   heading,
   children,

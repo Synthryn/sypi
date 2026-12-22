@@ -11,7 +11,6 @@ const COMPACT = [
   [1e3, "k"],
 ] as const;
 
-/** A token count in the configured style: 12,345, 12.3k or 12345. */
 export function formatTokens(value: number, style: Pick<Style, "tokenFormat">): string {
   if (style.tokenFormat === "plain") return String(value);
   if (style.tokenFormat === "grouped") return value.toLocaleString("en-US");
@@ -21,7 +20,6 @@ export function formatTokens(value: number, style: Pick<Style, "tokenFormat">): 
   return String(value);
 }
 
-/** US dollars in the configured currency, symbol, position and decimals. */
 export function formatCost(usd: number, style: Style): string {
   const amount = (usd * style.currencyRate).toFixed(style.costDecimals);
   return style.symbolPosition === "before"
@@ -29,5 +27,4 @@ export function formatCost(usd: number, style: Style): string {
     : `${amount}${style.currencySymbol}`;
 }
 
-/** A share as a whole percent. */
 export const formatShare = (ratio: number): string => `${Math.round(ratio * 100)}%`;

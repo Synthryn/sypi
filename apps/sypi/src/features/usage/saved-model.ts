@@ -58,7 +58,6 @@ const mismatch = (error: unknown): Read =>
 
 const clamp = (value: number, size: number): number => Math.min(Math.max(0, value), size - 1);
 
-/** The saved request view: its state and the explicit reads and moves of the keys and buttons. */
 export interface SavedRequests {
   readonly state: Store<SavedState>;
   dispose(): void;

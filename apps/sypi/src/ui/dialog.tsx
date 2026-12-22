@@ -30,7 +30,6 @@ const SHEET_EDGE: Readonly<Record<SheetSide, string>> = {
   bottom: "border-t border-hair",
 };
 
-/** Slide-over side sheet wrapping SyTUI's `Sheet` over a `bg-scrim` backdrop. */
 export function Sheet({
   isOpen = true,
   side = "right",
@@ -91,7 +90,6 @@ export interface FloatingProps {
   readonly children: ReactNode;
 }
 
-/** Anchored floating popover on `bg-overlay` with `border-border` hairline. */
 export function Floating({
   isOpen = true,
   triggerRef,

@@ -2,15 +2,20 @@ import type { FailureConfig } from "../../config/domains/failures.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import { selectBlock, selectMessage } from "../../state/selectors.ts";
 
-/** The text of every block of a message, one per line. */
 export const joinBlocks = (state: ClientState, messageId: string): string =>
   (selectMessage(state, messageId)?.blockIds ?? [])
     .map((id) => selectBlock(state, id)?.text ?? "")
     .join("\n");
 
+export const sessionMessageIds = (
+  state: ClientState,
+  messageId: string,
+): readonly string[] | undefined =>
+  state.entities.sessions[selectMessage(state, messageId)?.sessionId ?? ""]?.messageIds;
+
 /** Whether the turn the failed reply belongs to ran any tool: only then may workspace effects be unknown. */
 export function ranTools(state: ClientState, messageId: string): boolean {
-  const ids = state.entities.sessions[selectMessage(state, messageId)?.sessionId ?? ""]?.messageIds;
+  const ids = sessionMessageIds(state, messageId);
   const at = ids?.indexOf(messageId) ?? -1;
   if (ids === undefined || at < 0) return false;
   const asked = ids.slice(0, at).findLastIndex((id) => selectMessage(state, id)?.role === "user");
@@ -21,13 +26,12 @@ export function ranTools(state: ClientState, messageId: string): boolean {
 
 /** Whether nothing follows this message in its session: only then does a crash's cut-off turn still stand last. */
 export function isLastMessage(state: ClientState, messageId: string): boolean {
-  const ids = state.entities.sessions[selectMessage(state, messageId)?.sessionId ?? ""]?.messageIds;
-  return ids?.at(-1) === messageId;
+  return sessionMessageIds(state, messageId)?.at(-1) === messageId;
 }
 
 /** Tool calls of the cut-off turn with no recorded result: their effects are unknown, so they are named, never replayed. */
 export function interruptedPrompt(state: ClientState, messageId: string, template: string): string {
-  const ids = state.entities.sessions[selectMessage(state, messageId)?.sessionId ?? ""]?.messageIds;
+  const ids = sessionMessageIds(state, messageId);
   const at = ids?.indexOf(messageId) ?? -1;
   const asked =
     ids

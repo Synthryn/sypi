@@ -39,13 +39,11 @@ export function mix(foreground: string, background: string, alpha: number): stri
   });
 }
 
-/** `#rrggbbaa` form of a colour at `alpha`, for translucent roles such as borders. */
 export function withAlpha(color: string, alpha: number): string {
   const a = Math.round(Math.min(1, Math.max(0, alpha)) * 255);
   return `${toHex(parseHex(color))}${a.toString(16).padStart(2, "0")}`;
 }
 
-/** The colour a possibly translucent `value` shows over an opaque `background`. */
 export function flatten(value: string, background: string): string {
   const alpha = HEX.exec(value)?.[2];
   if (alpha === undefined) return toHex(parseHex(value));
@@ -96,7 +94,6 @@ export function ensureContrast(
   return target;
 }
 
-/** Whichever of `light`/`dark` reads better on `background`. */
 export function readableOn(background: string, light: string, dark: string): string {
   return contrast(light, background) >= contrast(dark, background) ? light : dark;
 }

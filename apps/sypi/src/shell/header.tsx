@@ -25,11 +25,13 @@ import { useClientSlice, useShellClient } from "./shell-client.ts";
 import { PanelsButton, SIDEBAR_TOGGLE, useDrawn } from "./sidebars.tsx";
 
 /**
- * The mockup's header is 2.44 rows around a line of text. Pixels keep the fraction with the text
- * centred; cells cannot, and rounding the halves would spend three rows, so the text takes the
- * second of two.
+ * The header is 2.44 rows around a line of text. Pixels keep the fraction with the text centred;
+ * cells cannot, and rounding the halves would spend three rows, so the text takes the second of two.
  */
 const HEADER_ROWS = 2.44;
+
+/** Below this width the Settings and Commands buttons drop their label or key. */
+const LABELLED_COLUMNS = 76;
 
 function headerBox(
   rows: number,
@@ -67,12 +69,7 @@ function useActivePageTitle(): string | undefined {
   return PAGE_TITLES[replacement.owner] ?? replacement.owner;
 }
 
-/**
- * The Full header: Sessions drawer button (when left sidebar is hidden/collapsed), GemMark,
- * active session/page title (clickable to rename in chat), plugin `header.items`, profile/model
- * chips with chevron, Settings button, persistent right-panel toggle, and `Commands [ctrl+k]`
- * button (folding cleanly to icon-only on narrow viewports). Zero hover tooltips (R3).
- */
+/** The Full presentation's header. */
 export function Header({
   app,
   client: explicitClient,
@@ -90,7 +87,7 @@ export function Header({
   // A touch-width window spends no gap cells between the buttons, so Commands and its key keep the right edge (each button pads itself).
   const headGap = metrics.touch ? gap(0) : gap(1);
   const narrow = columns < config.responsive.narrowColumns;
-  // The gear sits at the very edge (the mockup floats it over the header's right padding) and Commands keeps its distance from it.
+  // The gear sits at the very edge, over the header's right padding, and Commands keeps its distance from it.
   const small = columns <= config.responsive.touchColumns;
   const gearAtEdge = config.header.showGear && !small;
   // A window this small gives the row the page padding of a narrow one: every cell counts.
@@ -100,9 +97,7 @@ export function Header({
   const leftDrawn = useDrawn("sidebar.left");
   const headerItemsDrawn = useDrawn("header.items");
   const hasLeftSidebar = !zen && (leftDrawn || client !== undefined);
-  // Only truly narrow widths fold the row into a menu.
-  const folded = narrow;
-  const showSessionsButton = hasLeftSidebar && !show.left && !folded;
+  const showSessionsButton = hasLeftSidebar && !show.left && !narrow;
   const pageTitle = useActivePageTitle();
 
   const activeSessionTitle = useClientSlice(
@@ -197,12 +192,12 @@ export function Header({
       <div
         className={`flex flex-row shrink-0 max-w-[60%] items-center justify-end overflow-hidden ${headGap}`}
       >
-        {headerItemsDrawn && !folded && (
+        {headerItemsDrawn && !narrow && (
           <div className={`flex flex-row items-center shrink-0 ${gap(1)}`}>
             <Slot id="header.items" />
           </div>
         )}
-        {!folded && model !== undefined && model.head !== "" && (
+        {!narrow && model !== undefined && model.head !== "" && (
           <Pressable
             variant="quiet"
             size="sm"
@@ -224,8 +219,8 @@ export function Header({
       </div>
 
       {config.header.showSettings &&
-        !folded &&
-        (columns >= 76 ? (
+        !narrow &&
+        (columns >= LABELLED_COLUMNS ? (
           <Pressable
             variant="quiet"
             size="sm"
@@ -255,7 +250,7 @@ export function Header({
             onPress={() => void actions.run("settings.open")}
           />
         ))}
-      {folded && overflowItems.length > 0 && (
+      {narrow && overflowItems.length > 0 && (
         <MenuTrigger>
           <IconButton
             icon="more"
@@ -308,7 +303,7 @@ export function Header({
               testId="header-commands"
               skipTab
               onPress={() => void actions.run("palette.open")}
-              {...(columns >= 76 ? { keys: commandsKey.toLowerCase() } : {})}
+              {...(columns >= LABELLED_COLUMNS ? { keys: commandsKey.toLowerCase() } : {})}
             />
           </div>
         ))}

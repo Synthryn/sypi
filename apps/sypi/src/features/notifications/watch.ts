@@ -36,10 +36,11 @@ export interface WatchDeps {
 
 /**
  * Turns what the stores report into notices: a run that finished (after the configured minimum
- * duration), a failed run, a new approval request, a new question from the agent, a plan reaching review, a subscription pausing or resuming, a
- * background job ending (a cancelled one is the person's own doing and says nothing), and a run
- * this window sent ending in a session it does not show (one this window stopped says nothing).
- * Whatever already existed when it started is not announced.
+ * duration), a failed run, a new approval request, a new question from the agent, a plan reaching
+ * review, a subscription pausing or resuming, a background job ending (a cancelled one is the
+ * person's own doing and says nothing), and a run this window sent ending in a session it does not
+ * show (one this window stopped says nothing). Whatever already existed when it started is not
+ * announced.
  */
 export function watchEvents(deps: WatchDeps): () => void {
   const now = deps.now ?? Date.now;

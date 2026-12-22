@@ -13,7 +13,6 @@ import { Badge, Button, formatChord, gap, px, useShortcut } from "../../ui/index
 import { chooserItems, paneColumns, shareOf, type Split } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
-/** What the shell passes the `split` slot. */
 export interface SplitProps {
   /** Columns the sidebars take; the pane shares what is left. */
   readonly reservedColumns?: number;
@@ -74,7 +73,6 @@ function Divider({
   );
 }
 
-/** The pane's session, live: the same messages and cards as the conversation, without a composer. */
 function PaneFeed({
   client,
   viewId,
@@ -218,7 +216,6 @@ function Chooser({
   );
 }
 
-/** The `split` slot: the second pane with its draggable divider, and the chooser that picks its session. */
 export function SplitArea({
   split,
   client,

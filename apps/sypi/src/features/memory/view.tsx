@@ -106,7 +106,6 @@ function Pending({
   );
 }
 
-/** The Memory sheet: a search field over what the agent remembers, each memory with provenance, edit and forget. */
 export function MemorySheet({ memory }: { readonly memory: Memory }): ReactElement | null {
   const { config, theme } = useEnvironment();
   const labels = config.memory;

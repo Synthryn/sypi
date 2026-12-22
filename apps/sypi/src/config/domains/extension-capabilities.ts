@@ -1,6 +1,5 @@
 import { labelSettings } from "./label-table.ts";
 
-/** What a package's permission capabilities and host values mean, in words, on its review card. */
 export const capabilities = labelSettings("extensions", "Plugin manager", {
   capabilityToolCatalog: [
     "Tool list permission text",
@@ -69,18 +68,4 @@ export const capabilities = labelSettings("extensions", "Plugin manager", {
   ],
 });
 
-export interface CapabilityLabels {
-  readonly capabilityToolCatalog: string;
-  readonly capabilityToolNested: string;
-  readonly capabilitySessionRead: string;
-  readonly capabilitySessionCompact: string;
-  readonly capabilitySessionName: string;
-  readonly capabilityRunContinue: string;
-  readonly capabilityDialogAsk: string;
-  readonly hostValueUserThemesDirectory: string;
-  readonly hostValueSshAgentSocket: string;
-  readonly hostValuePackageSettings: string;
-  readonly hostValueDataDirectory: string;
-  readonly hostValueHomeDirectory: string;
-  readonly hostValueEnvironmentPassthrough: string;
-}
+export type CapabilityLabels = ReturnType<typeof capabilities.read>;

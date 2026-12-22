@@ -30,7 +30,6 @@ export const EditField = createContext<{
   readonly onKeyDown: ComponentProps<typeof PageField>["onKeyDown"];
 }>({ fieldRef: { current: null }, onKeyDown: () => undefined });
 
-/** The selected row's value as text, edited where it is shown; Enter keeps it, Esc drops it. */
 function InlineEdit({
   page,
   definition,
@@ -82,7 +81,6 @@ function ValueChip({
     page.activate();
     refocus();
   };
-  // A switch for a boolean (its own track says on or off, never `true`/`false` text).
   if (definition.type === "boolean")
     return (
       <Switch
@@ -119,7 +117,6 @@ function ValueChip({
         <span className="truncate min-w-0">{text}</span>
       </ValueBox>
     );
-  // A choice is a select box: its value and a chevron on the overlay fill, hairline-bordered like a number.
   if (definition.type === "enum") {
     const box = (
       <div className="flex flex-row flex-1 items-center justify-between min-w-0">
@@ -215,7 +212,6 @@ export function SettingDetail({
   return <span className={`flex-1 min-w-0 truncate ${theme.typography.footnote}`}>{detail}</span>;
 }
 
-/** One setting: label, value and badges, and its description. */
 export const SettingRow = memo(function SettingRow({
   page,
   definition,

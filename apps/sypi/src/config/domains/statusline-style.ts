@@ -7,7 +7,7 @@ import {
 } from "../registry.ts";
 
 const ID = "[a-z][a-z0-9.-]*";
-const IDS = new RegExp(`^(\\s*${ID}\\s*(,\\s*${ID}\\s*)*)?$`, "u");
+export const SEGMENT_IDS = new RegExp(`^(\\s*${ID}\\s*(,\\s*${ID}\\s*)*)?$`, "u");
 /** `id=value` pairs; a value has no space, comma or equals sign. */
 const pairs = (value: string): RegExp =>
   new RegExp(`^(\\s*${ID}\\s*=\\s*${value}\\s*(,\\s*${ID}\\s*=\\s*${value}\\s*)*)?$`, "u");
@@ -44,7 +44,7 @@ const ids = (key: string, description: string, label: string) =>
     id: `statusline.${key}`,
     default: "",
     empty: true,
-    pattern: IDS,
+    pattern: SEGMENT_IDS,
     expect: "a comma-separated list of segment ids",
     description,
     ui: ui(label),
@@ -270,7 +270,7 @@ export interface StatuslineStyleConfig {
   readonly workspaceStyle: (typeof WORKSPACE_STYLES)[number];
 }
 
-const list = (value: string): readonly string[] =>
+export const segmentList = (value: string): readonly string[] =>
   value
     .split(",")
     .map((id) => id.trim())
@@ -278,7 +278,7 @@ const list = (value: string): readonly string[] =>
 
 const map = (value: string): Readonly<Record<string, string>> =>
   Object.fromEntries(
-    list(value).map((pair) => {
+    segmentList(value).map((pair) => {
       const at = pair.indexOf("=");
       return [pair.slice(0, at).trim(), pair.slice(at + 1).trim()];
     }),
@@ -288,11 +288,11 @@ export function statuslineStyleConfig(
   get: <T>(definition: SettingDefinition<T>) => T,
 ): StatuslineStyleConfig {
   return {
-    center: list(get(statuslineCenter)),
+    center: segmentList(get(statuslineCenter)),
     narrowBelow: get(statuslineNarrowBelow),
-    narrowLeft: list(get(statuslineNarrowLeft)),
-    narrowCenter: list(get(statuslineNarrowCenter)),
-    narrowRight: list(get(statuslineNarrowRight)),
+    narrowLeft: segmentList(get(statuslineNarrowLeft)),
+    narrowCenter: segmentList(get(statuslineNarrowCenter)),
+    narrowRight: segmentList(get(statuslineNarrowRight)),
     density: get(statuslineDensity),
     segmentTones: map(get(statuslineSegmentTones)),
     segmentIcons: map(get(statuslineSegmentIcons)),

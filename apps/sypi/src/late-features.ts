@@ -1,6 +1,7 @@
 import { todoBoardFeature } from "./features/todos/board/index.tsx";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
+import type { Scope, SettingDefinition } from "./config/registry.ts";
 import type { Settings } from "./config/settings.ts";
 import type { SypiConfig } from "./config/schema.ts";
 import { DEFERRED } from "./features/deferred.ts";
@@ -121,6 +122,17 @@ export function lateFeatures(deps: {
   const bundles = createAppBundleHost(settings, session.mcp);
   const attached =
     session.onAttach === undefined ? {} : { onAttach: session.onAttach.bind(session) };
+  /** A write the settings file refuses still applies to this session. */
+  const save = <T>(
+    definition: SettingDefinition<T>,
+    value: T,
+    scope: Scope = settings.profile === undefined ? "global" : "profile",
+  ) => {
+    const saved = settings.set(definition, value, scope);
+    return saved.ok || settings.set(definition, value, "live").ok
+      ? { ok: true as const }
+      : { ok: false as const, reason: saved.message };
+  };
   return [
     ...DEFERRED.map((feature) => {
       if (feature.id === "prompts")
@@ -255,73 +267,22 @@ export function lateFeatures(deps: {
     effortFeature({ source: session.models, once: deps.effortOnce }),
     modelsFeature({
       source: session.models,
-      bindRole: (role, binding) => {
-        const definition = modelRoleSettings[role];
-        const scope = settings.profile === undefined ? "global" : "profile";
-        const saved = settings.set(definition, binding, scope);
-        return saved.ok || settings.set(definition, binding, "live").ok
-          ? { ok: true }
-          : { ok: false, reason: saved.message };
-      },
-      savePresets: (presets) => {
-        const scope = settings.profile === undefined ? "global" : "profile";
-        const saved = settings.set(modelPresets, presets, scope);
-        return saved.ok || settings.set(modelPresets, presets, "live").ok
-          ? { ok: true }
-          : { ok: false, reason: saved.message };
-      },
-      setTier: (tier, value) => {
-        const saved = settings.set(tier.setting, value, "global");
-        return saved.ok || settings.set(tier.setting, value, "live").ok
-          ? { ok: true }
-          : { ok: false, reason: saved.message };
-      },
+      bindRole: (role, binding) => save(modelRoleSettings[role], binding),
+      savePresets: (presets) => save(modelPresets, presets),
+      setTier: (tier, value) => save(tier.setting, value, "global"),
       setModelTier: (model, tier) => {
         const { [model]: _old, ...rest } = settings.get(modelTiers);
-        const next = tier === undefined ? rest : { ...rest, [model]: tier };
-        const scope = settings.profile === undefined ? "global" : "profile";
-        const saved = settings.set(modelTiers, next, scope);
-        return saved.ok || settings.set(modelTiers, next, "live").ok
-          ? { ok: true }
-          : { ok: false, reason: saved.message };
+        return save(modelTiers, tier === undefined ? rest : { ...rest, [model]: tier });
       },
       setContextWindow: (model, tokens) => {
         const { [model]: _old, ...rest } = settings.get(contextWindows);
-        const next = tokens === undefined ? rest : { ...rest, [model]: tokens };
-        const scope = settings.profile === undefined ? "global" : "profile";
-        const saved = settings.set(contextWindows, next, scope);
-        return saved.ok || settings.set(contextWindows, next, "live").ok
-          ? { ok: true }
-          : { ok: false, reason: saved.message };
+        return save(contextWindows, tokens === undefined ? rest : { ...rest, [model]: tokens });
       },
-      setSources: (sources) => {
-        const scope = settings.profile === undefined ? "global" : "profile";
-        const written = sources.join(",");
-        const saved = settings.set(modelsSources, written, scope);
-        return saved.ok || settings.set(modelsSources, written, "live").ok
-          ? { ok: true }
-          : { ok: false, reason: saved.message };
-      },
-      dismissCatalogHint: () => {
-        const scope = settings.profile === undefined ? "global" : "profile";
-        const saved = settings.set(modelsCatalogHintDismissed, true, scope);
-        return saved.ok || settings.set(modelsCatalogHintDismissed, true, "live").ok
-          ? { ok: true }
-          : { ok: false, reason: saved.message };
-      },
+      setSources: (sources) => save(modelsSources, sources.join(",")),
+      dismissCatalogHint: () => save(modelsCatalogHintDismissed, true),
       ...(deps.settled === undefined ? {} : { settled: deps.settled }),
-      setEffortDefault: (value) => {
-        const scope = settings.profile === undefined ? "global" : "profile";
-        const saved = settings.set(effortDefault, value as "auto", scope);
-        return saved.ok || settings.set(effortDefault, value as "auto", "live").ok
-          ? { ok: true }
-          : { ok: false, reason: saved.message };
-      },
-      saveRecent: (keys) => {
-        const scope = settings.profile === undefined ? "global" : "profile";
-        if (!settings.set(modelsRecent, keys.join(","), scope).ok)
-          settings.set(modelsRecent, keys.join(","), "live");
-      },
+      setEffortDefault: (value) => save(effortDefault, value as "auto"),
+      saveRecent: (keys) => void save(modelsRecent, keys.join(",")),
     }),
     slashCommandsFeature({ models: session.models, mcp: session.mcp }),
     ...(session.leftovers === undefined

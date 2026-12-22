@@ -49,7 +49,6 @@ export function createSharedTerminals(): SharedTerminals {
         host()
           .store.get()
           .panes.some((pane) => pane.id === id && pane.owner === owner);
-      // Each declared kind is drawn by the host's terminal view for as long as this package is on.
       const drawn = surface === undefined ? [] : surface.draw(kinds, `plugin:${owner}`);
       let done = false;
       return {

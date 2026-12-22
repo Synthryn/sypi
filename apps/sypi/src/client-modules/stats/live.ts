@@ -32,11 +32,7 @@ interface Counted {
   calls: Set<string>;
 }
 
-/**
- * Counts what happens while the client is open: when a run ends, the session's new messages and
- * finished tool calls go on today's page of the ledger, and the requests the run made are read
- * and counted. History opened from the library is not live and is never counted here.
- */
+/** Counts live activity when a run ends. History opened from the library is never counted. */
 export function watchRuns(deps: {
   readonly client: ClientStore;
   readonly app: AppStore;

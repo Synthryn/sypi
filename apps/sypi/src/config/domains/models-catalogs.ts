@@ -115,8 +115,7 @@ export const modelsCatalogHintDismissed = boolSetting({
   ui: { tab: "Models", group: "Providers", label: "Catalog hint dismissed" },
 });
 
-/** The short provider names the picker shows in place of the catalogue's long ones. */
-export const modelsProviderNames = objectSetting<Readonly<Record<string, string>>>({
+const modelsProviderNames = objectSetting<Readonly<Record<string, string>>>({
   id: "models.providerNames",
   default: {
     responses: "OpenAI",
@@ -145,7 +144,6 @@ export const MODELS_CATALOG_SETTINGS: readonly SettingDefinition[] = [
   modelsProviderNames,
 ] as readonly SettingDefinition[];
 
-/** The written sources with `provider` forced first and repeats dropped. */
 export const modelSources = (value: string): ModelSource[] => [
   "provider",
   ...new Set(

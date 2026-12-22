@@ -1,11 +1,9 @@
 import { textSetting, type SettingDefinition, type SettingUi } from "./registry.ts";
 
-/** One text setting: default value, label in Settings, description. */
 export type TextRow = readonly [value: string, label: string, description: string];
 
 export type TextDefinitions<K extends string> = { readonly [Key in K]: SettingDefinition<string> };
 
-/** The applied values of a `textTable`. */
 export type TextValues<D> = { readonly [K in keyof D]: string };
 
 /**

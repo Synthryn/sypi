@@ -1,6 +1,5 @@
 import type { RecordedControl, StoredMessage } from "../../runtime/control.ts";
 
-/** What the preview of one session holds: its last messages once read. */
 export type SessionPreview =
   | { readonly status: "loading" }
   | { readonly status: "ready"; readonly messages: readonly StoredMessage[] }

@@ -1,7 +1,6 @@
 import { Canvas } from "../../../../../../packages/plugin-sdk/src/draw/canvas.ts";
 import type { Palette } from "../../../../../../packages/plugin-sdk/src/draw/hex.ts";
 
-/** What a drawing is drawn with. */
 export interface Look {
   readonly palette: Palette;
   /** Drawing units per font pixel. */

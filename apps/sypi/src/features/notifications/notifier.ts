@@ -40,6 +40,12 @@ export interface NotifierDeps {
   readonly now?: () => Date;
 }
 
+const deliver = (channel: Channel, notice: Notice): void => {
+  void Promise.resolve()
+    .then(() => channel(notice))
+    .catch(() => undefined); // a failing channel must not break the others or the run
+};
+
 /** Routes a notice to the channels the settings turn on; returns the channels it used. */
 export function createNotifier(deps: NotifierDeps): (notice: Notice) => NotificationChannel[] {
   const now = deps.now ?? (() => new Date());
@@ -54,16 +60,9 @@ export function createNotifier(deps: NotifierDeps): (notice: Notice) => Notifica
       if (channel === undefined || !notifications.channels[name]) continue;
       if (name === "native" && deps.remote()) continue;
       used.push(name);
-      void Promise.resolve()
-        .then(() => channel(notice))
-        .catch(() => undefined); // a failing channel must not break the others or the run
+      deliver(channel, notice);
     }
-    if (deps.multiplexer !== undefined) {
-      const channel = deps.multiplexer;
-      void Promise.resolve()
-        .then(() => channel(notice))
-        .catch(() => undefined);
-    }
+    if (deps.multiplexer !== undefined) deliver(deps.multiplexer, notice);
     return used;
   };
 }

@@ -111,7 +111,6 @@ export function SectionHeader({
 
 export type { Tone };
 
-/** The fill and ink of each tone: one table for every chip, badge and status label (a soft tint of the role, the role's own colour for the words). */
 export const TONE: Readonly<Record<Tone, string>> = TONE_CHIP;
 
 /**

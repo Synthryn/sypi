@@ -8,7 +8,6 @@ export interface HubRow {
   readonly depth: number;
 }
 
-// The helper's own words about its task (`intent`) are searched too, not just its name and state.
 const matches = (agent: SubagentView, query: string): boolean =>
   `${agent.name} ${agent.state} ${agent.model} ${agent.intent ?? ""}`.toLowerCase().includes(query);
 

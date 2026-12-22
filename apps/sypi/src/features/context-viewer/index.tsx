@@ -10,9 +10,9 @@ export const CONTEXT_OPEN = "context.open";
 
 /**
  * `/context`: a sheet listing what the next request carries (instructions, each turn's messages,
- * tool results and attachments) with estimated sizes, and a Drop per finished turn that leaves it
- * out of future requests, and a preview-then-apply prune of old tool results. The saved messages are never deleted. Built per client: the blocks come
- * from the runtime.
+ * tool results and attachments) with estimated sizes, a Drop per finished turn that leaves it out
+ * of future requests, and a preview-then-apply prune of old tool results. The saved messages are
+ * never deleted. Built per client: the blocks come from the runtime.
  */
 export function contextViewerFeature(deps: {
   readonly client: ClientStore;
@@ -31,12 +31,12 @@ export function contextViewerFeature(deps: {
       const viewer = createContextViewer({
         control: () => deps.control,
         config: () => config.get().contextView,
-        running: () => viewerRunning(),
+        running: viewerRunning,
       });
       const pruner = createPruner({
         control: () => deps.control,
         config: () => config.get().contextView,
-        running: () => viewerRunning(),
+        running: viewerRunning,
         refresh: () => viewer.refresh(),
       });
       const stopWatching = deps.control.onContextChanged?.(() => void viewer.refresh());

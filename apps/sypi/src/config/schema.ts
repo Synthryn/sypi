@@ -139,7 +139,6 @@ export interface SypiConfig extends DomainConfig {
     readonly pasteChars: number;
     /** A paste of this many lines offers the paste menu; 0 turns the menu off. */
     readonly pasteMenuLines: number;
-    /** Columns wide the paste menu is. */
     readonly pasteMenuWidth: number;
     /** Most files one prompt attaches through mentions. */
     readonly maxMentions: number;

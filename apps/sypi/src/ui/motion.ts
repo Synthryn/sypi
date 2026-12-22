@@ -37,7 +37,6 @@ export function scaledMs(config: SypiConfig, ms: number): number {
 export const durationMs = (theme: Theme, config: SypiConfig, size: Duration): number =>
   scaledMs(config, theme.motion[size]);
 
-/** `from` to `to` at progress `p` (0-1), as a whole number of cells. */
 export const lerpCells = (from: number, to: number, p: number): number =>
   Math.round(from + (to - from) * p);
 
@@ -70,7 +69,6 @@ export function useTransition(target: number, ms: number, kind: Curve = "out", f
   return value;
 }
 
-/** A transition sized by the theme and the settings: `target` moves with the `size` duration. */
 export function useMotion(target: number, size: Duration, kind: Curve = "out", from?: number) {
   const { theme, config } = useEnvironment();
   return useTransition(target, durationMs(theme, config, size), kind, from);

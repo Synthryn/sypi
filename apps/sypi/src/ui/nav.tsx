@@ -31,7 +31,6 @@ export interface TabsProps {
   readonly children?: ReactNode;
 }
 
-/** Tab bar wrapping SyTUI's `Tabs`, `TabList`, and `Tab` with optional count badges. */
 export function Tabs({
   items,
   value,
@@ -131,7 +130,6 @@ export interface NavListProps {
   readonly children?: ReactNode;
 }
 
-/** Destination navigation rail (vertical beside content or horizontal strip). */
 export function NavList({
   items,
   value,
@@ -196,7 +194,6 @@ export interface DisclosureProps {
   readonly children: ReactNode;
 }
 
-/** Collapsible disclosure section using the kit's animated `Chevron` and `Collapse`. */
 export function Disclosure({
   title,
   badge,
@@ -261,7 +258,6 @@ function stepGlyph(isDone: boolean, isCurrent: boolean, ascii: boolean, doneGlyp
   return ascii ? "." : "\u25cb";
 }
 
-/** Step indicator for desktop rails (vertical with labels) and narrow compact progress. */
 export function Steps({
   current,
   total,
@@ -344,7 +340,6 @@ export interface StatusItemProps {
   readonly children: ReactNode;
 }
 
-/** Clickable or static statusline segment with semantic tone and optional live dot. */
 export function StatusItem({
   onPress,
   onClick,

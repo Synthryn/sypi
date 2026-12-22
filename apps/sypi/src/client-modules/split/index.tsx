@@ -5,10 +5,8 @@ import { createSplit } from "./model.ts";
 import { SplitArea, type SplitProps } from "./view.tsx";
 
 /**
- * Split view: a second pane beside the conversation that shows another session, read only. The
- * runtime serves one session at a time (the composer continues that one), so the pane draws any
- * session the client holds live, or a saved one loaded from storage; `Continue here` hands the
- * composer to the pane's session. The divider moves by dragging or with the arrow keys.
+ * A second, read-only pane beside the conversation. The runtime serves one session at a time, so it
+ * draws a session the client holds or a saved one; `Continue here` hands it the composer.
  */
 export function splitFeature(deps: {
   readonly control: RuntimeControl;

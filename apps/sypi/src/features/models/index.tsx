@@ -19,15 +19,15 @@ import { showToast } from "../toasts/hub.ts";
 
 export const MODEL_PICK = "model.pick";
 export const PROVIDER_LOGIN = "provider.login";
-/** Opens the picker for one role's model (`/settings`); the argument is the role id. */
 export const MODEL_PRESET = "model.preset";
-/** Turns the public model catalogs on (models.sources = all recommended) and refreshes the picker's list. */
+/** Turns the public model catalogs on (every recommended source) and refreshes the picker's list. */
 export const MODEL_CATALOGS_ON = "model.catalogsOn";
 export const MODEL_CYCLE = "model.cycle";
 export const MODEL_CYCLE_BACK = "model.cycleBack";
+/** Opens the picker for one role's model (`/settings`); the argument is the role id. */
 export const MODEL_ROLE_PICK = "model.role.pick";
-/** Opens the reasoning levels of the model in use; `/effort` without a level runs it. */
 export const MODEL_SAVE_DEFAULT = "model.saveDefault";
+/** Opens the reasoning levels of the model in use; `/effort` without a level runs it. */
 export const MODEL_LEVELS = "model.levels";
 export const SESSION_LOGOUT = "session.logout";
 /** Scans the default loopback ports for Ollama, LM Studio and llama.cpp; only on this explicit action. */
@@ -44,19 +44,14 @@ export function modelsFeature(deps: {
   readonly bindRole: (role: ModelRole, binding: RoleBinding) => ActionResult;
   /** Keeps the recently chosen models between runs. */
   readonly saveRecent: (keys: readonly string[]) => void;
-  /** Keeps the model presets; the reason they could not be saved otherwise. */
   readonly savePresets: (presets: ModelPresets) => ActionResult;
-  /** Sets a service tier; the reason it could not be saved otherwise. */
   readonly setTier: (control: TierControl, value: string) => ActionResult;
   /** Sets the tier of a model id in `models.modelTiers`, or clears it; the reason it could not be saved otherwise. */
   readonly setModelTier: (model: string, tier: string | undefined) => ActionResult;
   /** Sets the context window of a model id in `models.contextWindows`, or clears it for the standard one. */
   readonly setContextWindow: (model: string, tokens: number | undefined) => ActionResult;
-  /** Sets `models.sources`; the reason it could not be saved otherwise. */
   readonly setSources: (sources: readonly ModelSource[]) => ActionResult;
-  /** Keeps the catalog hint hidden; the reason it could not be saved otherwise. */
   readonly dismissCatalogHint: () => ActionResult;
-  /** Sets `effort.default`; the reason it could not be saved otherwise. */
   readonly setEffortDefault: (value: string) => ActionResult;
   /** Resolves once the runtime holds the settings saved so far. */
   readonly settled?: () => Promise<void>;

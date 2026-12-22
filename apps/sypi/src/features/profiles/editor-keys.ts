@@ -1,6 +1,6 @@
 import type { EditorPage } from "./editor-page.ts";
 
-/** The key a handler runs for: with focus on the page and no field open. */
+/** The page's shortcuts while no field is open. */
 export function keyActions(page: EditorPage, onClient: () => void): Record<string, () => unknown> {
   return {
     ArrowDown: () => page.move(1),

@@ -19,13 +19,10 @@ import { AgentStrip } from "../subagents/strip.tsx";
 import { Body } from "./body.tsx";
 import { ToolBox } from "./tool-box.tsx";
 import { changeCounts, hasDiff, CliDiff } from "./cli-diff.tsx";
-import { asciiSafe, useSpinner, type ToolCardProps } from "./card.tsx";
+import { asciiSafe, spinnerFramesFor, useSpinner, type ToolCardProps } from "./card.tsx";
 import { callHeader } from "./header.ts";
 import { cardKind, filePathOf, parseCall, startsFolded } from "./model.ts";
 import { pluginNames } from "./plugin-names.ts";
-
-const DEFAULT_SPINNER = "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f";
-const ASCII_SPINNER = "|/-\\";
 
 const STATUS_TONE = {
   running: "text-accent",
@@ -100,11 +97,9 @@ function CliToolLine({
   const names = useStore(pluginNames, (s) => s);
   const target = useContextTarget("tool", { toolCallId });
   const ascii = config.appearance.ascii;
-  const spinnerFrames =
-    ascii && t.spinnerFrames === DEFAULT_SPINNER ? ASCII_SPINNER : t.spinnerFrames;
   const spinner = useSpinner(
     call?.status === "running" && !config.progress.reduceMotion,
-    spinnerFrames,
+    spinnerFramesFor(ascii, t.spinnerFrames),
     waiting ? config.progress.waitingTickMs : config.intent.spinnerMs,
   );
   if (call === undefined || sessionId === undefined) return <></>;

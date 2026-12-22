@@ -12,12 +12,7 @@ const GAP = "  ";
 const clip = (text: string, size: number): string =>
   text.length <= size ? text : `${text.slice(0, Math.max(0, size - 1))}…`;
 
-/** One line: every cell padded to its column's width, so the columns line up across lines. */
-export function gridLine(
-  columns: readonly GridColumn[],
-  cells: readonly string[],
-  width: number,
-): string {
+function gridLine(columns: readonly GridColumn[], cells: readonly string[], width: number): string {
   const fixed = columns.reduce((sum, column) => sum + (column.width ?? 0), 0);
   const rest = Math.max(1, width - fixed - GAP.length * (columns.length - 1));
   return columns
@@ -30,7 +25,6 @@ export function gridLine(
     .trimEnd();
 }
 
-/** A table of text, `width` cells wide: a heading line and one line per record. */
 export function Grid({
   columns,
   rows,
@@ -40,7 +34,6 @@ export function Grid({
   readonly columns: readonly GridColumn[];
   readonly rows: readonly (readonly string[])[];
   readonly width: number;
-  /** Shown instead of the rows when there are none. */
   readonly empty: string;
 }): ReactElement {
   return (

@@ -365,7 +365,6 @@ export type ExtensionsConfig = ReturnType<typeof labels.read> &
     readonly showCatalog: boolean;
     readonly maxFiles: number;
     readonly fieldMaxLines: number;
-    readonly reviewWidth: number;
     readonly enableScope: "project" | "global" | "profile";
     readonly settleMode: "drain" | "cancel";
     readonly purgeOnRemove: boolean;

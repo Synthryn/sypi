@@ -15,6 +15,5 @@ export function defaultOnlyProviders(models: readonly ModelEntry[]): string[] {
     .map((own) => own.label);
 }
 
-/** Whether the catalog hint shows: the catalogs are all off and it was not dismissed. */
 export const catalogHintShown = (config: ModelsConfig): boolean =>
   !config.catalogHintDismissed && config.sources.every((source) => source === "provider");

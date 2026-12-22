@@ -2,8 +2,7 @@ import type { CanvasShape } from "sytui";
 import type { IconId } from "../theme/tokens.ts";
 
 /**
- * Line drawings for the icons a graphics terminal draws as pixels, on a 24-unit grid, copied from the
- * mockup's own icon set (site/src/ui/icons.tsx, site/src/app/SettingsMenu.tsx), which follows Lucide
+ * Line drawings for the icons a graphics terminal draws as pixels, on a 24-unit grid, following Lucide
  * (https://lucide.dev, ISC licence, Copyright (c) for Lucide Contributors 2022; portions Copyright (c)
  * Cole Bemis 2013-2022 as Feather, MIT). An icon id missing here is drawn as its pack glyph.
  */
@@ -30,7 +29,6 @@ const PATHS: Readonly<Partial<Record<IconId, string>>> = {
 
 /** An icon is a square of 16 canvas pixels (one cell row, two columns); its drawing's grid is 24 units. */
 export const ICON_PX = 16;
-/** The mockup's stroke width, in canvas pixels. */
 export const ICON_STROKE = (1.75 * ICON_PX) / 24;
 
 const ARGS: Readonly<Record<string, number>> = {

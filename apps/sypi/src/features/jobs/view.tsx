@@ -154,7 +154,7 @@ function CancelButton({
   );
 }
 
-/** The session's background jobs: state, command and running time; a running one has Cancel and its newest output, a finished one its exit badge. A click opens one. */
+/** A running job shows Cancel and its newest output, a finished one its exit badge; a press opens it. */
 export function JobTray({ client, jobs }: Props): ReactElement | null {
   const { theme, config } = useEnvironment();
   const settings = config.jobs;
@@ -214,7 +214,6 @@ export function JobTray({ client, jobs }: Props): ReactElement | null {
   );
 }
 
-/** The open job's command, status and its newest output, with the way to cancel or close it. */
 export function JobViewer({ client, jobs }: Props): ReactElement | null {
   const { theme, config } = useEnvironment();
   const settings = config.jobs;

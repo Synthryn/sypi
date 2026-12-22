@@ -7,7 +7,6 @@ import type { SubagentSource } from "../../runtime/subagents.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { Spawn } from "./drivers.ts";
 
-/** What a native pane runs to follow `file`. */
 export const followCommand = (file: string): Pick<Spawn, "command" | "args"> => ({
   command: "tail",
   args: ["-n", "+1", "-f", file],
@@ -23,7 +22,6 @@ const CHUNK = 65_536;
 export interface Feeds {
   /** The file mirroring job `id`'s output; the pane that follows it is the caller's to open. */
   job(id: string): string | undefined;
-  /** The file mirroring child agent `id`'s transcript. */
   agent(id: string): string | undefined;
   dispose(): void;
 }

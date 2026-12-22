@@ -2,7 +2,7 @@ import type { CommandPaletteItem } from "sytui";
 import type { IconId } from "../../theme/tokens.ts";
 import { rank } from "./scopes.ts";
 
-/** Fixed body height (in rows) for desktop searchable modals so loading, empty, error and loaded states share one frame (R5a). */
+/** One body height for desktop searchable modals, so loading, empty, error and loaded states share a frame. */
 export const paletteBodyRows = (viewportRows: number): number =>
   Math.max(10, Math.min(28, viewportRows - 10));
 

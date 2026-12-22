@@ -6,7 +6,6 @@ import { inputOf, kindOf, placeOf } from "./mapping.ts";
 type Started = Extract<HeadlessEvent, { type: "tool_started" }>;
 type Finished = Extract<HeadlessEvent, { type: "tool_finished" }>;
 
-/** How the agent's tool calls reach the editor as `tool_call` and `tool_call_update`. */
 export function toolReporter(
   client: ClientStore,
   workspace: string,
@@ -15,10 +14,7 @@ export function toolReporter(
   const diffed = new Set<string>(); // calls whose content is a diff
   const described = new Set<string>(); // calls whose arguments were sent
 
-  /**
-   * Tells the editor what a call was given (its arguments arrive after the call starts): the file it
-   * names and, before it runs, the change an edit or write would make as a diff against the file now.
-   */
+  /** A call's arguments arrive after it starts; the diff is taken before it runs. */
   function describe(id: string, callId: string, withDiff: boolean): void {
     const call = client.get().entities.toolCalls[callId];
     if (call === undefined || call.input === "") return;

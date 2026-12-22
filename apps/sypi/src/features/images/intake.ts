@@ -20,10 +20,8 @@ import type { SytuiPasteReceipt } from "sytui";
 import { formatSize } from "../tool-cards/web-model.ts";
 import { fill } from "../../text/template.ts";
 
-/** An image waiting to go with the next prompt of a session. */
 export interface ImageAttachment extends ImageData {
   readonly id: string;
-  /** Where it was read from. */
   readonly path: string;
 }
 
@@ -96,7 +94,6 @@ const RESIZERS: readonly (readonly [
   ],
 ];
 
-/** The machine's own image program (sips, magick or convert), run on temporary files. */
 export const systemShrinker: Shrinker = async (bytes, side, quality) => {
   const folder = await mkdtemp(join(tmpdir(), "sypi-image-"));
   try {
@@ -127,7 +124,6 @@ export type Loaded =
   | { readonly ok: true; readonly image: ImageAttachment }
   | { readonly ok: false; readonly reason: string };
 
-/** What a paste turned into: the text to take out of the draft, and what to tell the person. */
 export interface PasteOutcome {
   /** The session the attachments went to, when the stand-in handed its drafts on while the paste loaded. */
   readonly session?: string;
@@ -138,11 +134,8 @@ export interface PasteOutcome {
 type Drafts = Readonly<Record<string, readonly ImageAttachment[]>>;
 
 export interface ImageIntake {
-  /** Images attached to each session's next prompt. */
   readonly drafts: Store<Drafts>;
-  /** Reads an image file for `workspace` and describes it, or says why not. */
   load(path: string, workspace: string): Promise<Loaded>;
-  /** Attaches `image` to the session's next prompt. */
   add(sessionId: string, image: ImageAttachment): void;
   /**
    * Attaches an image that arrived as bytes rather than as a path (a terminal upload, a clipboard
@@ -169,7 +162,6 @@ export interface ImageIntake {
   ): Promise<PasteOutcome> | undefined;
   /** Attaches the images on the system clipboard (`receive("")` asks the terminal); resolves with what to tell the person, if anything. */
   pasteClipboard(sessionId: string, receive: ReceiveFiles): Promise<string | undefined>;
-  /** Whether `path` names an image by its extension. */
   isImage(path: string): boolean;
 }
 
@@ -185,7 +177,6 @@ export function createImageIntake(deps: {
   let counter = 0;
   const settings = () => deps.config.get().images;
 
-  /** The checks every source of image bytes goes through, as the person-facing refusal. */
   async function attachable(name: string, bytes: Uint8Array, path: string): Promise<Loaded> {
     const t = settings();
     if (t.autoResize) {

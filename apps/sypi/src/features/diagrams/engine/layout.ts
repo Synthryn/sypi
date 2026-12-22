@@ -75,7 +75,6 @@ export function layered(
     if (from && to && from !== to) links.push({ index, from, to, reversed: false });
   }
 
-  // Break cycles: reverse the edges that point back to a node on the current path.
   const state = new Map<Item, 1 | 2>();
   const outgoing = new Map<Item, Link[]>();
   for (const link of links) outgoing.set(link.from, [...(outgoing.get(link.from) ?? []), link]);
@@ -128,7 +127,6 @@ export function layered(
   const lowest = Math.min(0, ...real.map((node) => node.rank));
   for (const node of real) node.rank = (node.rank - lowest) * 2;
 
-  // Stops: every dag edge visits an item at each rank between its ends.
   const stops = new Map<Link, Item[]>();
   const all: Item[] = [...real];
   for (const { link, source, target } of dag) {
@@ -162,7 +160,6 @@ export function layered(
   sweep(layers);
   place(layers, spacing);
 
-  // Positions along the rank axis.
   let cursor = 0;
   let previous: number | undefined;
   for (const layer of layers) {

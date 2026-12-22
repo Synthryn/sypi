@@ -57,7 +57,7 @@ function Form({ setup }: { readonly setup: TrackerSetup }): ReactElement {
         <Labeled label={labels.keyLabel}>
           <FieldFrame fill="bg-canvas" className="flex-1" style={{ height: "1rem" }}>
             <TextArea
-              data-testid={"tracker-key"}
+              data-testid="tracker-key"
               className={`h-full w-full ${fieldInk(mask.repeat(graphemes(state.form.key).length))}`}
               placeholder={labels.keyPlaceholder}
               value={mask.repeat(graphemes(state.form.key).length)}
@@ -83,7 +83,6 @@ function Form({ setup }: { readonly setup: TrackerSetup }): ReactElement {
   );
 }
 
-/** The guided work tracker setup as a full-screen sheet over the app. */
 export function TrackerSetupSheet({
   setup,
 }: {

@@ -2,10 +2,8 @@ import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { picked } from "./permission.ts";
 
-/** `acp.mcpPassthrough`: which of an editor's `mcpServers` a session connects. */
 export type McpPassthrough = "off" | "remote" | "all";
 
-/** What `initialize` says of the MCP transports a session accepts. */
 export const mcpCapabilities = (mode: McpPassthrough): { http: boolean; sse: boolean } => ({
   http: mode !== "off",
   sse: mode !== "off",
@@ -22,11 +20,8 @@ const isStdio = (entry: unknown): boolean =>
   isRecord(entry) && (entry["type"] === undefined || entry["type"] === "stdio");
 
 /**
- * The editor's MCP servers for its ACP sessions. Off, they are ignored. Remote connects `http` and
- * `sse` servers; all also starts `stdio` commands, but only after the editor's person has seen the
- * exact command and arguments and allowed that launch for this session. The servers belong to the
- * session: they are dropped on `detach`, and a refusal or a failed connection is a notice, never a
- * failed `session/new`.
+ * The editor's MCP servers, scoped to its ACP session. A stdio command starts only after the user
+ * has seen and allowed it; a refusal or failure is a notice, never a failed `session/new`.
  */
 export function acpMcp(
   session: RuntimeSession,
@@ -85,10 +80,7 @@ export function acpMcp(
   };
 
   return {
-    /**
-     * Connect `params.mcpServers` for the session, replacing what an earlier call attached. A
-     * detach, or a newer attach, that comes while this one waits makes it stop and undo its work.
-     */
+    /** A detach or a newer attach while this one waits makes it stop and undo its work. */
     async attach(sessionId: string, params: Record<string, unknown>): Promise<void> {
       if (mode === "off") return;
       const listed = params["mcpServers"];
@@ -147,9 +139,8 @@ export function acpMcp(
       }
     },
     /**
-     * Queue `attach` for when the reply to this `session/new` or `session/load` request (`params`)
-     * has been written, so a held approval or a slow server never holds the session up; what
-     * happens arrives as notices. `replied` runs it.
+     * Attaches once the reply to `params` is written (see `replied`), so a held approval or a slow
+     * server never holds the session up.
      */
     attachAfterReply(sessionId: string, params: Record<string, unknown>): void {
       afterReply.set(params, () => {
@@ -162,14 +153,12 @@ export function acpMcp(
         );
       });
     },
-    /** The reply to the request with `params` went out: send the attach it queued, if any. */
     replied(params: unknown): void {
       if (typeof params !== "object" || params === null) return;
       const run = afterReply.get(params);
       afterReply.delete(params);
       run?.();
     },
-    /** Disconnect the session's servers and forget what it approved. */
     async detach(sessionId: string): Promise<void> {
       approved.delete(sessionId);
       latest.delete(sessionId);

@@ -38,10 +38,6 @@ function MetaRow({
   );
 }
 
-/**
- * Plugin detail modal: version, provenance, plain-language capabilities, commands/tools,
- * update progress (drain/cancel), restart, and live state actions.
- */
 /** What a catalog package's own manifest asks for, read when its detail opens; never "none" until it says so. */
 function OfferPermissions({
   id,
@@ -248,10 +244,6 @@ export function PluginDetailDialog({
   );
 }
 
-/**
- * Uninstall confirmation dialog built on `ConfirmDialog`, supporting both
- * standard removal and removal with stored package data (`DataDisclosure`).
- */
 export function UninstallConfirmDialog({
   extension,
   purging,

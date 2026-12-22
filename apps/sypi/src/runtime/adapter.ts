@@ -49,11 +49,6 @@ export const isPromptSlot = (submissionId: string): boolean => submissionId.star
 
 type Draft<E> = E extends UiEvent ? Omit<E, "sessionId" | "seq"> : never;
 
-/**
- * Turns the runtime's state into `UiEvent`s. Every pass compares the view with what the store
- * already holds, so redelivering a snapshot, reattaching or resyncing emits nothing twice: IDs come
- * from the runtime (entry and submission IDs) and `seq` continues from the session's cursor.
- */
 /** The words a runtime-supplied system line (a compaction marker) is drawn with; the user's settings own them. */
 export type SystemText = (entry: RuntimeEntry) => string;
 
@@ -65,6 +60,11 @@ export interface LiveTurn {
   readonly assistant?: string;
 }
 
+/**
+ * Turns the runtime's state into `UiEvent`s. Every pass compares the view with what the store
+ * already holds, so redelivering a snapshot, reattaching or resyncing emits nothing twice: IDs come
+ * from the runtime (entry and submission IDs) and `seq` continues from the session's cursor.
+ */
 export function createRuntimeAdapter(
   client: ClientStore,
   options: {

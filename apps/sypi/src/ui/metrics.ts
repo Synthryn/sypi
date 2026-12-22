@@ -25,7 +25,6 @@ export interface Metrics {
 const FLOOR_ROWS = 1;
 const FLOOR_COLUMNS = 3;
 
-/** The metrics for a window of `columns` x `rows` under `config`. */
 export function metricsFor(config: SypiConfig, columns: number, rows: number): Metrics {
   const { ui, responsive } = config;
   const narrow = columns < responsive.narrowColumns;
@@ -45,7 +44,6 @@ export function metricsFor(config: SypiConfig, columns: number, rows: number): M
   };
 }
 
-/** The metrics of the window being drawn. */
 export function useMetrics(): Metrics {
   const { config } = useEnvironment();
   const { columns, rows } = useRenderContext().viewport;

@@ -15,7 +15,6 @@ const DISPLAY_BYTES = 8 * 1024 * 1024;
 const withinCap = (t: ImagesConfig, index: number): boolean =>
   t.maxInline === 0 || index < t.maxInline;
 
-/** The pictures of a tool result, one below the other, with the text the tool sent beside them. */
 export function ImageResults({ result }: { readonly result: ImageResult }): ReactElement {
   const { config } = useEnvironment();
   return (
@@ -99,7 +98,6 @@ const filesIn = (t: ImagesConfig, output: string): string[] | undefined => {
   return imageFilesInOutput(output, (path) => isImagePath(path, extensions));
 };
 
-/** Whether a call produced pictures: some in its output, files it saved, or a `read` of an image file. */
 export function hasPicture(t: ImagesConfig, reads: boolean, path: string, output: string): boolean {
   return (
     imagesInOutput(output, t.resultName) !== undefined ||

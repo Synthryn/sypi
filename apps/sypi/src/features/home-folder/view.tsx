@@ -4,7 +4,6 @@ import { Button } from "../../ui/button.tsx";
 import { ModalSheet } from "../modal-sheet.tsx";
 import type { HomeFolderQuestion } from "./index.ts";
 
-/** The home-folder question: No leaves, Yes goes on this once, Never ask again goes on and is saved. */
 export function HomeFolderDialog({
   question,
 }: {

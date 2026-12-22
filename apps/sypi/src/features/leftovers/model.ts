@@ -7,7 +7,6 @@ export const LEFTOVER_ACTIONS = {
   discard: "leftovers.discard",
 } as const;
 
-/** `template` with `{branch}`, `{count}` and `{files}` filled in. */
 export function rowText(template: string, item: LeftoverView): string {
   const values: Record<string, string> = {
     branch: item.branch,

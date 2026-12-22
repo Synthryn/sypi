@@ -11,7 +11,7 @@ export interface Reveal {
   readonly limit: number | undefined;
 }
 
-/** What a move at `p` (0-1) shows when the target is `open`. Pure, so the states are testable. */
+/** What a move at `p` (0-1) shows when the target is `open`. */
 export function revealAt(open: boolean, p: number): Reveal {
   const resting = open ? p >= 1 : p <= 0;
   return {

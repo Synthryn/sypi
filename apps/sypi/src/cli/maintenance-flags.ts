@@ -1,7 +1,6 @@
 import { MODES } from "./modes.ts";
 import type { FlagSpec } from "./table.ts";
 
-/** The maintenance mode flags (`--config`, `--login`, `--gc`, `--pack`, `--models`, `--update` ...). */
 export const MAINTENANCE_FLAGS: readonly FlagSpec[] = [
   {
     flag: "--config",

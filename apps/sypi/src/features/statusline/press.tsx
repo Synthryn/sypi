@@ -28,7 +28,7 @@ export function PressSegment({
       variant="quiet"
       size={metrics.touch ? metrics.button : "sm"}
       onPress={() => void actions.run(action)}
-      // A desktop segment drops the kit's column of padding: the separator alone spaces the bar, as in the mockup.
+      // A desktop segment drops the kit's column of padding: the separator alone spaces the bar.
       className={({ defaultClassName }) =>
         `${metrics.touch ? defaultClassName : (defaultClassName ?? "").replace("px-2", "")} ${className}`
       }
@@ -38,7 +38,6 @@ export function PressSegment({
   );
 }
 
-/** `body` as a button for a segment that has an action, else as it is. */
 export function press(item: Placed, className: string, body: ReactElement): ReactElement {
   return item.action === undefined ? (
     body

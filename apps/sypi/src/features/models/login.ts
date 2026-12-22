@@ -16,7 +16,6 @@ import { CLOSED, type LoginField, type LoginState } from "./login-state.ts";
 
 export interface Login {
   readonly state: Store<LoginState>;
-  /** The providers file section of the provider list. */
   readonly customFile: CustomFile;
   /**
    * Lists the providers and shows them; with `provider` (an entry id) goes straight to its form.
@@ -34,19 +33,15 @@ export interface Login {
   setField(field: LoginField, value: string): void;
   /** Show or hide the list the sign-in's model is chosen from. */
   chooseModel(open: boolean): void;
-  /** Take `model` from that list and return to the form. */
   pickModel(model: string): void;
   /** Start on one of the models the provider listed for the new key; new sessions start on it too. */
   useListed(key: string): Promise<void>;
   /** Leave the finished sign-in, for the caller's own next step when it has one. */
   proceed(): void;
-  /** One of the provider's named `route.*` settings. */
   setSetting(name: string, value: string): void;
   /** The text of the masked key field after an edit; the new key is worked out from the masks. */
   editSecret(shown: string): void;
-  /** Begin the sign-in, or store the key, for the form as filled in. */
   submit(): Promise<void>;
-  /** Allow the remote origin the card names, then sign in. */
   allow(): Promise<void>;
   /** Dismiss the card: nothing is stored. */
   decline(): void;
@@ -58,7 +53,6 @@ export interface Login {
   updateAgent(): Promise<void>;
   /** Delete the provider's agent program; the account stays until signed out. */
   removeAgent(): Promise<void>;
-  /** Complete a browser sign-in with the pasted code. */
   finish(): Promise<void>;
   signOut(credentialId: string, provider: ProviderEntry): Promise<void>;
 }

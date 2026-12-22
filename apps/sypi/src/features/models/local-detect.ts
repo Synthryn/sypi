@@ -7,7 +7,6 @@ export interface LocalServer {
   readonly models: readonly string[];
 }
 
-/** The default loopback ports of the three common local servers, each with its model-list route. */
 const PROBES = [
   { name: "Ollama", port: 11434, list: "/api/tags" },
   { name: "LM Studio", port: 1234, list: "/v1/models" },
@@ -53,7 +52,6 @@ export async function detectLocalServers(
   return found.filter((server): server is LocalServer => server !== undefined);
 }
 
-/** What the settings or models UI shows after a scan. */
 export function describeLocalServers(servers: readonly LocalServer[]): string {
   if (servers.length === 0)
     return "No local model server found on 127.0.0.1 (Ollama 11434, LM Studio 1234, llama.cpp 8080).";

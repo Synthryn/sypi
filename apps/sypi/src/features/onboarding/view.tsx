@@ -31,16 +31,11 @@ import { ProviderList } from "./provider-list.tsx";
 import { FullHeader, NarrowProgress, StepRail, stepRailLabel } from "./rail.tsx";
 import { ThemeColumns } from "./theme-step.tsx";
 
-/** Minimum terminal columns for the wide desktop left step rail. */
 const RAIL_MIN_COLUMNS = 90;
 
 /** Rows around the step's list besides its body text: header, title, footer and gaps. */
 const CHROME_ROWS = 9;
 
-/**
- * Full-page onboarding wizard: step rail on desktop (`>= 90` cols), `Step X of N` on phones,
- * and a footer of Back / Skip / Next buttons;
- */
 export function OnboardingView({
   page,
   current,

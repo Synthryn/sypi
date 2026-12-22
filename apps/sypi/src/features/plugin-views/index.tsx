@@ -46,8 +46,9 @@ function componentsOf(records: readonly ContributionRecord[], layout: Contributi
 /**
  * What installed packages publish, drawn natively: their forms, choices and notices inside a frame
  * the host owns (slot `plugin.views`), their layouts as sidebar modules with a fold of their own
- * (slots `sidebar.left` and `sidebar.right`; layouts placed `top` are home dashboard cards) and their commands as slash commands. Folds are the
- * person's and outlive the package being turned off and on.
+ * (slots `sidebar.left` and `sidebar.right`; layouts placed `top` are home dashboard cards) and
+ * their commands as slash commands. Folds are the person's and outlive the package being turned off
+ * and on.
  */
 export function pluginViewsFeature(deps: {
   readonly views: PluginViews;

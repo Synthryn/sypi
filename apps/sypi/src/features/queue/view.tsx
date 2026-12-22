@@ -47,7 +47,6 @@ export function QueuePanel({
   if (config.ui.mode === "minimal") return <CliQueue view={view} control={control} open={open} />;
   const { gap } = theme.spacing[config.density];
   return (
-    // The conversation's column, the same edges as the cards and the composer.
     <div
       className={`flex flex-col shrink-0 w-full self-center pb-row-1 ${px(page)}`}
       style={{ maxWidth: `${layout.columnWidth}ch` }}
@@ -55,7 +54,7 @@ export function QueuePanel({
       <div
         className={`flex flex-col bg-canvas rounded-card ring-1 ring-hair ${px(2)} ${py(0)} ${theme.typography.chrome}`}
       >
-        {/* Half a row under the title: the item rows read as its content, as the mockup spaces them. */}
+        {/* Half a row under the title, so the item rows read as its content. */}
         <div className={`flex flex-row flex-wrap items-center pb-col-1 ${gap}`}>
           {view.paused ? (
             <Badge tone="warning" icon="warning">
@@ -108,7 +107,7 @@ export function QueuePanel({
               <span className="text-ink flex-1 min-w-0 truncate">
                 {rowLine(settings, row, index, view.paused)}
               </span>
-              {/* The row buttons sit together (the mockup's half-cell gap); the row's own gap parts them from the text. */}
+              {/* The row buttons sit together; the row's own gap parts them from the text. */}
               <div className="flex flex-row shrink-0 items-center gap-0">
                 {row.state === "suspended" && (
                   <Button

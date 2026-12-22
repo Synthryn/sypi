@@ -6,7 +6,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { scaledMs, useTransition } from "../../ui/motion.ts";
 import { look } from "./timeline.ts";
 
-/** Rows the mark grows to in a window of `rows`: a quarter of it, from three to eight. */
 export const markRowsFor = (rows: number): number => Math.min(8, Math.max(3, Math.floor(rows / 4)));
 
 /**

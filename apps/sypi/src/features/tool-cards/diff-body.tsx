@@ -40,7 +40,7 @@ const FLAT_CLASSES = {
   hunk: "hidden",
 } as const;
 
-/** A language SyTUI does not know draws plain text: the mockup's diff rows are the foreground colour on the tinted fills. */
+/** A language SyTUI does not know draws plain text: diff rows keep the foreground colour on the tinted fills. */
 const PLAIN = "plain";
 
 /** Narrowest view that keeps the split layout; narrower draws one column. */

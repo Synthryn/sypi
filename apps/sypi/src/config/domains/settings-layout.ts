@@ -1,7 +1,6 @@
 import { BEHAVIOUR_TABS } from "./settings-layout-behaviour.ts";
 import type { SettingsTabSpec } from "./settings-layout-types.ts";
 
-/** The Settings sidebar, top to bottom: each page under its category heading, with its subtitle and the order of its groups. */
 export const SETTINGS_TABS: readonly SettingsTabSpec[] = [
   ...BEHAVIOUR_TABS,
   {

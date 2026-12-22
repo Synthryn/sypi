@@ -3,7 +3,6 @@ import type { Feature } from "../feature.ts";
 import { enterVimStart } from "../composer/preset-keys.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 
-/** The status line's mode chip: the vim preset's mode, a plain label under the presets with no modes. */
 export const modeSegment: SegmentRender = ({ app, config }) => {
   const { preset, modeNormal, modeInsert, modeOther } = config.keyPresets;
   if (preset !== "vim") return modeOther === "" ? null : { text: modeOther, tone: "neutral" };

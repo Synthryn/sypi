@@ -1,6 +1,5 @@
 import { boolSetting, choiceSetting, intSetting } from "../registry.ts";
 
-/** Every layout setting is on the Layout page, under the map of what it changes. */
 const ui = (group: string, label: string) => ({ tab: "Layout", group, label });
 
 export const density = choiceSetting({

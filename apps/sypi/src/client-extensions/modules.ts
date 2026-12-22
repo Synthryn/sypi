@@ -3,12 +3,7 @@ import type { SypiConfig } from "../config/schema.ts";
 import type { ActionMeta } from "../actions/registry.ts";
 import type { ClientModuleLoaders } from "./manager.ts";
 
-/**
- * The client halves that ship with this build, by the module name a manifest's `clientSurfaces`
- * gives. The host registers each one's entries (pages from the manifest, `actions` from here) when
- * its package is enabled, but loads the module itself on first use, so an enabled package that is
- * never opened costs no more than a package that is off.
- */
+/** The client halves that ship with this build, by a manifest's `clientSurfaces.module`. */
 export const clientModules: ClientModuleLoaders = {
   "usage-stats": {
     load: async () => (await import("../client-modules/stats/index.tsx")).statsModule,
@@ -22,9 +17,8 @@ export const clientModules: ClientModuleLoaders = {
 };
 
 /**
- * Every action a bundled package may add, under the person's key settings. The keymap SyTUI reads
- * is compiled once per mount, so it must already hold their chords (and the person's rebindings);
- * a chord whose package is off finds no action and does nothing.
+ * The keymap is compiled once per mount, so it must already hold every bundled package's chords; a
+ * chord whose package is off finds no action.
  */
 export const bundledActions = (keys: SypiConfig["keys"]): readonly ActionMeta[] =>
   Object.values(clientModules).flatMap((module) => module.actions?.(keys) ?? []);

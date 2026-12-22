@@ -20,7 +20,6 @@ export const mcpRefusal = (prompt: McpPrompt): string =>
   `MCP tool "${prompt.tool}" on server "${prompt.server}" needs approval; headless runs never ` +
   `approve for you: allow it once with --allow ${prompt.tool}`;
 
-/** Answers a prompt: allow once, or deny. */
 export const decideMcp = (
   control: RuntimeControl,
   prompt: McpPrompt,

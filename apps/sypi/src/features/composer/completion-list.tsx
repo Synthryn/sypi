@@ -60,7 +60,7 @@ function FullCompletionList({
   readonly onPick: (index: number) => void;
 }): ReactElement {
   const { theme, config } = useEnvironment();
-  // Pixels: the outline is a ring inside the box (no border rows), the entries sit a cell in, two rows apart as in the mock.
+  // Pixels: the outline is a ring inside the box (no border rows), with entries a cell in and two rows apart.
   const pixels = useGraphics();
   // Command icons are theme icons; file and skill glyphs only have the settings table.
   const glyphOf = (key: string): string =>

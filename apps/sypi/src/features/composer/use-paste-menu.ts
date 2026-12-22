@@ -115,9 +115,10 @@ export function usePasteMenu(view: {
   const edit = (value: string, inserted: string): string => {
     // The menu is modal: typing waits for the answer instead of racing it.
     if (pending !== undefined) return draft;
-    const raw = rawNext.current && inserted.length > 1;
-    if (raw) rawNext.current = false;
-    if (raw) return value;
+    if (rawNext.current && inserted.length > 1) {
+      rawNext.current = false;
+      return value;
+    }
     const paste = bigPaste(draft, value, config);
     if (paste !== undefined && pasteMenuOffered(paste.inserted, config)) {
       setHeld({ sessionId, edit: paste, picked: 0 });

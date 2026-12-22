@@ -1,5 +1,3 @@
-/** Helpers every Mermaid reader shares: errors with a line number, label text, comments, styles. */
-
 export class SyntaxProblem extends Error {
   readonly line: number;
 

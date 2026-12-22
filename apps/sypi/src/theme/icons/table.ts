@@ -8,7 +8,6 @@ export interface IconPack {
   readonly icons: Readonly<Record<string, string>>;
 }
 
-/** What each file-type glyph stands for; a path is classed by its extension. */
 const FILE_KINDS = ["Code", "Text", "Image", "Data", "Config", "Shell", "Doc", "Archive"] as const;
 
 const toolIcons = Object.fromEntries(TOOL_KINDS.map((kind) => [`tools.icons.${kind}`, ""]));

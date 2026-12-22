@@ -132,7 +132,6 @@ function Panel({ context }: { readonly context: McpContext }): ReactElement {
   );
 }
 
-/** The context view of one MCP server, over the app, behind the server's Browse button. */
 export function McpContextSheet({
   context,
 }: {

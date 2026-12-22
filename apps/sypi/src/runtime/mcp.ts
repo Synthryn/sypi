@@ -231,7 +231,6 @@ export function inMemoryMcp(
   const replace = (id: string, change: (server: McpServerView) => McpServerView): void => {
     servers = servers.map((server) => (server.id === id ? change(server) : server));
   };
-  const auth = fakeSignIn;
   return {
     secrets,
     envValues,
@@ -320,10 +319,10 @@ export function inMemoryMcp(
         ...s,
         oauth: { state: s.oauth?.state ?? "none", pending: { phase: "waiting" } },
       }));
-      return Promise.resolve({ ok: true, signIn: auth.begin(server) });
+      return Promise.resolve({ ok: true, signIn: fakeSignIn.begin(server) });
     },
     finishSignIn(id, pasted) {
-      const outcome = auth.finish(pasted);
+      const outcome = fakeSignIn.finish(pasted);
       if ("error" in outcome) {
         replace(id, (s) => ({
           ...s,

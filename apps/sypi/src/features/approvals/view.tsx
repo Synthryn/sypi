@@ -57,15 +57,11 @@ export function ApprovalDock({
   const { columns, rows } = useRenderContext().viewport;
   const { touch } = useMetrics();
   const roomy = useRoomy();
-  // Card actions use the compact button size, in step with the cards above.
-  const tight = "compact" as const;
   // The card sits beside any docked sidebar, so the answers fit the width left to it, not the window's.
   const room = useCardRoom(app, columns, rows);
   const narrow = columns < config.responsive.narrowColumns;
   const wide = !narrow && room >= config.approvals.inlineColumns;
-  // The approval whose long command is shown in full.
   const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
-  // The approval whose diff is shown in full.
   const [diffOpenId, setDiffOpenId] = useState<string | undefined>(undefined);
   // The approval whose change-by-change review the person left for the whole diff (shared by both docks).
   const wholeId = useStore(approvals.whole, (value) => value);
@@ -96,7 +92,6 @@ export function ApprovalDock({
     return () => aboveSheets.set(false);
   }, [shownAbove]);
   if (!settings.enabled || current === undefined || !visible) return null;
-  // Leaving the review shows the whole diff and the usual answers for this approval.
   const leave = (): void => approvals.whole.set(current.id);
 
   const chords = new Map(defaultCatalog(config).actions.map((action) => [action.id, action.keys]));
@@ -241,7 +236,6 @@ export function ApprovalDock({
           choices={inlineChoices.map(([choice]) => choice)}
           chords={chords}
           narrow={narrow}
-          size={tight}
           more={
             settings.widePatterns ? more : more.filter((item) => !item.id.startsWith("pattern:"))
           }
@@ -370,12 +364,12 @@ export function ApprovalDock({
                   ? { icon: "danger" as const }
                   : {})}
               variant={choice === "once" ? "primary" : choice === "deny" ? "cancel" : "secondary"}
-              size={tight}
+              size="compact"
               iconOnly={false}
               onPress={() => void approvals.decide(current.id, choice)}
             />
           ))}
-          <MoreMenu items={more} approvals={approvals} size={tight} />
+          <MoreMenu items={more} approvals={approvals} />
         </DockActions>
       )}
     </DockCard>

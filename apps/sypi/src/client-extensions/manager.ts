@@ -15,7 +15,6 @@ export interface ClientModuleLoader {
   readonly load: () => Promise<ClientModule>;
   /** The module also ships a Zen (and Minimal) rendering; without it the package is drawn in Full only. */
   readonly zen?: true;
-  /** The palette, keymap and slash entries the package adds, given the person's key settings. */
   readonly actions?: (keys: SypiConfig["keys"]) => readonly ActionMeta[];
 }
 export type ClientModuleLoaders = Readonly<Record<string, ClientModuleLoader>>;
@@ -40,12 +39,8 @@ interface Running {
 }
 
 /**
- * Adds what an enabled package declares in `clientSurfaces`, and only while it is enabled: turning
- * it off, removing it or changing its version undoes it (pages closed, terminals ended, actions
- * gone) without a restart. The host draws a page that names a `view` itself, from the portable
- * nodes the package publishes. Everything a bundled client module adds is registered up front as a
- * stub that loads the module the first time it runs, so nothing is imported until a person opens
- * it. A module the client does not ship adds nothing.
+ * Adds what an enabled package declares in `clientSurfaces` and undoes it when the package is
+ * turned off, removed or changes version. Bundled modules are stubs that load on first use.
  */
 export function createClientExtensions(deps: {
   readonly context: FeatureContext;

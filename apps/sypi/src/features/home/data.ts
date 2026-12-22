@@ -6,7 +6,6 @@ import type { ActivityBook } from "./activity.ts";
 import { todayUsage, type Today } from "./today.ts";
 import type { readWorkspace, WorkspaceInfo } from "./workspace.ts";
 
-/** One session as a card shows it. */
 export interface SessionRow {
   readonly id: string;
   readonly title: string | null;

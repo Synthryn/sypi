@@ -313,7 +313,7 @@ export interface StudioConfig {
   readonly applyLive: boolean;
   readonly width: number;
   readonly stackBelow: number;
-  /** Absolute folder; the default sits under the SyPi home. */
+  /** Never empty: the default sits under the SyPi home. */
   readonly exportDirectory: string;
   readonly text: TextValues<typeof TEXT>;
 }

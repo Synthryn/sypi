@@ -1,7 +1,6 @@
 import { createStore, type Store } from "../../state/create-store.ts";
 import { emptyLedger, readLedger, type Ledger } from "./ledger.ts";
 
-/** Where the ledger lives between runs. */
 export interface LedgerStorage {
   read(): string | undefined;
   write(text: string): void;
@@ -18,7 +17,6 @@ export interface StatsBook {
   readonly revision: Store<number>;
   /** Call after changing `ledger`. */
   commit(): void;
-  /** Writes pending changes now. */
   flush(): void;
   dispose(): void;
 }

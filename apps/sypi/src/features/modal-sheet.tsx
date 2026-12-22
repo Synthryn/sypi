@@ -21,7 +21,6 @@ export interface SheetKeyEvent {
   preventDefault(): void;
 }
 
-/** True on a phone or narrow window, where every modal fills the screen. */
 export function useFullscreen(): boolean {
   const { config } = useEnvironment();
   const { columns } = useRenderContext().viewport;

@@ -54,7 +54,6 @@ const headerSidebarSettingsLabel = textSetting({
   ui: ui("Sidebar settings button label"),
 });
 
-/** The header's chips, with the small-screen settings the chrome follows. */
 export const HEADER_SETTINGS: readonly SettingDefinition[] = [
   headerShowSession,
   headerShowModel,

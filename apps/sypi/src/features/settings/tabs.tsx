@@ -22,7 +22,6 @@ import { useCellCorners } from "../../ui/rounded.tsx";
 import { categorizeTabs, slug } from "./model.ts";
 import type { SettingsPage } from "./state.ts";
 
-/** Top screen chrome bar: Settings title left, Revert + Save (N) when dirty + Close [esc] right. */
 export function TopBar({
   page,
   narrow,
@@ -119,7 +118,6 @@ export function TopBar({
   );
 }
 
-/** Narrow-viewport section stepper: steps through tabs on one row or opens the categorized list. */
 export function TabStepper({
   page,
   onBrowseSections,
@@ -169,10 +167,9 @@ export function TabStepper({
 /** The section list's width in columns: its longest name and the item padding, so no name is cut short. */
 const NAV_COLUMNS = 26;
 const NAV_ROW_ROWS = 2;
-/** Minimal's list is narrower: its page content starts where the mock's does. */
+/** Minimal's list is one column narrower, so its page content starts a column earlier. */
 const MINIMAL_NAV_COLUMNS = 25;
 
-/** Categorized sidebar of all Settings tabs with tinted selected row and optional search hit counts. */
 export function Sidebar({
   page,
   counts,
@@ -194,7 +191,6 @@ export function Sidebar({
   // The side list is two rows a tab: with graphics the row itself is two rows and its pill spans it, on cells a blank row separates one-row pills.
   const cells = useCellCorners();
   const padded = !fullWidth && !cells;
-  const list = useRef<DirectHandle>(null);
   const activeRef = useRef<DirectHandle>(null);
   // The first reveal runs before the rows are laid out; one redraw after mount reveals a tab opened to directly.
   const [, laidOut] = useState(false);
@@ -206,7 +202,6 @@ export function Sidebar({
   const groups = categorizeTabs(page.tabs);
   return (
     <div
-      ref={list}
       data-testid="settings-sidebar"
       className={`flex flex-col min-h-0 overflow-y-auto ${
         fullWidth ? "flex-1 min-w-0" : `shrink-0 ${cells ? "" : "pt-row-1"} ${px(1)}`
@@ -238,11 +233,7 @@ export function Sidebar({
               const hits = counts?.[name];
               const selected = name === tab;
               return (
-                <div
-                  key={name}
-                  {...(selected && activeRef ? { ref: activeRef } : {})}
-                  className="flex flex-col"
-                >
+                <div key={name} {...(selected ? { ref: activeRef } : {})} className="flex flex-col">
                   <ListItem
                     testId={`settings-tab-${slug(name)}`}
                     title={name}
@@ -274,7 +265,6 @@ export function Sidebar({
   );
 }
 
-/** Clear discard confirmation shown on first Esc/Close when unsaved changes exist. */
 export function DiscardNotice({ page }: { readonly page: SettingsPage }): ReactElement {
   const { config } = useEnvironment();
   const ui = config.settingsUi;

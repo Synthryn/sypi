@@ -18,7 +18,6 @@ const LOGOUT_USAGE = "usage: sypi --logout [provider [account]]\n";
 
 const isYes = (answer: string): boolean => /^y(es)?$/iu.test(answer.trim());
 
-/** The provider the person named (`id` or `id:flow`), or the one they pick from the numbered list. */
 async function chooseProvider(
   io: Io,
   providers: readonly ProviderEntry[],
@@ -40,7 +39,6 @@ async function chooseProvider(
   return found;
 }
 
-/** The sign-in for one provider as the app's sheet does it, with prompts on the terminal. */
 async function signIn(
   io: Io,
   source: ModelsSource,
@@ -176,7 +174,6 @@ async function withModels<T>(
   }
 }
 
-/** `sypi --login [provider]`: returns the exit code. */
 export async function run(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(
     args,
@@ -218,7 +215,6 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
   }
 }
 
-/** `sypi --logout [provider [account]]`: signs out of one account, asking which when several match. */
 export async function logout(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(args, ["--state-directory", ...WHERE_FLAGS], []);
   if (typeof parsed === "string" || parsed.positional.length > 2) {

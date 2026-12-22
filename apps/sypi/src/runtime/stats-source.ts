@@ -2,7 +2,7 @@ import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../../../packages/protocol/src/session-catalog.ts";
 import type { ModelListing } from "./models.ts";
-import { receiptOf, type Receipt, type SavedRequestPage } from "./saved-requests.ts";
+import { newestFirst, receiptOf, type Receipt, type SavedRequestPage } from "./saved-requests.ts";
 
 /** USD per million tokens of one model: input, and cached input where the catalogue publishes it. */
 export interface ModelPrice {
@@ -43,11 +43,6 @@ type Peer = Pick<
   "getSessionUsage" | "pageSavedSessionRequests"
 > &
   Partial<Pick<RemoteProfilePeerWithProviderBindings, "pageSessionCatalog">>;
-
-const newestFirst = (a: string, b: string): number => {
-  const diff = BigInt(b) - BigInt(a);
-  return diff > 0n ? 1 : diff < 0n ? -1 : 0;
-};
 
 /** `undefined` when the peer cannot page the catalogue or saved requests. */
 export function statsSource(

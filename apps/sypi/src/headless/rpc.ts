@@ -4,7 +4,7 @@ import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { accountsOf, listLoginProviders, startLogin, viewOf } from "../runtime/login-core.ts";
 import { usageOf } from "./print.ts";
-import { createRpcMore } from "./rpc-more.ts";
+import { createRpcMore, limitOf, refuse, text } from "./rpc-more.ts";
 import { createRpcHandoff } from "./rpc-handoff.ts";
 import { selectModel } from "./session.ts";
 
@@ -28,14 +28,10 @@ export interface RpcState {
 type Message = Record<string, unknown>;
 type Handler = (message: Message) => Promise<RpcResult>;
 
-const MAX_MESSAGES = 500;
-const refuse = (error: string): RpcResult => ({ ok: false, error });
 const done = (data?: Record<string, unknown>): RpcResult => ({
   ok: true,
   ...(data === undefined ? {} : { data }),
 });
-const text = (value: unknown): string | undefined =>
-  typeof value === "string" && value !== "" ? value : undefined;
 const outcome = (result: { ok: boolean; reason?: string }): RpcResult =>
   result.ok ? done() : refuse(result.reason ?? "refused");
 
@@ -60,7 +56,6 @@ export function createRpc(
     return done({ sessionId: id });
   };
 
-  /** The model the session uses, with the controls it is set to now. */
   const current = async () => {
     const listing = await models.models();
     if (!listing.ok) return { reason: listing.reason };
@@ -101,11 +96,7 @@ export function createRpc(
       });
     },
     get_messages: async (message) => {
-      const asked = message["limit"];
-      const limit =
-        typeof asked === "number" && Number.isInteger(asked) && asked > 0
-          ? Math.min(asked, MAX_MESSAGES)
-          : 50;
+      const limit = limitOf(message["limit"]);
       client.flush();
       const { entities, activeSessionId } = client.get();
       const active = activeSessionId === undefined ? undefined : entities.sessions[activeSessionId];

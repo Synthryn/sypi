@@ -3,7 +3,6 @@ import { actionIconOf } from "./action-icons.ts";
 import { COMMAND_ALIASES } from "./aliases.ts";
 import type { ActionMeta, ActionOwner } from "./registry.ts";
 
-/** User edits to one action, from `commands.<id>` in the config. */
 export interface CommandOverride {
   readonly title?: string;
   /** Replaces the canonical slash name; the old names stay as aliases. */
@@ -21,7 +20,6 @@ export interface KeymapOverride {
   readonly source?: "preset";
 }
 
-/** Where an action's keys come from: its shipped chords, the key preset, or the user's own entry. */
 export type KeySource = "default" | "preset" | "user";
 
 export interface ActionOverrides {
@@ -59,11 +57,8 @@ export interface Completion {
 
 export interface ActionCatalog {
   readonly actions: readonly ResolvedAction[];
-  /** One line per conflict, naming the winner. */
   readonly diagnostics: readonly string[];
-  /** Action bound to the chord, if any. */
   byKey(chord: string): ResolvedAction | undefined;
-  /** Action a typed slash name (canonical or alias) runs. */
   bySlash(name: string): ResolvedAction | undefined;
   /** Canonical names only, hidden actions absent, ordered by priority then name. */
   complete(prefix: string): readonly Completion[];
@@ -93,7 +88,6 @@ interface Claim {
 
 const RANK: Readonly<Record<KeySource, number>> = { default: 0, preset: 1, user: 2 };
 
-/** Highest priority wins; then the user's choice over a preset over a default; then core over plugin; then id. */
 function compare(a: Claim, b: Claim): number {
   return (
     b.action.priority - a.action.priority ||
@@ -103,7 +97,6 @@ function compare(a: Claim, b: Claim): number {
   );
 }
 
-/** Lays the user's overrides over the specs and settles every key and slash-name conflict. */
 export function buildCatalog(
   specs: readonly ActionMeta[],
   overrides: ActionOverrides = NO_OVERRIDES,
@@ -224,7 +217,6 @@ const strings = (v: unknown): readonly string[] | undefined =>
     ? (v as string[])
     : undefined;
 
-/** Reads `keymap` and `commands` config values; bad entries are reported and skipped. */
 export function parseOverrides(input: { keymap?: unknown; commands?: unknown }): {
   overrides: ActionOverrides;
   problems: string[];

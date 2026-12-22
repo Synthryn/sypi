@@ -12,12 +12,7 @@ interface Option {
   readonly kind: string;
 }
 
-/**
- * The `session/request_permission` params for one runtime approval. The editor can allow it once,
- * allow it for the session (only when the runtime offers that), or deny; SyPi's lasting grants are
- * never given from here. A call that already shows a diff keeps it; otherwise the exact arguments
- * and the runtime's patch are the content.
- */
+/** SyPi's lasting grants are never offered to the editor: once, this session, or deny. */
 export function permissionRequest(
   sessionId: string,
   callId: string,
@@ -52,7 +47,6 @@ export function permissionRequest(
   };
 }
 
-/** The allow the editor chose among `offered`; `undefined` for a deny, a dismissed dialog or any other answer. */
 export function picked(answer: unknown, offered: readonly Option[]): ApprovalChoice | undefined {
   const outcome = isRecord(answer) ? answer["outcome"] : undefined;
   const id =

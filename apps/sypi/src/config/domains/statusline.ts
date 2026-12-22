@@ -7,20 +7,20 @@ import {
 } from "../registry.ts";
 import { PRESETS } from "../../features/statusline/presets.ts";
 import {
+  SEGMENT_IDS,
   STATUSLINE_STYLE_SETTINGS,
+  segmentList,
   statuslineGap,
   statuslineStyleConfig,
   type StatuslineStyleConfig,
 } from "./statusline-style.ts";
-
-const IDS = /^(\s*[a-z][a-z0-9.-]*\s*(,\s*[a-z][a-z0-9.-]*\s*)*)?$/u;
 
 const ids = (key: string, value: string, description: string, label: string) =>
   textSetting({
     id: `statusline.${key}`,
     default: value,
     empty: true,
-    pattern: IDS,
+    pattern: SEGMENT_IDS,
     expect: "a comma-separated list of segment ids",
     description,
     ui: { tab: "Appearance", group: "Status line", label },
@@ -211,12 +211,6 @@ export interface StatuslineConfig extends StatuslineStyleConfig {
   };
 }
 
-const list = (value: string): readonly string[] =>
-  value
-    .split(",")
-    .map((id) => id.trim())
-    .filter((id) => id !== "");
-
 export function statuslineConfig(
   get: <T>(definition: SettingDefinition<T>) => T,
 ): StatuslineConfig {
@@ -226,9 +220,9 @@ export function statuslineConfig(
     ...style,
     pluginStatus: get(statuslinePluginStatus),
     transparent: get(statuslineTransparent),
-    left: list(get(statuslineLeft)),
-    right: list(get(statuslineRight)),
-    priority: list(get(statuslinePriority)),
+    left: segmentList(get(statuslineLeft)),
+    right: segmentList(get(statuslineRight)),
+    priority: segmentList(get(statuslinePriority)),
     unlisted: get(statuslineUnlisted),
     separator: get(statuslineSeparator),
     chips: get(statuslineChips),
@@ -249,9 +243,9 @@ export function statuslineConfig(
     ...(preset === undefined
       ? {}
       : {
-          left: list(preset.values.left),
-          center: list(preset.values.center),
-          right: list(preset.values.right),
+          left: segmentList(preset.values.left),
+          center: segmentList(preset.values.center),
+          right: segmentList(preset.values.right),
           separator: preset.values.separator,
           chips: preset.values.chips,
           density: preset.values.density,

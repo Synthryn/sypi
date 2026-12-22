@@ -1,6 +1,5 @@
 import { sniff, type ImageData } from "./media.ts";
 
-/** The pictures a tool result carries, and the text around them. */
 export interface ImageResult {
   readonly images: readonly ImageData[];
   readonly text: string;

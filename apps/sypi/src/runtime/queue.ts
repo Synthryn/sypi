@@ -175,7 +175,7 @@ export function createQueueSource(
       try {
         if (parseNotice !== undefined) source.follow(parseNotice(params));
       } catch {
-        // See the contract: dropped.
+        // A malformed notice is dropped.
       }
     },
     async remove(id) {

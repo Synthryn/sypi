@@ -26,7 +26,6 @@ import { MarkedText } from "../find-bar/marked.tsx";
 import { useFound } from "../find-bar/marks.ts";
 import { useContextTarget } from "../context-menu/target.ts";
 
-/** What the message slots receive: the entity to draw. */
 export interface MessageProps {
   readonly messageId: string;
   /** Messages that continue this one in the same bubble. */
@@ -41,7 +40,7 @@ export interface ThinkingProps {
 /** Side margin in columns (a `ch` is one column; a `rem` is one row, nearly two columns wide). */
 const GUTTER_CLASS = ["px-0", "px-col-1", "px-col-2", "px-col-3"] as const;
 /** Rows of padding under a message, by the `spacing` setting. */
-export const SPACING_CLASS = ["pb-0", "pb-4", "pb-8", "pb-12"] as const;
+const SPACING_CLASS = ["pb-0", "pb-4", "pb-8", "pb-12"] as const;
 
 interface MessageItemProps {
   readonly client: ClientStore;
@@ -56,7 +55,6 @@ interface MessageItemProps {
   readonly position?: number;
 }
 
-/** The role marker and name; the bubble, flat block or compact line around the content is the style. */
 function Frame({
   role,
   wide = false,
@@ -195,7 +193,6 @@ function Frame({
   );
 }
 
-/** The blocks of a message in order, then its tool calls. Thinking blocks go through their own slot. */
 function Body({
   client,
   messageId,

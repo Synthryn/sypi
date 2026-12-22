@@ -12,7 +12,6 @@ export function editorProgram(
   return command === undefined ? undefined : { command, args };
 }
 
-/** An editor program, a file holding the draft and the folder to delete when it is over. */
 export interface EditSession {
   readonly command: string;
   readonly args: readonly string[];

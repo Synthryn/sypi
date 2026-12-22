@@ -113,7 +113,6 @@ export function speedOf(receipt: Receipt): {
   };
 }
 
-/** When a receipt's reply began and ended: its first call's start and its last call's finish. */
 export function spanOf(receipt: Receipt): { readonly start?: number; readonly end?: number } {
   const calls = receipt.calls.filter((call) => call.reviewer === undefined);
   const starts = calls.flatMap((call) => (call.startedAt === null ? [] : [call.startedAt]));
@@ -124,7 +123,6 @@ export function spanOf(receipt: Receipt): { readonly start?: number; readonly en
   };
 }
 
-/** The first assistant message after the session's newest user message: the reply's leader. */
 function newestLeader(state: ClientState, sessionId: string): string | undefined {
   const ids = state.entities.sessions[sessionId]?.messageIds ?? [];
   const user = ids.findLastIndex((id) => state.entities.messages[id]?.role === "user");

@@ -1,6 +1,5 @@
 import type { DirectHandle } from "sytui";
 
-/** A rectangle in terminal cells. */
 export interface RegionRect {
   readonly column: number;
   readonly row: number;
@@ -8,7 +7,6 @@ export interface RegionRect {
   readonly height: number;
 }
 
-/** The parts of the screen a callout can outline. */
 export type TourRegion =
   | "header"
   | "transcript"

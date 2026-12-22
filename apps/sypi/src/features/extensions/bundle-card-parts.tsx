@@ -8,8 +8,6 @@ import { Button } from "../../ui/button.tsx";
 import { Row } from "./kit.tsx";
 import { fill } from "../../text/template.ts";
 
-// The pieces of a bundle card: its icon tile, its description, its state marker and its Remove row.
-
 /**
  * A bundle's description in two lines, the second ending in "…" when there is more; `full` shows
  * all of it, for the focused card. The width comes from the layout, so the lines break where the
@@ -127,8 +125,3 @@ export function BundleRemoveRow({
     </Row>
   );
 }
-
-/**
- * One bundle: an icon tile, its title, one line of what it is for and how many plugins it adds.
- * Picked, it takes the selection tint; the keyboard cursor is its border. Review lists its plugins.
- */

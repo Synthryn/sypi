@@ -13,7 +13,6 @@ export interface WorkspaceInfo {
   readonly project: string | undefined;
 }
 
-/** The branch and the number of changed files from `git status --porcelain=v1 --branch`. */
 export function parseStatus(output: string): { branch: string; changed: number } {
   const lines = output.split("\n").filter((line) => line !== "");
   const head = lines.find((line) => line.startsWith("## "))?.slice(3) ?? "";
@@ -22,7 +21,6 @@ export function parseStatus(output: string): { branch: string; changed: number }
   return { branch, changed: lines.filter((line) => !line.startsWith("## ")).length };
 }
 
-/** Reads the folder lazily: two cheap commands, each bounded in time and output. */
 export async function readWorkspace(
   directory: string,
   markers: readonly (readonly [file: string, type: string])[],

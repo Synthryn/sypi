@@ -8,7 +8,6 @@ import type { Store } from "../../../state/create-store.ts";
 import type { ThemeCatalog } from "../../../theme/registry.ts";
 import type { SettingsPage } from "../state.ts";
 
-/** What an editor panel works with: the page it stages into and the live client around it. */
 export interface PanelContext {
   readonly page: SettingsPage;
   readonly config: Store<SypiConfig>;
@@ -37,7 +36,6 @@ export interface Panel {
   chord(config: SypiConfig): string;
   /** Makes the page's search field filter this panel (`page.state.query`); returns its placeholder. */
   search?(config: SypiConfig): string;
-  /** Called when it opens. */
   enter(): void;
   /** Whether it is recording the next key as a chord: line edits are then its keys, not the field's. */
   capturing?(): boolean;

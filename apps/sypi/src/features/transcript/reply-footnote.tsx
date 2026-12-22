@@ -7,7 +7,6 @@ import { formatElapsed } from "../intent/model.ts";
 import { tokenText } from "./turn-header.tsx";
 import type { TurnMeta, TurnMetas } from "./turn-meta.ts";
 
-/** The seconds a speed or delay is written in, `0.4s`. */
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 
 /**

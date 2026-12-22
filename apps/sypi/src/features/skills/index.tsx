@@ -12,15 +12,11 @@ import type { SkillUses } from "./uses.ts";
 import { SkillsManager, SkillsSheet } from "./view.tsx";
 
 export const SKILLS_OPEN = "skills.open";
-/** Reads the skill list again. */
 export const SKILLS_RELOAD = "skills.reload";
 
 /**
- * Skills settings: every skill with its description, source, estimated tokens and times used,
- * turned on or off (saved where the `skills.writeScope` setting says), its file on request, edited
- * in your editor, and its folder deleted after a confirm. In the Skills tab of Settings (slot
- * `settings.section.skills`) and in the palette behind `skills.open`. The `$` mention in the
- * composer picks from the same skills.
+ * The skill list in Settings > Skills (slot `settings.section.skills`) and behind `skills.open`,
+ * the same skills the composer's `$` mention picks from.
  */
 export function skillsFeature(deps: {
   readonly source: SkillsSource;

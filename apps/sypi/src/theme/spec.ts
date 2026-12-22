@@ -137,7 +137,6 @@ export interface LoadedThemes {
   readonly problems: readonly string[];
 }
 
-/** User themes: every `*.json` in `directory`, one theme per file. */
 export async function loadUserThemes(directory: string): Promise<LoadedThemes> {
   let names: string[];
   try {

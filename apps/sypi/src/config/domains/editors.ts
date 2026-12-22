@@ -1,7 +1,6 @@
 import type { SettingDefinition } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
 
-/** Every label and chord of the settings editors (status line, themes, key bindings): id, default, name, description. */
 const TEXTS = {
   keyStatusline: ["alt+s", "Status line editor key", "Opens the status line editor."],
   keyThemes: ["alt+t", "Themes editor key", "Opens the themes and appearance editor."],

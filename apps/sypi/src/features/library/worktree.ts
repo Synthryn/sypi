@@ -55,6 +55,5 @@ export function worktreeOf(folder: string): WorktreeGroup {
   return found;
 }
 
-/** Keeps the absolute-path guard in one place: only absolute recorded folders are read. */
 export const groupOfFolder = (folder: string | undefined): WorktreeGroup | undefined =>
   folder !== undefined && isAbsolute(folder) ? worktreeOf(folder) : undefined;

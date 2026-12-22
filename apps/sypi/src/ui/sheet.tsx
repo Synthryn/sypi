@@ -82,10 +82,10 @@ export function SheetFrame({
       if (!fullscreen && (held.rows !== rows || height > held.height)) setHeld({ rows, height });
     },
   };
-  // A card's border is a cell on both routes (the mock's 16px padding includes it); only a full-screen sheet has none.
+  // A card's border is a cell on both routes; only a full-screen sheet has none.
   const side = px(fullscreen ? metrics.page : (Math.max(0, metrics.page - 1) as Cols));
   const below = !fullscreen || quiet ? "" : "pb-row-1";
-  // Under a pinned field the mock leaves 12px: on pixels the field's hairline sits mid-row and leaves that gap itself; a cell border needs a blank row.
+  // On pixels a pinned field's hairline sits mid-row and leaves a gap under itself; a cell border needs a blank row.
   const graphics = useGraphics();
   const pinGap = graphics ? "" : "pb-row-1";
   return (

@@ -25,7 +25,6 @@ export function homeFeature(deps: {
   readonly control: RuntimeControl;
   /** The state folder; without one nothing is remembered between runs. */
   readonly home?: string;
-  /** Test seams. */
   readonly now?: () => number;
   readonly seed?: number;
   readonly workspace?: typeof readWorkspace;

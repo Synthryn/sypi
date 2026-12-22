@@ -26,7 +26,6 @@ export function DraftEditorView({
   readonly done: () => void;
   /** The escape chord returned to the app, or the editor failed. */
   readonly cancel: () => void;
-  /** The line above the editor. */
   readonly title?: string;
 }): ReactElement {
   const { actions } = useEnvironment();

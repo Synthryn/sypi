@@ -13,7 +13,6 @@ import { px } from "../ui/space.ts";
 import { fill } from "../text/template.ts";
 import type { ClientPage } from "./api.ts";
 
-/** What a package's page shows: the newest view it published under the page's `view` id. */
 function ViewPageBody({
   model,
   context,
@@ -66,9 +65,8 @@ function ViewPageBody({
 }
 
 /**
- * A page drawn by the host from the portable view a package publishes, with the same controls,
- * limits and look as its panel. The package supplies nodes only; its handles stay the runtime's.
- * Each opening follows the package's views afresh and the page lets go of them when it closes.
+ * A page the host draws from the portable view a package publishes: the package supplies nodes
+ * only. Each opening follows the views afresh and closing lets go of them.
  */
 export function viewPage(deps: {
   readonly context: FeatureContext;

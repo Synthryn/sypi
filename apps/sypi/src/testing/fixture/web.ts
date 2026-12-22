@@ -55,7 +55,6 @@ const PAGE = {
   nextOffset: 1100,
 };
 
-/** A web search, then a fetched page cut into pages. */
 export const web: FixtureScript = {
   async run(turn) {
     turn.begin("Find the Rust installation guide and show me how to install it.");

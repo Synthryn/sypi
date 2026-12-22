@@ -3,10 +3,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { pillText } from "./jump.ts";
 
-/**
- * The floating "jump to live" pill: a down-arrow icon, its label and, when messages arrived below, how many.
- * It is the primary fill alone: a shadow draws as a dark bar under it on the cell route.
- */
+/** The primary fill alone: a shadow draws as a dark bar under it on the cell route. */
 export function JumpPill({
   unread,
   onPress,

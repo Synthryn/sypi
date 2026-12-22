@@ -76,7 +76,7 @@ export const PROJECTS_SETTINGS: readonly SettingDefinition[] = [
   cardSize,
   width,
   ...Object.values(PROJECTS_TEXT),
-] as SettingDefinition[];
+];
 
 export interface ProjectsConfig {
   readonly listSize: number;

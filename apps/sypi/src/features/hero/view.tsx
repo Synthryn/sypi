@@ -11,16 +11,12 @@ import { loadMountain, loadUserArt, type Mountain, type UserArt } from "./art/lo
 import { encodeIndexed } from "./art/png.ts";
 import { recolour, tintedHex } from "./art/tint.ts";
 
-/** Pixel size of the built-in drawing, and of its braille twin in dots. */
 const DRAWING = { width: 840, height: 315 } as const;
 
-/** How many distinct opacities the picture fades through. */
 const FADE_STEPS = 8;
 /** A blank that is never collapsed or trimmed, so the rows of cells keep their shape. */
 const NO_BREAK = "\u00a0";
-/** Looks for the artwork's room this many times, 30 ms apart. */
 
-/** The size of a PNG from its header, when `data` is one. */
 function pngSize(data: string): { width: number; height: number } | undefined {
   const head = Buffer.from(data.slice(0, 48), "base64");
   return head.length >= 24 && head.toString("ascii", 1, 4) === "PNG"
@@ -67,9 +63,8 @@ function Lines({
 }
 
 /**
- * The landing's artwork, centred in the room above the composer. Pixels on a graphics
- * terminal, braille cells elsewhere (or as asked), recoloured for the theme; left out when the room
- * is too short. The size is measured while the landing rests and kept while it moves.
+ * The landing's artwork, centred above the composer: pixels on a graphics terminal, braille cells
+ * elsewhere. Its room is measured while the landing rests and only shrinks while it moves.
  */
 export function HeroArt({
   opacity,
@@ -82,7 +77,6 @@ export function HeroArt({
   readonly cells?: boolean;
   /** With `cells`, scales the whole artwork into the room instead of cropping it to the room. */
   readonly fit?: boolean;
-  /** Sits the artwork at the top of its room instead of the bottom. */
   readonly top?: boolean;
 }): ReactElement | null {
   const { config, theme, graphics } = useEnvironment();
@@ -108,7 +102,6 @@ export function HeroArt({
   const proven = useGraphicsProven();
   const ascii = config.appearance.ascii;
   // Unproven graphics paint on cells, which would print the picture's name: cells until a probe answers.
-  // ASCII mode always renders the ASCII density summit rather than pixels.
   const pixels =
     !ascii &&
     hero.render !== "cells" &&

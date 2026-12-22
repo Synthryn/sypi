@@ -81,7 +81,6 @@ export function createPool(locate: () => URL) {
   }
 
   return {
-    /** Workers started so far. */
     get started() {
       return started;
     },

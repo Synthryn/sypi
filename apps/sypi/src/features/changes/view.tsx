@@ -11,14 +11,14 @@ import { fill } from "../../text/template.ts";
 
 /**
  * The sidebar module: every changed file with its added and removed lines, under a totals heading.
- * Pressing the heading or a file opens the review page (on that file) when one is offered.
+ * Pressing the heading or a file opens the review page (on that file).
  */
 export function ChangesList({
   client,
   review,
 }: {
   readonly client: ClientStore;
-  readonly review: ((path?: string) => void) | undefined;
+  readonly review: (path?: string) => void;
 }): ReactElement | null {
   const { config, theme } = useEnvironment();
   const changes = useStore(client, selectChanges, sameChanges);
@@ -34,7 +34,7 @@ export function ChangesList({
         <button
           data-testid={"changes-summary"}
           className={`${tall} text-left ${PRESSED_ON_CARD} ${theme.typography.strong} text-ink`}
-          onClick={() => review?.()}
+          onClick={() => review()}
         >
           {fill(text.title, totalsOf(changes))}
         </button>
@@ -43,7 +43,7 @@ export function ChangesList({
             data-testid={`changes-row-${testIdKey(change.path)}`}
             key={change.path}
             className={`${tall} text-left ${PRESSED_ON_CARD} text-subtle truncate`}
-            onClick={() => review?.(change.path)}
+            onClick={() => review(change.path)}
           >
             {fill(text.row, { ...change })}
           </button>

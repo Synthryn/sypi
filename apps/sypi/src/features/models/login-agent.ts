@@ -4,7 +4,6 @@ import type { Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 import type { LoginState } from "./login-state.ts";
 
-/** Update and removal of a provider's own agent program from the sign-in sheet. */
 export function createAgentMaintenance(input: {
   readonly state: Store<LoginState>;
   readonly patch: (next: Partial<LoginState>) => void;

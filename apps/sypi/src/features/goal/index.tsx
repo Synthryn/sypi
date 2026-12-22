@@ -11,7 +11,7 @@ import { createStore } from "../../state/create-store.ts";
 import { postNotice } from "../../state/notice.ts";
 import type { Feature, FeatureContext } from "../feature.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
-import { metaText, offered as offered_, segmentText, spendText } from "./model.ts";
+import { metaText, offered, segmentText, spendText } from "./model.ts";
 import { GoalCard, type GoalCommands } from "./view.tsx";
 
 const refusal = (result: ControlResult): { ok: false; reason: string } | undefined =>
@@ -58,20 +58,20 @@ function wire(
 ): () => void {
   const store = createStore<GoalView | undefined>(undefined);
   let alive = true;
-  let offered: Registration | undefined;
+  let card: Registration | undefined;
   const sync = (): void => {
     const want = config.get().goal.enabled && store.get() !== undefined;
-    if (want && offered?.active !== true) {
+    if (want && card?.active !== true) {
       const result = slots.register({
         slot: "sidebar.right",
         owner: "goal",
         op: { kind: "add" },
         render: () => <Slot id="pane.goal" />,
       });
-      offered = result.ok ? result.registration : undefined;
+      card = result.ok ? result.registration : undefined;
     } else if (!want) {
-      offered?.dispose();
-      offered = undefined;
+      card?.dispose();
+      card = undefined;
     }
   };
   let unreadable = false;
@@ -163,7 +163,7 @@ function wire(
     run() {
       const current = needGoal();
       if (!("objective" in current)) return current;
-      const { toggle } = offered_(current.status);
+      const { toggle } = offered(current.status);
       if (toggle === undefined) return { ok: false, reason: `The goal is ${current.status}.` };
       return act(() => (toggle === "resume" ? goal.resume() : goal.pause()), toggle === "resume");
     },
@@ -175,7 +175,7 @@ function wire(
     run() {
       const current = needGoal();
       if (!("objective" in current)) return current;
-      if (!offered_(current.status).complete)
+      if (!offered(current.status).complete)
         return { ok: false, reason: "The goal is already complete." };
       return act(() => goal.complete());
     },
@@ -191,7 +191,7 @@ function wire(
   return () => {
     alive = false;
     for (const stop of stops) stop();
-    offered?.dispose();
+    card?.dispose();
     undoRun();
     undoToggle();
     undoComplete();

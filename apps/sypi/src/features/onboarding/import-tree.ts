@@ -116,7 +116,6 @@ export function importTree(found: readonly ExternalSource[]): readonly ImportFol
   return tree;
 }
 
-/** Every item in the folder and the folders inside it. */
 export function itemsUnder(folder: ImportFolder): readonly ExternalItem[] {
   return [...folder.folders.flatMap(itemsUnder), ...folder.items];
 }

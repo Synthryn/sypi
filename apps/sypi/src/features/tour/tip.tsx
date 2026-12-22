@@ -4,7 +4,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useActionLabel } from "./label.ts";
 import { fillActions, tipIndex } from "./model.ts";
 
-/** The tip of the day on the welcome card: one line, rotating by the day or by launch. */
 export function TipLine({
   actions,
   now,

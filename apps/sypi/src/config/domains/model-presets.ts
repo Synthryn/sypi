@@ -12,7 +12,6 @@ export interface ModelPreset {
 
 export type ModelPresets = Readonly<Record<string, ModelPreset>>;
 
-/** Names are one word, typed in the model page. */
 export const PRESET_NAME = /^[A-Za-z0-9_.-]{1,32}$/u;
 
 const FIELDS = ["credential", "model", "label", "effort"];

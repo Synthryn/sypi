@@ -124,12 +124,10 @@ export class Settings {
     return [...(this.#files.get("project")?.keys() ?? [])].filter((file) => dirname(file) !== own);
   }
 
-  /** The profile whose folder is the profile layer, if any. */
   get profile(): string | undefined {
     return this.#options.profile;
   }
 
-  /** Make another profile's folder the profile layer; the changed values apply live. */
   useProfile(name: string | undefined): ChangeSet {
     if (name === this.#options.profile)
       return { changed: [], restart: [], problems: this.#problems };
@@ -138,7 +136,6 @@ export class Settings {
     return this.reload();
   }
 
-  /** Ids with a changed value waiting for a restart. */
   get pendingRestart(): readonly string[] {
     return this.#inOrder(this.#pending).map((d) => d.id);
   }
@@ -259,7 +256,7 @@ export class Settings {
     const notify: (() => void)[] = [];
     const first = this.#resolved.size === 0;
     const winners = winnersOf(this.#live, this.#files);
-    // Every write reloads, so walking all ~2800 definitions each time made a run of edits quadratic.
+    // Every write reloads; walking every definition each time would make a run of edits quadratic.
     const moved = movedIds(this.#winnersSeen, winners);
     this.#winnersSeen = winners;
     const definitions = first ? this.#registry.definitions : this.#inOrder(moved);
@@ -317,15 +314,14 @@ export class Settings {
     return { ...this.#options, parents: this.#parents };
   }
 
-  /** The `.sypi` folders above the workspace to read, when walking up is on; changed folders drop the cached listing. */
+  /** The `.sypi` folders above the workspace to read, when walking up is on. */
   #findParents(): void {
     const { workspace, home } = this.#options;
     const on = this.#layered(PROJECT_WALK_UP_ID).find((item) => item.source.layer !== "project");
-    const next =
+    this.#parents =
       workspace !== undefined && on?.value === true
         ? parentConfigDirs(workspace, home, homedir())
         : [];
-    this.#parents = next;
   }
 
   #known(definition: SettingDefinition): void {

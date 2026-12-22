@@ -13,10 +13,8 @@ import { syncAll } from "./sync.ts";
 import { StatsView } from "./view.tsx";
 
 /**
- * The `/stats` page: tokens, cost, models, cache use, sessions, messages and tools by day, over a
- * time range chosen on the page. Totals come from a ledger kept on disk and updated incrementally:
- * opening the page reads at most one budget of older saved requests, and drawing it reads none.
- * `storage` and `now` are for tests; the module reads the client's state folder and the clock.
+ * The `/stats` page. Totals come from a ledger kept on disk: opening reads at most one budget of
+ * older requests, drawing reads none. `deps` are for tests.
  */
 export function statsModuleWith(deps?: {
   readonly storage?: (home: string) => ReturnType<typeof fileStorage>;

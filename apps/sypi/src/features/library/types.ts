@@ -20,7 +20,6 @@ export interface LibraryState {
   readonly scope: LibraryScope;
   /** The session whose opening waits for a second Enter because it belongs to another profile. */
   readonly confirming: string | undefined;
-  /** Id of the selected session. */
   readonly selected: string | undefined;
   /** The new name being typed; `undefined` while browsing. */
   readonly renaming: string | undefined;
@@ -30,7 +29,6 @@ export interface LibraryState {
   readonly notice: string | undefined;
   /** A deletion waiting for the user's answer: the sessions it would remove and whether it is "delete all". */
   readonly deleting: { readonly ids: readonly string[]; readonly all: boolean } | undefined;
-  /** Ids of the sessions marked for a change to several at once. */
   readonly marked: ReadonlySet<string>;
   /** The saved admission browser or saved-message search while one is open. */
   readonly saved: SavedView | undefined;
@@ -40,7 +38,6 @@ export interface LibraryState {
   readonly matchingFor: string | undefined;
   /** The runtime is still answering the profile and state words. */
   readonly filtering: boolean;
-  /** Where each forked session came from, by session id. */
   readonly forks: ReadonlyMap<string, SessionForkLink>;
   /** The user's choice to show or hide the preview; `undefined` follows the screen width and settings. */
   readonly peek: boolean | undefined;
@@ -97,10 +94,10 @@ export interface Library {
   back(): void;
   /** What the saved view is called. */
   savedHeading(): string;
-  /** How many listed ancestors the session has: its indent. */
   startImport(): void;
   setImportText(text: string): void;
   cancelImport(): void;
+  /** How many listed ancestors the session has: its indent. */
   depthOf(id: string): number;
   /** The group header drawn above a session when it starts a group. */
   headerOf(id: string): string | undefined;

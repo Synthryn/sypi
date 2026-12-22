@@ -17,7 +17,6 @@ export type ActivityBook = Readonly<Record<string, Activity>>;
 
 const KEPT = 200;
 
-/** The first line of the session's first request, or "" while it has none. */
 function firstRequest(state: ClientState, sessionId: string): string {
   for (const id of state.entities.sessions[sessionId]?.messageIds ?? []) {
     if (state.entities.messages[id]?.role !== "user") continue;

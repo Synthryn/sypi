@@ -23,7 +23,7 @@ export function CliCompletionList({
   const bar = asciiSafe(config.appearance.ascii, "\u258c", "|");
   const glyphOf = (key: string): string =>
     (theme.icons as Readonly<Record<string, string>>)[key] ?? config.icons[key] ?? "";
-  // The window follows the chosen row (centred, as Oh My Pi's does) and a bar on the right edge marks where it is.
+  // The window keeps the chosen row centred; a bar on the right edge marks where it is in the list.
   const top = Math.min(
     Math.max(0, selected - Math.floor(rows / 2)),
     Math.max(0, matches.length - rows),

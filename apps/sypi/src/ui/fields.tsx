@@ -32,7 +32,6 @@ export interface SwitchProps {
   readonly className?: string;
 }
 
-/** Themed wrapper around SyTUI's `Switch` with automatic ASCII/Unicode glyph selection. */
 export function Switch({
   checked,
   defaultChecked,
@@ -76,7 +75,6 @@ export interface CheckboxProps {
   readonly className?: string;
 }
 
-/** Themed wrapper around SyTUI's `Checkbox` with optional secondary hint line. */
 export function Checkbox({
   checked,
   defaultChecked,
@@ -128,7 +126,6 @@ export interface RadioProps {
   readonly className?: string;
 }
 
-/** One radio option inside a `RadioGroup`. */
 export function Radio({
   value,
   label,
@@ -166,7 +163,6 @@ export interface RadioGroupProps {
   readonly children?: ReactNode;
 }
 
-/** Themed wrapper around SyTUI's `RadioGroup`, accepting either `options` or `Radio` children. */
 export function RadioGroup({
   label,
   value,
@@ -224,7 +220,6 @@ export interface SelectProps {
   readonly className?: string;
 }
 
-/** Themed wrapper around SyTUI's `Select` that sinks to `bg-canvas` inside a `Card`. */
 export function Select({
   label,
   value,
@@ -302,7 +297,6 @@ export interface FormFieldProps {
   readonly children: ReactNode;
 }
 
-/** Labelled form field: label above, sunk field surface inside `Card`, hint or danger error below. */
 export function FormField({
   label,
   hint,

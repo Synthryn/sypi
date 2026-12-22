@@ -12,9 +12,7 @@ export interface TextProps {
   readonly size?: TextSize;
   readonly weight?: TextWeight;
   readonly mono?: boolean;
-  /** Keep text on one line with an ellipsis when constrained. */
   readonly truncate?: boolean;
-  /** Render inside a block container instead of inline. */
   readonly block?: boolean;
   /** Fill free space inside a flex row/stack and allow shrinking. */
   readonly grow?: boolean;
@@ -58,7 +56,6 @@ function weightClass(typography: Typography, weight: TextWeight): string {
   }
 }
 
-/** Intent-driven text mapped onto the active theme's typography and tone tokens. */
 export function Text({
   tone,
   size,
@@ -95,17 +92,14 @@ export function Text({
   return block ? <div {...props}>{children}</div> : <span {...props}>{children}</span>;
 }
 
-/** Monospace text for paths, identifiers, commands, and tabular values. */
 export function Mono(props: Omit<TextProps, "mono">): ReactElement {
   return <Text size="sm" {...props} mono />;
 }
 
-/** Secondary / muted text. */
 export function Muted({ tone = "muted", ...props }: TextProps): ReactElement {
   return <Text {...props} tone={tone} />;
 }
 
-/** Small caption heading introducing a block of controls or details. */
 export function Caption({
   className = "",
   testId,
@@ -136,7 +130,6 @@ export interface HeadingProps {
   readonly children: ReactNode;
 }
 
-/** Page and section headings built on SyTUI's accessible `Heading`. */
 export function Heading({
   level = 2,
   size,

@@ -8,8 +8,6 @@ import type { Feature } from "../feature.ts";
 /** The kinds an address in a reply may name: the core's until the runtime says what is enabled. */
 const kinds = createStore<readonly string[]>(META_KIND_NAMES);
 
-/** The address kinds links are made for; follows the runtime's enabled packages. */
-/** The kinds links are made for right now. */
 export const currentAddressKinds = (): readonly string[] => kinds.get();
 
 export const useAddressKinds = (): readonly string[] => useStore(kinds, (value) => value);
@@ -46,13 +44,12 @@ export function addressKindsFeature(deps: {
           session = next;
           void refresh();
         }),
-        ...[deps.extensions?.onChanged?.(() => void refresh())].flatMap((stop) =>
-          stop ? [stop] : [],
-        ),
       ];
+      const stopExtensions = deps.extensions?.onChanged?.(() => void refresh());
       return () => {
         asked += 1;
         for (const stop of stops) stop();
+        stopExtensions?.();
         kinds.set(META_KIND_NAMES);
       };
     },

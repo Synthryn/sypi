@@ -90,7 +90,6 @@ export async function listDirectory(
   };
 }
 
-/** One line of the drawn tree. */
 export interface Row {
   /** The path, or `more:<folder>` for the line that says a folder was cut. */
   readonly id: string;

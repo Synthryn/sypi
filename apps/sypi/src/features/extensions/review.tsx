@@ -135,15 +135,10 @@ function Listed({
   );
 }
 
-/** What an installed package runs and offers: its program, permissions, commands and tools. */
-export function InstalledDetails({
-  details,
-}: {
-  readonly details: ExtensionDetails;
-}): ReactElement {
+function ProgramAndTrust({ details }: { readonly details: ExtensionDetails }): ReactElement {
   const labels = useEnvironment().config.extensions;
   return (
-    <div className="flex flex-col gap-1">
+    <>
       <span
         className={`break-words ${details.program === undefined ? "text-subtle" : "text-warning"}`}
       >
@@ -154,7 +149,14 @@ export function InstalledDetails({
       {details.trust !== undefined && (
         <Listed heading={labels.trustLabel} items={[details.trust]} />
       )}
-      <Permissions details={details} labels={labels} />
+    </>
+  );
+}
+
+function CommandsAndTools({ details }: { readonly details: ExtensionDetails }): ReactElement {
+  const labels = useEnvironment().config.extensions;
+  return (
+    <>
       <Listed
         heading={labels.commandsLabel}
         items={details.commands.map((c) => ({ name: `/${c.name}`, detail: c.description }))}
@@ -166,6 +168,22 @@ export function InstalledDetails({
           detail: t.everyCall ? `${labels.everyCallLabel} · ${t.description}` : t.description,
         }))}
       />
+    </>
+  );
+}
+
+/** What an installed package runs and offers: its program, permissions, commands and tools. */
+export function InstalledDetails({
+  details,
+}: {
+  readonly details: ExtensionDetails;
+}): ReactElement {
+  const labels = useEnvironment().config.extensions;
+  return (
+    <div className="flex flex-col gap-1">
+      <ProgramAndTrust details={details} />
+      <Permissions details={details} labels={labels} />
+      <CommandsAndTools details={details} />
     </div>
   );
 }
@@ -185,16 +203,7 @@ export function ReviewBody({
   return (
     <>
       <span className="text-subtle break-words">{details.description}</span>
-      <span
-        className={`break-words ${details.program === undefined ? "text-subtle" : "text-warning"}`}
-      >
-        {details.program === undefined
-          ? labels.declarativeLabel
-          : fill(labels.programLabel, { command: details.program })}
-      </span>
-      {details.trust !== undefined && (
-        <Listed heading={labels.trustLabel} items={[details.trust]} />
-      )}
+      <ProgramAndTrust details={details} />
       <Permissions details={details} labels={labels} everyFolder />
       <Listed
         heading={labels.hostValuesLabel}
@@ -237,17 +246,7 @@ export function ReviewBody({
           ),
         ]}
       />
-      <Listed
-        heading={labels.commandsLabel}
-        items={details.commands.map((c) => ({ name: `/${c.name}`, detail: c.description }))}
-      />
-      <Listed
-        heading={labels.toolsLabel}
-        items={details.tools.map((t) => ({
-          name: t.name,
-          detail: t.everyCall ? `${labels.everyCallLabel} · ${t.description}` : t.description,
-        }))}
-      />
+      <CommandsAndTools details={details} />
       <Listed
         heading={labels.segmentsLabel}
         items={details.surfaces.statusSegments.map((s) => ({ name: s.id, detail: s.text }))}

@@ -26,7 +26,6 @@ const noteOf = (ui: InstructionsConfig, read: InstructionsState["read"]): string
     ready: undefined,
   })[read];
 
-/** What stands above the composed text: scope, which settings it is from, sources and revisions. */
 function header(ui: InstructionsConfig, state: InstructionsState): HeaderLine[] {
   const preview = state.preview;
   const note = noteOf(ui, state.read);
@@ -70,7 +69,6 @@ function header(ui: InstructionsConfig, state: InstructionsState): HeaderLine[] 
   ];
 }
 
-/** The composed instructions of the next admission, scrollable, with where they come from. */
 export function InstructionsView({ page }: { readonly page: Instructions }): ReactElement {
   const { config } = useEnvironment();
   const ui = config.instructions;

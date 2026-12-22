@@ -2,7 +2,6 @@ import { textTable } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Session library" } as const;
 
-/** The words and keys of deleting, pinning and renaming in the session library (same `library.*` settings). */
 export const LIBRARY_DELETE_TEXT = textTable("library", UI, {
   keyDelete: [
     "ctrl+x",

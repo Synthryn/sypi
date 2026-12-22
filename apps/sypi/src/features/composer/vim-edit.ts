@@ -143,7 +143,7 @@ function operate(text: string, op: string, range: Range, linewise: boolean): Vim
   return edit(cut(text, gone), { register: body, ...(op === "c" ? { insert: true } : {}) });
 }
 
-/** Where a count-less line command lands: the register's text put before or after the cursor. */
+/** `p` and `P`: the register's text `count` times, after or before the caret. */
 function put(
   text: string,
   at: number,
@@ -181,13 +181,13 @@ export function vimStep(
   pending: string,
   register: VimRegister,
 ): VimStep {
-  const text = draft;
-  const end = Math.min(at, text.length);
+  const end = Math.min(at, draft.length);
   // The text field parks the caret after the last character; normal mode stands on it instead.
-  const here = end > lineStart(text, end) && end === lineEnd(text, end) ? stepLeft(text, end) : end;
+  const here =
+    end > lineStart(draft, end) && end === lineEnd(draft, end) ? stepLeft(draft, end) : end;
   if (pending === "r") {
-    if (key.length === 0 || here >= text.length || text[here] === "\n") return { pending: "" };
-    return edit(text.slice(0, here) + key + text.slice(stepRight(text, here)));
+    if (key.length === 0 || here >= draft.length || draft[here] === "\n") return { pending: "" };
+    return edit(draft.slice(0, here) + key + draft.slice(stepRight(draft, here)));
   }
   const [, first = "", op = "", second = ""] = PENDING.exec(pending) ?? [];
   if (/^\d$/u.test(key) && (key !== "0" || (op === "" ? first : second) !== "")) {
@@ -196,12 +196,12 @@ export function vimStep(
   const count = Math.max(1, Number(first || 1) * Number(second || 1));
   if (op !== "") {
     if (key === op) {
-      return operate(text, op, lineRange(text, here, count), true);
+      return operate(draft, op, lineRange(draft, here, count), true);
     }
-    const range = motionRange(text, here, key, count, op === "c");
-    return range === undefined ? { pending: "" } : operate(text, op, range, false);
+    const range = motionRange(draft, here, key, count, op === "c");
+    return range === undefined ? { pending: "" } : operate(draft, op, range, false);
   }
-  const lineOf = (): Range => [here, lineEnd(text, here)];
+  const lineOf = (): Range => [here, lineEnd(draft, here)];
   switch (key) {
     case "d":
     case "c":
@@ -211,39 +211,45 @@ export function vimStep(
       return { pending: "r" };
     case "x":
     case "s": {
-      const range = motionRange(text, here, "l", count, false) ?? [here, here];
-      return operate(text, key === "s" ? "c" : "d", range, false);
+      const range = motionRange(draft, here, "l", count, false) ?? [here, here];
+      return operate(draft, key === "s" ? "c" : "d", range, false);
     }
     case "X":
-      return operate(text, "d", motionRange(text, here, "h", count, false) ?? [here, here], false);
+      return operate(
+        draft,
+        "d",
+        motionRange(draft, here, "h", count, false) ?? [here, here],
+        false,
+      );
     case "D":
-      return operate(text, "d", lineOf(), false);
+      return operate(draft, "d", lineOf(), false);
     case "C":
-      return operate(text, "c", lineOf(), false);
+      return operate(draft, "c", lineOf(), false);
     case "S":
-      return operate(text, "c", lineRange(text, here, count), true);
+      return operate(draft, "c", lineRange(draft, here, count), true);
     case "Y":
-      return operate(text, "y", lineRange(text, here, count), true);
+      return operate(draft, "y", lineRange(draft, here, count), true);
     case "p":
     case "P":
       return register.text === ""
         ? { pending: "" }
-        : edit(put(text, here, register, count, key === "p"));
+        : edit(put(draft, here, register, count, key === "p"));
     case "J": {
-      const eol = lineEnd(text, here);
-      if (eol >= text.length) return { pending: "" };
+      const eol = lineEnd(draft, here);
+      if (eol >= draft.length) return { pending: "" };
       let next = eol + 1;
-      while (text[next] === " " || text[next] === "\t") next++;
-      const glue = next >= text.length || text[next] === "\n" || text[eol - 1] === " " ? "" : " ";
-      return edit(text.slice(0, eol) + glue + text.slice(next));
+      while (draft[next] === " " || draft[next] === "\t") next++;
+      const glue =
+        next >= draft.length || draft[next] === "\n" || draft[eol - 1] === " " ? "" : " ";
+      return edit(draft.slice(0, eol) + glue + draft.slice(next));
     }
     case "o": {
-      const eol = lineEnd(text, here);
-      return edit(`${text.slice(0, eol)}\n${text.slice(eol)}`, { insert: true });
+      const eol = lineEnd(draft, here);
+      return edit(`${draft.slice(0, eol)}\n${draft.slice(eol)}`, { insert: true });
     }
     case "O": {
-      const start = lineStart(text, here);
-      return edit(`${text.slice(0, start)}\n${text.slice(start)}`, { insert: true });
+      const start = lineStart(draft, here);
+      return edit(`${draft.slice(0, start)}\n${draft.slice(start)}`, { insert: true });
     }
     default:
       return { pending: "" };

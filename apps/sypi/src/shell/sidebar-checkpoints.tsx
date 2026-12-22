@@ -7,7 +7,7 @@ import { getCheckpointLoader, useClientSlice } from "./shell-client.ts";
 import type { AppStore } from "../state/app-state.ts";
 import type { SidebarCheckpoint } from "./workspace-checkpoints.ts";
 
-/** Rows the group lists, newest first; the badge counts them all (the mockup shows 3 of 4). */
+/** Rows the group lists, newest first; the badge counts them all. */
 export const SIDEBAR_CHECKPOINT_ROWS = 3;
 
 /** The turns of one session that changed files, newest first, each named by the prompt that started it. */

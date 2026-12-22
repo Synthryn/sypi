@@ -6,7 +6,6 @@ import { Button } from "../../ui/button.tsx";
 import { rowText, type LeftoverControl } from "./model.ts";
 import { Card } from "../../ui/surfaces.tsx";
 
-/** Above the composer while isolated work from an interrupted run waits: each leftover with Apply and Discard. */
 export function LeftoverCard({
   source,
   control,

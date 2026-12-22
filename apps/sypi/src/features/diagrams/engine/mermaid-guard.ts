@@ -202,11 +202,9 @@ export function sandboxProfile(roots: readonly string[], work: string): string {
   ].join("\n");
 }
 
-/** Whether sandbox-exec is here (macOS only). */
 export const sandboxSupported = () =>
   process.platform === "darwin" && existsSync("/usr/bin/sandbox-exec");
 
-/** The program and arguments that run `program` under the profile. */
 export const sandboxCommand = (program: string, args: readonly string[], profile: string) => ({
   program: "/usr/bin/sandbox-exec",
   args: ["-p", profile, program, ...args],

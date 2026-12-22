@@ -4,11 +4,7 @@ import type { AppStore } from "../state/app-state.ts";
 import type { SidebarCheckpoint } from "./workspace-checkpoints.ts";
 import type { ClientState, ClientStore } from "../state/client-store.ts";
 
-/**
- * Links an `AppStore` to its `ClientStore` when `sidebarsFeature` installs so shell surfaces
- * (header, left sessions sidebar, right rail) read live session/todo/change/job data without
- * widening `AppProps` or mutating `AppState`.
- */
+/** Lets the shell's header and sidebars read the client store, which `sidebarsFeature` binds. */
 const clients = new WeakMap<AppStore, ClientStore>();
 const listeners = new Set<() => void>();
 let version = 0;

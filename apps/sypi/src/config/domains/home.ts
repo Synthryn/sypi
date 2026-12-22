@@ -148,9 +148,9 @@ const list = (text: string): readonly string[] =>
     .map((part) => part.trim())
     .filter((part) => part !== "");
 
-const pairs = (text: string, separator: string): readonly (readonly [string, string])[] =>
+const pairs = (text: string): readonly (readonly [string, string])[] =>
   list(text).map((entry) => {
-    const at = entry.indexOf(separator);
+    const at = entry.indexOf("=");
     return at < 0
       ? ([entry, ""] as const)
       : ([entry.slice(0, at).trim(), entry.slice(at + 1).trim()] as const);
@@ -158,7 +158,6 @@ const pairs = (text: string, separator: string): readonly (readonly [string, str
 
 export interface HomeConfig {
   readonly enabled: boolean;
-  /** Which cards show. */
   readonly show: {
     readonly sessions: boolean;
     readonly pinned: boolean;
@@ -170,7 +169,6 @@ export interface HomeConfig {
   readonly sessionCount: number;
   readonly width: number;
   readonly stackBelow: number;
-  /** File name and the project type it shows. */
   readonly projectTypes: readonly (readonly [file: string, type: string])[];
   readonly metaParts: readonly string[];
   readonly text: Readonly<Record<keyof typeof HOME_TEXT, string>>;
@@ -190,7 +188,7 @@ export function homeConfig(get: <T>(definition: SettingDefinition<T>) => T): Hom
     sessionCount: get(sessionCount),
     width: get(width),
     stackBelow: get(stackBelow),
-    projectTypes: pairs(get(projectTypes), "="),
+    projectTypes: pairs(get(projectTypes)),
     metaParts: list(get(metaParts)),
     text: textValues(HOME_TEXT, get),
   };

@@ -46,7 +46,6 @@ const appearanceContrastRatio = intSetting({
   ui: ui("High contrast ratio"),
 });
 
-/** What each non-ASCII character becomes in ASCII mode. */
 const appearanceAsciiMap = objectSetting<Record<string, string>>({
   id: "appearance.asciiMap",
   default: {

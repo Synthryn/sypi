@@ -29,7 +29,6 @@ async function readAll(stream: NodeJS.ReadableStream): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** The real path of the directory a headless run works in. */
 export function resolveWorkspace(args: Arguments, env: NodeJS.ProcessEnv): string {
   const workspace = realpathSync(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
   if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
@@ -88,7 +87,6 @@ export async function openRuntime(
   return Object.assign(session, { hostToolsEnabled, handoff });
 }
 
-/** Runs `sypi --print` or `sypi --mode ndjson` and returns the process exit code. */
 export async function runHeadless(
   argv: readonly string[],
   io: HeadlessIo,

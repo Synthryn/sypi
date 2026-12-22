@@ -1,6 +1,5 @@
 import type { ClientState } from "../../state/client-store.ts";
 
-/** Id prefix of the marker a committed compaction leaves in the transcript. */
 const MARKER = "compaction-";
 
 /**

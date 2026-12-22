@@ -6,8 +6,8 @@ import { ghostSuggestion, wordVocabulary } from "../plugin-views/ghost.ts";
 
 /**
  * Keeps `composerGhost` (the one suggestion a package offers for the empty message box, drawn
- * dimmed by the composer) and `composerWords` (the vocabulary one offers for completing the word being typed) in step with what packages publish on the `composer-ghost` surface. With
- * `composer.ghostText` off nothing is offered.
+ * dimmed by the composer) and `composerWords` (the vocabulary one offers for completing the word
+ * being typed) in step with what packages publish. With `composer.ghostText` off nothing is offered.
  */
 export function pluginGhostFeature(deps: {
   readonly views: PluginViews;
@@ -17,8 +17,9 @@ export function pluginGhostFeature(deps: {
     id: "plugin-ghost",
     install({ app }) {
       const sync = (): void => {
-        const text = !deps.settings.get(composerGhostText) ? "" : ghostSuggestion(deps.views);
-        const words = !deps.settings.get(composerGhostText) ? "" : wordVocabulary(deps.views);
+        const enabled = deps.settings.get(composerGhostText);
+        const text = enabled ? ghostSuggestion(deps.views) : "";
+        const words = enabled ? wordVocabulary(deps.views) : "";
         app.set((state) =>
           (state.composerGhost ?? "") === text && (state.composerWords ?? "") === words
             ? state

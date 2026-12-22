@@ -1,6 +1,5 @@
 import type { LoginChallenge, ModelsSource, ProviderEntry } from "./models.ts";
 
-/** The sign-in and sign-out a host without a terminal drives: the RPC commands and ACP's `authenticate`. */
 export interface LoginAccountView {
   readonly credentialId: string;
   readonly provider: string;
@@ -88,7 +87,7 @@ export async function startLogin(models: ModelsSource, request: LoginRequest): P
   const opens = provider.flow === "api-key" || provider.flow === "keyless";
   if (model === "" && !opens) return failed("this provider needs a model");
   const account = { accountId: request.account ?? "default", model, optionsJson: "" };
-  if (provider.flow === "api-key" || provider.flow === "keyless") {
+  if (opens) {
     const key = provider.flow === "keyless" ? "" : (request.key ?? "");
     if (provider.flow === "api-key" && key === "" && !provider.secretOptional)
       return failed("this provider needs a key");

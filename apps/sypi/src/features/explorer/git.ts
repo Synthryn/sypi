@@ -32,7 +32,6 @@ const split = (out: Buffer | undefined): string[] | undefined =>
     .split("\0")
     .filter((part) => part !== "");
 
-/** The marker letter for git's two status columns. */
 function letterOf(x: string, y: string): string {
   if (x === "?" || y === "?") return "?";
   if (x === "U" || y === "U" || (x === "A" && y === "A") || (x === "D" && y === "D")) return "U";

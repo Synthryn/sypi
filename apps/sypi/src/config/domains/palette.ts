@@ -3,7 +3,7 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (label: string) => ({ tab: "Interface", group: "Command palette", label });
 
-export const paletteTitle = textSetting({
+const paletteTitle = textSetting({
   id: "palette.title",
   default: "Command palette",
   description: "Heading of the command palette.",
@@ -37,7 +37,7 @@ const paletteSessions = boolSetting({
   description: "List open sessions in the palette.",
   ui: ui("Show sessions"),
 });
-export const paletteSettings = boolSetting({
+const paletteSettings = boolSetting({
   id: "palette.settings",
   default: true,
   description: "List settings in the palette; choosing one opens it in Settings.",

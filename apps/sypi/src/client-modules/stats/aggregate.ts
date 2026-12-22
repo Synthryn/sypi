@@ -38,14 +38,12 @@ export interface StatsReport {
   readonly costPartial: boolean;
   /** Share of input tokens served from a cache; `null` with no input. */
   readonly cacheHit: number | null;
-  /** Distinct sessions with any activity in the range. */
   readonly sessions: number;
   readonly messages: number;
   /** Requests read from history that carry no date. */
   readonly undated: number;
 }
 
-/** The `count` calendar days ending at `now`, oldest first. */
 export function rangeDays(now: number, count: number, utc: boolean): string[] {
   const keys: string[] = [];
   const base = new Date(now);
@@ -58,7 +56,6 @@ export function rangeDays(now: number, count: number, utc: boolean): string[] {
   return keys;
 }
 
-/** Totals of the last `count` days. Reads only the days of the range, never the whole ledger. */
 export function aggregate(
   ledger: Ledger,
   options: { readonly now: number; readonly days: number; readonly utc: boolean },

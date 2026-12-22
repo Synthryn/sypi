@@ -16,7 +16,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
 import { Grid, type GridColumn } from "./grid.tsx";
 
-/** What the four tabs show, read from the rollup store for one profile and range. */
 export interface TabData {
   readonly speed: SpeedReport;
   readonly cache: readonly CacheRow[];
@@ -32,7 +31,7 @@ function useWidth(): number {
   return Math.max(10, columns - 2 * page - 6);
 }
 
-export const formatMs = (ms: number | null, missing: string): string =>
+const formatMs = (ms: number | null, missing: string): string =>
   ms === null ? missing : ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
 
 const rate = (value: number): string => value.toFixed(value >= 100 ? 0 : 1);
@@ -209,7 +208,7 @@ export function ErrorsTab({ data, ui }: { readonly data: TabData; readonly ui: S
   );
 }
 
-/** How many recent requests the Traces tab lists; the kept ones are still all stored. */
+/** Listed on the Traces tab; the store keeps more. */
 export const TRACE_ROWS = 20;
 
 export function TracesTab({

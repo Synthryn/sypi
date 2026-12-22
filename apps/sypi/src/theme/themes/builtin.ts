@@ -1,7 +1,7 @@
 import type { ThemeSpec } from "../tokens.ts";
 import { paletteThemes } from "./palettes.ts";
 
-/** Synthryn Dark and Paper author every appearance role and are the tokens of DESIGN.md (plan 6.1); the rest derive the rest.
+/** Synthryn Dark and Paper author every appearance role; the others derive more of them.
  * Every theme keeps canvas, surface and raised at least `MINIMUM_LAYER_STEP` apart in luminance. */
 const CORE_THEMES: readonly ThemeSpec[] = [
   {
@@ -92,7 +92,6 @@ export const DEFAULT_THEME_ID = "synthryn";
 
 let all: readonly ThemeSpec[] | undefined;
 
-/** The 37 dark and 31 light built-in themes; the palettes beyond the core parse on first use. */
 export function builtinThemes(): readonly ThemeSpec[] {
   all ??= [...CORE_THEMES, ...paletteThemes()];
   return all;

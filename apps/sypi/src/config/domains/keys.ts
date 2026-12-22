@@ -79,7 +79,6 @@ export const keyCheatsheet = key(
   "Shortcut sheet",
 );
 
-/** The chords of the keys that act on the composer, the transcript and the settings the person flips live. */
 const ACTION_KEYS = {
   planToggle: key(
     "planToggle",

@@ -16,11 +16,9 @@ interface Deps {
   readonly actions: Pick<ActionRegistry, "run">;
 }
 
-const quit = async ({ actions }: Deps): Promise<ActionResult> => actions.run(QUIT);
-
 /**
  * Ctrl+C: a draft is cleared (and stays recallable, like any cleared draft); with nothing typed the
- * client leaves at once, as Ctrl+C did before the draft kept it (running work does not hold it).
+ * client leaves at once (running work does not hold it).
  */
 export async function interruptKey(deps: Deps): Promise<ActionResult> {
   const { client, memory } = deps;
@@ -36,5 +34,5 @@ export async function interruptKey(deps: Deps): Promise<ActionResult> {
 export async function eofKey(deps: Deps): Promise<ActionResult> {
   const { client } = deps;
   const draft = selectDraft(client.get(), client.get().activeSessionId ?? "");
-  return draft === "" ? quit(deps) : { ok: true };
+  return draft === "" ? deps.actions.run(QUIT) : { ok: true };
 }

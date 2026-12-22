@@ -29,15 +29,15 @@ const SEARCH_CHROME = 9;
 /** The id of the row that shows the next page; result keys always hold a colon. */
 const LOAD_MORE = "load-more";
 
+/** Caption in front of the scope chips: the hint text up to its `{scopes}` slot. */
+const leadOf = (hints: string): string => hints.split("{scopes}")[0]?.trim() ?? "";
+
 /**
  * The searchable list sheet (command palette, model picker): the kit's sheet around a search field
  * with a search icon and rows that carry a command icon, the name, details and the shortcut as a
  * footnote. Enter runs the first entry; arrows move; Esc, the close icon or the scrim close it.
  * A list longer than `maxResults` ends in a "Load more" row that adds the next page.
  */
-/** Caption in front of the scope chips: the hint text up to its `{scopes}` slot. */
-const leadOf = (hints: string): string => hints.split("{scopes}")[0]?.trim() ?? "";
-
 export function PaletteSheet({
   title,
   placeholder,
@@ -71,7 +71,6 @@ export function PaletteSheet({
   readonly maxResults?: number;
   /** Most results all pages list together; Load more counts only up to it. */
   readonly totalLimit?: number;
-  /** Entries per page; Load more adds one page at a time up to `maxResults`. */
   readonly emptyLabel: string;
   readonly hints?: string;
   /** Clickable `@scope` filter chips shown under the list, replacing static hint text. */
@@ -121,9 +120,7 @@ export function PaletteSheet({
   const [query, setQuery] = useState(initialQuery);
   const [pages, setPages] = useState({ query, count: 1 });
   const shownPages = pages.query === query ? pages.count : 1;
-  const found = grouped(sources, query, maxResults * shownPages, totalLimit);
-  const { groups } = found;
-  const left = found.left;
+  const { groups, left } = grouped(sources, query, maxResults * shownPages, totalLimit);
   const loadMore = fill(config.responsive.loadMoreLabel, { count: left });
   const results = groups.flatMap((group) => group.results);
   const scopeWordsList = scopeChips?.map((chip) => chip.label) ?? [];
@@ -244,9 +241,7 @@ export function PaletteSheet({
       width={width}
       fit={airy}
       autocomplete
-      {...(spotlight === undefined
-        ? {}
-        : { spotlight: { top: Math.round((viewportRows * spotlight.top) / 100) } })}
+      {...(spotlight === undefined ? {} : { spotlight: { top: topRows } })}
       {...(fullscreen ? {} : { height: bodyRows })}
       search={{
         label: title,

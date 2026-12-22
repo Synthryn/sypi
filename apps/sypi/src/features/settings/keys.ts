@@ -15,9 +15,8 @@ export type SettingsKeyEvent = PanelKey & {
 };
 
 /**
- * Builds the page-field and root-container key handlers for `SettingsView`. Keeping Escape and
- * save/revert chords handled at both levels prevents focus traps in search inputs, sidebars, or
- * Zen mode overlays (R3-027).
+ * The key handlers of the page field and of the root container. Both handle Escape and the
+ * save/revert chords, so a search input, sidebar or Zen overlay that holds focus cannot trap them.
  */
 export function createSettingsKeyHandlers(opts: {
   readonly page: SettingsPage;

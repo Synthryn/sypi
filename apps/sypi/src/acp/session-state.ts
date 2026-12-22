@@ -12,7 +12,7 @@ const text = (value: string) => ({ type: "text", text: value });
 const str = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
 
-/** The package that provides the `/plan` command, when plan mode is installed and eligible. */
+/** Id of the package providing `/plan`, when one is eligible. */
 export const planCommand = (session: RuntimeSession): string | undefined =>
   session.pluginViews
     ?.records()
@@ -23,8 +23,7 @@ export const planCommand = (session: RuntimeSession): string | undefined =>
         record.descriptor.name === "plan",
     )?.package.id;
 
-/** The model and reasoning effort the session can be set to, as ACP config options. */
-export async function configOptions(session: RuntimeSession): Promise<Record<string, unknown>[]> {
+async function configOptions(session: RuntimeSession): Promise<Record<string, unknown>[]> {
   const { models } = session;
   const listing = await models.models();
   if (!listing.ok || listing.models.length === 0) return [];
@@ -57,7 +56,6 @@ export async function configOptions(session: RuntimeSession): Promise<Record<str
   return found;
 }
 
-/** What `session/new`, `load`, `resume` and `fork` answer with besides the id: options, and modes when plan mode exists. */
 export async function sessionState(
   session: RuntimeSession,
   mode: "agent" | "plan",
@@ -78,8 +76,7 @@ export async function sessionState(
   };
 }
 
-/** Whether `cwd` is the directory the server works in. */
-export function isWorkspace(cwd: string, workspace: string): boolean {
+function isWorkspace(cwd: string, workspace: string): boolean {
   try {
     return realpathSync(cwd) === workspace;
   } catch {
@@ -87,7 +84,6 @@ export function isWorkspace(cwd: string, workspace: string): boolean {
   }
 }
 
-/** The saved messages of a session as the updates that replay it, oldest first. */
 export async function replayOf(
   session: RuntimeSession,
   id: string,
@@ -99,7 +95,6 @@ export async function replayOf(
   }));
 }
 
-/** One page of `session/list`: the sessions that are not archived, newest first. */
 export async function listPage(
   session: RuntimeSession,
   workspace: string,
@@ -121,9 +116,8 @@ export async function listPage(
 }
 
 /**
- * One ACP auth method per provider that signs in by device code (a browser round trip needs a pasted
- * code ACP cannot carry); the id is the provider key. The last choice runs `sypi --login` in the
- * editor's terminal, which can take any provider.
+ * Only device-code sign-ins, since ACP cannot carry a pasted code; the terminal method covers
+ * every provider.
  */
 async function authMethodsOf(session: RuntimeSession): Promise<Record<string, unknown>[]> {
   const listed = await listLoginProviders(session.models);
@@ -135,7 +129,6 @@ async function authMethodsOf(session: RuntimeSession): Promise<Record<string, un
   return [...providers, TERMINAL_LOGIN];
 }
 
-/** The terminal auth method: the editor runs the agent with `--login` in its own terminal. */
 export const TERMINAL_LOGIN_ID = "terminal-login";
 const TERMINAL_LOGIN = {
   id: TERMINAL_LOGIN_ID,
@@ -145,7 +138,6 @@ const TERMINAL_LOGIN = {
   args: ["--login"],
 };
 
-/** The `initialize` answer: protocol version 1, what SyPi takes in prompts and which session methods it has. */
 export async function initializeResult(
   session: RuntimeSession,
   version: string,
@@ -169,7 +161,6 @@ export async function initializeResult(
   };
 }
 
-/** Which file methods the editor offered in `initialize`. */
 export function editorCapabilities(params: Record<string, unknown>): {
   reads: boolean;
   writes: boolean;
@@ -193,7 +184,6 @@ export async function switchPlan(
   return ran === undefined ? "plan mode is unavailable" : ran.reason;
 }
 
-/** Refuses a `cwd` that is not an absolute path inside this server's workspace. */
 export function checkCwd(params: Record<string, unknown>, workspace: string): void {
   const cwd = str(params["cwd"]);
   if (cwd === undefined || !cwd.startsWith("/"))
@@ -205,7 +195,6 @@ export function checkCwd(params: Record<string, unknown>, workspace: string): vo
     );
 }
 
-/** Sets the model or the effort through the session command `command`; the refreshed options. */
 export async function setConfigOption(
   session: RuntimeSession,
   command: (name: string, message: Record<string, unknown>) => Promise<unknown>,

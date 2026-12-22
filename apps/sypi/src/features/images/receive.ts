@@ -6,13 +6,13 @@ export const receiveSink: { current: ReceiveFiles | undefined } = { current: und
 
 /** Asks the terminal for the file behind a pasted path (Kitty clipboard protocol); `undefined` outside a SyTUI app. */
 export function useReceiveFiles(): ReceiveFiles | undefined {
-  let clipboard: ReturnType<typeof useClipboard> | undefined;
+  // The package does not export the clipboard's type by name.
+  let board: ReturnType<typeof useClipboard> | undefined;
   try {
-    clipboard = useClipboard();
+    board = useClipboard();
   } catch {
-    clipboard = undefined; // no running SyTUI app
+    // No running SyTUI app.
   }
-  const board = clipboard;
   if (board === undefined) return receiveSink.current;
   return (pasted, maxBytes) =>
     receiveSink.current?.(pasted, maxBytes) ?? board.receivePaste(pasted, { maxBytes });

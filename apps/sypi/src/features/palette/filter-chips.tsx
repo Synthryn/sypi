@@ -40,9 +40,7 @@ export function chipRows(
 }
 
 /**
- * Wrapping row of clickable filter chips (palette `@scope` filters, model provider filters).
- * Uses `ToggleButton` so every chip renders pill-rounded, wraps cleanly at narrow/phone widths with zero clipping, and highlights its active state
- * with the theme's `selected` surface. Given `width`, it breaks the lines itself: a card whose
+ * Wrapping row of clickable filter chips. Given `width`, it breaks the lines itself: a card whose
  * width the layout does not hand down would otherwise run the chips off its edge.
  */
 export function FilterChips({

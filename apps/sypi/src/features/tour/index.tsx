@@ -6,8 +6,9 @@ import { TipLine } from "./tip.tsx";
 import { TourView } from "./view.tsx";
 
 /**
- * The guided tour and the tip of the day. The tour opens only when `/tour` runs (the first-run flow
- * is the one onboarding); finishing or skipping it is remembered in `tour.done`. The tip is drawn on the empty conversation through the `empty.tip` slot.
+ * The guided tour and the tip of the day. The tour opens only on `/tour` (the first-run flow is the
+ * one onboarding); finishing or skipping it is remembered in `tour.done`. The tip is drawn on the
+ * empty conversation through the `empty.tip` slot.
  */
 export function tourFeature(deps: {
   readonly settings: Settings;

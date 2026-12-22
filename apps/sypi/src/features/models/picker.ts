@@ -86,11 +86,9 @@ export interface Picker {
    * for a reasoning level where it takes one and that is on, else switches.
    */
   choose(key: string): Promise<void>;
-  /** The disclosed destination change is accepted. */
   confirmDestination(): Promise<void>;
   /** The disclosed destination change is refused: back to the list. */
   declineDestination(): void;
-  /** The reasoning choice for the pending model. */
   chooseLevel(id: string): Promise<void>;
   /** Switches to the saved preset `name`: its model, with its effort; refuses, with the reason, when it cannot. */
   applyPreset(name: string): Promise<ActionResult>;
@@ -112,7 +110,6 @@ export interface Picker {
   chooseContextWindow(entry: ModelEntry, tokens: number): Promise<void>;
 }
 
-/** The picker's logic over the runtime: listing, choosing, the recent models, and the switch. */
 export function createPicker(
   deps: TuningDeps & {
     readonly source: ModelsSource;
@@ -309,9 +306,8 @@ export function createPicker(
         else patch({ stage: "notice", pending: undefined, notice: saved.reason });
         return;
       }
-      const from = state
-        .get()
-        .listing?.models.find((model) => model.key === state.get().listing?.current);
+      const { listing } = state.get();
+      const from = listing?.models.find((model) => model.key === listing.current);
       if (
         deps.config().confirmDestination &&
         from !== undefined &&

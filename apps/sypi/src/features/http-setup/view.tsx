@@ -128,7 +128,6 @@ function Form({ setup }: { readonly setup: HttpSetup }): ReactElement {
   );
 }
 
-/** The guided HTTP API setup as a full-screen sheet over the app. */
 export function HttpSetupSheet({ setup }: { readonly setup: HttpSetup }): ReactElement | null {
   const { config } = useEnvironment();
   const labels = config.httpSetup;

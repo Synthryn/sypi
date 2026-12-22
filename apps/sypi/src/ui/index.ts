@@ -1,4 +1,3 @@
-// Unified SyPi UI kit barrel.
 export { useBarRule } from "./bar-rule.tsx";
 export {
   TONE_CHIP,
@@ -132,7 +131,6 @@ export {
   type ToolCardFrameProps,
 } from "./tool.tsx";
 
-// Existing SyPi UI primitives and hooks.
 export { Appear } from "./appear.tsx";
 export { CardHeader } from "./card-header.tsx";
 export { ChromeButton, type ChromeButtonProps } from "./chrome-button.tsx";

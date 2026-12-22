@@ -15,7 +15,7 @@ const PAGE = 10;
 
 /**
  * The models a new key listed, filtered as one types. Arrows move the highlight and Enter starts on
- * the highlighted model; a long list shows 10 at a time with a row that loads the next page.
+ * the highlighted model; a long list shows a page at a time with a row that loads the next one.
  */
 function ListedModels({
   login,
@@ -28,7 +28,6 @@ function ListedModels({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const text = config.models;
-  const page = PAGE;
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(() =>
     Math.max(
@@ -45,7 +44,7 @@ function ListedModels({
     })),
     query,
   ).flatMap((item) => listed.find((model) => model.key === item.id) ?? []);
-  const shown = found.slice(0, Math.max(pages * page, at + 1));
+  const shown = found.slice(0, Math.max(pages * PAGE, at + 1));
   const more = found.length - shown.length;
   // The "more" row is the last one the arrows reach.
   const count = shown.length + (more > 0 ? 1 : 0);
@@ -53,7 +52,7 @@ function ListedModels({
   const choose = (index: number): void => {
     setAt(index);
     const model = shown[index];
-    if (model === undefined) setPages(Math.ceil(shown.length / page) + 1);
+    if (model === undefined) setPages(Math.ceil(shown.length / PAGE) + 1);
     else void login.useListed(model.key);
   };
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -91,7 +90,7 @@ function ListedModels({
                 key="more"
                 testId="login-listed-more"
                 title={fill(text.startModelMore, {
-                  n: Math.min(more, page),
+                  n: Math.min(more, PAGE),
                   left: more,
                 })}
                 icon="more"
@@ -128,7 +127,6 @@ function ListedModels({
   );
 }
 
-/** A finished sign-in: its confirmation and the models a new key listed, to start on one. */
 export function LoginDone({
   login,
   message,

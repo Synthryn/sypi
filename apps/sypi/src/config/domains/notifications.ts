@@ -103,6 +103,12 @@ const notificationChannels = {
   ),
   ntfy: sensitive(channelFlag("ntfy", false, "Send a push message to the ntfy topic below.")),
 };
+const eventTexts = Object.fromEntries(
+  NOTIFICATION_EVENTS.map((event) => [
+    event,
+    { title: eventText(event, "title"), body: eventText(event, "body") },
+  ]),
+) as Record<NotificationEvent, Record<"title" | "body", SettingDefinition<string>>>;
 const notificationMinRunSeconds = intSetting({
   id: "notifications.minRunSeconds",
   default: 10,
@@ -175,7 +181,7 @@ export const NOTIFICATION_SETTINGS = [
   notificationNtfyUrl,
   notificationNtfyTokenEnv,
   notificationNtfyPriority,
-  ...NOTIFICATION_EVENTS.flatMap((event) => [eventText(event, "title"), eventText(event, "body")]),
+  ...Object.values(eventTexts).flatMap(({ title, body }) => [title, body]),
 ] as const;
 
 export interface NotificationsConfig {
@@ -191,10 +197,9 @@ export interface NotificationsConfig {
 }
 
 export function notificationsConfig(get: Get): NotificationsConfig {
-  const byId = (id: string) => NOTIFICATION_SETTINGS.find((s) => s.id === id);
   const text = (event: NotificationEvent) => ({
-    title: get(byId(`notifications.text${cap(event)}Title`) as SettingDefinition<string>),
-    body: get(byId(`notifications.text${cap(event)}Body`) as SettingDefinition<string>),
+    title: get(eventTexts[event].title),
+    body: get(eventTexts[event].body),
   });
   return {
     enabled: get(notificationsEnabled),

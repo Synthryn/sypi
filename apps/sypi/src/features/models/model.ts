@@ -12,10 +12,8 @@ import { failureSource, groupTitle, limitSource } from "./group-title.ts";
 import { intelligenceBadge } from "./intelligence.ts";
 import { presetItems, presetKeepItems } from "./preset-rows.ts";
 
-/** The glyphs of the active icon pack that stand for what a model can do. */
 export type CapabilityIcons = Readonly<Record<Extract<IconId, "bolt" | "eye">, string>>;
 
-/** Whether the favourites name `entry`, by its model id or its display name. */
 export const isFavourite = (entry: ModelEntry, config: ModelsConfig): boolean =>
   config.favourites.includes(entry.model) || config.favourites.includes(entry.name);
 
@@ -78,7 +76,6 @@ function priceBand(input: number, config: ModelsConfig): string {
   return symbols[Math.min(reached, symbols.length - 1)] ?? "";
 }
 
-/** The capabilities a model has, said together: vision, reasoning, intelligence, tools. */
 function capabilitiesOf(entry: ModelEntry, config: ModelsConfig, icons: CapabilityIcons): string {
   const reasons = entry.efforts.length > 0 || entry.thinking.length > 0;
   return [
@@ -96,7 +93,6 @@ function capabilitiesOf(entry: ModelEntry, config: ModelsConfig, icons: Capabili
     .join(config.capabilitySeparator);
 }
 
-/** What the picker says of one model, each part switched by its setting; empty parts are left out. */
 export function badgesOf(
   entry: ModelEntry,
   config: ModelsConfig,
@@ -159,7 +155,6 @@ const SIGN_IN_MORE = "more";
 /** The sign-in entries' ids carry the provider and the way in, since one host can offer two. */
 export const signInId = (provider: ProviderEntry): string => `${provider.id}:${provider.flow}`;
 
-/** Whether a model takes a reasoning level or a thinking switch the person can choose. */
 export const takesReasoning = (entry: ModelEntry): boolean =>
   entry.efforts.length > 0 || entry.thinking.length > 0;
 

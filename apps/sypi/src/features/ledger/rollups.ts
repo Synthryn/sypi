@@ -2,7 +2,6 @@ import { cacheMisses, type CacheMiss, type MissReason } from "./cache-misses.ts"
 import type { DatabaseSync } from "node:sqlite";
 import { silenceSqliteExperimentalWarning } from "../../../../../packages/runtime/src/sqlite-warning.ts";
 
-/** One provider call as the stats keep it: what a trace row shows and what the rollups add up. */
 export interface CallRecord {
   /** Names the call within its profile, so counting it twice changes nothing. */
   readonly key: string;
@@ -93,7 +92,6 @@ const SEEN_SCHEMA = `
   INSERT OR IGNORE INTO stats_seen (profile_id, call_key) SELECT profile_id, call_key FROM stats_call;
 `;
 
-/** Nearest-rank percentiles of `values`; `null` for none. */
 export function percentiles(values: readonly number[]): Percentiles | null {
   if (values.length === 0) return null;
   const sorted = values.toSorted((a, b) => a - b);
@@ -101,7 +99,6 @@ export function percentiles(values: readonly number[]): Percentiles | null {
   return { n: sorted.length, p50: at(0.5), p90: at(0.9) };
 }
 
-/** Output tokens per second over the generation window; `null` when either is missing or empty. */
 export function tokensPerSecond(output: number | null, genMs: number | null): number | null {
   return output !== null && output > 0 && genMs !== null && genMs > 0
     ? output / (genMs / 1000)
@@ -130,7 +127,6 @@ export class RollupStore {
     this.#db = db;
   }
 
-  /** Opens `path` (or memory), creating or migrating the schema. */
   static open(path: string): RollupStore {
     silenceSqliteExperimentalWarning();
     const sqlite = process.getBuiltinModule("node:sqlite");
@@ -240,7 +236,6 @@ export class RollupStore {
     }
   }
 
-  /** Drops `profile`'s rollup and trace rows dated before `floor` (a `YYYY-MM-DD` day). */
   prune(profile: string, floor: string): void {
     this.#db
       .prepare("DELETE FROM stats_rollup WHERE profile_id = ? AND day < ?")
@@ -287,7 +282,6 @@ export class RollupStore {
     };
   }
 
-  /** Cache misses of completed calls dated `since` on, per model, with the reason for each. */
   #misses(profile: string, since: string): Map<string, Map<MissReason, number>> {
     const rows = this.#db
       .prepare(
@@ -309,7 +303,6 @@ export class RollupStore {
     );
   }
 
-  /** Cached input and what it saved, per model, from `since` on; busiest first. */
   cache(profile: string, since: string): readonly CacheRow[] {
     const misses = this.#misses(profile, since);
     const rows = this.#db
@@ -329,7 +322,6 @@ export class RollupStore {
     }));
   }
 
-  /** Failed and cancelled calls from `since` on, by kind, provider and model; most first. */
   errors(profile: string, since: string): readonly ErrorGroup[] {
     const rows = this.#db
       .prepare(
@@ -355,7 +347,6 @@ export class RollupStore {
       .toSorted((a, b) => b.count - a.count);
   }
 
-  /** The newest calls of `profile`, newest first; `failuresOnly` keeps only the ones that did not complete. */
   traces(profile: string, limit: number, failuresOnly = false): readonly TraceRow[] {
     const rows = this.#db
       .prepare(

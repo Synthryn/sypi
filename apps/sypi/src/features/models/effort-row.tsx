@@ -6,7 +6,6 @@ import { useCellCorners } from "../../ui/rounded.tsx";
 import { ChoiceMenu, type Choice } from "../../ui/choice-menu.tsx";
 import { ValueBox } from "../settings/hairline.tsx";
 
-/** The picker's reasoning-effort row: the title and hint, and the value as a box that opens a menu of the efforts. */
 export function EffortRow({
   title,
   hint,

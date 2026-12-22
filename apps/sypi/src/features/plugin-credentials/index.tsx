@@ -9,9 +9,8 @@ export const PLUGIN_CREDENTIALS_OPEN = "plugin-credentials.open";
 /**
  * The tokens plugins' network destinations ask for: each credential reference a destination names
  * is listed with a "stored" or "not set" chip and a masked field to set, replace or clear it. In
- * the Destinations tab of Settings, below the destinations themselves, and in the palette
- * behind `plugin-credentials.open`. The runtime keeps the
- * secret; nothing here can read it back.
+ * the Destinations tab of Settings, below the destinations themselves, and in the palette behind
+ * `plugin-credentials.open`. The runtime keeps the secret; nothing here can read it back.
  */
 export function pluginCredentialsFeature(deps: { readonly source: DestinationsSource }): Feature {
   return {

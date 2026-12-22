@@ -12,11 +12,8 @@ function Intro({ running, stop }: { readonly running: Store<boolean>; readonly s
 }
 
 /**
- * The first-open intro: the mark and the title fade and spring in over the app, then leave. It starts
- * once the first frame is drawn (it is a late feature), plays on the first launch only or on every
- * launch as `launch.mode` says, and never plays under reduced motion or while the first-run
- * onboarding is still to do. The first play is recorded in
- * `launch.played`.
+ * The first-open intro, per `launch.mode` (first launch or every launch). Never plays under reduced
+ * motion or before onboarding is done. The first play is recorded in `launch.played`.
  */
 export function launchFeature(deps: { readonly settings: Settings }): Feature {
   return {

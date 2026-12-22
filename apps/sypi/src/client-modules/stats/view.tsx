@@ -20,7 +20,6 @@ import { floorDay, type RollupStore } from "../../features/ledger/rollups.ts";
 import { CacheTab, ErrorsTab, SpeedTab, TRACE_ROWS, TracesTab, type TabData } from "./tabs.tsx";
 import { fill } from "../../text/template.ts";
 
-/** Where the Speed, Cache, Errors and Traces tabs read from: the store, and the profile that is open. */
 export interface TabSource {
   readonly store: RollupStore | undefined;
   readonly profile: () => string | undefined;
@@ -32,7 +31,6 @@ export interface TabSource {
 
 export interface StatsActions {
   readonly close: () => void;
-  /** Reads more saved history. */
   readonly read: () => void;
 }
 
@@ -49,7 +47,6 @@ const tabLabel = (ui: StatsConfig, tab: StatsTab): string =>
 
 const RANGES: readonly StatsRange[] = ["short", "medium", "long"];
 
-/** The heading and the number of a day for one chart. */
 function chartOf(
   ui: StatsConfig,
   metric: StatsMetric,
@@ -228,7 +225,6 @@ function Plot({
   );
 }
 
-/** Tokens, cost, models, cache use, sessions, messages and tools over a time range. */
 export function StatsView({
   page,
   book,

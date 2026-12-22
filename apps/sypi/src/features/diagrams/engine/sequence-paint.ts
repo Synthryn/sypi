@@ -130,7 +130,6 @@ export function paintSequence(canvas: Canvas, look: Look, plan: Plan, s: number)
     }
   }
 
-  // Activation bars.
   const active = new Map<string, number[]>();
   const bars: { x: number; y0: number; y1: number; depth: number }[] = [];
   const start = (who: string, y: number) => active.set(who, [...(active.get(who) ?? []), y]);
@@ -167,7 +166,6 @@ export function paintSequence(canvas: Canvas, look: Look, plan: Plan, s: number)
     );
   }
 
-  // Messages and notes.
   for (const { row, y, height, number } of plan.placed) {
     if (row.kind === "message") paintMessage(canvas, look, plan, row, y, height, number, s);
     else if (row.kind === "note") {
@@ -197,7 +195,6 @@ export function paintSequence(canvas: Canvas, look: Look, plan: Plan, s: number)
     }
   }
 
-  // Participants, at the top and again at the bottom.
   for (const [i, one] of plan.names.entries()) {
     const size = plan.boxes[i] as { width: number; height: number };
     for (const top of [plan.margin, plan.footerTop]) {

@@ -17,7 +17,6 @@ export function midTaskReply(call: ToolCallEntity): string | undefined {
     : undefined;
 }
 
-/** A reply the agent posted before its turn ended: Markdown under a small label that says so. */
 export function MidTaskReply({
   client,
   text,

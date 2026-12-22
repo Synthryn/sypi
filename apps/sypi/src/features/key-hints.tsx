@@ -46,7 +46,6 @@ export function fitHints(
   return kept.toSorted((a, b) => a.at - b.at).map((entry) => entry.hint);
 }
 
-/** Rows the hints take in a line `width` cells wide: one when they are kept to one row, else they wrap. */
 export function hintRows(hints: string, width: number, oneRow: boolean): number {
   if (oneRow) return 1;
   let rows = 1;
@@ -73,7 +72,6 @@ export function KeyHints({
   inset = 4,
 }: {
   readonly hints: string;
-  /** Extra classes for the row, e.g. `justify-center`. */
   readonly align?: string;
   readonly inset?: number;
 }): ReactElement {

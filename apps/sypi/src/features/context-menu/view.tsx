@@ -11,7 +11,7 @@ import { runItem } from "./run.ts";
 import type { ContextMenus } from "./controller.ts";
 import type { ResolvedItem } from "./registry.ts";
 
-/** Hover and focus share the selection tint, a step on the menu's ground: the old darker hover read as a black bar. */
+/** Hover and focus share the selection tint, a step on the menu's ground. */
 const ITEM =
   "flex flex-row items-center w-full px-2 text-ink data-[hovered]:bg-selected data-[focus-visible]:bg-selected";
 const DANGER_ITEM =

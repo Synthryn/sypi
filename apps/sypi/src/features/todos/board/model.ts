@@ -15,7 +15,7 @@ export interface BoardCard {
   /** Tasks of the card's phase that are done, and all of them: the card's nested steps. */
   readonly stepsDone: number;
   readonly stepsTotal: number;
-  /** Minutes the task has been (or was) in progress; undefined when it never was seen running. */
+  /** How long the task has been (or was) in progress; undefined when it was never seen running. */
   readonly elapsedMs: number | undefined;
 }
 

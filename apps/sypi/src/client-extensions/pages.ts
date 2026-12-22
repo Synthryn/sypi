@@ -4,13 +4,11 @@ import type { FeatureContext } from "../features/feature.ts";
 import { bindPage } from "../features/page.ts";
 import type { ClientExtensionApi, ClientPage } from "./api.ts";
 
-/** The action that puts a package's declared page on screen. */
 export const pageActionId = (pkg: string, page: string): string => `page.${pkg}.${page}`;
 
 /** Focus returns to the message box when a page goes: the composer was hidden under it. */
 const COMPOSER_FOCUS = "composer.focus";
 
-/** The page registrar of one package: only what its manifest declares, all undone with the package. */
 export function createPages(
   context: FeatureContext,
   pkg: string,

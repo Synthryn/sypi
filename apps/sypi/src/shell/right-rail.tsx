@@ -53,9 +53,8 @@ function SlotContribution({ item }: { readonly item: ResolvedItem }): ReactEleme
 }
 
 /**
- * Tabbed right sidebar (`sidebar.right`): Todos, Changes, Jobs with live item counts when > 0,
- * plus tabs for any active Outline / Subagents / Goal / Plugin panels, a docked Close button,
- * and seamless rendering for any generic `sidebar.right` slot contributors.
+ * Tabbed right sidebar: Todos, Changes and Jobs with their counts, a tab per active Outline,
+ * Subagents, Goal or Plugins panel, and any other `sidebar.right` contribution under the tab shown.
  */
 export function RightRail({
   app,

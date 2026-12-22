@@ -213,7 +213,6 @@ export const PANES_SETTINGS = [
 
 const KINDS = { lazygit, nvim } as const;
 
-/** What one external-program pane runs. */
 export interface PaneKindConfig {
   readonly command: string;
   readonly args: string;

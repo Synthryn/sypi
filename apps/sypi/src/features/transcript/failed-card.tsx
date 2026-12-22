@@ -5,13 +5,20 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import { Button } from "../../ui/button.tsx";
-import { interruptedPrompt, isLastMessage, failureText, joinBlocks, ranTools } from "./failure.ts";
+import {
+  interruptedPrompt,
+  isLastMessage,
+  failureText,
+  joinBlocks,
+  ranTools,
+  sessionMessageIds,
+} from "./failure.ts";
 
 /** Where a dismissed offer is remembered: the session's open-drawer record, keyed by the cut-off turn. */
 const dismissKey = (messageId: string): string => `interrupted-offer:${messageId}`;
 /** The words of the user message this turn answers: what Retry sends again. */
 function requestBefore(state: ClientState, messageId: string): string | undefined {
-  const ids = state.entities.sessions[selectMessage(state, messageId)?.sessionId ?? ""]?.messageIds;
+  const ids = sessionMessageIds(state, messageId);
   const at = ids?.indexOf(messageId) ?? -1;
   const asked = ids
     ?.slice(0, Math.max(at, 0))
@@ -19,7 +26,6 @@ function requestBefore(state: ClientState, messageId: string): string | undefine
   return asked === undefined ? undefined : joinBlocks(state, asked);
 }
 
-/** The error card of a failed turn: what happened, in the provider's words when it gave them. */
 export function FailedCard({
   client,
   messageId,

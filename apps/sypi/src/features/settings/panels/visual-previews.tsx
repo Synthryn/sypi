@@ -12,7 +12,7 @@ const swatchCell = (color: string): ReactElement => (
   <div style={{ width: "2ch", backgroundColor: color }} />
 );
 
-function ThemeSwatches({ theme }: { readonly theme: Theme }): ReactElement {
+export function ThemeSwatches({ theme }: { readonly theme: Theme }): ReactElement {
   return (
     <div className="flex flex-row shrink-0">
       {swatchCell(theme.colors.canvas)}
@@ -22,10 +22,7 @@ function ThemeSwatches({ theme }: { readonly theme: Theme }): ReactElement {
   );
 }
 
-/**
- * A live miniature status bar reading staged `statusline.*` settings from the page, drawn by the
- * interface's own bar and fitted to the room the preview has, not the window's width.
- */
+/** The interface's own status bar with staged `statusline.*` settings, fitted to the preview's width. */
 export function StagedStatusLine({
   ctx,
   bar: Bar,
@@ -58,16 +55,11 @@ export function StagedStatusLine({
   );
 }
 
-/**
- * Compact live preview for Appearance/Theme tabs: staged theme swatches & display name, active
- * density/accessibility chips, and a live miniature status bar reflecting staged choices.
- */
 export function ThemeStatusPreview({
   ctx,
   status,
 }: {
   readonly ctx: PanelContext;
-  /** The interface's own status line, drawn under the chips. */
   readonly status: ReactElement;
 }): ReactElement {
   const { config, theme } = useEnvironment();
@@ -94,7 +86,6 @@ export function ThemeStatusPreview({
   );
 }
 
-/** Live miniature tool card reflecting staged tool-card and appearance settings. */
 export function ToolCardPreview(): ReactElement {
   const { theme } = useEnvironment();
   return (

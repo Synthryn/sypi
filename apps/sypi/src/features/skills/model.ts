@@ -51,11 +51,9 @@ export interface Skills {
   readonly open: () => Promise<void>;
   readonly close: () => void;
   readonly setEnabled: (id: string, enabled: boolean) => Promise<void>;
-  /** Show or hide the file of `id`. */
   readonly toggleFile: (id: string) => Promise<void>;
   /** Open the SKILL.md of `id` in the person's editor. */
   readonly edit: (id: string) => void;
-  /** Ask before deleting the folder of `id`. */
   readonly requestDelete: (id: string) => void;
   readonly confirmDelete: () => Promise<void>;
   readonly cancelDelete: () => void;
@@ -110,7 +108,7 @@ export function createSkills(
         });
         watchers.set(path, watcher);
       } catch {
-        // A folder
+        // Not there yet: a later read watches it.
       }
     }
   };

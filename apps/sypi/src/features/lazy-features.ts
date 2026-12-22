@@ -34,7 +34,6 @@ export const lazyMultiplexers = (): Feature =>
     },
   });
 
-/** The session timeline page. */
 export const lazyReplay = (): Feature =>
   lazyFeature({
     id: "session-replay",
@@ -44,7 +43,6 @@ export const lazyReplay = (): Feature =>
     build: () => sessionReplay,
   });
 
-/** Stored originals of tool outputs. */
 export const lazyOriginals = (deps: { readonly control: RuntimeControl }): Feature =>
   lazyFeature({
     id: "originals",
@@ -52,7 +50,6 @@ export const lazyOriginals = (deps: { readonly control: RuntimeControl }): Featu
     build: () => originalsFeature(deps),
   });
 
-/** Handing a session over to a fresh one (`/handoff`), also offered beside the compaction states. */
 export const lazyHandoff = (deps: { readonly control: RuntimeControl }): Feature =>
   lazyFeature({
     id: "handoff",
@@ -60,7 +57,6 @@ export const lazyHandoff = (deps: { readonly control: RuntimeControl }): Feature
     build: () => handoffFeature(deps),
   });
 
-/** Reading what a followed address link names. */
 export const lazyAddresses = (deps: { readonly control: RuntimeControl }): Feature =>
   lazyFeature({
     id: "addresses",

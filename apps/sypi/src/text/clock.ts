@@ -1,9 +1,7 @@
-/** How times of day are written, by `turns.clock`: 12-hour (2:05 PM) or 24-hour (14:05). */
 export type ClockFormat = "12h" | "24h";
 
 const two = (n: number): string => String(n).padStart(2, "0");
 
-/** Hours and minutes of `at` in `format`; `utc` reads the UTC clock instead of the local one. */
 export function clockText(at: number, format: ClockFormat, utc = false, seconds = false): string {
   const date = new Date(at);
   const hours = utc ? date.getUTCHours() : date.getHours();

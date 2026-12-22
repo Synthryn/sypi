@@ -10,7 +10,6 @@ export interface Given {
 export interface Parsed {
   /** The flags in the order given. */
   readonly given: readonly Given[];
-  /** The prompt words joined by single spaces. */
   readonly prompt: string | undefined;
   /** Set once a mode flag is seen: `before` are the flag tokens that preceded it, `args` everything after it. */
   readonly mode:
@@ -83,7 +82,7 @@ function lookup(name: string): { spec: FlagSpec; negated: boolean } | undefined 
   return base === undefined ? undefined : { spec: base, negated: true };
 }
 
-/** Splits a command line into flags and prompt words per the grammar in `table.ts`. Throws a `UsageError`. */
+/** Splits a command line per the grammar in `table.ts`. Throws a `UsageError`. */
 export function parse(argv: readonly string[]): Parsed {
   const given: Given[] = [];
   const words: string[] = [];
@@ -148,13 +147,11 @@ export const valueOf = (parsed: Parsed, flag: string): string | boolean | undefi
 
 export const has = (parsed: Parsed, flag: string): boolean => valueOf(parsed, flag) !== undefined;
 
-/** The text value of `flag`, or `undefined` when absent or given without one. */
 export function textOf(parsed: Parsed, flag: string): string | undefined {
   const value = valueOf(parsed, flag);
   return typeof value === "string" ? value : undefined;
 }
 
-/** Every text value of a repeatable `flag`, in order. */
 export const allOf = (parsed: Parsed, flag: string): string[] =>
   parsed.given.flatMap((entry) =>
     entry.spec.flag === flag && typeof entry.value === "string" ? [entry.value] : [],

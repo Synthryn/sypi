@@ -16,7 +16,7 @@ function roleOf(className: string): ColorRole {
 
 /**
  * A glyph of the active icon pack (`appearance.icons`): unicode, nerd-font, emoji or ascii alike. On a
- * graphics terminal the icons the mockup draws as lines are pixels instead, stroked in the colour of the
+ * graphics terminal icons with a line drawing are pixels instead, stroked in the colour of the
  * `text-*` class; strict ASCII keeps the pack's glyph.
  */
 export function Icon({

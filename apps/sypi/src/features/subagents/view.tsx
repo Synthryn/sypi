@@ -33,7 +33,8 @@ import {
   type Subagents,
 } from "./model.ts";
 import { usageText } from "./usage.ts";
-import { COLOR_CLASS, AgentRow } from "./row.tsx";
+import { AgentRow } from "./row.tsx";
+import { COLOR_CLASS } from "../todos/view.tsx";
 
 const NONE: readonly never[] = [];
 

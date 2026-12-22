@@ -3,9 +3,9 @@ import type { LibraryConfig } from "../../config/domains/library.ts";
 import type { LibraryControl, LibrarySession } from "../../runtime/control.ts";
 import type { Store } from "../../state/create-store.ts";
 import { parseFilter, remoteKey } from "./filter.ts";
-import { arrange, type Arranged, type SessionGroup } from "./order.ts";
+import { arrange, type Arranged } from "./order.ts";
 import type { LibraryState } from "./types.ts";
-import { groupOfFolder } from "./worktree.ts";
+import { groupOfFolder, type WorktreeGroup } from "./worktree.ts";
 
 /** The listed sessions: filtered, ordered, nested under their forks and grouped by worktree when asked. */
 export function createVisible(
@@ -63,7 +63,7 @@ export function createVisible(
     );
     const unrecorded = deps.config().unrecordedGroup;
     const grouping = deps.config().groupByRepository
-      ? (session: LibrarySession): SessionGroup =>
+      ? (session: LibrarySession): WorktreeGroup =>
           groupOfFolder(session.workspace) ?? {
             repository: "",
             worktree: "",

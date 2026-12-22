@@ -9,7 +9,6 @@ import { Icon } from "../../ui/icon.tsx";
 import { gap, px } from "../../ui/space.ts";
 import { cardKind, filePathOf, parseCall } from "../tool-cards/model.ts";
 
-/** The files a reply's finished edits and writes changed. */
 export function filesChangedBy(s: ClientState, ...messages: readonly MessageEntity[]): number {
   const files = new Set<string>();
   for (const id of messages.flatMap((message) => message.toolCallIds)) {
@@ -64,7 +63,14 @@ export function useCheckpoint(
   return { turn: turn ?? 1, files: files ?? 0 };
 }
 
-/** After a reply that changed files: the checkpoint those changes are saved under. */
+export const checkpointDetail = (
+  template: string,
+  { turn, files }: { readonly turn: number; readonly files: number },
+): string =>
+  template
+    .replace("{turn}", String(turn))
+    .replace("{files}", `${files} ${files === 1 ? "file" : "files"}`);
+
 export function CheckpointCard({
   client,
   messageId,
@@ -79,9 +85,7 @@ export function CheckpointCard({
   const t = config.turns;
   const found = useCheckpoint(client, group, messageId);
   if (!t.checkpointCard || found === undefined) return null;
-  const detail = t.checkpointDetail
-    .replace("{turn}", String(found.turn))
-    .replace("{files}", `${found.files} ${found.files === 1 ? "file" : "files"}`);
+  const detail = checkpointDetail(t.checkpointDetail, found);
   return (
     <div
       className={`flex flex-col w-full bg-surface rounded-card ring-1 ring-hair ${theme.typography.chrome}`}

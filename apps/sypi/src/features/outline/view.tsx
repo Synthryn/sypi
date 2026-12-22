@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
-import { type Store } from "../../state/create-store.ts";
+import type { Store } from "../../state/create-store.ts";
 import { Prose } from "../../text/prose.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Dialog, Menu, MenuItem, Modal, ModalOverlay, useRenderContext } from "sytui";

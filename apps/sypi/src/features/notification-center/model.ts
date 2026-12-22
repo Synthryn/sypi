@@ -122,7 +122,6 @@ export function entryFromNotice(
   }
 }
 
-/** `entry` added to `entries` (newest first), keeping at most `limit`. */
 export const append = (entries: readonly Entry[], entry: Entry, limit: number): readonly Entry[] =>
   [entry, ...entries].slice(0, limit);
 

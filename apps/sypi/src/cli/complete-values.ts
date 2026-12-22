@@ -24,7 +24,6 @@ import { openSettings, splitFlags, WHERE_FLAGS, whereFrom, type Where } from "./
 const KINDS = ["models", "profiles", "sessions", "themes"] as const;
 type Kind = (typeof KINDS)[number];
 
-/** A setting's value as text, `""` when the settings cannot be read. */
 function setting(id: string, where: Where): string {
   try {
     const definition = SETTINGS.get(id);

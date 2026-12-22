@@ -8,10 +8,6 @@ import {
 import { BundleWorkspace } from "../extensions/bundle-preview.tsx";
 import type { OnboardingPage } from "./page.ts";
 
-/**
- * The bundles step: preset bundles + custom selection on the left, live plain-language
- * "What they may do" capability preview on the right, then one combined review before install.
- */
 export function BundlesStep({
   page,
   available,

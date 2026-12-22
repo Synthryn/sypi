@@ -35,7 +35,6 @@ export const changes: Feature = {
     let offered: Registration | undefined;
     const sync = (): void => {
       const next = selectChanges(client.get());
-      // The status line draws segments again when its slots change, so new totals are announced that way.
       if (!sameChanges(next, latest)) {
         latest = next;
         if (bar.ok) bar.registration.update(segment());

@@ -9,7 +9,6 @@ import type { Extensions } from "./model.ts";
 import { UpdateProgress } from "./ops.tsx";
 import { ResourceLine, type Usage } from "./resources.tsx";
 
-/** Matches a search query against a plugin's id, name, description, and capability titles. */
 export function matchesInstalled(
   extension: InstalledExtension,
   needle: string,
@@ -32,7 +31,6 @@ export function matchesOffer(offer: ExtensionOffer, needle: string): boolean {
   return needle === "" || `${offer.id} ${offer.description}`.toLowerCase().includes(needle);
 }
 
-/** Group heading with live count. */
 export function PluginGroup({
   heading,
   count,
@@ -56,7 +54,6 @@ export function PluginGroup({
   );
 }
 
-/** One installed plugin row (either `Enabled` or `Installed, off`) with sibling live actions. */
 export function InstalledPluginRow({
   extension,
   extensions,
@@ -105,25 +102,20 @@ export function InstalledPluginRow({
         </div>
         <div className={`flex flex-row flex-wrap items-center shrink-0 ${gap(1)}`}>
           {!narrow && <Badge tone={badgeTone}>{badgeText}</Badge>}
-          {extension.enabled ? (
-            <Button
-              testId={`extension-toggle-${extension.id}`}
-              variant="secondary"
-              size="compact"
-              disabled={busy}
-              label={switching && !removing ? labels.pendingLabel : labels.disableLabel}
-              onPress={() => void extensions.setEnabled(extension.id, false)}
-            />
-          ) : (
-            <Button
-              testId={`extension-toggle-${extension.id}`}
-              variant="primary"
-              size="compact"
-              disabled={busy}
-              label={switching && !removing ? labels.pendingLabel : labels.enableLabel}
-              onPress={() => void extensions.setEnabled(extension.id, true)}
-            />
-          )}
+          <Button
+            testId={`extension-toggle-${extension.id}`}
+            variant={extension.enabled ? "secondary" : "primary"}
+            size="compact"
+            disabled={busy}
+            label={
+              switching && !removing
+                ? labels.pendingLabel
+                : extension.enabled
+                  ? labels.disableLabel
+                  : labels.enableLabel
+            }
+            onPress={() => void extensions.setEnabled(extension.id, !extension.enabled)}
+          />
           <Button
             testId={`extension-remove-${extension.id}`}
             variant="quiet"
@@ -177,7 +169,6 @@ export function InstalledPluginRow({
   );
 }
 
-/** One available (not installed) catalog plugin row with sibling Install button. */
 export function AvailablePluginRow({
   offer,
   extensions,

@@ -26,8 +26,8 @@ import { isStreaming } from "./streaming.ts";
 import { useOpenCalls } from "../tool-cards/cli.tsx";
 import { PackageRequestLine, packageRequest } from "./package-request.tsx";
 import { ToolCall } from "./tool-call.tsx";
+import { summaryOf } from "./thinking.tsx";
 
-/** The reader's own words in the minimal interface: a raised block, no buttons under it. */
 export function cliUserMessage(
   client: ClientStore,
   metas: Store<TurnMetas>,
@@ -91,7 +91,6 @@ function useItems(client: ClientStore, ids: readonly string[]): readonly Item[] 
       }));
 }
 
-/** The reply as plain text with its tool lines; a blank row between parts, none between two tool lines. */
 export function cliAssistantMessage(
   client: ClientStore,
   metas: Store<TurnMetas>,
@@ -145,7 +144,6 @@ export function cliAssistantMessage(
   };
 }
 
-/** A dim italic line, opened with the same toggle the full view uses. */
 export function cliThinkingBlock(client: ClientStore): (props: ThinkingProps) => ReactElement {
   return function CliThinking({ blockId }) {
     const { config } = useEnvironment();
@@ -158,11 +156,7 @@ export function cliThinkingBlock(client: ClientStore): (props: ThinkingProps) =>
     );
     if (block === undefined || sessionId === undefined) return <></>;
     const open = t.thinkingCollapsed === toggled;
-    const first =
-      block.text
-        .split("\n")
-        .find((line) => line.trim() !== "")
-        ?.trim() ?? "";
+    const summary = summaryOf(block.text);
     return (
       <div className="flex flex-col">
         <button
@@ -171,7 +165,7 @@ export function cliThinkingBlock(client: ClientStore): (props: ThinkingProps) =>
           onClick={() => client.toggleExpanded(sessionId, blockId)}
         >
           <span>{t.thinkingLabel}</span>
-          {!open && <span className="truncate">{first}</span>}
+          {!open && <span className="truncate">{summary}</span>}
         </button>
         {open && (
           <div className="italic text-subtle">
@@ -183,7 +177,6 @@ export function cliThinkingBlock(client: ClientStore): (props: ThinkingProps) =>
   };
 }
 
-/** `message.*` for the minimal interface, drawn from the same stores as the full view. */
 export function declareCliMessages(
   slots: SlotRegistry,
   client: ClientStore,

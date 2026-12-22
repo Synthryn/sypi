@@ -20,7 +20,6 @@ import type { PluginOutcomeControl } from "./plugin-outcomes.ts";
 import type { SavedRequestsControl } from "./saved-requests.ts";
 import type { StatsSource } from "./stats-source.ts";
 import type { DirectoryResult } from "./directory-result.ts";
-/** What the client can ask of the runtime, as the actions and the run-control feature see it. */
 export type ControlResult =
   | {
       readonly ok: true;
@@ -62,6 +61,7 @@ export interface ImagePart {
   readonly data: string;
 }
 
+/** What the client can ask of the runtime, as the actions and the run-control feature see it. */
 export interface RuntimeControl
   extends AddressControl, ContextControl, PluginOutcomeControl, ToolPreviewControls {
   /**

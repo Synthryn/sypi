@@ -94,6 +94,12 @@ export interface SavedScope {
 const sameIdentity = (a: EventHistoryIdentity, b: EventHistoryIdentity): boolean =>
   a.runtimeId === b.runtimeId && a.historyId === b.historyId && a.sessionId === b.sessionId;
 
+/** Sorts admission sequences, which are decimal strings, newest first. */
+export const newestFirst = (a: string, b: string): number => {
+  const diff = BigInt(b) - BigInt(a);
+  return diff > 0n ? 1 : diff < 0n ? -1 : 0;
+};
+
 const COUNT_FIELDS = [
   "inputTokens",
   "outputTokens",
@@ -198,10 +204,7 @@ export function savedRequestsControl(
             sequence: request.admissionSequence,
             state: request.recovery,
           }))
-          .toSorted((a, b) => {
-            const diff = BigInt(b.sequence) - BigInt(a.sequence);
-            return diff > 0n ? 1 : diff < 0n ? -1 : 0;
-          }),
+          .toSorted((a, b) => newestFirst(a.sequence, b.sequence)),
         cursor: page.nextCursor ?? undefined,
       };
     },

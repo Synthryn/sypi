@@ -7,7 +7,7 @@ const userAlign = choiceSetting({
   default: "auto",
   options: ["auto", "right", "left"] as const,
   description:
-    "Which side your own messages sit on in the bubble style. auto: left in Minimal (as Oh My Pi), right in Full and Zen.",
+    "Which side your own messages sit on in the bubble style. auto: left in Minimal, right in Full and Zen.",
   ui: ui("Messages", "Your messages"),
 });
 const avatar = choiceSetting({

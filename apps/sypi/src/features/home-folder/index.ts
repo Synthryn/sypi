@@ -11,21 +11,18 @@ export interface HomeFolderQuestion {
   readonly open: Store<boolean>;
   /** Work here this time; the question comes again next start. */
   yes(): void;
-  /** Leave without working here. */
   no(): void;
   /** Work here and stop asking: saved as `startup.homeFolderPrompt = never`. */
   never(): void;
 }
 
 /**
- * Starting in the home folder: one question over the app, Yes, No or Never ask again. The agent
- * can read and change everything under the home folder, which is rarely what starting there meant.
- * Nothing shows in any other folder, or once `startup.homeFolderPrompt` is `never`.
+ * Asks once before working in the home folder, where the agent could read and change everything.
+ * Silent in any other folder, or once `startup.homeFolderPrompt` is `never`.
  */
 export function homeFolderFeature(deps: {
   readonly settings: Settings;
   readonly workspace: string;
-  /** The user's home folder; the real one unless a test names another. */
   readonly home?: string;
   /** Leave the app (No in the question); the feature gives the app's quit action by default. */
   readonly exit?: () => void;

@@ -45,11 +45,7 @@ const TABLES: Readonly<Record<KeyPreset, Table>> = {
   lean: LEAN,
 };
 
-/**
- * The user's overrides over the preset's keys: an action the user rebinds (or unbinds) keeps
- * the user's keys; every other preset entry is marked as the preset's, which beats a shipped
- * chord but loses to the user's.
- */
+/** A preset key beats a shipped chord and loses to the user's own entry, unbinding included. */
 export function withPreset(preset: KeyPreset, overrides: ActionOverrides): ActionOverrides {
   const table = TABLES[preset];
   const entries = Object.entries(table);
@@ -60,6 +56,5 @@ export function withPreset(preset: KeyPreset, overrides: ActionOverrides): Actio
   return { ...overrides, keymap: { ...keymap, ...overrides.keymap } };
 }
 
-/** `preset`'s entry for an action, if it has one: what resetting the user's own keys returns to. */
 export const presetKeys = (preset: KeyPreset, id: string): readonly string[] | undefined =>
   TABLES[preset][id];

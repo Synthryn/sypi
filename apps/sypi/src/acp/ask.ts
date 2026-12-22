@@ -5,8 +5,8 @@ import type { HeadlessEvent } from "../headless/watch.ts";
 export type AskEvent = Extract<HeadlessEvent, { type: "ask_request" }>;
 
 /**
- * The message an unanswered question from SyPi itself for a plugin leaves in the chat, so it is
- * never skipped silently; `undefined` for a question the agent asked.
+ * SyPi's own question for a plugin cannot be shown here: say so in the chat rather than skip it
+ * silently. `undefined` for a question the agent asked.
  */
 export const pluginNotice = (event: AskEvent) =>
   event.origin === undefined
@@ -29,7 +29,6 @@ const request = (
   options,
 });
 
-/** The option the editor selected, or `undefined` when it was dismissed or answered something else. */
 function selection(answer: unknown): string | undefined {
   const outcome = isRecord(answer) ? answer["outcome"] : undefined;
   return isRecord(outcome) &&
@@ -40,10 +39,8 @@ function selection(answer: unknown): string | undefined {
 }
 
 /**
- * Puts a question the agent asked to the editor through `session/request_permission`, the one
- * prompt the protocol has: a single-choice question lists its choices; a multiple-choice question
- * asks about each choice in turn (Allow = tick) until `cancelled()`; a free-text question cannot be typed there. `null`
- * means skipped: the question was dismissed, `skip` was chosen, an answer failed, or it is free text.
+ * `session/request_permission` is the protocol's only prompt: a multiple choice asks once per
+ * option and free text cannot be typed. `null` means skipped.
  */
 export async function askQuestion(
   sessionId: string,

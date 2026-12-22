@@ -11,11 +11,6 @@ import {
 } from "../../features/panes/model.ts";
 import { splitFeature } from "../split/index.tsx";
 
-/**
- * The panes package: lazygit and Neovim on the host's terminal surface (their programs are the
- * person's `panes.kinds` settings) and split view. Turning the package off ends the programs it
- * opened and removes its actions and the split.
- */
 export const panesModule: ClientModule = {
   activate({ context, control, terminals, package: pkg }) {
     if (terminals === undefined) throw new Error("the panes package declares no terminals");
@@ -31,7 +26,6 @@ export const panesModule: ClientModule = {
         run(argument) {
           const given = argument?.trim() ?? "";
           if (given === "") return terminals.open("nvim", { path: currentFile(client) });
-          // `path:line` opens the file with the cursor on that line.
           const at = /^(.+):(\d+)$/u.exec(given);
           return at === null
             ? terminals.open("nvim", { path: given })

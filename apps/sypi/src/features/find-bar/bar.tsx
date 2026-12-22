@@ -25,7 +25,6 @@ export function countText(
   return state.status === "none" ? words.none : state.status === "invalid" ? words.invalid : "";
 }
 
-/** The slim bar over the transcript: field, count, match options, previous, next and close. */
 export function FindBar({ finder }: { readonly finder: Finder }): ReactElement | null {
   const { theme, config } = useEnvironment();
   const state = useStore(finder.state, (value) => value);

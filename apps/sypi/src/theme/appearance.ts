@@ -6,7 +6,6 @@ import { applyIconPack } from "./icons/apply.ts";
 import { ASCII_ICONS } from "./icons/packs.ts";
 import type { ColorRole, ColorScheme, ComponentRadius, Radius, Theme } from "./tokens.ts";
 
-/** Roles that carry text on the canvas and its surfaces. */
 const TEXT_ROLES: readonly ColorRole[] = [
   "ink",
   "subtle",
@@ -18,10 +17,8 @@ const TEXT_ROLES: readonly ColorRole[] = [
   "info",
 ];
 
-/** Lowest contrast a border keeps against the canvas in high contrast mode. */
 const BORDER_RATIO = 3;
 
-/** Zeroed radii applied in ASCII and legacy square modes so every corner stays square. */
 export const ZERO_RADIUS: Radius = {
   sm: "0px",
   control: "0px",
@@ -40,7 +37,6 @@ export const ZERO_COMPONENT_RADIUS: ComponentRadius = {
   bubble: "0px",
 };
 
-/** Built-in ASCII fallbacks for common UI symbols, arrows, status marks and box-drawing glyphs. */
 const ASCII_GLYPH_FALLBACKS: Readonly<Record<string, string>> = {
   "\u00b6": "b",
   "\u03a8": "Y",
@@ -160,7 +156,6 @@ const ASCII_GLYPH_FALLBACKS: Readonly<Record<string, string>> = {
 
 const isPureAscii = (text: string): boolean => /^\p{ASCII}*$/u.test(text);
 
-/** `text` with every non-ASCII character replaced through the map, built-in UI fallbacks, else the fallback. */
 export function asciify(text: string, mode: AppearanceConfig): string {
   let out = "";
   for (const ch of text) {
@@ -172,7 +167,6 @@ export function asciify(text: string, mode: AppearanceConfig): string {
   return out;
 }
 
-/** `value` with every string in it through `asciify`; the shape is the one that came in. */
 function asciiValue<T>(value: T, mode: AppearanceConfig): T {
   if (typeof value === "string") return asciify(value, mode) as T;
   if (Array.isArray(value)) return value.map((item: unknown) => asciiValue(item, mode)) as T;
@@ -184,7 +178,6 @@ function asciiValue<T>(value: T, mode: AppearanceConfig): T {
   return value;
 }
 
-/** The theme with every radius zeroed so corners render square. */
 export function squareTheme(theme: Theme): Theme {
   return {
     ...theme,
@@ -193,7 +186,6 @@ export function squareTheme(theme: Theme): Theme {
   };
 }
 
-/** The theme in ASCII mode: square corners, opaque hairline border, and curated ASCII icons with no `?` fallbacks. */
 export function asciiTheme(theme: Theme, mode: AppearanceConfig): Theme {
   const icons = Object.fromEntries(
     Object.entries(theme.icons).map(([id, glyph]) => {
@@ -214,7 +206,6 @@ export function asciiConfig(config: SypiConfig): SypiConfig {
   return { theme, actions, appearance, ...asciiValue(drawn, appearance) };
 }
 
-/** Text roles pushed to `ratio` against every surface; the on-accent text keeps `ratio` over the accent. */
 export function highContrastTheme(theme: Theme, ratio: number): Theme {
   const { canvas, surface, raised } = theme.colors;
   const grounds = [canvas, surface, raised].map((color) => flatten(color, canvas));
@@ -248,7 +239,6 @@ const COLOR_VISION: Readonly<Record<Exclude<AppearanceConfig["colorVision"], "of
   },
 };
 
-/** The theme with its status colours (and their tinted chips) moved to hues the given colour vision tells apart. */
 export function colorVisionTheme(theme: Theme, vision: keyof typeof COLOR_VISION): Theme {
   const { canvas, surface } = theme.colors;
   const grounds = [canvas, surface].map((color) => flatten(color, canvas));
@@ -265,7 +255,6 @@ export function colorVisionTheme(theme: Theme, vision: keyof typeof COLOR_VISION
   return { ...theme, colors };
 }
 
-/** The theme and settings as the appearance modes shape them. */
 export function applyAppearance(
   theme: Theme,
   config: SypiConfig,

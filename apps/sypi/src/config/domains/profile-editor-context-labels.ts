@@ -1,6 +1,5 @@
 import { labelSettings } from "./label-table.ts";
 
-/** Labels the profile editor added after its first table filled. */
 export const profileEditorContextLabels = labelSettings("profileEditor", "Profile editor", {
   rowMethodOrder: [
     "Method order row",

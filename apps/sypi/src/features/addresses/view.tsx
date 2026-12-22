@@ -6,7 +6,6 @@ import { Button } from "../../ui/button.tsx";
 import { fill } from "../../text/template.ts";
 import { ModalSheet } from "../modal-sheet.tsx";
 
-/** What the viewer shows: the address followed, then its text or why it could not be read. */
 export interface Viewed {
   readonly address: string;
   readonly phase: "loading" | "done" | "failed";

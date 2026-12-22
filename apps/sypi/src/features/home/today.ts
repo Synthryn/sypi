@@ -9,7 +9,6 @@ export interface Today {
   readonly cost: number;
 }
 
-/** What the stats ledger holds for today, or `undefined` while it has no request today. */
 export function todayUsage(
   ledgerText: string | undefined,
   now: number,

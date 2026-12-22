@@ -5,11 +5,8 @@ import type { SHELLS } from "../table.ts";
 
 export interface InstallOptions {
   readonly env: Readonly<Record<string, string | undefined>>;
-  /** Write without asking. */
   readonly yes: boolean;
-  /** Whether stdin is a terminal a person can answer on. */
   readonly interactive: boolean;
-  /** Asks the question and returns the answer. */
   readonly ask: (question: string) => Promise<string>;
   readonly out: (line: string) => void;
 }
@@ -37,7 +34,6 @@ export function target(shell: (typeof SHELLS)[number], env: InstallOptions["env"
   }
 }
 
-/** Writes the script to its shell's completion file after the person agrees; 0 written, 1 not. */
 export async function install(
   shell: (typeof SHELLS)[number],
   script: string,

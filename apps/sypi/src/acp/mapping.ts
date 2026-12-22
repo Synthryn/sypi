@@ -4,7 +4,6 @@ import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import type { TodoPhase } from "../state/entities.ts";
 
-/** The ACP tool kind of a SyPi tool name. */
 export function kindOf(name: string): string {
   if (name === "read") return "read";
   if (name === "edit" || name === "write") return "edit";
@@ -14,7 +13,6 @@ export function kindOf(name: string): string {
   return "other";
 }
 
-/** A tool call's arguments as the object they were sent as; the raw text when they are not JSON. */
 export function inputOf(input: string): unknown {
   try {
     return JSON.parse(input) as unknown;
@@ -25,7 +23,6 @@ export function inputOf(input: string): unknown {
 
 const MAX_DIFF_BYTES = 1024 * 1024;
 
-/** The real path of `abs`; a file that does not exist yet is its real folder plus its name. */
 function realOf(abs: string): string | undefined {
   try {
     return realpathSync(abs);
@@ -39,9 +36,8 @@ function realOf(abs: string): string | undefined {
 }
 
 /**
- * The file a call names and, for a write, the change as an ACP diff against what is on disk now.
- * An edit carries no diff here: only the whole-file format holds the new text in its arguments, the
- * others hold patch text, so an edit shows the runtime's own patch instead.
+ * The file a call names and, for a write, the change against disk as an ACP diff. An edit's
+ * arguments hold patch text, not the new file, so it shows the runtime's patch instead.
  */
 export function placeOf(
   workspace: string,
@@ -67,7 +63,6 @@ export function placeOf(
   return { ...place, diff: { type: "diff", path: abs, oldText: old, newText: next } };
 }
 
-/** The plan entries of a session's to-do list; dropped items are not part of the plan. */
 export function planOf(phases: readonly TodoPhase[]): Record<string, unknown>[] {
   return phases.flatMap((phase) =>
     phase.items.flatMap((item) =>
@@ -84,7 +79,6 @@ export function planOf(phases: readonly TodoPhase[]): Record<string, unknown>[] 
   );
 }
 
-/** Sends the active session's to-do list as `plan` updates whenever it changes; returns how to stop. */
 export function planUpdates(
   client: ClientStore,
   known: ReadonlySet<string>,

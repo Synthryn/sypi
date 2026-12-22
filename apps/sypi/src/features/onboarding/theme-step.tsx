@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useContext, useEffect, useRef, useState, type ReactElement } from "react";
 import { Separator, useRenderContext, type DirectHandle } from "sytui";
 import { GemMark } from "../../shell/gem-mark.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
@@ -47,11 +47,7 @@ function swatchMap(): ReadonlyMap<string, SwatchTriple> {
   return map;
 }
 
-/**
- * Live miniature session preview drawn with the active theme's semantic tokens.
- * Uses `GemMark` (which paints in `theme.colors.ink`, >= 4.5:1 contrast on Paper light theme)
- * so the user evaluates real contrast and hierarchy instead of abstract color chips.
- */
+/** A miniature session drawn with the active theme's tokens, so contrast is judged on real text. */
 function ThemePreview(): ReactElement {
   const { config, theme } = useEnvironment();
   const dot = config.appearance.ascii ? "*" : "\u25cf";
@@ -88,7 +84,18 @@ function ThemePreview(): ReactElement {
   );
 }
 
-/** One theme row with selection marker, name, and 3-dot palette swatch. */
+function Swatch({ swatch }: { readonly swatch: SwatchTriple }): ReactElement {
+  const { config } = useEnvironment();
+  const dot = config.appearance.ascii ? "*" : "\u25cf";
+  return (
+    <div className="flex flex-row shrink-0" aria-hidden>
+      <span style={{ color: swatch.canvas }}>{dot}</span>
+      <span style={{ color: swatch.accent }}>{dot}</span>
+      <span style={{ color: swatch.ink }}>{dot}</span>
+    </div>
+  );
+}
+
 function ThemeRow({
   theme,
   chosen,
@@ -105,7 +112,6 @@ function ThemeRow({
   const refocus = useContext(Refocus);
   const reveal = useContext(Reveal);
   const node = useRef<DirectHandle>(null);
-  const dot = config.appearance.ascii ? "*" : "\u25cf";
   useEffect(() => {
     if (chosen && node.current !== null) reveal(node.current);
   }, [chosen, reveal]);
@@ -128,16 +134,12 @@ function ThemeRow({
       >
         {theme.name}
       </span>
-      <div className="flex flex-row shrink-0" aria-hidden>
-        <span style={{ color: swatch.canvas }}>{dot}</span>
-        <span style={{ color: swatch.accent }}>{dot}</span>
-        <span style={{ color: swatch.ink }}>{dot}</span>
-      </div>
+      <Swatch swatch={swatch} />
     </div>
   );
 }
 
-/** One theme as a card of the full layout: radio mark, name over its scheme, and the palette swatch. */
+/** One theme as a card of the full layout. */
 function ThemeCard({
   theme,
   chosen,
@@ -154,7 +156,6 @@ function ThemeCard({
   const refocus = useContext(Refocus);
   const reveal = useContext(Reveal);
   const node = useRef<DirectHandle>(null);
-  const dot = config.appearance.ascii ? "*" : "\u25cf";
   useEffect(() => {
     if (chosen && node.current !== null) reveal(node.current);
   }, [chosen, reveal]);
@@ -181,21 +182,14 @@ function ThemeCard({
                 : (text["themeDarkHeading"] ?? "Dark")}
             </span>
           </div>
-          <div className="flex flex-row shrink-0" aria-hidden>
-            <span style={{ color: swatch.canvas }}>{dot}</span>
-            <span style={{ color: swatch.accent }}>{dot}</span>
-            <span style={{ color: swatch.ink }}>{dot}</span>
-          </div>
+          <Swatch swatch={swatch} />
         </div>
       </Card>
     </div>
   );
 }
 
-/**
- * The theme step: live miniature session preview above an All/Dark/Light segmented filter,
- * search field, and 2-column theme grid with palette swatches.
- */
+/** Preview, scheme filter and search above the themes. */
 export function ThemeColumns({
   page,
   current,
@@ -209,7 +203,7 @@ export function ThemeColumns({
   const [scheme, setScheme] = useState<SchemeFilter>("all");
   const [query, setQuery] = useState("");
   const [dark, light] = page.themeColumns();
-  const swatches = useMemo(() => swatchMap(), []);
+  const swatches = swatchMap();
   const fallbackSwatch: SwatchTriple = {
     canvas: theme.colors.canvas,
     accent: theme.colors.accent,
@@ -235,24 +229,26 @@ export function ThemeColumns({
     }
   };
 
+  const themeRow = (choice: ThemeChoice): ReactElement => (
+    <ThemeRow
+      key={choice.id}
+      theme={choice}
+      chosen={choice.id === current}
+      swatch={swatchFor(choice.id)}
+      onPress={() => page.selectTheme(choice.id)}
+    />
+  );
   const renderColumn = (heading: string, list: readonly ThemeChoice[]): ReactElement => (
     <div className="flex flex-col flex-1 min-w-0">
       <span className={`px-1 text-subtle ${theme.typography.strong}`}>{heading}</span>
-      {list.map((choice) => (
-        <ThemeRow
-          key={choice.id}
-          theme={choice}
-          chosen={choice.id === current}
-          swatch={swatchFor(choice.id)}
-          onPress={() => page.selectTheme(choice.id)}
-        />
-      ))}
+      {list.map(themeRow)}
     </div>
   );
 
   const cards = useUiMode() === "full";
   const showTwoSchemeColumns = !cards && scheme === "all" && needle === "";
   const narrow = columns < 52;
+  const perRow = narrow ? 1 : 2;
 
   return (
     <div className={`flex flex-col ${cards ? "flex-1 min-h-0" : ""} ${gapY(1)}`}>
@@ -296,28 +292,10 @@ export function ThemeColumns({
         </div>
       ) : cards ? (
         <FitScroll>
-          {Array.from({ length: Math.ceil(combined.length / (narrow ? 1 : 2)) }, (_, row) => (
+          {Array.from({ length: Math.ceil(combined.length / perRow) }, (_, row) => (
             <div key={row} className={`flex flex-row shrink-0 ${gap(1)}`}>
-              {combined
-                .slice(row * (narrow ? 1 : 2), (row + 1) * (narrow ? 1 : 2))
-                .map((choice) => (
-                  <ThemeCard
-                    key={choice.id}
-                    theme={choice}
-                    chosen={choice.id === current}
-                    swatch={swatchFor(choice.id)}
-                    onPress={() => page.selectTheme(choice.id)}
-                  />
-                ))}
-            </div>
-          ))}
-        </FitScroll>
-      ) : (
-        <div data-testid="onboarding-theme-columns" className="flex flex-row gap-1">
-          {narrow ? (
-            <div className="flex flex-col flex-1 min-w-0">
-              {combined.map((choice) => (
-                <ThemeRow
+              {combined.slice(row * perRow, (row + 1) * perRow).map((choice) => (
+                <ThemeCard
                   key={choice.id}
                   theme={choice}
                   chosen={choice.id === current}
@@ -326,35 +304,18 @@ export function ThemeColumns({
                 />
               ))}
             </div>
+          ))}
+        </FitScroll>
+      ) : (
+        <div data-testid="onboarding-theme-columns" className="flex flex-row gap-1">
+          {narrow ? (
+            <div className="flex flex-col flex-1 min-w-0">{combined.map(themeRow)}</div>
           ) : (
-            <>
-              <div className="flex flex-col flex-1 min-w-0">
-                {combined
-                  .filter((_, idx) => idx % 2 === 0)
-                  .map((choice) => (
-                    <ThemeRow
-                      key={choice.id}
-                      theme={choice}
-                      chosen={choice.id === current}
-                      swatch={swatchFor(choice.id)}
-                      onPress={() => page.selectTheme(choice.id)}
-                    />
-                  ))}
+            [0, 1].map((side) => (
+              <div key={side} className="flex flex-col flex-1 min-w-0">
+                {combined.filter((_, idx) => idx % 2 === side).map(themeRow)}
               </div>
-              <div className="flex flex-col flex-1 min-w-0">
-                {combined
-                  .filter((_, idx) => idx % 2 === 1)
-                  .map((choice) => (
-                    <ThemeRow
-                      key={choice.id}
-                      theme={choice}
-                      chosen={choice.id === current}
-                      swatch={swatchFor(choice.id)}
-                      onPress={() => page.selectTheme(choice.id)}
-                    />
-                  ))}
-              </div>
-            </>
+            ))
           )}
         </div>
       )}

@@ -53,7 +53,6 @@ export function showLinkUrls(text: string, chat: ChatConfig, hyperlinks: boolean
   );
 }
 
-/** Fenced-code props for the border, background and wrapping settings. */
 export function codeBlockProps(chat: ChatConfig, lineNumbers: boolean): Partial<CodeBlockProps> {
   const fill = { card: "bg-card", sunk: "bg-canvas", none: "" }[chat.codeBackground];
   const border = chat.codeBorder === "line" ? "border border-border" : "";

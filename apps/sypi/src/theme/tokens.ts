@@ -1,5 +1,3 @@
-/** The design-system vocabulary of a theme: colour, type, spacing, radius, elevation, motion, icons. */
-
 import { COMMAND_ICON_IDS, UNICODE_COMMAND_ICONS } from "./icons/command-icons.ts";
 
 export const COLOR_ROLES = [
@@ -79,7 +77,6 @@ export interface Typography {
   readonly caption: string;
 }
 
-/** Tailwind padding/gap steps per density. */
 export interface SpacingSet {
   readonly gap: string;
   readonly pad: string;
@@ -105,7 +102,6 @@ export interface Radius {
   readonly control: string;
   readonly card: string;
   readonly dialog: string;
-  /** Chips, badges and round icon buttons. */
   readonly pill: string;
 }
 
@@ -143,7 +139,6 @@ export const COMPONENT_RADIUS_KEYS = [
   "bubble",
 ] as const satisfies readonly (keyof ComponentRadius)[];
 
-/** The component radii of a theme that states none: each follows the base token of its kind. */
 export function componentRadiusDefaults(radius: Radius): ComponentRadius {
   return {
     button: radius.control,
@@ -211,7 +206,6 @@ export const COMPONENT_SPACE_KEYS = [
   "queueActions",
 ] as const satisfies readonly (keyof ComponentSpace)[];
 
-/** The component spacing of a theme that states none: each follows its step of the scale. */
 export function componentSpaceDefaults(space: Space): ComponentSpace {
   return {
     buttonX: space.col2,
@@ -287,7 +281,6 @@ export interface Theme {
   readonly icons: Readonly<Record<IconId, string>>;
 }
 
-/** Defaults every theme inherits unless it states otherwise (plan sections 6.2 to 6.5). */
 export const BASE_DESIGN = {
   typography: {
     chrome: "text-sm",

@@ -20,7 +20,6 @@ export interface RoleBinding {
   readonly effort: string;
 }
 
-/** What a role that is not bound holds. */
 export const UNBOUND: RoleBinding = { credential: "", model: "", label: "", effort: "" };
 
 const WHAT: Record<ModelRole, { label: string; says: string }> = {

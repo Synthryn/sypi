@@ -39,7 +39,6 @@ const asciiSafe = (text: string, ascii: boolean): string =>
         .replaceAll("\u00b7", "-")
     : text;
 
-/** One tree row: caret or marker column, the name indented by depth, git and agent marks at the end. */
 function TreeRow({
   row,
   index,
@@ -97,7 +96,6 @@ function TreeRow({
   );
 }
 
-/** What the selected file offers: attach to the message, open in the editor, show its review, copy. */
 function FileCard({
   path,
   explorer,

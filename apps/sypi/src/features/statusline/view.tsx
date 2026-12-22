@@ -188,7 +188,7 @@ export function StatusLine({
     }
   }
 
-  // Listed segments the width pushed out: a quiet `…` ends the bar, like the web mockup.
+  // Listed segments the width pushed out: a quiet `…` ends the bar.
   const placed = [...leftItems, ...centerItems, ...rightItems].filter(
     (item) => !extraSet.has(item.id),
   );

@@ -75,8 +75,6 @@ export const PRESETS: readonly Preset[] = [
     },
   },
   {
-    // Oh My Pi's bar: profile, model, folder, git and context in a run joined by thin chevrons,
-    // a line across the gap and the cost at the right.
     id: "omp",
     name: "Oh My Pi",
     blurb:

@@ -1,4 +1,5 @@
 import { relative } from "node:path";
+import type { SypiConfig } from "../../config/schema.ts";
 import type { ReactElement } from "react";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import type { AppStore } from "../../state/app-state.ts";
@@ -34,7 +35,7 @@ interface Deps {
 /** Writes the file the sheet names. Nothing is written before the person presses Save. */
 async function save(
   { sheet, client, app, actions }: Deps,
-  text: Record<string, string>,
+  text: SypiConfig["contextMenu"],
 ): Promise<void> {
   const current = sheet.get();
   if (current === undefined) return;
@@ -49,13 +50,13 @@ async function save(
     if (result.ok) {
       sheet.set(undefined);
       const shown = relative(workspace, result.path);
-      const saved = fill(text["saved"] ?? "", { path: shown });
+      const saved = fill(text.saved, { path: shown });
       if (actions.get("toast.show") === undefined) postNotice(client, saved);
       else void actions.run("toast.show", saved);
     } else if (result.reason === "exists") {
       sheet.set({ ...current, exists: relative(workspace, result.path), problem: undefined });
     } else {
-      sheet.set({ ...current, exists: undefined, problem: text["outside"] });
+      sheet.set({ ...current, exists: undefined, problem: text.saveOutside });
     }
   } catch (error) {
     sheet.set({
@@ -73,7 +74,7 @@ export function SaveView(deps: Deps): ReactElement | null {
   if (current === undefined) return null;
   const ui = config.contextMenu;
   const close = (): void => sheet.set(undefined);
-  const run = (): void => void save(deps, { saved: ui.saved, outside: ui.saveOutside });
+  const run = (): void => void save(deps, ui);
   const overwrite = current.exists !== undefined;
   return (
     <ModalSheet

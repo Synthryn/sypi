@@ -8,7 +8,6 @@ import { cardKind, filePathOf, parseCall, prettyJson } from "../tool-cards/model
 import type { MenuEntry, TargetRef } from "./registry.ts";
 import { fill } from "../../text/template.ts";
 
-/** A tool card as a menu target. */
 export interface ToolTarget {
   readonly toolCallId: string;
 }

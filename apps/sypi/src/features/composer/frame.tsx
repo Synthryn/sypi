@@ -32,7 +32,7 @@ export interface FrameProps {
   /** The word the last typed word completes to (Tab accepts); drawn as the quiet hint line. */
   readonly completion?: string | undefined;
   readonly running: boolean;
-  /** Whether there is a draft to send; Send is disabled without one, as the mock dims it. */
+  /** Whether there is a draft to send; Send is disabled without one. */
   readonly ready?: boolean;
   /** Whether the draft is a shell line (`share` adds output to context, `local` keeps it local). */
   readonly shell?: "share" | "local" | undefined;
@@ -42,19 +42,12 @@ export interface FrameProps {
   readonly onStop: () => void;
 }
 
-/** The card's outline colour: a border colour. */
 const OUTLINE = {
   none: undefined,
   line: "border-hair",
   accent: "border-accent",
 } as const;
 
-/**
- * Two-zone composer card:
- * - Top zone: banner, attachment/paste chips, and multiline text field.
- * - Bottom toolbar row: left attach/model/plugin items + active mode badges; right clickable
- *   quiet newline hint (hidden on narrow), and Send (or Stop + Queue while running).
- */
 export function ComposerFrame(props: FrameProps): ReactElement {
   const { config, actions } = useEnvironment();
   const layout = useTranscriptLayout();
@@ -122,7 +115,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
         <Slot id="composer.attachments.annotate" />
         <div className="flex flex-col min-w-0 justify-center">{props.field}</div>
         <div
-          // Air between the text and the toolbar, as the mock's field padding gives it.
+          // Air between the text and the toolbar.
           className={`flex flex-row items-center min-w-0 pt-[0.5rem] ${gap(1)}`}
           // A touch-width window gives its controls two rows, a finger's reach.
           {...(columns <= responsive.touchColumns ? { style: { minHeight: "2rem" } } : {})}

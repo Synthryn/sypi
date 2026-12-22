@@ -55,7 +55,6 @@ export interface McpForm {
   readonly headerValue: string;
   /** Seconds as typed; empty uses the global limit. */
   readonly timeout: string;
-  /** The tool filter being edited. */
   readonly toolFilter: McpToolFilter | undefined;
   readonly scope: McpScope;
   readonly enabled: boolean;
@@ -116,7 +115,6 @@ export interface Mcp {
   readonly cancelRemove: () => void;
   readonly setEnabled: (id: string, enabled: boolean) => Promise<void>;
   readonly test: (id: string) => Promise<void>;
-  /** The OAuth sign-in on screen, if any. */
   readonly signIn: SignIn;
   /** Revoke and forget a server's OAuth sign-in. */
   readonly signOut: (id: string) => Promise<void>;

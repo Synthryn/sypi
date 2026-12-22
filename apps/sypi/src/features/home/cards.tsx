@@ -12,7 +12,6 @@ import { fill } from "../../text/template.ts";
 
 type Words = HomeConfig["text"];
 
-/** How long ago `at` was, in the configured words. */
 export function ago(at: number, now: number, text: Words): string {
   const minutes = Math.max(0, Math.floor((now - at) / 60_000));
   if (minutes < 1) return text.agoNow;
@@ -22,7 +21,6 @@ export function ago(at: number, now: number, text: Words): string {
   return fill(text.agoDays, { count: String(Math.floor(hours / 24)) });
 }
 
-/** The line under a session's title: the parts the person chose, as far as they are known. */
 export function metaLine(row: SessionRow, parts: readonly string[], now: number, text: Words) {
   return parts
     .flatMap((part): string[] => {
@@ -42,8 +40,6 @@ export function metaLine(row: SessionRow, parts: readonly string[], now: number,
     .join(" · ");
 }
 
-/** A dashboard card: the kit's raised surface, its heading one row above the content. */
-/** A raised card of the dashboard: its name above its content, one row apart. */
 export function Card({
   heading,
   children,
@@ -68,7 +64,6 @@ export function Sub({ children }: { readonly children: ReactNode }): ReactElemen
   return <span className="text-subtle break-words">{children}</span>;
 }
 
-/** One resumable session: title over details; Enter or a click continues it. */
 export function SessionCard({
   row,
   now,
@@ -106,7 +101,6 @@ export function SessionsCard({
   readonly heading: string;
   /** `undefined` while the sessions are being read. */
   readonly rows: readonly SessionRow[] | undefined;
-  /** Why the list could not be read: shown instead of an empty-list message. */
   readonly error?: string | undefined;
   readonly words: Words;
   readonly parts: readonly string[];
@@ -114,7 +108,6 @@ export function SessionsCard({
   readonly open: (id: string) => void;
 }): ReactElement {
   const { theme } = useEnvironment();
-  // Each session is a card of its own under the heading, not a row of one large card.
   return (
     // The heading and the notes keep a card's inset, so they line up with the headings of the cards beside them.
     <div className={`flex flex-col ${py(1)} ${gapY(1)}`}>

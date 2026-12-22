@@ -35,12 +35,10 @@ export function rowOf(call: ReceiptCall, model: string | null): RequestRow {
   };
 }
 
-/** What the speed, cache, error and trace tabs are fed from: one profile's rows of one store. */
 export interface RollupSink {
   readonly store: RollupStore;
   readonly profile: string;
   readonly traceLimit: number;
-  /** Prices of `model`; `null` without one. */
   readonly price: (model: string | null) => ModelPrice | null;
   /** What a cache read costs as a share (0 to 1) of the input price, for a model with no published cache-read price. */
   readonly cacheReadShare: number;
@@ -95,9 +93,7 @@ export interface SyncOptions {
 }
 
 export interface SyncResult {
-  /** Receipts read. */
   readonly read: number;
-  /** Older requests remain unread. */
   readonly more: boolean;
   /** The first session that could not be read, with the reason. */
   readonly failure: string | undefined;
@@ -178,7 +174,6 @@ async function syncSession(pass: Pass, session: StatsSession): Promise<void> {
   }
 }
 
-/** Reads the open session's requests that are new since the last read. */
 export async function syncActive(options: SyncOptions): Promise<SyncResult> {
   const session = options.source.active();
   const pass: Pass = { options, left: options.budget, read: 0, more: false };
@@ -192,7 +187,6 @@ export async function syncActive(options: SyncOptions): Promise<SyncResult> {
   return { read: pass.read, more: pass.more, failure };
 }
 
-/** Reads history session by session, newest session first, until the budget is spent. */
 export async function syncAll(options: SyncOptions): Promise<SyncResult> {
   const pass: Pass = { options, left: options.budget, read: 0, more: false };
   const { ledger } = options.book;

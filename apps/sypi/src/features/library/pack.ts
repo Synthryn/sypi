@@ -5,7 +5,6 @@ import type { Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 import type { LibraryState } from "./types.ts";
 
-/** Writes the selected session to a pack file in the working folder and says where it went. */
 export function createPacking(deps: {
   readonly state: Store<LibraryState>;
   readonly config: () => LibraryConfig;

@@ -3,7 +3,7 @@ import { useGraphics } from "../../shell/graphics.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Icon, OnCardProvider, Refocus, gap, gapY, px } from "../../ui/index.ts";
 
-/** The height of a closed row: name over its line (3.5 rows with pixels, as the mock's card). */
+/** The height of a closed row: name over its line (3.5 rows with pixels). */
 const ROW_HEIGHT = "3rem";
 const ROW_HEIGHT_PIXELS = "3.5rem";
 

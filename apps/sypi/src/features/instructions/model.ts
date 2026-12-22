@@ -20,7 +20,6 @@ const SETTLE_MS = 150;
 
 const CLOSED: InstructionsState = { open: false, read: "loading", preview: undefined, scroll: 0 };
 
-/** The preview of the instructions the next admission would compose. */
 export interface Instructions {
   readonly state: Store<InstructionsState>;
   dispose(): void;

@@ -61,10 +61,6 @@ export function ManagerTabs({
   );
 }
 
-/**
- * The Bundles tab: 2-pane bundle picker with live plain-language capability preview, plus combined
- * review and install actions.
- */
 export function BundlesPanel({
   bundles,
   inline,

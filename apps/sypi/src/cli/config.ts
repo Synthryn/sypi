@@ -30,7 +30,7 @@ export function maskedValue(definition: SettingDefinition, value: unknown): unkn
   return redactor.data("display", value);
 }
 
-export const displayValue = (definition: SettingDefinition, value: unknown): string => {
+const displayValue = (definition: SettingDefinition, value: unknown): string => {
   const shown = maskedValue(definition, value);
   return shown === HIDDEN ? HIDDEN : (JSON.stringify(shown) ?? "null");
 };
@@ -95,7 +95,6 @@ async function confirmSensitive(
   return /^y(es)?$/iu.test(answer.trim()) ? undefined : "nothing was changed";
 }
 
-/** `sypi --config get|set|list`: returns the exit code. */
 export async function run(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(args, ["--scope", ...WHERE_FLAGS], ["--changed"]);
   if (typeof parsed === "string") {

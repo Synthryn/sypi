@@ -29,7 +29,6 @@ export interface ThemeVariableOptions {
   readonly square?: boolean;
 }
 
-/** `--color-*`, `--radius-*`, `--spacing-*` and `--container-modal-*` custom properties for `ThemeProvider`: one per SyPi role plus the component aliases. */
 export function themeVariables(
   theme: Theme,
   options?: ThemeVariableOptions,
@@ -44,7 +43,6 @@ export function themeVariables(
   if (options?.cell === true) {
     variables["--color-hair"] = theme.colors.borderSolid;
   }
-  // `rounded-control`, `rounded-button`...: the base radii, then the component aliases resolved from them.
   const square = options?.square === true;
   for (const [name, value] of Object.entries(theme.radius)) {
     variables[`--radius-${name}`] = square ? "0px" : value;
@@ -56,7 +54,6 @@ export function themeVariables(
   variables["--radius-md"] = square ? "0px" : theme.radius.control;
   variables["--radius-lg"] = square ? "0px" : theme.radius.card;
   variables["--radius-xl"] = square ? "0px" : theme.radius.dialog;
-  // `px-col-2`, `py-row-1`, then the control paddings resolved from that scale.
   for (const [name, value] of Object.entries(theme.space)) {
     variables[`--spacing-${kebab(name).replace(/(\d)/u, "-$1")}`] = value;
   }

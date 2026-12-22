@@ -8,7 +8,6 @@ import { loadUserThemes } from "./spec.ts";
 import { builtinThemes } from "./themes/builtin.ts";
 import type { ThemeSpec } from "./tokens.ts";
 
-/** A catalog that follows the user themes folder; views re-read it when `subscribe` calls back. */
 export interface LiveCatalog extends ThemeCatalog {
   subscribe(listener: () => void): () => void;
 }
@@ -18,10 +17,9 @@ export interface ThemeWatch {
   stop(): void;
 }
 
-/** The icon packs sit in this folder inside the themes folder. */
 const ICON_PACKS_FOLDER = "icons";
 
-/** Name, size, modification time and inode of every `*.json` in the folder and its icon packs: an added, removed or rewritten file changes it. */
+/** Changes when a theme or icon pack file is added, removed or rewritten. */
 function folderStamp(directory: string): string {
   return `${jsonStamp(directory)}#${jsonStamp(join(directory, ICON_PACKS_FOLDER))}`;
 }

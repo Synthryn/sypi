@@ -9,12 +9,12 @@ type Message = Record<string, unknown>;
 type Handler = (message: Message) => Promise<RpcResult>;
 
 const MAX_MESSAGES = 500;
-const refuse = (error: string): RpcResult => ({ ok: false, error });
-const text = (value: unknown): string | undefined =>
+export const refuse = (error: string): RpcResult => ({ ok: false, error });
+export const text = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
 const outcome = (result: ControlResult): RpcResult =>
   result.ok ? { ok: true } : refuse(result.reason);
-const limitOf = (value: unknown): number =>
+export const limitOf = (value: unknown): number =>
   typeof value === "number" && Number.isInteger(value) && value > 0
     ? Math.min(value, MAX_MESSAGES)
     : 50;

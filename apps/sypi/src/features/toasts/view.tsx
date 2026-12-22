@@ -30,7 +30,7 @@ function ToastCard({ toast }: { readonly toast: ToastProps<ToastRequest>["toast"
       ? -1
       : 0;
   const [held, setHeld] = useState(false);
-  // Typed loosely like the other hosts of these two: the host element has them, its prop type does not list them.
+  // The host element takes focus-within handlers that its prop type does not list.
   const within = { onFocusWithin: () => setHeld(true), onBlurWithin: () => setHeld(false) };
   // The text column: the card less its padding, the gap and the close button.
   const bar = width - (metrics.touch ? 10 : 8);

@@ -17,11 +17,11 @@ import { BUILTIN_SEGMENTS } from "../../statusline/segments.ts";
 import { StatusLine } from "../../statusline/view.tsx";
 import { pressed } from "./chords.ts";
 import { PanelButton, PanelFrame, PanelRow } from "./frame.tsx";
+import { idsOf } from "./list-model.ts";
 import {
   GROUPS,
   layoutOf,
   moveGroup,
-  parseIds,
   reorder,
   reprioritize,
   rowsOf,
@@ -33,9 +33,9 @@ import type { Panel, PanelContext, PanelKey } from "./types.ts";
 const PREFIX = "statusline.segment.";
 const LEFT = "statusline.left";
 const CENTER = "statusline.center";
+const RIGHT = "statusline.right";
 /** Columns of the phone preview. */
 const PHONE = 45;
-const RIGHT = "statusline.right";
 const PRIORITY = "statusline.priority";
 const UNLISTED = "statusline.unlisted";
 
@@ -71,10 +71,10 @@ export function createStatuslinePanel(ctx: PanelContext): Panel {
   };
   const layout = (): Layout =>
     layoutOf({
-      left: parseIds(page.get(LEFT)),
-      center: parseIds(page.get(CENTER)),
-      right: parseIds(page.get(RIGHT)),
-      priority: parseIds(page.get(PRIORITY)),
+      left: idsOf(page.get(LEFT)),
+      center: idsOf(page.get(CENTER)),
+      right: idsOf(page.get(RIGHT)),
+      priority: idsOf(page.get(PRIORITY)),
       unlisted: String(page.get(UNLISTED)),
       builtin: Object.keys(BUILTIN_SEGMENTS),
       contributed: contributed(),

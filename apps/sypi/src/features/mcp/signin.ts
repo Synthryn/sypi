@@ -18,7 +18,6 @@ export interface SignIn {
   start(serverId: string): Promise<void>;
   setCode(code: string): void;
   markCopied(): void;
-  /** Complete with the pasted code. */
   finish(): Promise<void>;
   cancel(): Promise<void>;
   /** Stop waiting without telling the runtime (the panel is going away). */

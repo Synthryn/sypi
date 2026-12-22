@@ -45,7 +45,6 @@ export interface SettingsPage {
   readonly definitions: readonly SettingDefinition[];
   readonly settings: Settings;
   readonly tabs: readonly string[];
-  /** The listed settings under the current query and tab. */
   visible(state?: PageState): SettingDefinition[];
   /** How many settings a page lists (those that apply here), whatever the query. */
   count(tab: string): number;
@@ -56,14 +55,12 @@ export interface SettingsPage {
   open(id?: string): void;
   /** Close; with staged changes the first call only warns. Returns whether it closed. */
   close(): boolean;
-  /** Dismiss the unsaved-changes discard warning and continue editing. */
   cancelDiscard(): void;
   setQuery(query: string): void;
   move(delta: number): void;
   nextTab(delta: number): void;
   selectTab(tab: string): void;
   select(id: string): void;
-  /** Open or close the selected choice's menu. */
   choose(open: boolean): void;
   /** Show an editor panel (see `panels/`) in place of the list; `undefined` returns to the list. */
   openPanel(id: string | undefined): void;
@@ -73,7 +70,6 @@ export interface SettingsPage {
   nameOf(definition: SettingDefinition, value: unknown): string | undefined;
   /** Stage a value for a setting by id; the next Save writes it. */
   set(id: string, value: unknown): void;
-  /** Drop a setting's staged change. */
   clear(id: string): void;
   /** Enter: toggle, open a choice's menu, start editing text, or wait for a key chord. */
   activate(): void;
@@ -141,7 +137,6 @@ export function createSettingsPage(
   const selectedDefinition = (s = state.get()): SettingDefinition | undefined =>
     s.selected === undefined ? undefined : registry.get(s.selected);
   const firstVisible = (s: PageState): string | undefined => visible(s)[0]?.id;
-  /** Keep a valid selection after the list changed. */
   const settle = (s: PageState): PageState =>
     s.selected !== undefined && visible(s).some((d) => d.id === s.selected)
       ? s

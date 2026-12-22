@@ -4,9 +4,6 @@ import type { ContextView } from "../../runtime/control.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { UiEvent } from "../../state/events.ts";
 
-const fill = (template: string, count: number): string =>
-  template.replace("{count}", String(count));
-
 const firstLines = (text: string, max: number): string => {
   const lines = text.trim().split("\n");
   return lines.length <= max ? lines.join("\n") : `${lines.slice(0, max).join("\n")}\n\u2026`;
@@ -18,7 +15,7 @@ export function compactionText(
   replaced: number,
   summary: string,
 ): string {
-  const head = fill(settings.compactMarker, replaced);
+  const head = settings.compactMarker.replace("{count}", String(replaced));
   return settings.compactShowSummary
     ? `${head}\n\n${firstLines(summary, settings.compactMaxSummaryLines)}`
     : head;

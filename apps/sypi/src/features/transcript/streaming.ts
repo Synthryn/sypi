@@ -1,7 +1,6 @@
 import type { ClientState } from "../../state/client-store.ts";
 import { selectMessage } from "../../state/selectors.ts";
 
-/** True while this message is the newest of its session and a run of that session is still going. */
 export function isStreaming(state: ClientState, messageId: string): boolean {
   const message = selectMessage(state, messageId);
   const session = message === undefined ? undefined : state.entities.sessions[message.sessionId];

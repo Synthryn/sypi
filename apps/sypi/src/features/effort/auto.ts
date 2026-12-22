@@ -23,7 +23,6 @@ export function parseJudgement(answer: string): Level | undefined {
   return LEVELS.find((level) => words.includes(level));
 }
 
-/** `level` held to `ceiling`. */
 export function capLevel(level: Level, ceiling: Level): Level {
   return LEVELS[Math.min(LEVELS.indexOf(level), LEVELS.indexOf(ceiling))] ?? level;
 }
@@ -78,12 +77,11 @@ export function createEffort(deps: {
 /**
  * The control whose prompts take the reasoning effort a cheap judge rates them to, while
  * `effort.default` is `auto`. The judge is one request on the `fast` role, given
- * `effort.autoTimeoutMs`; a
- * timeout, a failure, an unreadable answer or no `fast` role leaves the level in use (the one last
- * chosen, else the model's own). A level the person set (anything `auto` did not set itself), a
- * prompt on another role and a model with no level to choose cost no request at all. Prompts are
- * handled one at a time, and the level is applied before its prompt is admitted, so each admitted
- * message carries the level chosen for it and no later prompt changes it.
+ * `effort.autoTimeoutMs`; a timeout, a failure, an unreadable answer or no `fast` role leaves the
+ * level in use (the one last chosen, else the model's own). A level the person set (anything `auto`
+ * did not set itself), a prompt on another role and a model with no level to choose cost no request
+ * at all. Prompts are handled one at a time, and the level is applied before its prompt is admitted,
+ * so each admitted message carries the level chosen for it and no later prompt changes it.
  */
 export function withAutoEffort(control: RuntimeControl, deps: AutoEffortDeps): RuntimeControl {
   let applied: { model: string; level: Level; controls: ModelControls } | undefined;

@@ -24,7 +24,7 @@ const run: Exec = (file, args) => {
 const appleScriptString = (text: string): string =>
   `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 
-/** The operating system's own notification: osascript on macOS, notify-send elsewhere. Null where neither exists. */
+/** The operating system's own notification: osascript on macOS, notify-send on Linux, none elsewhere. */
 export function nativeChannel(
   platform: NodeJS.Platform = process.platform,
   exec: Exec = run,

@@ -16,10 +16,6 @@ import { CapabilityList } from "./capability-list.tsx";
 import type { Bundles } from "./bundles.ts";
 import { BundleGrid } from "./bundle-views.tsx";
 
-/**
- * Live "What they may do" capability preview pane for chosen bundles (or the currently focused
- * bundle when none is chosen yet). Always renders plain-language descriptions with zero raw keys.
- */
 export function BundleCapabilityPane({
   bundles,
   compact = false,
@@ -27,7 +23,7 @@ export function BundleCapabilityPane({
   readonly bundles: Bundles;
   readonly compact?: boolean;
 }): ReactElement {
-  const { theme } = useEnvironment();
+  const { theme, config } = useEnvironment();
   const state = useStore(bundles.state, (s) => s);
   const chosenBundles = state.bundles.filter((b) => state.chosen.includes(b.id));
   const hasSelection = chosenBundles.length > 0 || state.custom.length > 0;
@@ -39,7 +35,6 @@ export function BundleCapabilityPane({
       ? focused.plugins
       : [];
 
-  const { config } = useEnvironment();
   const wanted = pluginIds.join("\n");
   useEffect(() => {
     void bundles.learn(wanted === "" ? [] : wanted.split("\n"));
@@ -85,7 +80,6 @@ export function BundleCapabilityPane({
   );
 }
 
-/** Optional custom plugin selector allowing individual catalog plugins alongside preset bundles. */
 export function CustomPluginPicker({
   bundles,
 }: {
@@ -98,8 +92,8 @@ export function CustomPluginPicker({
   if (available.length === 0) return null;
 
   const needle = query.trim().toLowerCase();
-  const matches = available.filter((offer) =>
-    needle === "" ? true : `${offer.id} ${offer.description}`.toLowerCase().includes(needle),
+  const matches = available.filter(
+    (offer) => needle === "" || `${offer.id} ${offer.description}`.toLowerCase().includes(needle),
   );
   const badge =
     state.custom.length > 0 ? <Chip tone="accent" text={`${state.custom.length} picked`} /> : null;
@@ -154,7 +148,6 @@ export function CustomPluginPicker({
   );
 }
 
-/** Two-pane bundle browser: preset cards + custom selection on the left, live capability preview on the right. */
 export function BundleWorkspace({
   bundles,
   available,

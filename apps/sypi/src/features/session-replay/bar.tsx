@@ -1,7 +1,6 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-
-const ASCII_ONLY = /^[\x20-\x7e]*$/u;
+import { asciiGlyph } from "./present.ts";
 
 /** A bar `width` cells wide: filled in `tone` in proportion to `ms` against the longest call, the rest muted. */
 export function Bar({
@@ -17,8 +16,8 @@ export function Bar({
 }): ReactElement {
   const { config, theme } = useEnvironment();
   const ascii = config.appearance.ascii;
-  const barFull = ascii && !ASCII_ONLY.test(config.replay.barFull) ? "#" : config.replay.barFull;
-  const barEmpty = ascii && !ASCII_ONLY.test(config.replay.barEmpty) ? "-" : config.replay.barEmpty;
+  const barFull = asciiGlyph(config.replay.barFull, ascii, "#");
+  const barEmpty = asciiGlyph(config.replay.barEmpty, ascii, "-");
   const filled = ms <= 0 || longest <= 0 ? 0 : Math.max(1, Math.round((ms / longest) * width));
   return (
     <div className={`flex flex-row shrink-0 ${theme.typography.mono}`}>

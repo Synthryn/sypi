@@ -8,7 +8,6 @@ import {
   type SettingDefinition,
 } from "../registry.ts";
 
-/** One model a role may fall back to, by the runtime's references. */
 export interface FallbackModel {
   readonly credential: string;
   readonly model: string;
@@ -43,7 +42,7 @@ const fallbackChain = sensitive(
     description:
       'Models a turn moves to, in order, when its own model fails before replying: rate limited, out of quota, a server error, unreachable or not available. The message is then sent again on the next model, and the notice says which answered. A turn that already got a reply is never sent again. Each step is { credential, model } runtime references; empty turns this off. After a fallback answered, "Return to chosen model" decides whether the next message tries the chosen model again (next-turn) or stays on the fallback (stay).',
     ui: { ...FALLBACKS, label: "Fallback chain" },
-    parse: (value) => chainOf(value),
+    parse: chainOf,
   }),
 );
 const fallbackChains = sensitive(
@@ -92,7 +91,6 @@ const fallbackOn = sensitive(
   }),
 );
 
-/** One account's place in account routing, by the runtime's credential reference. */
 export interface AccountPolicy {
   readonly credential: string;
   readonly priority: number;

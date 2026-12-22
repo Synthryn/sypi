@@ -97,7 +97,6 @@ export function findAgent(
 export interface SubagentUi {
   /** The agent whose live view is open. */
   readonly open: string | undefined;
-  /** The list of every agent is showing. */
   readonly list: boolean;
   /** The open agent was picked from the list, which closing returns to. */
   readonly back: boolean;
@@ -109,9 +108,7 @@ export interface SubagentUi {
 
 export interface Subagents {
   readonly ui: Store<SubagentUi>;
-  /** Opens the live view of the agent `ref` names. */
   open(ref?: string, fromList?: boolean): ActionResult;
-  /** Shows the list of every agent to pick one from. */
   showList(): ActionResult;
   hideList(): void;
   /** Reads `@agents/inbox` again so the list can show what is unread. */

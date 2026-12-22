@@ -71,9 +71,9 @@ export function syncCommands(
     const name = descriptor.name.toLowerCase();
     if (hidden.has(name) || claimed.has(name)) continue;
     claimed.add(name);
-    // An alias another command already answers to stays with that command.
     const extra = meta.get(`${record.package.id}/${descriptor.name}`);
     const icon = descriptor.icon ?? extra?.icon;
+    // An alias another command already answers to stays with that command.
     const aliases = (descriptor.aliases ?? extra?.aliases ?? []).filter(
       (alias) => !hidden.has(alias) && !claimed.has(alias),
     );

@@ -1,21 +1,11 @@
 import type { ReactElement } from "react";
-import type { TodoColor } from "../../config/domains/todos.ts";
 import type { SubagentView } from "../../runtime/subagents.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { ListRow } from "../../ui/list.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
+import { COLOR_CLASS } from "../todos/view.tsx";
 import { briefUsage } from "./usage.ts";
 import { elapsedOf, formatElapsed, isActive } from "./model.ts";
-
-export const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
-  ink: "text-ink",
-  subtle: "text-subtle",
-  accent: "text-accent",
-  success: "text-success",
-  warning: "text-warning",
-  danger: "text-danger",
-  info: "text-info",
-};
 
 /** One agent as a row: state glyph, name, model and what it is doing, running time; a press opens it. */
 export function AgentRow({

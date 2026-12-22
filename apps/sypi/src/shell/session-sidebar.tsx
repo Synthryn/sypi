@@ -64,7 +64,7 @@ const lastSeen = new Map<string, number>();
 /** When this run first listed each session: the list keeps its order while you switch between rows. */
 const firstSeen = new Map<string, number>();
 
-/** Only destinations outside the terminal are listed (as in the mockup): the terminal always shows its own notices. */
+/** Only destinations outside the terminal are listed: the terminal always shows its own notices. */
 const CHANNEL_NAMES: Readonly<Record<string, string>> = {
   native: "Desktop",
   ntfy: "Webhook",
@@ -210,7 +210,6 @@ export function SessionSidebar({
       <ListHeading>Sessions</ListHeading>
 
       <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1">
-        {/* The mockup centres a label in a highlight two rows tall. */}
         {entries.map((entry) => {
           const isSelected = entry.id === resolvedActiveId;
           const age = formatRelativeAge(entry.updatedAt, referenceNow);

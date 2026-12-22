@@ -14,7 +14,7 @@
  * - A token starting with `--` that is not a flag is an error with a "did you mean" hint, never
  *   prompt text; so is a single-dash token other than -h, -v, -c, -r, -p and -e. A non-repeatable
  *   flag given twice is an error. A negatable switch also takes `--no-<name>`, which overrides its setting to false.
- * - A mode flag (`--config`, `--completions`, `--debug`, `--login`, `--logout`, `--gc`, `--acp`)
+ * - A mode flag (`--config`, `--login`, `--gc`, `--acp`, any flag with a `mode` below)
  *   hands every token after it to the mode as its own arguments (its sub-words are never prompt
  *   text). Flags before it must be flags, and prompt words together with a mode are an error.
  *   `sypi --<mode> --help` prints that mode's usage when `--help` (or `-h`) is the first token
@@ -91,16 +91,13 @@ export interface ModeSpec {
 
 export interface FlagSpec {
   readonly flag: `--${string}`;
-  /** The only short flags are -h, -v, -c, -r, -p and -e. */
   readonly short?: "-h" | "-v" | "-c" | "-r" | "-p" | "-e";
-  /** Another long spelling of the same flag, for the names other agents use. */
   readonly alias?: `--${string}`;
   readonly section: SectionId;
   /** What the value is called in help; absent for a switch. */
   readonly value?: string;
   /** The value may be left out; it is then given only as `--flag=value`. */
   readonly optional?: true;
-  /** The only values it takes. */
   readonly choices?: readonly string[];
   /** Completion values come from `sypi --complete-values <kind>`. */
   readonly dynamic?: "models" | "profiles" | "sessions" | "themes";
@@ -109,25 +106,21 @@ export interface FlagSpec {
   readonly repeatable?: true;
   /** A switch that also takes `--no-<name>`. */
   readonly negatable?: true;
-  /** Shown in help. */
   readonly default?: string;
   /** The setting id this flag overrides for this run only. */
   readonly setting?: string;
   /** Valid only with `--print` or `--mode`. */
   readonly headless?: true;
-  /** Not shown in help. */
   readonly hidden?: true;
   readonly summary: string;
   /** Longer text for `--help=<flag>`. */
   readonly detail?: string;
-  /** This flag starts a mode. */
   readonly mode?: ModeSpec;
 }
 
 export { SHELLS };
 
 export const FLAGS: readonly FlagSpec[] = [
-  // Session and resume
   {
     flag: "--continue",
     short: "-c",
@@ -211,7 +204,6 @@ export const FLAGS: readonly FlagSpec[] = [
     setting: "theme.id",
     summary: "Use this theme for this run.",
   },
-  // Model and effort
   {
     flag: "--model",
     section: "model",
@@ -235,7 +227,6 @@ export const FLAGS: readonly FlagSpec[] = [
     setting: "instructions.append",
     summary: "Add text after the agent's base instructions.",
   },
-  // Safety and approvals
   {
     flag: "--command-approval",
     default: "always-ask",
@@ -253,7 +244,6 @@ export const FLAGS: readonly FlagSpec[] = [
     headless: true,
     summary: "Allow this tool's approvals once in a headless run.",
   },
-  // Privacy and network
   {
     flag: "--private",
     default: "off",
@@ -271,7 +261,6 @@ export const FLAGS: readonly FlagSpec[] = [
     summary: "Block plugin network access and the version check for this run.",
   },
   PLAN_FLAG,
-  // Output and headless
   {
     flag: "--print",
     short: "-p",
@@ -327,7 +316,6 @@ export const FLAGS: readonly FlagSpec[] = [
     headless: true,
     summary: "Warn once when the session has spent this much.",
   },
-  // Tools and plugins
   {
     flag: "--tools",
     section: "tools",
@@ -357,7 +345,6 @@ export const FLAGS: readonly FlagSpec[] = [
     choices: ["auto", "manual"],
     summary: "Answer a fixture's approvals after a moment (auto) or leave them to you.",
   },
-  // Maintenance modes
   ...MAINTENANCE_FLAGS,
   {
     flag: "--complete-values",
@@ -366,14 +353,12 @@ export const FLAGS: readonly FlagSpec[] = [
     summary: "Print the values a completion offers, one per line.",
     mode: MODES["complete-values"],
   },
-  // Editor
   {
     flag: "--acp",
     section: "editor",
     summary: "Run SyPi as an Agent Client Protocol server on stdin/stdout, for editors.",
     mode: MODES["acp"],
   },
-  // Info
   {
     flag: "--help",
     short: "-h",

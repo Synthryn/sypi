@@ -69,13 +69,6 @@ export function packConfig(get: <T>(definition: SettingDefinition<T>) => T): Pac
   return { includeFiles: get(packFiles), maxBytes: get(packMegabytes) * 1024 * 1024 };
 }
 
-export const storageDefinitions = {
-  blobs: gcBlobs,
-  archive: gcArchive,
-  coldDays: gcColdDays,
-  retentionDays: gcRetentionDays,
-};
-
 export interface StorageConfig {
   readonly blobs: boolean;
   readonly archive: boolean;

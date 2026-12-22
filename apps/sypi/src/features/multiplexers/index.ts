@@ -16,7 +16,6 @@ export const MUX_SHELL = "multiplexers.shell";
 
 type Status = "running" | "waiting" | "idle";
 
-/** What the active session is doing, as the title reports it. */
 export function statusOf(state: ClientState): Status {
   const id = state.activeSessionId;
   const { approvals, runs } = state.entities;
@@ -28,7 +27,6 @@ export function statusOf(state: ClientState): Status {
     : "idle";
 }
 
-/** The pane or tab title for the current state, from the settings' format and status words. */
 export function titleText(config: SypiConfig, state: ClientState): string {
   const { titleFormat, statusRunning, statusWaiting, statusIdle } = config.environment.multiplexers;
   const status = statusOf(state);

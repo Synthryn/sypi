@@ -24,9 +24,8 @@ function UserTime({ metas, id }: { readonly metas: Store<TurnMetas>; readonly id
 }
 
 /**
- * A message in the minimal interface, as a CLI session writes it: the reader's words under their
- * name in a raised block with an accent edge and the time at its right; a reply under a one-line
- * header (glyph, model, duration, tokens, time). Same stores and settings as the full frame.
+ * A message in the minimal interface, as a CLI session writes it: the reader's words in a raised
+ * block with the time at its right; a reply under a one-line header.
  */
 export const CliFrame = ({
   role,

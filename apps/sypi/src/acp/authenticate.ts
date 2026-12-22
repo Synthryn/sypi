@@ -30,7 +30,6 @@ export async function authenticate(
   return {};
 }
 
-/** What the shared session commands need of the ACP connection: events go to the client as `sypi/event`. */
 export const rpcState = (
   peer: { notify(method: string, params: unknown): void },
   busy: () => boolean,

@@ -8,9 +8,8 @@ import { useUiMode } from "../slots/slot.tsx";
 import { Leave, Reveal } from "../ui/page-focus.ts";
 
 /**
- * The manager sheets (extensions, MCP, permissions, destinations, tokens, Git host) as a modal:
- * a centred dialog on a desktop window and fullscreen on a phone, with the key hints in the
- * footer. Esc, the close icon and a press on the scrim close it through `onClose`.
+ * The manager sheets as a modal: a centred dialog on a desktop window, fullscreen on a phone, with
+ * the key hints in the footer.
  */
 export function SheetPage({
   label,
@@ -23,7 +22,7 @@ export function SheetPage({
   /** The accessible name of the dialog. */
   readonly label: string;
   readonly title: string;
-  /** Kept for callers that set it; the close icon always shows with the shared label. */
+  /** Unused: the close icon always shows the shared label. */
   readonly closeLabel?: string;
   readonly onClose: () => void;
   /** Cells wide on a window that has room. */

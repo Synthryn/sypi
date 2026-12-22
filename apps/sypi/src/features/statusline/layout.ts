@@ -1,7 +1,7 @@
 import { graphemes } from "../../text/graphemes.ts";
 const width = (text: string): number => graphemes(text).length;
 
-/** Cells a pressable segment's button adds around its text on a desktop (none: the separator alone spaces segments, like the web mockup). */
+/** Cells a pressable segment's button adds around its text on a desktop (none: the separator alone spaces segments). */
 export const PRESS_PAD = 0;
 /** The same on a phone, where the button is a full tap target (two columns at each side). */
 export const TOUCH_PRESS_PAD = 4;
@@ -82,7 +82,7 @@ export function fitSegments<T extends Placed>(
 ): T[][] {
   const of = (group: readonly Placed[]): number => cells(group, separator, pressPad);
   const rank = (id: string): number => {
-    // The model is the last segment to go, so a phone keeps it (as in the web mockup).
+    // The model is the last segment to go, so a phone keeps it.
     if (id === "model") return -1;
     const at = priority.indexOf(id);
     return at === -1 ? Number.POSITIVE_INFINITY : at;

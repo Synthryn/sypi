@@ -21,7 +21,6 @@ export interface SectionProps {
   readonly children?: ReactNode;
 }
 
-/** A titled group inside a page or dialog: heading, optional help line, trailing slot, and content. */
 export function Section({
   title,
   hint,
@@ -64,7 +63,6 @@ export interface PageProps {
   readonly children: ReactNode;
 }
 
-/** Centered page body with responsive margins, title header row, subtitle, and stacked content. */
 export function Page({
   icon,
   title,
@@ -120,7 +118,6 @@ export interface NoticeProps {
   readonly children: ReactNode;
 }
 
-/** Flow-layout tone-tinted callout surface without side-stripe borders. */
 export function Notice({
   tone = "info",
   icon,
@@ -155,7 +152,6 @@ export interface EmptyStateProps {
   readonly testId?: string;
 }
 
-/** Centered empty-state layout: icon, sentence, optional hint, and optional primary action. */
 export function EmptyState({
   icon,
   iconTone = "muted",
@@ -197,7 +193,6 @@ export interface DividerProps {
   readonly testId?: string;
 }
 
-/** Hairline horizontal or vertical rule with clean ASCII fallback. */
 export function Divider({
   vertical = false,
   label,

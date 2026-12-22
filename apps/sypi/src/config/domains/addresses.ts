@@ -10,11 +10,11 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 const UI = { tab: "Agents", group: "Meta addresses" } as const;
 
 /** What the model may do through `@kind/...` addresses: read only, or also write its own things. */
-export const ADDRESS_WRITES = ["read-only", "allowed"] as const;
+const ADDRESS_WRITES = ["read-only", "allowed"] as const;
 /** Whether the model may propose settings changes (each one approved on a card), or only read settings. */
-export const SETTINGS_WRITES = ["ask", "off"] as const;
+const SETTINGS_WRITES = ["ask", "off"] as const;
 /** How links in replies are drawn: the library's underline, the accent colour, or ink until hovered. */
-export const LINK_STYLES = ["underline", "accent", "quiet"] as const;
+const LINK_STYLES = ["underline", "accent", "quiet"] as const;
 
 export const addressesModelWrites = sensitive(
   choiceSetting({
@@ -26,7 +26,7 @@ export const addressesModelWrites = sensitive(
     ui: { ...UI, label: "Model writes" },
   }),
 );
-export const addressesSettingsWrites = sensitive(
+const addressesSettingsWrites = sensitive(
   choiceSetting({
     id: "addresses.settingsWrites",
     default: "ask",

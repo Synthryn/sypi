@@ -81,7 +81,6 @@ export function createLibrary(deps: {
   /** The list read the open started: a key typed ahead of it waits for it instead of being lost. */
   let listing: Promise<void> = Promise.resolve();
 
-  /** The marked sessions, in list order; the selected one when none is marked. */
   const targets = (): readonly LibrarySession[] => {
     const { marked } = state.get();
     if (marked.size === 0) {
@@ -135,8 +134,8 @@ export function createLibrary(deps: {
 
   const del = createDeletion({ ...deps, state, epoch: () => epoch, visible, targets, reselect });
 
-  /** Asks the runtime for the sessions under the search's profile and state words. */
   let matchTicket = 0;
+  /** Asks the runtime for the sessions under the search's profile and state words. */
   async function syncMatching(): Promise<void> {
     const filter = parseFilter(state.get().query, deps.config());
     const remote = remoteKey(filter);

@@ -350,7 +350,6 @@ export type ModelsConfig = TextValues<typeof MODELS_TEXT> &
     readonly showReasoning: boolean;
     readonly showVision: boolean;
     readonly showCost: boolean;
-    /** Favourite model ids, in the order written. */
     readonly favourites: readonly string[];
     readonly recentCount: number;
     readonly signInRows: number;

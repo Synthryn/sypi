@@ -16,7 +16,6 @@ interface Parts {
   readonly refocus: () => void;
 }
 
-/** Pin or unpin (labelled for what it will do to the selected or marked sessions), mark all or clear the marks, delete, and delete all. */
 export function SelectionButtons({
   library,
   state,
@@ -86,7 +85,6 @@ export function SelectionButtons({
   );
 }
 
-/** The confirmation dialog for a pending session deletion. */
 export function DeleteConfirm({ library, state, ui, refocus }: Parts): ReactElement {
   const ids = state.deleting?.ids ?? [];
   const question = state.deleting?.all

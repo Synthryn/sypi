@@ -17,10 +17,9 @@ import { createNative } from "../multiplexers/native.ts";
 import { JobTray, JobViewer } from "./view.tsx";
 
 /**
- * The commands the agent runs in the background: a tray in the right sidebar (state, running time,
- * exit chip, newest output, Cancel), a viewer for one job's output in the dock above the composer,
- * and a status segment (`jobs`) counting what still runs. Cancelling and reading output go through
- * the runtime's control, which only `main` has, so like questions it is built per client.
+ * The agent's background commands: a sidebar tray, a viewer for one job's output above the composer
+ * and a `jobs` status segment. Cancel and output go through the runtime control, so the feature is
+ * built per client.
  */
 export function jobsFeature(deps: { readonly control: RuntimeControl }): Feature {
   return {

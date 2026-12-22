@@ -39,7 +39,6 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
-/** The full-screen session library: search, pin, archive, rename, sort and open. */
 export function LibraryView({
   library,
   onPack,
@@ -72,9 +71,8 @@ export function LibraryView({
       : state.marked.size > 0
         ? fill(ui.hintsMarked, { count: state.marked.size })
         : ui.hints);
-  // What is left of the screen for the list: the shell keeps its header and status line, the page
-  // its title row, the search field, the view/scope toolbar, the summary and one footer line.
-  // A row is its title and meta line under one cell of air; the minimal mock splits rows by a hairline.
+  // Rows left for the list after the header and status lines, title row, search field, toolbar,
+  // summary and footer.
   const minimal = useUiMode() === "minimal";
   const rowHeight = 3;
   const toolbarRows = saved === undefined ? metrics.buttonRows : 0;
@@ -177,7 +175,6 @@ export function LibraryView({
     }
   };
 
-  // The saved list still pages by rows.
   const fit = Math.max(1, rows - (saved === undefined ? 0 : previewRows(saved)));
   const nested = config.fork.nest;
   const at = Math.max(
@@ -191,7 +188,7 @@ export function LibraryView({
     archived: ui.archivedView,
     all: ui.all,
   }[state.view];
-  // Every session in scope, archived ones too, as the mock counts them.
+  // Every session in scope, archived ones included.
   const total = state.sessions.filter((session) => library.inScope(session, state)).length;
   const summary = {
     shown: list.length,
@@ -211,7 +208,7 @@ export function LibraryView({
     : frame === ""
       ? "pb-row-2"
       : "pb-row-1";
-  // The column is the mock's own width: its content fills it, padded only where the window is no wider.
+  // The column has a fixed width that the content fills, padded only where the window is no wider.
   const width = minimal ? ui.minimalWidth : ui.width;
   const inner = columns > width && !(previewShown && !stacked) ? "" : pad;
 

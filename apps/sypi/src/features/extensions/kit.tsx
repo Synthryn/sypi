@@ -52,7 +52,6 @@ export function Btn({
 /** Cells the field's own prompt, padding and gap take from its width. */
 const FIELD_CHROME = 4;
 
-/** `text` cut to `width` cells with an ellipsis, or whole when it fits. */
 const ellipsize = (text: string, width: number): string => {
   const chars = graphemes(text);
   return chars.length <= width ? text : `${chars.slice(0, Math.max(0, width - 1)).join("")}\u2026`;
@@ -89,9 +88,8 @@ export function Field({
   const { theme, actions, config } = useEnvironment();
   const leave = useContext(Leave);
   const { columns } = useRenderContext().viewport;
-  const { buttonRows } = useMetrics();
   // As tall as the buttons beside it; the padding sits inside the field, so a tap there focuses it.
-  const rows = buttonRows;
+  const { buttonRows: rows } = useMetrics();
   const [placed, setPlaced] = useState<number | undefined>(undefined);
   const width = placed === undefined ? columns - reserve - FIELD_CHROME - 1 : placed - FIELD_CHROME;
   // The box wraps a long value and shows only its last line: grow it so the whole value shows.
@@ -165,7 +163,6 @@ export function Card({
   );
 }
 
-/** A row of buttons or inline parts. */
 export function Row({ children }: { readonly children: ReactNode }): ReactElement {
   const { config, theme } = useEnvironment();
   return (
@@ -175,7 +172,6 @@ export function Row({ children }: { readonly children: ReactNode }): ReactElemen
   );
 }
 
-/** A section's name, one row above its content. */
 export function Heading({ children }: { readonly children: string }): ReactElement {
   return <SectionHeader title={children} />;
 }

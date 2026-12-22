@@ -26,7 +26,6 @@ export const terminalOptions = ({ environment: e }: SypiConfig) => ({
   ...(e.locale === undefined ? {} : { locale: e.locale }),
 });
 
-/** Whether the key settings compile into a keymap. */
 export function compiles(c: SypiConfig): boolean {
   try {
     buildKeymap(c);

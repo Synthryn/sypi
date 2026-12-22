@@ -35,7 +35,6 @@ function messageText(
     idle: "",
     loading: ui.reading,
     stored: ui.stored,
-    storedPartial: ui.storedPartial,
     window:
       window === undefined
         ? ui.storedPartial

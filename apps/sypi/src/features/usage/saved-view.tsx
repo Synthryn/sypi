@@ -249,7 +249,6 @@ function Contributors({ state }: { readonly state: SavedState }): ReactElement {
   );
 }
 
-/** Saved requests, one request's provider receipts, and its redacted contributors. */
 export function SavedView({
   page,
   now,

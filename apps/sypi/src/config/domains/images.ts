@@ -285,7 +285,7 @@ export const IMAGES_SETTINGS = [
   imagesUnknownVision,
   imagesBlock,
   ...Object.values(IMAGES_TEXT),
-  // Drawn diagrams are pictures too: their settings register with this domain (config/definitions.ts is full).
+  // Drawn diagrams are pictures too, so their settings register with this domain.
   ...DIAGRAMS_SETTINGS,
 ];
 

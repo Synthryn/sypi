@@ -18,7 +18,6 @@ import {
 
 const TIMEOUT_MS = 10_000;
 
-/** The default runner: the multiplexer's command with the given environment, stdout back. */
 export function runner(env: () => Env): Run {
   // lib target lacks Promise.withResolvers
   return (file, args) =>
@@ -104,7 +103,8 @@ export function createMux(deps: MuxDeps): Mux {
     settings,
     route(mode) {
       if (mode === "off") return { kind: "embedded" };
-      if (active() !== undefined) return { kind: "native", id: need().id };
+      const driver = active();
+      if (driver !== undefined) return { kind: "native", id: driver.id };
       return mode === "auto" ? { kind: "embedded" } : { kind: "refused", reason: missing() };
     },
     open(spawn, from, place) {

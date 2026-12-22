@@ -13,7 +13,6 @@ import {
   type ResetsState,
 } from "./resets-model.ts";
 
-/** The key hints of the usage page while a reset is being chosen or confirmed. */
 export const resetHints = (ui: SavedResetsConfig, mode: ResetsState["mode"]): string | undefined =>
   mode === "pick" ? ui.pickHints : mode === "confirm" ? ui.confirmHints : undefined;
 
@@ -53,7 +52,6 @@ function RowLines({
   );
 }
 
-/** Per-account saved resets, the picker for `/usage reset` and its confirmation. */
 export function ResetsSection({ model }: { readonly model: ResetsModel }): ReactElement {
   const { config } = useEnvironment();
   const ui = config.savedResets;

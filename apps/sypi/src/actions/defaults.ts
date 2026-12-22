@@ -11,18 +11,15 @@ export interface ActionDeps {
   readonly store: AppStore;
   readonly catalog: ThemeCatalog;
   readonly exit: () => void;
-  /** The user's key settings; the shipped defaults when omitted. */
   readonly keys?: SypiConfig["keys"];
-  /** Behaviour supplied by the runtime wiring (`session.send`, `run.stop`...); the rest stay as shipped. */
   readonly handlers?: Readonly<Record<string, ActionHandler>>;
 }
 
 export type ActionHandler = ActionSpec["run"];
 
-/** The ids of the shipped actions that have a default key, keyed by their `keys` setting. */
 const KEYED_ACTIONS = { themeNext: "theme.next", quit: "app.quit", exit: "app.exit" } as const;
 
-/** Parity exceptions: actions whose routes are not the usual key, slash and palette trio, with the reason. */
+/** Actions without the usual key, slash and palette routes, each with the reason. */
 export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
   "session.branch.previous":
     "reached from the palette and the arrows under a message; no chord is free that a text field leaves alone",
@@ -54,10 +51,8 @@ export const PARITY_EXCEPTIONS: Readonly<Record<string, string>> = {
   "model.preset": "the keyboard route is the Presets list of the model page that /model opens",
 };
 
-/** A chord setting as the action's keys: an empty one leaves the action unbound. */
 const bound = (chord: string): string[] => (chord === "" ? [] : [chord]);
 
-/** Every shipped action without its behaviour: titles, default chords, slash names. */
 export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
   return [
     { id: KEYED_ACTIONS.themeNext, title: "Next theme", keys: [keys.themeNext] },
@@ -320,7 +315,6 @@ export function registerDefaultActions(registry: ActionRegistry, deps: ActionDep
   }
 }
 
-/** The settled catalog of shipped actions under the user's key settings and overrides. */
 export function defaultCatalog(
   config: SypiConfig,
   overrides: ActionOverrides = config.actions,
@@ -328,7 +322,7 @@ export function defaultCatalog(
   return buildCatalog(defaultMeta(config.keys), overrides);
 }
 
-/** Every shipped action, those the bundled packages add included, under the user's key settings and overrides. */
+/** `defaultCatalog` plus the actions bundled packages add. */
 export function shippedCatalog(
   config: SypiConfig,
   overrides: ActionOverrides = config.actions,
@@ -340,9 +334,8 @@ type KeyBinding = { id: string; title: string; keys: readonly string[] };
 const bindingsOf = new WeakMap<SypiConfig, readonly KeyBinding[]>();
 
 /**
- * The global keymap entries: every bound action whose chords are not scoped to one region
- * (session-wide keys are global). A start asks for them several times with one config object
- * (launch check, keymap, mount, each render), so the default overrides' answer is kept per config.
+ * Bound actions not scoped to one region (session keys are global). Asked several times per start,
+ * so the default overrides' answer is cached per config.
  */
 export function keyBindings(
   config: SypiConfig,

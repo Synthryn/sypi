@@ -11,6 +11,9 @@ import { rowKey, type PluginSecrets } from "./model.ts";
 import { fill } from "../../text/template.ts";
 import { fieldInk } from "../../ui/text-box.tsx";
 
+/** A masked field's well, three rows. */
+const FIELD = "flex flex-col bg-canvas rounded-control px-2";
+
 function SecretCard({
   secrets,
   row,
@@ -40,13 +43,13 @@ function SecretCard({
         )}
       </Row>
       {row.keyed &&
-        stored.map((stored_) => (
-          <Row key={stored_}>
-            <span className="text-ink">{stored_}</span>
+        stored.map((saved) => (
+          <Row key={saved}>
+            <span className="text-ink">{saved}</span>
             <Chip tone="success">{labels.storedChip}</Chip>
             <Btn
-              label={`${labels.clearLabel} ${stored_}`}
-              onClick={() => void secrets.clear(key, stored_)}
+              label={`${labels.clearLabel} ${saved}`}
+              onClick={() => void secrets.clear(key, saved)}
             />
           </Row>
         ))}
@@ -85,9 +88,6 @@ function SecretCard({
     </Card>
   );
 }
-
-/** A masked field's well, three rows. */
-const FIELD = "flex flex-col bg-canvas rounded-control px-2";
 
 /** The secrets installed packages declare: a card per secret with a masked field; names listed, values never. */
 export function PluginSecretsSection({

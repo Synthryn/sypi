@@ -21,7 +21,6 @@ function option(name: string, summary: string, spec?: CompFlag): string {
     : `'${repeat}${name}=${description}:${text(spec.value)}:${text(action(spec))}'`;
 }
 
-/** A mode's specs: those that need an earlier word or flag are added only once it is there. */
 function modeSpecs(flags: readonly CompFlag[]): string {
   const plain = flags
     .filter((spec) => spec.needs === undefined)

@@ -6,9 +6,8 @@ import {
 import type { AddressesConfig } from "../../config/domains/addresses.ts";
 
 /** The scheme the client handles itself (never handed to the terminal); a press is routed by it. */
-export const ADDRESS_SCHEME = "sypi-address";
+const ADDRESS_SCHEME = "sypi-address";
 const PREFIX = `${ADDRESS_SCHEME}:`;
-/** What Markdown is told to treat as an in-app link. */
 export const ADDRESS_SCHEMES: readonly string[] = [ADDRESS_SCHEME];
 
 /**
@@ -35,7 +34,6 @@ export function linkAddresses(text: string, kinds: readonly string[] = META_KIND
   });
 }
 
-/** The address a pressed link stands for; `undefined` for any other link. */
 export function addressOfLink(uri: string): string | undefined {
   if (!uri.startsWith(PREFIX)) return undefined;
   try {
@@ -51,10 +49,8 @@ const STYLES: Readonly<Record<AddressesConfig["linkStyle"], string | undefined>>
   quiet: "text-ink underline data-[hovered]:text-accent data-[focus-visible]:bg-muted",
 };
 
-/** The link classes of the link-style setting; `undefined` keeps the library's own. */
 export const linkClass = (style: AddressesConfig["linkStyle"]): string | undefined => STYLES[style];
 
-/** Markdown classes for the link-style setting; the library's own for the default. */
 export function linkClasses(style: AddressesConfig["linkStyle"]): MarkdownProps["classes"] {
   const link = linkClass(style);
   return link === undefined ? undefined : { link };

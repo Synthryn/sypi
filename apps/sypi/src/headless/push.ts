@@ -6,7 +6,6 @@ import { pluginCommands } from "./plugin-commands.ts";
 
 type Send = (event: Record<string, unknown>) => void;
 
-/** What a host learns of one child run. */
 export const subagentFrame = (agent: SubagentView): Record<string, unknown> => ({
   id: agent.id,
   name: agent.name,
@@ -29,7 +28,7 @@ export const queueFrame = (view: QueueView): Record<string, unknown> => ({
   paused: view.pausedSessions,
 });
 
-export const contextFrame = (view: ContextView): Record<string, unknown> => ({
+const contextFrame = (view: ContextView): Record<string, unknown> => ({
   phase: view.phase,
   ratio: view.ratio,
   reason: view.reason,
@@ -49,14 +48,14 @@ function onChange(emit: (value: Record<string, unknown>) => void, baseline: unkn
   };
 }
 
+const goalFrame = (view: GoalView | undefined) => ({ goal: view ?? null });
+
 /**
  * Pushes what changes outside a run to the host: `queue_update`, `subagent_update`,
  * `goal_updated`, `context_update`, `available_commands_update`, and what packages publish
  * (`plugin_event` for a notice, `extension_ui_request` for a view that waits for the host).
  * Returns the unsubscribe.
  */
-const goalFrame = (view: GoalView | undefined) => ({ goal: view ?? null });
-
 export function pushEvents(session: RuntimeSession, send: Send): () => void {
   const { control, queue, subagents, pluginViews } = session;
   const stops: (() => void)[] = [];

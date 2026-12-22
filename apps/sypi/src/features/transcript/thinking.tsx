@@ -12,7 +12,7 @@ import { isStreaming } from "./streaming.ts";
 import type { TurnMetas } from "./turn-meta.ts";
 
 /** First non-empty line of a thinking block: the collapsed summary. */
-const summaryOf = (text: string): string =>
+export const summaryOf = (text: string): string =>
   text
     .split("\n")
     .find((line) => line.trim() !== "")
@@ -20,7 +20,6 @@ const summaryOf = (text: string): string =>
 
 const NO_METAS: Store<TurnMetas> = createStore<TurnMetas>({});
 
-/** Heading for a reasoning disclosure: `Thought for Ns` once timed, `Thinking…` while streaming. */
 function thinkingHeading(
   label: string,
   live: boolean,

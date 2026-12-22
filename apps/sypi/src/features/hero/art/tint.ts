@@ -12,7 +12,6 @@ export function classify(palette: Uint8Array, at: number): { role: Role; light: 
   return classifyRgb(palette[at * 4] ?? 0, palette[at * 4 + 1] ?? 0, palette[at * 4 + 2] ?? 0);
 }
 
-/** The role and lightness of one colour. */
 export function classifyRgb(r: number, g: number, b: number): { role: Role; light: number } {
   const high = Math.max(r, g, b);
   const saturation = high === 0 ? 0 : (high - Math.min(r, g, b)) / high;

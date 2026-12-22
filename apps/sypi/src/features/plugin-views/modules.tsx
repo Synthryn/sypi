@@ -2,7 +2,7 @@ import { useRef, useState, type ReactElement } from "react";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { useStore } from "../../state/store.ts";
-import { type Store } from "../../state/create-store.ts";
+import type { Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
 import { Card, SectionHeader } from "../../ui/surfaces.tsx";

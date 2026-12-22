@@ -11,13 +11,6 @@ export interface Layout {
   readonly rank: readonly string[];
 }
 
-/** The ids a comma-separated setting lists. */
-export const parseIds = (text: unknown): string[] =>
-  String(text)
-    .split(",")
-    .map((id) => id.trim())
-    .filter((id) => id !== "");
-
 const unique = (ids: readonly string[]): string[] => [...new Set(ids)];
 
 /**

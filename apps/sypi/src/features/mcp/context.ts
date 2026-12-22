@@ -124,7 +124,6 @@ function promptText(stored: string): string {
 export function createMcpContext(deps: {
   readonly source: McpContextSource;
   readonly config: () => McpContextConfig;
-  /** Puts text in the composer. */
   readonly insert: (text: string) => void;
 }): McpContext {
   const { source } = deps;

@@ -3,9 +3,7 @@ import { fileStorage, type RecentsStorage } from "../palette/recents.ts";
 
 /** How many times each skill was invoked, per profile; loaded once and saved on every change. */
 export interface SkillUses {
-  /** The counts of `profile`, by skill id. */
   counts(profile: string): Readonly<Record<string, number>>;
-  /** Counts one more use of each skill in `ids`. */
   record(profile: string, ids: readonly string[]): void;
 }
 

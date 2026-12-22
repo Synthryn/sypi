@@ -9,7 +9,6 @@ import { labelSettings } from "./label-table.ts";
 
 const ui = (label: string) => ({ tab: "Plugins", group: "Catalog sources", label });
 
-/** The sources the person added: the https address of each index document, in the order added. */
 export const extensionSourceList = sensitive(
   objectSetting<readonly string[]>({
     id: "extensionSources.list",
@@ -31,7 +30,6 @@ export const extensionSourceList = sensitive(
   }),
 );
 
-/** Where `owner/repo` is read: `{owner}` and `{repo}` are replaced. */
 const shorthand = textSetting({
   id: "extensionSources.shorthand",
   default: "https://raw.githubusercontent.com/{owner}/{repo}/HEAD/index.json",

@@ -44,7 +44,7 @@ const KIND_ICON: Readonly<Record<ToolKind, IconId>> = {
   other: "tool",
 };
 
-/** Pure 7-bit ASCII fallback glyphs per tool kind when ASCII mode is enabled. */
+/** 7-bit glyph per tool kind for ASCII mode. */
 const ASCII_KIND_ICON: Readonly<Record<ToolKind, string>> = {
   read: "#",
   search: "?",
@@ -64,9 +64,12 @@ const ASCII_KIND_ICON: Readonly<Record<ToolKind, string>> = {
 const DEFAULT_SPINNER = "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f";
 const ASCII_SPINNER = "|/-\\";
 
-/** Guarantees an ASCII glyph when ASCII appearance mode is enabled. */
 export const asciiSafe = (ascii: boolean, glyph: string, fallback: string): string =>
   ascii && Array.from(glyph).some((ch) => (ch.codePointAt(0) ?? 0) >= 0x80) ? fallback : glyph;
+
+/** ASCII mode swaps only the default braille frames; frames the person set stay. */
+export const spinnerFramesFor = (ascii: boolean, frames: string): string =>
+  ascii && frames === DEFAULT_SPINNER ? ASCII_SPINNER : frames;
 
 /** Kinds whose one-line summary is a command, path or pattern: drawn in the code face. */
 const CODE_KINDS: ReadonlySet<ToolKind> = new Set([
@@ -116,11 +119,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const target = useContextTarget("tool", { toolCallId });
   const running = call?.status === "running";
   const ascii = config.appearance.ascii;
-  const spinnerFrames =
-    ascii && t.spinnerFrames === DEFAULT_SPINNER ? ASCII_SPINNER : t.spinnerFrames;
   const spinner = useSpinner(
     running && !config.progress.reduceMotion,
-    spinnerFrames,
+    spinnerFramesFor(ascii, t.spinnerFrames),
     waiting ? config.progress.waitingTickMs : config.intent.spinnerMs,
   );
   if (call === undefined || sessionId === undefined) return <></>;

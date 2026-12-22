@@ -8,10 +8,8 @@ export const THEME_STUDIO_OPEN = "theme.studio";
 const OWNER = "theme-studio";
 
 /**
- * The theme studio: edits the design tokens of the current theme with a live preview and saves
- * them as a user theme file (`/theme studio`, the palette, and Settings > Appearance; the theme
- * picker there edits any theme in place). The live
- * catalog hot-reloads the saved file, so the app switches to it without a restart.
+ * The theme studio: edits a theme's design tokens with a live preview and saves them as a user
+ * theme file, which the live catalog hot-reloads.
  */
 export function themeStudioFeature(deps: { readonly catalog: ThemeCatalog }): Feature {
   return {

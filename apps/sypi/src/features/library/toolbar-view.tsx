@@ -14,11 +14,9 @@ interface Parts {
   readonly ui: LibraryConfig;
   /** Gives the keys back to the list after a button was pressed. */
   readonly refocus: () => void;
-  /** The page's side padding class. */
   readonly pad: string;
 }
 
-/** The view tabs, the order button with its key, the scope chip, and the filter-syntax and more buttons. */
 export function LibraryToolbar({
   library,
   state,
@@ -34,7 +32,7 @@ export function LibraryToolbar({
   const [syntax, setSyntax] = useState(false);
   const [more, setMore] = useState(false);
   const { theme } = useEnvironment();
-  // Minimal monospace cells cannot fit the mock's single row: More and Filter syntax take a row of their own.
+  // Minimal monospace cells cannot fit one row: More and Filter syntax take a row of their own.
   const minimal = useUiMode() === "minimal";
   const order = state.order === "recent" ? ui.recent : ui.byTitle;
   const moreButton = (

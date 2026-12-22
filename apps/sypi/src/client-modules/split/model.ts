@@ -9,7 +9,6 @@ import { resumeSession } from "../../features/library/index.tsx";
 import { showToast } from "../../features/toasts/hub.ts";
 import { fill } from "../../text/template.ts";
 
-/** The second pane: which stored or live session it shows, and how much room it takes. */
 export interface SplitState {
   readonly open: boolean;
   /** The client session the pane draws (a saved session loads under its own view id). */
@@ -21,7 +20,6 @@ export interface SplitState {
   readonly saved: boolean;
   /** Percent of the conversation area; `undefined` follows the `split.share` setting. */
   readonly share: number | undefined;
-  /** The session chooser is open. */
   readonly picking: boolean;
 }
 
@@ -35,15 +33,12 @@ const CLOSED: SplitState = {
   picking: false,
 };
 
-/** A saved session shown in the pane is a client session of its own: `split:<session>`. */
 const splitViewId = (sessionId: string): string => `split:${sessionId}`;
 
-/** The share the pane has now, held between the settings' bounds. */
 export function shareOf(state: SplitState, split: SypiConfig["split"]): number {
   return Math.min(split.maxShare, Math.max(split.minShare, state.share ?? split.share));
 }
 
-/** Columns of the pane (its divider included) out of `available` columns, never less than 1 nor all of them. */
 export function paneColumns(available: number, share: number): number {
   return Math.min(Math.max(1, available - 1), Math.max(1, Math.round((available * share) / 100)));
 }
@@ -154,10 +149,7 @@ export interface ChooserItem {
   readonly keywords: string;
 }
 
-/**
- * The sessions the chooser offers: the ones this client holds (live), then the saved ones the
- * runtime lists that it does not hold. The session the composer continues is left out.
- */
+/** Live sessions, then saved ones the client does not hold; the active session is left out. */
 export function chooserItems(
   client: ClientStore,
   saved: readonly Pick<LibrarySession, "id" | "title" | "archived">[],

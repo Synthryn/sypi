@@ -35,10 +35,6 @@ import { SourcesPanel } from "./sources-view.tsx";
 
 export type ManagerTab = "extensions" | "bundles";
 
-/**
- * The 3-state plugin manager: live search across Enabled, Installed (off), and Available plugins,
- * local-path install disclosure, detail/review/uninstall dialogs, and Bundles tab.
- */
 export function ExtensionsManager({
   extensions,
   bundles,
@@ -137,6 +133,21 @@ export function ExtensionsManager({
         setChosen(true);
         setTab(next);
       }}
+    />
+  );
+
+  const installedRow = (extension: (typeof state.installed)[number]): ReactElement => (
+    <InstalledPluginRow
+      key={extension.id}
+      extension={extension}
+      extensions={extensions}
+      switching={state.switching === extension.id}
+      busy={state.switching !== undefined}
+      removing={state.removing === extension.id}
+      dialogOpen={state.confirming === extension.id || state.purging === extension.id}
+      usage={state.resources === undefined ? null : state.resources[extension.id]}
+      fresh={fresh === extension.id}
+      onInspect={() => setDetailId(extension.id)}
     />
   );
 
@@ -259,40 +270,14 @@ export function ExtensionsManager({
           ) : (
             <>
               <PluginGroup heading="Enabled" count={enabled.length} testId="plugins-group-enabled">
-                {enabled.map((extension) => (
-                  <InstalledPluginRow
-                    key={extension.id}
-                    extension={extension}
-                    extensions={extensions}
-                    switching={state.switching === extension.id}
-                    busy={state.switching !== undefined}
-                    removing={state.removing === extension.id}
-                    dialogOpen={state.confirming === extension.id || state.purging === extension.id}
-                    usage={state.resources === undefined ? null : state.resources[extension.id]}
-                    fresh={fresh === extension.id}
-                    onInspect={() => setDetailId(extension.id)}
-                  />
-                ))}
+                {enabled.map(installedRow)}
               </PluginGroup>
               <PluginGroup
                 heading="Installed, off"
                 count={installedOff.length}
                 testId="plugins-group-installed-off"
               >
-                {installedOff.map((extension) => (
-                  <InstalledPluginRow
-                    key={extension.id}
-                    extension={extension}
-                    extensions={extensions}
-                    switching={state.switching === extension.id}
-                    busy={state.switching !== undefined}
-                    removing={state.removing === extension.id}
-                    dialogOpen={state.confirming === extension.id || state.purging === extension.id}
-                    usage={state.resources === undefined ? null : state.resources[extension.id]}
-                    fresh={fresh === extension.id}
-                    onInspect={() => setDetailId(extension.id)}
-                  />
-                ))}
+                {installedOff.map(installedRow)}
               </PluginGroup>
               <PluginGroup
                 heading="Available"

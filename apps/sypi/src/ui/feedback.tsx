@@ -29,7 +29,6 @@ export interface BannerProps {
   readonly children?: ReactNode;
 }
 
-/** Flow-layout tinted status banner with optional action and dismiss control (no side stripes). */
 export function Banner({
   tone = "info",
   icon,
@@ -88,7 +87,6 @@ export interface LoadingProps {
   readonly testId?: string;
 }
 
-/** Inline loading row pairing the kit `Spinner` with a quiet status label. */
 export function Loading({
   label = "Loading…",
   tone = "muted",
@@ -115,7 +113,6 @@ export interface SkeletonProps {
   readonly testId?: string;
 }
 
-/** Static dim placeholder bars while content loads (no looping idle animation). */
 export function Skeleton({ rows = 3, className = "", testId }: SkeletonProps): ReactElement {
   const { config } = useEnvironment();
   const count = Math.max(1, rows);
@@ -152,7 +149,6 @@ export interface ErrorStateProps {
   readonly testId?: string;
 }
 
-/** Structured failure state with danger icon, title, explanation, and optional Retry primary button. */
 export function ErrorState({
   title,
   detail,

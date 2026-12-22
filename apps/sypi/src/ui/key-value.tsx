@@ -13,7 +13,6 @@ export interface KeyValueProps {
   readonly testId?: string;
 }
 
-/** Aligned label/value rows with quiet labels and truncating values. */
 export function KeyValue({
   rows,
   keyWidth = 14,
@@ -50,7 +49,6 @@ export interface StatProps {
   readonly testId?: string;
 }
 
-/** Headline metric tile with quiet label, prominent value, and optional secondary detail. */
 export function Stat({ label, value, sub, tone, className = "", testId }: StatProps): ReactElement {
   const { theme } = useEnvironment();
   return (
@@ -81,7 +79,6 @@ export interface StatsProps {
   readonly children?: ReactNode;
 }
 
-/** Multi-column grid of `Stat` tiles. */
 export function Stats({
   items,
   columns,
@@ -121,7 +118,6 @@ export interface BarChartProps {
   readonly testId?: string;
 }
 
-/** Bar chart wrapping SyTUI's native `Chart` with theme tone and ASCII/Unicode profile support. */
 export function BarChart({
   data,
   labels,

@@ -129,8 +129,8 @@ export function ListRow({
 }
 
 /**
- * The last row of a long list, in place of "type to see more": it shows the next rows. `left` is
- * how many rows are still hidden; nothing is drawn when none are.
+ * The last row of a long list: it shows the next rows. `left` is how many rows are still hidden;
+ * nothing is drawn when none are.
  */
 export function LoadMore({
   left,
@@ -153,7 +153,7 @@ export function LoadMore({
   );
 }
 
-/** Rows a search field takes: the mock's `h-9` on pixels, where the ring is a hairline; a cell ring takes a row each side. */
+/** Rows a search field takes: on pixels the ring is a hairline, a cell ring takes a row each side. */
 export function useSearchRows(): 2 | 3 {
   return useGraphics() ? 2 : 3;
 }
@@ -221,7 +221,6 @@ export function SearchField({
       className="flex flex-col w-full"
     >
       <Group
-        // The mock's box: the page colour inside a hairline border that takes the focus colour.
         className={`flex flex-row items-center gap-1 px-2 ${rows} bg-canvas rounded-field border border-hair focus-within:border-focus`}
       >
         <Icon name={icon} className="text-subtle" />

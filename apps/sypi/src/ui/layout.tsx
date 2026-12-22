@@ -47,7 +47,6 @@ export interface StackProps {
   readonly children?: ReactNode;
 }
 
-/** Vertical flex layout using cell-step spacing from `ui/space.ts`. */
 export function Stack({
   gap: rowGap = 1,
   padX,
@@ -100,7 +99,6 @@ export interface RowProps {
   readonly children?: ReactNode;
 }
 
-/** Horizontal flex layout using cell-step spacing from `ui/space.ts`. */
 export function Row({
   gap: colGap = 1,
   padX,
@@ -150,7 +148,6 @@ export interface GridProps {
   readonly children: ReactNode;
 }
 
-/** Equal-column or template CSS grid with whole-cell gaps. */
 export function Grid({
   columns,
   gapX = 2,
@@ -181,12 +178,10 @@ export function Grid({
   );
 }
 
-/** Expands to push siblings apart inside a Row or Stack. */
 export function Spacer(): ReactElement {
   return <div className="flex-1" />;
 }
 
-/** Scrollable container along one axis (`y` by default). */
 export function ScrollArea({
   axis = "y",
   grow = true,
@@ -229,7 +224,6 @@ export interface PanelProps {
   readonly children: ReactNode;
 }
 
-/** A structural region of the window with a semantic surface tone and optional hairline edge. */
 export function Panel({
   tone = "canvas",
   edge,

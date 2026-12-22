@@ -26,7 +26,6 @@ export const item = (key: string, real: boolean, along: number, across: number):
   key,
 });
 
-/** Crossings between two adjacent layers. */
 function crossings(upper: readonly Item[], lower: readonly Item[]): number {
   const index = new Map(lower.map((entry, at) => [entry, at] as const));
   const pairs: [number, number][] = [];
@@ -85,7 +84,6 @@ export function sweep(layers: Item[][]): void {
     layer.splice(0, layer.length, ...(best[at] as Item[]));
 }
 
-/** Mean cross position of `ends`, or undefined when there are none. */
 const mean = (ends: readonly Item[]) =>
   ends.length === 0 ? undefined : ends.reduce((sum, end) => sum + end.c, 0) / ends.length;
 

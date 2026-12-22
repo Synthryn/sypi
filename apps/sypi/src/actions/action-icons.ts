@@ -1,10 +1,5 @@
 import { ICON_IDS, type IconId } from "../theme/tokens.ts";
 
-/**
- * The semantic icon of every shipped action, core and feature-registered alike (an action can
- * also name its own `icon`). Kept in one table so a new action's icon is one line, and so a test
- * can see that none is left out.
- */
 export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
   "theme.next": "theme",
   "theme.set": "theme",
@@ -167,10 +162,8 @@ export const ACTION_ICONS: Readonly<Record<string, IconId>> = {
 
 const KNOWN: ReadonlySet<string> = new Set(ICON_IDS);
 
-/** The icon an action shows: its own `icon`, else the table's; undefined when neither names one. */
 export const actionIconOf = (id: string, icon: string | undefined): string | undefined =>
   icon ?? ACTION_ICONS[id];
 
-/** The semantic icon id for an action's `icon`; an id nobody defined draws the generic command glyph. */
 export const actionIconId = (icon: string | undefined): IconId =>
   icon !== undefined && KNOWN.has(icon) ? (icon as IconId) : "command";

@@ -36,10 +36,8 @@ const MINIMUM_PLACEHOLDER_CONTRAST = 3;
 /** Adjacent layers (canvas, surface, raised) must differ by at least this contrast ratio to read as layers. */
 export const MINIMUM_LAYER_STEP = 1.15;
 
-/** The body text colour a theme gets when it states none. */
 export const INK = { dark: "#ededed", light: "#1d1b18" } as const;
 
-/** Cell-route pre-blended tokens derived from base roles against the canvas (no alpha channel). */
 const DIMMED_ROLES = ["ink", "subtle", "accent", "success", "warning", "danger", "info"] as const;
 
 export const CELL_COLOR_ROLES = [
@@ -209,7 +207,7 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
     const tinted = (color: string): string => authored[soft] ?? mix(color, surface, 0.14);
     let color = authored[role as keyof typeof SEMANTIC_HUES] ?? hue;
     if (authored[role as keyof typeof SEMANTIC_HUES] === undefined) {
-      // The word on its own tinted chip must read too: the tint follows the colour, so settle twice.
+      // The word on its own tinted chip must read too: the tint follows the colour, so repeat until it settles.
       for (let pass = 0; pass < 3; pass += 1) {
         const chip = flatten(tinted(color), canvas);
         color = ensureContrast(color, [...grounds, chip], MINIMUM_TEXT_CONTRAST);
@@ -280,14 +278,12 @@ export function resolveTheme(id: string, specs: ReadonlyMap<string, ThemeSpec>):
   };
 }
 
-/** A text role on the ground it is drawn on, with the contrast between them. */
 export interface ContrastPair {
   readonly text: ColorRole;
   readonly ground: ColorRole;
   readonly ratio: number;
 }
 
-/** Every text pair a theme is audited on, with its contrast ratio. */
 export function contrastPairs(theme: Theme): ContrastPair[] {
   const { colors } = theme;
   const flat = (role: ColorRole): string => flatten(colors[role], colors.canvas);
@@ -307,7 +303,6 @@ export function contrastPairs(theme: Theme): ContrastPair[] {
     .map(([text, ground]) => ({ text, ground, ratio: contrast(flat(text), flat(ground)) }));
 }
 
-/** Every text pair that falls below AA, as readable lines; empty when the theme is sound. */
 export function auditContrast(theme: Theme): string[] {
   return contrastPairs(theme)
     .filter(({ ratio }) => ratio < MINIMUM_TEXT_CONTRAST)

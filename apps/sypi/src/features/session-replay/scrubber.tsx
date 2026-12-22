@@ -3,10 +3,8 @@ import { fill } from "../../text/template.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Refocus } from "../../ui/index.ts";
 import { bucketKinds, type EventKind, type Visible } from "./model.ts";
-import { toneOf } from "./present.ts";
+import { asciiGlyph, toneOf } from "./present.ts";
 import type { Frame } from "./state.ts";
-
-const ASCII_ONLY = /^[\x20-\x7e]*$/u;
 
 /** One cell of the strip; only the cell under the cursor changes on a step, so the others are not redrawn. */
 const Cell = memo(function Cell({
@@ -28,8 +26,8 @@ const Cell = memo(function Cell({
   const refocus = useContext(Refocus);
   const t = config.replay;
   const ascii = config.appearance.ascii;
-  const cursorGlyph = ascii && !ASCII_ONLY.test(t.cursor) ? "#" : t.cursor;
-  const cellGlyph = ascii && !ASCII_ONLY.test(t.cell) ? "-" : t.cell;
+  const cursorGlyph = asciiGlyph(t.cursor, ascii, "#");
+  const cellGlyph = asciiGlyph(t.cell, ascii, "-");
   return (
     <button
       data-testid={`replay-cell-${cell}`}

@@ -8,7 +8,6 @@ import type { ReactElement } from "react";
  */
 const GRAPHIC = /(\s*[\u2500-\u27bf\u2800-\u28ff\ue000-\uf8ff]+\s*)/u;
 
-/** `text` cut into runs, the graphic ones apart, so only they are drawn in the cell font. */
 export function splitGraphics(text: string): { text: string; graphic: boolean }[] {
   return text
     .split(GRAPHIC)

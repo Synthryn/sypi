@@ -334,7 +334,7 @@ async function main(): Promise<void> {
     diagnostics.hold();
     handle = mount();
     closeOnSignals(() => handle.exit());
-    // The stand-in session is replaced once the runtime attached; its failure ends the run as before.
+    // The stand-in session is replaced once the runtime attached; a failed attach ends the run.
     let attachFailure: { readonly error: unknown } | undefined;
     const followAttach = async (pending: Promise<RuntimeSession>): Promise<void> => {
       let real: RuntimeSession;

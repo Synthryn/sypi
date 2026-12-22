@@ -1,10 +1,7 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 
-/**
- * What fills the space between a bar's left and right groups: nothing (`blank`), or one solid hair
- * line across it (`rule`), as Oh My Pi draws its bar. Strict ASCII draws `-`.
- */
+/** The space between a bar's left and right groups: empty, or one hairline across it (`-` in strict ASCII). */
 export function Gap({ gap }: { readonly gap: "blank" | "rule" }): ReactElement {
   const { config } = useEnvironment();
   if (gap === "blank") return <div className="flex-1" />;

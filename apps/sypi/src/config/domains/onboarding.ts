@@ -83,16 +83,24 @@ const text = (key: string, value: string, name: string, description: string) =>
     ui: ui("Onboarding text", name),
   });
 
-const [onboardingWelcomeTitle, onboardingWelcomeTime, onboardingWelcomeBody] = [
-  text("welcomeTitle", "Welcome to SyPi", "Welcome title", "Heading of the welcome step."),
-  text(
-    "welcomeTime",
-    "Setup takes about 5 minutes",
-    "Welcome note",
-    "The small line under the welcome text.",
-  ),
-  text("welcomeBody", "A fully customizable agent", "Welcome text", "Body of the welcome step."),
-];
+const onboardingWelcomeTitle = text(
+  "welcomeTitle",
+  "Welcome to SyPi",
+  "Welcome title",
+  "Heading of the welcome step.",
+);
+const onboardingWelcomeTime = text(
+  "welcomeTime",
+  "Setup takes about 5 minutes",
+  "Welcome note",
+  "The small line under the welcome text.",
+);
+const onboardingWelcomeBody = text(
+  "welcomeBody",
+  "A fully customizable agent",
+  "Welcome text",
+  "Body of the welcome step.",
+);
 const onboardingProviderTitle = text(
   "providerTitle",
   "Sign in to providers",

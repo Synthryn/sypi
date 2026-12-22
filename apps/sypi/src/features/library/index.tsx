@@ -14,19 +14,16 @@ import { createLibrary } from "./state.ts";
 import { LibraryView } from "./view.tsx";
 import { fill } from "../../text/template.ts";
 
-/** The declared action behind `/resume` and its key. */
 export const LIBRARY_OPEN = "session.switch";
-/** The declared action behind `/new` and its key. */
 export const SESSION_NEW = "session.new";
 
-/** The declared action behind `/rename`. */
 export const SESSION_RENAME = "session.rename";
 /** Continues the session named by its argument (a session id); the palette's session entries run it. */
 export const SESSION_RESUME = "session.resume";
 
 /**
- * Makes `target` the session the composer continues and the transcript shows. A runtime that cannot
- * switch sessions leaves the view on the stored transcript, as before.
+ * Makes `target` the session the composer continues. A runtime that cannot switch sessions only
+ * shows its stored transcript.
  */
 export async function resumeSession(
   control: RuntimeControl,

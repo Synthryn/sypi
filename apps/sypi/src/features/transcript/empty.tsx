@@ -24,7 +24,6 @@ export interface HomeProps {
   readonly landing?: boolean;
 }
 
-/** The model the session runs on, or the button that opens the picker while none is chosen. */
 export function ModelButton({ app, actions }: Omit<HomeProps, "client">): ReactElement {
   const { config } = useEnvironment();
   const text = config.emptyState;
@@ -42,7 +41,6 @@ export function ModelButton({ app, actions }: Omit<HomeProps, "client">): ReactE
   );
 }
 
-/** A suggestion card: surface at rest, raised under the pointer, tinted while pressed. */
 const CARD = "w-full bg-surface data-[hovered]:bg-raised data-[pressed]:bg-selected";
 
 /** Rows the suggestions need for `count` buttons in rows of `perRow`, one blank row between rows. */
@@ -134,7 +132,6 @@ function Frame({
   );
 }
 
-/** The default `home` surface: a welcome card with the model, suggestions and key hints. */
 export function WelcomeCard({ client, app, actions, landing }: HomeProps): ReactElement {
   const { theme, config } = useEnvironment();
   const label = useActionLabel(actions);

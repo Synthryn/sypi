@@ -14,7 +14,6 @@ import {
 
 const MINUTE = 60_000;
 const HOUR = 3_600_000;
-/** How often saved resets are read to look for ones about to expire. */
 const SWEEP_MS = 30 * MINUTE;
 
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));

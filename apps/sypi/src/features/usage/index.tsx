@@ -46,7 +46,6 @@ export const USAGE_OPEN = "usage.open";
 export const RECEIPTS_OPEN = "usage.receipts.open";
 export const RESET_SPEND = "usage.resetSpend";
 
-/** The subscription accounts the runtime holds saved resets for. */
 export async function subscriptionAccounts(
   models: Pick<ModelsSource, "providers"> | undefined,
 ): Promise<ResetAccount[]> {

@@ -1,9 +1,7 @@
 import { curve, lerpCells } from "../../ui/motion.ts";
 
-/** How dark the scrim over the app gets while the mark shows. */
 export const SCRIM = 0.92;
 
-/** What the intro looks like at one moment. */
 export interface Look {
   /** Opacity of the veil over the app, 0-1. */
   readonly scrim: number;

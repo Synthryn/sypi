@@ -3,10 +3,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Badge, Notice, StatusDot, gap, gapY } from "../../ui/index.ts";
 import { describeCapabilities, type CapabilityInfo } from "./capabilities.ts";
 
-/**
- * Renders plugin capabilities in plain language with a `Needs care` badge on sensitive permissions.
- * Never outputs raw dot-notation capability identifiers.
- */
 export function CapabilityList({
   capabilities,
   emptyText,

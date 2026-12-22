@@ -7,7 +7,6 @@ export type OriginalMessage =
   | "idle"
   | "loading"
   | "stored"
-  | "storedPartial"
   | "window"
   | "expired"
   | "unavailable"
@@ -117,7 +116,7 @@ export function createOriginals(deps: {
       pinned: undefined,
       ...(capture === undefined ? {} : { capture }),
     });
-  const self: Originals = {
+  return {
     state,
     dispose() {
       epoch++;
@@ -243,5 +242,4 @@ export function createOriginals(deps: {
       patch({ scroll: Math.min(Math.max(0, state.get().scroll + delta), Math.max(0, max)) });
     },
   };
-  return self;
 }

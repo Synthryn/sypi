@@ -7,7 +7,7 @@ import { target } from "./completions/install.ts";
 import { SHELLS } from "./modes.ts";
 
 /** Direct children of the temp folder that SyPi and its plugins create: exact names, or prefixes ending in `-`. */
-export const TEMP_NAMES = [
+const TEMP_NAMES = [
   "sypi-code",
   "sypi-images",
   "sypi-draft-",
@@ -71,7 +71,7 @@ const real = (path: string): string => {
 };
 
 /** Bytes under `path`, never following a symlink. */
-export function sizeOf(path: string): number {
+function sizeOf(path: string): number {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (stat === undefined) return 0;
   if (!stat.isDirectory()) return stat.size;
@@ -202,7 +202,6 @@ async function worktreeAt(
   return { gitDirectory: common, path, branch, changed: status !== "" || !(ahead === 0) };
 }
 
-/** Child-agent worktrees under the worktree folders, and autoresearch ones recorded in their `meta.json`. */
 async function worktrees(places: Places, states: readonly string[]): Promise<Worktree[]> {
   const found: Worktree[] = [];
   const seen = new Set<string>();
@@ -270,7 +269,6 @@ function temps(places: Places): Target[] {
     .map((path) => ({ path, bytes: sizeOf(path), what: "temporary files" }));
 }
 
-/** Everything `sypi --uninstall` would remove or leave, read without changing anything. */
 export async function inventory(places: Places): Promise<Plan> {
   const remove: Target[] = [];
   const states =
@@ -304,7 +302,6 @@ export async function inventory(places: Places): Promise<Plan> {
   };
 }
 
-/** `12.3 MB`. */
 export function size(bytes: number): string {
   const units = ["B", "KB", "MB", "GB"];
   let value = bytes;

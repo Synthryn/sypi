@@ -21,7 +21,6 @@ export function SignInStatus({ server }: { readonly server: McpServerView }): Re
   return null;
 }
 
-/** Sign in (or again, once expired) and Sign out, for a remote server. */
 export function SignInButtons({
   mcp,
   server,

@@ -13,7 +13,7 @@ export type KeyPreset = (typeof KEY_PRESETS)[number];
 
 const ui = (label: string) => ({ tab: "Keys", group: "Key presets", label });
 
-const preset = choiceSetting({
+export const keyPreset = choiceSetting({
   id: "keys.preset",
   default: "default",
   options: KEY_PRESETS,
@@ -110,7 +110,7 @@ const TEXT = textTable(
 );
 
 export const KEY_PRESETS_SETTINGS = [
-  preset,
+  keyPreset,
   vimNormal,
   vimStartMode,
   vimYankToClipboard,
@@ -120,8 +120,6 @@ export const KEY_PRESETS_SETTINGS = [
   pagePercent,
   ...Object.values(TEXT),
 ] as const;
-
-export const keyPreset = preset;
 
 export type KeyPresetsConfig = TextValues<typeof TEXT> & {
   readonly preset: KeyPreset;
@@ -139,7 +137,7 @@ export function keyPresetsConfig(
 ): KeyPresetsConfig {
   return {
     ...textValues(TEXT, get),
-    preset: get(preset),
+    preset: get(keyPreset),
     vimNormal: get(vimNormal),
     vimStartMode: get(vimStartMode),
     yankToClipboard: get(vimYankToClipboard),

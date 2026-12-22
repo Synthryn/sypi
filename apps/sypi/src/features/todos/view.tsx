@@ -36,7 +36,6 @@ export const COLOR_CLASS: Readonly<Record<TodoColor, string>> = {
   info: "text-info",
 };
 
-/** The active session's todo phases. */
 export const selectPhases = (state: ReturnType<ClientStore["get"]>): readonly TodoPhase[] =>
   state.activeSessionId === undefined
     ? NONE

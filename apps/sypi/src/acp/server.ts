@@ -40,11 +40,8 @@ const str = (value: unknown) => (typeof value === "string" && value !== "" ? val
 const text = (value: string) => ({ type: "text", text: value });
 
 /**
- * SyPi as an Agent Client Protocol server on `input`/`output` (newline-delimited JSON-RPC, see
- * docs/acp.md). One runtime session is served at a time; the ACP sessions this connection has
- * opened are switched in when a request names one. Every approval the runtime raises goes to the
- * editor as `session/request_permission`, and only an explicit allow answers it. Returns once the
- * editor closes `input`.
+ * Serves the Agent Client Protocol on `input`/`output` (docs/acp.md), one runtime session at a
+ * time. Only an explicit allow from the editor answers an approval.
  */
 export async function runAcp(
   session: RuntimeSession,
@@ -137,7 +134,6 @@ export async function runAcp(
     }
   }
 
-  /** Routes one runtime approval to the editor; anything but an explicit allow denies it. */
   async function askEditor(
     id: string,
     event: Extract<HeadlessEvent, { type: "approval_request" }>,
@@ -175,7 +171,6 @@ export async function runAcp(
     }
   }
 
-  /** Puts one question the agent asked to the editor; anything but an answer skips it. */
   async function askUser(id: string, event: AskEvent): Promise<void> {
     asking.add(event.askId);
     const send = (params: object) => peer.request("session/request_permission", params);
@@ -214,7 +209,6 @@ export async function runAcp(
     if (busy()) throw new RpcError(INVALID_REQUEST, "a prompt is running; cancel it first");
   };
 
-  /** Makes `id` the session the runtime serves; refuses while another session is running. */
   async function activate(id: string): Promise<void> {
     if (armedFor === id && session.sessionId === id) return;
     idle();
@@ -228,7 +222,6 @@ export async function runAcp(
     arm();
   }
 
-  /** Runs one of the ndjson session commands; its refusal is the editor's error. */
   async function command(name: string, message: Record<string, unknown>) {
     const handler = rpc[name];
     if (handler === undefined) throw new RpcError(METHOD_NOT_FOUND, name);

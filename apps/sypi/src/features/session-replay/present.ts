@@ -9,6 +9,10 @@ import type { EventKind, TimelineEvent } from "./model.ts";
 
 const ASCII_ONLY = /^[\x20-\x7e]*$/u;
 
+/** `glyph`, or `fallback` when ASCII mode is on and the configured glyph is not ASCII. */
+export const asciiGlyph = (glyph: string, ascii: boolean, fallback: string): string =>
+  ascii && !ASCII_ONLY.test(glyph) ? fallback : glyph;
+
 /** Static class names, so the stylesheet scan finds every colour a tone can name. */
 export const TONE_CLASS: Readonly<Record<ReplayTone, string>> = {
   accent: "text-accent",
@@ -57,10 +61,7 @@ export function iconOf(event: TimelineEvent, theme: Theme, config: SypiConfig): 
         : theme.icons.info;
   }
   const own = config.tools.icons[event.tool ?? "other"];
-  if (own === "" || (config.appearance.ascii && !ASCII_ONLY.test(own))) {
-    return theme.icons.tool;
-  }
-  return own;
+  return own === "" ? theme.icons.tool : asciiGlyph(own, config.appearance.ascii, theme.icons.tool);
 }
 
 const firstLine = (text: string): string =>

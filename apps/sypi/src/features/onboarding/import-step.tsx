@@ -42,7 +42,6 @@ function markOf(items: readonly ExternalItem[], picked: readonly string[], text:
   return on === 0 ? text.unpicked : on === takeable.length ? text.picked : text.somePicked;
 }
 
-/** A row's mark, name and note. */
 const line = (
   marks: readonly string[],
   label: string,
@@ -60,7 +59,6 @@ const line = (
   </span>,
 ];
 
-/** One row of the tree; the highlighted one scrolls into view. */
 function TreeRow({
   row,
   at,
@@ -178,7 +176,6 @@ export function TreeList({
   );
 }
 
-/** The import step's tree, in the onboarding's words. */
 export function ImportTree({
   page,
   flow,

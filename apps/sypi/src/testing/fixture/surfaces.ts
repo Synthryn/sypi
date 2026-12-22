@@ -20,7 +20,6 @@ export const details = (
   clientSurfaces,
 });
 
-/** Stats and panes installed, so their page and terminals can be opened. */
 export const surfaces: FixtureScript = {
   catalog: {
     packages: {},

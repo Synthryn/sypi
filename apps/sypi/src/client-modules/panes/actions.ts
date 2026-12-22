@@ -10,11 +10,6 @@ import {
   PANES_RESTART,
 } from "../../features/panes/model.ts";
 
-/**
- * What the panes package adds to the palette, the keymap and the slash line: the host registers
- * these when the package is enabled (the handlers load with the module on first use) and drops
- * them when it is off. The person's `keymap.<id>` overrides apply to them like any action.
- */
 export function panesActions(keys: SypiConfig["keys"]): readonly ActionMeta[] {
   return [
     { id: PANE_ESCAPE, title: "Leave pane focus", keys: ["ctrl+\\"], keyScope: "pane" },

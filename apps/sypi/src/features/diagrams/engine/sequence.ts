@@ -86,7 +86,6 @@ export function sequenceScene(sequence: Sequence, look: Look): Scene {
   const shiftX = Math.max(0, extraLeft);
   const columns = xs.map((value) => value + shiftX);
 
-  // Rows.
   interface Placed {
     row: Row;
     y: number;

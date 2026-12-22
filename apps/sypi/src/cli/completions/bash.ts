@@ -22,7 +22,6 @@ const arms = (specs: readonly CompFlag[]): string[] =>
     return text === undefined ? [] : [`      ${spec.flag}) ${text}; return ;;`];
   });
 
-/** The statements that offer a mode's flags: those that need an earlier word or flag only once it is there. */
 function modeFlags(flags: readonly CompFlag[]): string {
   const plain = flags.filter((spec) => spec.needs === undefined).map((spec) => spec.flag);
   return [

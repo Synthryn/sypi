@@ -177,7 +177,6 @@ export function GrantsBody({
   );
 }
 
-/** The preview of a profile import: what is taken, what is left, and the buttons that decide. */
 export function ImportPreview({
   page,
   flow,

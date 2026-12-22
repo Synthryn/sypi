@@ -4,10 +4,8 @@ import { fileURLToPath } from "node:url";
 import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
 import type { FileRef, ImagePart } from "../runtime/control.ts";
 
-/** A prompt block SyPi cannot take; the editor is told why and nothing is sent to the model. */
 export class ContentError extends Error {}
 
-/** What a prompt's blocks become for `control.send`. */
 export interface PromptParts {
   readonly text: string;
   readonly files: readonly FileRef[];
@@ -27,7 +25,6 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const str = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
 
-/** The workspace-relative path of a `file:` link, or `undefined` when it is another kind of link, missing or outside the workspace. */
 function insideWorkspace(uri: string, workspace: string): { abs: string; rel: string } | undefined {
   if (!uri.startsWith("file:")) return undefined;
   try {
@@ -41,7 +38,6 @@ function insideWorkspace(uri: string, workspace: string): { abs: string; rel: st
 
 const fenced = (uri: string, text: string): string => `[${uri}]\n\`\`\`\n${text}\n\`\`\``;
 
-/** Turns the content blocks of `session/prompt` into the message, file mentions and pictures SyPi takes. */
 export async function promptOf(blocks: unknown, deps: ContentDeps): Promise<PromptParts> {
   if (!Array.isArray(blocks) || blocks.length === 0)
     throw new ContentError("prompt must be a list of content blocks");

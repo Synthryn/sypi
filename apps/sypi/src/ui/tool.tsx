@@ -23,15 +23,11 @@ export interface ToolCardFrameProps {
   readonly title: string;
   /** Optional monospace argument or target summary beside the title. */
   readonly arg?: ReactNode;
-  /** Added line count chip (`+N`). */
   readonly added?: number;
-  /** Removed line count chip (`-N`). */
   readonly removed?: number;
-  /** Formatted duration string (e.g. `"1.2 s"`). */
   readonly duration?: string;
-  /** Semantic status glyph/tone for the tool execution state. */
   readonly status?: Tone;
-  /** Mark active running status dot with pulse (respects reduced motion). */
+  /** Pulses the status dot. */
   readonly running?: boolean;
   readonly badge?: ReactNode;
   readonly collapsible?: boolean;
@@ -46,10 +42,6 @@ export interface ToolCardFrameProps {
   readonly children?: ReactNode;
 }
 
-/**
- * Hairline-bordered tool card with structured header (icon, title, arg, `+add -del` chips,
- * duration, status glyph, collapse toggle) and `border-t border-border` body/footer dividers.
- */
 export function ToolCardFrame({
   icon = "tool",
   title,
@@ -178,7 +170,6 @@ export interface ApproveCardProps {
   readonly children?: ReactNode;
 }
 
-/** Structured approval card built on `ToolCardFrame` with Allow / Session / Deny action bar. */
 export function ApproveCard({
   title,
   target,

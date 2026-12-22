@@ -16,7 +16,6 @@ export interface GoalCommands {
   complete(): void;
 }
 
-/** Card of the session's goal: status, objective, budget, time, latest note and its buttons. */
 export function GoalCard({
   store,
   commands,

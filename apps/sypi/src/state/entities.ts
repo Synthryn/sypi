@@ -77,7 +77,6 @@ export interface ApprovalDiff {
 }
 
 /** What the runtime says it is being asked to allow; absent until the runtime reports it. */
-
 export interface ApprovalDetail {
   readonly tool: string;
   /** The exact arguments, one per line, as the runtime reports them. */

@@ -2,7 +2,6 @@ import { textTable } from "../text-table.ts";
 
 const UI = { tab: "Interface", group: "Session library" } as const;
 
-/** The words of the library page's toolbar and rows (same `library.*` settings). */
 export const LIBRARY_TOOLBAR_TEXT = textTable("library", UI, {
   markedAscii: [
     "[x]",

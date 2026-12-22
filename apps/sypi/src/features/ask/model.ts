@@ -41,7 +41,6 @@ export const sameQueue = (a: AskQueue, b: AskQueue): boolean =>
 export interface AskUi {
   /** The question this state belongs to; a different one resets it. */
   readonly askId: string | undefined;
-  /** The highlighted option. */
   readonly cursor: number;
   /** Indexes of the ticked options, ascending. */
   readonly chosen: readonly number[];
@@ -60,7 +59,7 @@ const BLANK: AskUi = {
 };
 
 /** The options the model recommends start ticked, and the first of them is highlighted. */
-export function initialUi(ask: AskEntity): AskUi {
+function initialUi(ask: AskEntity): AskUi {
   const chosen = ask.options.flatMap((option, index) =>
     ask.recommended.includes(option.label) ? [index] : [],
   );
@@ -75,7 +74,6 @@ export interface Asks {
   move(delta: number): void;
   /** Ticks (a multiple choice) or chooses (a single choice) option `index`; out of range does nothing. */
   pick(index: number): void;
-  /** Ticks or chooses the highlighted option. */
   pickCursor(): void;
   setText(text: string): void;
   /** Sends the answer; refused, with the reason, when nothing is chosen or typed. */

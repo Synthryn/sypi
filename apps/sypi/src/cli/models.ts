@@ -2,7 +2,6 @@ import { processIo, splitFlags, whereFrom, WHERE_FLAGS, type Io } from "./shared
 
 const USAGE = "usage: sypi --models [search]\n";
 
-/** `sypi --models [search]`: one signed-in model per line (`key`, name, context, efforts); returns the exit code. */
 export async function run(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(args, ["--state-directory", ...WHERE_FLAGS], []);
   if (typeof parsed === "string" || parsed.positional.length > 1) {

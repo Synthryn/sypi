@@ -15,7 +15,6 @@ export interface BadgeProps {
   readonly children: ReactNode;
 }
 
-/** Compact tinted status pill drawn with rounded ends on both pixel and cell routes. */
 export function Badge({
   tone = "muted",
   icon,
@@ -48,7 +47,6 @@ export interface StatusDotProps {
   readonly testId?: string;
 }
 
-/** Semantic status dot with ASCII fallback; static at idle and under reduced motion. */
 export function StatusDot({
   tone = "muted",
   pulse = false,

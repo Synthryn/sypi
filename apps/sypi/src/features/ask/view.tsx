@@ -32,7 +32,6 @@ interface KeyEvent {
   stopPropagation(): void;
 }
 
-/** The seconds clock of a countdown: re-reads the time every second while `active`. */
 function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -189,13 +188,7 @@ function AskCard({
   });
   const onFieldKey = (event: KeyEvent): void => {
     if (mentions.key(event)) return;
-    if (event.key === "Escape" && !text) {
-      event.preventDefault();
-      event.stopPropagation();
-      keys.current?.focus();
-      return;
-    }
-    if (event.key === "Tab" && !text) {
+    if ((event.key === "Escape" || event.key === "Tab") && !text) {
       event.preventDefault();
       event.stopPropagation();
       keys.current?.focus();

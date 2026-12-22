@@ -52,7 +52,6 @@ export function headerRows(lines: readonly HeaderLine[], width: number): HeaderL
   return lines.flatMap((line) => wrapRows(line.text, width).map((text) => ({ ...line, text })));
 }
 
-/** Draws `rows` one per row. */
 export function HeaderRows({ rows }: { readonly rows: readonly HeaderLine[] }): ReactElement {
   return (
     <>
@@ -68,7 +67,6 @@ export function HeaderRows({ rows }: { readonly rows: readonly HeaderLine[] }): 
 /** Rows the shell keeps around a full-screen page: its header and its status line. */
 export const SHELL_ROWS = 2;
 
-/** The keys a full-screen page reads while its field holds the focus. */
 export interface PageShellProps {
   readonly title: string;
   readonly hints: string;
@@ -109,7 +107,7 @@ export function PageShell(props: PageShellProps): ReactElement {
           {props.prompt !== undefined && <span className="text-accent">{props.prompt}</span>}
           <div className="flex-1" style={{ height: "1rem" }}>
             <TextArea
-              data-testid={"page-keys"}
+              data-testid="page-keys"
               key={editing ? "edit" : "keys"}
               ref={field}
               className={`h-full w-full text-ink ${editing ? "" : "caret-canvas"}`}

@@ -171,10 +171,10 @@ function Feed({
   );
 }
 
-/** The default `transcript` slot: the active session's messages, or the empty state. */
 /** One empty list, so a missing session selects the same value every time. */
 const NO_MESSAGES: readonly string[] = [];
 
+/** The default `transcript` slot: the active session's messages, or the empty state. */
 export function Transcript({
   client,
   app,

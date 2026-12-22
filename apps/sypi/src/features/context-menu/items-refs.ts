@@ -4,6 +4,7 @@ import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectToolCall } from "../../state/selectors.ts";
 import { codeBlocks } from "../transcript/code-blocks.ts";
+import { PANES_NVIM } from "../panes/model.ts";
 import { appendInline, mention } from "./draft.ts";
 import { codeEntries, codeLabel } from "./items-code.ts";
 import { openLink, scratchFile } from "./open.ts";
@@ -39,8 +40,6 @@ export interface RefDeps {
   /** Opens the save-to-file sheet for a code block. */
   readonly save: (target: CodeTarget) => void;
 }
-
-const EDITOR = "panes.nvim.open";
 
 /** What every target of one kind brings along: a card its message and file, a message its code, links and files. */
 export function deriveRefs(deps: RefDeps): readonly {
@@ -134,9 +133,10 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
       label: (target, { config }) => codeLabel(config.contextMenu.codeOpen, target.payload),
       async run(target) {
         // The editor pane belongs to the panes package, which may be off.
-        if (actions.get(EDITOR) === undefined) throw new Error(deps.config().contextMenu.noEditor);
+        if (actions.get(PANES_NVIM) === undefined)
+          throw new Error(deps.config().contextMenu.noEditor);
         const file = await scratchFile(target.payload.code, extensionFor(target.payload.language));
-        const result = await actions.run(EDITOR, file);
+        const result = await actions.run(PANES_NVIM, file);
         if (!result.ok) throw new Error(result.reason);
       },
     },
@@ -151,8 +151,9 @@ export function refEntries(deps: RefDeps): readonly MenuEntry[] {
         fill(config.contextMenu.pathOpen, { path: target.payload.path }),
       async run(target) {
         const { path: file, line } = target.payload;
-        if (actions.get(EDITOR) === undefined) throw new Error(deps.config().contextMenu.noEditor);
-        const result = await actions.run(EDITOR, line === undefined ? file : `${file}:${line}`);
+        if (actions.get(PANES_NVIM) === undefined)
+          throw new Error(deps.config().contextMenu.noEditor);
+        const result = await actions.run(PANES_NVIM, line === undefined ? file : `${file}:${line}`);
         if (!result.ok) throw new Error(result.reason);
       },
     },

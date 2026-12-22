@@ -329,7 +329,6 @@ const modelsCycleOrder = withEditor(
   }),
   { kind: "ordered", options: MODEL_ROLES },
 );
-/** The models chosen lately, latest first, kept between runs; not meant to be edited by hand. */
 export const modelsRecent = sensitive(
   textSetting({
     id: "models.recent",
@@ -372,7 +371,6 @@ export type ModelsExtraConfig = TextValues<typeof EXTRA_TEXT> &
   ModelsCustomFileConfig & {
     readonly providerOrder: readonly string[];
     readonly hidden: readonly string[];
-    /** Provider ids whose models are hidden and whose model lists are not requested. */
     readonly disabledProviders: readonly string[];
     /** Roles the cycle key walks; empty cycles the favourites or every model. */
     readonly cycleOrder: readonly ModelRole[];

@@ -30,7 +30,6 @@ export interface SpinnerProps {
   readonly testId?: string;
 }
 
-/** Braille spinner (ASCII `|/-\\` fallback) that freezes under reduced motion or when paused. */
 export function Spinner({
   tone = "muted",
   label = "Loading",
@@ -82,7 +81,6 @@ export interface ProgressBarProps {
   readonly testId?: string;
 }
 
-/** Cell-accurate progress bar built on SyTUI's `ProgressBar` and `BarTrack`. */
 export function ProgressBar({
   value,
   minValue = 0,

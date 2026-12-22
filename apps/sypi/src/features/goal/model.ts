@@ -53,7 +53,6 @@ export const metaText = (goal: GoalView, words: Words): string =>
     .filter((part) => part !== "")
     .join(" \u00b7 ");
 
-/** Which buttons the card offers for a status. */
 export function offered(status: GoalView["status"]): {
   readonly toggle?: "pause" | "resume";
   readonly complete: boolean;

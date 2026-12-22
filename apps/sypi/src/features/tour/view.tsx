@@ -31,7 +31,6 @@ interface Spot {
   readonly region?: TourRegion;
 }
 
-/** Where each callout points: the region it is about, so the card sits beside it. */
 const SPOTS: Readonly<Record<StepId, Spot>> = {
   welcome: { anchor: "center" },
   transcript: { anchor: "center", region: "transcript" },
@@ -58,7 +57,6 @@ const SPOTS: Readonly<Record<StepId, Spot>> = {
 const KEYS = { Escape: "close", s: "close", ArrowLeft: "back", b: "back" } as const;
 const FORWARD = new Set(["ArrowRight", "Enter", " ", "n"]);
 
-/** The guided tour: one callout at a time, beside the region it is about or centred when it cannot be. */
 export function TourView({
   tour,
   app,
@@ -186,7 +184,7 @@ export function TourView({
       <div className={`flex flex-row flex-wrap items-center justify-end ${gap}`}>
         <div style={{ width: "1rem", height: "1rem" }}>
           <TextArea
-            data-testid={"tour-keys"}
+            data-testid="tour-keys"
             ref={field}
             className="h-full w-full text-ink caret-surface"
             onKeyDown={onKeyDown}
@@ -220,7 +218,7 @@ export function TourView({
             >
               {rect !== null && (
                 <div
-                  className={`absolute border border-accent rounded-control`}
+                  className="absolute border border-accent rounded-control"
                   // A column is a `ch`; a `rem` is two columns wide and one row tall.
                   style={{
                     left: `${rect.column}ch`,

@@ -11,7 +11,6 @@ const targetOf = (io: Io, source: string): ExtensionTarget => {
   return existsSync(path) ? { kind: "path", path } : { kind: "catalog", id: source };
 };
 
-/** `sypi --plugin install <source>|list|remove <id>`: runs the app's plugin installer; returns the exit code. */
 export async function run(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(args, ["--state-directory", ...WHERE_FLAGS], []);
   const [verb, argument, ...extra] = typeof parsed === "string" ? [] : parsed.positional;

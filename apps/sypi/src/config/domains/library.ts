@@ -9,7 +9,7 @@ const UI = { tab: "Interface", group: "Session library" } as const;
 const LIBRARY_ORDERS = ["recent", "title"] as const;
 const LIBRARY_VIEWS = ["active", "archived", "all"] as const;
 const LIBRARY_SCOPES = ["profile", "all"] as const;
-export const LIBRARY_TITLES = ["model", "local", "off"] as const;
+const LIBRARY_TITLES = ["model", "local", "off"] as const;
 
 const LIBRARY_TEXT = textTable("library", UI, {
   title: ["Sessions", "Title", "Heading of the session library."],

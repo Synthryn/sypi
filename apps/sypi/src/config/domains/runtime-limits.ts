@@ -21,7 +21,7 @@ import {
 } from "./jobs.ts";
 import { turnGuardTuning } from "./turn-guards.ts";
 import { toolsTuning } from "./core-tools.ts";
-import { promptKnobsTuning } from "./prompt-knobs.ts";
+import { TOOL_NAMES, promptKnobsTuning } from "./prompt-knobs.ts";
 
 const knob = { tab: "Runtime", scopes: ["global"], hot: false } as const;
 const RESTART = " Read when the runtime starts.";
@@ -190,14 +190,14 @@ const searchExcludes = list(
   "Directories search skips",
   "Files and directories every workspace search leaves out, by name at any depth or relative path; the agent can add more per search. Emptying it lets search read version-control data.",
 );
-const TOOLS = "read|search|workspace_search|glob|edit|write|command|todo|wait";
+const TOOLS = TOOL_NAMES.join("|");
 const withholdTools = sensitive(
   textSetting({
     id: "runtime.withholdTools",
     default: "",
     empty: true,
     pattern: new RegExp(`^(?:${TOOLS})(?:,(?:${TOOLS}))*$`, "u"),
-    expect: `a comma-separated list of tools: ${TOOLS.split("|").join(", ")}`,
+    expect: `a comma-separated list of tools: ${TOOL_NAMES.join(", ")}`,
     description: `Tools the agent is never offered, whatever it is allowed; hiding command also hides wait.${RESTART}`,
     ui: { tab: knob.tab, group: "Tools", label: "Tools withheld" },
     scopes: knob.scopes,

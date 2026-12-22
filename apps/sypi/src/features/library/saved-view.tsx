@@ -7,7 +7,6 @@ import type { SavedView } from "./recorded.ts";
 export const previewRows = (view: SavedView): number =>
   view.previewing === undefined ? 0 : (view.previews[view.previewing]?.length ?? 1);
 
-/** The saved admission browser or the saved-message search results, `fit` rows of them. */
 export function SavedList({
   view,
   fit,

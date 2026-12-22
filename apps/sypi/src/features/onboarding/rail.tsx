@@ -28,17 +28,13 @@ const SHORT_LABELS: Readonly<Record<string, string>> = {
   done: "Done",
 };
 
-/** Short human label for a step id (used in the desktop step rail and narrow progress header). */
 export function stepRailLabel(id: string, text: Readonly<Record<string, string>>): string {
   const short = SHORT_LABELS[id];
   if (short !== undefined) return short;
   return text[`${id}Title`] ?? id;
 }
 
-/**
- * Wide-desktop left step rail (`>= 90` cols): a ringed number for the current step, an accent
- * check for finished ones (clickable to jump back) and a plain number for the ones ahead.
- */
+/** The wide-window step rail; finished steps can be clicked to jump back. */
 export function StepRail({
   steps,
   current,
@@ -106,7 +102,6 @@ export function StepRail({
   );
 }
 
-/** Narrow / phone progress header (`< 90` cols): `Step X of N` + `ProgressBar`. */
 export function NarrowProgress({
   step,
   total,
@@ -132,7 +127,6 @@ export function NarrowProgress({
   );
 }
 
-/** The Full wizard's top bar: the gem and step label on the left, Skip setup on the right. */
 export function FullHeader({
   tight,
   label,

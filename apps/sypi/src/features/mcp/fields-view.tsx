@@ -51,7 +51,6 @@ export function Headers({
   );
 }
 
-/** The per-server timeout and the choice of which tools the model may use. */
 export function Limits({
   mcp,
   form,
@@ -98,7 +97,6 @@ export function Limits({
   );
 }
 
-/** What a saved server adds to its card: header names with set state, its timeout, hidden tools. */
 export function Extras({ server }: { readonly server: McpServerView }): ReactElement {
   const { config } = useEnvironment();
   const labels = config.mcp;

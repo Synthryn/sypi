@@ -1,6 +1,5 @@
 import type { SettingsTabSpec } from "./settings-layout-types.ts";
 
-/** The Behaviour pages of the Settings sidebar. */
 export const BEHAVIOUR_TABS: readonly SettingsTabSpec[] = [
   {
     category: "Behaviour",

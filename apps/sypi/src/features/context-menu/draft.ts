@@ -2,14 +2,12 @@ import type { ActionRegistry } from "../../actions/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectDraft } from "../../state/selectors.ts";
 
-/** The prompt of the open session, if there is one. */
 function current(client: ClientStore): { readonly sessionId: string; readonly draft: string } {
   const sessionId = client.get().activeSessionId;
   if (sessionId === undefined) throw new Error("no session is open");
   return { sessionId, draft: selectDraft(client.get(), sessionId) };
 }
 
-/** Hands the focus to the prompt, if the composer is there to take it. */
 function focusComposer(actions: ActionRegistry): void {
   if (actions.get("composer.focus") !== undefined) void actions.run("composer.focus");
 }
@@ -21,7 +19,6 @@ export function appendToDraft(client: ClientStore, actions: ActionRegistry, text
   focusComposer(actions);
 }
 
-/** Replaces the prompt with `text`: an old message put back to be changed. */
 export function replaceDraft(client: ClientStore, actions: ActionRegistry, text: string): void {
   client.setDraft(current(client).sessionId, text);
   focusComposer(actions);

@@ -18,7 +18,6 @@ export interface Note {
   readonly note: string;
 }
 
-/** The note editor: the target, what is typed, and why the last try was refused. */
 export interface Editor {
   readonly sessionId: string;
   readonly target: Target;

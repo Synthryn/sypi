@@ -24,7 +24,6 @@ export interface SavedView {
   readonly selected: number;
   /** Continues the list; `undefined` at its end. */
   readonly next: string | undefined;
-  /** What was typed while searching. */
   readonly query: string;
   /** Metadata read so far, by admission; `null` where the runtime had none. Kept while browsing. */
   readonly previews: Readonly<Record<string, readonly string[] | null>>;

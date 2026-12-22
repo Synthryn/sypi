@@ -22,7 +22,6 @@ import type { ToolSwitches } from "./tool-switches.ts";
 import { ToolsCard } from "./tools-card.tsx";
 import { UnattendedCard } from "./unattended.tsx";
 
-/** One permission entry: what it allows, where, its status and source; revoke while it is in effect. */
 export function GrantCard({
   grant,
   onRevoke,
@@ -71,7 +70,6 @@ export function GrantCard({
   );
 }
 
-/** The permissions in effect for a profile, newest listing from the runtime, with revoke. */
 export function GrantsManager({
   grants,
   tools,

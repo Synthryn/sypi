@@ -43,7 +43,6 @@ function Body({ part }: { readonly part: Part }): ReactElement {
   );
 }
 
-/** A group of segments joined by `separator`, or as chips when `statusline.chips` is on. */
 function Group({
   parts,
   separator,

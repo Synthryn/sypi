@@ -202,7 +202,6 @@ export type ExplorerConfig = TextValues<typeof TEXT> & {
   readonly sidebar: boolean;
   readonly showHidden: boolean;
   readonly respectGitignore: boolean;
-  /** The ignore patterns, split from the comma-separated setting. */
   readonly ignore: readonly string[];
   readonly sort: (typeof EXPLORER_SORTS)[number];
   readonly foldersFirst: boolean;

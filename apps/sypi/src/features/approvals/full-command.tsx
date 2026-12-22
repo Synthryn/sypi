@@ -113,7 +113,6 @@ export function FullAnswers({
   choices,
   chords,
   narrow,
-  size,
   more,
   approvals,
   approvalId,
@@ -121,7 +120,6 @@ export function FullAnswers({
   readonly choices: readonly ApprovalChoice[];
   readonly chords: ReadonlyMap<string, readonly string[]>;
   readonly narrow: boolean;
-  readonly size: "compact";
   readonly more: readonly MoreItem[];
   readonly approvals: Approvals;
   readonly approvalId: string;
@@ -144,18 +142,17 @@ export function FullAnswers({
             }
             variant={choice === "once" ? "primary" : choice === "deny" ? "quiet" : "secondary"}
             {...(choice === "deny" ? { className: "text-danger" } : {})}
-            size={size}
+            size="compact"
             iconOnly={false}
             onPress={() => void approvals.decide(approvalId, choice)}
           />
         );
       })}
-      <MoreMenu items={more} approvals={approvals} size={size} />
+      <MoreMenu items={more} approvals={approvals} />
     </>
   );
 }
 
-/** The fold button under a long argument list: "Show all" while clipped, "Fold" once open. */
 export function DetailToggle({
   open,
   onPress,

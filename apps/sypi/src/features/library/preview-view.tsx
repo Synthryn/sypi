@@ -5,7 +5,6 @@ import { EmptyState, Loading, gapY, px } from "../../ui/index.ts";
 import { deriveTitle } from "./auto-title.ts";
 import type { SessionPreview } from "./preview.ts";
 
-/** The last messages of the selected session, beside or below the list. */
 export function SessionPreviewPane({
   session,
   preview,

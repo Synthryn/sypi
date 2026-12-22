@@ -44,8 +44,6 @@ const privacyOffline = sensitive(
 
 export const PRIVACY_SETTINGS = [...Object.values(PRIVACY_TEXT), sessionPrivate, privacyOffline];
 
-export const privacyDefinitions = { private: sessionPrivate, offline: privacyOffline };
-
 export type PrivacyConfig = TextValues<typeof PRIVACY_TEXT> & {
   readonly private: boolean;
   readonly offline: boolean;

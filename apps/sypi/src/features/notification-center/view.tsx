@@ -2,7 +2,7 @@ import { useState, type ReactElement } from "react";
 import { useRenderContext } from "sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { useStore } from "../../state/store.ts";
-import { type Store } from "../../state/create-store.ts";
+import type { Store } from "../../state/create-store.ts";
 import { Prose } from "../../text/prose.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { ToastTone } from "../toasts/hub.ts";
@@ -94,7 +94,6 @@ function Row({
   );
 }
 
-/** The notification center: the history by day, with filters, search and the carried actions. */
 export function CenterPanel(props: PanelProps): ReactElement {
   const { config } = useEnvironment();
   const words = config.center;

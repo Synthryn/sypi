@@ -41,7 +41,6 @@ function Field({
   readonly inSheet: RefObject<boolean>;
   /** A new value forces a new input: how a masked field keeps the caret at its end after each edit. */
   readonly remount?: number;
-  /** Enter in the field. */
   readonly onSubmit: () => void;
   readonly placeholder?: string;
 }): ReactElement {
@@ -70,7 +69,6 @@ function Field({
   );
 }
 
-/** The sign-in sheet: the provider list, then the form, the waiting screen or the result. */
 export function LoginView({ login }: { readonly login: Login }): ReactElement | null {
   const { config, theme } = useEnvironment();
   const text = config.models;
@@ -353,18 +351,16 @@ export function LoginView({ login }: { readonly login: Login }): ReactElement | 
             {flow === "device-code" || flow === "agent" ? (
               state.busy && <span className="text-subtle">{text.waiting}</span>
             ) : (
-              <>
-                <Field
-                  inSheet={inSheet}
-                  autoFocus
-                  testId="login-field-code"
-                  label={text.pasteLabel}
-                  placeholder={text.pastePlaceholder}
-                  value={state.code}
-                  onChange={(value) => login.setField("code", value)}
-                  onSubmit={() => void login.finish()}
-                />
-              </>
+              <Field
+                inSheet={inSheet}
+                autoFocus
+                testId="login-field-code"
+                label={text.pasteLabel}
+                placeholder={text.pastePlaceholder}
+                value={state.code}
+                onChange={(value) => login.setField("code", value)}
+                onSubmit={() => void login.finish()}
+              />
             )}
             <div className={`flex flex-row ${gap}`}>
               {flow !== "device-code" &&

@@ -4,7 +4,6 @@ import type { Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 import type { Library, LibraryState } from "./types.ts";
 
-/** Deleting sessions from the library: what is asked, what is refused, and what is removed one by one. */
 export function createDeletion(deps: {
   readonly state: Store<LibraryState>;
   readonly config: () => LibraryConfig;
@@ -55,7 +54,6 @@ export function createDeletion(deps: {
     deps.reselect();
   }
 
-  /** Whether deleting is offered here; says why when it is not. */
   function allowed(): boolean {
     const ui = deps.config();
     if (!ui.allowDelete || state.get().deleting !== undefined) return false;

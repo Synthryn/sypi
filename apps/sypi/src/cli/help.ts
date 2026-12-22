@@ -3,13 +3,10 @@ import { FLAGS, SECTIONS, type FlagSpec } from "./table.ts";
 import { UsageError } from "./usage.ts";
 
 export interface HelpLook {
-  /** Columns to wrap to. */
   readonly width: number;
-  /** Bold headings, accent flags, dim defaults. */
   readonly color: boolean;
 }
 
-/** The look for this process: its terminal width, colour only on a terminal and never under NO_COLOR. */
 export function lookOfProcess(): HelpLook {
   const columns = process.stdout.columns;
   return {
@@ -50,7 +47,6 @@ export const EXAMPLES: readonly Example[] = [
   { argv: ["--", "--literal", "dash", "prompt"], note: "A prompt that starts with dashes." },
 ];
 
-/** What a help line needs of a flag; a table flag and a mode's own flag both fit. */
 type Described = Pick<
   FlagSpec,
   | "flag"
@@ -65,7 +61,6 @@ type Described = Pick<
   | "setting"
 >;
 
-/** The flags only this mode takes, then the table flags it accepts. */
 export function modeFlags(spec: FlagSpec): Described[] {
   const mode = spec.mode;
   if (mode === undefined) return [];
@@ -76,7 +71,7 @@ export function modeFlags(spec: FlagSpec): Described[] {
 }
 
 /** `-h, --help[=flag]`, `--model <model>`, `--[no-]private`. */
-export function flagLabel(spec: Described): string {
+function flagLabel(spec: Described): string {
   const value =
     spec.value === undefined
       ? ""
@@ -88,7 +83,6 @@ export function flagLabel(spec: Described): string {
   return `${spec.short === undefined ? "" : `${spec.short}, `}${name}${alias}${value}`;
 }
 
-/** Breaks `text` at spaces into lines of at most `width` columns; a word longer than that is cut. */
 function wrap(text: string, width: number): string[] {
   const lines: string[] = [];
   let line = "";
@@ -147,12 +141,10 @@ class Page {
     });
   }
 
-  /** Usage lines wrapped with a hanging indent so a long one stays readable. */
   usage(lines: readonly string[]): void {
     for (const line of lines) this.text(line, 2, 4);
   }
 
-  /** One flag: label, then summary on the same line when it fits, else beneath; default and setting dim below. */
   flag(spec: Described, column: number, indent = 0): void {
     const label = `${" ".repeat(indent)}${flagLabel(spec)}`;
     const summary = spec.headless === true ? `${spec.summary} (with --print)` : spec.summary;
@@ -187,7 +179,6 @@ class Page {
 const visible = (id: string): FlagSpec[] =>
   FLAGS.filter((spec) => spec.section === id && spec.hidden !== true);
 
-/** Width of the label column: the longest label that still leaves room for a description, at most 30. */
 const columnOf = (specs: readonly Described[], width: number, indent = 0): number =>
   Math.min(
     30,
@@ -260,7 +251,6 @@ function oneFlag(spec: FlagSpec, look: HelpLook): string {
   return page.toString();
 }
 
-/** What `sypi --<mode> --help` prints: the mode's summary, usage and own flags. */
 export function modeHelp(spec: FlagSpec, look: HelpLook): string {
   const page = new Page(look);
   page.text(spec.summary, 0);
@@ -296,11 +286,7 @@ function unknownTopic(topic: string): UsageError {
   );
 }
 
-/**
- * The text of `sypi --help`, built from the command-line table. `topic` is a section id
- * (`model`), a flag (`--gc`, or `gc` when no section has that name). Throws a `UsageError` for
- * anything else.
- */
+/** `topic` is a section id or a flag, with or without `--`; anything else throws a `UsageError`. */
 export function helpText(version: string, look: HelpLook, topic?: string): string {
   if (topic === undefined || topic === "") return overview(version, look);
   if (!topic.startsWith("--") && SECTIONS.some((entry) => entry.id === topic)) {

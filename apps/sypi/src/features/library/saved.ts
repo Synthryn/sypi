@@ -11,7 +11,6 @@ import { fill } from "../../text/template.ts";
 const NONE = "this runtime keeps no saved admissions";
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** What the saved views need of the library around them. */
 export interface SavedContext {
   readonly view: () => SavedView | undefined;
   readonly set: (view: SavedView | undefined) => void;
@@ -99,19 +98,16 @@ export function createSaved(ctx: SavedContext) {
   };
 
   return {
-    /** Lists the saved admissions of the selected session. */
     async admissions(): Promise<void> {
       const session = ctx.selectedSession();
       if (session === undefined) return;
       ctx.set(emptyView("admissions", session.id, session.title ?? ctx.config().untitled));
       await read(undefined);
     },
-    /** Starts the saved-message search with an empty query. */
     startSearch(): void {
       ticket++;
       ctx.set(emptyView("messages", "", ""));
     },
-    /** The search words changed; shows what matches them. */
     async setQuery(query: string): Promise<void> {
       patch({ query, status: "ready", notice: undefined });
       ticket++;
@@ -130,7 +126,6 @@ export function createSaved(ctx: SavedContext) {
       }
       patch({ selected: Math.min(view.items.length - 1, Math.max(0, target)) });
     },
-    /** Reads the next page, selecting its first item. */
     async more(): Promise<void> {
       const view = ctx.view();
       if (view?.next === undefined) return;
@@ -166,7 +161,6 @@ export function createSaved(ctx: SavedContext) {
         patch({ notice: reason(error) });
       }
     },
-    /** Opens the selected item's admission; the library closes when it opened. */
     async open(): Promise<ControlResult> {
       const item = current();
       const view = ctx.view();

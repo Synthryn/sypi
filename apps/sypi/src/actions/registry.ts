@@ -4,16 +4,13 @@ export type ActionResult =
   | { readonly ok: true; readonly message?: string }
   | { readonly ok: false; readonly reason: string };
 
-/** What `when` may look at; the shell fills it in. Everything is optional so tests stay small. */
 export interface ActionContext {
   readonly activeSessionId?: string | undefined;
   readonly overlayOpen?: boolean;
   readonly running?: boolean;
-  /** An approval of the active session is waiting for an answer. */
   readonly approvalPending?: boolean;
 }
 
-/** A named operation. Keyboard, palette and slash entry points all run through the registry. */
 export interface ActionSpec extends ActionMeta {
   readonly run: (
     argument?: string,
@@ -21,10 +18,8 @@ export interface ActionSpec extends ActionMeta {
   ) => ActionResult | void | Promise<ActionResult | void>;
 }
 
-/** Everything about an action except what it does; enough to build keymaps, menus and completion. */
 export interface ActionMeta {
   readonly id: string;
-  /** Palette label. */
   readonly title: string;
   /** A line under the palette label saying more; plugin commands put their description here. */
   readonly subtitle?: string;
@@ -71,9 +66,7 @@ export interface ActionRegistry {
    */
   hold(source: Promise<unknown>): void;
   settled(): Promise<void>;
-  /** True while a held source has not finished. */
   loading(): boolean;
-  /** Remove every action a plugin registered; returns how many went. */
   unregisterOwner(owner: ActionOwner): number;
   /** Give each listed action the chords of a changed key setting; ids that are not registered are skipped. */
   rekey(keys: ReadonlyMap<string, readonly string[]>): void;

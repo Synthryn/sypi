@@ -183,7 +183,6 @@ export {
   transcriptUserLabel,
 };
 
-/** The composer rows in the order the Settings page shows them; the rest follow. */
 const COMPOSER_LEAD = [
   composer.composerMarker,
   composer.composerBorder,
@@ -192,7 +191,6 @@ const COMPOSER_LEAD = [
 ];
 const COMPOSER_LEAD_SET: ReadonlySet<unknown> = new Set(COMPOSER_LEAD);
 
-/** Every setting the client knows. A domain adds its definitions here. */
 export const SETTINGS = createRegistry(
   arrangeSettings([
     themeId,

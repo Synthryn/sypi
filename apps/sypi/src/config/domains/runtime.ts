@@ -42,7 +42,6 @@ export const actionsCommands = overrideTable(
   'Renames, aliases or hides an action: [actions.commands."session.new"] rename = "fresh".',
 );
 
-/** The two tables as the action catalog reads them. */
 export function actionOverrides(
   keymap: Record<string, unknown>,
   commands: Record<string, unknown>,

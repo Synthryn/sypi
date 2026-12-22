@@ -12,7 +12,7 @@ import {
 
 /** How the model states an edit: the whole file, a unified diff, line-anchored edits, search/replace blocks, or a patch set over several files. */
 export const EDIT_FORMATS = ["whole", "patch", "hashline", "replace", "patchset"] as const;
-export const GENERATED_KINDS = ["none", "lockfiles", "headers", "both"] as const;
+const GENERATED_KINDS = ["none", "lockfiles", "headers", "both"] as const;
 export type EditFormat = (typeof EDIT_FORMATS)[number];
 
 type FormatTable = Readonly<Record<string, EditFormat>>;
@@ -50,7 +50,7 @@ export const editsModelFormats = objectSetting<FormatTable>({
   parse: parseTable,
 });
 
-export const editsReadLineNumbers = boolSetting({
+const editsReadLineNumbers = boolSetting({
   id: "edits.readLineNumbers",
   default: false,
   description:
@@ -58,7 +58,7 @@ export const editsReadLineNumbers = boolSetting({
   ui: ui("Reading"),
 });
 
-export const editsFormats = withEditor(
+const editsFormats = withEditor(
   textSetting({
     id: "edits.formats",
     default: EDIT_FORMATS.join(","),
@@ -71,7 +71,7 @@ export const editsFormats = withEditor(
   { kind: "ordered", options: EDIT_FORMATS },
 );
 
-export const editsFuzzy = sensitive(
+const editsFuzzy = sensitive(
   boolSetting({
     id: "edits.fuzzy",
     default: true,
@@ -80,7 +80,7 @@ export const editsFuzzy = sensitive(
     ui: ui("Fuzzy matching"),
   }),
 );
-export const editsFuzzyThreshold = sensitive(
+const editsFuzzyThreshold = sensitive(
   intSetting({
     id: "edits.fuzzyThreshold",
     default: 95,
@@ -91,7 +91,7 @@ export const editsFuzzyThreshold = sensitive(
     ui: ui("Fuzzy threshold (%)"),
   }),
 );
-export const editsRequireRead = sensitive(
+const editsRequireRead = sensitive(
   boolSetting({
     id: "edits.requireRead",
     default: true,

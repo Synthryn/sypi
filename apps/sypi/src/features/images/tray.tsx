@@ -46,7 +46,6 @@ function Chip({
   );
 }
 
-/** The default of the `composer.attachments` slot: a chip with a thumbnail for each image of the next prompt. */
 export function AttachmentTray({
   client,
   intake,

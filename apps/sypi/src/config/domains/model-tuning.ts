@@ -249,10 +249,7 @@ export const modelTiers = sensitive(
   }),
 );
 
-/**
- * The service-tier settings the model page offers beside a model: one row per provider that has
- * one. A new tier setting is one more entry here and shows wherever its provider's model is chosen.
- */
+/** One row per provider with a service-tier setting, shown beside its models in the picker. */
 export interface TierControl {
   /** The picker's provider id the control belongs to. */
   readonly provider: string;
@@ -327,9 +324,7 @@ export const MODEL_TUNING_SETTINGS: readonly SettingDefinition[] = [
 
 export interface ModelTuningConfig {
   readonly effortDefault: "auto" | "default" | EffortLevel;
-  /** The highest level `auto` may choose. */
   readonly effortAutoCeiling: EffortLevel;
-  /** How long the `auto` judge may take, in milliseconds. */
   readonly effortAutoTimeoutMs: number;
   readonly effortBudgets: Readonly<Partial<Record<EffortLevel, number>>>;
   /** What the runtime lays over model requests; nothing set sends nothing. */

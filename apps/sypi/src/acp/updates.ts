@@ -4,7 +4,6 @@ import { pluginCommands } from "../headless/plugin-commands.ts";
 
 type Update = (sessionId: string, body: Record<string, unknown>) => void;
 
-/** The commands packages offer, as ACP lists them (`/name` in the editor's prompt box). */
 export function availableCommands(session: RuntimeSession): Record<string, unknown> {
   return {
     sessionUpdate: "available_commands_update",
@@ -16,9 +15,8 @@ export function availableCommands(session: RuntimeSession): Record<string, unkno
 }
 
 /**
- * Sends what the editor shows of the context window and spend, read after a run, then ends the
- * turn. ACP answers a prompt only after its updates, and the editor may close the moment it is
- * answered, so no read is left out on a closing connection. An unreadable usage is left out.
+ * ACP answers a prompt only after its updates, and the editor may close once answered, so usage is
+ * read and sent before the turn ends. An unreadable usage is left out.
  */
 export function sendUsageThen(
   session: RuntimeSession,
@@ -51,10 +49,6 @@ async function usageUpdate(session: RuntimeSession): Promise<Record<string, unkn
   };
 }
 
-/**
- * Tells the editor what changes outside a prompt: the commands packages offer, and the title of
- * the session it is showing. Returns the unsubscribe.
- */
 export function watchSessionInfo(
   session: RuntimeSession,
   client: ClientStore,

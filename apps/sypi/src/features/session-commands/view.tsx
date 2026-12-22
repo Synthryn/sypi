@@ -17,27 +17,24 @@ function useRun(actions: ActionRegistry): (id: SessionActionId) => void {
 function Button({
   testId,
   label,
-  tone,
+  primary = false,
   onClick,
 }: {
   testId: string;
   label: string;
-  tone: string;
+  primary?: boolean;
   onClick: () => void;
 }): ReactElement {
   return (
     <KitButton
       testId={testId}
       label={label}
-      variant={tone === PRIMARY ? "primary" : "secondary"}
+      variant={primary ? "primary" : "secondary"}
       iconOnly={false}
       onPress={onClick}
     />
   );
 }
-
-const PRIMARY = "bg-accent text-on-accent";
-const SECONDARY = "bg-raised text-ink";
 
 function MovePanel({ commands, actions }: Props): ReactElement | null {
   const { theme, config } = useEnvironment();
@@ -61,7 +58,6 @@ function MovePanel({ commands, actions }: Props): ReactElement | null {
         <Button
           testId="session-cd-stay"
           label={settings.cancelLabel}
-          tone={SECONDARY}
           onClick={() => run(SESSION_ACTIONS.cdCancel)}
         />
       </div>
@@ -82,13 +78,12 @@ function MovePanel({ commands, actions }: Props): ReactElement | null {
         <Button
           testId="session-cd-confirm"
           label={settings.confirmLabel}
-          tone={PRIMARY}
+          primary
           onClick={() => run(SESSION_ACTIONS.cdConfirm)}
         />
         <Button
           testId="session-cd-stay"
           label={settings.cancelLabel}
-          tone={SECONDARY}
           onClick={() => run(SESSION_ACTIONS.cdCancel)}
         />
       </div>
@@ -117,7 +112,6 @@ function ClearPanel({ commands, actions }: Props): ReactElement | null {
         <Button
           testId="session-clear-keep"
           label={words.clearCancelLabel}
-          tone={SECONDARY}
           onClick={() => run(SESSION_ACTIONS.clearCancel)}
         />
       </div>
@@ -134,13 +128,12 @@ function ClearPanel({ commands, actions }: Props): ReactElement | null {
         <Button
           testId="session-clear-confirm"
           label={words.clearConfirmLabel}
-          tone={PRIMARY}
+          primary
           onClick={() => run(SESSION_ACTIONS.clearConfirm)}
         />
         <Button
           testId="session-clear-keep"
           label={words.clearCancelLabel}
-          tone={SECONDARY}
           onClick={() => run(SESSION_ACTIONS.clearCancel)}
         />
       </div>
@@ -170,13 +163,11 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
           <Button
             testId="session-compact-cancel"
             label={labels.cancel}
-            tone={SECONDARY}
             onClick={() => run(SESSION_ACTIONS.compactCancel)}
           />
           <Button
             testId="session-compact-handoff"
             label={handoff}
-            tone={SECONDARY}
             onClick={() => void actions.run(SESSION_HANDOFF)}
           />
         </div>
@@ -190,19 +181,17 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
           <Button
             testId="session-compact-allow"
             label={labels.allow}
-            tone={PRIMARY}
+            primary
             onClick={() => run(SESSION_ACTIONS.compactAllow)}
           />
           <Button
             testId="session-compact-decline"
             label={labels.decline}
-            tone={SECONDARY}
             onClick={() => run(SESSION_ACTIONS.compactDecline)}
           />
           <Button
             testId="session-compact-handoff"
             label={handoff}
-            tone={SECONDARY}
             onClick={() => void actions.run(SESSION_HANDOFF)}
           />
         </div>
@@ -214,7 +203,6 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
           <Button
             testId="session-compact-handoff"
             label={handoff}
-            tone={SECONDARY}
             onClick={() => void actions.run(SESSION_HANDOFF)}
           />
         </div>
@@ -255,7 +243,6 @@ function SidePanel({ commands, actions }: Props): ReactElement | null {
           <Button
             testId="session-side-stop"
             label={settings.stop}
-            tone={SECONDARY}
             onClick={() => run(SESSION_ACTIONS.sideStop)}
           />
         )}
@@ -263,14 +250,12 @@ function SidePanel({ commands, actions }: Props): ReactElement | null {
           <Button
             testId="session-side-steer"
             label={settings.steer}
-            tone={SECONDARY}
             onClick={() => run(SESSION_ACTIONS.sideSteer)}
           />
         )}
         <Button
           testId="session-side-dismiss"
           label={settings.dismiss}
-          tone={SECONDARY}
           onClick={() => run(SESSION_ACTIONS.sideDismiss)}
         />
       </div>

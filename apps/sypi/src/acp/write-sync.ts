@@ -7,13 +7,11 @@ import { placeOf } from "./mapping.ts";
 
 const MAX_BYTES = 1024 * 1024;
 
-/** What the editor can do with files: `read` gives its buffer, `write` replaces it. */
 export interface EditorFiles {
   readonly read: (path: string) => Promise<string>;
   readonly write: (path: string, content: string) => Promise<void>;
 }
 
-/** The editor's file methods for the session `sessionId()` names, over `peer`. */
 export function peerFiles(peer: RpcPeer, sessionId: () => string | undefined): EditorFiles {
   return {
     read: async (path) => {
@@ -50,13 +48,9 @@ async function bufferOf(path: string, editor: EditorFiles): Promise<string | nul
 }
 
 /**
- * Pushes what the runtime wrote to the editor, so an open buffer shows it. The runtime stays the
- * author: it has already written the file (behind its own approval) and this only tells the editor.
- * The buffer is replaced only when it still holds what the file held before the write or already
- * holds the new text; a buffer with edits of its own is left alone, never overwritten. The check
- * and the write are two editor calls, so an edit typed between the last read and the write can
- * still be lost; the protocol has no compare-and-set.
- * Returns whether the editor was written to.
+ * Tells the editor what the runtime already wrote. A buffer with edits of its own is never
+ * overwritten, though one typed between the last read and the write is lost: the protocol has no
+ * compare-and-set. Returns whether the editor was written to.
  */
 export async function syncWrite(
   path: string,
@@ -78,9 +72,8 @@ export async function syncWrite(
 }
 
 /**
- * Keeps the file of each write or edit call as it was when the runtime asked to approve the change
- * (the arguments of a call are known to the editor only then), and syncs it to the editor once the
- * call is done. A change made without asking is never synced: there is no earlier text to compare.
+ * Snapshots a file when its change is put up for approval and syncs it once the call is done. A
+ * change made without asking has no earlier text to compare, so it is never synced.
  */
 export function writeSyncer(client: ClientStore, workspace: string, editor: EditorFiles) {
   const before = new Map<string, { path: string; text: string | null }>();
@@ -99,7 +92,6 @@ export function writeSyncer(client: ClientStore, workspace: string, editor: Edit
       before.delete(event.id);
       if (was !== undefined && event.status === "done") await syncWrite(was.path, was.text, editor);
     },
-    /** Forgets the files of calls that never finished (the run was stopped or cancelled). */
     clear(): void {
       before.clear();
     },

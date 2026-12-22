@@ -21,7 +21,6 @@ export function WrittenRows({ children }: { readonly children: ReactNode }): Rea
 const DRAWABLE_BYTES = 1024 * 1024;
 const DRAWABLE_TYPES = ["image/png", "image/jpeg"];
 
-/** The box of `columns` x `rows` cells that holds a picture of `width` x `height` pixels within the limits. */
 export function fitBox(
   image: Pick<ImageData, "width" | "height">,
   limits: { readonly columns: number; readonly rows: number; readonly ratio: number },
@@ -38,7 +37,6 @@ export function fitBox(
   };
 }
 
-/** Why a graphics terminal does not draw `image`; `undefined` when it does. */
 export function undrawable(image: ImageData, t: ImagesConfig): string | undefined {
   if (!DRAWABLE_TYPES.includes(image.mimeType)) return t.whyFormat;
   if (image.bytes > DRAWABLE_BYTES) return fill(t.whySize, { limit: formatSize(DRAWABLE_BYTES) });
@@ -48,7 +46,6 @@ export function undrawable(image: ImageData, t: ImagesConfig): string | undefine
 const dimension = (value: number | undefined, t: ImagesConfig): string =>
   value === undefined ? t.unknownSize : String(value);
 
-/** The card drawn where a picture cannot be: name, size and a button to open it. */
 export function PlaceholderCard({
   image,
   path,

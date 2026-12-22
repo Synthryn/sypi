@@ -44,7 +44,6 @@ type Item =
 const SLICE = 3;
 const SLICE_GRAPHICS = 12;
 
-/** The full-screen Settings page: top toolbar, categorized sidebar, search, previews, explicit Save. */
 export function SettingsView({
   page,
   panels,
@@ -66,10 +65,10 @@ export function SettingsView({
   const field = useRef<DirectHandle>(null);
   // Editing moves the keys and the focus to the field the selected row opens in place.
   const search = useRef<DirectHandle>(null);
-  // Stable: the rows read it from context and must not redraw on every keystroke.
   // The search field sits in the list and leaves it when scrolled away: a hidden twin then keeps the keys.
   const sink = useRef<DirectHandle>(null);
   const [searchHere, setSearchHere] = useState(true);
+  // Stable: the rows read it from context and must not redraw on every keystroke.
   const refocus = useCallback(() => (field.current ?? search.current ?? sink.current)?.focus(), []);
   const searchMounted = useCallback(
     (mounted: boolean) => {
@@ -78,9 +77,7 @@ export function SettingsView({
     },
     [refocus],
   );
-  // The field is rebuilt when boxes change how they draw (ASCII mode turns round caps square): focus follows it.
   const cells = useCellCorners();
-  // The page took the composer's place: the field takes its focus, again after each mode switch.
   // A search that matches more than the last one rebuilds the list, so no window sized for a short list is stretched over a long one.
   const widened = useRef({ query: state.query, count: 0, generation: 0 });
   if (widened.current.query !== state.query) {
@@ -89,6 +86,7 @@ export function SettingsView({
   }
   widened.current.count = list.length;
   const feedKey = `${state.tab}:${widened.current.generation}`;
+  // The field is rebuilt when boxes change how they draw (ASCII mode squares round caps) and focus follows it.
   useEffect(() => refocus(), [editing, refocus, cells, feedKey, searchHere]);
   const section = useRef<DirectHandle>(null);
   const sectionFocus = useFocusManagerRef(section);

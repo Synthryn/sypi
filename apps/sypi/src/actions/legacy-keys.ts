@@ -23,6 +23,5 @@ export function legacySends(chord: string): boolean {
   return /^[a-z]$/u.test(key) && !shift && !CONTROL_ALIASES.includes(key);
 }
 
-/** The keys the current terminal can send, in their order: all of them once enhanced keys are on. */
 export const sendableKeys = (keys: readonly string[], enhanced: boolean): readonly string[] =>
   enhanced ? keys : keys.filter(legacySends);

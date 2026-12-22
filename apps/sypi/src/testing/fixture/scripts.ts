@@ -228,8 +228,8 @@ const cancellation: FixtureScript = {
   },
 };
 
-/** One long answer at 100 words per second (the performance budgets' streaming rate), about 20 s. */
-export const STREAM_WORDS = 2000;
+/** About 20 s at 100 words per second. */
+const STREAM_WORDS = 2000;
 
 const stream: FixtureScript = {
   async run(turn) {
@@ -238,7 +238,6 @@ const stream: FixtureScript = {
   },
 };
 
-/** The model asks three questions (single, multiple, free text); each answers itself if left alone. */
 const QUESTION_TIMEOUT_MS = 120_000;
 
 const asking: FixtureScript = {
@@ -276,7 +275,6 @@ const asking: FixtureScript = {
   },
 };
 
-/** The model starts a build and a watcher in the background, carries on, and one job ends while the other keeps running. */
 const jobs: FixtureScript = {
   async run(turn) {
     turn.begin("Build the project and keep the tests running.");

@@ -113,7 +113,6 @@ function readLink(text: string): Link | undefined {
     }
     const tail = match[1] ? (HEADS[match[1] as keyof typeof HEADS] ?? "none") : "none";
     const head = HEADS[(match[3] ?? "") as keyof typeof HEADS] ?? "none";
-    // Bare dashes with no head: a plain line.
     return {
       line: form.line,
       head: form.line === "invisible" ? "none" : head,

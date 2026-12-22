@@ -4,7 +4,6 @@ import { labelSettings } from "./label-table.ts";
 
 const ui = { tab: "Plugins", group: "Plugin bundles" } as const;
 
-/** Folders that hold bundles: each subfolder with a `.claude-plugin/plugin.json`, or a `marketplace.json` listing them. */
 export const pluginBundleDirectories = sensitive(
   objectSetting<readonly string[]>({
     id: "pluginBundles.directories",

@@ -20,19 +20,11 @@ export function listRows(value: unknown, options: readonly string[]): ListRow[] 
 }
 
 /** The text with the id turned on (last place) or off. */
-export function toggled(value: unknown, options: readonly string[], id: string): string {
-  const rows = listRows(value, options);
-  const row = rows.find((r) => r.id === id);
-  if (row === undefined)
-    return rows
-      .filter((r) => r.on)
-      .map((r) => r.id)
-      .join(",");
-  return rows
+export const toggled = (value: unknown, options: readonly string[], id: string): string =>
+  listRows(value, options)
     .filter((r) => (r.id === id ? !r.on : r.on))
     .map((r) => r.id)
     .join(",");
-}
 
 /** The text with a listed id one place earlier (-1) or later (1); an unlisted id changes nothing. */
 export function moved(

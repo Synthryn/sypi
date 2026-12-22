@@ -12,14 +12,11 @@ import type { Library } from "./types.ts";
 
 const ASCII_ONLY = /^[\x20-\x7e]*$/u;
 
-/** A rounded square 14 canvas pixels wide in the 16-pixel (two columns, one row) canvas, as the mock's row box. */
+/** A rounded square 14 pixels wide, drawn in a 16-pixel (two columns, one row) canvas. */
 const BOX = "M4 1 L12 1 Q15 1 15 4 L15 12 Q15 15 12 15 L4 15 Q1 15 1 12 L1 4 Q1 1 4 1 Z";
 const TICK = "M4.5 8.2 L7 10.7 L11.5 5.5";
 
-/**
- * Pixels where the terminal draws them (a full-size box, three dots, both mid-row like the mock's); the
- * pack's glyph on cells and in strict ASCII.
- */
+/** Pixels where the terminal draws them (box and dots mid-row); the glyph on cells and in ASCII. */
 function Pixels({
   alt,
   shapes,
@@ -84,7 +81,6 @@ export const LibraryRow = memo(function LibraryRow({
   readonly roomy: boolean;
   /** A hairline splits the rows instead of a blank row. */
   readonly hairline: boolean;
-  /** The session is the one open now. */
   readonly current: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
@@ -192,7 +188,6 @@ export const LibraryRow = memo(function LibraryRow({
   );
 });
 
-/** The header drawn over the first session of a group when the library is grouped by worktree. */
 export function GroupHeader({ text }: { readonly text: string | undefined }): ReactElement | null {
   const { theme } = useEnvironment();
   return text === undefined ? null : (

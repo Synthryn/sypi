@@ -23,10 +23,7 @@ export interface ChromeButtonProps {
   readonly ariaLabel?: string;
 }
 
-/**
- * The mock's chrome secondary button (header Commands, sidebar New session): a raised fill in a
- * hairline outline, hover lifts it to `mist`, icon + label + optional key cap.
- */
+/** The chrome's secondary button (header Commands, sidebar New session). */
 export function ChromeButton(props: ChromeButtonProps): ReactElement {
   const { theme } = useEnvironment();
   const cells = !useGraphics();

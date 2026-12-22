@@ -6,9 +6,9 @@ import { APPROVAL_ACTIONS, createApprovals, type Approvals } from "./model.ts";
 import { ApprovalDock } from "./view.tsx";
 
 /**
- * The permission panel. Answering needs the runtime's control, which only `main` has, so like
- * run-control it is built per client and installed beside `FEATURES`. Its three actions are
- * declared with the shipped ones (keys, palette entries) and gain their handlers here.
+ * The permission panel. Answering needs the runtime's control, which only `main` has, so it is
+ * built per client and installed beside `FEATURES`. Its actions are declared with the shipped
+ * ones (keys, palette entries) and gain their handlers here.
  */
 export function approvalsFeature(deps: {
   readonly client: ClientStore;

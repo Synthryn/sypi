@@ -1,7 +1,6 @@
 import type { LibraryConfig } from "../../config/domains/library.ts";
 import { RECOVERY_STATES, type RecoveryName } from "../../runtime/control.ts";
 
-/** What the search field asks of the list beyond its words. */
 export interface LibraryFilter {
   readonly text: string;
   readonly profileId: string | undefined;

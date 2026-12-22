@@ -8,7 +8,6 @@ import type { ModelsSource } from "../runtime/models.ts";
 import type { PackControl } from "../runtime/pack-control.ts";
 import { openSettings as openRunSettings } from "./overrides.ts";
 
-/** The command-line options that say which settings and workspace a subcommand reads. */
 export interface Where {
   readonly config?: string | undefined;
   readonly workspace?: string | undefined;
@@ -21,7 +20,6 @@ export const whereFrom = (values: ReadonlyMap<string, string>): Where => ({
   workspace: values.get("--workspace"),
 });
 
-/** What a subcommand talks to; the process provides it, tests pass their own. */
 export interface Io {
   out(text: string): void;
   err(text: string): void;
@@ -29,19 +27,17 @@ export interface Io {
   cwd: string;
   /** One answer to `question`; `secret` keeps the typed text off the screen. */
   ask(question: string, secret?: boolean): Promise<string>;
-  /** The runtime's sign-in source (starting the runtime when none runs) and the way to release it. */
   /** Both stdin and stdout are a terminal: the only place a person can confirm something. */
   interactive: boolean;
+  /** `models`, `packs` and `extensions` start the runtime when none runs; `close` releases it. */
   models(
     stateDirectory: string | undefined,
     where: Where,
   ): Promise<{ source: ModelsSource; close(): Promise<void> }>;
-  /** The runtime's session pack control (starting the runtime when none runs) and the way to release it. */
   packs?(
     stateDirectory: string | undefined,
     where: Where,
   ): Promise<{ control: PackControl | undefined; close(): Promise<void> }>;
-  /** The runtime's plugin installer (starting the runtime when none runs) and the way to release it. */
   extensions?(
     stateDirectory: string | undefined,
     where: Where,
@@ -101,7 +97,6 @@ async function ask(question: string, secret = false): Promise<string> {
   return next.done === true ? "" : next.value;
 }
 
-/** Connects to the runtime for `where`'s workspace, starting it when none runs. */
 async function connectFor(stateDirectory: string | undefined, where: Where) {
   // Not static imports: a settings command never loads the runtime connection.
   const [{ connectRuntimeFor }, { createClientStore }] = await Promise.all([
@@ -173,7 +168,7 @@ export function processIo(): Io {
   };
 }
 
-/** The settings as the app reads them (same loader, `--config-file` and `--workspace` included). Close it when done. */
+/** Settings as the app reads them. Close them when done. */
 export function openSettings(io: Pick<Io, "env" | "cwd">, where: Where = {}): Settings {
   return openRunSettings(
     {

@@ -12,7 +12,7 @@ export function StepHead({
 }: {
   readonly id: string;
   readonly badge: number;
-  /** A blank row between title and text, the mock's two-row title. */
+  /** A blank row between title and text. */
   readonly airy: boolean;
 }): ReactElement {
   const { config, theme } = useEnvironment();
@@ -32,7 +32,6 @@ export function StepHead({
   );
 }
 
-/** The welcome step's mark, title and note, centred. */
 export function WelcomeSlot({
   p,
   screenRows,

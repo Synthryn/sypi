@@ -37,7 +37,6 @@ export interface PluginSettings {
   readonly hide: () => void;
   readonly edit: (card: SettingsCard, field: PluginSettingField, value: string | boolean) => void;
   readonly save: (card: SettingsCard) => Promise<void>;
-  /** Stop following the extension list. */
   readonly dispose: () => void;
 }
 

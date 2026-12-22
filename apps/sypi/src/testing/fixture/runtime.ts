@@ -30,7 +30,6 @@ export interface StreamEntry {
   readonly error?: string;
 }
 
-/** A transcript row as the client shows it: the stream entry shape plus the user's own messages. */
 export type FixtureEntry =
   | StreamEntry
   | {
@@ -53,9 +52,9 @@ export interface FixtureScript {
   readonly history?: () => readonly FixtureEntry[];
   /** The goal an in-memory goal package starts with; absent, the session has no goal package. */
   readonly goal?: GoalView;
-  /** Packages the in-memory extension source can review and install, its catalog offers and bundles. */
   /** What the installed packages publish, as views the client draws (panels and pages). */
   readonly views?: readonly ViewDelivery[];
+  /** Packages the in-memory extension source can review and install, its catalog offers and bundles. */
   readonly catalog?: {
     readonly packages: Readonly<Record<string, ExtensionDetails>>;
     readonly offers: readonly ExtensionOffer[];
@@ -93,7 +92,6 @@ class Cancelled extends Error {}
 /** What a script does during its one submission; every call emits the same shapes the runtime does. */
 export class FixtureTurn {
   readonly clock: Clock;
-  /** Questions the script asks, and the background jobs it starts. */
   readonly asks: FixtureAsks;
   readonly jobs: FixtureJobs;
   readonly #emit: (event: LifecycleEvent) => void;
@@ -124,7 +122,6 @@ export class FixtureTurn {
     this.#cancelled = cancelled;
   }
 
-  /** The user's message is admitted and the run starts. */
   begin(text: string): void {
     this.#entry({ id: "user-1", kind: "user", status: "completed", content: text });
     this.#emit({
@@ -142,7 +139,6 @@ export class FixtureTurn {
     if (this.#stopped) throw new Cancelled();
   }
 
-  /** Stream `text` word by word into one entry. */
   async say(id: string, kind: "assistant" | "reasoning", text: string, wordMs = 15): Promise<void> {
     this.#put({ id, kind, status: "running", content: "" });
     let content = "";
@@ -154,7 +150,6 @@ export class FixtureTurn {
     this.#put({ id, kind, status: "completed", content });
   }
 
-  /** A tool call: starts running, streams `output` in chunks, then ends as `outcome`. */
   async tool(
     id: string,
     tool: string,
@@ -207,17 +202,15 @@ export class FixtureTurn {
     });
   }
 
-  /** The stated intent of the tool call `callId`. */
   intent(callId: string, text: string): void {
     this.#emit({ kind: "run.intent", ...this.#call(callId), text, source: "model" });
   }
 
-  /** Replace the todo list. */
   todos(phases: readonly TodoPhase[]): void {
     this.#emit({ kind: "todo.updated", phases });
   }
 
-  /** Ask for approval and wait for the decision (a person, `resolveApproval`, or `autoApprove`). */
+  /** Ask for approval and wait for the decision. */
   async approve(approvalId: string, detail?: ApprovalDetail): Promise<ApprovalDecision> {
     if (detail !== undefined) this.#detail(approvalId, detail);
     this.#emit({
@@ -297,13 +290,11 @@ export interface FixtureRuntime {
   /** What a client sees on attach: the projection snapshot frame and the existing transcript. */
   initial(): { readonly snapshotFrame: Uint8Array; readonly transcript: readonly FixtureEntry[] };
   subscribe(listener: (output: FixtureOutput) => void): () => void;
-  /** Run the script to its end; resolves once the turn finished. */
   run(): Promise<void>;
   resolveApproval(decision: ApprovalDecision, approvalId: string): boolean;
   resolveAsk(askId: string, answer: AskAnswerInput | null): boolean;
   /** Stops the background job `jobId`; false when it is not running. */
   cancelJob(jobId: string): boolean;
-  /** A range of a background job's output; `undefined` for an unknown job. */
   jobOutput(jobId: string, offset: number, limit: number): FixtureJobOutput | undefined;
   cancel(): void;
 }

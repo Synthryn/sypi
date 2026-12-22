@@ -68,7 +68,6 @@ function TipCard({ data, actions }: Pick<HomeViewProps, "data" | "actions">): Re
 /** The projects card has its own place among the cards, not at the end with the plugin ones. */
 const PROJECTS_CARD = "home.card.projects";
 
-/** Cards that installed packages and slot packs add to the dashboard. */
 function PluginCards(): ReactElement {
   const slots = useSlots();
   useSyncExternalStore(
@@ -95,10 +94,8 @@ const side = <T extends { readonly at: number }>(list: readonly T[], left: boole
   list.filter(({ at }) => (at <= 2 || at === 6) === left);
 
 /**
- * The home dashboard of an empty conversation: a heading with the model and starting points, then
- * cards for recent and pinned sessions, quick actions, the workspace, today's usage and a tip.
- * Each card is its own setting; below `stackBelow` columns they stack. Data is read after the
- * first paint and fills in as it arrives.
+ * The dashboard of an empty conversation: model, starting points and cards, each its own setting,
+ * stacked below `stackBelow` columns. Data fills in after the first paint.
  */
 export function HomeView(props: HomeViewProps): ReactElement {
   const { data, client, app, actions, now, focus, landing = false } = props;

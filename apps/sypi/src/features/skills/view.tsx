@@ -106,7 +106,6 @@ function Skill({
   );
 }
 
-/** The skills list: description and source of each, turned on or off, and its file on request. */
 export function SkillsManager({ skills }: { readonly skills: Skills }): ReactElement {
   const { config, theme } = useEnvironment();
   const labels = config.skills;

@@ -31,7 +31,6 @@ export function stateDirectoryFor(args: Arguments): string {
   return realpathSync(state);
 }
 
-/** The real runtime: the private state directory is shared with `pnpm run start`. */
 export async function connectRuntimeFor(
   args: Arguments,
   workspace: string,

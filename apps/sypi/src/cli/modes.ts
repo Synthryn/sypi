@@ -6,7 +6,6 @@ const STATE_FLAGS = [...WHERE_FLAGS, "--state-directory"] as const;
 
 export const SHELLS = ["bash", "zsh", "fish"] as const;
 
-/** What each mode flag runs, by flag name without the dashes. */
 export const MODES = {
   config: {
     usage: [

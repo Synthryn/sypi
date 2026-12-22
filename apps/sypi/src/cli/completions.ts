@@ -10,7 +10,6 @@ type Shell = (typeof SHELLS)[number];
 
 const GENERATORS: Readonly<Record<Shell, () => string>> = { bash, zsh, fish };
 
-/** The completion script for `shell`, generated from the command-line table. */
 export const generate = (shell: Shell): string => GENERATORS[shell]();
 
 const USAGE = "usage: sypi --completions bash|zsh|fish [--install [--yes]]";

@@ -6,7 +6,6 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { Badge, Button, Card, Notice, Row, SectionHeader } from "../../ui/index.ts";
 import type { ToolSwitches } from "./tool-switches.ts";
 
-/** Every tool the agent can be offered, each with an on/off switch. */
 export function ToolsCard({ tools }: { readonly tools: ToolSwitches }): ReactElement {
   const { config } = useEnvironment();
   const labels = config.grants;

@@ -8,7 +8,6 @@ import { PROGRESS_SETTINGS } from "./progress.ts";
 import { transcriptThinkingHidden } from "./transcript.ts";
 import { TURNS_SETTINGS } from "./turns.ts";
 
-/** Hidden thinking, turn headers, find, the outline, progress spinners and key presets, in Settings order. */
 export const TRANSCRIPT_EXTRAS_SETTINGS = [
   transcriptThinkingHidden,
   ...CHAT_SETTINGS,

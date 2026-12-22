@@ -11,7 +11,6 @@ export function clip(text: string, limit: number): string {
   return all.length <= limit ? text : `${all.slice(0, Math.max(0, limit - 1)).join("")}\u2026`;
 }
 
-/** User-perceived characters: an emoji with modifiers or a letter with combining marks is one. */
 export function graphemes(text: string): string[] {
   if (ONE_PER_UNIT.test(text)) return text.split("");
   segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -28,7 +27,6 @@ export function graphemeCells(grapheme: string): number {
   return /^\p{M}+$/u.test(grapheme) ? 0 : 1;
 }
 
-/** Terminal cells `text` takes on one row. */
 export function cells(text: string): number {
   let total = 0;
   for (const part of graphemes(text)) total += graphemeCells(part);

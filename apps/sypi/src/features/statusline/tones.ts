@@ -1,6 +1,6 @@
 import type { SegmentTone } from "./layout.ts";
 
-/** Segments drawn in the bar's quiet colour when they carry no tone; the rest are full-strength text, as in the web mockup. */
+/** Segments drawn in the bar's quiet colour when they carry no tone; the rest are full-strength text. */
 export const QUIET_SEGMENTS: ReadonlySet<string> = new Set([
   "host",
   "theme",
@@ -23,7 +23,6 @@ export const TEXT: Readonly<Record<SegmentTone, string>> = {
   danger: "text-danger",
 };
 export const FILL: Readonly<Record<SegmentTone, string>> = {
-  // Raised on the surface bar, as the mock draws its chips.
   neutral: "bg-raised text-ink",
   accent: "bg-raised text-accent",
   info: "bg-info-soft text-info",

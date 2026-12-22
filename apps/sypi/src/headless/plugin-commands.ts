@@ -1,6 +1,5 @@
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 
-/** One command an installed package offers the session. */
 export interface PluginCommand {
   readonly name: string;
   readonly description: string;

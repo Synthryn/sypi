@@ -142,7 +142,7 @@ export function paletteSources(
     register("commands", palette.commandsTitle, (text) => {
       const chords = new Map(shippedCatalog(config).actions.map((a) => [a.id, a.keys]));
       const chordFirst = new Set(palette.chordFirst.split(/\s+/u));
-      const listed = buildCatalog(actions.list(), config.actions).palette(); // user title, hidden
+      const listed = buildCatalog(actions.list(), config.actions).palette();
       const resolved = new Map(listed.map((a) => [a.id, a.title]));
       const ranked = rank(
         actions
@@ -316,7 +316,6 @@ function Palette({
   );
 }
 
-/** The command palette over actions, sessions, settings, profiles and the assistant's messages. */
 let opening: { readonly of: SypiConfig; readonly chords: readonly string[] } | undefined;
 /** The chords that open the palette under the user's key settings (presets and rebinds included). */
 function openingChords(config: SypiConfig): readonly string[] {

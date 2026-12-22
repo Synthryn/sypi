@@ -90,5 +90,4 @@ const TAGS: IconPack = {
   },
 };
 
-/** Further packs that ship with the client, after the base five; choosing glyphs is customization. */
 export const EXTRA_ICON_PACKS: readonly IconPack[] = [OUTLINE, HEAVY, TAGS];

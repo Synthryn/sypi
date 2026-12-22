@@ -3,7 +3,6 @@ import type { SypiConfig } from "../config/schema.ts";
 import type { ActionRegistry } from "../actions/registry.ts";
 import type { Theme } from "./tokens.ts";
 
-/** Everything a view reads: the resolved theme, the user's settings and the action registry. */
 export interface ViewEnvironment {
   readonly theme: Theme;
   readonly config: SypiConfig;

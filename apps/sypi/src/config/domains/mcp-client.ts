@@ -112,10 +112,7 @@ export const MCP_CLIENT_SETTINGS = [
   namespaceThreshold,
 ] as const;
 
-/**
- * What MCP servers may reach in the client: notes, folders, the project file and questions. A type
- * alias, not an interface, so the policy it travels in stays a plain control object.
- */
+// A type alias, not an interface, so the policy it travels in stays a plain control object.
 export type McpClientConfig = {
   readonly injectInstructions: boolean;
   readonly roots: "off" | "ask" | "on";

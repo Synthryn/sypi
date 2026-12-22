@@ -10,12 +10,10 @@ import type { ApprovalDetail } from "../../state/entities.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import type { FixtureEntry, FixtureRuntime } from "./runtime.ts";
 
-/** What the client has after attaching: the projection the real client replays, plus the transcript. */
 export interface FixtureSnapshot {
   readonly profile: { readonly id: string; readonly label: string };
   readonly projection: EventProjection;
   readonly transcript: readonly FixtureEntry[];
-  /** Todos, intent and tool timing folded from the activity events, as the real client session does. */
   readonly activity: RunActivityView;
   readonly approvalDetails: Readonly<Record<string, ApprovalDetail>>;
 }

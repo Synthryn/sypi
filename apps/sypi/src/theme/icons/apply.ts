@@ -9,7 +9,6 @@ const packOf = (id: string, packs: readonly IconPack[]): IconPack | undefined =>
 const read = (root: unknown, path: readonly string[]): unknown =>
   path.reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key], root);
 
-/** `root` with the value at `path` replaced, sharing every branch it does not pass through. */
 function write<T>(root: T, path: readonly string[], value: string): T {
   const [head, ...rest] = path;
   if (head === undefined) return value as T;

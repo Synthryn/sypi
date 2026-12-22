@@ -110,7 +110,6 @@ function Server({
   );
 }
 
-/** What a server card opens to: its variables, sign-in, tools, and the actions that change it. */
 function Details({
   mcp,
   server,
@@ -177,7 +176,6 @@ function Details({
   );
 }
 
-/** The MCP server list with its add/edit form, tools and test-connect. */
 export function McpManager({
   mcp,
   context,

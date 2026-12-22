@@ -88,7 +88,6 @@ const FOCUS: Readonly<Record<ButtonVariant, string>> = {
   close: "data-[focus-visible]:bg-selected",
 };
 
-// The mock fades a disabled filled button (`disabled:opacity-60` primary, `-50` destructive) into what is behind it.
 const DISABLED: Readonly<Partial<Record<ButtonVariant, string>>> = {
   primary: "data-[disabled]:opacity-60",
   destructive: "data-[disabled]:opacity-50",
@@ -125,14 +124,12 @@ export interface ButtonProps {
   readonly onBlur?: ComponentProps<typeof Pressable>["onBlur"];
 }
 
-/** Buttons take the theme's button radius (a pill by default). */
 const rounded = (classes: string): string =>
   classes.replace(/\brounded(?:-\w+)?(?=\s|$)/u, "rounded-button");
 
 /** True inside a page whose own field keeps the focus (Settings): nothing mounted there grabs it. */
 export const FocusHeld = createContext(false);
 
-/** Side padding of an icon-only button by `ui.iconSize`: the glyph's own, a button's, wider. */
 const iconPadding = { compact: px(1), regular: "px-button-x", large: px(3) } as const;
 
 /** The margin that pulls an icon-only button back by its own side padding, so its glyph lines up with the text above it. */
@@ -142,7 +139,6 @@ export const ICON_INSET = {
   large: "-ml-col-3",
 } as const;
 
-/** The side and vertical padding SyTUI's size classes carry, as the theme's button tokens. */
 const padded = (classes: string, side: string): string =>
   classes.replace(/\bpx-\d+\b/u, side).replace("py-[16px]", "py-button-y");
 
@@ -240,7 +236,6 @@ export function Button(props: ButtonProps): ReactElement {
   );
 }
 
-/** A button that is only its icon; the label names it for assistive tools. */
 export function IconButton(props: Omit<ButtonProps, "iconOnly" | "icon"> & { icon: IconId }) {
   return <Button {...props} iconOnly />;
 }

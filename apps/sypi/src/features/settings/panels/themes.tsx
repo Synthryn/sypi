@@ -14,6 +14,7 @@ import { pressed } from "./chords.ts";
 import { PanelFrame, PanelRow } from "./frame.tsx";
 import { ASCII, CONTRAST, DENSITY, startPreview, THEME } from "./preview.ts";
 import type { Panel, PanelContext, PanelKey } from "./types.ts";
+import { ThemeSwatches } from "./visual-previews.tsx";
 
 const ID = "themes";
 const OPTIONS = [DENSITY, ASCII, CONTRAST] as const;
@@ -27,27 +28,9 @@ type Line =
   | { readonly kind: "head"; readonly text: string }
   | { readonly kind: "item"; readonly index: number };
 
-const cell = (color: string): ReactElement => (
-  <div style={{ width: "2ch", backgroundColor: color }} />
-);
-
-/** Three cells in the theme's own canvas, surface and accent: the theme at a glance. */
-function Swatch({ theme }: { readonly theme: Theme }): ReactElement {
-  return (
-    <div className="flex flex-row shrink-0">
-      {cell(theme.colors.canvas)}
-      {cell(theme.colors.raised)}
-      {cell(theme.colors.accent)}
-    </div>
-  );
-}
-
 /**
- * The theme picker with the appearance options: themes in a Dark and a Light group, narrowed by
- * the page's search field. The theme under the cursor is drawn live (nothing is staged until
- * Enter); the options stage as they change and draw at once. Any theme edits in the studio (a
- * built-in becomes a user copy that can be reset). Nothing touches the composer, so its draft and
- * caret stay as they are.
+ * The theme under the cursor is drawn live and nothing is staged until Enter; the appearance
+ * options stage and draw as they change. Nothing here touches the composer's draft.
  */
 export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: () => void } {
   const { page } = ctx;
@@ -56,7 +39,6 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
   const shipped = new Set(builtinThemes().map((spec) => spec.id));
   const query = (): string => page.state.get().query.trim().toLowerCase();
 
-  /** The dark themes then the light ones that match the search. */
   const listed = (): Theme[] => {
     const q = query();
     const found = ctx.catalog.themes.filter(
@@ -94,7 +76,6 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
     if (next !== undefined) page.set(id, next);
   };
 
-  /** The theme the buttons and keys act on: under the cursor, else the one in use. */
   const target = (): string => listed()[cursor.get()]?.id ?? String(page.get(THEME));
   const edit = (): void => void ctx.actions.run(THEME_STUDIO_OPEN, target());
   const fresh = (): void => void ctx.actions.run(THEME_STUDIO_OPEN);
@@ -192,7 +173,7 @@ export function createThemesPanel(ctx: PanelContext): { panel: Panel; dispose: (
               <PanelRow
                 key={entry.id}
                 selected={index === at}
-                lead={<Swatch theme={entry} />}
+                lead={<ThemeSwatches theme={entry} />}
                 text={entry.name}
                 note={note}
                 onClick={() => {

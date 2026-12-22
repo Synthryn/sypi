@@ -23,7 +23,6 @@ export function useAttachMenu(view: {
   readonly setNotice: (notice: string) => void;
 }) {
   const { images, actions, input, client, sessionId, cursor, setDraft, setNotice } = view;
-  /** The row the arrow keys moved to while the menu is open. */
   const [at, setAt] = useState<number | undefined>(undefined);
   const options = ATTACH_OPTIONS.filter((option) => option.id === "file" || images);
 

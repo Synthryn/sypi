@@ -133,7 +133,6 @@ export function profileFlow({ admin, text, starters, page, get, set }: Deps) {
     toggleCustomize(at: number) {
       set({ customize: !get().customize, permCursor: at });
     },
-    /** Read the grants in effect for the profile in use. */
     async readGrants() {
       const profileId = get().created?.profileId ?? admin.grants.profile();
       if (profileId === undefined) return;

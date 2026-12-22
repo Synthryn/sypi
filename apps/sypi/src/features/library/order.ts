@@ -1,4 +1,5 @@
 import type { LibraryConfig } from "../../config/domains/library.ts";
+import type { WorktreeGroup } from "./worktree.ts";
 import type { LibrarySession } from "../../runtime/control.ts";
 import type { SessionForkLink } from "../../runtime/fork-control.ts";
 import { sessionTitleKey } from "../../../../../packages/protocol/src/session-catalog.ts";
@@ -52,17 +53,10 @@ export function arrange(
   order: LibraryConfig["order"],
   untitled: (session: LibrarySession) => string,
   forks: ReadonlyMap<string, SessionForkLink> | undefined,
-  groupOf?: (session: LibrarySession) => SessionGroup,
+  groupOf?: (session: LibrarySession) => WorktreeGroup,
 ): Arranged {
   const listed = arrangeForks(sortSessions(sessions, order, untitled), forks);
   return groupOf === undefined ? { ...listed, headers: new Map() } : group(listed, groupOf);
-}
-
-/** A session's group: worktrees of one repository stand together, then each worktree on its own. */
-export interface SessionGroup {
-  readonly repository: string;
-  readonly worktree: string;
-  readonly label: string;
 }
 
 /**
@@ -71,7 +65,7 @@ export interface SessionGroup {
  */
 function group(
   listed: Omit<Arranged, "headers">,
-  groupOf: (session: LibrarySession) => SessionGroup,
+  groupOf: (session: LibrarySession) => WorktreeGroup,
 ): Arranged {
   const groups = new Map<string, { label: string; repo: string; rows: LibrarySession[] }>();
   for (const session of listed.rows) {

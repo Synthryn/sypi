@@ -49,7 +49,6 @@ export function visibleJobs(
   return [...jobs.filter(isRunning), ...finished];
 }
 
-/** Milliseconds until the next finished job leaves the hide window, or `undefined` with none due. */
 export function nextExpiry(
   jobs: readonly JobEntity[],
   now: number,
@@ -69,7 +68,6 @@ export function nextExpiry(
 export const elapsedOf = (job: JobEntity, now: number): number =>
   Math.max(0, (job.endedAt ?? now) - job.startedAt);
 
-/** The last `count` non-empty lines of `text`, trailing spaces trimmed. */
 export function lastLines(text: string, count: number): readonly string[] {
   return text
     .split(/\r?\n/u)
@@ -78,7 +76,6 @@ export function lastLines(text: string, count: number): readonly string[] {
     .slice(-count);
 }
 
-/** The status segment's text, or `null` (hidden) with nothing to show. */
 export function segmentText(
   jobs: readonly JobEntity[],
   now: number,
@@ -94,7 +91,6 @@ export function segmentText(
   });
 }
 
-/** What the viewer has of the open job's output. */
 export interface JobOutputView {
   readonly status: "loading" | "ready" | "failed";
   /** The newest part of the output, as loaded. */
@@ -105,7 +101,6 @@ export interface JobOutputView {
 }
 
 export interface JobUi {
-  /** The job the viewer shows. */
   readonly open: string | undefined;
   readonly output: JobOutputView;
   readonly failure: string | undefined;

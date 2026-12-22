@@ -110,7 +110,6 @@ export function modelCandidates(
 /** The approvals of this client: the composer writes them, the runtime policy reads them. */
 export const helperApprovals = createHelperApprovals();
 
-/** The composer's view of the models and approvals. */
 export function helperModelSource(
   models: Pick<ModelsSource, "models">,
   approvals: HelperApprovals = helperApprovals,

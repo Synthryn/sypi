@@ -75,7 +75,6 @@ export function ScrollBox({
     { target: DirectHandle; row: number | undefined; offset: number } | undefined
   >(undefined);
   const more = useMoreBelow();
-  // Typed loosely like the other hosts of these two: the host element has them, its prop type does not list them.
   // A click that focuses a control must not resize the panel between its press and release (the
   // control would slip from under the pointer and the press be lost): the larger share waits for the
   // release. The focus and the press of one pointer report are delivered in the same task, focus
@@ -89,6 +88,7 @@ export function ScrollBox({
     share.current.down = false;
     if (share.current.waiting) grow();
   };
+  // Spread onto the box: the host element has these handlers, its prop type does not list them.
   const within = {
     onPointerDown: () => {
       share.current.down = true;

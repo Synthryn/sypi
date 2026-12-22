@@ -3,7 +3,6 @@ import type { CustomFileState, ModelsSource, ProviderListing } from "../../runti
 import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 
-/** What the provider list shows of the user's providers file. */
 export interface CustomFileView {
   /** Absent until reported, and while the file is turned off. */
   readonly file: CustomFileState | undefined;
@@ -27,7 +26,6 @@ export interface CustomFile {
   act(id: string): Promise<void>;
 }
 
-/** The providers file section of the provider list: its status, problems, reload and open. */
 export function createCustomFile(deps: {
   readonly source: ModelsSource;
   readonly config: () => ModelsConfig;

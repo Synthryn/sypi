@@ -73,13 +73,11 @@ export interface OnboardingPage {
   moveTheme(delta: number): void;
   /** Moves to the other theme column on the same row, or returns false at the edge. */
   crossTheme(direction: 1 | -1): boolean;
-  /** Preview this theme live. */
   selectTheme(id: string): void;
   /** The themes on offer: dark column, then light column. */
   themeColumns(): readonly [readonly ThemeChoice[], readonly ThemeChoice[]];
   /** Key basics groups read from the live keymap. */
   keyGroups(): readonly KeyGroup[];
-  /** Reload bundles after the runtime attaches. */
   reloadBundles(): void;
   /** Run the step's button action; its refusal becomes the notice. */
   act(action: string, argument?: string): Promise<void>;
@@ -178,11 +176,11 @@ export function createOnboardingPage(deps: {
       write(onboardingDone, true);
     }, 0);
   };
-  const starters = (): readonly string[] => startersOf(deps.config().onboarding.starters);
+  const starters = () => startersOf(deps.config().onboarding.starters);
   const flow = profileFlow({
     admin: deps.admin,
     text: () => deps.config().onboarding.text,
-    starters: () => startersOf(deps.config().onboarding.starters),
+    starters,
     page: () => deps.config().onboarding.foundRows,
     get: () => state.get().flow,
     set: (change, notice) =>

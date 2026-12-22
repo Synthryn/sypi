@@ -38,8 +38,7 @@ export interface Ghost {
  * The suggestion a package offers for the empty message box. Shown only while the draft is empty;
  * any text in the box spends it for good (a new, different suggestion is shown again, and so is the
  * same one after the package withdrew it). In a non-empty draft the package's vocabulary completes the
- * word being typed at the end (Tab accepts). It is static text: no animation, so reduced motion needs
- * nothing further.
+ * word being typed at the end (Tab accepts).
  */
 export function useGhost(
   app: AppStore,

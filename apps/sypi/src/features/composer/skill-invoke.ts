@@ -14,7 +14,7 @@ export type SkillExpansion =
     }
   | { readonly ok: false; readonly reason: string };
 
-export const readSkillFile = (path: string): Promise<string | undefined> =>
+const readSkillFile = (path: string): Promise<string | undefined> =>
   readFile(path, "utf8").catch(() => undefined);
 
 const escaped = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");

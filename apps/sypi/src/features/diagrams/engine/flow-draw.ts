@@ -37,20 +37,16 @@ export function flowScene(flow: Flow, look: Look): Scene {
       room: looped.has(id) ? 22 * s : 0,
     };
   });
-  const labelOf = (edge: FlowEdge) =>
-    edge.label === "" ? undefined : measure(edge.label, s * 0.85);
-  const edges: LayoutEdge[] = flow.edges
-    .filter((edge) => flow.nodes.has(edge.from) && flow.nodes.has(edge.to))
-    .map((edge) => {
-      const label = labelOf(edge);
-      return {
-        from: edge.from,
-        to: edge.to,
-        labelWidth: label ? label.width + 8 * s : 0,
-        labelHeight: label ? label.height + 6 * s : 0,
-      };
-    });
   const drawn = flow.edges.filter((edge) => flow.nodes.has(edge.from) && flow.nodes.has(edge.to));
+  const edges: LayoutEdge[] = drawn.map((edge) => {
+    const label = edge.label === "" ? undefined : measure(edge.label, s * 0.85);
+    return {
+      from: edge.from,
+      to: edge.to,
+      labelWidth: label ? label.width + 8 * s : 0,
+      labelHeight: label ? label.height + 6 * s : 0,
+    };
+  });
   const placed = arrange(nodes, edges, flow.direction, {
     node: (grouped ? 18 : 12) * s,
     rank: (grouped ? 22 : 14) * s,

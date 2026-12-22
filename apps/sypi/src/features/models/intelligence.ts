@@ -19,7 +19,6 @@ function intelligenceLevel(entry: ModelEntry, config: ModelsConfig): string | un
   return entry.thinking.includes("on") ? config.intelligenceThinking : undefined;
 }
 
-/** The intelligence badge of a model, or nothing when its data names no level. */
 export function intelligenceBadge(entry: ModelEntry, config: ModelsConfig): string {
   const level = intelligenceLevel(entry, config);
   return level === undefined ? "" : fill(config.intelligenceBadge, { level });

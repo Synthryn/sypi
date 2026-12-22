@@ -247,7 +247,7 @@ const ACTION_VERBS = new Set([
 ]);
 
 function capitalize(word: string): string {
-  return word === "" ? "" : `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+  return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
 /**
@@ -270,7 +270,6 @@ function fallbackCapability(id: string): CapabilityEntry {
   return { title: phrase, detail, care: true };
 }
 
-/** Human-readable title, explanation, and care flag for any capability identifier. */
 export function describeCapability(id: string, labels?: Partial<CapabilityLabels>): CapabilityInfo {
   const known = CAPABILITIES[id];
   if (known === undefined) return { id, ...fallbackCapability(id), known: false };
@@ -287,14 +286,9 @@ export function describeCapabilities(
   ids: readonly string[],
   labels?: Partial<CapabilityLabels>,
 ): readonly CapabilityInfo[] {
-  const seen = new Set<string>();
-  const out: CapabilityInfo[] = [];
-  for (const id of ids) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    out.push(describeCapability(id, labels));
-  }
-  return out.toSorted((a, b) => Number(b.care) - Number(a.care));
+  return [...new Set(ids)]
+    .map((id) => describeCapability(id, labels))
+    .toSorted((a, b) => Number(b.care) - Number(a.care));
 }
 
 /**

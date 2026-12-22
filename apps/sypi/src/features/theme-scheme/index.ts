@@ -4,7 +4,6 @@ import { diagnostics } from "../../diagnostics.ts";
 import type { Feature } from "../feature.ts";
 import { systemScheme, type SchemeSource } from "./detect.ts";
 
-/** Seconds between reads of the system appearance. */
 const POLL_MS = 5000;
 
 /**

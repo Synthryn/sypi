@@ -10,9 +10,8 @@ const caps = ([key, meaning]: Hint): Hint => [
 ];
 
 /**
- * The one quiet footnote line of a view's key hints (DESIGN section 5): `key meaning` pairs joined
- * by a separator, cut with an ellipsis rather than wrapped (`layout.hintsOneRow` off lets them wrap). A phone has no keys to hint at, so a narrow
- * window shows nothing; `ui.pageHints` turns the line off everywhere.
+ * One line of `key meaning` hints, cut with an ellipsis unless `layout.hintsOneRow` is off. Hidden on
+ * a narrow window (a phone has no keys) or when `ui.pageHints` is off.
  */
 export function HintLine({
   hints,
@@ -23,7 +22,6 @@ export function HintLine({
   separator: own,
 }: {
   readonly hints: string;
-  /** Alignment class for the line. */
   readonly align?: string;
   /** Cells the line may use; the window less its padding by default. The least important hints go first. */
   readonly width?: number;

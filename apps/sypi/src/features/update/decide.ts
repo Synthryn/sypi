@@ -81,7 +81,6 @@ export const releaseUrl = (version: string): string =>
     ? RELEASES_URL
     : `${RELEASES_URL}/tag/v${encodeURIComponent(version)}`;
 
-/** Whether the daily version check is due. */
 export function checkDue(input: {
   readonly enabled: boolean;
   readonly offline: boolean;

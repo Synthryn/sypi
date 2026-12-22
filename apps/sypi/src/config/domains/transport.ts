@@ -196,7 +196,6 @@ export interface TransportConfig {
   readonly idleStopMinutes: number;
   readonly toolTimeoutSeconds: number;
   readonly consentWaitMinutes: number;
-  /** The user's providers file: whether to read it, and where. */
   readonly customProviders: { readonly enabled: boolean; readonly path: string };
 }
 

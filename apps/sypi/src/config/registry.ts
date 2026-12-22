@@ -1,9 +1,3 @@
-/**
- * The settings registry: every user-facing choice is declared once, next to its domain, with its
- * type, default, description, UI placement, the layers that may set it and whether it applies live.
- * Nothing else in the client holds a literal default.
- */
-
 /** Layers a value can come from, lowest precedence first (the built-in default sits below all). */
 export const SCOPES = ["global", "project", "profile", "live"] as const;
 export type Scope = (typeof SCOPES)[number];
@@ -43,11 +37,9 @@ export interface SettingDefinition<T = unknown> {
   readonly hot: boolean;
   /** A key chord: the Settings page records the next key pressed instead of editing text. */
   readonly chord?: boolean;
-  /** Allowed values of an `enum`. */
   readonly options?: readonly string[];
   /** Words shown for options whose id reads badly; the others show the id with its first letter capitalised and hyphens as spaces. */
   readonly labels?: Readonly<Partial<Record<string, string>>>;
-  /** Bounds of an `integer`. */
   readonly min?: number;
   readonly max?: number;
   /** The row is listed only where this holds; a search still finds it. */
@@ -110,7 +102,6 @@ export const sensitive = <T>(definition: SettingDefinition<T>): SettingDefinitio
   scopes: definition.scopes.filter((scope) => scope !== "project"),
 });
 
-/** Lists the setting only where `applies` holds. */
 export const appliesWhen = <T>(
   definition: SettingDefinition<T>,
   applies: Applies,
@@ -136,7 +127,6 @@ export const renamesWord = (
   };
 };
 
-/** Gives the setting a list or table editor in place of the text editor. */
 export const withEditor = <T>(
   definition: SettingDefinition<T>,
   editor: ListEditor,

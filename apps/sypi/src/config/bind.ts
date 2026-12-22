@@ -4,7 +4,6 @@ import { themeId } from "./definitions.ts";
 import { configFrom, type SypiConfig } from "./schema.ts";
 import type { Settings } from "./settings.ts";
 
-/** Keeps the views' config store and the active theme in step with applied setting changes. */
 export function bindSettings(
   settings: Settings,
   home: string,

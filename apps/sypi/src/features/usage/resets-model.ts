@@ -8,14 +8,12 @@ import type {
 import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 
-/** A signed-in subscription account saved resets can be read for. */
 export interface ResetAccount {
   readonly accountId: string;
   /** What the person calls it: the provider and the account's name. */
   readonly label: string;
 }
 
-/** One account's saved resets, or why they could not be read. */
 export interface AccountRow {
   readonly account: ResetAccount;
   readonly resets: AccountResets | undefined;
@@ -90,7 +88,6 @@ export interface ResetsModel {
   cancel(): void;
   /** The only spend: asks the runtime to use the chosen reset, after the confirmation. */
   confirm(): Promise<void>;
-  /** The choice the person is looking at. */
   current(): ResetChoice | undefined;
 }
 
@@ -181,7 +178,6 @@ export function createResets(deps: {
   return self;
 }
 
-/** The question a person answers before a reset is spent. */
 export function confirmText(ui: SavedResetsConfig, choice: ResetChoice): string {
   return fill(ui.confirm, {
     account: choice.row.account.label,

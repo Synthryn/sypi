@@ -23,7 +23,7 @@ function position(argument: unknown): string {
 }
 
 /** The exact words for what a grant would cover, from the selector the runtime offered. */
-export function describeSelector(selector: CommandSelector): string {
+function describeSelector(selector: CommandSelector): string {
   const where = place(selector.cwd);
   if (selector.mode === "program-in-folder") {
     return `${selector.executable} with any arguments, in ${where}`;

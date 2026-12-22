@@ -21,7 +21,6 @@ async function open(io: Io, values: ReadonlyMap<string, string>) {
   return { options, connection };
 }
 
-/** `sypi --pack <session-id> <file>`: returns the exit code. */
 export async function run(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(args, FLAGS, []);
   if (typeof parsed === "string" || parsed.positional.length !== 2) {
@@ -53,7 +52,6 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
   }
 }
 
-/** `sypi --unpack <file> [--yes]`: returns the exit code. Nothing is imported unless the answer is yes. */
 export async function runUnpack(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(args, FLAGS, ["--yes"]);
   if (typeof parsed === "string" || parsed.positional.length !== 1) {

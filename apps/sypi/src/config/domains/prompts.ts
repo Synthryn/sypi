@@ -8,7 +8,7 @@ import {
   sensitive,
 } from "../registry.ts";
 import { textTable, textValues, type TextValues } from "../text-table.ts";
-import { chosenFolders, switchSetting, type FolderSwitches } from "./switches.ts";
+import { chosenFolders, switchSetting } from "./switches.ts";
 
 const UI = { tab: "Interface", group: "Prompt templates" } as const;
 
@@ -185,7 +185,7 @@ export function promptsConfig(
     enabled: get(promptsEnabled),
     directory: directory === "" ? join(home, "prompts") : directory,
     extraDirectories: get(promptsExtraDirectories),
-    foreignDirs: chosenFolders(get(foreignDirs) satisfies FolderSwitches, FOREIGN_FOLDERS),
+    foreignDirs: chosenFolders(get(foreignDirs), FOREIGN_FOLDERS),
     width: get(width),
     previewLines: get(previewLines),
   };

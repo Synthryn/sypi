@@ -120,7 +120,6 @@ function Fenced({
   );
 }
 
-/** A fenced block: a picture when it is a diagram, else (or when it cannot be drawn) code. */
 function Part({
   client,
   block,
@@ -150,7 +149,6 @@ function Part({
   return kind === undefined ? code : <DiagramBlock kind={kind} block={block} code={code} />;
 }
 
-/** A reply's markdown, with each closed fenced block drawn by the code view under its header row. */
 export function MessageMarkdown({
   client,
   text,

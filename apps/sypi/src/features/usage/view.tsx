@@ -27,7 +27,6 @@ import { PageShell } from "../page-shell.tsx";
 import type { ResetsModel } from "./resets-model.ts";
 import { ResetsSection, resetHints } from "./resets-view.tsx";
 
-/** What the runtime said about the session's totals. */
 export type UsageReadout =
   | { readonly kind: "unsupported" }
   | { readonly kind: "no-session" }
@@ -57,7 +56,6 @@ const TAG_TONE: Readonly<Record<Certainty, Tone>> = {
   unavailable: "muted",
 };
 
-/** Cells the context share bar spans. */
 const BAR_CELLS = 24;
 
 const tokens = (value: number): string => value.toLocaleString("en-US");
@@ -254,7 +252,6 @@ function Sections({
   );
 }
 
-/** Tokens, cost and context use of the session, each tagged known, estimated or unavailable. */
 export function UsageView({
   page,
   resets,

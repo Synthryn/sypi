@@ -251,7 +251,6 @@ export function StructuredResult({ value }: { readonly value: unknown }): ReactE
   return <JsonTree value={value} />;
 }
 
-/** Any JSON as folding key/value rows. */
 function JsonTree({ value }: { readonly value: unknown }): ReactElement {
   const { config } = useEnvironment();
   const children = Array.isArray(value)

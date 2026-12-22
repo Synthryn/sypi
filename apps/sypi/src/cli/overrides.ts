@@ -6,7 +6,6 @@ import { Settings } from "../config/settings.ts";
 import type { LaunchArguments } from "../runtime/launch-args.ts";
 import { UsageError } from "./usage.ts";
 
-/** The text of a command-line value as the setting's own type. */
 function coerce(definition: SettingDefinition, raw: string): unknown {
   switch (definition.type) {
     case "boolean":
@@ -26,9 +25,8 @@ function coerce(definition: SettingDefinition, raw: string): unknown {
 }
 
 /**
- * The values `--set` and the aliasing flags give, checked by each setting's own parser. Only a
- * setting whose scopes include `live` may be set for one run: a sensitive setting that does not
- * allow it is refused here, not weakened.
+ * Only settings with the `live` scope may be overridden for one run: a sensitive setting without
+ * it is refused, not weakened.
  */
 export function resolveOverrides(
   registry: SettingsRegistry,
@@ -48,19 +46,14 @@ export function resolveOverrides(
   return resolved;
 }
 
-/** What approve-all means, said before it is chosen anywhere outside the Settings page. */
 export const APPROVE_ALL_WARNING =
   "WARNING: approve-all means no command asks first, including commands that delete or overwrite files. Only critical commands still ask: deleting a system or home folder, wiping a disk, force-pushing or shutting down.\n";
 
-/** What is printed to stderr before the UI opens, for overrides that lower a safeguard. */
 export function overrideWarnings(resolved: ReadonlyMap<string, unknown>): string[] {
   return resolved.get("runtime.commandApproval") === "approve-all" ? [APPROVE_ALL_WARNING] : [];
 }
 
-/**
- * The settings of this run: the layers on disk (or the one `--config-file` file) under the active
- * profile and this run's overrides, whose warnings are printed before anything is drawn.
- */
+/** The settings of one run; override warnings are printed before anything is drawn. */
 export function openSettings(
   args: Pick<LaunchArguments, "config" | "overrides">,
   where: { readonly home: string; readonly workspace: string },

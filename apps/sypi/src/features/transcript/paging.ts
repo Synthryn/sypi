@@ -7,7 +7,6 @@ import { createHistoryWindow, type HistoryWindow } from "./history.ts";
 export const GAP_ID = "history:gap";
 const NOTE_ID = "history:note";
 
-/** Where in the list of messages the reader is, as the feed reports it. */
 export interface Range {
   readonly first: number;
   readonly last: number;

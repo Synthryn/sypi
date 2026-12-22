@@ -14,7 +14,6 @@ export function reportUsage(error: UsageError): void {
   process.stderr.write(`sypi: ${error.message}\nTry 'sypi --help' for usage.\n`);
 }
 
-/** Ends the process with the usage status when `error` is a `UsageError`; otherwise returns. */
 export function exitIfUsage(error: unknown): void {
   if (!(error instanceof UsageError)) return;
   reportUsage(error);

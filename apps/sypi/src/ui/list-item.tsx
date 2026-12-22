@@ -11,7 +11,6 @@ import { TONE_TEXT, type Tone } from "./tone.ts";
 
 export interface ListProps {
   readonly box?: boolean;
-  /** A hairline between rows, the mock's `divide-y divide-hair`. */
   readonly divided?: boolean;
   readonly label?: string;
   readonly className?: string;
@@ -19,7 +18,6 @@ export interface ListProps {
   readonly children: ReactNode;
 }
 
-/** A group of rows; `box` frames the group with a hairline card border. */
 export function List({
   box = false,
   divided = false,
@@ -40,7 +38,6 @@ export function List({
   );
 }
 
-/** A quiet section heading inside a `List`. */
 export function ListHeading({
   className = "",
   flush = false,
@@ -79,10 +76,6 @@ export interface ListItemProps {
   readonly children?: ReactNode;
 }
 
-/**
- * Interactive or static list row with filled `bg-selected` highlight, `IconSlot`, trailing
- * accessory/shortcut, and automatic R6 scroll-into-view via `useRevealSelf`.
- */
 export function ListItem({
   icon,
   title,

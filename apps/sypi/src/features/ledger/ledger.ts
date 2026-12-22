@@ -5,7 +5,6 @@
  * a day.
  */
 
-/** The day key of requests whose date nobody observed. */
 export const UNDATED = "undated";
 
 /** What one model, under one provider API, used on one day. */
@@ -69,7 +68,6 @@ export const emptyLedger = (): Ledger => ({ version: 2, days: {}, sessions: {} }
 
 const emptyDay = (): DayStats => ({ models: {}, tools: {}, messages: 0, sessions: [] });
 
-/** `YYYY-MM-DD` of `ms`, on the local calendar or UTC's. */
 export function dayKey(ms: number, utc: boolean): string {
   const date = new Date(ms);
   const year = utc ? date.getUTCFullYear() : date.getFullYear();
@@ -86,7 +84,6 @@ function touch(day: DayStats, session: string): void {
   if (!day.sessions.includes(session)) day.sessions.push(session);
 }
 
-/** Adds one request to `day` (`UNDATED` for none). */
 export function addRequest(ledger: Ledger, day: string, session: string, row: RequestRow): void {
   const stats = dayOf(ledger, day);
   touch(stats, session);

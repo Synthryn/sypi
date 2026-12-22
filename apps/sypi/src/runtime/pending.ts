@@ -101,7 +101,6 @@ function transferWhenReady(ready: Promise<RuntimeSession>): TransferSource {
   };
 }
 
-/** The stand-in session and the wait for the requests made through it. */
 export interface PendingSession {
   readonly session: RuntimeSession;
   /** Resolves once every request made through the stand-in has been answered. */

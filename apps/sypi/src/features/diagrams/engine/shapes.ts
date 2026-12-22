@@ -52,7 +52,7 @@ export function sizeOf(node: FlowNode, s: number): Size {
   }
 }
 
-export const SPREAD = [
+export const SPREAD: readonly FlowNode["shape"][] = [
   "rect",
   "round",
   "stadium",
@@ -64,9 +64,8 @@ export const SPREAD = [
   "flag",
   "cylinder",
   "bar",
-] as string[];
+];
 
-/** The outline of `node` centred at `at`, and the box that bounds it. */
 function outline(node: FlowNode, at: Point, size: Size, s: number): Distance {
   const [cx, cy] = at;
   const hw = size.width / 2;

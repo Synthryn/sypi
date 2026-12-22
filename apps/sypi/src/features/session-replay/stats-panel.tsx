@@ -15,6 +15,7 @@ export function StatsPanel({ stats }: { readonly stats: Stats }): ReactElement {
   const longest = stats.kinds[0]?.ms ?? 0;
   const files = stats.files.slice(0, t.maxFiles);
   const width = Math.max(t.barWidth, 8);
+  const more = fill(t.moreFiles, { n: stats.files.length - files.length });
   return (
     <div className="px-2">
       <Card compact fill="bg-surface" className={gapY(1)}>
@@ -43,14 +44,7 @@ export function StatsPanel({ stats }: { readonly stats: Stats }): ReactElement {
           </span>
         ))}
         {stats.files.length > files.length && (
-          <span className="text-subtle">
-            {ascii
-              ? fill(t.moreFiles, { n: stats.files.length - files.length }).replaceAll(
-                  "\u2026",
-                  "...",
-                )
-              : fill(t.moreFiles, { n: stats.files.length - files.length })}
-          </span>
+          <span className="text-subtle">{ascii ? more.replaceAll("\u2026", "...") : more}</span>
         )}
       </Card>
     </div>

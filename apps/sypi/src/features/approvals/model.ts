@@ -192,6 +192,5 @@ export function createApprovals(deps: {
   };
 }
 
-/** `template` with `{count}` filled in. */
 export const withCount = (template: string, count: number): string =>
   template.replace("{count}", String(count));

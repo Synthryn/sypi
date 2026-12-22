@@ -18,11 +18,9 @@ export interface MoreItem {
 export function MoreMenu({
   items: more,
   approvals,
-  size: tight,
 }: {
   readonly items: readonly MoreItem[];
   readonly approvals: Approvals;
-  readonly size: "compact";
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
   const { touch, buttonRows } = useMetrics();
@@ -37,7 +35,7 @@ export function MoreMenu({
       <IconButton
         icon="more"
         variant="secondary"
-        size={tight}
+        size="compact"
         testId="approval-more"
         label={settings.moreLabel}
         onPress={() => undefined}
