@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline";
 import {
+  Pending,
   hostSender,
   decodePluginHostFrame,
   trackEffects,
@@ -30,15 +31,6 @@ const FEATURES = [
   "host.configuration.v1",
 ] as const;
 
-const pending = new Map<
-  string,
-  {
-    method: PluginHostMethod;
-    resolve(value: unknown): void;
-    reject(error: Error): void;
-    timer: NodeJS.Timeout;
-  }
->();
 let serial = 0;
 let instance: PluginHostInstance;
 let mode: ContributionMode | undefined;
@@ -46,30 +38,12 @@ let voice: Voice;
 const speaker = new Speaker();
 const dictation = new Dictation();
 const send = hostSender((line) => process.stdout.write(line));
+const pending = new Pending(send);
 function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ): Promise<PluginHostMethodMap[M]["result"]> {
-  const id = `p:voice-${++serial}`;
-  const { promise, resolve, reject } = Promise.withResolvers<PluginHostMethodMap[M]["result"]>();
-  const timer = setTimeout(() => {
-    pending.delete(id);
-    reject(new Error(`${method}: deadline`));
-  }, 30000);
-  pending.set(id, {
-    method,
-    resolve: (value) => resolve(value as PluginHostMethodMap[M]["result"]),
-    reject,
-    timer,
-  });
-  try {
-    send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
-  } catch (error) {
-    clearTimeout(timer);
-    pending.delete(id);
-    reject(error);
-  }
-  return promise;
+  return pending.call(`p:voice-${++serial}`, method, params, 30000);
 }
 const tracker = trackEffects(request);
 
@@ -167,20 +141,16 @@ lines.on("line", (line) => {
   try {
     if (Buffer.byteLength(line) > 65536) throw new Error("Host frame overflow");
     const probeId = hostFrameId(line);
-    const waiter = probeId ? pending.get(probeId) : undefined;
     const frame = decodePluginHostFrame(Buffer.from(`${line}\n`), {
       direction: "host-to-plugin",
-      responseMethod: waiter?.method,
+      responseMethod: pending.method(probeId),
       protocol: { major: 1, minor: 1 },
       features: [...FEATURES],
       contributionMode: mode,
     });
     if (!("method" in frame)) {
-      if (!waiter || !probeId) throw new Error("Unsolicited response");
-      clearTimeout(waiter.timer);
-      pending.delete(probeId);
-      if ("error" in frame) waiter.reject(new Error(frame.error.message));
-      else waiter.resolve(frame.result);
+      const outcome = "error" in frame ? { error: frame.error.message } : { result: frame.result };
+      if (!pending.settle(probeId, outcome)) throw new Error("Unsolicited response");
     } else if (
       frame.method === "plugin.invoke" ||
       frame.method === "plugin.view.action" ||

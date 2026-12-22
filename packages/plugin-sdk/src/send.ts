@@ -3,8 +3,17 @@ import {
   PLUGIN_HOST_BOOTSTRAP_LIMITS,
   type PluginHostEnvelope,
   type PluginHostLimits,
+  type PluginHostMethod,
 } from "../../protocol/src/plugin-host-contract.ts";
 import { isRecord } from "./text.ts";
+
+/** A request whose `params` the caller typed by its method; the host validates the pair. */
+export interface HostRequestFrame {
+  readonly jsonrpc: "2.0";
+  readonly id: string;
+  readonly method: PluginHostMethod;
+  readonly params: unknown;
+}
 
 /** The `read-image` result inside a frame (`{operation, path, mimeType, data}`), if any. */
 function imageIn(value: unknown, depth = 0): Record<string, unknown> | undefined {
@@ -23,7 +32,7 @@ function imageIn(value: unknown, depth = 0): Record<string, unknown> | undefined
  * plugin down over a fraction, a nested-too-deep value or an oversized frame.
  */
 export function checkHostFrame(
-  frame: PluginHostEnvelope,
+  frame: PluginHostEnvelope | HostRequestFrame,
   limits: Pick<PluginHostLimits, "frameBytes" | "nesting"> = PLUGIN_HOST_BOOTSTRAP_LIMITS,
 ): string {
   const fault = hostJsonFault(frame, "$", limits.nesting) ?? channelFrameFault(frame);
@@ -45,7 +54,7 @@ export function checkHostFrame(
 export function hostSender(
   write: (line: string) => unknown,
   limits?: () => Pick<PluginHostLimits, "frameBytes" | "nesting"> | undefined,
-): (frame: PluginHostEnvelope) => void {
+): (frame: PluginHostEnvelope | HostRequestFrame) => void {
   return (frame) => void write(checkHostFrame(frame, limits?.()));
 }
 

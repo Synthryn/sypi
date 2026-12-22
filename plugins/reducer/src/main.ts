@@ -1,4 +1,5 @@
 import {
+  Pending,
   hostSender,
   decodePluginHostFrame,
   type PluginHostMethod,
@@ -43,41 +44,19 @@ const options = (() => {
 let serial = 0;
 let instanceId = "";
 let contributionMode: ContributionMode | undefined;
-const pending = new Map<
-  string,
-  {
-    method: PluginHostMethod;
-    resolve(value: unknown): void;
-    reject(error: Error): void;
-    timer: NodeJS.Timeout;
-  }
->();
 const cancelled = new Set<string>();
 const send = hostSender((line) => process.stdout.write(line));
+const pending = new Pending(send);
 function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ): Promise<PluginHostMethodMap[M]["result"]> {
-  return new Promise((resolve, reject) => {
-    const id = `p:reducer-${++serial}`;
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error("host deadline; not retried"));
-    }, 10000);
-    pending.set(id, {
-      method,
-      resolve: (value) => resolve(value as PluginHostMethodMap[M]["result"]),
-      reject,
-      timer,
-    });
-    try {
-      send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
-    } catch (error) {
-      clearTimeout(timer);
-      pending.delete(id);
-      reject(error);
-    }
-  });
+  return pending.call(
+    `p:reducer-${++serial}`,
+    method,
+    params,
+    method === "host.effect.execute" ? 130000 : 10000,
+  );
 }
 async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke" }>) {
   const p = frame.params;
@@ -153,20 +132,17 @@ process.stdin.on("data", (bytes: Buffer) => {
       const encoded = Uint8Array.from(buffered);
       buffered = [];
       const probeId = hostFrameId(encoded);
-      const waiter = probeId ? pending.get(probeId) : undefined;
       const frame = decodePluginHostFrame(encoded, {
         direction: "host-to-plugin",
-        ...(waiter ? { responseMethod: waiter.method } : {}),
+        responseMethod: pending.method(probeId),
         protocol: { major: 1, minor: 1 },
         features: ["host.supervision.v1", "host.effects.v1", "host.contributions.v1"],
         ...(contributionMode ? { contributionMode } : {}),
       });
       if (!("method" in frame)) {
-        if (!waiter || !probeId) throw new Error("unsolicited response");
-        clearTimeout(waiter.timer);
-        pending.delete(probeId);
-        if ("error" in frame) waiter.reject(new Error(frame.error.message));
-        else waiter.resolve(frame.result);
+        const outcome =
+          "error" in frame ? { error: frame.error.message } : { result: frame.result };
+        if (!pending.settle(probeId, outcome)) throw new Error("unsolicited response");
       } else if (frame.method === "plugin.ping")
         send({
           jsonrpc: "2.0",

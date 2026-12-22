@@ -54,10 +54,6 @@ export class Host {
         actionId: admitted.actionId,
         actionRevision: admitted.actionRevision,
         remainingMs: admitted.remainingMs,
-      }).catch((error: unknown) => {
-        // No answer: stop the action so the command cannot start after this call has reported failure.
-        stop();
-        throw error;
       });
       const text = field(done.value, "text");
       return done.status === "completed" && typeof text === "string"

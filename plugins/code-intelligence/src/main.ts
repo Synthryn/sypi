@@ -1,4 +1,5 @@
 import {
+  Pending,
   hostSender,
   decodePluginHostFrame,
   trackEffects,
@@ -50,18 +51,10 @@ const initial = (() => {
 })();
 let serial = 0;
 let mode: ContributionMode | undefined;
-const pending = new Map<
-  string,
-  {
-    method: PluginHostMethod;
-    resolve(value: unknown): void;
-    reject(error: Error): void;
-    timer: NodeJS.Timeout;
-  }
->();
 const running = new Map<string, AbortController>();
 let work = Promise.resolve();
 const send = hostSender((line) => process.stdout.write(line));
+const pending = new Pending(send);
 let rewriter: Rewriter | undefined;
 let applier: Applier | undefined;
 let diagnostics: DiagnosticsCommand | undefined;
@@ -100,30 +93,12 @@ function request<M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
 ): Promise<PluginHostMethodMap[M]["result"]> {
-  // ES2022 does not expose Promise.withResolvers.
-  return new Promise((resolve, reject) => {
-    const id = `p:intel-${++serial}`;
-    const timer = setTimeout(
-      () => {
-        pending.delete(id);
-        reject(new Error("Host deadline"));
-      },
-      method === "host.effect.execute" ? 120000 : 15000,
-    );
-    pending.set(id, {
-      method,
-      resolve: (value) => resolve(value as PluginHostMethodMap[M]["result"]),
-      reject,
-      timer,
-    });
-    try {
-      send({ jsonrpc: "2.0", id, method, params } as PluginHostRequest);
-    } catch (error) {
-      clearTimeout(timer);
-      pending.delete(id);
-      reject(error);
-    }
-  });
+  return pending.call(
+    `p:intel-${++serial}`,
+    method,
+    params,
+    method === "host.effect.execute" ? 120000 : 15000,
+  );
 }
 const tracker = trackEffects(request);
 let stopping = false;
@@ -506,20 +481,17 @@ process.stdin.on("data", (bytes: Buffer) => {
       const encoded = buffer.subarray(0, end);
       buffer = buffer.subarray(end);
       const probeId = hostFrameId(encoded);
-      const waiter = probeId ? pending.get(probeId) : undefined;
       const frame = decodePluginHostFrame(encoded, {
         direction: "host-to-plugin",
-        ...(waiter ? { responseMethod: waiter.method } : {}),
+        responseMethod: pending.method(probeId),
         protocol: { major: 1, minor: 1 },
         features: [...FEATURES],
         ...(mode ? { contributionMode: mode } : {}),
       });
       if (!("method" in frame)) {
-        if (!waiter || !probeId) throw new Error("Unsolicited response");
-        clearTimeout(waiter.timer);
-        pending.delete(probeId);
-        if ("error" in frame) waiter.reject(new Error(frame.error.message));
-        else waiter.resolve(frame.result);
+        const outcome =
+          "error" in frame ? { error: frame.error.message } : { result: frame.result };
+        if (!pending.settle(probeId, outcome)) throw new Error("Unsolicited response");
       } else if (frame.method === "plugin.ping")
         send({ jsonrpc: "2.0", id: frame.id, result: { ...frame.params, status: "alive" } });
       else if (frame.method === "plugin.cancel") {

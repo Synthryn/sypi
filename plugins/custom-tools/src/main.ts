@@ -1,4 +1,5 @@
 import {
+  Pending,
   hostSender,
   decodePluginHostFrame,
   type PluginHostMethod,
@@ -9,7 +10,6 @@ import {
 import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
 import { declarations, LIST, RUN } from "./declarations.ts";
 import { Host, type Request } from "./host.ts";
-import { Pending } from "./pending.ts";
 import { listTools, runCustom, type Locations } from "./run.ts";
 
 const FEATURES = [
@@ -18,7 +18,6 @@ const FEATURES = [
   "host.contributions.v1",
   "host.configuration.v1",
 ] as const;
-const pending = new Pending();
 let serial = 0;
 let instanceId: string | undefined;
 let contributionMode: ContributionMode | undefined;
@@ -28,25 +27,18 @@ let initialized: Promise<void>;
 /** Running calls by invocation id, so `plugin.cancel` stops the command a call started. */
 const running = new Map<string, AbortController>();
 const send = hostSender((line) => process.stdout.write(line));
+const pending = new Pending(send);
 const request: Request = <M extends PluginHostMethod>(
   method: M,
   params: PluginHostMethodMap[M]["params"],
-) => {
-  const id = `p:custom-tools-${++serial}`;
+) =>
   // The host settles an effect itself within 120 s, so 130 s only guards a host that went silent.
-  const answer = pending.add<PluginHostMethodMap[M]["result"]>(
-    id,
+  pending.call(
+    `p:custom-tools-${++serial}`,
     method,
+    params,
     method === "host.effect.execute" ? 130000 : 10000,
   );
-  try {
-    send({ jsonrpc: "2.0", id, method, params } as never);
-  } catch (error) {
-    pending.drop(id);
-    return Promise.reject(error);
-  }
-  return answer;
-};
 const diagnostic = (error: unknown) => {
   const message = String(error).slice(0, 1024);
   process.stderr.write(`${message}\n`);

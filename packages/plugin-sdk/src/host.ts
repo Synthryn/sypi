@@ -101,3 +101,4 @@ export type {
   PluginHostSessionTranscriptValue,
 } from "../../protocol/src/plugin-host-contract.ts";
 export { toHostJson } from "./handlers.ts";
+export { Pending } from "./pending.ts";
