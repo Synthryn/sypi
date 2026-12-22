@@ -284,6 +284,15 @@ export const FLAGS: readonly FlagSpec[] = [
   },
   { flag: "--color", section: "output", headless: true, summary: "Colour the error line." },
   {
+    flag: "--output-schema",
+    section: "output",
+    value: "file",
+    path: "file",
+    headless: true,
+    summary: "Check the final --print answer against this JSON Schema.",
+    detail: "A mismatch fails the run; add :lenient after the file name to only report it.",
+  },
+  {
     flag: "--print-thoughts",
     section: "output",
     headless: true,

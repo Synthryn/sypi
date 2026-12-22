@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, afterAll } from "vitest";
 import { UsageError } from "../../../../apps/sypi/src/cli/usage.ts";
+import { parseHeadless } from "../../../../apps/sypi/src/headless/args.ts";
 import { checkAnswer, loadOutputSchema } from "../../../../apps/sypi/src/headless/output-schema.ts";
 
 const temporaryRoots: string[] = [];
@@ -72,6 +73,17 @@ it("refuses by name every keyword it does not check, at any depth", () => {
   }
   expect(load({ items: [{ type: "string" }] })).toThrow("items");
   expect(load({ properties: { a: false } })).toThrow("properties");
+});
+
+it("refuses a boolean branch before the run instead of failing on the answer", () => {
+  for (const key of ["anyOf", "oneOf", "allOf"])
+    expect(load({ [key]: [true] })).toThrow(`${key} with true`);
+  expect(load({ items: true, properties: { a: true } })).not.toThrow();
+});
+
+it("is a flag of the command line", () => {
+  const options = parseHeadless(["--print", "--output-schema", "s.json", "--workspace", dir], {});
+  expect(options.outputSchema).toEqual({ schema, strict: true });
 });
 
 it("allows annotations, and reads no keywords out of names or values", () => {

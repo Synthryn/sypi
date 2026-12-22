@@ -65,7 +65,8 @@ function findUnsupported(schema: Record<string, unknown>): string | undefined {
     else if ((key === "anyOf" || key === "oneOf" || key === "allOf") && Array.isArray(value))
       parts = value;
     for (const part of parts) {
-      if (part === true) continue;
+      // `validate` reads the parts of anyOf, oneOf and allOf as objects, so `true` is refused there.
+      if (part === true && !Array.isArray(value)) continue;
       // A `false` schema or a tuple-style `items` list would be skipped.
       if (!isObject(part)) return `${key} with ${JSON.stringify(part)}`;
       const found = findUnsupported(part);
