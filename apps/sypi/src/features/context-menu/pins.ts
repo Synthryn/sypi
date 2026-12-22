@@ -14,6 +14,8 @@ type All = Readonly<Record<string, readonly Pin[]>>;
 export interface PinStorage {
   read(): string | undefined;
   write(text: string): void;
+  /** Keeps what `read` returned where the next `write` cannot replace it: it was not a pins file. */
+  setAside?(): void;
 }
 
 /** Pins by session. They are written to `storage` on every change while `persist()` holds. */
@@ -35,12 +37,11 @@ const isPin = (value: unknown): value is Pin => {
   );
 };
 
-/** What a file holds; anything that is not a list of pins per session is dropped, never thrown. */
-function parse(text: string | undefined): All {
-  if (text === undefined) return {};
+/** What a file holds, entries that are not pins dropped; `undefined` when it is not a pins file. */
+function parse(text: string): All | undefined {
   try {
     const raw: unknown = JSON.parse(text);
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
     return Object.fromEntries(
       Object.entries(raw).flatMap(([session, list]) => {
         const pins = Array.isArray(list) ? list.filter(isPin) : [];
@@ -50,12 +51,15 @@ function parse(text: string | undefined): All {
       }),
     );
   } catch {
-    return {};
+    return undefined;
   }
 }
 
 export function createPins(storage?: PinStorage, persist: () => boolean = () => true): Pins {
-  const store = createStore<All>(storage !== undefined && persist() ? parse(storage.read()) : {});
+  const text = storage !== undefined && persist() ? storage.read() : undefined;
+  const stored = text === undefined ? {} : parse(text);
+  if (stored === undefined) storage?.setAside?.();
+  const store = createStore<All>(stored ?? {});
   store.subscribe(() => {
     if (storage === undefined || !persist()) return;
     try {
