@@ -33,8 +33,8 @@ it("core metadata names optional packages but ships none of their implementation
     files: string[];
     dependencies: Record<string, string>;
   };
-  // The packed core is dist, README and docs (17967bd0f); plugins/ is never in it, so catalog
-  // entries are metadata only. The docs site's config and media stay out of the package.
+  // The packed core is dist, README and docs; plugins/ is never in it, so catalog entries are
+  // metadata only. The docs site's config and media stay out of the package.
   expect(root.files.toSorted()).toEqual([
     "!docs/.vitepress",
     "!docs/public",
@@ -59,7 +59,8 @@ it("core metadata names optional packages but ships none of their implementation
     );
     expect(imports, path).not.toHaveLength(0);
     expect(imports, path).toContain("@synthryn/sypi/sdk/embed");
-    for (const from of imports) expect(from, path).toMatch(/^(?:node:[a-z/_]+|sypi\/sdk\/embed)$/u);
+    for (const from of imports)
+      expect(from, path).toMatch(/^(?:node:[a-z/_]+|@synthryn\/sypi\/sdk\/embed)$/u);
   }
   const names = readdirSync("plugins", { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
@@ -234,7 +235,7 @@ it("a pinned catalog package installs live without network, refuses changed byte
           ? "reviewed"
           : "review refused: invalid plugin: unsupported-platform",
       );
-      // Review only reads the archive; these once failed only when the host started them.
+      // Review only reads the archive; a package can still fail when the host starts it.
       if (outcome === "reviewed" && ["secrets", "computer"].includes(pinned.id)) {
         const started = await plugins.approvePlugin(
           (await plugins.reviewPlugin(archive, pinned.artifactSha256)).reviewId,

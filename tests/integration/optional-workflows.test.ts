@@ -128,7 +128,7 @@ it("one admitted optional composition preserves run ownership", async () => {
               usage: { input_tokens: 1, output_tokens: 0 },
             },
           },
-          // A text answer: an empty reply is nudged twice more (0a713cf87), which would add requests.
+          // A text answer: an empty reply is nudged twice more, which would add requests.
           { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
           { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Done." } },
           { type: "content_block_stop", index: 0 },
@@ -226,8 +226,8 @@ it("one admitted optional composition preserves run ownership", async () => {
     expect(admitted).toBeDefined();
     if (!admitted) throw new Error("Composition was not dispatched");
     const schemas = optionalSchemas(admitted);
-    // goal: checkpoint + complete (d226fd3a5); memory: write, read, search, recall, pin, edit
-    // (e8f126338), reflect, delete, address (89907bf95); plan: submit.
+    // goal: checkpoint + complete; memory: write, read, search, recall, pin, edit, reflect,
+    // delete, address; plan: submit.
     expect(schemas).toHaveLength(12);
     expect(toolIdentities(admitted).filter((name) => !bareTools.includes(name))).toEqual(
       toolIdentities({ tools: schemas }),

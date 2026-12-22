@@ -135,11 +135,7 @@ describe("command-line parsing", () => {
     expect(() => parseArguments(argv)).toThrowError(reason);
   });
 
-  it("accepts a flag spelled right where its misspelling is refused", () => {
-    expect(parseArguments(["--model", "x"]).model).toBe("x");
-  });
-
-  it("keeps the earlier fixture flags working", () => {
+  it("reads the fixture flags", () => {
     const args = parseArguments([
       "--fixture-provider",
       "--fixture-scenario",

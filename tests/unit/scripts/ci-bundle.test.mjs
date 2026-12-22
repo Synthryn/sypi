@@ -111,7 +111,6 @@ void test("Forgejo retains bounded Linux checks", () => {
   assert.equal(forgejo.jobs.gate.if, "always()");
   assert.equal(Object.hasOwn(forgejo.on, "pull_request"), true);
   assert.equal(Object.hasOwn(forgejo.on, "workflow_dispatch"), true);
-  // SYPI-423 (0eee4eca734d17ebf8b9afc863bc77f089cf6e0b), approved stage cutover.
   assert.deepEqual(forgejo.on.push.branches, ["dev", "staging", "master", "sypi/reworkv2"]);
   // Affected-only dev pushes rely on a nightly full suite on the dev tip.
   assert.equal(forgejo.on.schedule.length, 1);

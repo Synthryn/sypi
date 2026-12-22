@@ -1,7 +1,7 @@
 import { version } from "../../../../packages/runtime/src/package-version.ts";
 import { makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts";
 import { createHash } from "node:crypto";
-import { executionFrom } from "../../../helpers/service-provider-rpc.ts";
+import { executionFrom, object } from "../../../helpers/service-provider-rpc.ts";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -23,11 +23,6 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 
-function object(value: unknown): ControlObject {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new Error("expected runtime object");
-  return value as ControlObject;
-}
 let sequence = 0;
 async function rpc(
   client: PrivateLocalConnection,
@@ -154,7 +149,6 @@ it("configured stdio MCP preserves command and tool approval without a model-sco
       return client;
     };
     const user = await connect("user");
-    const control = user;
     const peer = createRemoteProfilePeer(user);
     const initial = object(await rpc(user, "client.runtime.open", {}));
     const profileId = executionFrom(initial)["profileId"];
@@ -174,7 +168,7 @@ it("configured stdio MCP preserves command and tool approval without a model-sco
           execution: value["execution"],
           binding: object(value["bindings"])["decision"],
         };
-        const decision = rpc(control, "client.command.approval.decide", {
+        const decision = rpc(user, "client.command.approval.decide", {
           target,
           decision: commandDecision,
         });
@@ -182,7 +176,7 @@ it("configured stdio MCP preserves command and tool approval without a model-sco
         decisions.push(decision);
       } else if (notice.method === "runtime.mcp.approval.pending") {
         toolPrompts++;
-        const decision = rpc(control, "client.mcp.approval.decide", {
+        const decision = rpc(user, "client.mcp.approval.decide", {
           approval: value,
           decision: "allow-once",
         });

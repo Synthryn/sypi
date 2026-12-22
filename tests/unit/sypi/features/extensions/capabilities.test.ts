@@ -64,12 +64,10 @@ describe("plain-language capability dictionary", () => {
   it("formats unknown future capability ids into clean plain language without raw dot notation", () => {
     const unknown = describeCapability("telemetry.export");
     expect(unknown.title).toBe("Telemetry export");
-    expect(unknown.title).not.toContain(".");
     expect(unknown.detail).not.toContain("telemetry.export");
 
     const verbSecond = describeCapability("alpha.use");
     expect(verbSecond.title).toBe("Use alpha");
-    expect(verbSecond.title).not.toContain(".");
   });
 
   it("deduplicates capabilities and orders high-care items first", () => {

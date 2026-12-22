@@ -651,8 +651,7 @@ it("installed official workflows disclose measured active and inactive marginal 
       expect(active.modelRequests - bare.modelRequests, id).toBe(0);
       expect(active.toolCalls - bare.toolCalls, id).toBe(0);
       // Reducer, plan, memory (recall) and goal have request hooks: they answer each request, even
-      // idle; goal and plan (10b7efd85) also answer the turn-end controller, adding no request or
-      // tool call.
+      // idle; goal and plan also answer the turn-end controller, adding no request or tool call.
       expect(active.handlers).toEqual(
         id === "reducer"
           ? ["reduce"]
@@ -745,8 +744,8 @@ it("a turn a package submits is never kept going by a turn-end controller; the u
     await f.install(resolve(`.cache/catalog/sypi-plan-${version()}.tgz`));
     await f.command("goal", "Ship the review");
     await f.command("plan", "Plan the review");
-    // Planning without a plan: the user's turn is sent back once (10b7efd85), and both packages'
-    // controllers are asked.
+    // Planning without a plan: the user's turn is sent back once, and both packages' controllers
+    // are asked.
     const user = await f.turn();
     expect(user.modelRequests).toBe(3);
     expect(user.handlers).toEqual(expect.arrayContaining(["goal-settle", "plan-settle"]));

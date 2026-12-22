@@ -13,12 +13,8 @@ import {
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import { object } from "../../../helpers/service-provider-rpc.ts";
 
-function object(value: unknown): ControlObject {
-  if (value === null || typeof value !== "object" || Array.isArray(value))
-    throw new Error("expected object");
-  return value as ControlObject;
-}
 async function rpc(connection: PrivateLocalConnection, method: string, params: ControlObject) {
   const reply = parseRpcEnvelope(
     await connection.sendFrame(encodeRpcRequest(method, "tools-1", params)),
