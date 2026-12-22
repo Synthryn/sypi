@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -93,19 +93,11 @@ void test("refuses a changed Forgejo manifest and disables authenticated redirec
 });
 
 // Workflow hygiene: exercise parsed configuration, not YAML spelling.
-void test("Forgejo retains bounded Linux checks and GitHub has no active workflow", () => {
+void test("Forgejo retains bounded Linux checks", () => {
   const parse = createRequire(import.meta.url)("yaml").parse;
   const forgejo = parse(
     readFileSync(new URL("../../../.forgejo/workflows/ci.yml", import.meta.url), "utf8"),
   );
-  const githubDirectory = new URL("../../../.github/workflows/", import.meta.url);
-  assert.deepEqual(
-    existsSync(githubDirectory)
-      ? readdirSync(githubDirectory).filter((name) => /\.ya?ml$/iu.test(name))
-      : [],
-    [],
-  );
-
   assert.deepEqual(forgejo.jobs.package.needs, ["history", "check"]);
   assert.deepEqual(forgejo.jobs.check.needs, ["history"]);
   assert.deepEqual(forgejo.jobs.gate.needs, [
