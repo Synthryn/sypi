@@ -70,7 +70,6 @@ interface McpOAuthOptions {
   readonly fetchFor?: OAuthIo["fetchFor"];
 }
 
-/** Per-server OAuth sign-in for remote MCP servers: discovery, the code flow, renewal, revocation. */
 export class McpOAuth {
   readonly #input: McpOAuthOptions;
   readonly #pending = new Map<string, Pending>();
@@ -122,7 +121,7 @@ export class McpOAuth {
     try {
       const endpoints = await discoverOAuth(server.transport.url, settings?.scopes, io);
       const listener = await listen();
-      const redirectUri = listener === undefined ? FALLBACK_REDIRECT : listener.redirectUri;
+      const redirectUri = listener?.redirectUri ?? FALLBACK_REDIRECT;
       let client: OAuthClient;
       try {
         client =
@@ -174,7 +173,6 @@ export class McpOAuth {
     await this.#exchange(entry, code);
   }
 
-  /** Abandon an unfinished sign-in. */
   cancel(profileId: string, serverId: string): void {
     this.#drop(key(profileId, serverId));
   }
@@ -291,7 +289,6 @@ export class McpOAuth {
     entry.listener?.close();
   }
 
-  /** Stop every unfinished sign-in and its listener. */
   close(): void {
     for (const id of this.#pending.keys()) this.#drop(id);
   }

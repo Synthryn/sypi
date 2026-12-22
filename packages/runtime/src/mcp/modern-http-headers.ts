@@ -1,5 +1,6 @@
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import { headerValue } from "./http-transport-shared.ts";
 
 interface HeaderBinding {
   readonly path: readonly string[];
@@ -11,14 +12,6 @@ export type ModernToolHeaders = ReadonlyMap<string, readonly HeaderBinding[]>;
 
 function object(value: ControlValue | undefined): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function modernHeaderValue(value: string): string {
-  const encoded =
-    !/^[\t\x20-\x7e]*$/u.test(value) ||
-    value.trim() !== value ||
-    (value.startsWith("=?base64?") && value.endsWith("?="));
-  return encoded ? "=?base64?" + Buffer.from(value, "utf8").toString("base64") + "?=" : value;
 }
 
 /** Private descriptor snapshot; invalid definitions must be excluded before factory creation. */
@@ -154,7 +147,7 @@ export function projectModernToolHeaders(
         throw new TypeError("Modern MCP HTTP annotated argument has an invalid primitive value");
       text = value ? "true" : "false";
     }
-    const encoded = modernHeaderValue(text);
+    const encoded = headerValue(text);
     bytes += binding.name.length + encoded.length;
     if (bytes > 16_384)
       throw new RangeError("Modern MCP HTTP projected headers exceeded their byte limit");

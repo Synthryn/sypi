@@ -373,7 +373,8 @@ export class BatchActivity {
       lines: written ? written.split("\n").length - (written.endsWith("\n") ? 1 : 0) : 0,
     });
     const plugin = call.binding?.plugin?.key;
-    this.#intents.set(callId, given ?? derivedIntent(call));
+    const description = given ?? derivedIntent(call);
+    this.#intents.set(callId, description);
     this.#inFlight.set(inFlightKey(this.#scope.submissionId, callId), {
       kind: call.kind,
       ...(plugin === undefined ? {} : { plugin, arguments: call.arguments ?? {} }),
@@ -381,7 +382,7 @@ export class BatchActivity {
     this.#sink({
       kind: "run.intent",
       ...this.#ids(callId),
-      text: this.#redactor.text("transcript", given ?? derivedIntent(call)),
+      text: this.#redactor.text("transcript", description),
       source: given === undefined ? "derived" : "model",
     });
   }
@@ -454,12 +455,12 @@ export class BatchActivity {
     const named = this.#runTools
       .refusedCalls(this.#scope.submissionId)
       .some((refused) => refused.callId === callId);
-    if (named) {
-      // keep that card
-    } else if (outcome === "denied")
-      this.refuse(callId, undefined, deniedMessage(result.reason), "Denied");
-    else if (outcome === "stopped")
-      this.refuse(callId, undefined, "You stopped the turn before this ran.", "Stopped");
+    if (!named) {
+      if (outcome === "denied")
+        this.refuse(callId, undefined, deniedMessage(result.reason), "Denied");
+      else if (outcome === "stopped")
+        this.refuse(callId, undefined, "You stopped the turn before this ran.", "Stopped");
+    }
     // A refused or stopped call touched nothing.
     const shape = outcome === "completed" ? this.#shapes.get(callId) : undefined;
     this.#runTools.completionsFor(this.#scope)?.({

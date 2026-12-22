@@ -10,7 +10,7 @@ import {
   SUBMISSION_RECOVERY_SQL,
   sequenceValue,
   validSequence,
-  validSessionId,
+  validIdentifier,
 } from "./events.ts";
 import {
   MAX_JOURNAL_DISCOVERY_RESULTS,
@@ -58,8 +58,8 @@ export function checkSessionDiscoveryScope(scope: JournalSessionDiscoveryScope):
     Array.isArray(scope) ||
     Object.keys(scope).length !== 3 ||
     !["runtimeId", "historyId", "clientId"].every((key) => Object.hasOwn(scope, key)) ||
-    [scope.runtimeId, scope.historyId].some((value) => !validSessionId(value)) ||
-    (scope.clientId !== null && !validSessionId(scope.clientId))
+    [scope.runtimeId, scope.historyId].some((value) => !validIdentifier(value)) ||
+    (scope.clientId !== null && !validIdentifier(scope.clientId))
   ) {
     throw new TypeError("journal session discovery scope is invalid");
   }
@@ -81,7 +81,7 @@ export function pageSessions(
   const cut = sequenceCut ?? sequenceValue(database);
   if (
     !validSequence(cut) ||
-    (sequenceCut === null ? afterSessionId !== null : !validSessionId(afterSessionId))
+    (sequenceCut === null ? afterSessionId !== null : !validIdentifier(afterSessionId))
   ) {
     throw new TypeError("journal session page cursor is invalid");
   }
@@ -259,15 +259,7 @@ export function discoverSubmissions(
     identity.sessionId,
     ...(clientId === null ? [] : [clientId]),
   ];
-  if (
-    fields.some(
-      (value) =>
-        typeof value !== "string" ||
-        value.length === 0 ||
-        value.length > 256 ||
-        value.includes("\0"),
-    )
-  ) {
+  if (fields.some((value) => !validIdentifier(value))) {
     throw new TypeError("journal discovery identity is invalid");
   }
   const rows = database
@@ -319,15 +311,7 @@ export function pageSubmissions(
     identity.sessionId,
     ...(clientId === null ? [] : [clientId]),
   ];
-  if (
-    fields.some(
-      (value) =>
-        typeof value !== "string" ||
-        value.length === 0 ||
-        value.length > 256 ||
-        value.includes("\0"),
-    )
-  ) {
+  if (fields.some((value) => !validIdentifier(value))) {
     throw new TypeError("journal submission page identity is invalid");
   }
   const cut = sequenceCut ?? sequenceValue(database);

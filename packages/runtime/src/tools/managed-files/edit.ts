@@ -32,13 +32,7 @@ import type { JournalScope } from "../../storage/journal.ts";
 import { generatedVerdict } from "./generated.ts";
 import { noteEdited, noteSeenAll, seenKey, unseenChange } from "./seen.ts";
 import { readSnapshot } from "./snapshot.ts";
-import {
-  cancelIntent,
-  finish,
-  inputJournalIntent,
-  operationIdentity,
-  priorEffect,
-} from "./intent.ts";
+import { cancelIntent, finish, operationIdentity, priorEffect } from "./intent.ts";
 
 /** Unchanged lines kept on each side of a saved edit diff. */
 const DIFF_CONTEXT = 3;
@@ -213,7 +207,7 @@ export function createEditOperation(
           replacementDigest,
         };
         const approvalBinding = digest(Buffer.from(JSON.stringify({ callId, operation })));
-        const intent = await inputJournalIntent(options.journal, scope, callId, operation);
+        const intent = await options.journal.recordIntent(scope, callId, operation);
         const prior = priorEffect(intent);
         if (prior) return prior;
         if (await revoked(grant.id)) {

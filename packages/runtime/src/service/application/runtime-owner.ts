@@ -37,7 +37,12 @@ import type { TrustedClientSubmitContext } from "../../sessions/client-submit.ts
 import type { ManagedFileOwnerPort } from "../../tools/managed-files/types.ts";
 import type { PluginHostJson } from "../../../../protocol/src/plugin-host-contract.ts";
 import { initialSession, appendEvent, sessionIdentity } from "./session-state.ts";
-import { assertChildProviderBinding, providerBindingFor, rolesOf } from "./provider-binding.ts";
+import {
+  assertChildProviderBinding,
+  providerBindingFor,
+  providerBindingForReferences,
+  rolesOf,
+} from "./provider-binding.ts";
 import { controlValue } from "./rpc-frames.ts";
 import { latestSessionIn, recordSessionCwd, restoredSession } from "./session-home.ts";
 import type { SessionContext } from "./runtime-state.ts";
@@ -110,11 +115,7 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
       const own = rolesOf(profile)[role];
       const bound =
         own &&
-        ctx.providers.find(
-          (p) =>
-            p.credentialReference === own.credentialReference &&
-            p.modelReference === own.modelReference,
-        );
+        providerBindingForReferences(own.credentialReference, own.modelReference, ctx.providers);
       if (!bound || !localRoleMayUse(policy, bound)) return undefined;
     }
     const own = providerBindingFor(profile, ctx.providers);

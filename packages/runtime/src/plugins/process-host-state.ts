@@ -39,7 +39,6 @@ export function deferred<T>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
-/** What the extracted frame, request and observation functions may ask of the host that owns them. */
 export interface HostOps {
   fail(error: unknown): void;
   settle(): void;
@@ -70,13 +69,10 @@ export interface HostOccurrence {
   event?: PluginHostMethodMap["plugin.observe"]["params"]["event"];
 }
 
-/** A package gets this long to register after it is spawned or woken; a loaded machine boots slowly. */
+// A loaded machine boots a spawned or woken package slowly.
 export const REGISTRATION_DEADLINE_MS = 30_000;
 
-/**
- * The transport state the host shares with its extracted functions. Only the host constructs it
- * and hands it on; nothing outside the plugin host reads or writes it.
- */
+/** The transport state a host shares with its frame, request and observation functions. */
 export class HostCore {
   readonly readyGate = deferred<void>();
   readonly registrationGate = deferred<void>();

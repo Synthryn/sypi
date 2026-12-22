@@ -620,28 +620,26 @@ export async function captureProviderRequestContext(input: {
   const settings = contextSettings(
     input.admitted.admission.profile.profile.sections.context?.values ?? {},
   );
-  {
-    // Dropped tool results leave this request only; the canonical records stay as they are.
-    const pruned = await prunedRecords(
-      input.journal,
-      cut.identity.sessionId,
-      records,
-      {
-        on: settings.autoPrune === "on",
-        keep: settings.autoPruneKeepLast,
-      },
-      {
-        supersedeReads: settings.supersedeReads === "on",
-        dropUseless: settings.dropUseless === "on",
-      },
-    );
-    records = pruned.records;
-    for (const sequence of pruned.changed) changedSequences.add(sequence);
-    if (input.provider === "messages") {
-      const trimmed = dropOldImages(records, settings.maxRequestBytes);
-      records = trimmed.records;
-      for (const sequence of trimmed.changed) changedSequences.add(sequence);
-    }
+  // Dropped tool results leave this request only; the canonical records stay as they are.
+  const pruned = await prunedRecords(
+    input.journal,
+    cut.identity.sessionId,
+    records,
+    {
+      on: settings.autoPrune === "on",
+      keep: settings.autoPruneKeepLast,
+    },
+    {
+      supersedeReads: settings.supersedeReads === "on",
+      dropUseless: settings.dropUseless === "on",
+    },
+  );
+  records = pruned.records;
+  for (const sequence of pruned.changed) changedSequences.add(sequence);
+  if (input.provider === "messages") {
+    const trimmed = dropOldImages(records, settings.maxRequestBytes);
+    records = trimmed.records;
+    for (const sequence of trimmed.changed) changedSequences.add(sequence);
   }
   if (
     !input.skipRequestTransforms &&
@@ -760,8 +758,7 @@ export async function captureProviderRequestContext(input: {
   try {
     // Inside the try: reading a record the provider cannot take refuses here, keeping the cut.
     const images = await imageDelivery(
-      contextSettings(input.admitted.admission.profile.profile.sections.context?.values ?? {})
-        .imageInput,
+      settings.imageInput,
       records.flatMap((record) => (record.kind === "user-message" ? [recordText(record)] : [])),
       {
         provider: input.provider,
@@ -811,9 +808,7 @@ export async function captureProviderRequestContext(input: {
   }
   if (cut.checkpoint) {
     const { checkpoint } = cut;
-    const { imageInput } = contextSettings(
-      input.admitted.admission.profile.profile.sections.context?.values ?? {},
-    );
+    const { imageInput } = settings;
     const withhold = imageInput === "withhold";
     // A model that cannot read the frames gets the history they hold as text instead.
     const source =
@@ -945,7 +940,7 @@ export function validateProviderRequestCapacity(input: {
       encodeRpcNotification("provider.messages.snapshot", input.body);
       encodeRpcNotification("provider.messages.snapshot", {
         ...input.body,
-        ...(input.model === undefined ? {} : { model: input.model }),
+        model: input.model,
         stream: true,
       });
     } else if (input.provider === "generate-content") {

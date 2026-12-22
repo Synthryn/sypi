@@ -5,7 +5,7 @@ import type { HostCore } from "./process-host-state.ts";
 import { observerConnection } from "./process-host-requests.ts";
 import type { ReviewedRecord } from "./reviewed-record.ts";
 
-/** What a host that has never run stands in for its stopped worker with: the same shape as a parked one. */
+/** The stopped result of a host whose worker never ran. */
 export function notStartedResult(): OwnedCommandResult {
   return {
     status: "exited",
@@ -26,7 +26,7 @@ export function notStartedResult(): OwnedCommandResult {
   };
 }
 
-/** A transport nobody ever opened: it holds no process, and its endings never come. */
+// `exited` and `completed` never settle: there is no process.
 export function notStartedSession(): PlacedSession {
   return {
     pid: undefined,
@@ -38,7 +38,6 @@ export function notStartedSession(): PlacedSession {
   };
 }
 
-/** A dormant host is ready as it stands; its parked subscriptions are what an event will wake it by. */
 export function restDormant(core: HostCore): void {
   core.parking = true;
   core.readyGate.resolve();

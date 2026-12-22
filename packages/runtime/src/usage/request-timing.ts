@@ -1,9 +1,8 @@
 import type { RequestTiming } from "./reported.ts";
 
 /**
- * Times one provider call from the progress callback the dialect already drives: the first text it
- * reports is the first token. `onProgress` forwards to the caller's own callback. A reply that is not
- * streamed (`streams` false) delivers its whole text at the end, so it has no first token to time.
+ * The first text `onProgress` reports is taken as the first token. A reply that is not streamed
+ * (`streams` false) delivers its whole text at the end, so it has no first token to time.
  */
 export function timeRequest(
   onProgress?: (text: string) => void,

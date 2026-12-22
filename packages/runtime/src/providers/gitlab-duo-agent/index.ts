@@ -39,6 +39,7 @@ import {
 const PLACEHOLDER = "https://gitlab-duo-agent.invalid/v1/chat/completions";
 const HOST =
   /^(?=.{1,253}$)[a-z0-9][a-z0-9-]{0,62}(?:\.[a-z0-9][a-z0-9-]{0,62})*(?::[0-9]{1,5})?$/u;
+const ROUTE_SETTINGS = { host: HOST, namespace: /^[0-9]{1,20}$/u };
 const MAX_APPROVALS = 12;
 const PAUSED_MS = 10 * 60_000;
 const DIRECT_ACCESS_MS = 25 * 60_000;
@@ -229,7 +230,7 @@ function statusError(what: string, response: Response): WorkflowError {
   );
 }
 
-/** Creates the transport; `sockets` and `limits` are seams for tests. */
+/** `sockets` is replaceable for tests. */
 export function createGitlabDuoAgentTransport(sockets: SocketFactory = nodeSocket): HostTransport {
   const paused = new Map<string, Paused>();
   const access = new Map<string, Access>();
@@ -457,10 +458,10 @@ export function createGitlabDuoAgentTransport(sockets: SocketFactory = nodeSocke
   return {
     label: "GitLab Duo Agent Platform",
     accepts: (url) => url === PLACEHOLDER,
-    routeSettings: { host: HOST, namespace: /^[0-9]{1,20}$/u },
+    routeSettings: ROUTE_SETTINGS,
     async send(request: HostRequest, context: HostContext): Promise<Response> {
       if (request.url !== PLACEHOLDER) return refuseDestination("GitLab Duo Agent Platform");
-      for (const [name, pattern] of Object.entries({ host: HOST, namespace: /^[0-9]{1,20}$/u }))
+      for (const [name, pattern] of Object.entries(ROUTE_SETTINGS))
         if (!pattern.test(context.settings[name] ?? ""))
           throw new Error(`GitLab Duo Agent Platform needs a valid ${name} setting`);
       const body = parseJsonObject(bodyText(request.body), "GitLab Duo Agent request body");

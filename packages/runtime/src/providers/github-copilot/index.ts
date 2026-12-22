@@ -2,7 +2,7 @@ import { defineChatProvider } from "../_shared/chat-provider.ts";
 import type { DeviceFlow } from "../_shared/device-flow.ts";
 
 /** Identity the Copilot API expects on every request; chat traffic uses the chat surface id. */
-const COPILOT_HEADERS = {
+export const COPILOT_HEADERS = {
   "user-agent": "sypi",
   "editor-version": "sypi",
   "copilot-integration-id": "copilot-chat",

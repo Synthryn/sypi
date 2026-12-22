@@ -97,10 +97,10 @@ export async function authorizeMcpContext(input: {
     if (!currentSource() || digest(input.arguments) !== selector.argumentsDigest) return undefined;
     const approvalId = randomUUID();
     grantId = `consent:${approvalId}`;
-    const binding = digest({ execution, selector, operationId: operationId });
+    const binding = digest({ execution, selector, operationId });
     const target: McpContextConsentTarget = {
       approvalId,
-      operationId: operationId,
+      operationId,
       execution,
       selectors: [selector],
       target: {

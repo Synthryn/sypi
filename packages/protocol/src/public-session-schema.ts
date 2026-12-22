@@ -1,6 +1,5 @@
 import { toUSVString, types as runtimeTypes } from "node:util";
 
-// These codecs establish shape and inert compatibility, never a principal or permission.
 export type Schema<T> = (value: unknown) => T;
 export type Infer<S> = S extends Schema<infer T> ? T : never;
 export function invalid(): never {

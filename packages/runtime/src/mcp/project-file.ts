@@ -171,9 +171,8 @@ export function readMcpProjectFile(
     }
     const env = isRecord(raw["env"]) ? Object.keys(raw["env"]) : [];
     const droppedEnvValues = env.filter((entry) => ENV_NAME.test(entry));
-    const headerEntries = isRecord(raw["headers"]) ? Object.keys(raw["headers"]) : [];
-    const headers = headerEntries.filter(isCustomMcpHeaderName);
-    const droppedHeaders = headerEntries;
+    const droppedHeaders = isRecord(raw["headers"]) ? Object.keys(raw["headers"]) : [];
+    const headers = droppedHeaders.filter(isCustomMcpHeaderName);
     const common = { droppedEnvValues, droppedHeaders };
     let transport: McpServerSetting["transport"] | undefined;
     let shown: Partial<McpProjectCandidate>;

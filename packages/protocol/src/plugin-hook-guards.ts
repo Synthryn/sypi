@@ -1,16 +1,14 @@
-/** Exact-shape value guards for plugin hook inputs and outputs. */
 export type Fields = Record<string, unknown>;
 export function object(value: unknown): value is Fields {
   if (value === null || typeof value !== "object") return false;
   const prototype: unknown = Object.getPrototypeOf(value);
   return (
     (prototype === Object.prototype || prototype === null) &&
-    Reflect.ownKeys(value).every(
-      (key) =>
-        typeof key === "string" &&
-        Object.getOwnPropertyDescriptor(value, key)?.enumerable === true &&
-        "value" in (Object.getOwnPropertyDescriptor(value, key) ?? {}),
-    )
+    Reflect.ownKeys(value).every((key) => {
+      if (typeof key !== "string") return false;
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return descriptor?.enumerable === true && "value" in descriptor;
+    })
   );
 }
 export function keys(value: Fields, expected: readonly string[]): boolean {
@@ -70,7 +68,6 @@ export function list(
   }
   return true;
 }
-/** Environment variable names mapped to non-empty texts. */
 export function environment(value: unknown): boolean {
   return (
     object(value) &&
@@ -79,7 +76,6 @@ export function environment(value: unknown): boolean {
     )
   );
 }
-/** The exact fields of a command tool; `secretEnvironment` is optional and, when present, valid. */
 export function commandKeys(value: Fields): boolean {
   const base = ["kind", "callId", "executable", "argv", "cwd", "why"];
   return "secretEnvironment" in value

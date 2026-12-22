@@ -41,7 +41,6 @@ export function validatePublicBindings(
   }
 }
 
-/** Check a supplied attachment-local binding without executing, consuming, or granting anything. */
 export function matchPublicAction(
   input: PublicParams<"client.view.action">,
   attachmentId: string,

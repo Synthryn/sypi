@@ -1,4 +1,4 @@
-// L04 owner exception: protocol identity literals stay in this subscription transport only.
+// Protocol identity literals stay in this subscription transport only.
 import { parseJsonObject } from "../../../../protocol/src/value-guards.ts";
 
 export const anthropicSubscription = {

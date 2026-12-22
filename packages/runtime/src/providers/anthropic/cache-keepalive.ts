@@ -8,7 +8,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
  * closed window sends nothing. A refused touch (400/403) or three failures in a row switch it off for a
  * cool-down; a failed touch is never retried sooner than the next interval.
  */
-// As Claude Code sends it; per OMP anthropic-cache-keepalive.ts (not in published Anthropic docs).
+// Not in Anthropic's published API docs.
 export const CACHE_KEEPALIVE_BETA = "cache-keepalive-2026-09-03";
 export const CACHE_KEEPALIVE_HEADER = "anthropic-cache-keepalive";
 export const CACHE_TOUCH_ENDPOINT = "https://api.anthropic.com/v1/messages/cache_touch";

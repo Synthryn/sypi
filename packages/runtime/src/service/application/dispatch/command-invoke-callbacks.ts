@@ -96,8 +96,8 @@ export function packageSubmitter({
           ),
           payload: {
             text: `[Package ${instance.package.origin}/${instance.package.id}]\n${text}`,
-            // A wake runs with nobody there; it is unattended only for a package the person
-            // listed in the profile, and every other wake stays read-only.
+            // Nobody is at a wake, so it runs unattended only for a package the person listed in the
+            // profile; every other wake stays read-only.
             admission:
               connectionId.startsWith("runtime-wake-") &&
               allowsUnattendedPackage(
@@ -134,7 +134,7 @@ export function packageSubmitter({
         submissionId,
         profileId: instance.profileId,
       });
-      // What the run was refused is part of its result, not left to the model to mention.
+      // Refusals are part of the result rather than left to the model to mention.
       const refused = takeRefusals(submissionId);
       if (!saved && refused.length === 0)
         throw new Error("Package model submission produced no assistant text");
@@ -154,13 +154,12 @@ export function packageDelegator({
   sendFrame,
   captured,
   commandSession,
-  commandSelection,
+  commandSelection: selection,
   commandSkillSettings,
   commandApprovalSettings,
 }: InvokeEnv): Parameters<Invoke>[4] {
   const { packageDelegations, activeTurns, stopActiveTurn, queue, dispatchCore, views } = ctx;
   return async (request, signal, instance, contributionId) => {
-    const selection = commandSelection;
     if (signal.aborted || selection.execution.profileId !== instance.profileId)
       return { value: null, completed: false, retirement: "quiescent" };
     const handoff = "tool" in request ? request : undefined;

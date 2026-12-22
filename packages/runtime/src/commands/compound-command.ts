@@ -204,18 +204,17 @@ export function commandPieces(executable: string, argv: readonly string[], depth
   const direct = normalizePiece([executable, ...argv]);
   const script = scriptOf(direct[0] ?? executable, direct.slice(1));
   if (script === undefined || depth >= MAX_DEPTH) return [direct];
-  const nested = looseWords(script).flatMap((piece) => {
-    const [head, ...rest] = normalizePiece(piece);
-    return head === undefined ? [] : commandPieces(head, rest, depth + 1);
-  });
-  // Command substitutions run inside quotes too; scan their bodies as scripts of their own.
-  const inner = [...script.matchAll(/\$\(([^()]*)\)|`([^`]*)`/gu)].flatMap((match) =>
-    looseWords(match[1] ?? match[2] ?? "").flatMap((piece) => {
+  // Command substitutions run inside quotes too; their bodies are scanned as scripts of their own.
+  const bodies = [...script.matchAll(/\$\(([^()]*)\)|`([^`]*)`/gu)].map(
+    (match) => match[1] ?? match[2] ?? "",
+  );
+  const nested = [script, ...bodies]
+    .flatMap((body) => looseWords(body))
+    .flatMap((piece) => {
       const [head, ...rest] = normalizePiece(piece);
       return head === undefined ? [] : commandPieces(head, rest, depth + 1);
-    }),
-  );
-  return [direct, ...nested, ...inner];
+    });
+  return [direct, ...nested];
 }
 
 /** `sh -c script`, also with extra short flags (`-lc`, `-ec`): the script to scan for dangerous pieces. */

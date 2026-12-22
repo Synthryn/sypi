@@ -7,7 +7,13 @@ import {
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
 import { createSafeProgress, reflectsSelectedCredential } from "../_shared/safe-progress.ts";
-
+import {
+  freezeTree,
+  hasControl,
+  isObject,
+  oneLineJson,
+  payloadReflectsCredential,
+} from "../_shared/wire-values.ts";
 import { FILES_BETA, referencesFile } from "../anthropic/image-files.ts";
 
 const ENDPOINT = "https://api.anthropic.com/v1/messages";
@@ -29,7 +35,7 @@ const KNOWN_EVENTS = new Set([
   "error",
 ]);
 
-// As Claude Code sends it; per OMP anthropic-wire.ts (not in published Anthropic docs).
+// Not in Anthropic's published API docs.
 const COMPACTION_BETA = "compact-2026-09-04";
 
 export interface MessagesSelection {
@@ -38,7 +44,6 @@ export interface MessagesSelection {
   readonly model: string;
 }
 
-/** Messages API fields other than the explicitly selected model and stream flag. */
 interface MessagesRequest {
   readonly selection: MessagesSelection;
   readonly body: ControlObject;
@@ -54,9 +59,7 @@ interface MessagesRawEvent {
   readonly type: string;
   readonly sseEvent: string | null;
   readonly id: string | null;
-  /** Exact SSE data payload after the protocol's multi-line joining rule. */
   readonly data: string;
-  /** Parsed native provider event, including opaque fields. */
   readonly payload: ControlObject | null;
 }
 
@@ -166,22 +169,12 @@ function object(value: unknown): Record<string, unknown> | undefined {
 }
 
 function text(value: unknown, label: string, max = 256): string {
-  let hasControl = false;
-  if (typeof value === "string") {
-    for (let index = 0; index < value.length; index++) {
-      const code = value.charCodeAt(index);
-      if (code < 0x20 || code === 0x7f) {
-        hasControl = true;
-        break;
-      }
-    }
-  }
   if (
     typeof value !== "string" ||
     value.length === 0 ||
     value.length > max ||
     value.trim() !== value ||
-    hasControl
+    hasControl(value)
   ) {
     throw new TypeError(`${label} must be a non-empty bounded string`);
   }
@@ -192,8 +185,7 @@ function pinSelection(selection: MessagesSelection): PinnedSelection {
   if (selection === null || typeof selection !== "object") {
     throw new TypeError("provider selection is required");
   }
-  const fields = selection as unknown as Record<string, unknown>;
-  const keys = Reflect.ownKeys(fields);
+  const keys = Reflect.ownKeys(selection);
   if (
     (Object.getPrototypeOf(selection) !== Object.prototype &&
       Object.getPrototypeOf(selection) !== null) ||
@@ -203,7 +195,7 @@ function pinSelection(selection: MessagesSelection): PinnedSelection {
     throw new TypeError("provider selection must explicitly identify account, API key, and model");
   }
   const selected = (key: string): unknown => {
-    const descriptor = Object.getOwnPropertyDescriptor(fields, key);
+    const descriptor = Object.getOwnPropertyDescriptor(selection, key);
     if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
       throw new TypeError("provider selection must contain data values");
     }
@@ -265,34 +257,7 @@ export function serializeMessagesRequestBody(
   if (encoded.kind !== "notification" || !object(encoded.params)) {
     throw new TypeError("Messages request body must be a bounded JSON object");
   }
-  const result = JSON.stringify(encoded.params);
-  if (result === undefined) throw new TypeError("Messages request body must be JSON data");
-  return result;
-}
-
-function payloadReflectsCredential(value: ControlValue, apiKey: string): boolean {
-  if (typeof value === "string") return reflectsSelectedCredential(value, apiKey);
-  if (Array.isArray(value)) return value.some((entry) => payloadReflectsCredential(entry, apiKey));
-  if (value !== null && typeof value === "object") {
-    return Object.entries(value).some(
-      ([key, entry]) =>
-        reflectsSelectedCredential(key, apiKey) ||
-        (entry !== undefined && payloadReflectsCredential(entry, apiKey)),
-    );
-  }
-  return false;
-}
-
-function freezeTree<T>(value: T): T {
-  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const child of Object.values(value)) freezeTree(child);
-    Object.freeze(value);
-  }
-  return value;
-}
-
-function isObject(value: ControlValue | undefined): value is ControlObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return JSON.stringify(encoded.params);
 }
 
 function asText(value: ControlValue | undefined): string | undefined {
@@ -300,17 +265,7 @@ function asText(value: ControlValue | undefined): string | undefined {
 }
 
 function requiredText(value: ControlValue | undefined, reason = "malformed-event"): string {
-  let hasControl = false;
-  if (typeof value === "string") {
-    for (let index = 0; index < value.length; index++) {
-      const code = value.charCodeAt(index);
-      if (code < 0x20 || code === 0x7f) {
-        hasControl = true;
-        break;
-      }
-    }
-  }
-  if (typeof value !== "string" || value.length === 0 || value.length > 256 || hasControl) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 256 || hasControl(value)) {
     protocolError(reason);
   }
   return value;
@@ -330,26 +285,6 @@ function boundedIndex(value: ControlValue | undefined): number {
 
 function bytes(value: string): number {
   return new TextEncoder().encode(value).byteLength;
-}
-
-function oneLineJson(value: string): string {
-  let quoted = false;
-  let escaped = false;
-  let result = "";
-  for (const character of value) {
-    if (quoted) {
-      result += character;
-      if (escaped) escaped = false;
-      else if (character === "\\") escaped = true;
-      else if (character === '"') quoted = false;
-    } else if (character === '"') {
-      quoted = true;
-      result += character;
-    } else {
-      result += character === "\n" || character === "\r" ? " " : character;
-    }
-  }
-  return result;
 }
 
 function addTextBytes(state: StreamState, value: string): void {
@@ -791,7 +726,6 @@ async function cancelBody(response: Response): Promise<void> {
   await response.body?.cancel().catch(() => undefined);
 }
 
-/** Beta flags a request needs: Files for file references, compaction for an on-demand summary. */
 function betaHeader(body: string, fields: ControlObject): { "anthropic-beta"?: string } {
   const betas = [
     ...(referencesFile(body) ? [FILES_BETA] : []),
@@ -800,7 +734,6 @@ function betaHeader(body: string, fields: ControlObject): { "anthropic-beta"?: s
   return betas.length === 0 ? {} : { "anthropic-beta": betas.join(",") };
 }
 
-/** Internal Messages API boundary. It performs no tool execution, persistence, retry, or fallback. */
 export async function requestMessages(
   request: MessagesRequest,
   fetcher: typeof fetch = fetch,

@@ -4,7 +4,6 @@ import type { CommandToolResult } from "../agent/file-tool-prepare.ts";
 // Output is stored with line feeds escaped, so a line ends at the escaped line feed.
 const ESCAPED_LINE_FEED = "\\u000a";
 
-/** One stream cut to the inline caps, its middle replaced by a marker that says where the whole output pages. */
 const inline = (text: string, address: string): string => {
   const { inlineBytes, inlineLines } = outputLimits();
   const lines = text.split(ESCAPED_LINE_FEED).length;
@@ -28,17 +27,14 @@ export function modelCommandResult(
   const address = `@out/${effectId}`;
   const stdout = inline(result.stdout, address);
   const stderr = inline(result.stderr, address);
+  const stdoutTruncated = result.stdoutTruncated || stdout !== result.stdout;
+  const stderrTruncated = result.stderrTruncated || stderr !== result.stderr;
   return {
     ...result,
     stdout,
     stderr,
-    stdoutTruncated: result.stdoutTruncated || stdout !== result.stdout,
-    stderrTruncated: result.stderrTruncated || stderr !== result.stderr,
-    ...(stdout !== result.stdout ||
-    stderr !== result.stderr ||
-    result.stdoutTruncated ||
-    result.stderrTruncated
-      ? { original: { submissionId, effectId } }
-      : {}),
+    stdoutTruncated,
+    stderrTruncated,
+    ...(stdoutTruncated || stderrTruncated ? { original: { submissionId, effectId } } : {}),
   };
 }

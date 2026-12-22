@@ -356,7 +356,7 @@ export function createGrantService(options: {
         id: randomUUID(),
         profileId,
         starter,
-        workspaceId: workspaceId,
+        workspaceId,
         incarnation: authority.incarnation,
         epoch: authority.epoch,
         selectors,
@@ -465,7 +465,7 @@ export function createGrantService(options: {
       const displayed: ApprovalOffers = {
         approvalId: target.approvalId,
         profileId: target.execution.profileId,
-        workspaceId: workspaceId,
+        workspaceId,
         incarnation: authority.incarnation,
         epoch: authority.epoch,
         revision: randomUUID(),
@@ -476,7 +476,7 @@ export function createGrantService(options: {
       const receipts = new Map<string, ConsentOffer>();
       for (const selector of target.selectors) {
         for (const scope of [
-          { kind: "workspace", workspaceId: workspaceId },
+          { kind: "workspace", workspaceId },
           { kind: "all-workspaces" },
         ] as GrantScope[]) {
           if (target.persistentUnavailableReason && scope.kind === "all-workspaces") continue;
@@ -525,7 +525,7 @@ export function createGrantService(options: {
             approvalId: target.approvalId,
             consentId: randomUUID(),
             profileId: displayed.profileId,
-            workspaceId: workspaceId,
+            workspaceId,
             incarnation: authority.incarnation,
             expectedEpoch: authority.epoch,
             userOrigin: "private-local-user",

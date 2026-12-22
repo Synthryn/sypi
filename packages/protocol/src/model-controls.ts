@@ -1,4 +1,5 @@
 import { isRecord, oneOf } from "./value-guards.ts";
+
 /** Jobs a person may bind a model to besides the profile's own (`default`). */
 export const MODEL_ROLES = ["fast", "slow", "plan", "vision", "task", "memory", "commit"] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
@@ -149,7 +150,7 @@ export function tierProviderOf(providerId: string | undefined): TierProvider | u
     ? providerId
     : undefined;
 }
-// UNVERIFIED-OFFLINE: vendor-documented model lists, not account entitlement; extend as vendors add models.
+// Vendor-documented model lists, not account entitlement; extend as vendors add models.
 const OPENAI_FLEX = /^(?:o3|o4-mini|gpt-5(?:\.\d+)?(?:-mini|-nano)?)(?:-\d{4}-\d{2}-\d{2})?$/u;
 const OPENAI_PRIORITY =
   /^(?:o3|o4-mini|gpt-4\.1(?:-mini)?|gpt-4o(?:-mini)?|gpt-5(?:\.\d+)?(?:-codex|-mini)?)(?:-\d{4}-\d{2}-\d{2})?$/u;

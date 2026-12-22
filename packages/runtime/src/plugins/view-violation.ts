@@ -16,7 +16,6 @@ interface TreeNode {
   readonly children?: unknown;
 }
 
-/** Names the first thing wrong with a view's node tree, with where it is; undefined when none is found. */
 function treeViolation(root: unknown): string | undefined {
   const seen = new Set<string>();
   let count = 0;

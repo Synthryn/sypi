@@ -1,7 +1,5 @@
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
-
-const isObject = (value: unknown): value is Record<string, ControlValue> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
+import { isObject } from "./request-records.ts";
 
 /** The block this provider family uses for one piece of text inside a user turn, and the field that holds a turn's blocks. */
 const BLOCKS: Readonly<Record<string, { field: string; block: (text: string) => ControlValue }>> = {

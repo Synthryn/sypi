@@ -31,13 +31,7 @@ import {
   sameResource,
   validateCall,
 } from "./identity.ts";
-import {
-  cancelIntent,
-  finish,
-  inputJournalIntent,
-  operationIdentity,
-  priorEffect,
-} from "./intent.ts";
+import { cancelIntent, finish, operationIdentity, priorEffect } from "./intent.ts";
 import { reuseStoredSearchResult } from "./retained.ts";
 
 export function createSearchOperations(ctx: ManagedFileContext) {
@@ -205,7 +199,7 @@ export function createSearchOperations(ctx: ManagedFileContext) {
       }
     }
     return withCall(callId, signature, async () => {
-      const intent = await inputJournalIntent(options.journal, scope, callId, operation);
+      const intent = await options.journal.recordIntent(scope, callId, operation);
       if (!intent.created) {
         if (await revoked(grant.id)) return { status: "denied", reason: "revoked" } as const;
         if (intent.effect?.outcome === "completed" && intent.effect.resultSequence !== null) {
@@ -370,7 +364,7 @@ export function createSearchOperations(ctx: ManagedFileContext) {
     };
     const signature = digest(Buffer.from(JSON.stringify(operation)));
     return withCall(request.callId, signature, async () => {
-      const intent = await inputJournalIntent(options.journal, scope, request.callId, operation);
+      const intent = await options.journal.recordIntent(scope, request.callId, operation);
       if (!intent.created || !intent.effect)
         return priorEffect(intent) ?? { status: "reconcile", reason: "prior-effect" };
       if (!options.originalStore) {

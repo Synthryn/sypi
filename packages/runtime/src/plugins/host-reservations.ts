@@ -21,8 +21,7 @@ interface PluginHostCapacity {
   readonly stagedBytesPerAllocation: number;
 }
 
-// Finite draft model policy, not machine capacity or a deployment default. The number of enabled
-// plugins is not capped: these bound the bytes and entries the hosts hold, not how many run.
+// Bounds on the bytes and entries hosts hold; the number of enabled plugins is not capped.
 export const PLUGIN_HOST_MODEL_CAPACITY: PluginHostCapacity = Object.freeze({
   drainingPerPackageProfile: 2,
   protocolBytes: 8_388_608,
@@ -88,7 +87,7 @@ export function timestamp(value: number): boolean {
   return count(value) && value <= Number.MAX_SAFE_INTEGER - 120_000;
 }
 
-/** One inert ledger for all generations/profiles. Receipts are model inputs, never OS cleanup proof. */
+/** One ledger for all generations and profiles. Receipts are model inputs, never OS cleanup proof. */
 export class PluginHostReservationModel {
   private readonly reservations = new Map<string, Reservation>();
   private readonly allocations = new Map<string, Allocation>();

@@ -59,11 +59,6 @@ function resolveTarget(
   return { path: resolved, missing };
 }
 
-/** The absolute, symlink-free place of `path` inside the workspace, or why it cannot be used. */
-function workspacePath(workspace: string, path: string): string {
-  return resolveTarget(workspace, path, false).path;
-}
-
 /** The file's text and digest, or undefined when it does not exist; only plain, small files qualify. */
 function readPlain(path: string): { text: string; digest: string } | undefined {
   const info = lstatSync(path, { throwIfNoEntry: false });
@@ -83,7 +78,7 @@ export function createOpenBackend(workspace: string, services: PluginHostService
       if (effect.kind !== "workspace.open") throw new EffectRefusal("unavailable");
       const identity = context.occurrence.identity;
       if (!identity) throw new EffectRefusal("not-authorized");
-      const path = workspacePath(workspace, effect.path);
+      const { path } = resolveTarget(workspace, effect.path, false);
       if (!readPlain(path)) throw new EffectFailure({ effects: "none", reason: "file-missing" });
       return {
         dispatch: () => {

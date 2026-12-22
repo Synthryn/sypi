@@ -246,7 +246,7 @@ function observation(serialized: string): RequestEnvelopeObservation {
     sha256: `sha256:${createHash("sha256").update(serialized).digest("hex")}`,
   };
 }
-/** Complete matched envelope comparison, not additive fragment tokenization or a future invoice. */
+/** Compares whole envelopes rather than adding up fragments; not a prediction of the invoice. */
 export function comparePluginRequests(input: PluginRequestComparison): PluginRequestImpact {
   const unavailable = (reason: string): PluginRequestImpact => ({
     status: "unobservable",

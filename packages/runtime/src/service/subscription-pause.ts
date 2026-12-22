@@ -67,10 +67,10 @@ export function setSubscriptionAutoWait(enabled: boolean): void {
 
 /**
  * Holds provider requests for one account while a provider-stated usage window is exhausted, and
- * releases them at the reset time (Q05: automatic resume is settled), on a manual resume, or fails
- * them on cancel. A pause needs a reset time: a provider-stated one, a `retry-after`, or, for a
- * rate limit that states neither, the next step of the backoff schedule. An exhausted usage window
- * with no `resetsAt` never pauses by itself.
+ * releases them at the reset time or on a manual resume, or fails them on cancel. A pause needs a
+ * reset time: a provider-stated one, a `retry-after`, or, for a rate limit that states neither, the
+ * next step of the backoff schedule. An exhausted usage window with no `resetsAt` never pauses by
+ * itself.
  */
 export class SubscriptionPause {
   readonly #clock: PauseClock;

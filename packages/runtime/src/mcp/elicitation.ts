@@ -146,7 +146,6 @@ function usableDefault(field: Field): string | number | undefined {
     : undefined;
 }
 
-/** What one typed line means for a field, or why it does not fit. */
 function typed(field: Field, line: string): { value?: string | number; problem?: string } {
   const text = line.trim();
   if (text === "") {
@@ -157,7 +156,6 @@ function typed(field: Field, line: string): { value?: string | number; problem?:
   return fit(field, line);
 }
 
-/** A non-blank line checked against the field's type and bounds. */
 function fit(field: Field, line: string): { value?: string | number; problem?: string } {
   const text = line.trim();
   if (field.kind === "text") {
@@ -181,9 +179,8 @@ const answered = (value: PluginHostDialogValue | "cancelled"): value is PluginHo
 type Asked = { readonly value?: string | number | boolean } | "cancel";
 
 /**
- * Asks a server's form in the app: first whether to answer at all (naming the server and showing its
- * words), then one question per field. An answer, a decline, or a cancel goes back; values are never
- * logged and only the answers the person typed or picked leave. Only form requests are asked.
+ * One confirm naming the server and showing its words, then one question per field. Values are
+ * never logged, and only what the person typed or picked is sent back.
  */
 export function elicitationFeature(context: McpClientContext): McpClientFeature {
   const name = shown(context.server.name, 80);
@@ -197,7 +194,6 @@ export function elicitationFeature(context: McpClientContext): McpClientFeature 
     signal: AbortSignal,
   ): Promise<Asked> {
     const title = `${name} asks (${at} of ${total}): ${item.title}`;
-    // Text and numbers advertise only a default that would pass as a typed answer.
     const shownDefault =
       item.kind === "text" || item.kind === "integer" || item.kind === "number"
         ? usableDefault(item)

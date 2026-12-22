@@ -27,7 +27,7 @@ export interface LocalActivationInput {
   readonly prepare?: (() => Promise<void>) | undefined;
   readonly refused?: (graph: GraphRevision) => void | Promise<void>;
   readonly committed?: (graph: GraphRevision) => void;
-  /** R3 supplies negotiated handlers and original admitted config, never latest-registry lookups. */
+  /** Negotiated handlers and the originally admitted config, never latest-registry lookups. */
   readonly generations?: {
     readonly registry: PluginGenerationRegistry;
     readonly bindings: (graph: GraphRevision) => readonly GenerationBinding[];
@@ -94,15 +94,13 @@ export async function activateLocalGraph(
       if (
         previous &&
         previous.sha256 !== review.sha256 &&
-        previous.manifest.state &&
-        review.manifest.state &&
         previousSchema !== review.manifest.state.schema &&
         (!review.manifest.state.migrateFrom?.includes(previousSchema) ||
           !review.manifest.state.migration ||
           !input.migrate)
       ) {
         const error = new Error(
-          `plugin state schema change ${previousSchema} -> ${review.manifest.state?.schema}: no supported migration declaration`,
+          `plugin state schema change ${previousSchema} -> ${review.manifest.state.schema}: no supported migration declaration`,
         );
         throw previousSchema !== previous.manifest.state.schema
           ? new MigratedPluginDataError(error)
@@ -154,8 +152,6 @@ export async function activateLocalGraph(
               previous?.manifest.state.schema === review.manifest.state.schema) ||
             !previous ||
             (previous.sha256 === review.sha256 && review.manifest.entry.kind !== "process") ||
-            !previous.manifest.state ||
-            !review.manifest.state ||
             (previous.manifest.state.schema === review.manifest.state.schema &&
               previous.manifest.state.concurrentGenerationWrites &&
               review.manifest.state.concurrentGenerationWrites)

@@ -6,10 +6,8 @@ import { decodeAssistantText, IMPORTED_BINDING, type ToolCard } from "./conversa
 import { recordSessionHome } from "./session-home.ts";
 
 /**
- * Session packs: the stored conversation of one session leaves the journal as plain rows
- * (`readPackSource`) and an imported pack enters it as a new session (`importConversation`).
- * Every round comes along, each tool result with the card its call showed, but like a fork no
- * effect receipt or stored original does, so nothing the source did is ever replayed.
+ * Session packs carry one session's conversation as plain rows. Each tool result keeps the card its
+ * call showed, but no effect receipt or stored original, so nothing the source did is ever replayed.
  */
 export interface PackedRecord {
   readonly recordId: string;
@@ -57,7 +55,6 @@ interface RecordRow {
   readonly opaque_json: string | null;
 }
 
-/** Completed submissions of one session of `profileId` with their records, oldest first. */
 export function readPackSource(
   database: DatabaseSync,
   identity: EventHistoryIdentity,

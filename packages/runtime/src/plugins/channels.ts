@@ -194,7 +194,6 @@ export class ChannelHub {
     }
   }
 
-  /** See {@link ChannelApprovals.offer}. */
   offerApproval(approval: ApprovalOffer): boolean {
     return this.approvals.offer(approval);
   }

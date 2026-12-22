@@ -253,15 +253,7 @@ export class RuntimeChildWork {
     const { entry } = this.locate(effect.parentRunId, effect.childRunId, caller);
     if (entry.snapshot.version !== effect.expectedVersion)
       throw new EffectRefusal("revision-conflict");
-    entry.controller.abort();
-    if (entry.snapshot.lifecycle !== "terminal") {
-      entry.snapshot = {
-        ...entry.snapshot,
-        lifecycle: entry.snapshot.lifecycle === "queued" ? "queued" : "stopping",
-        retirement: "requested",
-      };
-      this.input.publish(entry.snapshot);
-    }
+    this.requestStop(entry);
     return entry.snapshot;
   }
   async awaitChild(
@@ -416,13 +408,7 @@ export class RuntimeChildWork {
     for (const family of this.families.values()) {
       const entry = family.children.get(childRunId);
       if (!entry || entry.snapshot.lifecycle === "terminal") continue;
-      entry.controller.abort();
-      entry.snapshot = {
-        ...entry.snapshot,
-        lifecycle: entry.snapshot.lifecycle === "queued" ? "queued" : "stopping",
-        retirement: "requested",
-      };
-      this.input.publish(entry.snapshot);
+      this.requestStop(entry);
       return true;
     }
     return false;
@@ -433,6 +419,17 @@ export class RuntimeChildWork {
       if (entry) return { family, entry };
     }
     return undefined;
+  }
+  /** Aborts a child and, unless it already finished, publishes that it is stopping. */
+  private requestStop(entry: ChildEntry): void {
+    entry.controller.abort();
+    if (entry.snapshot.lifecycle === "terminal") return;
+    entry.snapshot = {
+      ...entry.snapshot,
+      lifecycle: entry.snapshot.lifecycle === "queued" ? "queued" : "stopping",
+      retirement: "requested",
+    };
+    this.input.publish(entry.snapshot);
   }
   /**
    * What an unfinished child may be moved between: the role it runs now and the models its profile
@@ -492,18 +489,8 @@ export class RuntimeChildWork {
     if (!family) return;
     family.accepting = false;
     if (!keepDetached) family.stopping = true;
-    for (const entry of family.children.values()) {
-      if (keepDetached && entry.detached === true) continue;
-      entry.controller.abort();
-      if (entry.snapshot.lifecycle !== "terminal") {
-        entry.snapshot = {
-          ...entry.snapshot,
-          lifecycle: entry.snapshot.lifecycle === "queued" ? "queued" : "stopping",
-          retirement: "requested",
-        };
-        this.input.publish(entry.snapshot);
-      }
-    }
+    for (const entry of family.children.values())
+      if (!keepDetached || entry.detached !== true) this.requestStop(entry);
     this.promote(family);
   }
   /** The user's Stop of a session: every child of it ends, detached ones included. */
@@ -526,11 +513,11 @@ export class RuntimeChildWork {
     await Promise.race([settled, expired]);
     clearTimeout(timer);
   }
-  /** Detached children of every run that have not finished: the ones the user's cap counts. */
   private *everyChild(): Iterable<ChildEntry> {
     for (const family of new Set([...this.families.values(), ...this.retained.values()]))
       yield* family.children.values();
   }
+  /** Detached children of every run that have not finished: the ones the user's cap counts. */
   private detachedRunning(): number {
     let running = 0;
     for (const family of this.families.values())

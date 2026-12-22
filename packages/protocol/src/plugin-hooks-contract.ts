@@ -95,7 +95,6 @@ const observerPhases: ReadonlySet<string> = new Set([
   "plugin.deactivated",
 ]);
 
-/** Shape only: phases and identity tokens never confer authority. */
 export function isPluginObserverPhase(value: unknown): value is PluginObserverPhase {
   return typeof value === "string" && observerPhases.has(value);
 }
@@ -435,7 +434,6 @@ function tool(value: unknown): value is PluginHookTool {
         keys(request, ["callId", "query", "excludes", "maxFiles", "maxBytes", "maxResults"]) &&
         request["callId"] === value["callId"] &&
         text(request["query"], true) &&
-        typeof request["query"] === "string" &&
         new TextEncoder().encode(request["query"]).length <= 4096 &&
         Array.isArray(request["excludes"]) &&
         request["excludes"].length <= 100 &&
@@ -805,11 +803,11 @@ function output(original: PluginHookInput, value: unknown): boolean {
         keys(replacement, ["tool"]) &&
         tool(replacement["tool"]) &&
         original.tool.kind !== "mcp-tool" &&
-        replacement["tool"].kind === original["tool"].kind &&
-        replacement["tool"].callId === original["tool"].callId &&
+        replacement["tool"].kind === original.tool.kind &&
+        replacement["tool"].callId === original.tool.callId &&
         (original.tool.kind !== "skill-resource" ||
           (replacement["tool"].kind === "skill-resource" &&
-            replacement["tool"].skillId === original["tool"].skillId))
+            replacement["tool"].skillId === original.tool.skillId))
       );
   }
 }
@@ -930,7 +928,6 @@ export interface PluginObserveCancelResult {
   readonly status: "accepted" | "already-terminal";
 }
 
-/** Payload shapes only; host owns negotiation, direction, visibility, correlation and reservations. */
 export function isPluginObserveParams(value: unknown): value is PluginObserveParams {
   try {
     return (

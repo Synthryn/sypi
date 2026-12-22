@@ -131,7 +131,6 @@ export class AccountResets {
     )
       return second.resets;
     if (first.kind === "answered") return first.resets;
-    if (second.kind === "answered") return second.resets;
     if (second.kind === "unknown")
       throw new SavedResetError(accountId, "Claude did not report reset eligibility");
     return { available: 0, credits: [] };

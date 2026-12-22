@@ -155,7 +155,7 @@ export class ActionMirror {
 
   /** The tool call a permission request describes: its diff is kept for the execution frame that follows or preceded it. */
   echo(frame: AcpToolFrame): void {
-    const tool = TOOL_OF_KIND[frame.kind ?? ""] ?? frame.kind ?? "other";
+    const tool = this.#toolOf(frame, undefined);
     for (const item of frame.content) {
       if (item.type !== "diff") continue;
       const target = this.#shown(item.path);

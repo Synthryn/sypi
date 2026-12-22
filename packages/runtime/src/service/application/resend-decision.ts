@@ -20,7 +20,7 @@ import type { Admitted } from "./queued-execution.ts";
 import type { SessionContext } from "./runtime-state.ts";
 
 /** What one failed turn looked like to its owner: the inputs of the decision to send it again. */
-export interface ResendInput {
+interface ResendInput {
   readonly status: string | undefined;
   readonly observed: {
     readonly rejection?: SessionViewFailure;
@@ -40,8 +40,8 @@ export interface ResendInput {
   readonly on: FallbackTrigger;
 }
 
-/** Whether a turn may be sent again at all: no request of it got a reply, and nothing ties it to this model or this person's attention. */
-export function resendable(ctx: RuntimeContext, input: ResendInput): boolean {
+/** A turn is sent again only when no request of it got a reply, so a second model cannot repeat anything said or done, and nothing ties it to this model or this person's attention. */
+function resendable(ctx: RuntimeContext, input: ResendInput): boolean {
   const {
     observed,
     promptText,
@@ -55,7 +55,6 @@ export function resendable(ctx: RuntimeContext, input: ResendInput): boolean {
     submissionKey,
     admitted,
   } = input;
-  // A turn is sent again only when no request of it got a reply: nothing was said or done that a second model could repeat.
   return (
     observed.responded !== true &&
     observed.rejection !== "request-refused" &&

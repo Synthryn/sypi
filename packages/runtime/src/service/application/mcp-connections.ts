@@ -45,7 +45,7 @@ export async function reconcileMcp(ctx: RuntimeContext): Promise<void> {
  * The folder's MCP connections: its servers, started in the folder under its grants, told the
  * folder and its added directories as roots. Credentials and OAuth are shared by every folder.
  */
-export function mcpConnectionsIn(
+function mcpConnectionsIn(
   ctx: RuntimeContext,
   folder: Pick<FolderOwners, "workspace" | "grants" | "commands" | "addedRoots">,
 ): McpConnectionRuntime {

@@ -29,10 +29,6 @@ import { portableContributionMode } from "../../../protocol/src/plugin-contribut
 const CRASH_BUDGET = 3;
 const CRASH_WINDOW_MS = 60_000;
 
-/**
- * Starts package hosts for a graph, restarts the ones that die, and decides which existing hosts
- * a new graph may keep. `refresh` re-activates the installed graph after a crash.
- */
 export function createHostSupervisor(
   ctx: PluginRuntimeContext,
   retirement: ReturnType<typeof createRetirement>,

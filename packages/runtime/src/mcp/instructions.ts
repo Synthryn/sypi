@@ -37,7 +37,6 @@ export function composeMcpInstructions(
   ].join("\n");
 }
 
-/** A compact notice naming only the servers whose notes changed or were withdrawn; empty when none did. */
 export function composeMcpInstructionsNotice(
   changed: readonly string[],
   withdrawn: readonly string[],

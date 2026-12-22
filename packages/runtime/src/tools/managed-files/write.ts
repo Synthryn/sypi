@@ -36,7 +36,7 @@ import { runEditGuards } from "../edit-formats/index.ts";
 import { generatedVerdict } from "./generated.ts";
 import { noteSeenAll, seenKey } from "./seen.ts";
 import { readSnapshot } from "./snapshot.ts";
-import { cleanup, finish, inputJournalIntent, priorEffect } from "./intent.ts";
+import { cleanup, finish, priorEffect } from "./intent.ts";
 
 export function createWriteOperations(ctx: ManagedFileContext) {
   const {
@@ -239,7 +239,7 @@ export function createWriteOperations(ctx: ManagedFileContext) {
           expectedRevision,
           contentDigest,
         };
-        const intent = await inputJournalIntent(options.journal, scope, callId, operation);
+        const intent = await options.journal.recordIntent(scope, callId, operation);
         const prior = priorEffect(intent);
         if (prior) return prior;
         if (await revoked(grant.id))

@@ -242,7 +242,7 @@ export class DirenvEnvironment {
       );
       return {};
     }
-    return { ...env };
+    return env;
   }
 
   /** Asked once per `.envrc` and remembered; an answer of nobody is not remembered. */

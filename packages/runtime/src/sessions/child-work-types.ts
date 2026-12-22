@@ -62,6 +62,18 @@ export interface ChildEntry {
   /** Bindings an attempt has started on; a retarget to one of them could never run. */
   readonly attempted: Set<string>;
 }
+/** The settlement of a child entry; a rejection nobody joins is not an unhandled one. */
+export function childCompletion(): ChildEntry["done"] {
+  let resolve!: () => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<void>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  // Nobody may join a detached child, and its last journal write can fail once the runtime closes.
+  promise.catch(() => {});
+  return { promise, resolve, reject };
+}
 export interface ChildCaller {
   readonly origin: string;
   readonly packageId: string;
@@ -106,7 +118,7 @@ export interface ChildWorkOwnerOptions {
   /** The models a person approved for helpers of this session, read once when a run is bound. */
   readonly approvedModels?: (sessionId: string) => readonly ChildModelRef[];
 }
-/** What the extracted child-work operations need from their owner. */
+/** What the child-work operations need from their owner. */
 export interface ChildWorkHost {
   readonly input: ChildWorkOwnerOptions;
   readonly childRuns: Set<string>;

@@ -1,13 +1,12 @@
 import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.ts";
 import type { CommandOwner, PluginCommandDispatcher } from "./dispatch.ts";
 
-/** Longest result text a handed-off tool puts in the transcript. */
+// Longest result text a handed-off tool puts in the transcript.
 const MAX_TEXT = 16384;
 
 /**
- * Runs a package's own model tool for one of its commands, inside an already admitted run. The tool
- * goes through the same registry, consent, schema, deadline and child-limit checks as a model call;
- * only the model turn is missing. Returns the tool's `text` output.
+ * Runs a package's own model tool for one of its commands, with the same registry, consent, schema,
+ * deadline and child-limit checks as a model call. Returns the tool's `text` output.
  */
 export async function handoffTool(input: {
   readonly dispatcher: PluginCommandDispatcher;

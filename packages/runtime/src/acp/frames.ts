@@ -1,4 +1,4 @@
-import { isRecord } from "../../../protocol/src/value-guards.ts";
+import { isRecord, oneOf } from "../../../protocol/src/value-guards.ts";
 
 /** The request id a turn of a provider's own agent runs under; it has no model request cut of its own. */
 export const AGENT_REQUEST_ID = "__sypi_agent_turn__";
@@ -6,26 +6,18 @@ export const AGENT_REQUEST_ID = "__sypi_agent_turn__";
 /** The provider id an agent's replies are saved under; SyPi can read them as plain text. */
 export const ACP_PROVIDER_ID = "acp-agent";
 
-export type AcpStopReason =
-  | "end_turn"
-  | "max_tokens"
-  | "max_turn_requests"
-  | "refusal"
-  | "cancelled";
-
-const STOP_REASONS: readonly string[] = [
+const STOP_REASONS = [
   "end_turn",
   "max_tokens",
   "max_turn_requests",
   "refusal",
   "cancelled",
-];
+] as const;
+export type AcpStopReason = (typeof STOP_REASONS)[number];
 
 export function stopReasonOf(value: unknown): AcpStopReason | undefined {
   const reason = isRecord(value) ? value["stopReason"] : undefined;
-  return typeof reason === "string" && STOP_REASONS.includes(reason)
-    ? (reason as AcpStopReason)
-    : undefined;
+  return oneOf(STOP_REASONS, reason) ? reason : undefined;
 }
 
 export type AcpContent =

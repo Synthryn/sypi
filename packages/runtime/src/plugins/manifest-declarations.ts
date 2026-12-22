@@ -242,7 +242,6 @@ const MAX_CHILD_ROLES = 16;
 
 const MAX_CHILD_ROLE_INSTRUCTIONS = 2_048;
 
-/** Strict, bounded suggestions; each role serves only contributions the manifest declares. */
 export function parseChildRoles(
   value: unknown,
   contributionIds: ReadonlySet<string>,
@@ -282,7 +281,6 @@ export function parseChildRoles(
   return result;
 }
 
-/** Up to 16 secret settings with unique ids (`[a-z][a-z0-9-]{0,63}`), a label and whether they are keyed. */
 export function parseSecretSettings(value: unknown): readonly PluginSecretSetting[] | undefined {
   if (!Array.isArray(value) || value.length > 16) return undefined;
   const parsed: PluginSecretSetting[] = [];
@@ -305,10 +303,7 @@ export function parseSecretSettings(value: unknown): readonly PluginSecretSettin
 
 const CHANNEL_HOST = /^(\*\.)?[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/u;
 
-/**
- * Up to 4 channels with unique ids, hosts the connection may reach, and the two text settings
- * (`<id>Senders`, `<id>Approvers`) that say who may talk to it; needs the `channel` capability.
- */
+/** A channel needs the `channel` capability and `<id>Senders` and `<id>Approvers` text settings. */
 export function parseChannels(
   value: unknown,
   settings: readonly PluginSettingField[] | undefined,
@@ -340,7 +335,6 @@ export function parseChannels(
   return parsed;
 }
 
-/** Up to 16 context menu items with unique ids, a closed target kind, a label and one of the package's own command names. */
 export function parseMenus(
   value: unknown,
   commandNames: ReadonlySet<string>,
@@ -376,7 +370,6 @@ export function parseMenus(
   return parsed;
 }
 
-/** Up to 16 roles, each filled once, by one of the package's own command names. */
 export function parseProvides(
   value: unknown,
   commandNames: ReadonlySet<string>,
@@ -400,7 +393,6 @@ export function parseProvides(
   return parsed;
 }
 
-/** Human titles by tool id; absent is none, and a title for a tool the package does not declare is refused. */
 export function parseToolTitles(
   value: unknown,
   toolIds: ReadonlySet<string>,

@@ -7,10 +7,10 @@ import type {
 import type { AskBroker, AskArguments } from "./ask.ts";
 
 /** Seconds a dialog without its own timeout waits. */
-export const DIALOG_DEFAULT_SECONDS = 120;
+const DIALOG_DEFAULT_SECONDS = 120;
 
 /** What a dialog is asked as: the host's question card with the asker named, never the model's words. */
-export function dialogArguments(spec: PluginHostDialogAsk): AskArguments {
+function dialogArguments(spec: PluginHostDialogAsk): AskArguments {
   const confirm = spec.confirmLabel ?? "Yes";
   const decline = spec.declineLabel ?? "No";
   const question = spec.message ? `${spec.title}\n${spec.message}` : spec.title;

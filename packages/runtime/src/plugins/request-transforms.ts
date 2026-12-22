@@ -27,12 +27,11 @@ type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 type Binding = NonNullable<Admitted["customization"]>["bindings"][number];
 type Phase = "message.before_request" | "model.before_request" | "tool.before_effect";
 
-/** Bounded wait for one transform; a slow hook aborts its phase rather than being skipped. */
 const REQUEST_TRANSFORM_DEADLINE_MS = 5_000;
 
 /**
- * A transform refused or failed. Requests are not sent and tools do not run; there is no
- * silent fallback to the untransformed value.
+ * A transform refused or failed: the request is not sent and the tool does not run, with no
+ * fallback to the untransformed value.
  */
 export class RequestTransformRefusal extends Error {
   readonly phase: Phase;
@@ -66,20 +65,14 @@ interface BoundTransform {
   readonly results?: true;
 }
 const transforms = new WeakMap<Admitted, Record<Phase, BoundTransform[]>>();
-/** The `run.before_settle` controllers of a root run, in the admission's captured order. */
 const settlers = new WeakMap<Admitted, BoundTransform[]>();
-/** The `stream.watch` controllers of a run, in the admission's captured order. */
 const watchers = new WeakMap<Admitted, BoundTransform[]>();
 const settleEvents = new WeakMap<Admitted, Pick<PluginEventPublisher, "idle">>();
-/** How long a turn waits for observers to hear what happened before asking whether it may end. */
 const OBSERVER_DRAIN_MS = 3_000;
-/** A turn-end hook may run commands; the plugin is given this long to answer. */
 const SETTLE_DEADLINE_MS = 30_000;
-/** A watcher is given this long to answer one question; the stream never waits for it. */
 const WATCH_DEADLINE_MS = 4_000;
 const refusals = new WeakMap<Admitted, string>();
 const MAX_REFUSAL_REASON = 200;
-/** A refused tool call shows its refusal on a card, which has room for more than the request notice. */
 const MAX_CARD_MESSAGE = 400;
 
 /**
@@ -92,12 +85,10 @@ export function takeRequestRefusal(admitted: Admitted): string | undefined {
   return text;
 }
 
-/** Makes the turn that ends now show `text`, as a hook's refusal would. */
 export function recordRequestRefusal(admitted: Admitted, text: string): void {
   refusals.set(admitted, text.slice(0, MAX_CARD_MESSAGE));
 }
 
-/** Absence leaves every request and tool call exactly as built by the core. */
 export function bindRequestTransforms(
   admitted: Admitted,
   dispatcher: PluginCommandDispatcher,
@@ -189,9 +180,8 @@ export function bindRequestTransforms(
       return outcome.output;
     },
   });
-  // A child run never settles on a plugin's say-so: only the user's own turn can be kept going. A
-  // turn a package submitted is not the user's either: the package awaits its answer, and a nudge
-  // from any plugin would replace the reply it reads.
+  // Only the user's own root turn can be kept going: a package that submitted a turn awaits its
+  // answer, and another plugin's nudge would replace the reply it reads.
   if (settles && runScopeOf(admitted).kind === "root" && controllers.length > 0) {
     settlers.set(
       admitted,
@@ -225,7 +215,6 @@ function scopeOf(admitted: Admitted, operationId: string): PluginHostScope {
   };
 }
 
-/** A child run is told apart from the user's run by its admission, never by what it was asked. */
 function runScopeOf(admitted: Admitted): PluginRunScope {
   const role = admitted.admission.receipt.queue?.enqueue.child?.snapshot.role;
   return role === undefined
@@ -240,7 +229,7 @@ function runScopeOf(admitted: Admitted): PluginRunScope {
       };
 }
 
-/** A hook that did not answer cleanly still keeps the request back; the user is told which one. */
+// A hook that did not answer cleanly still keeps the request back.
 function failure(admitted: Admitted, phase: Phase, transform: BoundTransform) {
   if (phase !== "tool.before_effect")
     refusals.set(admitted, `Stopped by ${transform.source}: its hook failed, so nothing was sent.`);
@@ -257,10 +246,7 @@ function failure(admitted: Admitted, phase: Phase, transform: BoundTransform) {
   );
 }
 
-/**
- * One hook call: the output to apply, or undefined when the hook left the input as it was. A hook
- * that failed or refused throws, because the request or call must not go on without it.
- */
+// Undefined means unchanged; a hook that failed or refused throws.
 async function callHook(
   admitted: Admitted,
   phase: Phase,
@@ -314,7 +300,6 @@ async function apply<T>(
   read: (value: Record<string, unknown>) => T,
   initial: T,
   signal?: AbortSignal,
-  collapses?: PluginMessageCollapse[],
 ): Promise<T> {
   const list = transforms.get(admitted)?.[phase] ?? [];
   let current = initial;
@@ -327,11 +312,6 @@ async function apply<T>(
       signal,
     );
     if (output === undefined) continue;
-    if (output["status"] === "collapsed" && collapses?.length === 0) {
-      // Later hooks still see the full list; a second claim on the same request is refused.
-      collapses.push(...(output["value"] as readonly PluginMessageCollapse[]));
-      continue;
-    }
     if (output["status"] !== "replaced") throw failure(admitted, phase, transform);
     current = read(output["value"] as Record<string, unknown>);
   }
@@ -537,7 +517,6 @@ export function transformToolCall(
   );
 }
 
-/** Whether any message hook of this run declared `includeResults`. */
 export function wantsRequestResults(admitted: Admitted): boolean {
   return transforms.get(admitted)?.["message.before_request"].some((item) => item.results) === true;
 }
@@ -645,13 +624,12 @@ export interface StreamAbort {
   readonly instruction: string;
 }
 
-/** What a request's stream is fed to; see `watchStream`. */
 export interface StreamWatch {
   /** The reply's text so far. */
   readonly text: (text: string) => void;
   /** The next piece of the arguments of the tool calls being streamed. */
   readonly toolInput: (piece: string) => void;
-  /** After the stream: waits out the question in flight and asks about what was not yet asked. */
+  /** Waits out the question in flight and asks about what was not yet asked. */
   readonly finish: () => Promise<void>;
 }
 
@@ -671,10 +649,9 @@ interface Watched {
 }
 
 /**
- * Asks the run's `stream.watch` plugins about a request's stream as it arrives. Never blocks it:
- * at most one question is in flight, each carries only the newest `MAX_STREAM_WATCH_CHARS`
- * characters, and a plugin that fails or is slow is dropped for the rest of the request.
- * `onAbort` is called once, with the first plugin that asked for the reply to stop.
+ * Never blocks the stream: at most one question is in flight, carrying the newest
+ * `MAX_STREAM_WATCH_CHARS` characters, and a plugin that fails or is slow is dropped for the rest
+ * of the request.
  * shortcut: more than ~4000 new characters between two questions leaves the middle unwatched.
  */
 export function watchStream(

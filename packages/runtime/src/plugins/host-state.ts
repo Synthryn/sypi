@@ -72,7 +72,7 @@ export interface PluginHostModelReadiness {
   readonly registrationValidators: boolean;
 }
 
-/** Pure transcript/lifetime model: never starts processes, registers handlers, or executes callbacks. */
+/** A model of the protocol and lifetime: it never starts processes or runs callbacks. */
 export class PluginHostStateModel {
   private readonly instance: PluginHostInstance;
   private readonly pending = new Map<string, Pending>();
@@ -143,7 +143,7 @@ export class PluginHostStateModel {
   get phase(): PluginHostPhase {
     return this.retired ? "stopped" : this.ledger.phase(this.instance.instanceId);
   }
-  /** Whether a deadline can expire within seconds: anything but a settled, active host with nothing in flight. */
+  /** False only for a settled, active host with nothing in flight. */
   get hasLiveDeadlines(): boolean {
     return (
       this.phase !== "active" ||
@@ -151,7 +151,7 @@ export class PluginHostStateModel {
       [...this.invocations.values()].some((item) => item.terminal === "pending")
     );
   }
-  /** Work that keeps a host busy: like `hasLiveDeadlines`, but an outstanding liveness ping is not work, or every ping would reset the idle window. */
+  /** Like `hasLiveDeadlines`, but an outstanding ping is not work, or it would reset the idle window. */
   get hasLiveWork(): boolean {
     return (
       this.phase !== "active" ||
@@ -532,7 +532,7 @@ export class PluginHostStateModel {
     pending.sent = true;
     return structuredClone(pending.request);
   }
-  /** An invocation whose send was refused never reached the worker; it ends failed and holds nothing. */
+  /** A refused send never reached the worker: the invocation ends failed and holds nothing. */
   withdraw(requestId: string): void {
     const pending = this.pending.get(requestId) ?? refuse("unknown outgoing request");
     if (pending.sent || pending.request.method !== "plugin.invoke")
@@ -811,7 +811,6 @@ export class PluginHostStateModel {
   get diagnosticsDropped(): number {
     return this.droppedDiagnostics;
   }
-  /** Explicit inert retirement record: caller must supply real backend proof at a future effect join. */
   retireModel(receipt: PluginHostModelRetirement): void {
     if (
       !["draining", "cleanup-incomplete"].includes(this.phase) ||

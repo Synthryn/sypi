@@ -7,7 +7,7 @@ import {
 import { compareIds, sameRevision } from "./snapshots.ts";
 import type { ProfileRevision } from "./types.ts";
 
-export function currentRevision(
+function currentRevision(
   profiles: ReadonlyMap<string, ProfileEntry>,
   profileId: string,
 ): ProfileRevision {

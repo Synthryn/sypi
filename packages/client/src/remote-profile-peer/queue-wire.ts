@@ -33,7 +33,6 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
     !Array.isArray(value["rows"]) ||
     !Array.isArray(value["approvals"]) ||
     !Array.isArray(value["waitingApprovals"]) ||
-    // The session an approval waits in, when the runtime names it.
     value["waitingApprovals"].some(
       (waiting: unknown) =>
         !record(waiting) ||
@@ -61,7 +60,7 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
     })
   )
     throw new Error("private runtime returned an invalid queue");
-  // Funnel kept: rows are checked in `.some` callbacks, which cannot narrow; approvals are checked only as an array and waitingApprovals only for their identity.
+  // Rows are checked in `.some` callbacks, which cannot narrow; approvals are checked only as an array and waitingApprovals only for their identity.
   return checkedAs<NonNullable<RuntimeClientSnapshot["queue"]>>(value);
 }
 

@@ -84,7 +84,6 @@ export async function startPrivateRuntimeApplication(
         ctx.connectionClosed(connectionId, principal);
       },
       onConnectionSettled: (connectionId) => {
-        // Login transactions belong to this authenticated UI connection only.
         ctx.savedSubscribers.delete(connectionId);
         ctx.savedNoticeChannels.delete(connectionId);
         ctx.profileCatalog.releaseClientDrafts(connectionId);
@@ -187,7 +186,6 @@ export async function startPrivateRuntimeApplication(
       await step(() => ctx.accounts.closeAgents());
       await step(() => ctx.mcpOAuth.close());
       await step(() => ctx.acpMcp.closeAll());
-      // The launch folder's first, as before folders had their own.
       for (const connections of ctx.folderMcp.values()) await step(() => connections.close());
       clearInterval(retentionTimer);
       await step(() => retentionPending);

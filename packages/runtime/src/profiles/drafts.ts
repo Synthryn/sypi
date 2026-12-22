@@ -90,7 +90,6 @@ export class ProfileDraftCatalog {
       this.#resolve(profileId, draft, profiles, unavailableBindings),
     captureRevisions: (rootProfileId, rootSections, previous, profiles, limit) =>
       this.#captureRevisions(rootProfileId, rootSections, previous, profiles, limit),
-    revisionList: (revisions) => this.#revisionList(revisions),
     changedRevisions: (revisions) => this.#changedRevisions(revisions),
   };
   readonly #sources: sources.SectionSourceHost = {
@@ -537,7 +536,7 @@ export class ProfileDraftCatalog {
     if (!isDeepStrictEqual(current.draft.sections.appearance, sections.appearance))
       assertPluginLayoutLayers(sections.appearance);
     const draft = this.#makeDraft(this.#retainSources(profileId, current.draft.sections, sections));
-    this.#assertSidebarLayers(profileId, draft.sections, this.#profiles);
+    assertSidebarLayers(this.#resolution, profileId, draft.sections, this.#profiles);
     this.#setDraft(clientId, profileId, {
       draft,
       savedSections: current.savedSections,
@@ -616,9 +615,7 @@ export class ProfileDraftCatalog {
       const entry = this.#profiles.get(profileId);
       const root =
         record?.draft.sections ?? (entry?.status === "available" ? entry.definition.sections : {});
-      const revisions = this.#revisionList(
-        this.#captureRevisions(profileId, root, record?.revisions),
-      );
+      const revisions = revisionList(this.#captureRevisions(profileId, root, record?.revisions));
       return Object.freeze({
         status: "admitted",
         snapshot: Object.freeze({ profile, revisions }),
@@ -655,7 +652,7 @@ export class ProfileDraftCatalog {
       throw error;
     }
     const saved = frozenCopy({ ...candidate, revision: this.#nextRevision("saved") });
-    const persistedConflicts = this.#persistence?.save(saved, this.#revisionList(record.revisions));
+    const persistedConflicts = this.#persistence?.save(saved, revisionList(record.revisions));
     if (persistedConflicts && persistedConflicts.length > 0)
       return Object.freeze({
         status: "conflict",
@@ -694,7 +691,7 @@ export class ProfileDraftCatalog {
     const saved = frozenCopy({ ...candidate, revision: this.#nextRevision("saved") });
     const persistedConflicts = this.#persistence?.save(
       saved,
-      this.#revisionList(this.#captureRevisions(profileId, saved.sections)),
+      revisionList(this.#captureRevisions(profileId, saved.sections)),
     );
     if (persistedConflicts && persistedConflicts.length > 0)
       return Object.freeze({
@@ -754,7 +751,7 @@ export class ProfileDraftCatalog {
     profiles.set(profileId, { status: "available", definition: created });
     const persistedConflicts = this.#persistence?.create(
       created,
-      this.#revisionList(this.#captureRevisions(profileId, created.sections, undefined, profiles)),
+      revisionList(this.#captureRevisions(profileId, created.sections, undefined, profiles)),
     );
     if (persistedConflicts && persistedConflicts.length > 0)
       return {
@@ -825,10 +822,7 @@ export class ProfileDraftCatalog {
     const sourceRevisions =
       record?.revisions ??
       this.#captureRevisions(sourceProfileId, this.#editableDefinition(sourceProfileId).sections);
-    const persistedConflicts = this.#persistence?.create(
-      copied,
-      this.#revisionList(sourceRevisions),
-    );
+    const persistedConflicts = this.#persistence?.create(copied, revisionList(sourceRevisions));
     if (persistedConflicts && persistedConflicts.length > 0)
       return {
         status: "invalid",
@@ -862,14 +856,6 @@ export class ProfileDraftCatalog {
     });
   }
 
-  #assertSidebarLayers(
-    profileId: string,
-    sections: ProfileDefinition["sections"],
-    profiles: ReadonlyMap<string, ProfileEntry>,
-  ): void {
-    return assertSidebarLayers(this.#resolution, profileId, sections, profiles);
-  }
-
   #captureRevisions(
     rootProfileId: string,
     rootSections: ProfileDefinition["sections"],
@@ -894,10 +880,6 @@ export class ProfileDraftCatalog {
       if (source !== undefined) sections[section] = { ...current, source };
     }
     return sections;
-  }
-
-  #revisionList(revisions: ReadonlyMap<string, ProfileRevision>): readonly ProfileRevision[] {
-    return revisionList(revisions);
   }
 
   #changedRevisions(revisions: ReadonlyMap<string, ProfileRevision>): string[] {

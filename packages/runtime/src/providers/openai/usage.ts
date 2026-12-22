@@ -49,8 +49,8 @@ function codexWindow(
 
 /**
  * Parses the ChatGPT-plan usage document: the primary and secondary rate-limit windows
- * (named 5h / 7d by their reported length), per-feature additional limits, and the credit
- * balance. `limit_reached` on a window pins it exhausted even if its percent rounds below 100.
+ * (named 5h / 7d by their reported length) and per-feature additional limits. `limit_reached`
+ * on a window pins it exhausted even if its percent rounds below 100.
  */
 export function parseCodexUsage(
   json: unknown,

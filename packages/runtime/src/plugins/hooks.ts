@@ -59,8 +59,8 @@ interface Subscription {
   active?: string;
   closed: boolean;
   /**
-   * The worker is stopped for idleness. The subscription and its queue are kept, unreserved in
-   * the ledger (a parked instance has no reservation), until the woken worker subscribes again.
+   * The worker is stopped for idleness: subscription and queue are kept, without a ledger
+   * reservation, until the woken worker subscribes again.
    */
   parked: boolean;
   waking: boolean;
@@ -97,9 +97,8 @@ export class PluginEventPublisher {
     for (const resolve of this.idleWaiters) resolve();
   }
   /**
-   * Resolves true once every committed event has reached its observers, false when `ms` or the
-   * signal ran out first. A turn waits here before asking plugins whether it may end, so a
-   * controller sees what the observers counted.
+   * False when `ms` or the signal ran out first. A turn waits here before asking plugins whether it
+   * may end, so a controller sees what the observers counted.
    */
   idle(ms: number, signal?: AbortSignal): Promise<boolean> {
     if (!this.busy()) return Promise.resolve(true);
@@ -138,7 +137,6 @@ export class PluginEventPublisher {
         descriptor.kind === "observer" && descriptor.includeText === true,
     );
   }
-  /** Limits an instance's events to the folders its host serves; unlimited until told. */
   serve(instanceId: string, serves: (workspaceIdentity: string | undefined) => boolean): void {
     this.serving.set(instanceId, serves);
   }
@@ -230,7 +228,6 @@ export class PluginEventPublisher {
       sequence: "0" as const,
     };
   }
-  /** The woken worker subscribed again: it takes over the kept stream and its queued events. */
   private rebind(kept: Subscription, connection: ObserverConnection) {
     kept.connection = connection;
     kept.parked = false;
@@ -331,7 +328,7 @@ export class PluginEventPublisher {
         });
     }
   }
-  /** Events for a stopped worker start its wake at once; if it cannot wake, they are dropped. */
+  // A wake that fails drops the queued events.
   private wakeParked(subscription: Subscription): void {
     const { connection } = subscription;
     if (subscription.waking || !connection.wake) return;
@@ -350,7 +347,6 @@ export class PluginEventPublisher {
         subscription.waking = false;
       });
   }
-  /** The worker stopped for idleness: keep its subscriptions, and close any it never renewed. */
   parkConnection(instanceId: string): void {
     for (const subscription of this.subscriptions.values()) {
       if (subscription.connection.instance.instanceId !== instanceId) continue;
@@ -511,7 +507,7 @@ export class PluginEventPublisher {
   }
 }
 
-/** A logical transition guard, never held as a mutex across callbacks. */
+/** A transition guard, never held as a mutex across callbacks. */
 export class PluginCallbackGuard {
   private readonly active = new Set<string>();
   private readonly settled = new Set<string>();

@@ -5,7 +5,8 @@ type Notice<M extends PluginHostNotification["method"]> = Extract<
   PluginHostNotification,
   { method: M }
 >["params"];
-type FromPlugin = Extract<
+/** What a package sends about its channel; the instance is the one that sent it. */
+export type ChannelFrame = Extract<
   PluginHostNotification,
   {
     method:
@@ -16,8 +17,6 @@ type FromPlugin = Extract<
       | "plugin.channel.answer";
   }
 >;
-/** What a package sends about its channel; the instance is the one that sent it. */
-export type ChannelFrame = FromPlugin;
 /** What the host tells a package about its channel, without the instance id the host fills in. */
 export type ChannelNotice =
   | { method: "plugin.channel.event"; params: Omit<Notice<"plugin.channel.event">, "instanceId"> }

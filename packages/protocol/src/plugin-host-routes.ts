@@ -87,22 +87,21 @@ function isDialogAsk(value: unknown): boolean {
     )
   )
     return false;
-  const dialog = value;
-  const options = Array.isArray(dialog["options"])
-    ? (dialog["options"] as readonly { label: string }[])
+  const options = Array.isArray(value["options"])
+    ? (value["options"] as readonly { label: string }[])
     : [];
   const labels = options.map((option) => option.label);
   if (new Set(labels).size !== labels.length) return false;
-  if (dialog["dialog"] === "select")
+  if (value["dialog"] === "select")
     return (
       labels.length > 0 &&
-      dialog["confirmLabel"] === undefined &&
-      dialog["declineLabel"] === undefined
+      value["confirmLabel"] === undefined &&
+      value["declineLabel"] === undefined
     );
-  if (labels.length > 0 || dialog["multiple"] !== undefined) return false;
-  if (dialog["dialog"] === "input")
-    return dialog["confirmLabel"] === undefined && dialog["declineLabel"] === undefined;
-  return (dialog["confirmLabel"] ?? "Yes") !== (dialog["declineLabel"] ?? "No");
+  if (labels.length > 0 || value["multiple"] !== undefined) return false;
+  if (value["dialog"] === "input")
+    return value["confirmLabel"] === undefined && value["declineLabel"] === undefined;
+  return (value["confirmLabel"] ?? "Yes") !== (value["declineLabel"] ?? "No");
 }
 
 function effectSpec(value: unknown, mode?: ContributionMode): boolean {
@@ -616,4 +615,3 @@ export const results: Partial<Record<PluginHostMethod, Guard>> = {
   "plugin.shutdown": (value) =>
     shape(value, { instanceId: isPluginHostId, status: oneOf("accepted") }),
 };
-/** Largest text frame a channel carries either way, and the largest message a person's text may be. */

@@ -203,7 +203,6 @@ export class PrivatePluginManagement {
   private readonly updateOperations = new Map<
     string,
     {
-      readonly kind: "update";
       readonly user: string;
       readonly profileId: string | undefined;
       readonly targets: readonly string[];
@@ -386,7 +385,7 @@ export class PrivatePluginManagement {
     const key = JSON.stringify([origin, packageId]);
     const operation = this.updateOperations.get(key);
     if (
-      operation?.kind !== "update" ||
+      !operation ||
       !["draining", "done"].includes(this.updates.get(key)?.state ?? "") ||
       !this.host.settleUpdate
     )
@@ -603,6 +602,8 @@ export class PrivatePluginManagement {
       proposed: manifest.identity,
     });
     const reviewId = randomUUID();
+    const disclosed =
+      provisioning?.plans.length || provisioning?.unavailable.length ? provisioning : undefined;
     this.reviews.set(reviewId, {
       user,
       artifactPath,
@@ -613,49 +614,40 @@ export class PrivatePluginManagement {
       settingsBase: JSON.stringify(settings),
       profileId,
       requestContext,
-      provisioning:
-        provisioning?.plans.length || provisioning?.unavailable.length ? provisioning : undefined,
+      provisioning: disclosed,
     });
-    if (
-      current.packages.some(
-        ({ review: installed }) =>
-          installed.manifest.identity.origin === review.manifest.identity.origin &&
-          installed.manifest.identity.id === review.manifest.identity.id,
-      ) &&
-      !this.updateOperations.has(JSON.stringify([manifest.identity.origin, manifest.identity.id]))
-    )
-      this.updates.set(JSON.stringify([manifest.identity.origin, manifest.identity.id]), {
-        state: "staged",
-        runs: 0,
-        writers: 0,
-      });
+    const installed = current.packages.find(
+      ({ review: held }) =>
+        held.manifest.identity.origin === review.manifest.identity.origin &&
+        held.manifest.identity.id === review.manifest.identity.id,
+    )?.review;
+    const key = JSON.stringify([manifest.identity.origin, manifest.identity.id]);
+    if (installed && !this.updateOperations.has(key))
+      this.updates.set(key, { state: "staged", runs: 0, writers: 0 });
+    const heldSchema =
+      installed &&
+      (this.host.activation.stateSchema?.(
+        review.manifest.identity,
+        installed.manifest.state.schema,
+      ) ??
+        installed.manifest.state.schema);
+    const migrates =
+      heldSchema !== undefined &&
+      heldSchema !== review.manifest.state.schema &&
+      review.manifest.state.migrateFrom?.includes(heldSchema);
     return {
       reviewId,
-      ...(provisioning?.plans.length || provisioning?.unavailable.length
+      ...(disclosed
         ? {
             provisioning: {
-              lines: provisioning.plans.flatMap(describePlan),
-              unavailable: provisioning.unavailable,
+              lines: disclosed.plans.flatMap(describePlan),
+              unavailable: disclosed.unavailable,
             },
           }
         : {}),
       binding: approvalBinding(review),
       impact,
-      label: current.packages.some(
-        ({ review: installed }) =>
-          installed.manifest.identity.origin === review.manifest.identity.origin &&
-          installed.manifest.identity.id === review.manifest.identity.id &&
-          (this.host.activation.stateSchema?.(
-            review.manifest.identity,
-            installed.manifest.state.schema,
-          ) ?? installed.manifest.state.schema) !== review.manifest.state.schema &&
-          review.manifest.state.migrateFrom?.includes(
-            this.host.activation.stateSchema?.(
-              review.manifest.identity,
-              installed.manifest.state.schema,
-            ) ?? installed.manifest.state.schema,
-          ),
-      )
+      label: migrates
         ? `${LABEL}. Warning: this update changes the plugin's stored data format; your data will be migrated by the plugin. SyPi takes no backups; compatibility and rollback are the plugin developer's responsibility.`
         : LABEL,
       registry: inspectPluginCommandCollisions(manifest, registry.commands),
@@ -731,7 +723,6 @@ export class PrivatePluginManagement {
         : selected.review.manifest.state.schema;
       if (previous)
         this.updateOperations.set(key, {
-          kind: "update",
           user,
           profileId,
           targets: this.host.captureUpdate?.(identity.origin, identity.id) ?? [],
@@ -740,8 +731,6 @@ export class PrivatePluginManagement {
       if (
         previous &&
         previous.sha256 !== selected.review.sha256 &&
-        previous.manifest.state &&
-        selected.review.manifest.state &&
         (previousSchema !== selected.review.manifest.state.schema
           ? selected.review.manifest.state.migrateFrom?.includes(previousSchema)
           : !(

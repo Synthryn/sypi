@@ -7,7 +7,7 @@ import { type ManagedFileExecution, type ManagedFileResourceIdentity } from "./t
 
 export const REVISION = /^sha256:[0-9a-f]{64}$/u;
 
-// ponytail: per-path in-process locks; cross-process fencing needs an OS-supported primitive.
+// shortcut: per-path in-process locks; cross-process fencing needs an OS-supported primitive.
 export const WRITE_TAILS = new Map<string, Promise<void>>();
 
 export class RevokedManagedFileError extends Error {}

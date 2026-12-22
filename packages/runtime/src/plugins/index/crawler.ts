@@ -8,12 +8,8 @@ import {
   type HostedIndexEntry,
 } from "./schema.ts";
 
-/**
- * Metadata crawler. It reads publisher-declared releases (tag + manifest + artifact reference,
- * directly or through a feed), records what the declared origin served, and stores metadata
- * only. It never executes, unpacks or mirrors artifacts: artifact bytes are streamed through a
- * hash and discarded, only to confirm the declared digest is what the origin serves.
- */
+// Reads publisher-declared releases and stores metadata only. Artifact bytes are hashed to confirm
+// the declared digest, then discarded: never executed, unpacked or mirrored.
 interface ReleaseDeclaration {
   readonly tag: string;
   readonly manifestUrl: string;
@@ -59,7 +55,7 @@ export const CRAWL_LIMITS = Object.freeze({
   manifestBytes: 256 * 1024,
   feedBytes: 256 * 1024,
   fetches: 4_096,
-  /** Equals the installer's archive limit (asserted in metadata.test.ts): larger is never installable. */
+  // Equals the installer's archive limit: larger is never installable.
   artifactBytes: 32 * 1024 * 1024,
 });
 

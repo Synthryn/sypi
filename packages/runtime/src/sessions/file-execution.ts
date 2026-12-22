@@ -182,7 +182,7 @@ export class RuntimeFileExecutionOwner {
               });
         if (authority && !this.#ctx.grants?.current(profile.profile.profileId, authority))
           throw new Error("profile authority changed during file admission");
-        const directories = await (input.addedRoots ?? (() => Promise.resolve([])))();
+        const directories = (await input.addedRoots?.()) ?? [];
         const mcpInstructions = input.mcpInstructions?.(profile.profile.profileId) ?? "";
         const frozen: FrozenFileSelection = {
           workspaceRoot: this.#ctx.workspaceRoot,
@@ -311,7 +311,6 @@ export class RuntimeFileExecutionOwner {
     }
   }
 
-  /** Internal child admission consumes the original snapshot, never today's editable profile. */
   admitChild(input: Parameters<typeof admitChild>[1]): ReturnType<typeof admitChild> {
     return admitChild(this.#ctx, input);
   }

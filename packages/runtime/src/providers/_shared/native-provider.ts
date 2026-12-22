@@ -14,7 +14,6 @@ type NativeKind =
 /** The wire a native kind speaks; also the key under which its options are stored. */
 type NativeWire = "responses" | "messages" | "generate-content";
 
-/** Where each dialect posts and which header it puts the key in. */
 const DIALECT_KEY_HEADER: Record<NativeWire, KeyHeader> = {
   responses: "bearer",
   messages: "x-api-key",

@@ -5,12 +5,9 @@ import {
   type ContextCapacity,
 } from "../../runtime/src/context/capacity.ts";
 import type { ContextDecisionTarget } from "../../runtime/src/service/context-control.ts";
-import { oneOf } from "../../protocol/src/value-guards.ts";
+import { isRecord, oneOf } from "../../protocol/src/value-guards.ts";
 import { checkedAs } from "./remote-profile-peer/wire.ts";
 
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function text(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
 }
@@ -18,7 +15,7 @@ function strings(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(text);
 }
 function capacity(value: unknown): ContextCapacity {
-  if (!object(value) || !object(value["input"]) || !object(value["limits"]))
+  if (!isRecord(value) || !isRecord(value["input"]) || !isRecord(value["limits"]))
     throw new Error("invalid Context capacity");
   const observation = value["input"];
   if (
@@ -33,7 +30,7 @@ function capacity(value: unknown): ContextCapacity {
     limits: modelContextLimits(value["limits"]),
     outputReserve: value["outputReserve"],
     warningThreshold: 100,
-    ...(object(value["conversation"])
+    ...(isRecord(value["conversation"])
       ? { conversation: checkedAs<ContextCapacity["conversation"]>(value["conversation"]) }
       : {}),
   });
@@ -67,18 +64,18 @@ function capacity(value: unknown): ContextCapacity {
 function offer(value: unknown): CompactionOffer | null {
   if (value === null) return null;
   if (
-    !object(value) ||
-    !object(value["plan"]) ||
+    !isRecord(value) ||
+    !isRecord(value["plan"]) ||
     !strings(value["retainedRecordIds"]) ||
     !strings(value["removedRecordIds"]) ||
     !Array.isArray(value["originals"]) ||
     !value["originals"].every((original) => {
-      if (!object(original)) return false;
+      if (!isRecord(original)) return false;
       const scope = original["scope"];
-      if (!object(scope)) return false;
+      if (!isRecord(scope)) return false;
       const identity = scope["identity"];
       return (
-        object(identity) &&
+        isRecord(identity) &&
         ["clientId", "submissionId", "profileId"].every((key) => text(scope[key])) &&
         ["runtimeId", "historyId", "sessionId"].every((key) => text(identity[key])) &&
         text(original["effectId"]) &&
@@ -95,10 +92,10 @@ function offer(value: unknown): CompactionOffer | null {
     throw new Error("invalid Context offer");
   const plan = value["plan"];
   const scope = plan["scope"];
-  const identity = object(scope) ? scope["identity"] : undefined;
+  const identity = isRecord(scope) ? scope["identity"] : undefined;
   if (
-    !object(scope) ||
-    !object(identity) ||
+    !isRecord(scope) ||
+    !isRecord(identity) ||
     !["runtimeId", "historyId", "sessionId"].every((key) => text(identity[key])) ||
     !["clientId", "submissionId", "profileId"].every((key) => text(scope[key])) ||
     ![
@@ -119,13 +116,13 @@ function offer(value: unknown): CompactionOffer | null {
     )
   )
     throw new Error("invalid Context plan");
-  // Funnel kept: the fields are checked by key-list loops (`keys.every(key => text(value[key]))`).
+  // The fields are checked by key-list loops (`keys.every(key => text(value[key]))`).
   return { ...checkedAs<CompactionOffer>(value), capacity: capacity(value["capacity"]) };
 }
 export function parseContextReadback(value: unknown): ContextReadback | null {
   if (value === null) return null;
   if (
-    !object(value) ||
+    !isRecord(value) ||
     !["profileId", "runId", "requestId", "model", "reason"].every((key) => text(value[key])) ||
     ![
       "ready",
@@ -149,7 +146,7 @@ export function parseContextReadback(value: unknown): ContextReadback | null {
   )
     throw new Error("invalid Context offer identity");
   return {
-    // Funnel kept: the fields are checked by key-list loops, which TypeScript cannot narrow.
+    // The fields are checked by key-list loops, which TypeScript cannot narrow.
     ...checkedAs<ContextReadback>(value),
     capacity: capacity(value["capacity"]),
     offer: parsedOffer,
@@ -159,7 +156,7 @@ export function parseContextConsent(value: unknown): {
   readonly target: ContextDecisionTarget;
   readonly offer: CompactionOffer;
 } {
-  if (!object(value) || !object(value["target"])) throw new Error("invalid Context consent");
+  if (!isRecord(value) || !isRecord(value["target"])) throw new Error("invalid Context consent");
   const target = value["target"];
   const parsedOffer = offer(value["offer"]);
   if (
@@ -171,6 +168,6 @@ export function parseContextConsent(value: unknown): {
     target["requestId"] !== parsedOffer.plan.requestId
   )
     throw new Error("invalid Context consent target");
-  // Funnel kept: the four target ids are checked by a key-list loop, which TypeScript cannot narrow.
+  // The four target ids are checked by a key-list loop, which TypeScript cannot narrow.
   return { target: checkedAs<ContextDecisionTarget>(target), offer: parsedOffer };
 }

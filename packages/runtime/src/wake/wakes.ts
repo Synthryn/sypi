@@ -5,7 +5,6 @@ export interface Wake {
   readonly text: string;
 }
 
-/** The clock and timer the registry uses; tests drive their own. */
 export interface WakeTimers {
   now(): number;
   set(run: () => void, ms: number): unknown;
@@ -26,10 +25,8 @@ export const systemTimers: WakeTimers = {
 };
 
 /**
- * The shared "wake at" registry: any number of packages each ask for one wake, and ONE timer waits
- * for the earliest of them. With nothing registered there is no timer at all; no polling, so an idle
- * client costs nothing. Due wakes are removed before `onDue` runs, so a wake fires once; the package
- * asks for the next one when its command has run.
+ * Holds one wake per key on a single timer for the earliest, and none when empty. A due wake is
+ * removed before `onDue` runs, so it fires once.
  */
 export class Wakes {
   private readonly wakes = new Map<string, Wake>();
@@ -44,7 +41,6 @@ export class Wakes {
     this.onDue = onDue;
   }
 
-  /** Whether a timer is waiting. */
   get armed(): boolean {
     return this.timer !== undefined;
   }
@@ -74,13 +70,12 @@ export class Wakes {
   }
 
   private arm(): void {
-    const earliest = Math.min(...[...this.wakes.values()].map((wake) => wake.at));
     if (this.wakes.size === 0) {
       if (this.timer !== undefined) this.timers.clear(this.timer);
       this.timer = undefined;
       return;
     }
-    // The timer already waits for this time.
+    const earliest = Math.min(...[...this.wakes.values()].map((wake) => wake.at));
     if (this.timer !== undefined && this.armedAt === earliest) return;
     if (this.timer !== undefined) this.timers.clear(this.timer);
     this.armedAt = earliest;

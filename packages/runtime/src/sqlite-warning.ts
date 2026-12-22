@@ -1,8 +1,5 @@
-// SyPi deliberately stores its journal in node:sqlite. Node announces that module as
-// experimental on stderr, which lands in the user's terminal after the TUI exits. Call this
-// at each SyPi process or worker entry before the first warning tick: it replaces only
-// Node's default printer, drops that single notice and forwards every other warning
-// unchanged. With --no-warnings there is no default printer, so nothing is installed.
+// Node's experimental node:sqlite notice would land in the user's terminal after the TUI exits.
+// Drop only that one; call at each process or worker entry before the first warning tick.
 export function silenceSqliteExperimentalWarning(): void {
   const [printWarning] = process.listeners("warning");
   if (!printWarning) return;

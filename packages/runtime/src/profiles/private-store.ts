@@ -388,7 +388,7 @@ export class PrivateProfileStore {
     if (!this.#observed) this.loadProfiles();
     const path = profilePath(this.#directory, profile.id);
     try {
-      // ponytail: one catalog lock; per-profile locks only if write throughput warrants it.
+      // One catalog lock; per-profile locks only if write throughput warrants it.
       return withPrivateFileLock(join(this.#directory, ".catalog.json"), () => {
         const read = this.#reader();
         const changed = this.#changedIds(read, revisions);

@@ -16,7 +16,7 @@ export interface ExternalImportPreview {
   readonly secretReferences: readonly string[];
 }
 const secretKey = /(?:key|token|secret|password|authorization|credential)/iu;
-const secretText = { test: (text: string) => redactStructured(text).changed };
+const looksSecret = (text: string) => redactStructured(text).changed;
 const sourceLabel = (field: string) => redactStructured(field).value;
 const normalizeSecret = (value: string) => value.trim().replace(/\s+/gu, " ");
 function record(value: unknown, field: string): Record<string, unknown> {
@@ -118,7 +118,7 @@ function containsSecret(value: unknown, secrets: readonly CollectedSecret[]): bo
   if (typeof value === "string") {
     const normalized = normalizeSecret(value);
     return (
-      secretText.test(value) ||
+      looksSecret(value) ||
       secrets.some((secret) => secretMatches(value, secret) || secretMatches(normalized, secret))
     );
   }
@@ -132,8 +132,8 @@ function previewSettings(
   mapped: string[],
   unsupported: string[],
   secretReferences: string[],
-  secrets: CollectedSecret[],
-): { known: Set<string>; secrets: CollectedSecret[] } {
+  secrets: readonly CollectedSecret[],
+): Set<string> {
   const known = new Set<string>(["mcpServers"]);
   const visit = (value: unknown, field: string, depth: number) => {
     if (depth > 32) throw new TypeError("source JSON: keep nesting at most 32 levels.");
@@ -223,7 +223,7 @@ function previewSettings(
   }
   for (const key of Object.keys(root))
     if (secretKey.test(key) || key === "env" || key === "headers") known.add(key);
-  return { known, secrets };
+  return known;
 }
 interface ImportSource {
   readonly root: string;
@@ -388,7 +388,7 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
   const servers: McpServerSetting[] = [];
   const texts: string[] = [];
   const instructions = (text: string, field: string) => {
-    if (secretText.test(text)) {
+    if (looksSecret(text)) {
       secretReferences.push(
         `${field}: secret-like content omitted; configure credentials separately`,
       );
@@ -421,7 +421,7 @@ export async function previewExternalImport(path: string): Promise<ExternalImpor
           `skills/${entry.name}/SKILL.md: add valid YAML name (matching the directory) and description frontmatter before the instruction body.`,
         );
       instructions(body, `skills/${entry.name}/SKILL.md`);
-      if (secretText.test(source))
+      if (looksSecret(source))
         secretReferences.push(
           `skills/${entry.name}/SKILL.md: credential-like metadata is not imported`,
         );
@@ -456,7 +456,7 @@ export function translateSettings(
 ): void {
   const secrets = collectSecrets(root);
   try {
-    const { known } = previewSettings(root, mapped, unsupported, secretReferences, secrets);
+    const known = previewSettings(root, mapped, unsupported, secretReferences, secrets);
     const configs = Object.hasOwn(root, "mcpServers")
       ? record(root["mcpServers"], "mcpServers")
       : {};

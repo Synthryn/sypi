@@ -258,8 +258,7 @@ export function captureAzureResponsesResourceHost(value: unknown): string {
 function pinSelection(selection: ResponsesSelection): PinnedSelection {
   if (selection === null || typeof selection !== "object")
     throw new TypeError("provider selection is required");
-  const fields = selection as unknown as Record<string, unknown>;
-  const keys = Reflect.ownKeys(fields);
+  const keys = Reflect.ownKeys(selection);
   if (
     (Object.getPrototypeOf(selection) !== Object.prototype &&
       Object.getPrototypeOf(selection) !== null) ||
@@ -277,7 +276,7 @@ function pinSelection(selection: ResponsesSelection): PinnedSelection {
     throw new TypeError("provider selection must explicitly identify account, API key, and model");
   }
   const selected = (key: string): unknown => {
-    const descriptor = Object.getOwnPropertyDescriptor(fields, key);
+    const descriptor = Object.getOwnPropertyDescriptor(selection, key);
     if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
       throw new TypeError("provider selection must contain data values");
     }
@@ -429,7 +428,6 @@ export function serializeResponsesRequestBody(
   return boundedFrame(payload);
 }
 
-/** Internal Responses API boundary. It performs no tool execution, persistence, retry, or fallback. */
 export async function requestResponses(
   request: ResponsesRequest,
   fetcher: typeof fetch = fetch,

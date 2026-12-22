@@ -18,7 +18,7 @@ import {
   inside,
   journalScopeSnapshot,
 } from "./identity.ts";
-import { cancelIntent, inputJournalIntent, priorEffect } from "./intent.ts";
+import { cancelIntent, priorEffect } from "./intent.ts";
 
 /** The refusal for a path on the denylist, shown to the model; the grant lookup also withholds it. */
 const deniedRefusal = (path: string): ManagedFileToolResult | undefined =>
@@ -217,7 +217,7 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
     operation: ControlValue,
   ): Promise<ManagedFileToolResult> =>
     withCall(callId, signature, async () => {
-      const intent = await inputJournalIntent(options.journal, scope, callId, operation);
+      const intent = await options.journal.recordIntent(scope, callId, operation);
       return (
         priorEffect(intent) ?? (await cancelWrite(callId, { status: "denied", reason: "approval" }))
       );

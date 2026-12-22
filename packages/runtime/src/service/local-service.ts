@@ -33,6 +33,9 @@ const MAX_PENDING_INPUT_BYTES = MAX_CONTROL_FRAME_BYTES;
 // Joins tiny reads early so a trickling peer holds one buffer, not one object per read.
 const MAX_QUEUED_INPUT_CHUNKS = 64;
 
+const OWNER_CONFLICT =
+  "private runtime credentials already exist; inspect the current owner before retrying";
+
 export type PrivateLocalPrincipal = keyof typeof TOKEN_NAMES;
 
 export type PrivateLocalDispatcher = (
@@ -106,10 +109,7 @@ async function createCredential(
     handle = await open(path, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
   } catch (error) {
     if (isNodeError(error) && error.code === "EEXIST") {
-      throw new Error(
-        "private runtime credentials already exist; inspect the current owner before retrying",
-        { cause: error },
-      );
+      throw new Error(OWNER_CONFLICT, { cause: error });
     }
     throw new Error("could not create private runtime credentials", { cause: error });
   }
@@ -155,9 +155,6 @@ async function unlinkOwnedSocket(path: string, device: number, inode: number): P
     if (!isNodeError(error) || error.code !== "ENOENT") throw error;
   }
 }
-
-const OWNER_CONFLICT =
-  "private runtime credentials already exist; inspect the current owner before retrying";
 
 function reclaimCrashedEndpoint(
   socketPath: string,
@@ -237,10 +234,6 @@ function sameToken(offered: string, expected: string): boolean {
   const left = Buffer.from(offered, "utf8");
   const right = Buffer.from(expected, "utf8");
   return left.byteLength === right.byteLength && timingSafeEqual(left, right);
-}
-
-function responseFor(id: RpcId, result: { readonly authenticated: true }): Uint8Array {
-  return encodeRpcResponse(id, { result });
 }
 
 function isMatchingResponse(frame: Uint8Array, id: RpcId): boolean {
@@ -450,7 +443,9 @@ export async function startPrivateLocalService(input: {
           );
           if (!authenticated) throw new Error("private runtime authentication failed");
           principal = authenticated.principal;
-          if (!writeBounded(socket, responseFor(call.id, { authenticated: true })))
+          if (
+            !writeBounded(socket, encodeRpcResponse(call.id, { result: { authenticated: true } }))
+          )
             throw new Error("private runtime authentication response could not be sent");
           input.onConnectionAuthenticated?.(
             connectionId,
@@ -486,9 +481,6 @@ export async function startPrivateLocalService(input: {
           throw new Error("private runtime authentication cannot be repeated");
         }
         const authenticatedPrincipal = principal;
-        if (authenticatedPrincipal === undefined) {
-          throw new Error("private runtime principal was not bound");
-        }
 
         let dispatchActive = true;
         const sendFrame = (outgoing: Uint8Array) => {

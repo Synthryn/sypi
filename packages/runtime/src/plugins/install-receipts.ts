@@ -72,11 +72,11 @@ interface State {
   transactions: Transaction[];
 }
 const LIMIT = 16 * 1024 * 1024;
-/** Twice the coarsest timestamp a receipt file system keeps (HFS+ and ext3: one second). */
+// Twice the coarsest file timestamp (HFS+ and ext3: one second).
 const RACY_NS = 2_000_000_000n;
 const INITIAL: GraphRevision = { revision: "initial", packages: [] };
 
-/** Trusted runtime-only ownership; never expose approve to plugins or model tools. */
+/** Runtime-only: never expose `approve` to plugins or model tools. */
 export class InstallReceiptStore {
   readonly stagingDirectory: string;
   private readonly path: string;
@@ -103,11 +103,8 @@ export class InstallReceiptStore {
       "plugin-packages",
     );
   }
-  /**
-   * The state that last validated, the file stamp it came from (see `stamp`) and, for a state read
-   * from disk, the digest of its text: a stamp too recent to trust still skips the parse when the
-   * bytes are unchanged.
-   */
+  // The last validated state and the file stamp it came from. The digest lets an untrusted stamp
+  // skip the parse when the bytes are unchanged.
   private validated:
     | {
         readonly stamp: string;
@@ -117,13 +114,10 @@ export class InstallReceiptStore {
       }
     | undefined;
   /**
-   * Identity of the file and its directory as they stand. Times are coarse on some filesystems
-   * (Linux stamps from a jiffy clock; HFS+ keeps seconds), so a rewrite or chmod can leave ctime
-   * unchanged: size, mode and owner catch those, the inode catches a rename-in, and a file changed
-   * within `RACY_NS` of the read is never trusted, since a same-size rewrite in its tick would look
-   * identical. ctime covers mtime. The directory contributes only what the private read checks,
-   * since its lock file churns its times. An equal trusted stamp means the full private read would
-   * see the same validated bytes, so a list costs two lstats instead of reading the whole file.
+   * Identity of the file and its directory, so that an equal trusted stamp skips rereading. Times
+   * are coarse on some filesystems (Linux jiffy clock, HFS+ seconds), hence size, mode, owner and
+   * inode too, and no trust for a file changed within `RACY_NS` of the read. The directory adds only
+   * what the private read checks, since its lock file churns its times.
    */
   private stamp(): { readonly key: string; readonly racy: boolean } | undefined {
     const file = lstatSync(this.path, { bigint: true, throwIfNoEntry: false });
@@ -134,7 +128,7 @@ export class InstallReceiptStore {
       racy: BigInt(Date.now()) * 1_000_000n - file.ctimeNs < RACY_NS,
     };
   }
-  /** The validated state; callers treat it as read-only (`update` works on a copy). */
+  // Callers must not mutate the result; `update` works on a copy.
   private read(): State {
     const stamp = this.stamp();
     const known = this.validated;

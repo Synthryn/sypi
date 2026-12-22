@@ -44,7 +44,6 @@ export interface BackgroundModelPorts {
 
 const DEFAULT: BackgroundModelPolicy = { maxOutputTokens: 256, timeoutMs: 20_000 };
 let policy: BackgroundModelPolicy = DEFAULT;
-/** Applies the launch tuning; absent fields keep the defaults. */
 export function configureBackgroundModel(tuning: {
   readonly backgroundModelTokens?: number;
   readonly backgroundModelSeconds?: number;

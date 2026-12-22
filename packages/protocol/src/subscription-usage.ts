@@ -11,17 +11,16 @@ export interface SubscriptionUsage {
 }
 export function parseSubscriptionUsage(value: unknown): SubscriptionUsage | undefined {
   if (!isRecord(value)) return undefined;
-  const raw = value;
   if (
-    Object.keys(raw).length !== 2 ||
-    typeof raw["observedAt"] !== "string" ||
-    !Number.isFinite(Date.parse(raw["observedAt"])) ||
-    !Array.isArray(raw["windows"]) ||
-    raw["windows"].length > 4
+    Object.keys(value).length !== 2 ||
+    typeof value["observedAt"] !== "string" ||
+    !Number.isFinite(Date.parse(value["observedAt"])) ||
+    !Array.isArray(value["windows"]) ||
+    value["windows"].length > 4
   )
     return undefined;
   const seen = new Set<string>();
-  for (const window of raw["windows"]) {
+  for (const window of value["windows"]) {
     if (
       !isRecord(window) ||
       Object.keys(window).length !== 4 ||

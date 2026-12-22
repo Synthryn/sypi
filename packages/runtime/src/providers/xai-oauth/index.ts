@@ -3,7 +3,7 @@ import type { DeviceFlow } from "../_shared/device-flow.ts";
 
 const AUTH_HOST = "https://auth.x.ai";
 
-/** SuperGrok / X Premium+ sign-in by device code, as the grok CLI does it. */
+/** SuperGrok / X Premium+ sign-in by device code. */
 export const xaiOauthDevice: DeviceFlow = {
   deviceUrl: `${AUTH_HOST}/oauth2/device/code`,
   tokenUrl: `${AUTH_HOST}/oauth2/token`,

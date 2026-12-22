@@ -141,8 +141,8 @@ function entry(value: unknown, reserved: ReadonlySet<string>): CustomProviderEnt
     throw new Error(`"${id}" is a built-in provider id; pick another id so it is not shadowed`);
   if (label !== undefined && (typeof label !== "string" || label === "" || label.length > 80))
     throw new Error('"label" must be a short text');
-  if (typeof kind !== "string" || !CUSTOM_KINDS.some((known) => known === kind))
-    throw new Error(`"kind" must be one of ${CUSTOM_KINDS.join(", ")}`);
+  const wire = CUSTOM_KINDS.find((known) => known === kind);
+  if (wire === undefined) throw new Error(`"kind" must be one of ${CUSTOM_KINDS.join(", ")}`);
   let address: string;
   try {
     address = captureLocalEndpoint(url);
@@ -152,8 +152,8 @@ function entry(value: unknown, reserved: ReadonlySet<string>): CustomProviderEnt
     });
   }
   const key = keyRef(value["key"]) ?? (preset?.env === undefined ? undefined : { env: preset.env });
-  if (kind !== "openai-compatible" && key === undefined)
-    throw new Error(`${kind} endpoints need a key reference: ${KEY_HELP}`);
+  if (wire !== "openai-compatible" && key === undefined)
+    throw new Error(`${wire} endpoints need a key reference: ${KEY_HELP}`);
   if (!Array.isArray(models) || models.length === 0 || models.length > MAX_MODELS)
     throw new Error(`"models" must list 1 to ${MAX_MODELS} models`);
   const listed = models.map((item: unknown, at) => model(item, at));
@@ -165,8 +165,7 @@ function entry(value: unknown, reserved: ReadonlySet<string>): CustomProviderEnt
   return {
     id,
     label: label ?? id,
-    // CUSTOM_KINDS membership was checked above.
-    kind: CUSTOM_KINDS.find((known) => known === kind) ?? "openai-compatible",
+    kind: wire,
     url: address,
     key,
     models: listed,

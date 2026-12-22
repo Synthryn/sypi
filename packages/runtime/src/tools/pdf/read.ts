@@ -159,5 +159,3 @@ export async function readPdf(
     ...(note === undefined ? {} : { imageNote: note }),
   };
 }
-
-export { PdfError };

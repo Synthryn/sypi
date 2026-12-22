@@ -344,7 +344,6 @@ function prepareProviderConfiguration(group: ProviderLaunchGroup): ProviderConfi
       }
       let chatOptions: CapturedChatCompletionsOptions;
       try {
-        // The existing capture function validates this untrusted JSON boundary.
         chatOptions = captureChatCompletionsOptions(options, metadata.model);
         validateChatCompletionsOptionsForModel(metadata.model, chatOptions);
       } catch {

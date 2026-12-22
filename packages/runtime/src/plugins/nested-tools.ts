@@ -6,12 +6,12 @@ import type {
 } from "../../../protocol/src/plugin-host-contract.ts";
 import { EffectRefusal, type EffectBackend, type EffectBackendContext } from "./effects.ts";
 
-/** The package that is asking; its own model tools never appear in what it sees or may call. */
+// The caller's own model tools never appear in what it sees or may call.
 interface NestedCaller {
   readonly origin: string;
   readonly packageId: string;
 }
-/** The tools of one run, as the run itself offers them to the model. */
+/** The tools a run offers its model. */
 export interface ToolSurface {
   catalog(caller: NestedCaller): Promise<{
     readonly selected: boolean;
@@ -21,21 +21,20 @@ export interface ToolSurface {
     readonly caller: NestedCaller;
     readonly name: string;
     readonly argumentsJson: string;
-    /** Names the nested call in the transcript: its parent's call id, `::`, a number. */
+    /** The parent's call id, `::`, a number. */
     readonly callId: string;
     readonly signal: AbortSignal;
   }): Promise<PluginHostToolNestedValue>;
 }
 
-/** Most nested calls one top-level tool call may make (nesting is one level deep), and most it may have running at once. */
+// Per top-level tool call; nesting is one level deep.
 export const MAX_NESTED_CALLS = 128;
 export const MAX_NESTED_ACTIVE = 8;
-/** One frame carries a catalog; this leaves room for the frame's envelope. */
+// Leaves room in one frame for the envelope.
 const CATALOG_BYTES = 56_000;
 const MAX_RUNS = 32;
 
 const runs = new Map<string, ToolSurface>();
-/** Makes a run's tools reachable to its packages until the run ends. */
 export function exposeToolSurface(runId: string, surface: ToolSurface): () => void {
   runs.set(runId, surface);
   // A run that never reports its end must not pin its journal for ever.
@@ -55,12 +54,10 @@ interface Call {
   active: number;
 }
 
-/** Lets a package's tool call, or its request hook, see and call the tools of its own run. */
 export class NestedToolBackend implements EffectBackend {
   readonly capMs = 120_000;
   private readonly calls = new Map<string, Call>();
 
-  /** Binds the running tool call `operationId`; nested calls end with it. */
   bindCall(operationId: string, parentCallId: string, parent: AbortSignal | undefined): () => void {
     const controller = new AbortController();
     const stop = () => controller.abort();
@@ -77,11 +74,7 @@ export class NestedToolBackend implements EffectBackend {
   async prepare(effect: PluginHostEffectSpec, context: EffectBackendContext) {
     if (effect.kind !== "tool.catalog" && effect.kind !== "tool.nested")
       throw new EffectRefusal("unavailable");
-    const { runId, operationId, instance } = {
-      runId: context.occurrence.runId,
-      operationId: context.occurrence.operationId,
-      instance: context.occurrence.instance,
-    };
+    const { runId, operationId, instance } = context.occurrence;
     const surface = runId ? runs.get(runId) : undefined;
     if (!surface) throw new EffectRefusal("unavailable");
     const caller: NestedCaller = {

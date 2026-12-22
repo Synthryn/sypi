@@ -108,25 +108,26 @@ function proxy(label: string, from: string, to: string): HostTransport {
       const model = parsed["model"];
       const alias = typeof model === "string" ? ALIASES[model] : undefined;
       const body = JSON.stringify(alias === undefined ? parsed : { ...parsed, model: alias });
-      for (const fresh of [false, true]) {
+      const forward = async (fresh: boolean): Promise<Response> => {
         const access = await accessFor(context, fresh);
         context.protect(access.token);
         const headers = new Headers(request.headers);
         headers.delete("x-api-key");
         for (const [name, value] of Object.entries(access.headers)) headers.set(name, value);
         headers.set("authorization", `Bearer ${access.token}`);
-        const response = await context.fetcher(to, {
+        return context.fetcher(to, {
           ...NO_REDIRECT,
           method: request.method,
           headers,
           body,
           signal: request.signal ?? null,
         });
-        // An expired gateway token answers 401: exchange once more, then report what the host says.
-        if (response.status !== 401 || fresh) return response;
-        await response.body?.cancel();
-      }
-      throw new Error("unreachable");
+      };
+      const response = await forward(false);
+      // An expired gateway token answers 401: exchange once more, then report what the host says.
+      if (response.status !== 401) return response;
+      await response.body?.cancel();
+      return forward(true);
     },
   };
 }

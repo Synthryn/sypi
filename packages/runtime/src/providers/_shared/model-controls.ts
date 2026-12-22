@@ -30,7 +30,6 @@ export function providerFamily(provider: PrivateRuntimeProvider): string {
     ? (provider.service ?? "openai")
     : (provider.kind ?? "responses");
 }
-/** Validation occurs when resolving the admitted profile, before any transport. */
 export function withModelControls(
   provider: PrivateRuntimeProvider,
   raw: unknown,
@@ -216,8 +215,8 @@ function samplingFields(
   return fields;
 }
 
-/** Anthropic's own account: the one route a window above the standard one can be turned on. */
-const ownsLongContext = (provider: PrivateRuntimeProvider): boolean =>
+/** Anthropic's own account, the only one given the betas and request fields gateways may refuse. */
+const anthropicAccount = (provider: PrivateRuntimeProvider): boolean =>
   provider.kind === "messages" && uploadScopes.has(provider.fetcher);
 
 /** The window the person chose for the provider's model, or why it is refused. */
@@ -229,7 +228,7 @@ export function chosenContextWindow(
   const model = provider.selection.model;
   return contextWindowChoice(
     tuning?.contextWindows?.[model],
-    contextWindowPlan(supportedWindow(model), ownsLongContext(provider)),
+    contextWindowPlan(supportedWindow(model), anthropicAccount(provider)),
   );
 }
 
@@ -274,11 +273,10 @@ export function withRequestTuning(
   // Anthropic's own account takes a window above the standard one only through this beta; the
   // choice is only accepted there when the model has a larger window to turn on.
   const beta =
-    window !== undefined && window > STANDARD_CONTEXT_WINDOW && ownsLongContext(provider);
+    window !== undefined && window > STANDARD_CONTEXT_WINDOW && anthropicAccount(provider);
   // Opus 5 takes `speed: "fast"` only with this beta; the other fast models need none.
   const fastBeta =
-    provider.kind === "messages" &&
-    uploadScopes.has(provider.fetcher) &&
+    anthropicAccount(provider) &&
     FAST_BETA_MODEL.test(provider.selection.model) &&
     chosenTier(tuning, "anthropic", provider.selection.model).tier === "fast";
   const edits = tuning
@@ -328,9 +326,7 @@ export function withRequestTuning(
 const omitting = new AsyncLocalStorage<true>();
 /** Only Anthropic's own account is known to take `thinking.display`; the first Claude generations have no such field. */
 const omitsThinking = (provider: PrivateRuntimeProvider): boolean =>
-  provider.kind === "messages" &&
-  uploadScopes.has(provider.fetcher) &&
-  !/^claude-(?:3|instant|2)/u.test(provider.selection.model);
+  anthropicAccount(provider) && !/^claude-(?:3|instant|2)/u.test(provider.selection.model);
 
 const LONG_CONTEXT_BETA = "context-1m-2025-08-07";
 const FAST_BETA = "fast-mode-2026-02-01";
@@ -371,7 +367,7 @@ function cacheEdit(
   retention: RequestTuning["cacheRetention"],
 ): BodyEdit | undefined {
   if (retention === undefined) return undefined;
-  if (provider.kind === "messages" && uploadScopes.has(provider.fetcher)) {
+  if (anthropicAccount(provider)) {
     const mark = { type: "ephemeral", ttl: retention === "long" ? "1h" : "5m" };
     return (body) => {
       const blocks = (value: unknown): Block[] => (Array.isArray(value) ? (value as Block[]) : []);
@@ -423,7 +419,7 @@ function requestEdit(
   const model = provider.selection.model;
   if (provider.kind === "messages") {
     // Only Anthropic's own account takes the tier and top_k; gateways speaking this format may refuse them.
-    const anthropic = uploadScopes.has(provider.fetcher);
+    const anthropic = anthropicAccount(provider);
     const fields: Record<string, unknown> = samplingFields(
       sampling,
       anthropic ? ["temperature", "topP", "topK"] : ["temperature", "topP"],

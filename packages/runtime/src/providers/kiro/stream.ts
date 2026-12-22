@@ -1,7 +1,3 @@
-/**
- * Kiro response handling: AWS event-stream frames become normalized stream events, and every
- * failure (HTTP status, in-stream exception frame, truncated body) becomes a classified KiroError.
- */
 import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import { EventStreamDecoder, type EventFrame } from "./eventstream.ts";
 import {

@@ -11,7 +11,6 @@ import {
   authenticationHeaders,
   httpRequestError,
   type Deferred,
-  type QueuedFrame,
   deferred,
   asError,
   abortError,
@@ -27,7 +26,7 @@ import {
   mirrorParameters,
 } from "./http-transport-shared.ts";
 
-/** Modern wire only: callers supply per-request metadata; no lifecycle, discovery, or replay. */
+/** No lifecycle, discovery or replay: callers drive the protocol. */
 export function createStatelessHttpTransport(
   options: StatelessHttpTransportOptions,
 ): CurrentMcpTransport {
@@ -44,7 +43,7 @@ export function createStatelessHttpTransport(
   const authHeaders = authenticationHeaders(endpoint, authentication);
   const limits = checkedLimits(options.limits);
   const toolHeaders = modern ? parameterHeaders(options.tools) : undefined;
-  const queue: QueuedFrame[] = [];
+  const queue: Uint8Array[] = [];
   const receivers: Deferred<Uint8Array>[] = [];
   const readers = new Set<ReadableStreamDefaultReader<Uint8Array>>();
   const clientRequestIds = new Set<string>();
@@ -138,7 +137,7 @@ export function createStatelessHttpTransport(
     ) {
       stopWith(new RangeError("MCP HTTP transport exceeded its queued-frame budget"));
     }
-    queue.push({ frame });
+    queue.push(frame);
     queuedBytes += frame.byteLength;
   };
 
@@ -297,7 +296,7 @@ export function createStatelessHttpTransport(
           if (ownerRequest === "") {
             throw new Error("MCP HTTP notification stream ended unexpectedly");
           }
-          if (ownerRequest !== "" && !clientResponses.has(ownerRequest)) {
+          if (!clientResponses.has(ownerRequest)) {
             throw new TypeError("MCP HTTP SSE ended without its correlated JSON-RPC response");
           }
           clientRequests.delete(ownerRequest);
@@ -566,8 +565,8 @@ export function createStatelessHttpTransport(
       assertCurrent();
       const queued = queue.shift();
       if (queued) {
-        queuedBytes -= queued.frame.byteLength;
-        return Promise.resolve(queued.frame);
+        queuedBytes -= queued.byteLength;
+        return Promise.resolve(queued);
       }
       if (modern && receivers.length >= limits.maxActiveRequests) {
         stopWith(new RangeError("MCP HTTP transport exceeded its pending receive limit"));

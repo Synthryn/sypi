@@ -90,7 +90,6 @@ async function run(
   const timer = setTimeout(kill, options.timeoutMs);
   options.signal?.addEventListener("abort", kill, { once: true });
   try {
-    // The configured TS lib predates Promise.withResolvers.
     const code = await new Promise<number | null>((resolve, reject) => {
       child.once("error", reject);
       child.once("close", resolve);

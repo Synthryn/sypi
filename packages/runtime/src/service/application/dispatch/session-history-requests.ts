@@ -408,7 +408,7 @@ export async function handleSessionHistoryRequest(
       } catch {
         // Missing or invalid retained evidence is not permission to replay or use older text.
       }
-      return response(call, { ...preview, identity: { ...preview.identity } });
+      return response(call, preview);
     }
     case "client.session.recorded.summaries.page": {
       const params = objectParamsWithOptional(call.params, [], ["cursor"]);
@@ -431,7 +431,7 @@ export async function handleSessionHistoryRequest(
       for (const identity of page.sessions) {
         const summary = await ctx.journal.readLatestAdmission(identity, null);
         if (!summary) throw new Error("recorded summary admission unavailable");
-        summaries.push({ ...summary, identity: { ...summary.identity } });
+        summaries.push(summary);
       }
       return response(call, {
         summaries,

@@ -44,11 +44,11 @@ const spawn: (typeof prototype)["spawn"] = Reflect.get(prototype, "spawn");
 prototype.spawn = function (options) {
   // A child otherwise starts in the runtime's real working directory.
   options.cwd ??= cwd;
-  // A child the plugin detaches itself leaves the plugin's process group today too, so it stays
-  // untracked and may outlive the plugin.
+  // A child the plugin detaches itself would leave its process group anyway, so it stays untracked
+  // and may outlive the plugin.
   if (options.detached) return Reflect.apply(spawn, this, [options]);
-  // Its own process group, as the session anchor gave every child, so one group signal reaches
-  // its descendants too.
+  // Its own process group, as a process host's session anchor gives every child, so one group
+  // signal reaches its descendants too.
   options.detached = true;
   const started = Reflect.apply(spawn, this, [options]);
   const pid = this.pid;
@@ -102,7 +102,7 @@ function signalChildren(signal: NodeJS.Signals) {
 }
 
 // Signals reach only the main thread, so the host forwards SIGTERM to the plugin's handlers.
-// Children are signalled from here, with the plugin, as one group signal reached both before.
+// Children are signalled from here so they get it together with the plugin, like a group signal.
 port.on("message", (message) => {
   if (message === "SIGTERM") terminate();
 });

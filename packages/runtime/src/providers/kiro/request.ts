@@ -1,8 +1,3 @@
-/**
- * `GenerateAssistantResponse` body from SyPi's normalized conversation. Kiro wants strictly
- * alternating user/assistant turns that open and close on a user turn; tool results ride on the
- * user turn after the assistant turn that called them.
- */
 import type {
   ProviderPrepareInput,
   ToolOffer,
@@ -102,6 +97,10 @@ function capResult(text: string): string {
   return text.slice(0, read) + marker;
 }
 
+/**
+ * Kiro wants strictly alternating user/assistant turns that open and close on a user turn; tool
+ * results ride on the user turn after the assistant turn that called them.
+ */
 function toTurns(
   messages: readonly TurnMessage[],
   alias: (message: Extract<TurnMessage, { kind: "tool-call" }>) => string,

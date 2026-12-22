@@ -33,7 +33,6 @@ import {
   eventEnvelope,
 } from "./event-decode.ts";
 
-/** Snapshot parsing and deterministic replay of lifecycle events into a projection. */
 const MAX_REPLAY_EVENTS = 128;
 const MAX_EVENT_RECEIPTS = 64;
 const MAX_REPLAY_BYTES = 4 * 1_048_576;
@@ -47,7 +46,6 @@ function projectedSubmission(value: ControlValue | undefined): ProjectedSubmissi
     return undefined;
   const submissionId = text(fields["submissionId"]);
   const clientId = text(fields["clientId"]);
-  if (!clientId) return undefined;
   const disposition = oneOf(fields["disposition"], [
     "started",
     "queued",
@@ -59,7 +57,13 @@ function projectedSubmission(value: ControlValue | undefined): ProjectedSubmissi
     fields["terminal"] === null
       ? null
       : oneOf(fields["terminal"], ["completed", "failed", "cancelled"] as const);
-  if (!submissionId || !disposition || execution === undefined || terminal === undefined)
+  if (
+    !clientId ||
+    !submissionId ||
+    !disposition ||
+    execution === undefined ||
+    terminal === undefined
+  )
     return undefined;
   if ((disposition === "handled") !== (execution === null)) return undefined;
   return { clientId, submissionId, disposition, execution, terminal };
@@ -101,7 +105,7 @@ function projectionState(value: ControlValue | undefined): EventProjectionState 
     streamList.push(item);
   }
   if (new Set(streamList.map(executionKey)).size !== streamList.length) return undefined;
-  // ponytail: projection cross-checks scan at most 128 entries; index if that cap grows.
+  // Projection cross-checks scan at most 128 entries; index if that cap grows.
   if (
     streamList.some(
       (stream) =>
@@ -118,9 +122,8 @@ function projectionState(value: ControlValue | undefined): EventProjectionState 
     const approvalId = text(item["approvalId"]);
     const submissionId = text(item["submissionId"]);
     const clientId = text(item["clientId"]);
-    if (!clientId) return undefined;
     const execution = executionIdentity(item["execution"]);
-    if (!approvalId || !submissionId || !execution) return undefined;
+    if (!approvalId || !clientId || !submissionId || !execution) return undefined;
     approvalList.push({ approvalId, clientId, submissionId, execution });
   }
   if (new Set(approvalList.map((item) => item.approvalId)).size !== approvalList.length)
@@ -147,7 +150,7 @@ function projectionState(value: ControlValue | undefined): EventProjectionState 
     : undefined;
 }
 
-function canonicalEventIdentity(frame: EventEnvelope): string | undefined {
+function canonicalEventIdentity(frame: EventEnvelope): string {
   // Parsed frames are rebuilt in fixed key order, so transport key order is immaterial.
   return JSON.stringify(frame);
 }
@@ -169,15 +172,13 @@ function snapshot(value: ControlValue | undefined): ParsedSnapshot | undefined {
   const receipts: Receipt[] = [];
   for (const raw of rawRecent) {
     const frame = eventEnvelope(raw);
-    const frameIdentity = frame && canonicalEventIdentity(frame);
     if (
       !frame ||
-      frameIdentity === undefined ||
       frame.version.major !== frameVersion.major ||
       !sameIdentity(frame.identity, identity)
     )
       return undefined;
-    receipts.push({ frame, logicalIdentity: frameIdentity });
+    receipts.push({ frame, logicalIdentity: canonicalEventIdentity(frame) });
   }
   if (receipts.length > 0) {
     for (let index = 1; index < receipts.length; index++) {
@@ -352,7 +353,7 @@ function applyEvent(state: MutableState, event: LifecycleEvent): boolean {
   }
   if (event.kind === "stream.completed") {
     const key = executionKey(event.execution);
-    // ponytail: each stream checks at most 128 submissions; index by execution if that cap grows.
+    // Each stream checks at most 128 submissions; index by execution if that cap grows.
     if (
       state.completedStreams.has(key) ||
       ![...state.submissions.values()].some(
@@ -439,7 +440,6 @@ export function replayEventProjection(
     const event = eventEnvelope(parsed.value);
     if (!event) return { status: "rejected", reason: "invalid-event" };
     const eventIdentity = canonicalEventIdentity(event);
-    if (eventIdentity === undefined) return { status: "rejected", reason: "invalid-event" };
     const mismatch = identityMismatch(initial.identity, event.identity);
     if (mismatch) return repair(mismatch);
 

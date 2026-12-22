@@ -99,7 +99,13 @@ function deviceFailure(step: string, error: unknown): LoginFailure {
   return new LoginFailure(`${step} (${why}); login again`, { cause: error });
 }
 
+const LOGIN_MS = 5 * 60_000;
+
 const loginCancelled = () => new Error("Login cancelled or expired");
+const deviceLoginError = (error: unknown): Error =>
+  error instanceof DeviceFlowError && error.kind === "cancelled"
+    ? loginCancelled()
+    : deviceFailure("Provider login failed", error);
 const KIRO_METHODS: readonly string[] = ["builder", "google", "github", "idc"];
 
 /** What the person can act on after a Kiro failure: the step and why, never a body or token. */
@@ -176,7 +182,7 @@ export class ProviderAuth {
     const loginId = randomUUID();
     const verifier = randomBytes(32).toString("base64url");
     const state = randomBytes(32).toString("base64url");
-    const timer = setTimeout(() => this.cancel(owner, loginId), 5 * 60_000);
+    const timer = setTimeout(() => this.cancel(owner, loginId), LOGIN_MS);
     timer.unref();
     const login: Login = {
       owner,
@@ -184,7 +190,7 @@ export class ProviderAuth {
       binding,
       verifier,
       state,
-      expiresAt: this.clock() + 5 * 60_000,
+      expiresAt: this.clock() + LOGIN_MS,
       abort: new AbortController(),
       ...(longLived ? { longLived } : {}),
       timer,
@@ -227,7 +233,7 @@ export class ProviderAuth {
         login.server = server;
         if (login.expiresAt <= this.clock()) {
           server.close();
-          throw new Error("Login cancelled or expired");
+          throw loginCancelled();
         }
       }
     }
@@ -301,7 +307,7 @@ export class ProviderAuth {
         login.abort.signal,
         strategy.token,
       );
-      if (login.expiresAt <= this.clock()) throw new Error("Login cancelled or expired");
+      if (login.expiresAt <= this.clock()) throw loginCancelled();
       const binding =
         login.provider === "openai-codex"
           ? { ...login.binding, accountId: codexAccountId(token.idToken) }
@@ -408,15 +414,13 @@ export class ProviderAuth {
       let approved: Record<string, unknown> | undefined;
       while (approved === undefined && this.clock() < deadline) {
         await this.sleep(interval * 1000, login.abort.signal);
-        if (login.abort.signal.aborted) throw new Error("Login cancelled or expired");
+        if (login.abort.signal.aborted) throw loginCancelled();
         const json = await this.codexJson(
           openaiDeviceLogin.token,
           { device_auth_id: device.deviceCode, user_code: device.userCode },
           login.abort.signal,
         ).catch((error: unknown) => {
-          throw error instanceof DeviceFlowError && error.kind === "cancelled"
-            ? new Error("Login cancelled or expired")
-            : deviceFailure("Provider login failed", error);
+          throw deviceLoginError(error);
         });
         if (json["pending"] !== true) approved = json;
         interval = Math.max(interval, 1);
@@ -442,7 +446,7 @@ export class ProviderAuth {
         undefined,
         login.abort.signal,
       );
-      if (login.expiresAt <= this.clock()) throw new Error("Login cancelled or expired");
+      if (login.expiresAt <= this.clock()) throw loginCancelled();
       return this.store.save(
         { ...login.binding, accountId: codexAccountId(token.idToken) },
         token.secret,
@@ -506,9 +510,7 @@ export class ProviderAuth {
         sleep: this.sleep,
         signal: login.abort.signal,
       }).catch((error: unknown) => {
-        throw error instanceof DeviceFlowError && error.kind === "cancelled"
-          ? new Error("Login cancelled or expired")
-          : deviceFailure("Provider login failed", error);
+        throw deviceLoginError(error);
       });
       const token =
         flow.mint === undefined
@@ -516,11 +518,9 @@ export class ProviderAuth {
           : await flow
               .mint(approved.accessToken, this.fetcher, login.abort.signal)
               .catch((error: unknown) => {
-                throw error instanceof DeviceFlowError && error.kind === "cancelled"
-                  ? new Error("Login cancelled or expired")
-                  : deviceFailure("Provider login failed", error);
+                throw deviceLoginError(error);
               });
-      if (login.expiresAt <= this.clock()) throw new Error("Login cancelled or expired");
+      if (login.expiresAt <= this.clock()) throw loginCancelled();
       return this.store.save(login.binding, {
         type: "oauth",
         accessToken: token.accessToken,

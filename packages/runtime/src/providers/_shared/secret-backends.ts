@@ -101,7 +101,7 @@ function run(
   input?: string,
   maxBuffer = 4_194_304,
 ) {
-  const result = spawn(command, args, {
+  return spawn(command, args, {
     encoding: "utf8",
     env,
     timeout: TIMEOUT_MS,
@@ -109,7 +109,6 @@ function run(
     stdio: ["pipe", "pipe", "pipe"],
     ...(input === undefined ? {} : { input }),
   });
-  return result;
 }
 
 /** macOS login keychain through `/usr/bin/security`; secret bytes never enter argv. */

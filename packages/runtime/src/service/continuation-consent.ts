@@ -13,7 +13,6 @@ const ALLOW = "Allow";
 const DENY = "Deny";
 /** An unanswered prompt counts as Deny after this long. */
 const PROMPT_SECONDS = 600;
-const compact = (value: number) => value.toLocaleString("en-US");
 
 /**
  * Puts a package's request to keep working to the person, in the host's own words, and arms the
@@ -55,7 +54,7 @@ export async function askContinuationConsent(input: {
       scope,
       callId: `allowance-${randomUUID()}`,
       args: {
-        question: `Allow ${from.id} (${from.origin}) to keep working up to ${request.turns} turns / ${compact(request.tokens)} tokens in this session?`,
+        question: `Allow ${from.id} (${from.origin}) to keep working up to ${request.turns} turns / ${request.tokens.toLocaleString("en-US")} tokens in this session?`,
         mode: "single",
         options: [
           { label: DENY, description: null },

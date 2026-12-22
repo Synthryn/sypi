@@ -13,7 +13,6 @@ export function mapStrings(value: ControlValue, change: (text: string) => string
   return value;
 }
 
-/** The string leaves of a stored tool result, as the text a request hook may rewrite. */
 export function resultStrings(value: ControlValue): string[] {
   const texts: string[] = [];
   mapStrings(value, (text) => (texts.push(text), text));

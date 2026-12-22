@@ -207,48 +207,49 @@ export function checkedChatResult(
 }
 
 export function checkedSelection(selection: unknown): CommandReviewerSelection {
-  if (!isPlainRecord(selection)) throw new CommandReviewFailure("unsupported");
-  const fields = selection;
-  if (fields["backend"] === "chat-judge") {
-    if (
-      !hasExactKeys(fields, [
-        "backend",
-        "providerReference",
-        "credentialReference",
-        "modelReference",
-      ])
-    ) {
-      throw new CommandReviewFailure("unsupported");
-    }
-    const providerReference = text(fields["providerReference"], "reviewer provider reference", 256);
-    const credentialReference = text(
-      fields["credentialReference"],
-      "reviewer credential reference",
-      256,
-    );
-    const modelReference = text(fields["modelReference"], "reviewer model reference", 256);
-    if (
-      providerReference.length === 0 ||
-      providerReference.trim() !== providerReference ||
-      credentialReference.length === 0 ||
-      credentialReference.trim() !== credentialReference ||
-      modelReference.length === 0 ||
-      modelReference.trim() !== modelReference ||
-      (providerReference !== "anthropic-messages" &&
-        providerReference !== "google-generate-content" &&
-        providerReference !== "openai-responses") ||
-      [providerReference, credentialReference, modelReference].some(containsControl)
-    ) {
-      throw new CommandReviewFailure("unsupported");
-    }
-    return Object.freeze({
-      backend: "chat-judge",
-      providerReference,
-      credentialReference,
-      modelReference,
-    });
+  if (
+    !isPlainRecord(selection) ||
+    selection["backend"] !== "chat-judge" ||
+    !hasExactKeys(selection, [
+      "backend",
+      "providerReference",
+      "credentialReference",
+      "modelReference",
+    ])
+  ) {
+    throw new CommandReviewFailure("unsupported");
   }
-  throw new CommandReviewFailure("unsupported");
+  const providerReference = text(
+    selection["providerReference"],
+    "reviewer provider reference",
+    256,
+  );
+  const credentialReference = text(
+    selection["credentialReference"],
+    "reviewer credential reference",
+    256,
+  );
+  const modelReference = text(selection["modelReference"], "reviewer model reference", 256);
+  if (
+    providerReference.length === 0 ||
+    providerReference.trim() !== providerReference ||
+    credentialReference.length === 0 ||
+    credentialReference.trim() !== credentialReference ||
+    modelReference.length === 0 ||
+    modelReference.trim() !== modelReference ||
+    (providerReference !== "anthropic-messages" &&
+      providerReference !== "google-generate-content" &&
+      providerReference !== "openai-responses") ||
+    [providerReference, credentialReference, modelReference].some(containsControl)
+  ) {
+    throw new CommandReviewFailure("unsupported");
+  }
+  return Object.freeze({
+    backend: "chat-judge",
+    providerReference,
+    credentialReference,
+    modelReference,
+  });
 }
 
 export function checkedBindings(bindings: CommandReviewBindings): CommandReviewBindings {

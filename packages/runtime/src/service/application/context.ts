@@ -132,11 +132,6 @@ import type {
 } from "./runtime-state.ts";
 import type { Admitted } from "./queued-execution.ts";
 
-/**
- * Everything the runtime application's stages and request handlers share. `startPrivateRuntimeApplication`
- * creates the object and runs each install stage in order; every member is assigned by the stage named
- * in the comment above it.
- */
 /** What one client window shows. Its profile is always `session.profile.id`. */
 export interface WindowContext {
   readonly session: SessionContext;
@@ -146,6 +141,11 @@ export interface WindowContext {
   readonly workspace: WorkspaceContext | undefined;
 }
 
+/**
+ * Everything the runtime application's stages and request handlers share. `startPrivateRuntimeApplication`
+ * creates the object and runs each install stage in order; every member is assigned by the stage named
+ * in the comment above it.
+ */
 export interface RuntimeContext {
   // bootstrap.ts
   options: PrivateRuntimeApplicationOptions;

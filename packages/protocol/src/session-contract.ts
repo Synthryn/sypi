@@ -16,7 +16,7 @@ export type ControlValue =
 
 export interface ParsedControlFrame {
   readonly value: ControlValue;
-  /** Canonical parsed JSON for this probe; no digest or replay guarantee. */
+  /** Canonical JSON of `value`, for comparing frames; not a digest. */
   readonly logicalIdentity: string;
 }
 
@@ -208,7 +208,7 @@ export function parseControlValue(
       if (!match) return invalidFrame();
       offset = numberPattern.lastIndex;
       const value = Number(match[0]);
-      // Avoid rounded integers in any control field, since the schema is not fixed yet.
+      // A rounded integer would silently change a control field.
       if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) {
         return invalidFrame();
       }

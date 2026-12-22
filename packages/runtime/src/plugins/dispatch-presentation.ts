@@ -14,12 +14,12 @@ import { randomUUID } from "node:crypto";
 import type { DispatchState } from "./dispatch-state.ts";
 import type { PublicParams } from "../../../protocol/src/public-session-methods.ts";
 
-/** Request hooks run per model request, so their publishes are bounded: this many per window. */
+// Request hooks run per model request, so their publishes are rate limited.
 const HOOK_PUBLISH_LIMIT = 20;
-/** Live deliveries kept per registration and session: older ones leave the contribution frame. */
+const HOOK_PUBLISH_WINDOW_MS = 10_000;
+// Live deliveries kept per registration and session; older ones leave the contribution frame.
 const RETAINED_VIEWS = 4;
 const RETAINED_NOTIFICATIONS = 16;
-const HOOK_PUBLISH_WINDOW_MS = 10_000;
 
 export interface PresentationDelivery {
   readonly deliveryId: string;
@@ -28,7 +28,6 @@ export interface PresentationDelivery {
   readonly occurrence: EffectOccurrenceInput;
   readonly delivery: ContributionDelivery;
 }
-/** Runtime delivery records; attachment-local bindings and rendering belong to the client join. */
 export class PluginPresentationBackend implements EffectBackend {
   readonly capMs = 30000;
   private readonly records = new Map<
@@ -58,7 +57,6 @@ export class PluginPresentationBackend implements EffectBackend {
     record: ContributionRecord,
     occurrence: EffectOccurrenceInput,
   ) => boolean;
-  /** When each request-hook publish happened, per instance and registration. */
   private readonly hookPublishes = new Map<string, number[]>();
   private readonly now: () => number;
   constructor(
@@ -73,7 +71,7 @@ export class PluginPresentationBackend implements EffectBackend {
     this.now = now;
     registry.subscribe(() => this.retire());
   }
-  /** Tells readers something about the published views changed that is not a delivery (a refused view). */
+  /** Signals a change that is not a delivery, such as a refused view. */
   touch(): void {
     for (const listener of this.listeners) queueMicrotask(listener);
   }
@@ -97,7 +95,6 @@ export class PluginPresentationBackend implements EffectBackend {
     }
     if (changed) for (const listener of this.listeners) queueMicrotask(listener);
   }
-  /** Hooks run on every request: each registration may publish this often, then is refused. */
   private admitHookPublish(registrationId: string, occurrence: EffectOccurrenceInput): void {
     const key = `${occurrence.instance.instanceId}:${registrationId}`;
     const now = this.now();
@@ -113,10 +110,8 @@ export class PluginPresentationBackend implements EffectBackend {
           this.hookPublishes.delete(name);
   }
   /**
-   * Every command invocation publishes under a new operation, so a long-running package would keep
-   * every copy live until a replacement no longer fits one frame and each client has to be
-   * repaired. Earlier operations keep their bound actions, but only this many; a notification has
-   * no controls and is kept less.
+   * Each command invocation publishes under a new operation, so without a cap a long-running
+   * package's views would outgrow one frame and force every client to be repaired.
    */
   private trim(
     registrationId: string,
@@ -135,7 +130,6 @@ export class PluginPresentationBackend implements EffectBackend {
     const keep = (viewId === undefined ? RETAINED_NOTIFICATIONS : RETAINED_VIEWS) - 1;
     for (const [key] of same.slice(0, Math.max(0, same.length - keep))) this.records.delete(key);
   }
-  /** At the cap a publish replaces the oldest delivery of the same registration instead of failing. */
   private oldestOf(registrationId: string, occurrence: EffectOccurrenceInput) {
     for (const [key, { presentation }] of this.records)
       if (
@@ -273,7 +267,6 @@ export class PluginPresentationBackend implements EffectBackend {
   }
 }
 
-/** Delivers a view action to the package that published the view. */
 export async function viewAction(
   d: DispatchState,
   presentation: PresentationDelivery,

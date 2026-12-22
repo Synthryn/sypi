@@ -4,7 +4,6 @@ import { isAbsolute, join } from "node:path";
 /** The client records its resolved user themes folder here; the runtime hands it to the theme pack. */
 export const USER_THEMES_FILE = "user-themes.json";
 
-/** The recorded themes folder, or undefined when none was recorded or it is not an absolute path. */
 export function userThemesDirectory(stateDirectory: string): string | undefined {
   let recorded: unknown;
   try {

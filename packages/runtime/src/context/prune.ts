@@ -3,6 +3,7 @@ import type { ConversationRecord } from "../storage/conversation.ts";
 import type { OpenJournal } from "../storage/journal.ts";
 import { posix } from "node:path";
 import { estimateRequestTokensFromBytes } from "./capacity.ts";
+import { isObject } from "./request-records.ts";
 
 /**
  * Dropping old tool results from what the model is sent. The canonical record and the stored original
@@ -64,8 +65,6 @@ export function bindPruneHost(journal: OpenJournal, host: PruneHost): void {
   hosts.set(journal, host);
 }
 
-const isObject = (value: unknown): value is ControlObject =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const bytesOf = (value: ControlValue): number => Buffer.byteLength(JSON.stringify(value));
 const isStandIn = (content: ControlValue): boolean =>
   isObject(content) && isObject(content["projection"]) && content["projection"]["pruned"] === true;

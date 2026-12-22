@@ -301,7 +301,7 @@ const validSecretEnvironment = (value: unknown): boolean =>
       !text.includes("\0"),
   );
 
-/** A per-call limit any positive whole number of seconds; the executor lowers it to the ceiling. */
+/** A per-call limit is any positive whole number of seconds; the executor lowers it to the ceiling. */
 const validTimeout = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 

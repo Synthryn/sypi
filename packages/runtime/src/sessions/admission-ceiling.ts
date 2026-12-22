@@ -84,8 +84,9 @@ function withoutUnusable(
 }
 
 /**
- * Keep only host-owned read definitions, across native provider schema shapes, for a read-only
- * submission. Every run also loses the `ask` tool unless it may question the person, and `wait` unless it may run commands.
+ * Keeps only host-owned read definitions, across native provider schema shapes, for a read-only
+ * submission. Every run also loses the `ask` tool unless it may question the person, and `wait`
+ * unless it may run commands.
  */
 export function readOnlyToolDefinitions(
   admitted: Admitted,
@@ -94,11 +95,7 @@ export function readOnlyToolDefinitions(
   const definitions = tuneToolSchemas(withoutUnusable(admitted, offered));
   if (!isReadOnlySubmission(admitted)) return definitions;
   const permitted = (tool: ControlValue): boolean => {
-    const descriptor = object(tool);
-    const name =
-      descriptor?.["name"] ??
-      object(descriptor?.["function"])?.["name"] ??
-      object(descriptor?.["toolSpec"])?.["name"];
+    const name = nameOf(tool);
     return (
       name === "read" ||
       name === "search" ||

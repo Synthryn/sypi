@@ -223,15 +223,13 @@ export function parsePublicInbound(
     if (error instanceof SyntaxError) throw new PublicWireError(-32700, null);
     throw error;
   }
-  if (isRecord(value)) {
-    const fields = value;
-    if (
-      fields["jsonrpc"] === "2.0" &&
-      typeof fields["method"] === "string" &&
-      !Object.hasOwn(fields, "id")
-    )
-      return null;
-  }
+  if (
+    isRecord(value) &&
+    value["jsonrpc"] === "2.0" &&
+    typeof value["method"] === "string" &&
+    !Object.hasOwn(value, "id")
+  )
+    return null;
   return parsePublicRequest(frame, selected, context);
 }
 export function parsePublicRequest(
@@ -312,35 +310,28 @@ export function parsePublicResult<M extends PublicMethod>(
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- `methods[method].result` is the schema for exactly this method
   const result = parsed as PublicResult<M>;
   if (isResultOf(method, "client.contributions.snapshot", result)) {
-    const replacement = result;
     if (
       !context?.contributionMode ||
       frame.length > context.contributionMode.limits.frameBytes ||
       !fitsContributionEnvelope(envelope, context.contributionMode)
     )
       return invalid();
-    validateContributionReplacement(replacement, context);
+    validateContributionReplacement(result, context);
   }
-  if (isResultOf(method, "client.session.replay", result)) {
-    const replay = result;
-    if (replay.kind === "events")
-      for (const replayEvent of replay.events) requireEventVersion(replayEvent, context);
-    if (
-      replay.kind === "events" &&
-      replay.events.some((item) => !same(item.identity, replay.identity))
-    )
+  if (isResultOf(method, "client.session.replay", result) && result.kind === "events") {
+    for (const replayEvent of result.events) requireEventVersion(replayEvent, context);
+    if (result.events.some((item) => !same(item.identity, result.identity)))
       return refuse("stale-identity");
   }
   if (
     isResultOf(method, "client.handshake", result) ||
     isResultOf(method, "plugin.handshake", result)
   ) {
-    const negotiated = result;
     if (
-      negotiated.features.some(
+      result.features.some(
         (feature) =>
           !supportedFeatures.includes(feature) ||
-          (negotiated.protocol.minor === 0 && feature.startsWith("plugin.")),
+          (result.protocol.minor === 0 && feature.startsWith("plugin.")),
       )
     )
       return refuse("unsupported-required-feature");
@@ -349,11 +340,10 @@ export function parsePublicResult<M extends PublicMethod>(
     isResultOf(method, "client.session.open", result) ||
     isResultOf(method, "client.session.snapshot", result)
   ) {
-    const installed = result;
-    validatePublicBindings(installed.snapshot, installed.viewBindings);
+    validatePublicBindings(result.snapshot, result.viewBindings);
     if (
       isResultOf(method, "client.session.open", result) &&
-      !same(result.identity, installed.snapshot.identity)
+      !same(result.identity, result.snapshot.identity)
     )
       return refuse("stale-identity");
   }
@@ -454,10 +444,9 @@ const errorShape: Schema<{
   readonly data?: Infer<typeof errorData>;
 }> = (value) => {
   if (!isRecord(value)) return invalid();
-  const input = value;
-  return Object.hasOwn(input, "data")
-    ? object({ code: integer(Number.MIN_SAFE_INTEGER), message: label, data: errorData })(input)
-    : object({ code: integer(Number.MIN_SAFE_INTEGER), message: label })(input);
+  return Object.hasOwn(value, "data")
+    ? object({ code: integer(Number.MIN_SAFE_INTEGER), message: label, data: errorData })(value)
+    : object({ code: integer(Number.MIN_SAFE_INTEGER), message: label })(value);
 };
 export function parsePublicFailure(frame: Uint8Array, selected = PUBLIC_BOOTSTRAP_LIMITS) {
   return object({ jsonrpc: literal("2.0"), id: union(id, literal(null)), error: errorShape })(
@@ -474,7 +463,6 @@ export function encodePublicFailure(
   return frame;
 }
 
-/** Descriptive negotiation only; transport authentication must already have happened elsewhere. */
 const supportedFeatures: readonly string[] = [
   "core.session.v1",
   "core.events.v1",

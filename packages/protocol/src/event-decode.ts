@@ -21,7 +21,6 @@ import {
   type ReplayResult,
 } from "./event-contract.ts";
 
-/** Strict decoders for event frames and the activity/lifecycle events they carry. */
 const MAX_CURSOR_DIGITS = 128;
 const MAX_IDENTIFIER_LENGTH = 256;
 
@@ -164,7 +163,8 @@ function millis(value: ControlValue | undefined): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
-function todoPhases(value: ControlValue | undefined): readonly TodoPhase[] | undefined {
+/** Also validates a todo list received outside an event frame, e.g. in a session snapshot. */
+export function parseTodoPhases(value: ControlValue | undefined): readonly TodoPhase[] | undefined {
   const rawPhases = arrayValues(value);
   if (!rawPhases || rawPhases.length > MAX_TODO_PHASES) return undefined;
   const phases: TodoPhase[] = [];
@@ -186,11 +186,6 @@ function todoPhases(value: ControlValue | undefined): readonly TodoPhase[] | und
     phases.push({ name, items });
   }
   return phases;
-}
-
-/** Validates a todo list received outside an event frame, e.g. in a session snapshot. */
-export function parseTodoPhases(value: ControlValue | undefined): readonly TodoPhase[] | undefined {
-  return todoPhases(value);
 }
 
 /** Validates one waiting question received outside an event frame, e.g. in a session snapshot. */
@@ -243,7 +238,7 @@ function activityEvent(
 ): ActivityEvent | undefined {
   if (kind === "todo.updated") {
     if (!exactKeys(fields, ["kind", "phases"])) return undefined;
-    const phases = todoPhases(fields["phases"]);
+    const phases = parseTodoPhases(fields["phases"]);
     return phases ? { kind, phases } : undefined;
   }
   const clientId = text(fields["clientId"]);

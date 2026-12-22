@@ -6,7 +6,8 @@ import { directoryTree } from "../directory-tree.ts";
 import { globWorkspace, type GlobInput } from "../glob.ts";
 import { imageMaxBytes, imageMimeType, imageMatchesType } from "../image-read.ts";
 import { splitSelectors, type RangePart } from "../../../../protocol/src/meta-address.ts";
-import { PdfError, readPdf } from "../pdf/read.ts";
+import { PdfError } from "../pdf/pdf.ts";
+import { readPdf } from "../pdf/read.ts";
 import { defaultSearchExcludes } from "../workspace-search.ts";
 import type { ManagedFileContext } from "./context.ts";
 import {
@@ -16,13 +17,7 @@ import {
   resourceIdentity,
   sameResource,
 } from "./identity.ts";
-import {
-  cancelIntent,
-  finish,
-  inputJournalIntent,
-  operationIdentity,
-  priorEffect,
-} from "./intent.ts";
+import { cancelIntent, finish, operationIdentity, priorEffect } from "./intent.ts";
 import type { ManagedFileResourceIdentity, ManagedFileToolResult } from "./types.ts";
 
 /** The largest PDF read. */
@@ -100,7 +95,7 @@ export function createExtraReadOperations(ctx: ManagedFileContext) {
       if (!approved) return ctx.refuseAtApproval(callId, signature, operation);
     }
     return withCall(callId, signature, async () => {
-      const intent = await inputJournalIntent(options.journal, scope, callId, operation);
+      const intent = await options.journal.recordIntent(scope, callId, operation);
       if (!intent.created || !intent.effect)
         return priorEffect(intent) ?? { status: "reconcile", reason: "prior-effect" };
       const effect = intent.effect;
@@ -313,10 +308,7 @@ export function createExtraReadOperations(ctx: ManagedFileContext) {
     });
   }
 
-  /**
-   * A directory's tree or an image file, when `path` names one; undefined for everything else so
-   * the plain file read answers (and refuses) as before.
-   */
+  /** A directory, PDF or image read; undefined leaves `path` to the plain file read, refusals included. */
   async function readSpecial(input: {
     readonly callId: string;
     readonly path: string;

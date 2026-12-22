@@ -46,7 +46,7 @@ export function hostSender(
   write: (line: string) => unknown,
   limits?: () => Pick<PluginHostLimits, "frameBytes" | "nesting"> | undefined,
 ): (frame: PluginHostEnvelope) => void {
-  return (frame) => void write(checkHostFrame(frame, limits?.() ?? undefined));
+  return (frame) => void write(checkHostFrame(frame, limits?.()));
 }
 
 /**

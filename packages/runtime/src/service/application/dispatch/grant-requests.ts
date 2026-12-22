@@ -35,11 +35,10 @@ export async function handleGrantRequest(
     case "client.command.state.get": {
       if (!objectParams(call.params, [])) return rpcError(call, -32602, "invalid parameters");
       const activeStop = activeStopSnapshot();
+      const pendingApproval = pendingCommandApprovalSnapshot();
       return response(call, {
         settings: commandApprovalSettingsSnapshot(profileId),
-        ...(pendingCommandApprovalSnapshot() === undefined
-          ? {}
-          : { pendingApproval: pendingCommandApprovalSnapshot() }),
+        ...(pendingApproval === undefined ? {} : { pendingApproval }),
         ...(activeStop === undefined ? {} : { activeStop }),
       });
     }
@@ -79,7 +78,6 @@ export async function handleGrantRequest(
       const selector = params["selector"] as GrantSelector;
       const scope = params["scope"] as GrantScope;
       try {
-        // A source is migrated in the folder of the window that asks.
         const folder = await ownersOf(ctx, ctx.workspaceOf(connectionId));
         const workspaceIdentity = folder.workspace.identity;
         validateGrantSelector(selector, scope);

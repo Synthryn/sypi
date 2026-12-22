@@ -14,7 +14,6 @@ export interface StreamEntry {
   readonly error?: string;
 }
 
-/** The client view of the runtime: connection, active profile, event projection and transcript. */
 export type RuntimeTranscriptEntry = (
   | StreamEntry
   | {

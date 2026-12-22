@@ -222,7 +222,6 @@ interface JournalSessionPage {
 }
 
 export interface PrivateJournal extends QueueJournal {
-  readonly children: ChildWorkStore;
   readonly grants: GrantStore;
   /** Owner-only read across client instances within the exact runtime/history/session. */
   readUserSubmission(
@@ -472,13 +471,7 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
     },
     completeSubmission: async (unverifiedScope, interruptedEffectId) => {
       const scope = prepareConversationScope(unverifiedScope);
-      if (
-        interruptedEffectId !== undefined &&
-        (typeof interruptedEffectId !== "string" ||
-          interruptedEffectId.length === 0 ||
-          interruptedEffectId.length > 256 ||
-          interruptedEffectId.includes("\0"))
-      )
+      if (interruptedEffectId !== undefined && !validIdentifier(interruptedEffectId))
         throw new TypeError("interrupted effect identity is invalid");
       const completion = await request<ConversationCompletion>({
         type: "conversation-complete",
@@ -747,12 +740,7 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
     },
     readAdmissionMetadata: async (unverifiedScope) => {
       const scope = checkedScope(unverifiedScope);
-      if (
-        typeof unverifiedScope.profileId !== "string" ||
-        !unverifiedScope.profileId ||
-        unverifiedScope.profileId.length > 256 ||
-        unverifiedScope.profileId.includes("\0")
-      )
+      if (!validIdentifier(unverifiedScope.profileId))
         throw new TypeError("invalid admission profile identity");
       return request<AdmissionMetadata | undefined>({
         type: "admission-metadata",

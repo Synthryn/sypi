@@ -263,23 +263,14 @@ async function readFrontmatter(
       continue;
     }
 
-    if (bytes[length - 1] === 0x0a) {
-      let lineEnd = length - 1;
+    const newline = bytes[length - 1] === 0x0a;
+    if (!newline && BigInt(length) !== fileSize) continue;
+    let lineEnd = length;
+    if (newline) {
+      lineEnd -= 1;
       if (lineEnd > lineStart && bytes[lineEnd - 1] === 0x0d) lineEnd -= 1;
-      if (delimiter(bytes, lineStart, lineEnd)) {
-        try {
-          return {
-            status: "ok",
-            yaml: new TextDecoder("utf-8", { fatal: true }).decode(
-              bytes.subarray(yamlStart, lineStart),
-            ),
-          };
-        } catch {
-          return { status: "invalid" };
-        }
-      }
-      lineStart = length;
-    } else if (BigInt(length) === fileSize && delimiter(bytes, lineStart, length)) {
+    }
+    if (delimiter(bytes, lineStart, lineEnd)) {
       try {
         return {
           status: "ok",
@@ -291,6 +282,7 @@ async function readFrontmatter(
         return { status: "invalid" };
       }
     }
+    lineStart = length;
   }
 
   return { status: length === bytes.length ? "limit" : "missing" };
@@ -360,7 +352,6 @@ function parseSkillMetadata(yaml: string, id: string): SkillMetadata | undefined
       metadata = Object.fromEntries(entries);
     }
 
-    // Unknown frontmatter fields are ignored; only recognized metadata is returned.
     return {
       name,
       description,
@@ -436,11 +427,12 @@ async function discoverOne(
       reason: checked.status === "missing" ? "missing-skill" : "unsafe-path",
     };
   }
-  const filePath = checked.identities[2]?.path;
-  const skillDirectory = checked.identities[1]?.path;
-  if (filePath === undefined || skillDirectory === undefined) {
+  const [, directory, expectedFile] = checked.identities;
+  if (directory === undefined || expectedFile === undefined) {
     return { rootIndex, skillId: id, reason: "unsafe-path" };
   }
+  const filePath = expectedFile.path;
+  const skillDirectory = directory.path;
 
   const flags = safeOpenFlags();
   if (flags === undefined) return { rootIndex, skillId: id, reason: "safe-open-unavailable" };
@@ -449,9 +441,7 @@ async function discoverOne(
   try {
     file = await open(filePath, flags);
     const before = await file.stat({ bigint: true });
-    const expectedFile = checked.identities[2];
     if (
-      expectedFile === undefined ||
       !before.isFile() ||
       before.dev !== expectedFile.device ||
       before.ino !== expectedFile.inode
@@ -507,10 +497,6 @@ async function discoverOne(
   }
 }
 
-function diagnostic(reason: SkillMetadataDiagnosticReason): SkillMetadataDiagnostic {
-  return { reason };
-}
-
 export async function discoverSkillMetadata(
   input: DiscoverSkillMetadataInput,
 ): Promise<DiscoverSkillMetadataResult> {
@@ -521,7 +507,7 @@ export async function discoverSkillMetadata(
     input.effectiveEnabledSkillIds.length > MAX_SKILL_SELECTIONS ||
     input.declaredRoots.length * input.effectiveEnabledSkillIds.length > MAX_SKILL_CANDIDATES
   ) {
-    return { skills: [], diagnostics: [diagnostic("input-limit")] };
+    return { skills: [], diagnostics: [{ reason: "input-limit" }] };
   }
 
   const skills: DiscoveredSkillMetadata[] = [];
@@ -530,7 +516,7 @@ export async function discoverSkillMetadata(
   const ids = [...new Set(input.effectiveEnabledSkillIds)];
   const validIds = new Set<string>();
   for (const id of ids) {
-    if (!isSkillName(id)) diagnostics.push(diagnostic("invalid-name"));
+    if (!isSkillName(id)) diagnostics.push({ reason: "invalid-name" });
     else validIds.add(id);
   }
   if (validIds.size === 0) return { skills, diagnostics };

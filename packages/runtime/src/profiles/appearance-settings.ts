@@ -257,7 +257,6 @@ function enumValue<const T extends readonly string[]>(
   return typeof value === "string" && choices.includes(value);
 }
 
-/** Validates the private-user RPC payload before the caller opens or changes a draft. */
 export function parseAppearanceSettingsPatch(value: unknown): AppearanceSettingsPatch | undefined {
   if (!record(value) || !identifier(value["profileId"])) return undefined;
   const topKeys = Object.keys(value);

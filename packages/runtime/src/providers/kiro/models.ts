@@ -1,7 +1,3 @@
-/**
- * Kiro model discovery: `ListAvailableModels` (following `nextToken`) mapped to SyPi's model
- * info. The roster is whatever the account's service answers; nothing is bundled.
- */
 import { isRecord } from "../../../../protocol/src/value-guards.ts";
 import type { ProviderModelInfo } from "../_shared/model-info.ts";
 import {

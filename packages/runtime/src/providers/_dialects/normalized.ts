@@ -14,6 +14,9 @@ import { reflectsSelectedCredential } from "../_shared/safe-progress.ts";
 import { reportedUsage, type ClientTurnUsageCall } from "../../usage/reported.ts";
 export type NormalizedOutcome = "completed" | "failed" | "cancelled" | "unknown";
 
+const outcomeOf = (status: string): NormalizedOutcome =>
+  status === "completed" || status === "cancelled" || status === "unknown" ? status : "failed";
+
 export function normalizedRequestBody(
   provider: Parameters<typeof requestNormalized>[0]["provider"],
   request: ProviderPrepareInput,
@@ -248,13 +251,7 @@ export async function requestNormalized(input: {
     );
     await input.onResponse?.(
       reportedUsage(input.provider, 1, response),
-      response.status === "completed"
-        ? "completed"
-        : response.status === "cancelled"
-          ? "cancelled"
-          : response.status === "unknown"
-            ? "unknown"
-            : "failed",
+      outcomeOf(response.status),
     );
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
@@ -274,13 +271,7 @@ export async function requestNormalized(input: {
     );
     await input.onResponse?.(
       reportedUsage(input.provider, 1, response),
-      response.status === "completed"
-        ? "completed"
-        : response.status === "cancelled"
-          ? "cancelled"
-          : response.status === "unknown"
-            ? "unknown"
-            : "failed",
+      outcomeOf(response.status),
     );
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
@@ -299,13 +290,7 @@ export async function requestNormalized(input: {
     );
     await input.onResponse?.(
       reportedUsage(input.provider, 1, response),
-      response.status === "completed"
-        ? "completed"
-        : response.status === "cancelled"
-          ? "cancelled"
-          : response.status === "unknown"
-            ? "unknown"
-            : "failed",
+      outcomeOf(response.status),
     );
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
@@ -320,13 +305,7 @@ export async function requestNormalized(input: {
     );
     await input.onResponse?.(
       reportedUsage(input.provider, 1, response),
-      response.status === "completed"
-        ? "completed"
-        : response.status === "cancelled"
-          ? "cancelled"
-          : response.status === "unknown"
-            ? "unknown"
-            : "failed",
+      outcomeOf(response.status),
     );
     if (response.status !== "completed" || !response.candidates[0])
       throw new Error(`model request ${response.status}`);
@@ -348,13 +327,7 @@ export async function requestNormalized(input: {
     );
     await input.onResponse?.(
       reportedUsage(input.provider, 1, response),
-      response.status === "completed"
-        ? "completed"
-        : response.status === "cancelled"
-          ? "cancelled"
-          : response.status === "unknown"
-            ? "unknown"
-            : "failed",
+      outcomeOf(response.status),
     );
     if (response.status !== "completed") throw new Error(`model request ${response.status}`);
     text = response.text;
@@ -408,14 +381,6 @@ export async function summarizeNormalized(
                 },
                 input.fetcher,
               );
-  const outcome: NormalizedOutcome =
-    response.status === "completed"
-      ? "completed"
-      : response.status === "cancelled"
-        ? "cancelled"
-        : response.status === "unknown"
-          ? "unknown"
-          : "failed";
   return {
     text:
       "text" in response
@@ -424,7 +389,7 @@ export async function summarizeNormalized(
           ? (response.candidates[0]?.text ?? "")
           : "",
     completed: response.status === "completed",
-    outcome,
+    outcome: outcomeOf(response.status),
     usage: reportedUsage(input.provider, 1, response),
   };
 }

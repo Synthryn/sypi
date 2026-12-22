@@ -25,7 +25,7 @@ interface Waiting {
   readonly cwd: string;
 }
 
-/** Whether a sign-in is waiting on the person; the agent itself holds the Google credentials it obtains. */
+/** Sign-ins waiting on the person; the agent itself holds the Google credentials it obtains. */
 export class AgentSignIns {
   readonly #agent: AgentRuntime;
   readonly #cwd: string;

@@ -158,10 +158,6 @@ export function parsePortableCoreProfile(
     Object.keys(settings).length === 0
       ? undefined
       : parseAppearanceSettingsPatch({ profileId: "transfer", updates: settings });
-  if (Object.keys(settings).length > 0 && !patch?.updates)
-    throw new TypeError(
-      `${INVALID}: appearance.colors/contrast/spacing/textDisplay: use valid color strings, normal/high contrast, compact/comfortable spacing and unicode/ascii text.`,
-    );
   const instructions = object(input["instructions"], "instructions");
   keys(instructions, ["text"], [], "instructions");
   const text = instructions["text"];

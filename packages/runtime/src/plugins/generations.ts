@@ -111,7 +111,7 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-/** A prepared generation is still replaced while it is frozen into; leases see a frozen copy of it, made once. */
+// A prepared generation is still replaced while being frozen into; leases see one frozen copy.
 const preparedViews = new WeakMap<PluginGeneration, PluginGeneration>();
 function frozenView(snapshot: PluginGeneration): PluginGeneration {
   if (Object.isFrozen(snapshot)) return snapshot;
@@ -133,7 +133,6 @@ export class PluginGenerationRegistry {
   private readonly frozenInstances = new Set<string>();
   /** The current hold; each release closes over its own, so a stale or second call frees nothing. */
   private holder: object | undefined;
-  /** Callers waiting their turn, oldest first. */
   private readonly waiters: {
     readonly take: (release: () => void) => void;
     readonly fail: (error: PluginRefusal) => void;
@@ -154,7 +153,6 @@ export class PluginGenerationRegistry {
     return this.grant();
   }
 
-  /** Takes the hold in turn; refused as busy only after others held it for the whole bound. */
   waitActivation(): Promise<() => void> {
     if (this.closing) return Promise.reject(new PluginRefusal("closing"));
     if (!this.holder) return Promise.resolve(this.grant());
@@ -193,7 +191,7 @@ export class PluginGenerationRegistry {
     };
   }
 
-  /** Refuses new and queued activations and resolves once the one in flight, if any, has let go. */
+  /** Resolves once the activation in flight, if any, has let go. */
   close(): Promise<void> {
     this.closing = true;
     for (const waiter of this.waiters.splice(0)) waiter.fail(new PluginRefusal("closing"));
@@ -321,15 +319,13 @@ export class PluginGenerationRegistry {
     this.prepared.delete(graph.revision);
   }
 
-  /** True when a folder may join the selected graph without a state migration in flight. */
   joinable(graph: GraphRevision): boolean {
     const selected = this.selectedSnapshot();
     return !this.migrating && !this.fences.size && isDeepStrictEqual(selected?.graph, graph);
   }
   /**
-   * Adds the hosts of folders that just opened to the selected graph. Running bindings stay exactly
-   * as they are, so their state-writer leases and every lease's frozen view are untouched; the
-   * binding of a host that already stopped (its folder left) is replaced, never doubled.
+   * Adds the hosts of newly opened folders to the selected graph. Running bindings stay exactly as
+   * they are, so their leases are untouched; a stopped host's binding is replaced, never doubled.
    */
   join(graph: GraphRevision, hosted: ReadonlySet<string>): void {
     if (!this.joinable(graph)) throw new Error("join graph is not selected");
@@ -347,7 +343,7 @@ export class PluginGenerationRegistry {
     this.prepared.delete(graph.revision);
   }
 
-  /** Commit must be synchronous: durable graph selection and live selection share one turn. */
+  // Must be synchronous: durable and live graph selection share one turn.
   commit(
     graph: GraphRevision,
     bindings: readonly GenerationBinding[],
@@ -614,8 +610,9 @@ export class PluginGenerationRegistry {
     return { generation, status: "retired" };
   }
 
-  /** Fence a store; incompatible publication excludes old writers. Standalone callers hold
-   * generation admission through release; activation instead publishes inside registry.commit.
+  /**
+   * Fences a store so incompatible publication excludes old writers. Standalone callers hold
+   * generation admission until release; activation publishes inside `commit`.
    */
   async quiesceWriters(
     generation: string,

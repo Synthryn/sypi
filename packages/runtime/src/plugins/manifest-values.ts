@@ -101,7 +101,7 @@ export function validPinnedVersion(value: string): boolean {
   );
 }
 
-// ponytail: exact/caret/x ranges, alternatives joined by " || "; extend when a manifest needs more.
+// shortcut: only exact, caret and x ranges, joined by " || "; extend when a manifest needs more.
 export function supportedRange(value: string): boolean {
   return value.split(" || ").every(supportedComparator);
 }

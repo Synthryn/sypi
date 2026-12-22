@@ -34,10 +34,8 @@ export function cpuSeconds(text: string): number {
 }
 
 /**
- * Reads resident memory and CPU of whole process groups with one `ps` call per sample, plus what
- * plugin threads report of themselves. It keeps only the previous reading of each package, and
- * runs only when asked: no timer of its own.
- * shortcut: Linux `ps` reports whole CPU seconds, so short samples there read coarse; read /proc if that matters.
+ * One `ps` call per sample, run only when asked, plus what plugin threads report of themselves.
+ * shortcut: Linux `ps` reports whole CPU seconds, so short samples read coarse; read /proc if that matters.
  */
 export function createResourceSampler(now: () => number = () => performance.now()) {
   let previous = new Map<string, { readonly cpu: number; readonly at: number }>();

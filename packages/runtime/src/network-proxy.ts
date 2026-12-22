@@ -57,11 +57,7 @@ const isLoopbackAddress = (address: string) => {
 };
 
 /** NO_PROXY: `*`, host, `.suffix`, `*.suffix`, IPv4 CIDR, each with an optional `:port`. */
-function listed(url: URL, noProxy: string): boolean {
-  const host = url.hostname
-    .replace(/^\[|\]$/gu, "")
-    .toLowerCase()
-    .replace(/\.$/u, "");
+function listed(url: URL, host: string, noProxy: string): boolean {
   const port = url.port || (url.protocol === "https:" ? "443" : "80");
   const literal = isIP(host) !== 0;
   for (const raw of noProxy.split(/[\s,]+/u)) {
@@ -122,7 +118,7 @@ export function proxyFor(
       ? [env[lower] || env[upper], env[lower] ? lower : upper]
       : [override, "network.proxy"];
   if (!value) return undefined;
-  if (listed(url, env["no_proxy"] || env["NO_PROXY"] || "")) return undefined;
+  if (listed(url, host, env["no_proxy"] || env["NO_PROXY"] || "")) return undefined;
   return parseProxy(value, label);
 }
 
@@ -217,7 +213,6 @@ function openTunnel(
   });
 }
 
-/** The Proxy-Authorization value for a proxy URL with credentials. */
 function proxyAuthorization(proxy: URL): string | undefined {
   if (proxy.username === "" && proxy.password === "") return undefined;
   const pair = `${decodeURIComponent(proxy.username)}:${decodeURIComponent(proxy.password)}`;
@@ -307,7 +302,6 @@ export class TunnelAgent extends HttpsAgent {
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const SECRETS = ["authorization", "cookie", "proxy-authorization"];
 
-/** The `network.proxy` value last installed. */
 export const networkProxySetting = (): string => setting;
 
 /**

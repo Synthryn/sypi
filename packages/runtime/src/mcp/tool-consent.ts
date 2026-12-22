@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { hostToolsIdentity } from "../../../protocol/src/host-tools-contract.ts";
 import { digest } from "./context-consent.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
+import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
 import type { AuthoritySnapshot, GrantSelector } from "../permissions/grants.ts";
+import { freezeMetadata } from "./catalogue-validation.ts";
 import { dispatchFolded } from "./fold.ts";
 import type { ApprovalConsentTarget, GrantClaim, GrantEnforcement } from "../service/grants.ts";
 
@@ -20,11 +21,6 @@ export interface McpConsentTarget extends ApprovalConsentTarget {
     /** The connection that registered a host tool; only that connection's bridge may answer. */
     owner?: string;
   };
-}
-function freeze(value: ControlValue | undefined): void {
-  if (value === null || typeof value !== "object") return;
-  for (const child of Object.values(value)) freeze(child);
-  Object.freeze(value);
 }
 
 /** Discovery and source eligibility are ceilings, not remembered user consent. */
@@ -84,7 +80,7 @@ export function consentMcpTools(
             )
               return { status: "denied" };
             const args = (encoded.params as ControlObject)["arguments"] as ControlObject;
-            freeze(args);
+            freezeMetadata(args);
             const serverIdentity = input.entry.provenance.serverIdentity;
             if (!serverIdentity) return { status: "denied" };
             const selector: Extract<GrantSelector, { family: "mcp" }> = {

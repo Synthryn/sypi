@@ -1,6 +1,5 @@
 import type { ExecutionIdentity } from "./handshake-contract.ts";
 
-/** Local replay projection contract; it does not grant authority or durability. */
 export const PROTOCOL_MAJOR = 1;
 
 export const MAX_PROJECTION_ENTRIES = 128;

@@ -118,7 +118,7 @@ export async function handleCommandInvokeRequest(
       );
       const outcome = (fields: Record<string, unknown>): void => {
         try {
-          // The request's own channel closes with its reply, before the command ends: the connection's notice channel outlives it.
+          // The request's channel closes with its reply, before the command ends; the notice channel outlives it.
           notify(
             (frame) => ctx.savedNoticeChannels.get(connectionId)?.(frame) ?? false,
             "runtime.command.outcome",
@@ -136,8 +136,8 @@ export async function handleCommandInvokeRequest(
         async (result) => {
           let continuation: string | undefined;
           if (result.status === "completed") {
-            // The host never arms from this answer: a request goes to the person as a prompt, and
-            // the outcome (which the client waits for before anything else starts) follows the answer.
+            // The host never arms from this answer: the person is asked, and the outcome (which the
+            // client waits for before anything else starts) follows their answer.
             continuation = await askContinuationConsent({
               scope: {
                 identity: commandSession.identity,
@@ -168,9 +168,7 @@ export async function handleCommandInvokeRequest(
           outcome({
             status: result.status,
             ...(result.reason === undefined ? {} : { reason: result.reason.slice(0, 512) }),
-            // The package's own answer, when small enough to be worth carrying.
             ...(output === undefined || output.length > 4096 ? {} : { output }),
-            // What the person decided about a request to keep working, when the command made one.
             ...(continuation === undefined || continuation === "none" ? {} : { continuation }),
           });
           return undefined;

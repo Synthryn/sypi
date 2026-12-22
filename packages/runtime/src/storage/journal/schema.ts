@@ -21,27 +21,24 @@ export function supportsSqlite(version: string): boolean {
 
 export const FORMAT = "journal-candidate-v1";
 
-const INDEXED_FORMAT = "journal-candidate-v2-indexed";
+const SESSION_HOME_FORMAT = "journal-candidate-v11-session-home";
 
-const QUEUE_FORMAT = "journal-candidate-v3-queue";
-
-const AUTHORITY_FORMAT = "journal-candidate-v4-authority";
-
-const SETTINGS_FORMAT = "journal-candidate-v5-profile-settings";
-
-const COMPACTION_FORMAT = "journal-candidate-v6-context";
-
-const CHILD_FORMAT = "journal-candidate-v7-child-work";
+/** `journal_meta` format strings; index + 1 is the schema version. */
+const FORMATS: readonly unknown[] = [
+  FORMAT,
+  "journal-candidate-v2-indexed",
+  "journal-candidate-v3-queue",
+  "journal-candidate-v4-authority",
+  "journal-candidate-v5-profile-settings",
+  "journal-candidate-v6-context",
+  "journal-candidate-v7-child-work",
+  "journal-candidate-v8-session-catalogue",
+  "journal-candidate-v9-history-paging",
+  "journal-candidate-v10-dispatch-evidence",
+  SESSION_HOME_FORMAT,
+];
 
 const CONVERSATION_FORMAT = "conversation-records-v1";
-
-const CATALOG_FORMAT = "journal-candidate-v8-session-catalogue";
-
-const HISTORY_FORMAT = "journal-candidate-v9-history-paging";
-
-const DISPATCH_FORMAT = "journal-candidate-v10-dispatch-evidence";
-
-const SESSION_HOME_FORMAT = "journal-candidate-v11-session-home";
 
 export const JOURNAL_SCHEMA_VERSION = 11;
 
@@ -60,31 +57,8 @@ export function assertJournalSchemaVersion(
   format: unknown,
   supported = JOURNAL_SCHEMA_VERSION,
 ): number {
-  const version =
-    format === FORMAT
-      ? 1
-      : format === INDEXED_FORMAT
-        ? 2
-        : format === QUEUE_FORMAT
-          ? 3
-          : format === AUTHORITY_FORMAT
-            ? 4
-            : format === SETTINGS_FORMAT
-              ? 5
-              : format === COMPACTION_FORMAT
-                ? 6
-                : format === CHILD_FORMAT
-                  ? 7
-                  : format === CATALOG_FORMAT
-                    ? 8
-                    : format === HISTORY_FORMAT
-                      ? 9
-                      : format === DISPATCH_FORMAT
-                        ? 10
-                        : format === SESSION_HOME_FORMAT
-                          ? 11
-                          : undefined;
-  if (version === undefined || version > supported)
+  const version = FORMATS.indexOf(format) + 1;
+  if (version === 0 || version > supported)
     throw new Error(
       `unsupported SQLite journal format ${String(format)}; binary supports version ${supported}; refusing downgrade`,
     );
@@ -146,7 +120,6 @@ export function upgradeJournalSchema(database: Database): void {
       database.exec(`CREATE INDEX ${HISTORY_ANCHOR_INDEX}
       ON conversation_records_v1(runtime_id, history_id, session_id, profile_id, submission_id,
         kind, length(sequence), sequence)`);
-      database.exec(`UPDATE journal_meta SET value = '${HISTORY_FORMAT}' WHERE key = 'format'`);
     }
     if (version < 10) {
       database.exec(`CREATE INDEX ${QUEUE_DISPATCH_INDEX}

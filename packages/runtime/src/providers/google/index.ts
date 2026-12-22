@@ -1,7 +1,6 @@
 import { defineNativeProvider } from "../_shared/native-provider.ts";
 import { parseGeminiModels } from "./models.ts";
 
-/** The Gemini API with a pasted key. */
 export const googleGeminiProvider = defineNativeProvider({
   id: "generate-content",
   label: "Google Gemini API",

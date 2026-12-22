@@ -17,8 +17,6 @@ import {
   withSessionTools,
 } from "./file-turn-core.ts";
 
-export type { FileTurnToolResult } from "./file-turn-core.ts";
-
 export type AdmittedSubmission = NonNullable<ClientSubmitResult["admitted"]>;
 
 export type AdmittedResponsesFileTurnResult =

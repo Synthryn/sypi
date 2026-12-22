@@ -4,6 +4,7 @@ import type { OriginalStore } from "../artifacts/originals.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 
 const MAX_JOBS = 16;
+const WAIT_TAIL_BYTES = 4096;
 const WAIT_SECONDS = { default: 60, max: 600 };
 
 /** The wait the model gets when it names none, and the longest it may ask for; set once at start. */
@@ -24,7 +25,6 @@ export function setWaitSeconds(defaultSeconds: number, maxSeconds: number): void
 }
 
 export const waitSeconds = (): Readonly<typeof WAIT_SECONDS> => WAIT_SECONDS;
-const WAIT_TAIL_BYTES = 4096;
 
 export const WAIT_UNTIL = ["any", "all"] as const;
 

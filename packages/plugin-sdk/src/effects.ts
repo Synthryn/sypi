@@ -35,9 +35,8 @@ const actionOf = (value: unknown): string | undefined =>
 
 /**
  * Wraps a host request function and remembers which occurrences ran an effect that may have
- * changed something (or may have: a deadline leaves the outcome unknown). A failure of any other
- * occurrence happened before such an effect, so it is reported with `effects: "none"`; reads alone
- * never count.
+ * changed something (a deadline leaves the outcome unknown). A failure of any other occurrence
+ * happened before such an effect, so it is reported with `effects: "none"`; reads alone never count.
  */
 export function trackEffects(request: HostRequest) {
   const touched = new Set<string>();

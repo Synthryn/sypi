@@ -28,7 +28,6 @@ export class OAuthGrantRejected extends Error {}
 
 export interface OAuthIo {
   readonly signal: AbortSignal;
-  /** Overridable clock for expiry arithmetic. */
   readonly now?: () => number;
   /** Pinned, address-checked fetch per URL; replaced only by tests. */
   readonly fetchFor?: (
@@ -91,7 +90,6 @@ async function getJson(io: OAuthIo, url: string): Promise<Json | undefined> {
   }
 }
 
-/** `resource_metadata` and `scope` from a Bearer challenge. */
 function parseChallenge(header: string | null): { metadata?: string; scope?: string } {
   const read = (name: string): string | undefined =>
     new RegExp(`${name}="([^"]*)"`, "u").exec(header ?? "")?.[1] || undefined;

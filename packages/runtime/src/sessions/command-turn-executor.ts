@@ -72,8 +72,6 @@ import {
   type RuntimeCommandContext,
 } from "./command-execution.ts";
 
-export type { CommandOwnerState };
-
 export function createCommandTurnExecutor(
   ownerState: CommandOwnerState,
   input: {
@@ -532,8 +530,7 @@ export function createCommandTurnExecutor(
           throw new Error("command result receipt is unavailable");
         }
         const claim = claims.get(inputCommand.callId)?.claim;
-        if (claim && receipt.effect)
-          owner.originalClaims.set(receipt.effect.operationDigest, claim);
+        if (claim) owner.originalClaims.set(receipt.effect.operationDigest, claim);
       } catch {
         return {
           kind: "command-result",
@@ -588,6 +585,16 @@ export function createCommandTurnExecutor(
     }
     const stdout = sanitizeCommandOutput(processResult.stdout.toString("utf8"));
     const stderr = sanitizeCommandOutput(processResult.stderr.toString("utf8"));
+    const captured = {
+      stdout: stdout.text,
+      stderr: stderr.text,
+      stdoutRedacted: stdout.redacted,
+      stderrRedacted: stderr.redacted,
+      stdoutTransformed: stdout.transformed,
+      stderrTransformed: stderr.transformed,
+      stdoutTruncated: processResult.stdoutTruncated || stdout.truncated,
+      stderrTruncated: processResult.stderrTruncated || stderr.truncated,
+    };
     try {
       await originalStore.capture(intent.effect, {
         operation,
@@ -598,14 +605,7 @@ export function createCommandTurnExecutor(
           reason: processResult.status,
           exitCode: processResult.exitCode,
           signal: processResult.signal,
-          stdout: stdout.text,
-          stderr: stderr.text,
-          stdoutRedacted: stdout.redacted,
-          stderrRedacted: stderr.redacted,
-          stdoutTransformed: stdout.transformed,
-          stderrTransformed: stderr.transformed,
-          stdoutTruncated: processResult.stdoutTruncated || stdout.truncated,
-          stderrTruncated: processResult.stderrTruncated || stderr.truncated,
+          ...captured,
           cleanup: processResult.cleanup as unknown as ControlObject,
           decision: decisionForTool(inputCommand.decision) as unknown as ControlObject,
         },
@@ -624,17 +624,7 @@ export function createCommandTurnExecutor(
         status: "reconcile",
         operation: "command",
         reason: "outcome-unknown",
-        partial: {
-          stdout: stdout.text,
-          stderr: stderr.text,
-          stdoutRedacted: stdout.redacted,
-          stderrRedacted: stderr.redacted,
-          stdoutTransformed: stdout.transformed,
-          stderrTransformed: stderr.transformed,
-          stdoutTruncated: processResult.stdoutTruncated || stdout.truncated,
-          stderrTruncated: processResult.stderrTruncated || stderr.truncated,
-          cleanup: processResult.cleanup,
-        },
+        partial: { ...captured, cleanup: processResult.cleanup },
       },
     };
   };
@@ -951,40 +941,25 @@ export function createCommandTurnExecutor(
     if (result.status === "executed") return result.result.value;
     // Cancelled means the stop came at the approval boundary: the command never started.
     if (result.status === "cancelled") return { status: "denied", reason: "stopped" };
-    if (result.status === "execution-unknown") {
-      return { status: "reconcile", operation: "command", reason: "outcome-unknown" };
-    }
     if (result.status !== "denied") {
       return { status: "reconcile", operation: "command", reason: "outcome-unknown" };
     }
-    switch (result.reason) {
-      case "hard-policy":
-        return { status: "denied", reason: "policy" };
-      case "authorization-unavailable":
-        return { status: "denied", reason: "policy" };
-      case "user-denied":
-        // The conversation only accepts an approval refusal that cites a receipt.
-        try {
-          await input.journal.recordIntent(scope, call.callId, operation);
-          await input.journal.recordResult(scope, call.callId, "cancelled");
-        } catch {
-          return { status: "reconcile", operation: "command", reason: "result-unavailable" };
-        }
-        return {
-          status: "denied",
-          reason: "approval",
-          ...(denialNote === undefined
-            ? {}
-            : { detail: `You denied this and said: ${denialNote}` }),
-        };
-      case "review-denied":
-      case "stale-decision":
-        return { status: "denied", reason: "policy" };
-      case "approval-unavailable":
-        return { status: "reconcile", operation: "command", reason: "prior-effect" };
-      default:
-        return { status: "denied", reason: "policy" };
+    if (result.reason === "approval-unavailable") {
+      return { status: "reconcile", operation: "command", reason: "prior-effect" };
     }
+    if (result.reason !== "user-denied") return { status: "denied", reason: "policy" };
+    // The conversation only accepts an approval refusal that cites a receipt.
+    try {
+      await input.journal.recordIntent(scope, call.callId, operation);
+      await input.journal.recordResult(scope, call.callId, "cancelled");
+    } catch {
+      return { status: "reconcile", operation: "command", reason: "result-unavailable" };
+    }
+    return {
+      status: "denied",
+      reason: "approval",
+      ...(denialNote === undefined ? {} : { detail: `You denied this and said: ${denialNote}` }),
+    };
   };
   return Object.freeze({
     execute: (call: Parameters<CommandToolExecutor["execute"]>[0]) => run(call, false),
@@ -992,5 +967,3 @@ export function createCommandTurnExecutor(
       (await run(call, true)).status === "started",
   });
 }
-
-export { captureApprovalOptions as captureRuntimeCommandApprovalOptions };

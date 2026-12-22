@@ -116,10 +116,6 @@ export interface Deferred<T> {
   reject(reason?: unknown): void;
 }
 
-export interface QueuedFrame {
-  readonly frame: Uint8Array;
-}
-
 export function deferred<T>(): Deferred<T> {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;

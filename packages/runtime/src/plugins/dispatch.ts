@@ -42,7 +42,6 @@ export interface CommandOwner {
   readonly admittedConfig: PluginHostJson;
   readonly permissionCeiling: readonly EffectCapability[];
 }
-/** Which host a call addresses: a profile in a folder (absent is the launch folder). */
 export interface HostScope {
   readonly profileId: string;
   readonly workspaceIdentity?: string;
@@ -63,7 +62,6 @@ export interface CommandDispatch {
   readonly completed: Promise<PluginInvocationResult>;
 }
 
-/** Trusted runtime admission, distinct from registry metadata and client-supplied identity. */
 /** Scopes are compared by field, not key order: callbacks rebuild the admitted scope. */
 function sameScope(left: PluginHostScope, right: PluginHostScope): boolean {
   const keys = Object.keys(left);
@@ -191,8 +189,8 @@ export class PluginCommandDispatcher {
     if (cancel) {
       for (const run of retained) run.controller.abort();
       await Promise.all(retained.flatMap((run) => (run.cancelQueued ? [run.cancelQueued()] : [])));
+      for (const loop of loops) loop.cancel();
     }
-    if (cancel) for (const loop of loops) loop.cancel();
     await Promise.all([
       ...loops.map((loop) => loop.done),
       ...retained.map((run) => run.done),
@@ -228,7 +226,6 @@ export class PluginCommandDispatcher {
   discover(scope: HostScope) {
     return this.#state.discover(scope);
   }
-  /** Contribution ids of the tools the active packages offer to this profile in this folder. */
   toolNames(scope: HostScope): readonly string[] {
     return this.discover(scope).flatMap((record) =>
       record.descriptor.kind === "tool" ? [record.descriptor.contributionId] : [],
@@ -342,9 +339,8 @@ export class PluginCommandDispatcher {
               )
           ? ["child.delegate"]
           : [];
-    // A request hook may refresh what it published and read or write its own saved state (a turn
-    // controller keeps its goal there) and put a short question to the background model; every other
-    // effect stays refused.
+    // A request hook may only refresh its own views, use its own saved state and ask the background
+    // model; every other effect stays refused.
     const permissionCeiling = operation.hook
       ? operation.owner.permissionCeiling.filter((capability) => HOOK_CAPABILITIES.has(capability))
       : [

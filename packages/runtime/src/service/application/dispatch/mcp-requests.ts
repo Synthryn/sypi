@@ -4,13 +4,7 @@ import {
   resolveEffectiveMcpSettings,
   type McpSettingsTarget,
 } from "../../../mcp/settings.ts";
-import {
-  objectParamsWithOptional,
-  identifier,
-  rpcError,
-  response,
-  objectParams,
-} from "../rpc-frames.ts";
+import { identifier, rpcError, response, objectParams } from "../rpc-frames.ts";
 import type { RuntimeContext } from "../context.ts";
 import { ownersOf } from "../folder-owners.ts";
 import { reconcileMcp } from "../mcp-connections.ts";
@@ -37,11 +31,7 @@ export async function handleMcpRequest(
     case "client.mcp.connection.disconnect":
     case "client.mcp.connection.refresh": {
       const list = call.method === "client.mcp.connection.list";
-      const params = objectParamsWithOptional(
-        call.params,
-        list ? ["profileId"] : ["profileId", "serverId"],
-        [],
-      );
+      const params = objectParams(call.params, list ? ["profileId"] : ["profileId", "serverId"]);
       if (!params || !identifier(params["profileId"]) || (!list && !identifier(params["serverId"])))
         return rpcError(call, -32602, "invalid MCP connection parameters");
       const profileId = params["profileId"];
@@ -279,12 +269,11 @@ export async function handleMcpRequest(
     case "client.mcp.settings.clear": {
       const get = call.method === "client.mcp.settings.get";
       const set = call.method === "client.mcp.settings.set";
-      const params = objectParamsWithOptional(
+      const params = objectParams(
         call.params,
         get
           ? ["profileId"]
           : ["profileId", "scope", "expectedRevision", set ? "server" : "serverId"],
-        [],
       );
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid MCP settings parameters");

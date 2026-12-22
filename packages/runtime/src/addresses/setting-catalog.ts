@@ -12,7 +12,6 @@ import {
 import type { SettingEntry } from "./types.ts";
 
 const MAX_ID = 128;
-const MAX_TEXT = MAX_CATALOG_TEXT;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -29,12 +28,12 @@ function validEntry(entry: unknown): entry is SettingCatalogPush["entries"][numb
     isText(entry["id"], MAX_ID) &&
     entry["id"] !== "" &&
     SETTING_TYPES.includes(entry["type"] as SettingCatalogEntry["type"]) &&
-    isText(entry["description"], MAX_TEXT) &&
+    isText(entry["description"], MAX_CATALOG_TEXT) &&
     optional(entry["sensitive"], (v) => v === true) &&
     optional(entry["live"], (v) => v === false) &&
     optional(entry["global"], (v) => v === false) &&
-    optional(entry["value"], (v) => isText(v, MAX_TEXT)) &&
-    optional(entry["default"], (v) => isText(v, MAX_TEXT)) &&
+    optional(entry["value"], (v) => isText(v, MAX_CATALOG_TEXT)) &&
+    optional(entry["default"], (v) => isText(v, MAX_CATALOG_TEXT)) &&
     optional(entry["source"], isSource) &&
     optional(
       entry["options"],
@@ -83,7 +82,6 @@ function rowOf(entry: SettingCatalogEntry): SettingEntry {
   };
 }
 
-/** The held catalog: its revision and the `@settings` rows. */
 export interface HeldCatalog {
   readonly revision: string;
   readonly rows: readonly SettingEntry[];
@@ -126,7 +124,7 @@ export function catalogValues(
   const entries = Object.entries(raw["values"]);
   if (
     entries.length > MAX_CATALOG_ENTRIES ||
-    !entries.every(([id, v]) => id.length <= MAX_ID && (v === null || isText(v, MAX_TEXT)))
+    !entries.every(([id, v]) => id.length <= MAX_ID && (v === null || isText(v, MAX_CATALOG_TEXT)))
   )
     return undefined;
   const sources = raw["sources"];

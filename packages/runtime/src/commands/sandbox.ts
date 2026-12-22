@@ -249,12 +249,10 @@ export function gitAccess(root: string, on: SandboxHost = host): GitAccess {
         if (linked) readOnly.push(on.real(dotGit));
         // A hooks folder configured inside a writable area is run by git just like `.git/hooks`.
         const inside = [on.real(root), ...writable];
-        {
-          const path = hooksPath(root, dir);
-          const at = path === undefined ? undefined : (real(path) ?? path);
-          if (at !== undefined && inside.some((area) => at === area || at.startsWith(area + sep)))
-            readOnly.push(at);
-        }
+        const path = hooksPath(root, dir);
+        const at = path === undefined ? undefined : (real(path) ?? path);
+        if (at !== undefined && inside.some((area) => at === area || at.startsWith(area + sep)))
+          readOnly.push(at);
       } catch {
         // An unreadable .git leaves git unusable rather than the sandbox weaker.
       }

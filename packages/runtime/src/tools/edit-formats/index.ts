@@ -11,7 +11,7 @@ export type { EditOptions } from "./lines.ts";
 
 /**
  * `whole` sends the complete new file; the others send a change the runtime applies and checks.
- * `patchset` is a patch envelope naming several files to add, update or delete in one call.
+ * `patchset` is a patch envelope naming several files to add or update in one call.
  */
 export const EDIT_FORMATS = ["whole", "patch", "hashline", "replace", "patchset"] as const;
 export type EditFormat = (typeof EDIT_FORMATS)[number];
@@ -157,7 +157,6 @@ export const clearRunEditFormat = (runId: string): void => {
 };
 export const runEditFormat = (runId: string): EditFormat => runFormats.get(runId) ?? "whole";
 export const runEditGuards = (runId: string): EditGuards => runGuards.get(runId) ?? NO_GUARDS;
-/** The matching latitude a run's edits get. */
 export const runEditOptions = (runId: string): EditOptions => {
   const { fuzzy } = runEditGuards(runId);
   return fuzzy === null ? {} : { fuzzy: { threshold: fuzzy } };

@@ -1,5 +1,3 @@
-// Provider families register here; each lives in its own `providers/<id>/` folder.
-// Shared wire dialects are in `_dialects/`, provider-neutral plumbing in `_shared/`.
 import type { BrowserLogin } from "./_shared/browser-login.ts";
 import type { ChatProviderDescriptor } from "./_shared/chat-provider.ts";
 import type { CredentialBinding } from "./_shared/credentials.ts";

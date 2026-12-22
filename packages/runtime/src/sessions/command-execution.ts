@@ -132,8 +132,6 @@ export interface RuntimeCommandResultProjection {
 }
 
 export interface CapturedGrant extends RuntimeCommandGrant {
-  readonly executable: string;
-  readonly directory: string;
   readonly requireUserApproval: boolean;
   readonly resolvedDirectory: string;
 }
@@ -159,6 +157,33 @@ export type AuthorizationResult =
 export interface ExecutionOutcome {
   readonly kind: "command-result";
   readonly value: CommandToolResult;
+}
+
+type CapturedStreams = Pick<
+  Extract<CommandToolResult, { readonly status: "failed" }>,
+  | "stdout"
+  | "stderr"
+  | "stdoutRedacted"
+  | "stderrRedacted"
+  | "stdoutTransformed"
+  | "stderrTransformed"
+  | "stdoutTruncated"
+  | "stderrTruncated"
+>;
+
+function safeStreams(source: CapturedStreams, workspaceRoot: string) {
+  return {
+    stdout: safeOutput(source.stdout, workspaceRoot, {
+      redacted: source.stdoutRedacted,
+      transformed: source.stdoutTransformed,
+      truncated: source.stdoutTruncated,
+    }),
+    stderr: safeOutput(source.stderr, workspaceRoot, {
+      redacted: source.stderrRedacted,
+      transformed: source.stderrTransformed,
+      truncated: source.stderrTruncated,
+    }),
+  };
 }
 
 export function projectRuntimeCommandResult(input: {
@@ -188,16 +213,7 @@ export function projectRuntimeCommandResult(input: {
     return Object.freeze({
       ...common,
       status: "completed",
-      stdout: safeOutput(result.stdout, input.workspaceRoot, {
-        redacted: result.stdoutRedacted,
-        transformed: result.stdoutTransformed,
-        truncated: result.stdoutTruncated,
-      }),
-      stderr: safeOutput(result.stderr, input.workspaceRoot, {
-        redacted: result.stderrRedacted,
-        transformed: result.stderrTransformed,
-        truncated: result.stderrTruncated,
-      }),
+      ...safeStreams(result, input.workspaceRoot),
       exitCode: result.exitCode,
       signal: result.signal,
       cleanup: result.cleanup,
@@ -209,16 +225,7 @@ export function projectRuntimeCommandResult(input: {
       ...common,
       status: "failed",
       reason: result.reason,
-      stdout: safeOutput(result.stdout, input.workspaceRoot, {
-        redacted: result.stdoutRedacted,
-        transformed: result.stdoutTransformed,
-        truncated: result.stdoutTruncated,
-      }),
-      stderr: safeOutput(result.stderr, input.workspaceRoot, {
-        redacted: result.stderrRedacted,
-        transformed: result.stderrTransformed,
-        truncated: result.stderrTruncated,
-      }),
+      ...safeStreams(result, input.workspaceRoot),
       cleanup: result.cleanup,
       decision: result.decision,
     });
@@ -233,16 +240,7 @@ export function projectRuntimeCommandResult(input: {
     ...(result.partial === undefined
       ? {}
       : {
-          stdout: safeOutput(result.partial.stdout, input.workspaceRoot, {
-            redacted: result.partial.stdoutRedacted,
-            transformed: result.partial.stdoutTransformed,
-            truncated: result.partial.stdoutTruncated,
-          }),
-          stderr: safeOutput(result.partial.stderr, input.workspaceRoot, {
-            redacted: result.partial.stderrRedacted,
-            transformed: result.partial.stderrTransformed,
-            truncated: result.partial.stderrTruncated,
-          }),
+          ...safeStreams(result.partial, input.workspaceRoot),
           cleanup: result.partial.cleanup,
           ...(result.partial.note === undefined ? {} : { note: result.partial.note }),
         }),

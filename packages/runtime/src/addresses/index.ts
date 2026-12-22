@@ -51,13 +51,12 @@ export interface AddressPorts {
   readonly settingsChange?: SettingsChangePort;
   /** Present when this runtime holds MCP connections. */
   readonly mcp?: McpPort;
-  /** Replies a run may post a minute (the person's setting); 0 turns `@reply` off. */
   /** The tools `@help/<tool>` explains. */
   readonly helpTools?: (run: AddressRun) => readonly HelpTool[];
+  /** Replies a run may post a minute (the person's setting); 0 turns `@reply` off. */
   readonly replyPerMinute?: () => number;
 }
 
-/** Every core kind, registered on one router over the stores the service hands in. */
 export function createAddressRuntime(ports: AddressPorts): AddressRuntime {
   const router: AddressRuntime = new AddressRuntime([], ports.pluginKinds);
   return router

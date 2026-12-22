@@ -23,26 +23,25 @@ export interface ResultProjectionOutput {
 
 export function isResultProjectionInput(value: unknown): value is ResultProjectionInput {
   if (!isRecord(value)) return false;
-  const data = value;
-  const reference = data["reference"];
+  const reference = value["reference"];
   return (
-    Object.keys(data).length === ("commandLine" in data ? 6 : 5) &&
-    (!("commandLine" in data) ||
-      (data["producer"] === "command" &&
-        typeof data["commandLine"] === "string" &&
-        data["commandLine"].length > 0 &&
-        data["commandLine"].length <= 2048)) &&
-    data["phase"] === "tool.after_result" &&
-    typeof data["producer"] === "string" &&
-    ["read", "search", "command"].includes(data["producer"]) &&
-    typeof data["maxBytes"] === "number" &&
-    Number.isSafeInteger(data["maxBytes"]) &&
-    data["maxBytes"] >= 1 &&
-    data["maxBytes"] <= 4096 &&
-    Array.isArray(data["result"]) &&
-    data["result"].length > 0 &&
-    data["result"].length <= 128 &&
-    data["result"].every(
+    Object.keys(value).length === ("commandLine" in value ? 6 : 5) &&
+    (!("commandLine" in value) ||
+      (value["producer"] === "command" &&
+        typeof value["commandLine"] === "string" &&
+        value["commandLine"].length > 0 &&
+        value["commandLine"].length <= 2048)) &&
+    value["phase"] === "tool.after_result" &&
+    typeof value["producer"] === "string" &&
+    ["read", "search", "command"].includes(value["producer"]) &&
+    typeof value["maxBytes"] === "number" &&
+    Number.isSafeInteger(value["maxBytes"]) &&
+    value["maxBytes"] >= 1 &&
+    value["maxBytes"] <= 4096 &&
+    Array.isArray(value["result"]) &&
+    value["result"].length > 0 &&
+    value["result"].length <= 128 &&
+    value["result"].every(
       (chunk) => typeof chunk === "string" && Buffer.byteLength(chunk) <= 16384,
     ) &&
     reference !== null &&
@@ -58,13 +57,12 @@ export function isResultProjectionInput(value: unknown): value is ResultProjecti
 
 export function isResultProjectionOutput(value: unknown): value is ResultProjectionOutput {
   if (!isRecord(value)) return false;
-  const data = value;
   return (
-    Object.keys(data).length === 3 &&
-    typeof data["supported"] === "boolean" &&
-    typeof data["text"] === "string" &&
-    Buffer.byteLength(data["text"]) <= 4096 &&
-    isPluginHostId(data["transform"]) &&
-    data["transform"].length <= 128
+    Object.keys(value).length === 3 &&
+    typeof value["supported"] === "boolean" &&
+    typeof value["text"] === "string" &&
+    Buffer.byteLength(value["text"]) <= 4096 &&
+    isPluginHostId(value["transform"]) &&
+    value["transform"].length <= 128
   );
 }

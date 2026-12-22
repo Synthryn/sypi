@@ -141,8 +141,8 @@ function references(descriptor: ContributionDescriptor): readonly ContributionRe
   return [];
 }
 
-/** Inert source model. Its callers must supply host-bound identities and reviewed declarations.
- * No method authenticates, grants permission, activates a handler, or proves cleanup. */
+/** Records contributions only: callers supply host-bound identities and reviewed declarations, and
+ * nothing here authenticates, grants permission or runs a handler. */
 export class ContributionRegistry {
   readonly #namespace: string;
   readonly #mode: ContributionMode;
@@ -150,7 +150,7 @@ export class ContributionRegistry {
   #serial = 0;
   #records = new Map<string, ContributionRecord>();
   #owners = new Map<string, string>();
-  // Owner key -> its instance id: ownership is asked R x H times per discovery, so parse once.
+  // Owner key -> instance id: discovery asks about ownership once per record and host.
   #ownerInstances = new Map<string, string>();
   #layoutReferences = new Map<string, readonly ContributionReference[]>();
   #revoked = new Set<string>();
@@ -175,8 +175,8 @@ export class ContributionRegistry {
   }
 
   constructor(runtimeNamespace: string, mode: ContributionMode) {
-    // The host must allocate a namespace never reused during this runtime's lifetime.
-    // Leave room for lifetime counters in the bounded opaque wire identifiers.
+    // The namespace must never be reused in this runtime, and must leave room for the counters
+    // appended to it inside bounded wire identifiers.
     if (
       !isPluginHostId(runtimeNamespace) ||
       new TextEncoder().encode(runtimeNamespace).length > 128
@@ -411,8 +411,8 @@ export class ContributionRegistry {
       return rejected("limit-exceeded");
     if (ownRecords.filter((record) => record.descriptor.kind === "configuration").length > 1)
       return rejected("identity-conflict");
-    // Validate new references at the complete post-transaction cut. Existing dependents may
-    // become unavailable when their target changes; that never vetoes target withdrawal.
+    // Validate new references against the whole batch. Existing dependents may become unavailable
+    // when their target changes; that never blocks the target's withdrawal.
     for (const id of changed) {
       const record = draft.get(id);
       if (record === undefined || record.state !== "described") continue;
@@ -541,10 +541,9 @@ const aliasPart = (text: string, limit: number): string =>
   text.replace(/[^A-Za-z0-9_-]/gu, "_").slice(0, limit);
 
 /**
- * Provider-legal, readable names for the selected tools, in the caller's bounded order: the
- * sanitized `<package>__<tool>`. The double underscore keeps them apart from built-in names and
- * from `mcp_` aliases; a name that two tools would share (sanitizing can merge distinct ids) gets
- * its position appended, so a collision never selects another tool. Allocated once per selection.
+ * Provider-legal `<package>__<tool>` names in the caller's order. The double underscore keeps them
+ * apart from built-in names and `mcp_` aliases; names that collide after sanitizing get their
+ * position appended. Allocate once per selection.
  */
 export function contributionToolAliases(
   keys: readonly Pick<ContributionRegistrationKey, "packageId" | "contributionId">[],
@@ -586,8 +585,8 @@ type ContributionToolSelection = {
   readonly bindings: readonly ContributionToolBinding[];
 };
 
-/** Only an explicit trusted selection of already authorized tool records belongs here.
- * Capturing inert bindings does not authorize a model request, invocation, or result. */
+/** Pass only explicitly selected, already authorized tool records. The bindings returned
+ * authorize nothing by themselves. */
 export function captureContributionToolMetadata(
   selectionId: string,
   scopeInput: PluginHostScope,
@@ -620,15 +619,6 @@ export function captureContributionToolMetadata(
   if (
     !isPluginHostId(selectionId) ||
     !isPluginHostScope(scope) ||
-    !object(policy) ||
-    !exact(policy, ["revision", "maxBytes", "maxTools"]) ||
-    !isPluginHostRevision(policy.revision) ||
-    !Number.isSafeInteger(policy.maxBytes) ||
-    policy.maxBytes < 3 ||
-    policy.maxBytes > 64 ||
-    !Number.isSafeInteger(policy.maxTools) ||
-    policy.maxTools < 1 ||
-    policy.maxTools > 32 ||
     selectedAuthorizedRecords.length > policy.maxTools
   )
     return undefined;

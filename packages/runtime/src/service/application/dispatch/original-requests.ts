@@ -138,7 +138,7 @@ export async function handleOriginalRequest(
         !original.isCurrent()
       )
         return unavailable();
-      if (original?.expired)
+      if (original.expired)
         return response(call, {
           status: "expired",
           ...(original.captureStatus

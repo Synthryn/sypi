@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import { crc32 } from "node:zlib";
 import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
 import { reflectsSelectedCredential } from "../_shared/safe-progress.ts";
+import { freezeTree, hasControl } from "../_shared/wire-values.ts";
 import {
   BedrockProtocolError,
   MAX_EVENTS,
@@ -9,8 +10,6 @@ import {
   MAX_HEADER_BYTES,
   MAX_PAYLOAD_BYTES,
   asString,
-  freezeTree,
-  hasControl,
   parseJsonObject,
   protocolError,
   requiredText,

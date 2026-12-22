@@ -69,7 +69,7 @@ const unseal = (path: string) => {
     if (lstatSync(child).isDirectory()) unseal(child);
   }
 };
-/** No scripts, downloads, links, or evaluation. The reviewed digest identifies archive bytes. */
+// No scripts, downloads, links or evaluation. The reviewed digest identifies the archive bytes.
 export function stageLocalArtifact(input: {
   artifactPath: string;
   review: ReviewedArtifact;

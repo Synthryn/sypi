@@ -52,7 +52,6 @@ const STATUS_MESSAGES: Readonly<Record<string, string>> = {
     "The model asked for tools in a way the runtime could not run, so nothing ran.",
 };
 
-/** The provider's own short reason, when one was recorded, follows the standing explanation. */
 const withReason = (message: string, detail: string | undefined): string =>
   detail === undefined ? message : `${message}\nReason: ${detail}`;
 
@@ -225,7 +224,6 @@ export function withCompactionMarkers(
       content: marker.summary.slice(0, MAX_HISTORY_TEXT),
       replaced: marker.replaced,
     };
-    // A continuation reads before the reply that closes the turn; a compaction before its prompt.
     const places = [`user-${marker.submissionId}`, `assistant-${marker.submissionId}`];
     const at = (marker.title === "continuation" ? places.toReversed() : places)
       .map((id) => result.findIndex((item) => item.id === id))

@@ -1,8 +1,8 @@
 import {
   MAX_CONTROL_FRAME_BYTES,
-  type ControlObject,
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
+import { hasControl, isObject } from "../_shared/wire-values.ts";
 import type { ItemIdentity } from "./responses.ts";
 
 export const ENCRYPTED_REASONING = "reasoning.encrypted_content";
@@ -33,30 +33,16 @@ export function object(value: unknown): Record<string, unknown> | undefined {
 }
 
 export function text(value: unknown, label: string, max = 256): string {
-  let hasControl = false;
-  if (typeof value === "string") {
-    for (let index = 0; index < value.length; index++) {
-      const code = value.charCodeAt(index);
-      if (code < 0x20 || code === 0x7f) {
-        hasControl = true;
-        break;
-      }
-    }
-  }
   if (
     typeof value !== "string" ||
     value.length === 0 ||
     value.length > max ||
     value.trim() !== value ||
-    hasControl
+    hasControl(value)
   ) {
     throw new TypeError(`${label} must be a non-empty bounded string`);
   }
   return value;
-}
-
-export function isObject(value: ControlValue | undefined): value is ControlObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 export function asText(value: ControlValue | undefined): string | undefined {

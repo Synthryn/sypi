@@ -61,13 +61,12 @@ interface ToolConsentEffect {
   readonly revision: string;
   readonly description: string;
   readonly arguments: PluginHostJson;
-  /** Every call needs its own approval: a saved grant is never matched and none can be made. */
+  /** A saved grant is never matched and none can be made. */
   readonly everyCall?: true;
 }
-/** Reason text of a refusal whose approval a person answered "no": every other refusal (closed session, cancelled turn, stopped profile, stale claim) keeps the bare "not-authorized". */
+/** Set only when a person answered "no"; other refusals keep the bare "not-authorized". */
 export const DENIED_BY_PERSON = "denied-by-person";
 const deniedByPerson = new WeakSet<object>();
-/** Records that the approval asked for this effect was answered "no" by a person, before the request settles false. */
 export const markDeniedByPerson = (context: object) => void deniedByPerson.add(context);
 
 /** Selectors describe future authority; the binding also fixes the exact single-use effect. */
@@ -212,7 +211,7 @@ export function pluginConsentPreparation(
   };
 }
 
-/** Refuses an effect admitted just before offline mode came on, before its backend does anything. */
+/** Catches an effect admitted just before offline mode came on. */
 function refusedOffline(
   backend: EffectBackend,
   offline: (() => boolean) | undefined,
@@ -242,14 +241,12 @@ export async function createPluginEffectLedger(input: {
   readonly children?: PluginChildBackend;
   readonly generations?: PluginGenerationRegistry;
   readonly installedTools?: (instance: PluginHostInstance) => readonly string[];
-  /** The folder root a host works in; absent or unknown is `workspaceDirectory`. */
+  /** Absent or unknown is `workspaceDirectory`. */
   readonly workspaceRoot?: (instanceId: string) => string | undefined;
-  /** What the application offers packages beyond their own state: jobs, the editor, secrets. */
   readonly host?: {
     readonly services: PluginHostServices;
     readonly jobs: PluginJobRegistry | undefined;
     readonly secrets: SecretLookup;
-    /** A package's manifest `maxResponseBytes`, when it declares one. */
     readonly responseBytes?: (origin: string, packageId: string) => number | undefined;
   };
 }): Promise<PluginEffectLedger> {
@@ -265,9 +262,9 @@ export async function createPluginEffectLedger(input: {
         }
       : backend;
   };
-  // Node's HTTP module initializes its web stack; no network backend is needed in core startup.
+  // Imported lazily: Node's HTTP module initializes its web stack, which startup does not need.
   const { NetworkRequestBackend } = await import("./backends/network.ts");
-  // One backend per folder root, picked by the host asking; state stays per profile, not per folder.
+  // One backend per folder root; state stays per profile, not per folder.
   const perFolder = (make: (root: string) => EffectBackend): EffectBackend => {
     const made = new Map<string, EffectBackend>();
     const backendFor = (context: EffectBackendContext) => {

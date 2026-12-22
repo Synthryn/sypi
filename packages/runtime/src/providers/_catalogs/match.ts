@@ -1,17 +1,12 @@
 import type { CatalogBucket, CatalogModel } from "./entry.ts";
 
-const normalizers: readonly ((id: string) => string)[] = [
-  (id) => id.replace(/^models\//u, ""),
-  (id) => id.replace(/^models\//u, "").replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/u, ""),
-  (id) =>
-    id
-      .replace(/^models\//u, "")
-      .replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/u, "")
-      .replaceAll(".", "-"),
-];
+const bare = (id: string): string => id.replace(/^models\//u, "");
+const undated = (id: string): string => bare(id).replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/u, "");
 
 /** The id as `findModel` last folds it: no `models/`, no date suffix, dots as dashes. */
-export const foldId = (id: string): string => normalizers[2]?.(id) ?? id;
+export const foldId = (id: string): string => undated(id).replaceAll(".", "-");
+
+const normalizers = [bare, undated, foldId];
 
 const indexes = new WeakMap<CatalogBucket, Map<string, string[]>[]>();
 function indexOf(bucket: CatalogBucket): Map<string, string[]>[] {

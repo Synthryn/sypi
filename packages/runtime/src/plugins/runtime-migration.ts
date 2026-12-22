@@ -17,7 +17,6 @@ import { writePrivateJsonAtomic } from "../storage/private-files.ts";
 import { existsSync } from "node:fs";
 import { PluginRefusal } from "./refusal.ts";
 
-/** The durable boundary a declared state migration leaves for one package. */
 export function migrationBoundaries(stateDirectory: string) {
   const migrationPath = (origin: string, id: string) =>
     join(
@@ -36,7 +35,6 @@ export function migrationBoundaries(stateDirectory: string) {
   return { migrationPath, migrationRefusal };
 }
 
-/** Runs each changed package's declared state migration for the profiles that authorized it. */
 export async function migratePackages(
   ctx: PluginRuntimeContext,
   graph: GraphRevision,
@@ -55,19 +53,13 @@ export async function migratePackages(
           installed.manifest.identity.id === manifest.identity.id,
       );
       if (!previousPackage || previousPackage.review.sha256 === review.sha256) continue;
-      const previous = previousPackage?.review.manifest;
       const priorBoundary = readPluginMigrationBoundary(
         migrationPath(manifest.identity.origin, manifest.identity.id),
       );
       if (priorBoundary?.status === "uncertain")
         throw new MigratedPluginDataError(new Error("plugin state schema is uncertain"));
-      const previousSchema = priorBoundary?.schema ?? previous?.state.schema;
-      if (
-        !previousPackage ||
-        previousSchema === undefined ||
-        previousSchema === manifest.state.schema
-      )
-        continue;
+      const previousSchema = priorBoundary?.schema ?? previousPackage.review.manifest.state.schema;
+      if (previousSchema === manifest.state.schema) continue;
       if (!manifest.state.migration || !manifest.state.migrateFrom?.includes(previousSchema))
         throw new MigratedPluginDataError(new Error("plugin state migration unavailable"));
       const profiles = input.profiles();

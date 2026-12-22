@@ -353,8 +353,8 @@ function parseJson(text: string): Record<string, unknown> | undefined {
 /** Parses a socket frame; a frame that is not a JSON object is ignored by the caller. */
 export function parseFrame(data: unknown): Record<string, unknown> | undefined {
   if (typeof data === "string") return parseJson(data);
-  if (data instanceof ArrayBuffer) return parseJson(new TextDecoder().decode(data));
-  if (data instanceof Uint8Array) return parseJson(new TextDecoder().decode(data));
+  if (data instanceof ArrayBuffer || data instanceof Uint8Array)
+    return parseJson(new TextDecoder().decode(data));
   return undefined;
 }
 

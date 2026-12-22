@@ -14,13 +14,10 @@ const MAX_TEXT = 200;
 /** A wake that runs more than this after its time was due while nothing was watching: it is late. */
 export const LATE_AFTER_MS = 30_000;
 
-/** What the host reads of the installed packages and the one thing it does to them. */
 export interface WakeViews {
   records(): readonly ContributionRecord[];
   deliveries(): readonly { readonly deliveryId: string; readonly delivery: ContributionDelivery }[];
-  /** Calls `listener` whenever the registry or a published view changes. */
   subscribe(listener: () => void): () => void;
-  /** The profile the registry and views belong to. */
   profileId(): string;
   /** Runs a package command with `text` as its argument, only in `expected.profileId` and for a package of `expected.origin` ("" is any). */
   run(
@@ -59,8 +56,8 @@ export function wakeOf(root: PublicClientNode): Wake | undefined {
 }
 
 /**
- * Reads the kept wakes. A wake kept before wakes were bound to a profile (key `[package, view]`) is
- * adopted by `profileId`, the profile the runtime serves on this start; it matches any origin.
+ * Reads the kept wakes. A two-part key (`[package, view]`) names no profile: the wake is adopted by
+ * `profileId`, the one the runtime serves on this start, and matches any origin.
  */
 function load(
   file: string,
@@ -133,12 +130,9 @@ function newestViews(
 }
 
 /**
- * The runtime's shared "wake at" for plugins (docs/plugin-sdk.md, Wake at). A package publishes a view
- * holding a text node `wake:<epoch ms>:<command>`; one timer waits for the earliest such time over
- * every package, and when it comes the runtime runs that package's command with the node's text,
- * with or without a client attached. The registrations are kept in `file`, so a wake survives a
- * restart; one that is overdue runs once, as soon as the package's command is available, and is
- * reported late through `onLate` when it was due long before. No wake, no timer.
+ * The runtime's shared "wake at" for plugins (docs/plugin-sdk.md, Wake at): runs a package's command
+ * when the time in its view comes, with or without a client attached. A wake survives a restart, and
+ * an overdue one runs once, as soon as the command is available.
  */
 export function startWakeHost(deps: {
   readonly views: WakeViews;

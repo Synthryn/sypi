@@ -17,7 +17,6 @@ import type { BackgroundModelPorts } from "./background-model.ts";
 import type { SessionReadPorts } from "./session-reads.ts";
 import type { SessionControlPorts } from "./session-control.ts";
 
-/** The session a package's call belongs to. */
 export interface PluginSessionIdentity {
   readonly runtimeId: string;
   readonly historyId: string;
@@ -31,22 +30,20 @@ interface PluginJobUpdate {
   readonly append?: string;
 }
 
-/** One job in the session's job table, as the host lets its package report on it. */
 interface PluginJobHandle {
   report(update: PluginJobUpdate): void;
 }
 
-/** Adds a job to the session's table; `stop` is what the Jobs tray's stop reaches, absent when the job has none. */
 type PluginJobStarter = (input: {
   readonly identity: PluginSessionIdentity;
   readonly packageId: string;
   readonly title: string;
   readonly stop: (() => void) | undefined;
-  /** Sends text to the package's job; absent when the job takes no input. */
+  /** Absent when the job takes no input. */
   readonly input?: ((text: string) => void) | undefined;
 }) => PluginJobHandle | undefined;
 
-/** What the application gives the plugin host: each is absent where the application has no such thing. */
+/** Each service is absent where the application has no such thing. */
 export interface PluginHostServices {
   readonly jobs?: PluginJobStarter;
   /** Asks the attached clients to open a file in their editor pane; false when no client could. */
@@ -86,7 +83,6 @@ export interface PluginHostServices {
 
 const MAX_LIVE_JOBS = 16;
 
-/** The jobs packages registered, by instance, so a later report finds its job and a dead package's jobs end. */
 export class PluginJobRegistry {
   readonly #jobs = new Map<string, { instanceId: string; handle: PluginJobHandle }>();
   readonly #start: PluginJobStarter;
@@ -127,7 +123,7 @@ export class PluginJobRegistry {
     this.#jobs.set(key, { instanceId: instance.instanceId, handle });
   }
 
-  /** A package's report; one about a job that is gone or never was is dropped. */
+  // A report about a job that is gone or never was is dropped.
   update(instanceId: PluginHostId, jobId: PluginHostId, update: PluginJobUpdate): void {
     const key = this.#key(instanceId, jobId);
     const job = this.#jobs.get(key);
@@ -136,7 +132,6 @@ export class PluginJobRegistry {
     if (update.status !== undefined && update.status !== "running") this.#jobs.delete(key);
   }
 
-  /** The package went away: its running jobs end as failed. */
   closeInstance(instanceId: PluginHostId): void {
     for (const [key, job] of this.#jobs) {
       if (job.instanceId !== instanceId) continue;
@@ -149,9 +144,8 @@ export class PluginJobRegistry {
 const packageKey = (origin: string, id: string) => `${origin}\u0000${id}`;
 
 /**
- * Masks the secrets a package read from the host in whatever it publishes back: its call results,
- * what it shows and what it reports. Per package, and only values of 4 characters or more (shorter
- * ones cannot be told from ordinary text; the store refuses them).
+ * Masks, per package, the secrets it read from the host in whatever it publishes back. Values under
+ * 4 characters cannot be told from ordinary text (and the store refuses them).
  */
 export class PluginSecretScrubber {
   readonly #values = new Map<string, Set<string>>();
@@ -184,7 +178,6 @@ export interface SecretLookup {
   readonly scrubber: PluginSecretScrubber;
 }
 
-/** `job.register`: adds the package's job to the session's table. */
 export function createJobBackend(registry: PluginJobRegistry): EffectBackend {
   return {
     capMs: 5000,
@@ -203,7 +196,6 @@ export function createJobBackend(registry: PluginJobRegistry): EffectBackend {
   };
 }
 
-/** `secret.read`: the value a person entered for a secret the package's manifest declares. */
 export function createSecretBackend(secrets: PluginSecrets, lookup: SecretLookup): EffectBackend {
   return {
     capMs: 5000,
@@ -230,7 +222,6 @@ export function createSecretBackend(secrets: PluginSecrets, lookup: SecretLookup
   };
 }
 
-/** `dialog.ask`: one question to the attached person, answered, skipped, timed out or unavailable. */
 export function createDialogBackend(services: PluginHostServices): EffectBackend {
   return {
     // The longest dialog (600 s) plus a margin for the answer to travel.
@@ -261,14 +252,12 @@ export function createDialogBackend(services: PluginHostServices): EffectBackend
   };
 }
 
-/** The address a package may ask to open (see `parseOpenableUrl`); a refusal otherwise. */
 export function openableUrl(text: string): URL {
   const url = parseOpenableUrl(text);
   if (url === undefined) throw new EffectRefusal("not-authorized");
   return url;
 }
 
-/** `url.open`: asks the clients to open the address the person approved; a remote client shows it instead. */
 export function createUrlOpenBackend(services: PluginHostServices): EffectBackend {
   return {
     capMs: 5000,
@@ -288,7 +277,6 @@ export function createUrlOpenBackend(services: PluginHostServices): EffectBacken
   };
 }
 
-/** `session.handoff`: asks the screen to start the handed-off session the person approved; it waits for the run to end. */
 export function createSessionHandoffBackend(services: PluginHostServices): EffectBackend {
   return {
     capMs: 5000,

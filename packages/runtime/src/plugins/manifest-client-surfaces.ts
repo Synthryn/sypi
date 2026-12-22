@@ -66,9 +66,8 @@ function terminals(value: unknown): readonly PluginClientTerminal[] | undefined 
 }
 
 /**
- * `clientSurfaces`: the version, the client module that draws them (optional when every page
- * names a view the host draws), and at least one page or terminal. Absent is none (`undefined`);
- * anything malformed is also `undefined`, which the caller tells apart by whether the key was there.
+ * The client module is optional only when every page names a view the host draws. Returns
+ * `undefined` for absent or malformed; the caller tells them apart by whether the key was there.
  */
 export function parseClientSurfaces(value: unknown): PluginManifestClientSurfaces | undefined {
   const fields = object(value);
@@ -85,7 +84,6 @@ export function parseClientSurfaces(value: unknown): PluginManifestClientSurface
     declaredPages === undefined ||
     declaredTerminals === undefined ||
     declaredPages.length + declaredTerminals.length === 0 ||
-    // Without a client module nothing else could draw a page.
     (module === undefined && declaredPages.some((page) => page.view === undefined))
   )
     return undefined;

@@ -1,10 +1,8 @@
-/** Narrows inbound data to a member of a closed string list without asserting its type. */
 export function oneOf<const T extends string>(list: readonly T[], value: unknown): value is T {
   const members: readonly unknown[] = list;
   return members.includes(value);
 }
 
-/** A non-null, non-array object whose fields are not yet checked. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }

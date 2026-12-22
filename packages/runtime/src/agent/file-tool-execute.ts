@@ -784,8 +784,8 @@ function clip(text: string, max: number): string {
   return `${(space > max / 2 ? head.slice(0, space) : head).trimEnd()}…`;
 }
 
+/** Not run because the user stopped the task; distinct from a policy denial. */
 function notRunResult(): McpToolResult {
-  /** Not run because the user stopped the task; distinct from a policy denial. */
   return Object.freeze({ status: "denied", reason: "stopped" });
 }
 

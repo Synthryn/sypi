@@ -1,9 +1,3 @@
-/**
- * Kiro hosts, request headers, error taxonomy and API-key region resolution. Everything that
- * decides where a Kiro call goes or how it authenticates lives here, so the chat stream and the
- * model listing route a credential identically.
- */
-
 /** Kiro API keys are `ksk_…`; OAuth bearers never carry this prefix. */
 export const KIRO_API_KEY_PREFIX = "ksk_";
 /** Commercial regions probed when an API key has no pinned region. */
@@ -144,7 +138,6 @@ async function boundedText(response: Response, limit: number): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** Read a failed response into a classified error. */
 export async function kiroResponseError(response: Response): Promise<KiroError> {
   return kiroErrorFromBody(response.status, await boundedText(response, MAX_ERROR_BYTES));
 }
@@ -157,7 +150,6 @@ export interface ManagementCall {
   readonly signal?: AbortSignal | undefined;
 }
 
-/** One `ListAvailableModels` POST to the region's management host; returns the parsed JSON. */
 export async function kiroListModelsPage(call: ManagementCall): Promise<Record<string, unknown>> {
   const timeout = AbortSignal.timeout(MANAGEMENT_TIMEOUT_MS);
   const response = await call.fetcher(kiroManagementUrl(call.region), {

@@ -347,14 +347,10 @@ export function readServerMessage(payload: Uint8Array): ServerEvent[] {
     const execId = textOf(inner, 15);
     if (first(inner, 10) !== undefined) return [{ kind: "context", id, execId }];
     const call = first(inner, 11);
-    if (call !== undefined) return [{ kind: "call", id, execId, ...mcpCallOf(call) }];
+    if (call !== undefined)
+      return [{ kind: "call", id, execId, ...mcpArgs(readFields(call.bytes)) }];
   }
   return [];
-}
-
-function mcpCallOf(field: ProtoField) {
-  const parsed = mcpArgs(readFields(field.bytes));
-  return { callId: parsed.callId, name: parsed.name, args: parsed.args };
 }
 
 /** One client message appended to the run the service is streaming (a unary call per message). */

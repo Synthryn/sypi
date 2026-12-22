@@ -214,10 +214,6 @@ export function patchOf(path: string, set: HunkSet): string {
   return out.join("\n");
 }
 
-/** The new side of a hunk as the text a person edits: one string, lines joined by newlines. */
-export const newText = (set: HunkSet, hunk: number): string =>
-  (set.after.slice(set.hunks[hunk]?.newStart, set.hunks[hunk]?.newEnd) ?? []).join("\n");
-
 /** Checks a selection against `count` hunks; `undefined` for duplicates, strays or non-integers. */
 export function checkSelection(selection: unknown, count: number): HunkSelection | undefined {
   if (typeof selection !== "object" || selection === null) return undefined;

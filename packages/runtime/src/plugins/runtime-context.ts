@@ -120,9 +120,7 @@ const hostKeyParts = (key: string): [folder: string, pkg: string] => {
     throw new Error("invalid host key");
   return [parts[0], parts[1]];
 };
-/** The package key inside a host key. */
 export const hostKeyPackage = (key: string): string => hostKeyParts(key)[1];
-/** The folder identity inside a host key. */
 export const hostKeyFolder = (key: string): string => hostKeyParts(key)[0];
 
 /**

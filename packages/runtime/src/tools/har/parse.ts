@@ -39,8 +39,8 @@ const record = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : {};
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
-const num = (value: unknown, fallback = 0): number =>
-  typeof value === "number" && Number.isFinite(value) ? value : fallback;
+const num = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) ? value : 0;
 
 function pairs(value: unknown): HarHeader[] {
   if (!Array.isArray(value)) return [];

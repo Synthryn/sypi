@@ -5,7 +5,7 @@ import type { ManagedFileContext } from "./context.ts";
 import { NO_CHANGE, planEdit } from "./edit.ts";
 import { generatedVerdict } from "./generated.ts";
 import { digest, filePath, nonEmptyText, targetExists, validateCall } from "./identity.ts";
-import { cancelIntent, finish, inputJournalIntent, priorEffect } from "./intent.ts";
+import { cancelIntent, finish, priorEffect } from "./intent.ts";
 import { readSnapshot } from "./snapshot.ts";
 import type { FileSnapshot, ManagedFileToolResult } from "./types.ts";
 
@@ -145,9 +145,7 @@ export function createPatchSetOperation(
     };
     const signature = digest(Buffer.from(JSON.stringify({ callId, operation })));
     return withCall(callId, signature, async () => {
-      const prior = priorEffect(
-        await inputJournalIntent(options.journal, scope, callId, operation),
-      );
+      const prior = priorEffect(await options.journal.recordIntent(scope, callId, operation));
       if (prior) return prior;
       const applied: string[] = [];
       const notices: string[] = [];

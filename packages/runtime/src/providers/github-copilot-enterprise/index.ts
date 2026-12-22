@@ -9,6 +9,7 @@ import {
   type HostRequest,
   type HostTransport,
 } from "../_shared/host-transport.ts";
+import { COPILOT_HEADERS } from "../github-copilot/index.ts";
 
 const PERSONAL_CHAT = "https://api.githubcopilot.com/chat/completions";
 /** A GitHub Enterprise host: a name with at least one dot, never the public github.com. */
@@ -60,14 +61,6 @@ export const copilotEnterpriseTransport: HostTransport = {
     });
   },
 };
-
-const COPILOT_HEADERS = {
-  "user-agent": "sypi",
-  "editor-version": "sypi",
-  "copilot-integration-id": "copilot-chat",
-  "openai-intent": "conversation-agent",
-  "x-github-api-version": "2026-08-01",
-} as const;
 
 export const githubCopilotEnterpriseProvider = defineChatProvider({
   id: "github-copilot-enterprise",

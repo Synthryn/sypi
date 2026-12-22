@@ -1,5 +1,5 @@
 import { oneOf } from "../../protocol/src/value-guards.ts";
-import { checkedAs } from "./remote-profile-peer/wire.ts";
+import { checkedAs, record } from "./remote-profile-peer/wire.ts";
 import { isManifest } from "../../runtime/src/plugins/manifest-cache.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -91,16 +91,13 @@ export interface PluginManagementPeer {
     choice: "allow" | "deny",
   ): Promise<InstalledPlugins>;
 }
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function exact(value: Record<string, unknown>, keys: readonly string[]): boolean {
   return (
     Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
   );
 }
 function isRegistryInspection(value: unknown): boolean {
-  if (!object(value) || value["scope"] !== "active-plugin-commands") return false;
+  if (!record(value) || value["scope"] !== "active-plugin-commands") return false;
   if (value["status"] === "unavailable") return exact(value, ["status", "scope"]);
   return (
     value["status"] === "observed" &&
@@ -109,7 +106,7 @@ function isRegistryInspection(value: unknown): boolean {
     value["collisions"].length <= 4096 &&
     value["collisions"].every(
       (collision: unknown) =>
-        object(collision) &&
+        record(collision) &&
         exact(collision, ["profileId", "name", "owners"]) &&
         isPluginHostId(collision["profileId"]) &&
         isPluginHostId(collision["name"]) &&
@@ -118,7 +115,7 @@ function isRegistryInspection(value: unknown): boolean {
         collision["owners"].length <= 4096 &&
         collision["owners"].every(
           (owner: unknown) =>
-            object(owner) &&
+            record(owner) &&
             exact(owner, ["origin", "packageId", "contributionId"]) &&
             [owner["origin"], owner["packageId"], owner["contributionId"]].every(isPluginHostId),
         ),
@@ -133,7 +130,7 @@ function impactCount(entry: unknown): boolean {
 }
 function impactObservation(entry: unknown): entry is Record<string, unknown> {
   return (
-    object(entry) &&
+    record(entry) &&
     exact(entry, ["bytes", "estimatedTokens", "sha256"]) &&
     impactCount(entry["bytes"]) &&
     impactCount(entry["estimatedTokens"]) &&
@@ -149,7 +146,7 @@ function impactNotes(entry: unknown): boolean {
   );
 }
 function isRequestImpact(value: unknown): boolean {
-  if (!object(value) || value["scope"] !== "first-turn-normal-core-envelope") return false;
+  if (!record(value) || value["scope"] !== "first-turn-normal-core-envelope") return false;
   if (value["status"] === "unobservable")
     return exact(value, ["status", "scope", "reason"]) && impactText(value["reason"], 1024);
   if (
@@ -173,7 +170,7 @@ function isRequestImpact(value: unknown): boolean {
     !impactText(value["tokenSource"], 1024) ||
     !impactObservation(value["before"]) ||
     !impactObservation(value["after"]) ||
-    !object(value["delta"]) ||
+    !record(value["delta"]) ||
     !exact(value["delta"], ["bytes", "estimatedTokens"]) ||
     !impactNotes(value["variable"]) ||
     !impactNotes(value["unobservable"])
@@ -190,7 +187,7 @@ function requireIds(...values: unknown[]): void {
   if (!values.every(isPluginHostId)) throw new TypeError("invalid plugin identifier");
 }
 function isApprovalBinding(value: unknown): value is ApprovalBinding {
-  if (!object(value) || !isManifest(value["manifest"]) || typeof value["sha256"] !== "string")
+  if (!record(value) || !isManifest(value["manifest"]) || typeof value["sha256"] !== "string")
     return false;
   try {
     return isDeepStrictEqual(
@@ -203,14 +200,14 @@ function isApprovalBinding(value: unknown): value is ApprovalBinding {
 }
 function assertInstalledPlugins(value: unknown): asserts value is InstalledPlugins {
   if (
-    !object(value) ||
+    !record(value) ||
     !exact(value, ["generation", "packages"]) ||
     !isPluginHostId(value["generation"]) ||
     !Array.isArray(value["packages"]) ||
     value["packages"].length > 128 ||
     !value["packages"].every(
       (item: unknown) =>
-        object(item) &&
+        record(item) &&
         exact(item, [
           "binding",
           "label",
@@ -229,13 +226,13 @@ function assertInstalledPlugins(value: unknown): asserts value is InstalledPlugi
         ) &&
         // Only a package held back in this folder says where it has permission.
         (item["state"] === "needs-permission"
-          ? object(item["permission"]) &&
+          ? record(item["permission"]) &&
             exact(item["permission"], ["folder", "refused"]) &&
             impactText(item["permission"]["folder"], 65536) &&
             typeof item["permission"]["refused"] === "boolean"
           : item["permission"] === undefined) &&
         (item["update"] === undefined ||
-          (object(item["update"]) &&
+          (record(item["update"]) &&
             exact(item["update"], [
               "state",
               "runs",
@@ -257,13 +254,13 @@ function assertInstalledPlugins(value: unknown): asserts value is InstalledPlugi
         item["remaining"].every(
           (resource: unknown) => typeof resource === "string" && resource.length <= 65536,
         ) &&
-        object(item["stateData"]) &&
+        record(item["stateData"]) &&
         exact(item["stateData"], ["namespaces", "unattributed"]) &&
         typeof item["stateData"]["unattributed"] === "boolean" &&
         Array.isArray(item["stateData"]["namespaces"]) &&
         item["stateData"]["namespaces"].every(
           (namespace: unknown) =>
-            object(namespace) &&
+            record(namespace) &&
             exact(namespace, ["profileId", "namespace"]) &&
             isPluginHostId(namespace["profileId"]) &&
             isPluginHostId(namespace["namespace"]),
@@ -292,7 +289,7 @@ function installed(value: unknown): InstalledPlugins {
 }
 function isResources(item: unknown): item is PluginResources {
   return (
-    object(item) &&
+    record(item) &&
     isPluginHostId(item["origin"]) &&
     isPluginHostId(item["packageId"]) &&
     impactCount(item["memoryBytes"]) &&
@@ -303,13 +300,13 @@ function isResources(item: unknown): item is PluginResources {
   );
 }
 function resources(value: unknown): readonly PluginResources[] {
-  if (!object(value) || !Array.isArray(value["packages"]) || !value["packages"].every(isResources))
+  if (!record(value) || !Array.isArray(value["packages"]) || !value["packages"].every(isResources))
     throw new Error("invalid plugin resources");
   return value["packages"];
 }
 function isDestination(item: unknown): item is NetworkDestination {
   return (
-    object(item) &&
+    record(item) &&
     isPluginHostId(item["id"]) &&
     isPluginHostId(item["revision"]) &&
     typeof item["url"] === "string" &&
@@ -326,7 +323,7 @@ function isDestination(item: unknown): item is NetworkDestination {
   );
 }
 function destinations(value: unknown): readonly NetworkDestination[] {
-  if (!object(value) || !exact(value, ["destinations"]) || !Array.isArray(value["destinations"]))
+  if (!record(value) || !exact(value, ["destinations"]) || !Array.isArray(value["destinations"]))
     throw new Error("invalid destination response");
   const items: readonly unknown[] = value["destinations"];
   if (!items.every(isDestination)) throw new Error("invalid destination response");
@@ -334,7 +331,7 @@ function destinations(value: unknown): readonly NetworkDestination[] {
 }
 
 function storedFlag(value: unknown): boolean {
-  if (!object(value) || !exact(value, ["stored"]) || typeof value["stored"] !== "boolean")
+  if (!record(value) || !exact(value, ["stored"]) || typeof value["stored"] !== "boolean")
     throw new Error("invalid credential response");
   return value["stored"];
 }
@@ -377,7 +374,7 @@ export function pluginManagementMethods(
       // RPC objects have null prototypes; compare their JSON data, not parser prototypes.
       const value = structuredClone(await call("client.plugins.review", { artifactPath, sha256 }));
       if (
-        !object(value) ||
+        !record(value) ||
         !exact(
           value,
           Object.hasOwn(value, "provisioning")
@@ -394,7 +391,7 @@ export function pluginManagementMethods(
         ) ||
         !(
           value["provisioning"] === undefined ||
-          (object(value["provisioning"]) &&
+          (record(value["provisioning"]) &&
             exact(value["provisioning"], ["lines", "unavailable"]) &&
             [value["provisioning"]["lines"], value["provisioning"]["unavailable"]].every(
               (list) =>
@@ -408,16 +405,15 @@ export function pluginManagementMethods(
         !isPluginHostId(value["reviewId"]) ||
         typeof value["label"] !== "string" ||
         !isApprovalBinding(value["binding"]) ||
-        !object(value["impact"]) ||
+        !record(value["impact"]) ||
         value["impact"]["status"] !== "inspection-only"
       )
         throw new Error("invalid plugin review response");
-      // The impact reader's complete declaration graph is validated independently of its prose.
       const impact = value["impact"];
       const reviewedManifest = value["binding"].manifest;
       const declared = impact["declared"];
       if (
-        !object(declared) ||
+        !record(declared) ||
         !Array.isArray(declared["manifests"]) ||
         !declared["manifests"].every(isManifest)
       )
@@ -433,7 +429,7 @@ export function pluginManagementMethods(
         !exact(declared, ["status", "manifests", "impact", "qualification"]) ||
         declared["status"] !== "disclosed" ||
         !isDeepStrictEqual(declared["impact"], graph.impact) ||
-        !object(qualification) ||
+        !record(qualification) ||
         !(qualification["status"] === "matched-supplied-inputs"
           ? exact(qualification, ["status"])
           : qualification["status"] === "unqualified" &&
@@ -480,7 +476,7 @@ export function pluginManagementMethods(
         !manifests.some((manifest) => isDeepStrictEqual(manifest, reviewedManifest))
       )
         throw new Error("invalid plugin impact graph");
-      // Funnel kept: impact and registry are checked by helpers that return boolean, not a type predicate for each nested interface.
+      // Impact and registry are checked by helpers that return boolean, not a type predicate for each nested interface.
       return checkedAs<PluginInstallReview>(value);
     },
     async approvePlugin(reviewId, options) {
@@ -537,7 +533,7 @@ export function pluginManagementMethods(
         purge,
       });
       if (
-        !object(value) ||
+        !record(value) ||
         !exact(value, ["status", "remaining"]) ||
         !["removed", "removal-incomplete"].includes(String(value["status"])) ||
         !Array.isArray(value["remaining"]) ||

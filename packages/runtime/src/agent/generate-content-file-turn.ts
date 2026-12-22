@@ -509,7 +509,7 @@ async function executeGenerateContentFileLoop(
       const capturedTools = captureToolDefinitions();
       const context = await captureProviderRequestContext({
         planning: true,
-        ...(signal === undefined ? {} : { signal: signal }),
+        ...(signal === undefined ? {} : { signal }),
         journal,
         admitted,
         requestId,
@@ -690,15 +690,8 @@ async function executeGenerateContentFileLoop(
         toolResults: Object.freeze(toolResults),
       });
     }
-    if (response.candidates.length !== 1 || response.candidates[0]?.index !== 0) {
-      return result("provider-failed", {
-        responses: Object.freeze(responses),
-        toolResults: Object.freeze(toolResults),
-      });
-    }
-
     const candidate = response.candidates[0];
-    if (!candidate) {
+    if (response.candidates.length !== 1 || candidate?.index !== 0) {
       return result("provider-failed", {
         responses: Object.freeze(responses),
         toolResults: Object.freeze(toolResults),
@@ -743,7 +736,7 @@ async function executeGenerateContentFileLoop(
     if (candidate.functionCalls.length === 0) {
       if (
         roundNumber < maxModelRequests &&
-        (await continueBeforeSettle({ admitted, journal, requestId, signal: signal }))
+        (await continueBeforeSettle({ admitted, journal, requestId, signal }))
       )
         continue;
       await completeConversationSubmission(journal, admitted);
@@ -811,7 +804,7 @@ async function executeGenerateContentFileLoop(
     );
     toolResults.push(...execution.toolResults);
     await appendToolResults({
-      ...(signal ? { signal: signal } : {}),
+      ...(signal ? { signal } : {}),
       journal,
       admitted,
       results: execution.toolResults,

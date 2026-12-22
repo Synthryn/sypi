@@ -19,9 +19,8 @@ function parseSideAnswer(result: Record<string, unknown>): SideAnswer {
 /** A side question's usage receipt; anything off-shape is dropped rather than shown wrong. */
 function parseSideUsage(value: unknown): SideUsage | undefined {
   if (!record(value)) return undefined;
-  const fields = value;
   const count = (field: string): number | null => {
-    const item = fields[field];
+    const item = value[field];
     return typeof item === "number" && Number.isFinite(item) && item >= 0 ? item : null;
   };
   return {

@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { ProtoWriter, all, first, numberOf, readFields, textOf } from "../_shared/protobuf.ts";
 import type { ChatEvent } from "../_shared/chat-sse.ts";
 
-/** Field numbers of the Cascade chat service, named next to what they carry. */
 const SOURCE = { user: 1, assistant: 2, tool: 4 } as const;
 const CASCADE_REQUEST = 5;
 const PLANNER_DEFAULT = 1;
@@ -10,18 +9,8 @@ const CACHE_EPHEMERAL = 1;
 const STOP_MAX_TOKENS = 3;
 const TOOL_ID_MAX = 40;
 
-interface DevinIdentity {
-  readonly ideName: string;
-  readonly ideType: string;
-  readonly ideVersion: string;
-  readonly extensionName: string;
-  readonly extensionVersion: string;
-  readonly locale: string;
-  readonly os: string;
-}
-
 /** The released CLI's identity; the service gates router assignment and models on it. */
-const CLI_IDENTITY: DevinIdentity = {
+const CLI_IDENTITY = {
   ideName: "devin-cli",
   ideType: "chisel",
   ideVersion: "3000.12.57",
@@ -41,17 +30,16 @@ function devinCredential(token: string): string {
 }
 
 function metadata(token: string, userJwt: string): ProtoWriter {
-  const identity = CLI_IDENTITY;
   return new ProtoWriter()
-    .string(1, identity.ideName)
-    .string(2, identity.extensionVersion)
+    .string(1, CLI_IDENTITY.ideName)
+    .string(2, CLI_IDENTITY.extensionVersion)
     .string(3, devinCredential(token))
-    .string(4, identity.locale)
-    .string(5, identity.os)
-    .string(7, identity.ideVersion)
-    .string(12, identity.extensionName)
+    .string(4, CLI_IDENTITY.locale)
+    .string(5, CLI_IDENTITY.os)
+    .string(7, CLI_IDENTITY.ideVersion)
+    .string(12, CLI_IDENTITY.extensionName)
     .string(21, userJwt)
-    .string(28, identity.ideType);
+    .string(28, CLI_IDENTITY.ideType);
 }
 
 export function userJwtRequest(token: string): Uint8Array {
@@ -173,7 +161,6 @@ export function chatMessageRequest(body: Json, auth: DevinChatRequest): Uint8Arr
   return writer.finish();
 }
 
-/** Turns one GetChatMessageResponse frame into runtime-facing events; `state` tracks open calls. */
 interface DevinStreamState {
   readonly order: Map<string, number>;
   readonly args: Map<string, string>;
@@ -186,6 +173,7 @@ export const newStreamState = (): DevinStreamState => ({
   active: undefined,
 });
 
+/** Turns one GetChatMessageResponse frame into runtime-facing events; `state` tracks open calls. */
 export function chatEventsOf(payload: Uint8Array, state: DevinStreamState): ChatEvent[] {
   const fields = readFields(payload);
   const events: ChatEvent[] = [];

@@ -22,8 +22,8 @@ export function withholdEnvEcho<T extends ControlValue>(
   const entries = Object.entries(env)
     .filter(([, secret]) => secret !== "")
     .toSorted(([, a], [, b]) => b.length - a.length);
-  const keys = new Set<string>();
   if (entries.length === 0) return { value };
+  const keys = new Set<string>();
   const keyOf = new Map<string, string>();
   for (const [key, secret] of entries) if (!keyOf.has(secret)) keyOf.set(secret, key);
   const pattern = new RegExp(entries.map(([, secret]) => escape(secret)).join("|"), "gu");

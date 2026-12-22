@@ -16,10 +16,10 @@ import {
   type PrivateSavedSidebarState,
   type ProfileRevision,
 } from "./types.ts";
+import { revisionList } from "./revisions.ts";
 import { parsePrivateSavedSidebarRead } from "./saved-sidebar.ts";
 import { frozenCopy } from "./snapshots.ts";
 
-/** What the editor-state projections read from the catalog; the catalog supplies it so they stay free of its private state. */
 export interface EditorStateHost {
   readonly profiles: () => ReadonlyMap<string, ProfileEntry>;
   readonly builtin: () => ResolutionInput["builtin"];
@@ -38,9 +38,6 @@ export interface EditorStateHost {
     profiles?: ReadonlyMap<string, ProfileEntry>,
     limit?: number,
   ) => ReadonlyMap<string, ProfileRevision>;
-  readonly revisionList: (
-    revisions: ReadonlyMap<string, ProfileRevision>,
-  ) => readonly ProfileRevision[];
   readonly changedRevisions: (revisions: ReadonlyMap<string, ProfileRevision>) => string[];
 }
 
@@ -55,7 +52,7 @@ export function readSavedSidebarFrom(
   if (entry.definition.id !== profileId)
     return { profileId, status: "invalid", reason: "invalid-saved-profile" };
   try {
-    const revisions = host.revisionList(
+    const revisions = revisionList(
       host.captureRevisions(profileId, entry.definition.sections, undefined, profiles, 32),
     );
     if (revisions.some((revision) => !["available", "deleted"].includes(revision.status)))

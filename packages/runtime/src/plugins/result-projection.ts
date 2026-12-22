@@ -26,7 +26,6 @@ const base = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "fish"]);
 const quoted = (word: string) =>
   /^[\w@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`;
-/** Remembers the command line a call ran, so a projector can read it. */
 export function noteCommandLine(
   admitted: Admitted,
   callId: string,
@@ -44,7 +43,6 @@ export function noteCommandLine(
   if (!calls) commandLines.set(admitted, (calls = new Map()));
   calls.set(callId, line);
 }
-/** Absence leaves the original object and normal request path untouched. */
 export async function projectToolResult(
   admitted: Admitted,
   effectId: string,

@@ -317,7 +317,7 @@ function withIntent(provider: ToolProvider, definition: ControlObject): ControlO
 
 /**
  * Built-in tool table for one provider dialect: every tool gains the optional `intent` argument and
- * the `todo` tool is appended. Generate Content nests its functions in one group.
+ * the session tools are appended. Generate Content nests its functions in one group.
  */
 export function withSessionTools(
   provider: ToolProvider,
@@ -354,8 +354,10 @@ export function pluginOfferSchema(name: string, schema: ControlObject): ControlO
   // A plugin loop runs commands to completion; background jobs belong to the host's own loops.
   delete properties["background"];
   delete properties["interactive"];
-  if (name === "command") delete properties["timeoutSeconds"];
-  if (name === "command") delete properties["nonInteractive"];
+  if (name === "command") {
+    delete properties["timeoutSeconds"];
+    delete properties["nonInteractive"];
+  }
   const required = Array.isArray(schema["required"])
     ? schema["required"].filter(
         (key) =>

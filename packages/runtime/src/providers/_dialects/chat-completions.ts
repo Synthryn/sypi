@@ -62,23 +62,26 @@ export type {
   OpenRouterChatCompletionsSettings,
 } from "./chat-completions-request.ts";
 
-const STEPFUN_ENDPOINT = "https://api.stepfun.ai/v1/chat/completions";
-const GMI_CLOUD_ENDPOINT = "https://api.gmi-serving.com/v1/chat/completions";
-const OPENAI_ENDPOINT = "https://api.openai.com/v1/chat/completions";
-const SILICONFLOW_CN_ENDPOINT = "https://api.siliconflow.cn/v1/chat/completions";
-const MISTRAL_ENDPOINT = "https://api.mistral.ai/v1/chat/completions";
-const NVIDIA_ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions";
-const DEEPINFRA_ENDPOINT = "https://api.deepinfra.com/v1/openai/chat/completions";
-const TOGETHER_ENDPOINT = "https://api.together.ai/v1/chat/completions";
-const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
-const CEREBRAS_ENDPOINT = "https://api.cerebras.ai/v1/chat/completions";
-const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
-const FIREWORKS_ENDPOINT = "https://api.fireworks.ai/inference/v1/chat/completions";
-const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
-const VENICE_ENDPOINT = "https://api.venice.ai/api/v1/chat/completions";
-const COREWEAVE_ENDPOINT = "https://api.inference.wandb.ai/v1/chat/completions";
-const NOVITA_ENDPOINT = "https://api.novita.ai/openai/v1/chat/completions";
-const MOONSHOT_ENDPOINT = "https://api.moonshot.ai/v1/chat/completions";
+const ENDPOINTS: Record<Exclude<ChatCompletionsService, "local" | SimpleChatService>, string> = {
+  openai: "https://api.openai.com/v1/chat/completions",
+  stepfun: "https://api.stepfun.ai/v1/chat/completions",
+  "gmi-cloud": "https://api.gmi-serving.com/v1/chat/completions",
+  "siliconflow-cn": "https://api.siliconflow.cn/v1/chat/completions",
+  mistral: "https://api.mistral.ai/v1/chat/completions",
+  nvidia: "https://integrate.api.nvidia.com/v1/chat/completions",
+  deepinfra: "https://api.deepinfra.com/v1/openai/chat/completions",
+  together: "https://api.together.ai/v1/chat/completions",
+  deepseek: "https://api.deepseek.com/chat/completions",
+  cerebras: "https://api.cerebras.ai/v1/chat/completions",
+  groq: "https://api.groq.com/openai/v1/chat/completions",
+  fireworks: "https://api.fireworks.ai/inference/v1/chat/completions",
+  openrouter: "https://openrouter.ai/api/v1/chat/completions",
+  venice: "https://api.venice.ai/api/v1/chat/completions",
+  coreweave: "https://api.inference.wandb.ai/v1/chat/completions",
+  novita: "https://api.novita.ai/openai/v1/chat/completions",
+  moonshot: "https://api.moonshot.ai/v1/chat/completions",
+};
+
 export interface ChatCompletionsRequest {
   readonly selection: ChatCompletionsSelection;
   readonly body: ControlObject;
@@ -278,7 +281,6 @@ function requestBody(
   return serialized;
 }
 
-/** Whether `options` get the whole answer as one JSON body rather than a stream of deltas. */
 export function answersWithJson(options: CapturedChatCompletionsOptions): boolean {
   return (
     (options.service === "local" && options.local.responseMode === "json") ||
@@ -291,7 +293,6 @@ export function answersWithJson(options: CapturedChatCompletionsOptions): boolea
   );
 }
 
-/** Internal Chat Completions boundary; it never executes, stores, retries, or falls back. */
 export async function requestChatCompletions(
   request: ChatCompletionsRequest,
   fetcher: typeof fetch = fetch,
@@ -356,65 +357,18 @@ export async function requestChatCompletions(
   for (let attempt = 0; ; attempt++) {
     try {
       const endpoint =
-        options.service === "stepfun"
-          ? STEPFUN_ENDPOINT
-          : options.service === "gmi-cloud"
-            ? GMI_CLOUD_ENDPOINT
-            : options.service === "siliconflow-cn"
-              ? SILICONFLOW_CN_ENDPOINT
-              : options.service === "deepseek"
-                ? DEEPSEEK_ENDPOINT
-                : options.service === "mistral"
-                  ? MISTRAL_ENDPOINT
-                  : options.service === "nvidia"
-                    ? NVIDIA_ENDPOINT
-                    : options.service === "deepinfra"
-                      ? DEEPINFRA_ENDPOINT
-                      : options.service === "together"
-                        ? TOGETHER_ENDPOINT
-                        : options.service === "cerebras"
-                          ? CEREBRAS_ENDPOINT
-                          : options.service === "groq"
-                            ? GROQ_ENDPOINT
-                            : options.service === "fireworks"
-                              ? FIREWORKS_ENDPOINT
-                              : options.service === "openrouter"
-                                ? OPENROUTER_ENDPOINT
-                                : options.service === "venice"
-                                  ? VENICE_ENDPOINT
-                                  : options.service === "coreweave"
-                                    ? COREWEAVE_ENDPOINT
-                                    : options.service === "novita"
-                                      ? NOVITA_ENDPOINT
-                                      : options.service === "moonshot"
-                                        ? MOONSHOT_ENDPOINT
-                                        : options.service === "local"
-                                          ? options.local.endpoint
-                                          : isSimpleChatService(options.service)
-                                            ? SIMPLE_CHAT_SERVICES[options.service].endpoint
-                                            : OPENAI_ENDPOINT;
+        options.service === "local"
+          ? options.local.endpoint
+          : isSimpleChatService(options.service)
+            ? SIMPLE_CHAT_SERVICES[options.service].endpoint
+            : ENDPOINTS[options.service];
       response = await fetcher(endpoint, {
         method: "POST",
         headers: {
           ...(options.service === "local" && selection.apiKey === ""
             ? {}
             : { authorization: `Bearer ${selection.apiKey}` }),
-          accept:
-            options.service === "moonshot"
-              ? options.moonshot.responseMode === "json"
-                ? "application/json"
-                : "text/event-stream"
-              : options.service === "local"
-                ? options.local.responseMode === "json"
-                  ? "application/json"
-                  : "text/event-stream"
-                : options.service === "siliconflow-cn" ||
-                    options.service === "openrouter" ||
-                    options.service === "venice" ||
-                    options.service === "coreweave" ||
-                    options.service === "novita"
-                  ? "application/json"
-                  : "text/event-stream",
+          accept: answersWithJson(options) ? "application/json" : "text/event-stream",
           "content-type": "application/json",
           ...(options.service === "coreweave"
             ? { "OpenAI-Project": `${options.coreweave.team}/${options.coreweave.project}` }

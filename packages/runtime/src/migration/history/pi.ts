@@ -4,7 +4,6 @@ import {
   isoOrNull,
   jsonLines,
   str,
-  type HistoryProduct,
   type ImportedNode,
   type ImportedPart,
   type ImportedSession,
@@ -41,15 +40,7 @@ export function parsePiSession(text: string, product: "pi" | "oh-my-pi"): Import
       "version-unreviewed",
       `Session format version ${String(version)} is newer than the reviewed versions (${REVIEWED_VERSIONS.join(", ")}); matching entries were imported, others are counted.`,
     );
-  return builder.finish(piSummary(product, header, version));
-}
-
-function piSummary(
-  product: HistoryProduct,
-  header: Record<string, unknown> | undefined,
-  version: number | null,
-): Pick<ImportedSession, "product" | "format" | "sourceSessionId" | "cwd" | "startedAt"> {
-  return {
+  return builder.finish({
     product,
     format: {
       name: "pi-session-jsonl",
@@ -59,7 +50,7 @@ function piSummary(
     sourceSessionId: str(header?.["id"]) ?? null,
     cwd: str(header?.["cwd"]) ?? null,
     startedAt: isoOrNull(header?.["timestamp"]),
-  };
+  });
 }
 
 type Built = Pick<ImportedNode, "role" | "parts">;

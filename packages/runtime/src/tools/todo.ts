@@ -86,9 +86,9 @@ export function parseTodoArguments(
   return {
     op: op as TodoOperation,
     ...(phases === undefined ? {} : { phases: phases as NonNullable<TodoArguments["phases"]> }),
-    ...(phase === undefined ? {} : { phase: phase }),
-    ...(task === undefined ? {} : { task: task }),
-    ...(items === undefined ? {} : { items: items }),
+    ...(phase === undefined ? {} : { phase }),
+    ...(task === undefined ? {} : { task }),
+    ...(items === undefined ? {} : { items }),
   };
 }
 

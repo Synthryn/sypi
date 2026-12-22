@@ -4,6 +4,7 @@ import {
   type ControlObject,
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
+import { hasControl, isObject, oneLineJson } from "../_shared/wire-values.ts";
 
 export const MAX_STREAM_BYTES = 4 * 1_048_576;
 export const MAX_HEADER_BYTES = 64 * 1_024;
@@ -35,18 +36,6 @@ export function object(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-export function isObject(value: ControlValue | undefined): value is ControlObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-export function hasControl(value: string): boolean {
-  for (let index = 0; index < value.length; index++) {
-    const code = value.charCodeAt(index);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
-}
-
 export function text(value: unknown, label: string, max = 256): string {
   if (
     typeof value !== "string" ||
@@ -68,36 +57,8 @@ export function ownData(selection: object, key: string): unknown {
   return descriptor.value;
 }
 
-export function freezeTree<T>(value: T): T {
-  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const child of Object.values(value)) freezeTree(child);
-    Object.freeze(value);
-  }
-  return value;
-}
-
 export function bytes(value: string): number {
   return new TextEncoder().encode(value).byteLength;
-}
-
-function oneLineJson(value: string): string {
-  let quoted = false;
-  let escaped = false;
-  let result = "";
-  for (const character of value) {
-    if (quoted) {
-      result += character;
-      if (escaped) escaped = false;
-      else if (character === "\\") escaped = true;
-      else if (character === '"') quoted = false;
-    } else if (character === '"') {
-      quoted = true;
-      result += character;
-    } else {
-      result += character === "\n" || character === "\r" ? " " : character;
-    }
-  }
-  return result;
 }
 
 export function parseJsonObject(source: string, reason: string): ControlObject {

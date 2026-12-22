@@ -10,12 +10,12 @@ import type {
 import { isContributionDescriptor } from "../../../protocol/src/plugin-contribution-validation.ts";
 import type { PluginHostInstance } from "../../../protocol/src/plugin-host-contract.ts";
 
-/** One record per folder: folders share an instance's state directory, so each needs its own file. */
+// Folders share an instance's state directory, so each needs its own record file.
 const fileName = (key: ReviewedKey) =>
   `.sypi-reviewed-${createHash("sha256").update(key.workspaceId).digest("hex").slice(0, 16)}.json`;
 const MAX_BYTES = 4 * 1024 * 1024;
 
-/** What a package's contributions were reviewed against; any difference means the worker must run to say so again. */
+/** Any difference means the worker must run and describe its contributions again. */
 export interface ReviewedKey {
   readonly build: string;
   readonly reviewSha: string;
@@ -25,20 +25,18 @@ export interface ReviewedKey {
   readonly workspaceId: string;
 }
 
-/** The contributions a first run described and the observer subscriptions it kept, so a later boot need not run it. */
 export interface ReviewedRecord {
   readonly descriptors: readonly ContributionDescriptor[];
   readonly subscriptions: readonly string[];
 }
 
-/** Written by the host as the package describes and subscribes; `invalidate` drops it for good. */
+/** `invalidate` drops the record for good. */
 export interface ReviewedRecorder {
   described(descriptors: readonly ContributionDescriptor[]): void;
   subscribed(contributionId: string): void;
   invalidate(): void;
 }
 
-/** The instance's state directory name under the state root. */
 export function instanceStateKey(instance: PluginHostInstance): string {
   return createHash("sha256")
     .update(
@@ -53,7 +51,7 @@ export function instanceStateKey(instance: PluginHostInstance): string {
     .digest("hex");
 }
 
-/** An empty build stamp (the runtime entry could not be read) identifies nothing, so it never matches. */
+// An empty build stamp (the runtime entry could not be read) identifies nothing.
 export function reviewedKey(
   build: string,
   instance: PluginHostInstance,
@@ -71,7 +69,7 @@ export function reviewedKey(
   };
 }
 
-/** Anything unreadable, foreign or malformed is no record: the package then simply starts. */
+// Anything unreadable, foreign or malformed is no record: the package then simply starts.
 export function readReviewedRecord(
   directory: string,
   key: ReviewedKey,

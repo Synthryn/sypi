@@ -208,35 +208,33 @@ const builtinToolOrigins = new WeakMap<
     readonly sourceId: RequestContributor["sourceId"];
   }
 >();
+function toolEntries(format: ContributorFormat, group: unknown): readonly unknown[] {
+  return format === "generate-content" &&
+    object(group) &&
+    Array.isArray(group["functionDeclarations"])
+    ? group["functionDeclarations"]
+    : [group];
+}
+// The property of a tool entry that holds its definition, for formats that wrap it.
+function wrapperKey(format: ContributorFormat): "function" | "toolSpec" | undefined {
+  if (format === "chat-completions") return "function";
+  return format === "bedrock-converse" ? "toolSpec" : undefined;
+}
 // Only trusted built-in factories register their final immutable request objects.
 export function registerBuiltinToolDefinitions<T extends readonly unknown[]>(
   format: ContributorFormat,
   definitions: T,
 ): T {
+  const wrapper = wrapperKey(format);
   for (const group of definitions) {
-    const entries =
-      format === "generate-content" && object(group) && Array.isArray(group["functionDeclarations"])
-        ? group["functionDeclarations"]
-        : [group];
-    for (const entry of entries) {
+    for (const entry of toolEntries(format, group)) {
       if (!object(entry) || !Object.isFrozen(entry)) continue;
-      const definition =
-        format === "chat-completions"
-          ? entry["function"]
-          : format === "bedrock-converse"
-            ? entry["toolSpec"]
-            : entry;
+      const definition = wrapper ? entry[wrapper] : entry;
       if (!object(definition) || !Object.isFrozen(definition)) continue;
       const name = Object.getOwnPropertyDescriptor(definition, "name")?.value;
       const description = Object.getOwnPropertyDescriptor(definition, "description");
       if (description && !("value" in description)) continue;
-      const wrapperKey =
-        format === "chat-completions"
-          ? "function"
-          : format === "bedrock-converse"
-            ? "toolSpec"
-            : undefined;
-      if (wrapperKey && Object.getOwnPropertyDescriptor(entry, wrapperKey)?.value !== definition)
+      if (wrapper && Object.getOwnPropertyDescriptor(entry, wrapper)?.value !== definition)
         continue;
       if (typeof name === "string" && builtinToolNames.includes(name))
         builtinToolOrigins.set(entry, { format, sourceId: `builtin-tool-v1:${name}` });
@@ -250,22 +248,14 @@ export function withToolContributors(
   definitions: readonly unknown[] | undefined,
 ): readonly RequestContributor[] {
   const result = [...context];
+  const wrapper = wrapperKey(format);
   for (const group of definitions ?? []) {
-    const entries =
-      format === "generate-content" && object(group) && Array.isArray(group["functionDeclarations"])
-        ? group["functionDeclarations"]
-        : [group];
-    for (const entry of entries) {
+    for (const entry of toolEntries(format, group)) {
       if (!object(entry)) continue;
       const origin = builtinToolOrigins.get(entry);
       const sourceId = origin?.format === format ? origin.sourceId : "unknown";
       result.push(requestContributor("tool-definition", format, result.length, sourceId));
-      const definition =
-        format === "chat-completions"
-          ? entry["function"]
-          : format === "bedrock-converse"
-            ? entry["toolSpec"]
-            : entry;
+      const definition = wrapper ? entry[wrapper] : entry;
       if (object(definition) && typeof definition["description"] === "string")
         result.push(requestContributor("tool-description", format, result.length, sourceId));
     }

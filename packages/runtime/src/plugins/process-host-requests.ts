@@ -15,7 +15,7 @@ import {
 } from "../../../protocol/src/plugin-contribution-validation.ts";
 import type { ContributionDescriptor } from "../../../protocol/src/plugin-contribution-contract.ts";
 
-/** The handlers a reviewed contribution set declares, one per id; a clash of contracts is refused. */
+/** One handler per id; a clash of contracts is refused. */
 export function reviewedHandlers(
   descriptors: readonly ContributionDescriptor[],
 ): Map<string, PluginHostHandler> {
@@ -68,7 +68,6 @@ function sameContributions(
   );
 }
 
-/** The connection an observer subscription of `host` is published through. */
 export function observerConnection(
   host: HostCore,
   subscriptionRecord: ContributionRecord,
@@ -119,7 +118,6 @@ export function observerConnection(
   };
 }
 
-/** Answers one request the package made of the host: effects, configuration, contributions, event subscriptions and keep-alive holds. */
 export async function answerHostRequest(host: HostCore, request: PluginHostRequest): Promise<void> {
   const control =
     request.method === "host.effect.cancel" ||

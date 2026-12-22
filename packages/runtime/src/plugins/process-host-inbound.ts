@@ -7,7 +7,6 @@ import { EffectRefusal } from "./effects.ts";
 import type { ContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { viewViolation } from "./view-violation.ts";
 
-/** Decodes bytes the package wrote: handshake and readiness, host requests, job and channel reports, and results. */
 export function receiveFrames(host: HostCore, bytes: Uint8Array): void {
   if (host.failed) return;
   try {
@@ -142,7 +141,7 @@ export function receiveFrames(host: HostCore, bytes: Uint8Array): void {
   }
 }
 
-/** A view that breaks the frame contract is refused alone: the package stays up with its earlier view. */
+// A view that breaks the frame contract is refused alone: the package keeps its earlier view.
 function judgeView(host: HostCore, frame: { id?: string }, mode: ContributionMode): boolean {
   const violation = viewViolation(frame, mode);
   if (violation === undefined) return false;

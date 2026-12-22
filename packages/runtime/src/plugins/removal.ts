@@ -25,7 +25,7 @@ function writable(path: string): void {
     if (entry.isDirectory()) writable(join(path, entry.name));
 }
 
-/** Runtime-only user operation. Never removes session, draft, history or plugin state files. */
+/** A runtime-only user operation: never removes session, draft, history or plugin state files. */
 export class PluginRemovalController {
   private readonly targets = new Map<string, PluginRemovalTarget>();
   private readonly store: InstallReceiptStore;
@@ -45,8 +45,9 @@ export class PluginRemovalController {
   unbind(instanceId: string): void {
     this.targets.delete(instanceId);
   }
-  /** Fences every retained instance of these bytes before returning the cleanup promise.
-   * A fresh explicit approval is required to enable again; captured drafts cannot authorize it.
+  /**
+   * Fences every retained instance of these bytes before returning the cleanup promise. Enabling
+   * again needs a fresh approval.
    */
   remove(input: {
     readonly review: ReviewedArtifact;

@@ -13,7 +13,6 @@ import { toolCallMs, consentWaitMs } from "./tool-deadlines.ts";
 import { performance } from "node:perf_hooks";
 import { pluginConsentPreparation } from "./dispatch-effects.ts";
 
-/** Runs one model tool call: consent, schema checks, deadlines and fencing around the host invocation. */
 export async function invokeTool(
   d: DispatchState,
   reference: ContributionReference,
@@ -21,7 +20,7 @@ export async function invokeTool(
   ownerInput: CommandOwner,
   runId: string,
   signal?: AbortSignal,
-  /** The model's call id for this call; the tool may then call other tools of the run under it. */
+  /** The model's id for this call; nested tool calls run under it. */
   parentCallId?: string,
 ): Promise<PluginInvocationResult> {
   const owner = structuredClone(ownerInput);

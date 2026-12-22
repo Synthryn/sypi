@@ -61,7 +61,7 @@ export interface AcpTurnSink {
   toolUpdate(frame: AcpToolFrame): void;
 }
 
-interface Version {
+interface ClientInfo {
   readonly name: string;
   readonly title: string;
   readonly version: string;
@@ -93,10 +93,9 @@ export class AcpConnection {
     child.on("exit", () => this.#peer.close(new Error("ACP agent exited")));
   }
 
-  /** Starts the agent and negotiates the protocol, announcing SyPi as what it is. */
   static async open(
     launch: AcpLaunch,
-    client: Version,
+    client: ClientInfo,
     signal?: AbortSignal,
   ): Promise<AcpConnection> {
     const child = spawn(launch.command, [...launch.args], {
@@ -149,17 +148,14 @@ export class AcpConnection {
     }
   }
 
-  /** Whether the agent process is still running and connected. */
   get alive(): boolean {
     return this.#exited === undefined && this.#child.exitCode === null;
   }
 
-  /** Whether a prompt is running on this connection. */
   get busy(): boolean {
     return this.#turns.size > 0;
   }
 
-  /** What the agent printed on its error stream, the newest part. */
   get diagnostics(): string {
     return this.#stderr;
   }
@@ -360,7 +356,6 @@ export class AcpConnection {
     return result;
   }
 
-  /** The stored output of a terminal the agent named in a tool call. */
   terminalOutput(id: string): string | undefined {
     return this.#terminals.get(id)?.output;
   }

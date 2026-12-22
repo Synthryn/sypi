@@ -72,7 +72,6 @@ export function providerBindingSummaries(
   );
 }
 
-// Looked up rather than asserted: find returns the declared union member, not a widened string.
 const TRANSCRIPT_KINDS = ["assistant", "user", "tool", "system"] as const;
 const TRANSCRIPT_STATUSES = ["completed", "failed", "cancelled", "unknown", "running"] as const;
 
@@ -205,7 +204,7 @@ export function resolvedProfile(value: unknown): ResolvedProfile {
   ) {
     throw new Error("private runtime returned invalid profile diagnostics");
   }
-  // Funnel kept: section contents are checked by per-section parsers that narrow only their own part, not ResolvedProfile.
+  // Section contents are checked by per-section parsers that narrow only their own part, not ResolvedProfile.
   return checkedAs<ResolvedProfile>(value);
 }
 
@@ -275,6 +274,6 @@ export function definition(value: unknown): ProfileDefinition {
   ) {
     throw new Error("private runtime returned an invalid profile definition");
   }
-  // Funnel kept: only the envelope fields are checked here; section contents are the profile layer's.
+  // Only the envelope fields are checked here; section contents are the profile layer's.
   return checkedAs<ProfileDefinition>(value);
 }

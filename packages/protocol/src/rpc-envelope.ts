@@ -131,12 +131,7 @@ function dataObjectKeys(value: object, limit: number): readonly string[] {
   return names;
 }
 
-interface JsonArrayInfo {
-  readonly length: number;
-}
-
-function arrayInfo(value: readonly unknown[], limit: number): JsonArrayInfo {
-  const array = value as object;
+function arrayLength(array: readonly unknown[], limit: number): number {
   if (
     runtimeTypes.isProxy(array) ||
     Object.getPrototypeOf(array) !== Array.prototype ||
@@ -183,7 +178,7 @@ function arrayInfo(value: readonly unknown[], limit: number): JsonArrayInfo {
       return invalidEnvelope();
     }
   }
-  return { length };
+  return length;
 }
 
 function measureJsonValue(value: unknown, depth: number, limit: number): number {
@@ -201,7 +196,7 @@ function measureJsonValue(value: unknown, depth: number, limit: number): number 
   if (depth >= MAX_CONTROL_NESTING) return invalidEnvelope();
 
   if (Array.isArray(value)) {
-    const { length } = arrayInfo(value, limit);
+    const length = arrayLength(value, limit);
     let bytes = addBytes(0, 2, limit);
     for (let index = 0; index < length; index++) {
       const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
@@ -209,7 +204,7 @@ function measureJsonValue(value: unknown, depth: number, limit: number): number 
       if (index > 0) bytes = addBytes(bytes, 1, limit);
       bytes = addBytes(bytes, measureJsonValue(descriptor.value, depth + 1, limit - bytes), limit);
     }
-    return addBytes(bytes, 0, limit);
+    return bytes;
   }
 
   const keys = dataObjectKeys(value, limit);
@@ -226,7 +221,7 @@ function measureJsonValue(value: unknown, depth: number, limit: number): number 
     bytes = addBytes(bytes, 1, limit);
     bytes = addBytes(bytes, measureJsonValue(descriptor.value, depth + 1, limit - bytes), limit);
   }
-  return addBytes(bytes, 0, limit);
+  return bytes;
 }
 
 function encodeBoundedJsonFrame(value: ControlValue): Uint8Array {
@@ -424,34 +419,9 @@ export function encodeRpcResponse(id: RpcId | null, body: RpcResponseBody): Uint
     return encodeEnvelope({ ...common, result });
   }
 
-  const error = response["error"];
-  const fields = asObject(error);
-  if (!fields) return invalidEnvelope();
-  if (
-    !hasOnlyKeys(fields, ["code", "message", "data"]) ||
-    !hasRequiredKeys(fields, ["code", "message"])
-  ) {
-    return invalidEnvelope();
-  }
-  const code = fields["code"];
-  const message = fields["message"];
-  const data = fields["data"];
-  if (
-    typeof code !== "number" ||
-    !Number.isSafeInteger(code) ||
-    typeof message !== "string" ||
-    (Object.hasOwn(fields, "data") && data === undefined)
-  ) {
-    return invalidEnvelope();
-  }
-  return encodeEnvelope({
-    ...common,
-    error: {
-      code,
-      message,
-      ...(data === undefined ? {} : { data }),
-    },
-  });
+  const error = errorObject(response["error"]);
+  if (!error) return invalidEnvelope();
+  return encodeEnvelope({ ...common, error });
 }
 
 /** Correlate before invoking the response handler; unknown-ID errors never match. */

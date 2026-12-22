@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 /** What a search looks at unless the run's settings say otherwise: the newest sessions of a profile, and the most records read from each. */
 export const SESSION_SEARCH_SESSIONS = 400;
@@ -94,9 +95,6 @@ const SESSIONS = `SELECT c.session_id, h.created_at, h.state_json FROM (
     ON h.runtime_id = ? AND h.history_id = ? AND h.session_id = c.session_id
   ORDER BY h.created_at DESC, c.session_id LIMIT ?`;
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 function parseJson(text: string | null): unknown {
   if (text === null) return undefined;
   try {
@@ -112,8 +110,8 @@ function toolCallsOf(value: unknown, out: { name: string; args: string }[]): voi
     for (const item of value) toolCallsOf(item, out);
     return;
   }
-  if (!isObject(value)) return;
-  const call = isObject(value["function"]) ? value["function"] : value;
+  if (!isRecord(value)) return;
+  const call = isRecord(value["function"]) ? value["function"] : value;
   const args = call["arguments"] ?? call["input"] ?? call["args"];
   if (typeof call["name"] === "string" && args !== undefined) {
     out.push({
@@ -142,7 +140,6 @@ const bump = (map: Record<string, SessionSearchTotals>, key: string, add: Sessio
   };
 };
 
-/** One session's records of one profile, oldest first. */
 export const SESSION_RECORDS_QUERY = `SELECT kind, content_json, provider_id, opaque_json FROM conversation_records_v1
   WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND profile_id = ?
     AND kind IN ('user-message', 'assistant-message')
@@ -217,7 +214,7 @@ export async function searchSessions(
   let sessions = 0;
   for (const row of rows.slice(0, maxSessions)) {
     const state = parseJson(row.state_json);
-    const fields = isObject(state) ? state : {};
+    const fields = isRecord(state) ? state : {};
     // A session started while private is never read, whatever else the search asks.
     if (fields["private"] === true) continue;
     const startedAt = row.created_at === null ? undefined : Date.parse(row.created_at);
@@ -236,12 +233,12 @@ export async function searchSessions(
     if (stored.length > maxRecords) truncated = true;
     let messages = 0;
     let calls = 0;
-    let model = isObject(fields["model"]) ? fields["model"]["modelReference"] : undefined;
+    let model = isRecord(fields["model"]) ? fields["model"]["modelReference"] : undefined;
     for (const record of stored.slice(0, maxRecords)) {
       const role = record.kind === "user-message" ? "user" : "assistant";
       messages++;
       const content = parseJson(record.content_json);
-      const text = isObject(content) && typeof content["text"] === "string" ? content["text"] : "";
+      const text = isRecord(content) && typeof content["text"] === "string" ? content["text"] : "";
       if (role === "assistant") {
         if (typeof model !== "string" && record.provider_id !== null) model = record.provider_id;
         const found: { name: string; args: string }[] = [];

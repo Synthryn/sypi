@@ -385,11 +385,11 @@ export function generateContentHistory(
       !sameBinding(record, providerId, accountBindingId) ||
       !isObject(functionCall) ||
       typeof functionCall["name"] !== "string" ||
+      key === undefined ||
       pendingCount === undefined
     ) {
       throw contextUnavailable();
     }
-    if (key === undefined) throw contextUnavailable();
     if (pendingCount === 1) pendingCalls.delete(key);
     else pendingCalls.set(key, pendingCount - 1);
     const responsePart: ControlValue = {
@@ -482,9 +482,8 @@ export function chatCompletionsHistory(
           2 + Number(hasToolCalls) + Number(hasReasoning) + Number(hasReasoningDetails) ||
         !Object.hasOwn(opaque, "content") ||
         (hasReasoning &&
-          (reasoningField === undefined ||
-            (typeof opaque[reasoningField] !== "string" &&
-              !(service === "groq" && opaque[reasoningField] === null)))) ||
+          typeof opaque[reasoningField] !== "string" &&
+          !(service === "groq" && opaque[reasoningField] === null)) ||
         (hasReasoningDetails &&
           !supportedOpenRouterReasoningDetails(opaque["reasoning_details"])) ||
         (opaque["content"] !== null && typeof opaque["content"] !== "string")

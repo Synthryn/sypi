@@ -194,7 +194,7 @@ export function createContextControl(input: {
       states.set(sessionId, next);
       input.publish("runtime.context.changed", next as unknown as ControlValue);
     },
-    /** Compact the session's conversation at its next request; one pending ask per session. */
+    /** Compacts the session's conversation at its next request; a later call replaces the staged one. */
     stageManual(sessionId: string, instructions: string, method?: "shake"): void {
       manual.set(sessionId, method === undefined ? { instructions } : { instructions, method });
     },

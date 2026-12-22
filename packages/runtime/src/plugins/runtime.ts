@@ -39,7 +39,6 @@ import { pluginStateWriterIdentity } from "./state-migration.ts";
 import type { EffectCapability } from "./effects.ts";
 import { reapStaleSessions, sessionRegistryDirectory } from "../commands/session-registry.ts";
 
-/** Whether a host is the expected one: same folder, profile and package build. */
 const matches =
   (item: { folder: string; profileId: string; digest: string }) =>
   ({ folder, instance }: HostEntry) =>
@@ -47,9 +46,9 @@ const matches =
     item.profileId === instance.profileId &&
     item.digest === instance.package.digest;
 
-/** Starts only user-approved staged entries; no optional package imports or ambient environment. */
 type RefreshOptions = { readonly retainUnchangedHosts?: boolean; readonly automatic?: boolean };
 
+/** Starts only user-approved staged entries; no optional package imports or ambient environment. */
 export function createPluginRuntime(input: PluginRuntimeInput) {
   const store = new InstallReceiptStore(input);
   const launch: HostFolder = {
@@ -173,7 +172,6 @@ export function createPluginRuntime(input: PluginRuntimeInput) {
     input.workspaceDirectory,
   );
   const scrubber = new PluginSecretScrubber();
-  /** The secret setting an installed package's reviewed manifest declares under `secretId`. */
   const declaredSecret = (origin: string, packageId: string, secretId: string) =>
     generations
       .current()

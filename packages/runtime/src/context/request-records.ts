@@ -22,7 +22,7 @@ export class ProviderRequestContextError extends Error {
   }
 }
 
-export function isObject(value: ControlValue | undefined): value is ControlObject {
+export function isObject(value: unknown): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 

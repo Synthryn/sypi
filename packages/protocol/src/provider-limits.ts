@@ -1,9 +1,7 @@
 import { isRecord } from "./value-guards.ts";
 /**
- * Usage and rate-limit windows a provider reported for one account. Nothing here is inferred
- * from token counts: a window exists only when the provider stated it, and `resetsAt` is the
- * provider's own reset time. The runtime pauses a blocked account until `blockedUntil` and
- * resumes automatically; the client renders `windows` in the subscription status segment.
+ * Usage and rate-limit windows as the provider stated them, never inferred from token counts.
+ * The runtime pauses a blocked account until `blockedUntil` and then resumes it.
  */
 type ProviderLimitStatus = "ok" | "warning" | "exhausted" | "unknown";
 export type ProviderLimitSource =
@@ -108,23 +106,21 @@ const SOURCES: readonly string[] = [
   "rate-limit-error",
 ];
 
-/** Validates an untrusted record (for example one received over RPC); undefined when invalid. */
 export function parseProviderLimits(value: unknown): ProviderLimits | undefined {
   if (!isRecord(value)) return undefined;
-  const raw = value;
-  const windows = raw["windows"];
-  const spend = raw["spend"];
+  const windows = value["windows"];
+  const spend = value["spend"];
   if (
-    Object.keys(raw).length !== 9 ||
-    typeof raw["provider"] !== "string" ||
-    typeof raw["accountId"] !== "string" ||
-    !["subscription", "API billing"].includes(String(raw["billing"])) ||
-    (raw["plan"] !== null && typeof raw["plan"] !== "string") ||
-    !isoTime(raw["observedAt"]) ||
-    !SOURCES.includes(String(raw["source"])) ||
+    Object.keys(value).length !== 9 ||
+    typeof value["provider"] !== "string" ||
+    typeof value["accountId"] !== "string" ||
+    !["subscription", "API billing"].includes(String(value["billing"])) ||
+    (value["plan"] !== null && typeof value["plan"] !== "string") ||
+    !isoTime(value["observedAt"]) ||
+    !SOURCES.includes(String(value["source"])) ||
     !Array.isArray(windows) ||
     windows.length > 16 ||
-    (raw["blockedUntil"] !== null && !isoTime(raw["blockedUntil"])) ||
+    (value["blockedUntil"] !== null && !isoTime(value["blockedUntil"])) ||
     (spend !== null &&
       (!isRecord(spend) ||
         !bounded(spend["used"], 0, 1e12) ||

@@ -1,8 +1,4 @@
-/**
- * The ways a compaction can replace older history. A new method (for example one a provider
- * performs itself) is added here; `preflightCompaction` keeps one runner per name, typed
- * exhaustively, so the compiler asks for it. `methodOrder` then lets a profile place it.
- */
+/** The ways a compaction can replace older history. */
 export const COMPACTION_METHODS = ["summary", "truncate", "snapcompact", "shake"] as const;
 export type CompactionMethodName = (typeof COMPACTION_METHODS)[number];
 
@@ -19,9 +15,8 @@ export function parseMethodOrder(text: string): CompactionMethodName[] | undefin
 }
 
 /**
- * The methods a compaction tries, first to last. Without `methodOrder` this is what `method` and
- * `methodFallback` always meant: snapcompact falls back to the summary, and a failed summary to
- * truncation when the fallback allows it.
+ * The methods a compaction tries, first to last. Without `methodOrder`: snapcompact falls back to
+ * the summary, and a failed summary to truncation when `methodFallback` allows it.
  */
 export function methodOrder(settings: {
   readonly method: CompactionMethodName;

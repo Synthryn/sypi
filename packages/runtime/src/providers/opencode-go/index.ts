@@ -1,6 +1,5 @@
 import { defineChatProvider } from "../_shared/chat-provider.ts";
 
-/** OpenCode Go's Chat Completions endpoint. */
 export const opencodeGoProvider = defineChatProvider({
   id: "opencode-go",
   label: "OpenCode Go",

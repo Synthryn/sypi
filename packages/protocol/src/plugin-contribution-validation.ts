@@ -37,7 +37,6 @@ import {
   limits,
 } from "./plugin-contribution-guards.ts";
 
-// Negotiation is a shape/capability intersection, never channel authentication or activation.
 export function negotiateContributions(
   input: unknown,
   available: ContributionMode,

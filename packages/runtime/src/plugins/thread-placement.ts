@@ -37,7 +37,6 @@ const groupLive = (pgid: number): boolean => {
   // Linux signals a zombie-only group successfully, so its members' states decide.
   return process.platform !== "linux" || linuxGroupRuns(pgid);
 };
-/** Whether a process in group `pgid` is neither a zombie nor dead, read from /proc. */
 const linuxGroupRuns = (pgid: number): boolean => {
   for (const name of readdirSync("/proc")) {
     if (!/^\d+$/u.test(name)) continue;

@@ -37,7 +37,6 @@ export function recordSessionHome(
     .run(identity.runtimeId, identity.historyId, identity.sessionId, homeProfileId, createdAt);
 }
 
-/** The recorded home profile; a session with no row is a legacy one, resolved by the caller. */
 export function readSessionHome(
   database: DatabaseSync,
   identity: EventHistoryIdentity,
@@ -133,7 +132,6 @@ export function latestSessionOf(
   return touched?.session_id ?? latest?.session_id;
 }
 
-/** The session's state JSON; `undefined` when the session has no row yet. */
 export function readSessionState(
   database: DatabaseSync,
   identity: EventHistoryIdentity,

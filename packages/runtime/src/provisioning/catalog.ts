@@ -47,7 +47,7 @@ const ripgrep = (platform: string, triple: string, sha256: string, size: number)
 });
 
 /**
- * SyPi-owned pins; alpha cells only. Digests equal the upstream release `.sha256` files.
+ * SyPi-owned pins. Digests equal the upstream release `.sha256` files.
  * `node` is deliberately absent: plugin processes always run on the host's bundled Node.
  */
 export const BUNDLED_RUNTIME_CATALOG: readonly RuntimeCatalogEntry[] = parseRuntimeCatalog([

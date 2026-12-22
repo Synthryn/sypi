@@ -282,7 +282,7 @@ const MAX_TREE_FILES = 4096;
  * that runs or loads can come from outside what was hashed; one that leaves refuses the bundle.
  */
 function treeHashes(root: string): string[][] {
-  const found: string[][] = [];
+  const found: [path: string, ...string[]][] = [];
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
     const full = join(entry.parentPath, entry.name);
     const rel = relative(root, full);
@@ -296,7 +296,7 @@ function treeHashes(root: string): string[][] {
       found.push([rel, createHash("sha256").update(readFileSync(full)).digest("hex")]);
     }
   }
-  return found.toSorted((a, b) => ((a[0] as string) < (b[0] as string) ? -1 : 1));
+  return found.toSorted(([a], [b]) => (a < b ? -1 : 1));
 }
 
 const mdFiles = (folder: string): string[] => readdirSync(folder).filter((f) => f.endsWith(".md"));

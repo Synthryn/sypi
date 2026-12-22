@@ -33,7 +33,7 @@ export function validSequence(value: string): boolean {
   return value.length <= MAX_SEQUENCE_DIGITS && /^(?:0|[1-9]\d*)$/u.test(value);
 }
 
-export function validSessionId(value: unknown): value is string {
+export function validIdentifier(value: unknown): value is string {
   return (
     typeof value === "string" && value.length > 0 && value.length <= 256 && !value.includes("\0")
   );

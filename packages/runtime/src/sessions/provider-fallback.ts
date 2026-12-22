@@ -11,9 +11,9 @@ export interface ModelFallbackPolicy {
   /** `next-turn` goes back to the chosen model with the next message; `stay` keeps the one that answered. */
   readonly revert: "next-turn" | "stay";
   readonly on: FallbackTrigger;
-  /** A role's own chain; a role without one follows `chain`. */
   /** Account routing: other accounts of the failing model are tried first, within these rules. */
   readonly quota?: QuotaPolicy;
+  /** A role's own chain; a role without one follows `chain`. */
   readonly roleChains?: Readonly<Partial<Record<ModelRole, readonly ChildModelRef[]>>>;
   /** A chosen model's own chain, keyed `family/model` or `family/*`; the main session follows it before `chain`. */
   readonly modelChains?: Readonly<Record<string, readonly ChildModelRef[]>>;
@@ -78,6 +78,9 @@ function usedIn(b: PoolBinding, names: readonly string[], now: number): number |
 export const accountHealthy = (quota: QuotaPolicy, binding: PoolBinding, now = Date.now()) =>
   quotaAllows(quota, binding, now) && (usedIn(binding, SHORT, now) ?? 0) < HOT_PCT;
 
+const priorityOf = (quota: QuotaPolicy, binding: PoolBinding): number =>
+  quota.accounts.find((a) => a.credentialReference === binding.credentialReference)?.priority ?? 0;
+
 /**
  * The accounts a turn may run on, best first: cool short window, then the user's priority, measured
  * before unmeasured, lowest weekly then short usage; listing order breaks ties. Accounts routing
@@ -88,8 +91,6 @@ export function rankAccounts(
   bindings: readonly PoolBinding[],
   now = Date.now(),
 ): readonly PoolBinding[] {
-  const priority = (b: PoolBinding) =>
-    quota.accounts.find((a) => a.credentialReference === b.credentialReference)?.priority ?? 0;
   const keyed = bindings
     .filter((b) => quotaAllows(quota, b, now))
     .map((b, index) => {
@@ -109,7 +110,7 @@ export function rankAccounts(
     .toSorted(
       (x, y) =>
         Number(x.hot) - Number(y.hot) ||
-        priority(x.b) - priority(y.b) ||
+        priorityOf(quota, x.b) - priorityOf(quota, y.b) ||
         Number(!x.measured) - Number(!y.measured) ||
         x.weekly - y.weekly ||
         x.short - y.short ||
@@ -129,8 +130,6 @@ export function accountPool(
       b.credentialReference === failed.credentialReference &&
       b.modelReference === failed.modelReference,
   );
-  const priority = (b: PoolBinding) =>
-    quota.accounts.find((a) => a.credentialReference === b.credentialReference)?.priority ?? 0;
   return home
     ? bindings
         .filter(
@@ -139,7 +138,7 @@ export function accountPool(
             b.model === home.model &&
             b.credentialReference !== home.credentialReference,
         )
-        .toSorted((a, b) => priority(a) - priority(b))
+        .toSorted((a, b) => priorityOf(quota, a) - priorityOf(quota, b))
         .map(({ credentialReference, modelReference }) => ({ credentialReference, modelReference }))
     : [];
 }

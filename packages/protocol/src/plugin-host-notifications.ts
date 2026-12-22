@@ -13,7 +13,6 @@ import {
 
 export const CHANNEL_DATA_BYTES = 32768;
 export const CHANNEL_TEXT_BYTES = 8192;
-/** The most UTF-8 bytes an approval summary may carry in a `plugin.channel.approval` frame. */
 export const CHANNEL_APPROVAL_SUMMARY_BYTES = 2048;
 const jobStatus = oneOf("running", "exited", "failed", "cancelled", "timed_out");
 export const notifications: Record<PluginHostNotification["method"], Guard> = {

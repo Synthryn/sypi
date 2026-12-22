@@ -1,10 +1,4 @@
 /**
- * OpenAI's hosted web search on its own Responses service: which models have it, whether the
- * person's prompt asks for another search tool, and the request edit that swaps SyPi's search tool
- * for it.
- */
-
-/**
  * Models documented to take the hosted `web_search` tool. shortcut: the provider's model listing
  * carries no such flag, so extend this as OpenAI documents more models.
  */

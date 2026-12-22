@@ -35,7 +35,6 @@ export interface TransportPolicy {
 const whole = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 
-/** The model chain of a turn: its steps are checked like a role's fallback chain. */
 function parseQuota(value: unknown): QuotaPolicy | undefined {
   if (
     !isRecord(value) ||
@@ -76,6 +75,7 @@ function parseQuota(value: unknown): QuotaPolicy | undefined {
 /** `family/model` or `family/*`; a role name has no slash, so the two key kinds never collide. */
 const isModelKey = (key: string) => /^[^/\s]+\/[^\s]+$/u.test(key);
 
+/** The model chain of a turn: its steps are checked like a role's fallback chain. */
 function parseModelFallback(value: unknown): ModelFallbackPolicy | undefined {
   if (
     !isRecord(value) ||

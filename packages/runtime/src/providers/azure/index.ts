@@ -1,6 +1,5 @@
 import { defineNativeProvider } from "../_shared/native-provider.ts";
 
-/** Azure OpenAI v1 Responses on the account's own resource host. */
 export const azureResponsesProvider = defineNativeProvider({
   id: "azure-responses",
   label: "Azure OpenAI (Responses)",

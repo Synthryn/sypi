@@ -334,11 +334,11 @@ export interface RemoteProfilePeer extends Partial<PluginManagementPeer> {
   setMcpEnvValue(profileId: string, serverId: string, name: string, value: string): Promise<void>;
   clearMcpEnvValue(profileId: string, serverId: string, name: string): Promise<void>;
   getMcpEnvStatus(profileId: string, serverId: string, name: string): Promise<boolean>;
-  /** Values of a remote server's declared extra headers; the runtime never returns them. */
   /** The servers the workspace's `.mcp.json` lists (nothing is saved unless `mcp.readProjectFile` is `on`). */
   listMcpProjectFile(profileId: string): Promise<McpProjectFileView>;
   /** Saves one listed server, disabled, once the person approved its exact command. */
   approveMcpProjectFile(profileId: string, id: string, digest: string): Promise<void>;
+  /** Values of a remote server's declared extra headers; the runtime never returns them. */
   setMcpHeaderValue(
     profileId: string,
     serverId: string,

@@ -196,7 +196,7 @@ interface SessionTurns {
 }
 
 const activeTurns = new WeakMap<AdmittedSubmission["admission"], ActiveTurn>();
-// ponytail: process-local FIFO only; cross-process ownership needs a durable admission owner.
+// Process-local FIFO only; cross-process ownership needs a durable admission owner.
 const sessionTurns = new WeakMap<Journal, Map<string, SessionTurns>>();
 
 export function freezeFileTurnValue<T>(value: T): T {

@@ -587,6 +587,21 @@ function validateOffer(offer: unknown): asserts offer is ConsentOffer {
   )
     check(offer["highRiskConfirmed"]);
 }
+/** Records on a just-issued grant and its consent receipt where the grant came from. */
+function markGrantSource(
+  database: DatabaseSync,
+  receipt: ConsentReceipt,
+  source: "starter" | "legacy-migrated",
+): void {
+  check(receipt.grant);
+  receipt.grant.source = source;
+  database
+    .prepare("UPDATE authority_grants_v4 SET record_json = ? WHERE id = ?")
+    .run(JSON.stringify(receipt.grant), receipt.grant.id);
+  database
+    .prepare("UPDATE authority_consents_v4 SET receipt_json = ? WHERE approval_id = ?")
+    .run(JSON.stringify(receipt), receipt.offer.approvalId);
+}
 /** Called only inside the owning journal worker transaction; never dispatches effects. */
 export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCommand): unknown {
   if (command.kind === "withdraw-approval") {
@@ -630,14 +645,7 @@ export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCom
         choice: "workspace",
         createdAt: command.createdAt,
       }) as ConsentReceipt;
-      check(receipt.grant);
-      receipt.grant.source = "starter";
-      database
-        .prepare("UPDATE authority_grants_v4 SET record_json = ? WHERE id = ?")
-        .run(JSON.stringify(receipt.grant), receipt.grant.id);
-      database
-        .prepare("UPDATE authority_consents_v4 SET receipt_json = ? WHERE approval_id = ?")
-        .run(JSON.stringify(receipt), offer.approvalId);
+      markGrantSource(database, receipt, "starter");
       return receipt;
     });
   }
@@ -670,15 +678,7 @@ export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCom
       conflict();
     applyGrantCommand(database, { kind: "offer", offer: command.offer });
     const receipt = applyGrantCommand(database, { ...command, kind: "resolve" });
-    const migrated = receipt as ConsentReceipt;
-    check(migrated.grant);
-    migrated.grant.source = "legacy-migrated";
-    database
-      .prepare("UPDATE authority_grants_v4 SET record_json = ? WHERE id = ?")
-      .run(JSON.stringify(migrated.grant), migrated.grant.id);
-    database
-      .prepare("UPDATE authority_consents_v4 SET receipt_json = ? WHERE approval_id = ?")
-      .run(JSON.stringify(migrated), command.offer.approvalId);
+    markGrantSource(database, receipt as ConsentReceipt, "legacy-migrated");
     applyGrantCommand(database, {
       kind: "legacy",
       profileId: command.legacyProfileId,

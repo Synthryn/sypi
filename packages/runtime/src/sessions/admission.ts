@@ -157,7 +157,7 @@ export class RuntimeSubmissionAdmission {
         generation?: GenerationLease,
       ) => Promise<ControlValue>)
     | undefined;
-  // ponytail: entries live for this runtime instance; bound them when snapshot-owner release exists.
+  // Entries live as long as this runtime instance and are not bounded.
   readonly #entries = new Map<string, Entry>();
 
   constructor(input: {
@@ -215,19 +215,9 @@ export class RuntimeSubmissionAdmission {
       input.currentSelectionRevision !== undefined &&
       input.selectionRevision !== input.currentSelectionRevision
     ) {
-      const entry: Entry = {
-        fingerprint: requestFingerprint,
-        scope,
-        profileId: input.profileId,
-        message,
-        payload,
-        pending: undefined,
-        result: undefined,
-      };
-      this.#entries.set(key, entry);
       return this.#checkPriorReceipt(
         key,
-        entry,
+        { fingerprint: requestFingerprint, scope, profileId: input.profileId, message, payload },
         Object.freeze({
           status: "conflict",
           reason: "profile-revision",
@@ -266,17 +256,11 @@ export class RuntimeSubmissionAdmission {
               changedProfileIds: profileAdmission.changedProfileIds,
             })
           : Object.freeze({ status: "invalid", error: profileAdmission.error });
-      const entry: Entry = {
-        fingerprint: requestFingerprint,
-        scope,
-        profileId: input.profileId,
-        message,
-        payload,
-        pending: undefined,
-        result: undefined,
-      };
-      this.#entries.set(key, entry);
-      return this.#checkPriorReceipt(key, entry, rejected);
+      return this.#checkPriorReceipt(
+        key,
+        { fingerprint: requestFingerprint, scope, profileId: input.profileId, message, payload },
+        rejected,
+      );
     }
 
     const entry: Entry = {
@@ -298,14 +282,8 @@ export class RuntimeSubmissionAdmission {
       pending: undefined,
       result: undefined,
     };
-    const generations =
-      typeof this.#generations === "function" ? this.#generations() : this.#generations;
-    if (generations)
-      entry.generationLease = generations.acquire(
-        generations.current().graph.revision,
-        "queued-work",
-        JSON.stringify(scope),
-      );
+    const lease = this.#acquireLease(scope);
+    if (lease) entry.generationLease = lease;
     this.#entries.set(key, entry);
     return this.#persist(entry);
   }
@@ -329,13 +307,7 @@ export class RuntimeSubmissionAdmission {
       error = "frozen selection authority is unavailable";
     }
     if (error) return { status: "invalid", error };
-    const generations =
-      typeof this.#generations === "function" ? this.#generations() : this.#generations;
-    const generationLease = generations?.acquire(
-      generations.current().graph.revision,
-      "queued-work",
-      JSON.stringify(scope),
-    );
+    const generationLease = this.#acquireLease(scope);
     return {
       status: "admitted",
       admission: freezeTree({
@@ -354,15 +326,21 @@ export class RuntimeSubmissionAdmission {
     };
   }
 
-  #persist(entry: Entry): Promise<RuntimeSubmissionAdmissionResult> {
+  #acquireLease(scope: JournalScope): GenerationLease | undefined {
     const generations =
       typeof this.#generations === "function" ? this.#generations() : this.#generations;
-    if (generations && !entry.generationLease && entry.profile)
-      entry.generationLease = generations.acquire(
-        generations.current().graph.revision,
-        "queued-work",
-        JSON.stringify(entry.scope),
-      );
+    return generations?.acquire(
+      generations.current().graph.revision,
+      "queued-work",
+      JSON.stringify(scope),
+    );
+  }
+
+  #persist(entry: Entry): Promise<RuntimeSubmissionAdmissionResult> {
+    if (!entry.generationLease && entry.profile) {
+      const lease = this.#acquireLease(entry.scope);
+      if (lease) entry.generationLease = lease;
+    }
     const pending = Promise.resolve()
       .then(async () => {
         if (!entry.frozenSelection && entry.profile) {
@@ -454,9 +432,11 @@ export class RuntimeSubmissionAdmission {
 
   #checkPriorReceipt(
     key: string,
-    entry: Entry,
+    request: Omit<Entry, "pending" | "result">,
     rejected: RuntimeSubmissionAdmissionResult,
   ): Promise<RuntimeSubmissionAdmissionResult> {
+    const entry: Entry = { ...request, pending: undefined, result: undefined };
+    this.#entries.set(key, entry);
     const pending = Promise.resolve()
       .then(() => this.#journal.readSubmission(entry.scope))
       .then(async (existing) => {

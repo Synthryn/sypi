@@ -16,6 +16,7 @@ import {
   type CommandReviewResult,
   type CommandReviewerSelection,
 } from "./command-review.ts";
+import { hasExactKeys, isDenseArray, isPlainRecord, isRecord } from "./command-review-input.ts";
 
 /** Ask always, independent model review, or Approve all (danger), respectively. */
 export type CommandApprovalMode = "always-ask" | "auto-approve" | "approve-all";
@@ -153,34 +154,13 @@ const EMPTY_CONTEXT: CommandReviewContext = Object.freeze({
   localEvidence: Object.freeze([]),
   agentRationale: "",
 });
+const UNAVAILABLE_CONTEXT: ContextSnapshot = Object.freeze({
+  value: EMPTY_CONTEXT,
+  available: false,
+  serialized: "unavailable",
+});
 const REVIEW_HISTORY_SOURCES = new Set(["user", "agent", "tool", "repository", "approval"]);
 const REVIEW_EVIDENCE_SOURCES = new Set(["tool", "repository", "local-runtime"]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return (
-    isRecord(value) &&
-    (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
-  );
-}
-
-function isDenseArray(value: unknown, maxLength: number): value is unknown[] {
-  if (
-    !Array.isArray(value) ||
-    value.length > maxLength ||
-    Reflect.ownKeys(value).length !== value.length + 1
-  ) {
-    return false;
-  }
-  for (let index = 0; index < value.length; index++) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
-    if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) return false;
-  }
-  return true;
-}
 
 function isAbortSignal(value: unknown): value is AbortSignal {
   return (
@@ -188,19 +168,6 @@ function isAbortSignal(value: unknown): value is AbortSignal {
     typeof value["aborted"] === "boolean" &&
     typeof value["addEventListener"] === "function" &&
     typeof value["removeEventListener"] === "function"
-  );
-}
-
-function hasExactKeys(value: object, keys: readonly string[]): boolean {
-  const actual = Reflect.ownKeys(value);
-  return (
-    actual.length === keys.length &&
-    keys.every((key) => {
-      const descriptor = Object.getOwnPropertyDescriptor(value, key);
-      return (
-        descriptor !== undefined && descriptor.enumerable && Object.hasOwn(descriptor, "value")
-      );
-    })
   );
 }
 
@@ -367,6 +334,10 @@ function checkedMode(value: unknown): value is CommandApprovalMode {
   return value === "always-ask" || value === "auto-approve" || value === "approve-all";
 }
 
+function invalidSettings(revision: string): SettingsSnapshot {
+  return Object.freeze({ mode: "always-ask", revision, invalid: true });
+}
+
 function settingsSnapshot(value: unknown, execution: CommandExecutionIdentity): SettingsSnapshot {
   if (value === undefined) {
     return Object.freeze({
@@ -382,19 +353,17 @@ function settingsSnapshot(value: unknown, execution: CommandExecutionIdentity): 
         typeof key !== "string" || !["revision", "mode", "reviewer", "criteria"].includes(key),
     )
   ) {
-    return Object.freeze({ mode: "always-ask", revision: execution.configRevision, invalid: true });
+    return invalidSettings(execution.configRevision);
   }
   const revision = value["revision"];
   if (typeof revision !== "string" || revision !== execution.configRevision) {
-    return Object.freeze({ mode: "always-ask", revision: execution.configRevision, invalid: true });
+    return invalidSettings(execution.configRevision);
   }
   const selectedMode = value["mode"];
   if (selectedMode === undefined) {
     return Object.freeze({ mode: "always-ask", revision, invalid: false });
   }
-  if (!checkedMode(selectedMode)) {
-    return Object.freeze({ mode: "always-ask", revision, invalid: true });
-  }
+  if (!checkedMode(selectedMode)) return invalidSettings(revision);
   let reviewer: CommandReviewerSelection | undefined;
   let criteria: CommandReviewCriteria | undefined;
   if (
@@ -406,7 +375,7 @@ function settingsSnapshot(value: unknown, execution: CommandExecutionIdentity): 
       reviewer = normalizeCommandReviewerSelection(value["reviewer"]);
       criteria = normalizeCommandReviewCriteria(value["criteria"]);
     } catch {
-      return Object.freeze({ mode: "always-ask", revision, invalid: true });
+      return invalidSettings(revision);
     }
   }
   return Object.freeze({
@@ -459,13 +428,8 @@ function isReviewContext(value: unknown): value is CommandReviewContext {
 }
 
 function contextSnapshot(value: unknown): ContextSnapshot {
-  if (value === undefined) {
-    return Object.freeze({ value: EMPTY_CONTEXT, available: false, serialized: "unavailable" });
-  }
   try {
-    if (!isReviewContext(value)) {
-      return Object.freeze({ value: EMPTY_CONTEXT, available: false, serialized: "unavailable" });
-    }
+    if (!isReviewContext(value)) return UNAVAILABLE_CONTEXT;
     const snapshot: CommandReviewContext = Object.freeze({
       userRequest: value.userRequest,
       taskObjective: value.taskObjective,
@@ -482,12 +446,10 @@ function contextSnapshot(value: unknown): ContextSnapshot {
       agentRationale: value.agentRationale,
     });
     const serialized = JSON.stringify(snapshot);
-    if (serialized === undefined || Buffer.byteLength(serialized, "utf8") > 48 * 1024) {
-      return Object.freeze({ value: EMPTY_CONTEXT, available: false, serialized: "unavailable" });
-    }
+    if (Buffer.byteLength(serialized, "utf8") > 48 * 1024) return UNAVAILABLE_CONTEXT;
     return Object.freeze({ value: snapshot, available: true, serialized });
   } catch {
-    return Object.freeze({ value: EMPTY_CONTEXT, available: false, serialized: "unavailable" });
+    return UNAVAILABLE_CONTEXT;
   }
 }
 
@@ -591,20 +553,17 @@ function sameDecision(left: CommandReviewBindings, right: CommandReviewBindings)
   );
 }
 
-function deniedForAuthorization(
-  authorization: CurrentCommandAuthorization | undefined,
-): CommandApprovalDenial | undefined {
+function denialFor(
+  authorization: Extract<CurrentCommandAuthorization, { status: "denied" }> | undefined,
+): CommandApprovalDenial {
   if (authorization === undefined) {
     return { status: "denied", reason: "authorization-unavailable" };
   }
-  if (authorization.status === "denied") {
-    return {
-      status: "denied",
-      reason: "hard-policy",
-      explanation: "Current runtime authorization policy denies this action.",
-    };
-  }
-  return undefined;
+  return {
+    status: "denied",
+    reason: "hard-policy",
+    explanation: "Current runtime authorization policy denies this action.",
+  };
 }
 
 export function createCommandApprovalBoundary<T>(ports: CommandApprovalBoundaryPorts<T>): {
@@ -623,11 +582,11 @@ export function createCommandApprovalBoundary<T>(ports: CommandApprovalBoundaryP
   };
 
   const readContext = async (call: CommandApprovalCall): Promise<ContextSnapshot> => {
-    if (call.signal?.aborted) return contextSnapshot(undefined);
+    if (call.signal?.aborted) return UNAVAILABLE_CONTEXT;
     try {
       return contextSnapshot(await ports.readReviewContext(call));
     } catch {
-      return contextSnapshot(undefined);
+      return UNAVAILABLE_CONTEXT;
     }
   };
 
@@ -635,11 +594,7 @@ export function createCommandApprovalBoundary<T>(ports: CommandApprovalBoundaryP
     try {
       return settingsSnapshot(await ports.resolveSettings(call.execution), call.execution);
     } catch {
-      return Object.freeze({
-        mode: "always-ask",
-        revision: call.execution.configRevision,
-        invalid: true,
-      });
+      return invalidSettings(call.execution.configRevision);
     }
   };
 
@@ -652,14 +607,10 @@ export function createCommandApprovalBoundary<T>(ports: CommandApprovalBoundaryP
   ): Promise<CommandApprovalResult<T>> => {
     if (call.signal?.aborted) return { status: "cancelled" };
     const includeContext = source !== "mode";
-    const context = includeContext ? await readContext(call) : contextSnapshot(undefined);
+    const context = includeContext ? await readContext(call) : UNAVAILABLE_CONTEXT;
     if (call.signal?.aborted) return { status: "cancelled" };
     const authorization = await readAuthorization(call, "before-execute");
-    const authorizationError = deniedForAuthorization(authorization);
-    if (authorizationError) return authorizationError;
-    if (authorization === undefined || authorization.status !== "allowed") {
-      return { status: "denied", reason: "authorization-unavailable" };
-    }
+    if (authorization?.status !== "allowed") return denialFor(authorization);
     if (authorization.userApprovalRequired && source !== "user") {
       return askFor(call, settings, "permission-now-requires-user");
     }
@@ -705,11 +656,7 @@ export function createCommandApprovalBoundary<T>(ports: CommandApprovalBoundaryP
     const context = await readContext(call);
     if (call.signal?.aborted) return { status: "cancelled" };
     const authorization = await readAuthorization(call, "before-decision");
-    const authorizationError = deniedForAuthorization(authorization);
-    if (authorizationError) return authorizationError;
-    if (authorization === undefined || authorization.status !== "allowed") {
-      return { status: "denied", reason: "authorization-unavailable" };
-    }
+    if (authorization?.status !== "allowed") return denialFor(authorization);
     const bindings = bindingsFor({ call, settings, authorization, context, includeContext: true });
     const request: CommandUserApprovalRequest = Object.freeze({
       callId: call.callId,
@@ -748,11 +695,7 @@ export function createCommandApprovalBoundary<T>(ports: CommandApprovalBoundaryP
     }
     if (call.signal?.aborted) return { status: "cancelled" };
     const initialAuthorization = await readAuthorization(call, "before-decision");
-    const authorizationError = deniedForAuthorization(initialAuthorization);
-    if (authorizationError) return authorizationError;
-    if (initialAuthorization === undefined || initialAuthorization.status !== "allowed") {
-      return { status: "denied", reason: "authorization-unavailable" };
-    }
+    if (initialAuthorization?.status !== "allowed") return denialFor(initialAuthorization);
     const settings = await readSettings(call);
     if (call.signal?.aborted) return { status: "cancelled" };
     if (initialAuthorization.userApprovalRequired) {
@@ -764,7 +707,7 @@ export function createCommandApprovalBoundary<T>(ports: CommandApprovalBoundaryP
 
     if (settings.mode === "approve-all" || settings.mode === "always-ask") {
       // This omits only per-command review; invoke still refreshes live authorization before effect.
-      const context = contextSnapshot(undefined);
+      const context = UNAVAILABLE_CONTEXT;
       const bindings = bindingsFor({
         call,
         settings,
@@ -781,11 +724,7 @@ export function createCommandApprovalBoundary<T>(ports: CommandApprovalBoundaryP
     const context = await readContext(call);
     if (call.signal?.aborted) return { status: "cancelled" };
     const currentAuthorization = await readAuthorization(call, "before-decision");
-    const currentAuthorizationError = deniedForAuthorization(currentAuthorization);
-    if (currentAuthorizationError) return currentAuthorizationError;
-    if (currentAuthorization === undefined || currentAuthorization.status !== "allowed") {
-      return { status: "denied", reason: "authorization-unavailable" };
-    }
+    if (currentAuthorization?.status !== "allowed") return denialFor(currentAuthorization);
     if (currentAuthorization.userApprovalRequired) {
       return askFor(call, settings, "user-approval-required");
     }

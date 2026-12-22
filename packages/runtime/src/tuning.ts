@@ -88,7 +88,6 @@ export interface RuntimeTuning {
   readonly readMaxBytes?: number;
   readonly searchExcludes?: readonly string[];
   readonly deniedPaths?: readonly string[];
-  /** `permissions.envFiles`: what a dotenv file asks before the file tools open it. */
   readonly envFiles?: EnvFilesMode;
   readonly toolApproval?: readonly string[];
   readonly withholdTools?: readonly string[];
@@ -99,7 +98,7 @@ export interface RuntimeTuning {
   readonly basePrompt?: string;
   readonly personality?: Personality;
   readonly personalityText?: string;
-  /** Adds the invitation to draw ```svg figures to the instructions; set only while SVG figures are drawn. */
+  /** Invites ```svg figures in the instructions; set only while SVG figures are drawn. */
   readonly inviteSvg?: boolean;
   readonly toolIntent?: boolean;
   readonly toolDescriptions?: Readonly<Record<string, string>>;
@@ -208,6 +207,41 @@ function proxySettingValid(value: string): boolean {
   }
 }
 
+function validSetting(key: string, entry: unknown): boolean {
+  if (Object.hasOwn(INTEGER_RANGES, key)) {
+    const [min, max] = INTEGER_RANGES[key as keyof typeof INTEGER_RANGES];
+    return Number.isSafeInteger(entry) && (entry as number) >= min && (entry as number) <= max;
+  }
+  if ((BOOLEANS as readonly string[]).includes(key)) return typeof entry === "boolean";
+  if ((LISTS as readonly string[]).includes(key))
+    return Array.isArray(entry) && entry.every((item) => typeof item === "string");
+  switch (key) {
+    case "envFiles":
+      return (ENV_FILES_MODES as readonly unknown[]).includes(entry);
+    case "sandboxMode":
+      return (SANDBOX_MODES as readonly unknown[]).includes(entry);
+    case "sandboxNetwork":
+      return entry === "allow" || entry === "block";
+    case "pdfPageImages":
+      return (PDF_PAGE_IMAGES as readonly unknown[]).includes(entry);
+    case "networkProxy":
+      return typeof entry === "string" && proxySettingValid(entry);
+    case "todoUsage":
+      return (TODO_USAGES as readonly unknown[]).includes(entry);
+    case "personality":
+      return (PERSONALITIES as readonly unknown[]).includes(entry);
+    case "appendInstructions":
+    case "personalityText":
+      return typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS;
+    case "basePrompt":
+      return typeof entry === "string" && entry !== "";
+    case "toolDescriptions":
+      return entry !== null && typeof entry === "object" && !Array.isArray(entry);
+    default:
+      return false;
+  }
+}
+
 export function parseRuntimeTuning(text: string): RuntimeTuning {
   let value: unknown;
   try {
@@ -219,38 +253,7 @@ export function parseRuntimeTuning(text: string): RuntimeTuning {
     throw new Error("--tuning must be a JSON object");
   const record = value as Record<string, unknown>;
   for (const [key, entry] of Object.entries(record)) {
-    const range = (INTEGER_RANGES as Record<string, readonly [number, number]>)[key];
-    const valid = range
-      ? Number.isSafeInteger(entry) &&
-        (entry as number) >= range[0] &&
-        (entry as number) <= range[1]
-      : (BOOLEANS as readonly string[]).includes(key)
-        ? typeof entry === "boolean"
-        : (LISTS as readonly string[]).includes(key)
-          ? Array.isArray(entry) && entry.every((item) => typeof item === "string")
-          : key === "envFiles"
-            ? (ENV_FILES_MODES as readonly unknown[]).includes(entry)
-            : key === "sandboxMode"
-              ? (SANDBOX_MODES as readonly unknown[]).includes(entry)
-              : key === "sandboxNetwork"
-                ? entry === "allow" || entry === "block"
-                : key === "pdfPageImages"
-                  ? (PDF_PAGE_IMAGES as readonly unknown[]).includes(entry)
-                  : key === "networkProxy"
-                    ? typeof entry === "string" && proxySettingValid(entry)
-                    : key === "todoUsage"
-                      ? (TODO_USAGES as readonly unknown[]).includes(entry)
-                      : key === "personality"
-                        ? (PERSONALITIES as readonly unknown[]).includes(entry)
-                        : key === "appendInstructions" || key === "personalityText"
-                          ? typeof entry === "string" && entry.length <= MAX_APPENDED_INSTRUCTIONS
-                          : key === "basePrompt"
-                            ? typeof entry === "string" && entry !== ""
-                            : key === "toolDescriptions" &&
-                              entry !== null &&
-                              typeof entry === "object" &&
-                              !Array.isArray(entry);
-    if (!valid) throw new Error(`--tuning ${key} is invalid`);
+    if (!validSetting(key, entry)) throw new Error(`--tuning ${key} is invalid`);
   }
   const allow = record["allowTools"] as readonly string[] | undefined;
   if (allow?.some((name) => !(WITHHOLDABLE_TOOLS as readonly string[]).includes(name))) {
@@ -258,7 +261,7 @@ export function parseRuntimeTuning(text: string): RuntimeTuning {
   }
   const pass = record["commandEnvPass"] as readonly string[] | undefined;
   if (pass !== undefined && !passableVariableNames(pass)) {
-    // The safe fallback is the default: commands inherit no variables. A bad list never stops the runtime.
+    // A bad list never stops the runtime; it falls back to inheriting no variables.
     delete record["commandEnvPass"];
     process.stderr.write("--tuning commandEnvPass refused: commands inherit no variables\n");
   }
@@ -266,10 +269,9 @@ export function parseRuntimeTuning(text: string): RuntimeTuning {
 }
 
 export function tuningCommandLimits(tuning: RuntimeTuning): RuntimeCommandLimits | undefined {
-  const limits: { -readonly [K in keyof RuntimeCommandLimits]: number } = {};
-  if (tuning.commandTimeoutSeconds !== undefined)
-    limits.deadlineMs = tuning.commandTimeoutSeconds * 1000;
-  return Object.keys(limits).length === 0 ? undefined : limits;
+  return tuning.commandTimeoutSeconds === undefined
+    ? undefined
+    : { deadlineMs: tuning.commandTimeoutSeconds * 1000 };
 }
 
 export function tuningJobLimits(tuning: RuntimeTuning): Partial<JobLimits> | undefined {

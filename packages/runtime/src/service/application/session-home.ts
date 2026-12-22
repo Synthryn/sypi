@@ -96,7 +96,6 @@ export function chatElsewhere(cwd: string): string {
   return `That chat works in ${cwd}. Open SyPi in that folder to continue it.`;
 }
 
-/** A session context for `identity` carrying the state the journal holds for it. */
 export async function restoredSession(
   ctx: RuntimeContext,
   profile: ProfileDefinition,
@@ -108,9 +107,8 @@ export async function restoredSession(
 }
 
 /**
- * Records where the session works, once, when a window enters it or its first run is admitted; its
- * model and home are untouched. `priv`, set on the first submit, is the submitting connection's own
- * `session.private` policy.
+ * Records where the session works, once; its model and home are untouched. `priv`, set on the
+ * first submit, is the submitting connection's own `session.private` policy.
  */
 export async function recordSessionCwd(
   ctx: RuntimeContext,
@@ -128,7 +126,6 @@ export async function recordSessionCwd(
   session.state = state;
 }
 
-/** Stores the session's model, so the choice survives a restart. */
 export async function setSessionModel(
   ctx: RuntimeContext,
   session: SessionContext,

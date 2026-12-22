@@ -11,11 +11,6 @@ import {
   encodeRpcNotification,
   parseRpcEnvelope,
 } from "../../../../../protocol/src/rpc-envelope.ts";
-import type {
-  ProfileDraftCopyResult,
-  ProfileDraftCreateResult,
-  ProfileDraftSaveResult,
-} from "../../../profiles/drafts/types.ts";
 import { REMOVE } from "../../../profiles/resolve.ts";
 import { profilesAfterWrite } from "../../../profiles/private-store.ts";
 import {
@@ -143,10 +138,7 @@ export async function handleProfileLifecycleRequest(
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid profile identity");
       const before = profileCatalog.listProfiles();
-      const result: ProfileDraftSaveResult = profileCatalog.saveDraft(
-        connectionId,
-        params["profileId"],
-      );
+      const result = profileCatalog.saveDraft(connectionId, params["profileId"]);
       if (result.status === "saved") {
         await persistedProfileChanged();
         ctx.skillSettingsGeneration++;
@@ -294,7 +286,7 @@ export async function handleProfileLifecycleRequest(
       )
         return rpcError(call, -32602, "invalid profile name or starter");
       const before = profileCatalog.listProfiles();
-      const result: ProfileDraftCreateResult = profileCatalog.createProfile(
+      const result = profileCatalog.createProfile(
         randomUUID(),
         params["displayName"],
         params["starter"] === undefined
@@ -340,7 +332,7 @@ export async function handleProfileLifecycleRequest(
       if (!params || !identifier(params["profileId"]) || typeof params["displayName"] !== "string")
         return rpcError(call, -32602, "invalid profile copy request");
       const before = profileCatalog.listProfiles();
-      const result: ProfileDraftCopyResult = profileCatalog.saveDraftAsCopy(
+      const result = profileCatalog.saveDraftAsCopy(
         connectionId,
         params["profileId"],
         randomUUID(),

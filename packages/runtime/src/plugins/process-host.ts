@@ -155,7 +155,7 @@ export class ProcessPluginHost {
   private readonly leases = new Map<string, GenerationLease>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private timerDelay = QUIET_TICK_MS;
-  /** The host's own time: deadlines, receipts, pings and idle windows leave runtime freezes out. */
+  // Deadlines, pings and idle windows leave runtime freezes out.
   private readonly clock = new AwakeClock();
   private ended = false;
   private stopping: Promise<OwnedCommandResult> | undefined;
@@ -167,22 +167,19 @@ export class ProcessPluginHost {
   private readonly done = deferred<OwnedCommandResult>();
   private live: Launch;
   private parking: Deferred<void> | undefined;
-  /** The stopped worker's result while the host is parked. */
   private parked: OwnedCommandResult | undefined;
   private waking: Promise<void> | undefined;
-  /** Calls waiting for the wake, by invocation: a cancel answers them without waiting for it. */
+  // By invocation: a cancel answers without waiting for the wake.
   private readonly wakeWaiters = new Map<string, () => void>();
   private closing = false;
   private lastBusy = 0;
-  /** True while the worker is stopped for idleness and the next call will start it again. */
   get isParked(): boolean {
     return this.parked !== undefined;
   }
-  /** The owned process group's id while the plugin runs. */
   get pid(): number | undefined {
     return this.session.pid;
   }
-  /** Reasons of the package's open keep-alive holds, oldest first, so a stuck one can be found. */
+  /** Oldest first, so a stuck keep-alive hold can be found. */
   holds(): readonly string[] {
     return [...this.core.holds.values()];
   }
@@ -286,10 +283,7 @@ export class ProcessPluginHost {
     );
     return { model, core };
   }
-  /**
-   * Stands a package up from its recorded contributions with no worker: the state a host has
-   * after parking, so the first call or event wakes it.
-   */
+  // The state a host has after parking, so the first call or event wakes it.
   private rest(record: ReviewedRecord): Launch {
     const { model, core } = this.open();
     core.reviewed = record.descriptors;
@@ -302,7 +296,6 @@ export class ProcessPluginHost {
     this.parked = notStartedResult();
     return { model, core, session: notStartedSession() };
   }
-  /** Starts one worker with its own protocol state; a woken package gets a fresh one. */
   private launch(
     env: Readonly<Record<string, string>>,
     reviewed: readonly ContributionDescriptor[] | undefined,
@@ -364,7 +357,7 @@ export class ProcessPluginHost {
     });
     return { model, core, session };
   }
-  /** Deadlines are checked every `BUSY_TICK_MS` while work is in flight and every `QUIET_TICK_MS` otherwise, so an idle host costs one wakeup a second. */
+  // An idle host costs one wakeup a second.
   private arm(delay: number): void {
     if (this.ended || this.parking || this.parked) return;
     clearTimeout(this.timer);
@@ -385,11 +378,10 @@ export class ProcessPluginHost {
   private idleMs(): number {
     return (this.input.idle?.minutes() ?? 0) * 60_000;
   }
-  /** The service's reasons to keep the worker up (loops, open panels, crash recovery) and the package's own holds. */
   private parkBlocked(): boolean {
     return this.core.holds.size > 0 || (this.input.idle?.held() ?? false);
   }
-  /** New work: the next deadline check must not wait out a quiet interval. */
+  // New work must not wait out a quiet interval.
   private wake(): void {
     if (this.timerDelay !== BUSY_TICK_MS) this.arm(BUSY_TICK_MS);
   }
@@ -420,7 +412,6 @@ export class ProcessPluginHost {
       this.fail(error);
     }
   }
-  /** Tells the package that the person stopped the job it registered as stoppable. */
   notifyJobStop(jobId: string): void {
     if (this.core.failed) return;
     this.write({
@@ -429,7 +420,6 @@ export class ProcessPluginHost {
       params: { instanceId: this.input.instance.instanceId, jobId },
     });
   }
-  /** Hands a job's input text to the package that registered it with `takesInput`. */
   notifyJobInput(jobId: string, text: string): void {
     if (this.core.failed) return;
     this.write({
@@ -438,7 +428,7 @@ export class ProcessPluginHost {
       params: { instanceId: this.input.instance.instanceId, jobId, text },
     });
   }
-  /** Tells the package something about its channel; dropped while it cannot take it. */
+  /** Dropped while the package cannot take it. */
   notifyChannel(notice: ChannelNotice): void {
     if (this.core.failed || this.core.fenced) return;
     try {
@@ -454,7 +444,6 @@ export class ProcessPluginHost {
       // Backpressure: the package is not keeping up, and a channel message is not worth failing it for.
     }
   }
-  /** An effect occurrence the package may use for `ms` to answer one channel wake, reply or offer. */
   channelOccurrence(ms: number): string | undefined {
     if (this.core.failed || this.core.fenced || !this.input.effects || !this.input.captureChannel)
       return undefined;
@@ -794,7 +783,6 @@ export class ProcessPluginHost {
     })();
     return this.stopping;
   }
-  /** Asks the package to stop, then makes sure its process tree is gone. */
   private async exitProcess(reason: "drained" | "failed"): Promise<OwnedCommandResult> {
     const request = this.model.shutdown(reason, this.clock.now());
     this.send(request);
@@ -806,7 +794,6 @@ export class ProcessPluginHost {
     this.session.closeInput();
     return this.session.stop();
   }
-  /** The worker was already stopped for idleness; closing the host only has to end it. */
   private finishParked(result: OwnedCommandResult): Promise<OwnedCommandResult> {
     this.input.effects?.closeInstance(this.input.instance.instanceId);
     this.input.events?.lifecycle(this.input.instance, "deactivated");
@@ -814,11 +801,10 @@ export class ProcessPluginHost {
     this.done.resolve(result);
     return Promise.resolve(result);
   }
-  /** Whether the worker is stopped, stopping or still starting after idleness, so a call must wait for its wake. */
   private asleep(): boolean {
     return this.parked !== undefined || this.parking !== undefined || this.waking !== undefined;
   }
-  /** Stops an idle worker without withdrawing the package: registrations stay, the next call wakes it. */
+  // Registrations stay, so the next call wakes the worker.
   private park(): void {
     if (this.asleep() || this.ended || this.closing || this.live.core.fenced) return;
     if (this.live.core.failed || this.busy()) return;
@@ -833,7 +819,6 @@ export class ProcessPluginHost {
       void this.session.stop();
     });
   }
-  /** An observer event arrived for a stopped worker: wake it now, and say so if that fails. */
   private async wakeForEvent(): Promise<void> {
     if (!this.asleep()) return;
     try {
@@ -845,7 +830,7 @@ export class ProcessPluginHost {
       throw error;
     }
   }
-  /** Starts a parked package again; concurrent callers share one start. */
+  // Concurrent callers share one start.
   private resume(): Promise<void> {
     this.waking ??= this.relaunch().finally(() => {
       this.waking = undefined;

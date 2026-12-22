@@ -218,8 +218,7 @@ export async function completeConversationSubmission(
   admitted: AdmittedSubmission,
 ): Promise<void> {
   await settlePrepared(journal, scopeOf(admitted).identity.sessionId);
-  const completed = await journal.conversation.completeSubmission(scopeOf(admitted));
-  if (!completed) return;
+  await journal.conversation.completeSubmission(scopeOf(admitted));
 }
 
 /**

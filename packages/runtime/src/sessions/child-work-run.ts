@@ -119,13 +119,7 @@ export async function executeChild(
     if (family.stopping || entry.controller.signal.aborted)
       outcome = { outcome: "interrupted", text: null, retirement: "quiescent" };
     else {
-      const receipt = await journal.readQueue(entry.admitted.admission.scope);
-      if (!receipt) throw new Error("child queue receipt is unavailable");
-      await journal.transitionQueue({
-        scope: receipt.scope,
-        expectedVersion: receipt.version,
-        state: "running",
-      });
+      await moveQueue(host, entry.admitted, "running");
       try {
         const { roleId } = entry.snapshot.role;
         const chain = host.input.fallbacks?.()?.[roleId] ?? family.config.fallbacks?.[roleId] ?? [];

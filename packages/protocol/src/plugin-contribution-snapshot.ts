@@ -3,7 +3,7 @@ import {
   type PluginSlotSelection,
 } from "./plugin-customization-contract.ts";
 import { oneOf } from "./value-guards.ts";
-import { captureContributionData } from "./plugin-contribution-guards.ts";
+import { captureContributionData, keys, object } from "./plugin-contribution-guards.ts";
 import {
   fitsCapturedEnvelope,
   isCapturedDescriptor,
@@ -29,7 +29,6 @@ import {
 } from "./public-session-methods.ts";
 import { parseControlFrame } from "./session-contract.ts";
 
-// Values only: selected capabilities and attributed IDs are not authentication or authority.
 export type ContributionIdentity = PublicIdentity;
 export interface ContributionCursor {
   readonly streamId: string;
@@ -88,16 +87,8 @@ export interface ContributionSnapshot {
   }[];
 }
 
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-function exact(value: Record<string, unknown>, names: readonly string[]): boolean {
-  return (
-    Object.keys(value).length === names.length && names.every((name) => Object.hasOwn(value, name))
-  );
-}
 function ids(value: unknown, names: readonly string[]): value is Record<string, string> {
-  return object(value) && exact(value, names) && names.every((name) => isPluginHostId(value[name]));
+  return object(value) && keys(value, names) && names.every((name) => isPluginHostId(value[name]));
 }
 function text(value: unknown): value is string {
   return typeof value === "string" && Buffer.byteLength(value, "utf8") <= 65536;
@@ -108,7 +99,7 @@ function identity(value: unknown): value is ContributionIdentity {
 function cursor(value: unknown): value is ContributionCursor {
   return (
     object(value) &&
-    exact(value, ["streamId", "sequence"]) &&
+    keys(value, ["streamId", "sequence"]) &&
     isPluginHostId(value["streamId"]) &&
     typeof value["sequence"] === "string" &&
     value["sequence"].length <= 128 &&
@@ -124,7 +115,7 @@ function execution(value: unknown): value is PublicExecution {
 function target(value: unknown): value is PublicView["target"] {
   return (
     object(value) &&
-    exact(value, ["identity", "operationId"]) &&
+    keys(value, ["identity", "operationId"]) &&
     identity(value["identity"]) &&
     isPluginHostId(value["operationId"])
   );
@@ -134,9 +125,9 @@ function validMode(mode: ContributionMode): ContributionMode | undefined {
   const value = captureContributionData(mode);
   if (
     !object(value) ||
-    !exact(value, ["protocol", "features", "interactions", "limits"]) ||
+    !keys(value, ["protocol", "features", "interactions", "limits"]) ||
     !object(value["protocol"]) ||
-    !exact(value["protocol"], ["major", "minor"]) ||
+    !keys(value["protocol"], ["major", "minor"]) ||
     value["protocol"]["major"] !== 1 ||
     (value["protocol"]["minor"] !== 0 && value["protocol"]["minor"] !== 1) ||
     !Array.isArray(value["features"]) ||
@@ -165,7 +156,7 @@ function validMode(mode: ContributionMode): ContributionMode | undefined {
 function record(value: unknown, mode: ContributionMode): value is ContributionRecord {
   return (
     object(value) &&
-    exact(value, ["key", "package", "registrationId", "revision", "state", "descriptor"]) &&
+    keys(value, ["key", "package", "registrationId", "revision", "state", "descriptor"]) &&
     key(value["key"]) &&
     isPluginHostPackage(value["package"]) &&
     isPluginHostId(value["registrationId"]) &&
@@ -180,7 +171,7 @@ function record(value: unknown, mode: ContributionMode): value is ContributionRe
 function view(value: unknown): value is PublicView {
   if (
     !object(value) ||
-    !exact(value, [
+    !keys(value, [
       "target",
       "scope",
       "execution",
@@ -198,7 +189,7 @@ function view(value: unknown): value is PublicView {
     !value["requiredInteractions"].every(isPublicClientInteraction) ||
     new Set(value["requiredInteractions"]).size !== value["requiredInteractions"].length ||
     !object(value["fallback"]) ||
-    !exact(value["fallback"], ["kind", "text"]) ||
+    !keys(value["fallback"], ["kind", "text"]) ||
     value["fallback"]["kind"] !== "text" ||
     !text(value["fallback"]["text"])
   )
@@ -224,14 +215,14 @@ function delivery(value: unknown): value is ContributionDelivery {
   if (!object(value)) return false;
   if (value["kind"] === "notification")
     return (
-      exact(value, ["kind", "target", "execution", "key", "severity", "text"]) &&
+      keys(value, ["kind", "target", "execution", "key", "severity", "text"]) &&
       ((target(value["target"]) && execution(value["execution"])) ||
         (object(value["target"]) &&
-          exact(value["target"], ["identity", "operationId"]) &&
+          keys(value["target"], ["identity", "operationId"]) &&
           identity(value["target"]["identity"]) &&
           value["target"]["operationId"] === null &&
           object(value["execution"]) &&
-          exact(value["execution"], ["profileId", "runId", "generation", "configRevision"]) &&
+          keys(value["execution"], ["profileId", "runId", "generation", "configRevision"]) &&
           value["execution"]["runId"] === null &&
           isPluginHostId(value["execution"]["profileId"]) &&
           isPluginHostId(value["execution"]["generation"]) &&
@@ -244,11 +235,11 @@ function delivery(value: unknown): value is ContributionDelivery {
   const nodes = nodeMap(value["view"].root);
   switch (value["kind"]) {
     case "panel":
-      return exact(value, ["kind", "view"]);
+      return keys(value, ["kind", "view"]);
     case "form": {
       const fields = value["fieldNodeIds"];
       return (
-        exact(value, ["kind", "view", "fieldNodeIds", "submitNodeId"]) &&
+        keys(value, ["kind", "view", "fieldNodeIds", "submitNodeId"]) &&
         Array.isArray(fields) &&
         fields.length > 0 &&
         fields.length <= 16 &&
@@ -261,7 +252,7 @@ function delivery(value: unknown): value is ContributionDelivery {
     }
     case "choices":
       return (
-        exact(value, ["kind", "view", "choiceNodeId"]) &&
+        keys(value, ["kind", "view", "choiceNodeId"]) &&
         isPluginHostId(value["choiceNodeId"]) &&
         nodes.get(value["choiceNodeId"])?.kind === "choice"
       );
@@ -282,12 +273,8 @@ function captured<T>(
     : undefined;
 }
 
-function captureContributionCursor(input: unknown): ContributionCursor | undefined {
-  const value = captureContributionData(input);
-  return cursor(value) ? value : undefined;
-}
 export function isContributionCursor(input: unknown): input is ContributionCursor {
-  return captureContributionCursor(input) !== undefined;
+  return cursor(captureContributionData(input));
 }
 export function captureContributionRecord(
   input: unknown,
@@ -319,7 +306,7 @@ export function isContributionDelivery(
 function snapshot(value: unknown, mode: ContributionMode): value is ContributionSnapshot {
   if (
     !object(value) ||
-    !exact(value, [
+    !keys(value, [
       "identity",
       "cursor",
       "registryRevision",
@@ -379,7 +366,7 @@ function snapshot(value: unknown, mode: ContributionMode): value is Contribution
   return value["deliveries"].every((item) => {
     if (
       !object(item) ||
-      !exact(item, ["deliveryId", "delivery"]) ||
+      !keys(item, ["deliveryId", "delivery"]) ||
       !isPluginHostId(item["deliveryId"]) ||
       deliveryIds.has(item["deliveryId"]) ||
       !delivery(item["delivery"])

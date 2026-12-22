@@ -100,8 +100,7 @@ export function parsePluginSettings(value: unknown): readonly PluginSettingField
   const parsed: PluginSettingField[] = [];
   for (const item of value) {
     if (!isRecord(item)) return undefined;
-    const f = item;
-    const kind = f["kind"];
+    const kind = item["kind"];
     const extra =
       kind === "integer"
         ? ["min", "max"]
@@ -114,8 +113,8 @@ export function parsePluginSettings(value: unknown): readonly PluginSettingField
               : undefined;
     if (extra === undefined) return undefined;
     const allowed = ["id", "kind", "label", "help", "sensitive", "default", ...extra];
-    if (!Object.keys(f).every((key) => allowed.includes(key))) return undefined;
-    const { id, label, help, sensitive } = f;
+    if (!Object.keys(item).every((key) => allowed.includes(key))) return undefined;
+    const { id, label, help, sensitive } = item;
     if (
       typeof id !== "string" ||
       !ID.test(id) ||
@@ -134,7 +133,7 @@ export function parsePluginSettings(value: unknown): readonly PluginSettingField
     };
     let field: PluginSettingField;
     if (kind === "integer") {
-      const { min, max } = f;
+      const { min, max } = item;
       if (
         typeof min !== "number" ||
         typeof max !== "number" ||
@@ -145,7 +144,7 @@ export function parsePluginSettings(value: unknown): readonly PluginSettingField
         return undefined;
       field = { ...base, kind, min, max };
     } else if (kind === "choice") {
-      const choices = f["choices"];
+      const choices = item["choices"];
       if (
         !Array.isArray(choices) ||
         choices.length < 2 ||
@@ -156,7 +155,7 @@ export function parsePluginSettings(value: unknown): readonly PluginSettingField
         return undefined;
       field = { ...base, kind, choices: choices };
     } else if (kind === "text") {
-      const maxLength = f["maxLength"];
+      const maxLength = item["maxLength"];
       if (
         maxLength !== undefined &&
         (typeof maxLength !== "number" ||
@@ -175,17 +174,18 @@ export function parsePluginSettings(value: unknown): readonly PluginSettingField
     } else {
       return undefined;
     }
-    const d = f["default"];
-    if (d !== undefined) {
+    const preset = item["default"];
+    if (preset !== undefined) {
       if (field.kind === "boolean") {
-        if (typeof d !== "boolean") return undefined;
-        field = { ...field, default: d };
+        if (typeof preset !== "boolean") return undefined;
+        field = { ...field, default: preset };
       } else if (field.kind === "integer") {
-        if (typeof d !== "number" || !coercePluginSetting(field, String(d)).ok) return undefined;
-        field = { ...field, default: d };
+        if (typeof preset !== "number" || !coercePluginSetting(field, String(preset)).ok)
+          return undefined;
+        field = { ...field, default: preset };
       } else {
-        if (typeof d !== "string" || !coercePluginSetting(field, d).ok) return undefined;
-        field = { ...field, default: d };
+        if (typeof preset !== "string" || !coercePluginSetting(field, preset).ok) return undefined;
+        field = { ...field, default: preset };
       }
     }
     parsed.push(field);

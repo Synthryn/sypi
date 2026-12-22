@@ -106,10 +106,10 @@ async function openAddedRoots(
 
 /**
  * The managed file tools for the workspace root plus the roots added to the workspace. A relative path
- * means the workspace root as before; an absolute path must lie inside one added root and is then
- * handled by that root's own tools, so each root gets the very same symlink, identity, grant and
- * revision checks as the workspace (an added root takes the workspace's root-wide grants). An
- * absolute path inside no root is denied like any path the policy does not cover.
+ * means the workspace root; an absolute path must lie inside one added root and is handled by that
+ * root's own tools, so each root gets the same symlink, identity, grant and revision checks as the
+ * workspace (an added root takes the workspace's root-wide grants). An absolute path inside no root is
+ * denied like any path the policy does not cover.
  */
 export async function createRootedFileTools(
   input: ManagedFileToolsInput & { readonly directories: readonly string[] },

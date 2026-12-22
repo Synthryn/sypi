@@ -56,21 +56,12 @@ export class McpCredentials {
   }
   #record(profileId: string, server: McpServerSetting) {
     if (server.transport.kind !== "remote") return undefined;
-    const binding = this.#binding(profileId, server);
-    const record = this.#store
-      .records()
-      .find(
-        (entry) =>
-          entry.binding.provider === "mcp" &&
-          entry.binding.accountId === binding.accountId &&
-          entry.binding.optionsJson === binding.optionsJson,
-      );
+    const record = this.#storedRecord(this.#binding(profileId, server));
     if (!record) return undefined;
     if (record.secret.type !== "api-key") throw new Error("Invalid MCP credential type");
     return {
       revision: record.revision,
       secret: record.secret.apiKey,
-      origin: new URL(server.transport.url).origin,
     };
   }
   read(profileId: string, server: McpServerSetting): McpCredential | undefined {
@@ -84,7 +75,7 @@ export class McpCredentials {
       revisions.push(record.revision);
     }
     for (const name of server.transport.headers ?? []) {
-      const stored = this.#headerRecord(this.#headerBinding(profileId, server, name));
+      const stored = this.#storedRecord(this.#headerBinding(profileId, server, name));
       if (!stored) continue;
       if (stored.secret.type !== "api-key") throw new Error("Invalid MCP credential type");
       headers[name] = stored.secret.apiKey;
@@ -135,7 +126,7 @@ export class McpCredentials {
       optionsJson,
     };
   }
-  #envRecord(binding: CredentialBinding) {
+  #storedRecord(binding: CredentialBinding) {
     return this.#store
       .records()
       .find(
@@ -150,7 +141,7 @@ export class McpCredentials {
     if (server.transport.kind !== "stdio") return {};
     const values: Record<string, string> = Object.create(null);
     for (const name of server.transport.env ?? []) {
-      const record = this.#envRecord(this.#envBinding(profileId, server.id, name));
+      const record = this.#storedRecord(this.#envBinding(profileId, server.id, name));
       if (!record) continue;
       if (record.secret.type !== "api-key") throw new Error("Invalid MCP credential type");
       values[name] = record.secret.apiKey;
@@ -158,7 +149,7 @@ export class McpCredentials {
     return Object.freeze(values);
   }
   hasEnv(profileId: string, server: McpServerSetting, name: string): boolean {
-    return this.#envRecord(this.#envBinding(profileId, server.id, name)) !== undefined;
+    return this.#storedRecord(this.#envBinding(profileId, server.id, name)) !== undefined;
   }
   setEnv(profileId: string, server: McpServerSetting, name: string, value: string): void {
     if (server.transport.kind !== "stdio" || !server.transport.env?.includes(name))
@@ -177,7 +168,7 @@ export class McpCredentials {
           : []
         : [name];
     for (const each of names) {
-      const record = this.#envRecord(this.#envBinding(profileId, server.id, each));
+      const record = this.#storedRecord(this.#envBinding(profileId, server.id, each));
       if (record) this.#store.logout(record.id);
     }
   }
@@ -199,13 +190,10 @@ export class McpCredentials {
       optionsJson,
     };
   }
-  #headerRecord(binding: CredentialBinding) {
-    return this.#envRecord(binding);
-  }
   hasHeader(profileId: string, server: McpServerSetting, name: string): boolean {
     return (
       server.transport.kind === "remote" &&
-      this.#headerRecord(this.#headerBinding(profileId, server, name)) !== undefined
+      this.#storedRecord(this.#headerBinding(profileId, server, name)) !== undefined
     );
   }
   setHeader(profileId: string, server: McpServerSetting, name: string, value: string): void {
@@ -220,7 +208,7 @@ export class McpCredentials {
   clearHeaders(profileId: string, server: McpServerSetting, name?: string): void {
     if (server.transport.kind !== "remote") return;
     for (const each of name === undefined ? (server.transport.headers ?? []) : [name]) {
-      const record = this.#headerRecord(this.#headerBinding(profileId, server, each));
+      const record = this.#storedRecord(this.#headerBinding(profileId, server, each));
       if (record) this.#store.logout(record.id);
     }
   }

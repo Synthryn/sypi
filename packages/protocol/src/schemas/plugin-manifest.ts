@@ -1,6 +1,5 @@
 import type { ContributionDescriptor } from "../plugin-contribution-contract.ts";
 import type { PluginSettingField } from "./plugin-settings.ts";
-/** Reviewed declarative package contract. Executable contributions bind exact descriptors. */
 export interface PluginManifestIdentity {
   readonly origin: string;
   readonly id: string;
@@ -232,7 +231,6 @@ export interface PluginManifestClientSurfaces {
   readonly terminals: readonly PluginClientTerminal[];
 }
 
-/** The two presentations of the client a package's UI may be drawn in. */
 export const PLUGIN_UI_MODES = ["full", "minimal", "zen"] as const;
 export type PluginUiMode = (typeof PLUGIN_UI_MODES)[number];
 
@@ -255,7 +253,7 @@ export interface PluginManifest {
     readonly surfaces: readonly string[];
     readonly richRenderers?: readonly "table"[];
     readonly layouts?: readonly Extract<ContributionDescriptor, { kind: "layout" }>[];
-    /** The presentations the package's UI is drawn in; absent means both. Host-drawn (portable) UI needs no author work in either. */
+    /** The presentations the package's UI is drawn in; absent means all of them. Host-drawn (portable) UI needs no author work. */
     readonly modes?: readonly PluginUiMode[];
   };
   readonly state: {

@@ -21,7 +21,6 @@ function object(value: ControlValue | undefined): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Private bridge for an explicitly captured generation, not activation or an authority grant. */
 export class ModernToolCatalogue {
   readonly #generation: ModernHttpGeneration;
   readonly #scope: ModernToolScope;

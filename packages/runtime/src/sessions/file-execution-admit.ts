@@ -109,19 +109,18 @@ export function executeAdmission(
               scope: admission.scope,
               journal: ctx.journal,
             });
+      const authorityLapsed = (): boolean =>
+        frozen !== undefined &&
+        frozen.skills.length > 0 &&
+        ctx.grants !== undefined &&
+        (!frozen.grantAuthority || !ctx.grants.current(execution.profileId, frozen.grantAuthority));
       const capturedSkills: CapturedSkillInstructions = frozen
         ? {
             status: frozen.skillStatus,
             skills: frozen.skills,
             hasCurrentAuthority: () => {
               try {
-                if (
-                  frozen.skills.length > 0 &&
-                  ctx.grants &&
-                  (!frozen.grantAuthority ||
-                    !ctx.grants.current(execution.profileId, frozen.grantAuthority))
-                )
-                  return false;
+                if (authorityLapsed()) return false;
                 for (const skill of frozen.skills) {
                   const revoked: unknown = ctx.owner.isRevokedNow(skill.source.grantId);
                   if (revoked !== false) return false;
@@ -138,13 +137,7 @@ export function executeAdmission(
                   const revokedNow: unknown = ctx.owner.isRevokedNow(skill.source.grantId);
                   if (revoked !== false || revokedNow !== false) return false;
                 }
-                if (
-                  frozen.skills.length > 0 &&
-                  ctx.grants &&
-                  (!frozen.grantAuthority ||
-                    !ctx.grants.current(execution.profileId, frozen.grantAuthority))
-                )
-                  return false;
+                if (authorityLapsed()) return false;
                 return frozen.skillStatus === "ready";
               } catch {
                 return false;
@@ -187,7 +180,11 @@ export function executeAdmission(
               directoryIdentity: skill.source.directoryIdentity,
             }))
           : [];
-      const addressServices = runToolsFor(ctx.journal)?.addresses;
+      const runTools = runToolsFor(ctx.journal);
+      const addressServices = runTools?.addresses;
+      // Only a run the person is talking to may put a question to them: not a child agent, not a
+      // pre-approved unattended run.
+      const attended = admission.receipt.queue?.enqueue.child === undefined && listed === undefined;
       let hasWriteTool = false;
       const addressRun = addressServices?.runtime
         ? addressRunFor({
@@ -208,7 +205,7 @@ export function executeAdmission(
             ),
             ruleFiles: Promise.resolve(ruleFiles),
             writeTool: () => hasWriteTool,
-            attended: admission.receipt.queue?.enqueue.child === undefined && listed === undefined,
+            attended,
             ...(ctx.grants && frozen?.grantAuthority
               ? {
                   consent: {
@@ -220,9 +217,6 @@ export function executeAdmission(
               : {}),
           })
         : undefined;
-      const runTools = runToolsFor(ctx.journal);
-      // Only a run the person is talking to may put a question to them.
-      const attended = admission.receipt.queue?.enqueue.child === undefined && listed === undefined;
       const envFiles = createEnvFileGate(
         attended && runTools
           ? {
@@ -261,12 +255,7 @@ export function executeAdmission(
           : {}),
         skillSources,
         ...(originalStore === undefined ? {} : { originalStore }),
-        // Only a run the person is talking to may ask them questions: not a child agent, not a
-        // pre-approved unattended run.
-        askUser:
-          admission.receipt.queue?.enqueue.child === undefined &&
-          listed === undefined &&
-          runToolsFor(ctx.journal)?.asks.settings.enabled === true,
+        askUser: attended && runTools?.asks.settings.enabled === true,
         // The run's view of meta addresses, fixed now: a setting changed later does not reach it.
         ...(addressRun && addressServices?.runtime
           ? { addresses: { runtime: addressServices.runtime, run: addressRun } }

@@ -47,7 +47,7 @@ export function editorState(value: unknown, profileId?: string): PrivateProfileE
         !["invalid-sidebar", "unsupported-sidebar-version"].includes(String(sidebar["reason"])))
   )
     throw new Error("private runtime returned invalid profile editor state");
-  // Funnel kept: the envelope is checked above; the nested sidebar and guard are checked by helpers that return a status, not a predicate.
+  // The envelope is checked above; the nested sidebar and guard are checked by helpers that return a status, not a predicate.
   return checkedAs<PrivateProfileEditorState>(state);
 }
 
@@ -94,7 +94,7 @@ export function installProfileViews(ctx: PeerContext): void {
         cacheView(view);
         if (view["profiles"] !== undefined) updateProfiles(view["profiles"]);
       } else if (status === "invalid") ctx.views.delete(profileId);
-      // Funnel kept: `result` is checked against the status/reason table above, not field by field.
+      // `result` is checked against the status/reason table above, not field by field.
       return checkedAs<GuardedReply<ControlObject>>({
         result,
         ...(view === undefined ? {} : { view }),

@@ -256,9 +256,13 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         standIn.modelReference,
         ctx.providers,
       );
-    const windowOf = (model: string) => ctx.accounts.supportedWindow(model);
     const selectedProvider = standInProvider
-      ? withRequestTuning(standInProvider, ctx.requestTuning, windowOf, serviceTier)
+      ? withRequestTuning(
+          standInProvider,
+          ctx.requestTuning,
+          (model) => ctx.accounts.supportedWindow(model),
+          serviceTier,
+        )
       : rolled;
     // A bound vision model that is gone must not hand the images to a model that cannot read them.
     const roleGone =
@@ -955,34 +959,20 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       observed.detail,
     );
     await ctx.refreshAssistantWindow(current);
-    if (!saved) {
-      ctx.finishTurn(
-        current,
-        admitted,
-        actualExecution,
-        interrupted ? "cancelled" : "failed",
-        text,
-        sendFrame,
-        connectionId,
-        interrupted && !stopped,
-      );
-      return;
-    }
     ctx.finishTurn(
       current,
       admitted,
       actualExecution,
-      interrupted ? "cancelled" : status === "completed" ? "completed" : "failed",
+      interrupted ? "cancelled" : saved && status === "completed" ? "completed" : "failed",
       text,
       sendFrame,
       connectionId,
       interrupted && !stopped,
     );
-    if (backgroundWoken && status === "completed")
+    if (saved && backgroundWoken && status === "completed")
       void wakeSession(ctx, sessionKey, current.profile.id, CHILD_WAKE_PROMPT).catch(
         () => undefined,
       );
-    return;
   }
 
   const packageSubmissions = new Map<

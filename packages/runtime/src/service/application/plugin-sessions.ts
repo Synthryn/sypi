@@ -176,7 +176,6 @@ export function installPluginSessions(ctx: RuntimeContext): void {
     );
   };
   ctx.copyPluginGrants = copyPluginGrants;
-  /** Applies a provider binding (and its controls) to the connection's draft of the profile. */
   const applyBinding = (
     connectionId: string,
     profileId: string,

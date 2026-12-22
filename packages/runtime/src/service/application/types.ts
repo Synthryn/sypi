@@ -237,7 +237,6 @@ export interface PrivateRuntimeSnapshot {
   /** The session's background jobs, which no event frame replays once a snapshot has passed them. */
   readonly jobs?: readonly ControlValue[];
   readonly profile: { readonly id: string; readonly label: string };
-  /** The selected session: its own id, and the profile it runs under. */
   /** The selected session; `model` is its own choice over the profile's binding, when it has one. */
   readonly session: {
     readonly id: string;
@@ -250,7 +249,7 @@ export interface PrivateRuntimeSnapshot {
   readonly transcript: readonly {
     readonly id: string;
     readonly kind: "assistant" | "user" | "tool" | "system";
-    /** `running` only for a user shell command still producing output. */
+    /** `running` is a tool call or user shell command still in flight. */
     readonly status: "completed" | "failed" | "cancelled" | "unknown" | "running";
     readonly title: string;
     readonly content: string;

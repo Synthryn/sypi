@@ -57,7 +57,6 @@ export type ClientTurnUsageCall = (
   readonly firstTokenAtMs?: number;
 };
 
-/** The clock readings of one provider call, recorded beside its usage. */
 export interface RequestTiming {
   readonly startedAtMs: number;
   readonly firstTokenAtMs?: number;

@@ -191,7 +191,7 @@ function exactKeys(
   );
 }
 
-function checkedScope(scope: unknown): ConversationScope {
+export function prepareConversationScope(scope: unknown): ConversationScope {
   if (
     !exactKeys(scope, ["identity", "clientId", "submissionId", "profileId"]) ||
     !exactKeys(scope["identity"], ["runtimeId", "historyId", "sessionId"])
@@ -215,10 +215,6 @@ function checkedScope(scope: unknown): ConversationScope {
     profileId: scope["profileId"],
     submissionId: scope["submissionId"],
   };
-}
-
-export function prepareConversationScope(scope: unknown): ConversationScope {
-  return checkedScope(scope);
 }
 
 function encodeValue(value: ControlValue, label: string): string {
@@ -253,7 +249,7 @@ export function prepareConversationWrite(input: ConversationRecordInput): Conver
   ) {
     throw new TypeError("conversation record has unsupported fields");
   }
-  const scope = checkedScope({
+  const scope = prepareConversationScope({
     identity: input.identity,
     clientId: input.clientId,
     profileId: input.profileId,
@@ -310,7 +306,7 @@ export function prepareConversationWrite(input: ConversationRecordInput): Conver
     accountBindingId,
     opaque: opaqueJson === null ? null : JSON.parse(opaqueJson),
   });
-  if (combined === undefined || Buffer.byteLength(combined) > MAX_RECORD_BYTES) {
+  if (Buffer.byteLength(combined) > MAX_RECORD_BYTES) {
     throw new RangeError("conversation record exceeds its byte limit");
   }
   return {
@@ -343,7 +339,7 @@ export function prepareConversationCut(input: ConversationRequestCutInput): Conv
   ) {
     throw new TypeError("conversation request cut has unsupported fields");
   }
-  const scope = checkedScope({
+  const scope = prepareConversationScope({
     identity: input.identity,
     clientId: input.clientId,
     profileId: input.profileId,
@@ -371,7 +367,7 @@ export function prepareConversationCutRead(
   if (!exactKeys(input, ["identity", "clientId", "submissionId", "profileId", "requestId"])) {
     throw new TypeError("conversation request cut identity is invalid");
   }
-  const scope = checkedScope({
+  const scope = prepareConversationScope({
     identity: input.identity,
     clientId: input.clientId,
     profileId: input.profileId,

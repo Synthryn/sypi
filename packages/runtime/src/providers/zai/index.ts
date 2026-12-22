@@ -1,6 +1,5 @@
 import { defineNativeProvider } from "../_shared/native-provider.ts";
 
-/** Z.AI's GLM Coding Plan over its Anthropic-compatible endpoint. */
 export const zaiAnthropicProvider = defineNativeProvider({
   id: "zai-anthropic",
   label: "Z.AI Coding Plan (Anthropic-compatible)",

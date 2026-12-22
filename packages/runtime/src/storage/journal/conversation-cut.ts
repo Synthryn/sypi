@@ -26,7 +26,7 @@ import {
   mapConversationRecord,
 } from "./conversation-records.ts";
 import { type Database, type RawConversationCut, type RawConversationRecord } from "./types.ts";
-import { conflict, findSubmission, transaction, validSequence } from "./events.ts";
+import { conflict, findSubmission, transaction, validIdentifier, validSequence } from "./events.ts";
 
 export function readConversationCut(
   database: Database,
@@ -114,18 +114,9 @@ export function captureConversationCut(
   return transaction(database, () => {
     assertConversationScope(request.scope);
     if (
-      typeof request.requestId !== "string" ||
-      request.requestId.length === 0 ||
-      request.requestId.length > 256 ||
-      request.requestId.includes("\0") ||
-      typeof request.providerId !== "string" ||
-      request.providerId.length === 0 ||
-      request.providerId.length > 256 ||
-      request.providerId.includes("\0") ||
-      typeof request.accountBindingId !== "string" ||
-      request.accountBindingId.length === 0 ||
-      request.accountBindingId.length > 256 ||
-      request.accountBindingId.includes("\0")
+      !validIdentifier(request.requestId) ||
+      !validIdentifier(request.providerId) ||
+      !validIdentifier(request.accountBindingId)
     ) {
       throw new TypeError("conversation request cut identity is invalid");
     }
@@ -355,9 +346,8 @@ export function captureConversationCut(
     ) {
       throw new Error("conversation request cut has no submitted user message");
     }
-    const totalBytes = sizes.bytes;
     // Oversized preparation is ephemeral: never persist or dispatch an over-limit cut.
-    if (recordRows.length > MAX_CONVERSATION_RECORDS || totalBytes > MAX_CONVERSATION_BYTES) {
+    if (recordRows.length > MAX_CONVERSATION_RECORDS || sizes.bytes > MAX_CONVERSATION_BYTES) {
       return {
         scope: request.scope,
         requestId: request.requestId,

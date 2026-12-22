@@ -45,11 +45,11 @@ function checkedQuery(value: unknown): Buffer {
   return bytes;
 }
 
-function checkedRange(range: FileReadRange): FileReadRange {
-  if (range === null || typeof range !== "object") {
+export function validateFileSearchRange(value: unknown): FileReadRange {
+  if (value === null || typeof value !== "object") {
     throw new TypeError("file search requires an explicit byte range");
   }
-  const { offset, length } = range;
+  const { offset, length } = value as FileReadRange;
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new RangeError("file search offset must be a non-negative safe integer");
   }
@@ -62,7 +62,7 @@ function checkedRange(range: FileReadRange): FileReadRange {
   return { offset, length };
 }
 
-function checkedMaxResults(value: unknown): number {
+export function validateFileSearchResultLimit(value: unknown): number {
   if (
     typeof value !== "number" ||
     !Number.isSafeInteger(value) ||
@@ -78,14 +78,6 @@ function checkedMaxResults(value: unknown): number {
 
 export function validateFileSearchQuery(value: unknown): void {
   checkedQuery(value);
-}
-
-export function validateFileSearchRange(value: unknown): FileReadRange {
-  return checkedRange(value as FileReadRange);
-}
-
-export function validateFileSearchResultLimit(value: unknown): number {
-  return checkedMaxResults(value);
 }
 
 function appendMatches(
@@ -119,8 +111,8 @@ export async function searchFileRange(
   signal?: AbortSignal,
 ): Promise<FileSearchResult> {
   const queryBytes = checkedQuery(query);
-  const { offset, length } = checkedRange(range);
-  checkedMaxResults(maxResults);
+  const { offset, length } = validateFileSearchRange(range);
+  validateFileSearchResultLimit(maxResults);
   signal?.throwIfAborted();
 
   const matches: number[] = [];
@@ -244,8 +236,8 @@ export async function searchFileText(
   signal?: AbortSignal,
 ): Promise<FileSearchResult & { readonly lines: readonly SearchLine[] }> {
   checkedQuery(query);
-  const { offset, length } = checkedRange(range);
-  checkedMaxResults(maxResults);
+  const { offset, length } = validateFileSearchRange(range);
+  validateFileSearchResultLimit(maxResults);
   const source = mode.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
   const pattern = new RegExp(source, `gu${mode.caseInsensitive ? "i" : ""}`);
 

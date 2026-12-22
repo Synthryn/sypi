@@ -146,7 +146,7 @@ function summarize(
   };
 }
 
-/** Compute a bounded, pure disclosure projection; never loads code or grants authority. */
+/** Pure projection for disclosure; loads no code and grants no authority. */
 export function projectStaticPluginImpact(
   input: StaticPluginImpactInput,
 ): StaticPluginImpactResult {

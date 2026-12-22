@@ -5,12 +5,8 @@ import { isIP } from "node:net";
 import { checkedNetworkAddress, type NetworkResolver } from "../../network-address.ts";
 import { proxyFor, TunnelAgent } from "../../network-proxy.ts";
 
-/**
- * Bounded HTTPS reader for index metadata. Every hop (initial URL and each redirect) is
- * revalidated: https only, default port, no credentials, no IP literals, every DNS answer
- * public, and the connection pinned to the validated address. Bodies are streamed under a
- * byte budget; nothing is written to disk and nothing fetched is ever executed.
- */
+// Every hop, redirects included, is revalidated: https on the default port, no credentials or IP
+// literals, only public DNS answers, and the connection pinned to the validated address.
 interface SafeFetchResponseHead {
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
@@ -73,7 +69,7 @@ const DEFAULT_REDIRECTS = 3;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_URL_LENGTH = 2_048;
 
-/** Validate a candidate URL syntactically; DNS validation happens per connection. */
+/** Syntax checks only; DNS validation happens per connection. */
 export function validatePublicHttpsUrl(value: string): URL {
   if (value.length > MAX_URL_LENGTH) throw new SafeFetchError("url-too-long");
   let url: URL;
@@ -98,7 +94,6 @@ export function validatePublicHttpsUrl(value: string): URL {
 
 export interface SafeFetcher {
   fetchBytes(url: string, request: SafeFetchRequest): Promise<SafeFetchBytes>;
-  /** Hash and discard: artifact bytes are verified, never stored or mirrored. */
   digest(url: string, request: SafeFetchRequest): Promise<SafeFetchDigest>;
 }
 

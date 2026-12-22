@@ -217,7 +217,6 @@ export function parseModelThresholds(text: string): Readonly<Record<string, numb
     : undefined;
 }
 
-/** The warning percent for `model`: its own entry, else the profile's `warningThreshold`. */
 export const warningThresholdFor = (settings: ContextSettings, model: string): number => {
   const own = parseModelThresholds(settings.modelThresholds);
   return own !== undefined && Object.hasOwn(own, model)

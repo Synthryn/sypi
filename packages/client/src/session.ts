@@ -1,7 +1,6 @@
 import type { RuntimeClientSnapshot } from "./snapshot.ts";
-import { decodeEventEnvelope, isActivity } from "../../protocol/src/event-decode.ts";
+import { decodeEventEnvelope, isActivity, sameIdentity } from "../../protocol/src/event-decode.ts";
 import { replayEventProjection } from "../../protocol/src/event-projection.ts";
-import { type EventHistoryIdentity, type ReplayResult } from "../../protocol/src/event-contract.ts";
 import { applyActivity, EMPTY_RUN_ACTIVITY, type RunActivityView } from "./run-activity.ts";
 
 type ClientSessionResult =
@@ -15,20 +14,6 @@ type RuntimeData = Pick<
 type ResyncRequest = (reason: string) => void;
 type SnapshotSink = (snapshot: RuntimeClientSnapshot) => void;
 type ActivitySink = (activity: RunActivityView) => void;
-
-function sameIdentity(left: EventHistoryIdentity, right: EventHistoryIdentity): boolean {
-  return (
-    left.runtimeId === right.runtimeId &&
-    left.historyId === right.historyId &&
-    left.sessionId === right.sessionId
-  );
-}
-
-function failure(
-  result: Exclude<ReplayResult, { status: "applied" }>,
-): Extract<ClientSessionResult, { status: "resync-required" }> {
-  return { status: "resync-required", reason: result.reason };
-}
 
 /** Projects runtime history into the UI; it has no command submission or authority surface. */
 export function createClientSession(
@@ -89,14 +74,6 @@ export function createClientSession(
     return { status: "resync-required", reason };
   };
 
-  const handleFailure = (
-    result: Exclude<ReplayResult, { status: "applied" }>,
-  ): ClientSessionResult => {
-    const update = failure(result);
-    requestResync(update.reason);
-    return update;
-  };
-
   return {
     get snapshot(): RuntimeClientSnapshot | undefined {
       return snapshot;
@@ -118,7 +95,7 @@ export function createClientSession(
 
     replaceSnapshot(frame: Uint8Array, runtime: RuntimeClientSnapshot): ClientSessionResult {
       const result = replayEventProjection(frame, []);
-      if (result.status !== "applied") return handleFailure(result);
+      if (result.status !== "applied") return resync(result.reason);
       if (!sameIdentity(result.projection.identity, runtime.projection.identity)) {
         return resync("snapshot-identity-mismatch");
       }
@@ -148,8 +125,7 @@ export function createClientSession(
       eventFrames = kept;
       // A snapshot already summarizes its history; only later frames are folded as activity.
       activityCursor = BigInt(result.projection.cursor);
-      // ...so the todo list it carries seeds the view of a client that attached mid-run.
-      // A todo list newer than this snapshot is not in it, same as a question.
+      // Its todo list seeds a client that attached mid-run, unless a newer one has been folded.
       const todos = todoCursor > activityCursor ? activity.todos : (runtime.todos ?? []);
       if (todoCursor <= activityCursor) todoCursor = -1n;
       // A question or answer newer than this snapshot is not in it: the read began before it.
@@ -198,7 +174,7 @@ export function createClientSession(
 
       const candidateFrames = [...eventFrames, ...frames];
       const result = replayEventProjection(snapshotFrame, candidateFrames);
-      if (result.status !== "applied") return handleFailure(result);
+      if (result.status !== "applied") return resync(result.reason);
 
       if (result.projection.cursor !== snapshot.projection.cursor) {
         eventFrames = candidateFrames.map((frame) => frame.slice());

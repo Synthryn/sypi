@@ -139,7 +139,6 @@ export function storedEnqueue(json: string): JournalEnqueue {
   return value as unknown as JournalEnqueue;
 }
 
-// Compile-checked against the command union: a new command type cannot be forgotten here.
 const JOURNAL_REQUEST_TYPES = {
   "admission-metadata": true,
   admit: true,

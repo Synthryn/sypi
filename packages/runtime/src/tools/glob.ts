@@ -108,8 +108,7 @@ export async function globWorkspace(
   async function walk(directory: string): Promise<void> {
     signal?.throwIfAborted();
     if (stop()) return;
-    let entries = await readdir(join(root, directory), { withFileTypes: true });
-    entries = entries
+    const entries = (await readdir(join(root, directory), { withFileTypes: true }))
       .filter(
         (entry) =>
           !entry.isSymbolicLink() &&
@@ -119,13 +118,10 @@ export async function globWorkspace(
           (input.hidden || !entry.name.startsWith(".")),
       )
       .toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    const withPath = entries.map((entry) => ({
-      entry,
-      path: directory ? `${directory}/${entry.name}` : entry.name,
-    }));
-    for (const { entry, path } of withPath) {
+    for (const entry of entries) {
       if (stop()) return;
       entriesVisited += 1;
+      const path = directory ? `${directory}/${entry.name}` : entry.name;
       if (visible && !(entry.isDirectory() ? visible.folders : visible.files).has(path)) continue;
       if (entry.isDirectory()) await walk(path);
       else if (matcher.test(path)) paths.push(path);

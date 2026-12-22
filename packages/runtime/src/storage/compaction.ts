@@ -391,10 +391,7 @@ export function replacedCompactionSequences(
     if (seen.has(checkpoint.plan.id)) throw new Error("cyclic compaction ancestry");
     seen.add(checkpoint.plan.id);
     for (const sequence of checkpoint.plan.sourceSequences) result.add(sequence);
-    checkpoint =
-      checkpoint.plan.parentId === null
-        ? undefined
-        : readCheckpoint(database, scope, checkpoint.plan.parentId);
+    checkpoint = parentOf(database, scope, checkpoint);
   }
   return [...result];
 }

@@ -641,7 +641,6 @@ export function renderTranscript(
     })
     .join("\n\n");
   const budget = intQuery(address, "budget", 16 * 1024, 256, 64 * 1024);
-  // Over budget keeps the newest end: the part a reader asks for after "what just happened".
   const bytes = Buffer.from(text);
   const fitted =
     bytes.length <= budget

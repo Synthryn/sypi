@@ -162,13 +162,12 @@ export function appendEvent(
   session.frames.push(frame);
   session.projection = result.projection;
   if (session.frames.length >= 48) {
-    // Keep a small replay tail; the canonical view remains a snapshot, never a producer receipt.
+    // Rebase onto a snapshot so each replay stays bounded.
     const nextSnapshot = savedProjectionFrame(session.identity, session.projection);
     const checked = replayEventProjection(nextSnapshot, []);
     if (checked.status !== "applied") throw new Error("runtime replay snapshot is invalid");
     session.frames.splice(0);
     session.projection = checked.projection;
-    // The snapshot bytes are immutable per session context; rebase is only needed at cycle boundaries.
     session.snapshotFrame = nextSnapshot;
   }
   if (!sendFrame) return true;

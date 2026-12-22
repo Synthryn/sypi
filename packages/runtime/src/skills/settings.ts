@@ -98,7 +98,7 @@ export function canonicalSkillProjectIdentity(workspaceDirectory: string): strin
   return realpathSync(workspaceDirectory);
 }
 
-function skillIds(value: unknown, label: string): readonly string[] {
+export function validateSkillIds(value: unknown, label = "selectedSkillIds"): readonly string[] {
   if (!Array.isArray(value) || value.length > MAX_SKILL_SELECTIONS)
     throw new TypeError(`${label} must contain at most ${MAX_SKILL_SELECTIONS} Skill IDs`);
   const ids: string[] = [];
@@ -110,10 +110,6 @@ function skillIds(value: unknown, label: string): readonly string[] {
     ids.push(id);
   }
   return Object.freeze(ids);
-}
-
-export function validateSkillIds(value: unknown, label = "selectedSkillIds"): readonly string[] {
-  return skillIds(value, label);
 }
 
 function enabledMap(value: unknown, label: string): Readonly<Record<string, boolean>> {
@@ -134,7 +130,7 @@ function projectSettings(value: unknown, label: string): SkillProjectSettings {
   const input = record(value, label);
   exactKeys(input, ["selectedSkillIds", "enabled"], label);
   const selectedSkillIds = Object.hasOwn(input, "selectedSkillIds")
-    ? skillIds(input["selectedSkillIds"], `${label}.selectedSkillIds`)
+    ? validateSkillIds(input["selectedSkillIds"], `${label}.selectedSkillIds`)
     : undefined;
   const enabled = Object.hasOwn(input, "enabled")
     ? enabledMap(input["enabled"], `${label}.enabled`)
@@ -157,7 +153,7 @@ function snapshot(value: unknown): SkillSettingsSnapshot {
   const globalInput = record(input["global"], "global Skill settings");
   exactKeys(globalInput, ["selectedSkillIds", "enabled"], "global Skill settings");
   const global = Object.freeze({
-    selectedSkillIds: skillIds(globalInput["selectedSkillIds"], "global.selectedSkillIds"),
+    selectedSkillIds: validateSkillIds(globalInput["selectedSkillIds"], "global.selectedSkillIds"),
     enabled: enabledMap(globalInput["enabled"], "global.enabled"),
   });
 
@@ -176,10 +172,6 @@ function snapshot(value: unknown): SkillSettingsSnapshot {
     global,
     projects: Object.freeze(projects),
   });
-}
-
-function currentOrEmpty(value: unknown): SkillSettingsSnapshot {
-  return value === undefined ? EMPTY_SNAPSHOT : snapshot(value);
 }
 
 function changedSnapshot(
@@ -207,7 +199,8 @@ export class SkillSettingsStore {
   }
 
   read(): SkillSettingsSnapshot {
-    return currentOrEmpty(readPrivateJson(this.#path, MAX_SKILL_SETTINGS_BYTES));
+    const value = readPrivateJson(this.#path, MAX_SKILL_SETTINGS_BYTES);
+    return value === undefined ? EMPTY_SNAPSHOT : snapshot(value);
   }
 
   withSnapshot<T>(action: (value: SkillSettingsSnapshot) => T): T {
@@ -226,7 +219,7 @@ export class SkillSettingsStore {
     const selectedSkillIds =
       patch.selectedSkillIds === undefined
         ? undefined
-        : skillIds(patch.selectedSkillIds, "selectedSkillIds");
+        : validateSkillIds(patch.selectedSkillIds, "selectedSkillIds");
     const enabled = patch.enabled === undefined ? undefined : enabledMap(patch.enabled, "enabled");
     if (selectedSkillIds === undefined && enabled === undefined)
       throw new TypeError("Skill settings update is empty");
@@ -284,7 +277,7 @@ export class SkillSettingsStore {
     const enabledSkillIds =
       input.enabledSkillIds === undefined
         ? undefined
-        : skillIds(input.enabledSkillIds, "enabledSkillIds");
+        : validateSkillIds(input.enabledSkillIds, "enabledSkillIds");
     if (input.selectedSkillIds === undefined && enabledSkillIds === undefined)
       throw new TypeError("Skill settings clear is empty");
 
@@ -346,17 +339,16 @@ export function resolveEffectiveSkillSettings(input: {
   readonly cliSelection?: readonly string[];
   readonly availabilitySkillIds?: readonly string[];
 }): EffectiveSkillSettings {
-  const projectIdentityValue = projectIdentity(input.workspaceIdentity);
-  const project = input.snapshot.projects[projectIdentityValue];
+  const project = input.snapshot.projects[projectIdentity(input.workspaceIdentity)];
   const profileValue = input.profileSkills.values["selectedSkillIds"];
   const hasProfileSelection = Object.hasOwn(input.profileSkills.values, "selectedSkillIds");
   let ids: readonly string[];
   let selectionSource: SkillSelectionSource;
   if (input.cliSelection !== undefined) {
-    ids = skillIds(input.cliSelection, "CLI selectedSkillIds");
+    ids = validateSkillIds(input.cliSelection, "CLI selectedSkillIds");
     selectionSource = { kind: "cli" };
   } else if (hasProfileSelection) {
-    ids = skillIds(profileValue, "profile selectedSkillIds");
+    ids = validateSkillIds(profileValue, "profile selectedSkillIds");
     const provenance: FieldProvenance | undefined =
       input.profileSkills.provenance["/selectedSkillIds"];
     selectionSource = provenance?.profileId

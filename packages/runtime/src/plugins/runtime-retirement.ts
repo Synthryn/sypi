@@ -1,7 +1,6 @@
 import type { PluginRuntimeContext } from "./runtime-context.ts";
 import type { GraphRevision } from "./install-receipts.ts";
 
-/** Stops hosts of generations no binding selects, and discards candidate generations that failed. */
 export function createRetirement(ctx: PluginRuntimeContext) {
   const { generations, hosts, retirements, retirementFailures, presentation, events, dispatcher } =
     ctx;

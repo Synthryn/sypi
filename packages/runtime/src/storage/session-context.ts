@@ -7,11 +7,9 @@ import type {
 } from "../../../protocol/src/session-catalog.ts";
 
 /**
- * What a person removed from a session's future context. The records stay stored and readable; a
- * request cut only leaves them out.
- * - dropped: sequences of individually dropped records (bounded; `/clear` replaces the list).
- * - cleared: every completed record at or below this sequence, and any summary at or below it.
- * - summaryOff: a summary at or below this sequence (the turns it replaced stay out).
+ * What a person removed from a session's future context; the records stay stored and readable.
+ * `dropped` lists record sequences, `cleared` covers everything completed (and any summary) at or
+ * below it, `summaryOff` a summary at or below it.
  */
 const META_PREFIX = "context-";
 const metaKey = (kind: string, identity: EventHistoryIdentity): string =>
@@ -57,7 +55,6 @@ export function stampProviderRequest(
   return Number.isFinite(before) ? before : undefined;
 }
 
-/** The sequences dropped from `identity`'s context; empty when none were. */
 export function droppedContextSequences(
   database: DatabaseSync,
   identity: EventHistoryIdentity,
@@ -81,12 +78,11 @@ export function contextCutPoints(
   };
 }
 
-/** The newest compaction summary of the session, if any: its id, covered sequence and text. */
 function latestSummary(
   database: DatabaseSync,
   identity: EventHistoryIdentity,
 ): { readonly id: string; readonly source: string; readonly text: string } | undefined {
-  const row = database
+  return database
     .prepare(
       `SELECT plan_id AS id, json_extract(payload, '$.plan.sourceSequence') AS source,
          json_extract(payload, '$.text') AS text
@@ -96,7 +92,6 @@ function latestSummary(
     .get(identity.runtimeId, identity.historyId, identity.sessionId) as
     | { id: string; source: string; text: string }
     | undefined;
-  return row;
 }
 
 /** The turns the latest checkpoint and its ancestors summarised: no request sends them again. */
@@ -135,8 +130,6 @@ interface RecordRow {
   readonly completed: number;
 }
 
-const encoder = new TextEncoder();
-const bytesOf = (text: string): number => encoder.encode(text).length;
 /** Four bytes per token is a rough, provider-independent estimate; the viewer says so. */
 const tokensOf = (bytes: number): number => Math.ceil(bytes / 4);
 const LABEL_CHARS = 80;
@@ -160,13 +153,15 @@ function describe(row: RecordRow): { label: string; extra: number } {
   const text = record["text"];
   if (typeof text === "string") {
     const rest = Object.entries(record).filter(([key]) => key !== "text");
-    return { label: flat(text), extra: rest.length === 0 ? 0 : bytesOf(JSON.stringify(rest)) };
+    return {
+      label: flat(text),
+      extra: rest.length === 0 ? 0 : Buffer.byteLength(JSON.stringify(rest)),
+    };
   }
   const named = record["name"] ?? record["tool"] ?? record["toolName"];
   return { label: typeof named === "string" ? flat(named) : flat(row.content_json), extra: 0 };
 }
 
-/** The blocks of `identity`'s conversation, oldest first, with sizes and whether each is dropped. */
 export function readContextBlocks(
   database: DatabaseSync,
   identity: EventHistoryIdentity,
@@ -190,7 +185,7 @@ export function readContextBlocks(
   const summary = latestSummary(database, identity);
   const replaced = replacedSequences(database, identity, summary?.id);
   if (summary !== undefined) {
-    const bytes = bytesOf(summary.text);
+    const bytes = Buffer.byteLength(summary.text);
     const off =
       BigInt(summary.source) <= BigInt(summaryOff) || BigInt(summary.source) <= BigInt(cleared);
     blocks.push({
@@ -207,7 +202,8 @@ export function readContextBlocks(
   for (const row of rows) {
     const { label, extra } = describe(row);
     const total =
-      bytesOf(row.content_json) + (row.opaque_json === null ? 0 : bytesOf(row.opaque_json));
+      Buffer.byteLength(row.content_json) +
+      (row.opaque_json === null ? 0 : Buffer.byteLength(row.opaque_json));
     const kind: ContextBlockKind =
       row.kind === "user-message"
         ? "user"

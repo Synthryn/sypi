@@ -1,4 +1,5 @@
 import { oneOf } from "./value-guards.ts";
+import { keys, object } from "./plugin-contribution-guards.ts";
 import type { PluginHostHandler, PluginHostJson } from "./plugin-host-contract.ts";
 import type { ContributionReference } from "./plugin-contribution-contract.ts";
 
@@ -154,9 +155,6 @@ export interface PluginLoopDescriptor {
   readonly outputContract: "turn.loop.output.v1";
 }
 
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function bound(value: unknown, max: number): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= max;
 }
@@ -284,7 +282,6 @@ function validPattern(value: unknown): value is string {
     return false;
   }
 }
-/** A schema whose `type` names one JSON type rather than a list of alternatives. */
 function isToolSchemaSingle(schema: { readonly type: unknown }): schema is ToolSchemaSingle {
   return !Array.isArray(schema.type);
 }
@@ -294,45 +291,44 @@ export function matchesToolSchema(schema: ToolSchema, value: unknown): boolean {
       const candidate = { ...schema, type };
       return isToolSchemaSingle(candidate) && matchesToolSchema(candidate, value);
     });
-  const single = schema;
-  switch (single.type) {
+  switch (schema.type) {
     case "object":
       return (
         object(value) &&
-        single.required.every((key) => Object.hasOwn(value, key)) &&
+        schema.required.every((key) => Object.hasOwn(value, key)) &&
         Object.entries(value).every(
           ([key, child]) =>
-            Object.hasOwn(single.properties, key) &&
-            single.properties[key] !== undefined &&
-            matchesToolSchema(single.properties[key], child),
+            Object.hasOwn(schema.properties, key) &&
+            schema.properties[key] !== undefined &&
+            matchesToolSchema(schema.properties[key], child),
         )
       );
     case "array":
       return (
         Array.isArray(value) &&
-        value.length <= single.maxItems &&
-        value.every((child) => matchesToolSchema(single.items, child))
+        value.length <= schema.maxItems &&
+        value.every((child) => matchesToolSchema(schema.items, child))
       );
     case "string":
       return (
         typeof value === "string" &&
-        (single.minLength === undefined || value.length >= single.minLength) &&
-        (single.maxLength === undefined || value.length <= single.maxLength) &&
-        (single.pattern === undefined || new RegExp(single.pattern).test(value)) &&
-        (!single.enum || single.enum.includes(value))
+        (schema.minLength === undefined || value.length >= schema.minLength) &&
+        (schema.maxLength === undefined || value.length <= schema.maxLength) &&
+        (schema.pattern === undefined || new RegExp(schema.pattern).test(value)) &&
+        (!schema.enum || schema.enum.includes(value))
       );
     case "number":
     case "integer":
       return (
         typeof value === "number" &&
         Number.isFinite(value) &&
-        (single.type !== "integer" || Number.isSafeInteger(value)) &&
-        (single.minimum === undefined || value >= single.minimum) &&
-        (single.maximum === undefined || value <= single.maximum) &&
-        (!single.enum || single.enum.includes(value))
+        (schema.type !== "integer" || Number.isSafeInteger(value)) &&
+        (schema.minimum === undefined || value >= schema.minimum) &&
+        (schema.maximum === undefined || value <= schema.maximum) &&
+        (!schema.enum || schema.enum.includes(value))
       );
     case "boolean":
-      return typeof value === "boolean" && (!single.enum || single.enum.includes(value));
+      return typeof value === "boolean" && (!schema.enum || schema.enum.includes(value));
     case "null":
       return value === null;
   }
@@ -345,11 +341,6 @@ function id(value: unknown): value is string {
     if (code <= 31 || code === 127) return false;
   }
   return true;
-}
-function keys(value: Record<string, unknown>, names: readonly string[]): boolean {
-  return (
-    Object.keys(value).length === names.length && names.every((name) => Object.hasOwn(value, name))
-  );
 }
 export function isPluginSelector(value: unknown): value is PluginSelector {
   return (
@@ -431,7 +422,6 @@ export function isPluginSlotSelections(value: unknown): value is readonly Plugin
   );
 }
 
-/** Part-2 turn service ABI. Part 1 does not advertise or admit these managed effects. */
 export type PluginTurnEffectSpec =
   | {
       readonly kind: "model.request";

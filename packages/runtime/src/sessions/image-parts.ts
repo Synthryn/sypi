@@ -74,8 +74,6 @@ export function userImages(
   return images.length === 0 ? undefined : { text: stripped, images };
 }
 
-type Json = ControlObject;
-
 /** Identifies an image by its content, for a cache of what the provider already holds. */
 export const imageKey = (image: PromptImage): string =>
   createHash("sha256").update(image.mimeType).update("\0").update(image.data).digest("hex");
@@ -89,8 +87,8 @@ export interface ImageDelivery {
 }
 
 export interface PartFormat {
-  readonly text: (text: string) => Json;
-  readonly image: (image: PromptImage, fileId?: string) => Json;
+  readonly text: (text: string) => ControlObject;
+  readonly image: (image: PromptImage, fileId?: string) => ControlObject;
 }
 
 const PLACEHOLDER = /<attachment-image name="([^"\n]*)"\/>/gu;
@@ -120,12 +118,15 @@ const dataUrl = (image: PromptImage): string => `data:${image.mimeType};base64,$
 
 export const imageParts = {
   responses: {
-    text: (text: string): Json => ({ type: "input_text", text }),
-    image: (image: PromptImage): Json => ({ type: "input_image", image_url: dataUrl(image) }),
+    text: (text: string): ControlObject => ({ type: "input_text", text }),
+    image: (image: PromptImage): ControlObject => ({
+      type: "input_image",
+      image_url: dataUrl(image),
+    }),
   },
   messages: {
-    text: (text: string): Json => ({ type: "text", text }),
-    image: (image: PromptImage, fileId?: string): Json => ({
+    text: (text: string): ControlObject => ({ type: "text", text }),
+    image: (image: PromptImage, fileId?: string): ControlObject => ({
       type: "image",
       source:
         fileId === undefined
@@ -134,20 +135,20 @@ export const imageParts = {
     }),
   },
   bedrock: {
-    text: (text: string): Json => ({ text }),
-    image: (image: PromptImage): Json => ({
+    text: (text: string): ControlObject => ({ text }),
+    image: (image: PromptImage): ControlObject => ({
       image: { format: image.mimeType.slice("image/".length), source: { bytes: image.data } },
     }),
   },
   generateContent: {
-    text: (text: string): Json => ({ text }),
-    image: (image: PromptImage): Json => ({
+    text: (text: string): ControlObject => ({ text }),
+    image: (image: PromptImage): ControlObject => ({
       inlineData: { mimeType: image.mimeType, data: image.data },
     }),
   },
   chat: {
-    text: (text: string): Json => ({ type: "text", text }),
-    image: (image: PromptImage): Json => ({
+    text: (text: string): ControlObject => ({ type: "text", text }),
+    image: (image: PromptImage): ControlObject => ({
       type: "image_url",
       image_url: { url: dataUrl(image) },
     }),

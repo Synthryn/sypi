@@ -18,16 +18,13 @@ export function controlFrame(bytes: Uint8Array): Uint8Array {
   return frame;
 }
 
-// Parsed manifests keyed by exact content digest: bytes are always re-read and re-checked, so an
-// edited, replaced or removed package can never be served a stale parse. Bounded, no timers.
+// Keyed by content digest, so an edited or replaced package can never be served a stale parse.
 const PARSED_CACHE_LIMIT = 512;
 
 const parsedManifests = new Map<string, PluginManifest>();
 
-// Deep-frozen cache products only; their validated form is derived once and reused by the graph check.
 export const sealedManifests = new WeakMap<object, { bytes: number; validated?: PluginManifest }>();
 
-/** The validated manifest in `bytes`; throws a manifest rejection when it is not one. */
 export function parseCachedManifest(bytes: Uint8Array): PluginManifest {
   const digest = createHash("sha256").update(bytes).digest("hex");
   const cached = parsedManifests.get(digest);

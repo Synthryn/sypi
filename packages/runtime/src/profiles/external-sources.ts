@@ -12,11 +12,6 @@ import {
 } from "./external-import.ts";
 import { parsePortableCoreProfile, unsafeInstructions } from "./import-export.ts";
 
-/**
- * Other tools' configuration, found and read as inert data. Nothing here runs a command, loads a
- * plugin, writes a source or enables anything: an MCP server arrives disabled, an instruction or
- * skill is an independent text copy, and credentials are named, never carried.
- */
 type ExternalKind = "mcp" | "instructions" | "skill";
 
 export interface ExternalItem {
@@ -432,8 +427,10 @@ async function textItems(roots: Roots, file: TextFile): Promise<ExternalItem[]> 
 }
 
 /**
- * Fixed paths under the two roots only; never walks ancestors or unlisted folders. `path` is the
- * launching client's PATH (default: this process's), used to resolve bare MCP commands.
+ * Reads other tools' configuration as inert data from fixed paths under the two roots; never walks
+ * ancestors. Nothing runs, writes or enables anything: servers arrive disabled and credentials are
+ * named, never carried. `path` is the launching client's PATH (default: this process's), used to
+ * resolve bare MCP commands.
  */
 export async function scanExternalSources(
   roots: Roots & { readonly path?: string },

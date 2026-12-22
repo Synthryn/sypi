@@ -36,9 +36,8 @@ export async function preparePinnedMcpFetch(
     loopbackOnly: url.protocol === "http:",
     loopbackDevelopment: true,
   });
-  // Every MCP request used to open its own socket (`agent: false`); the client closed each one, so
-  // each left a TIME_WAIT entry and a busy session exhausted the ephemeral ports. One keep-alive
-  // pool per pinned destination reuses sockets; it is closed with the connection's signal.
+  // A socket per request left TIME_WAIT entries that exhausted the ephemeral ports, so each pinned
+  // destination keeps a small keep-alive pool, destroyed with the connection's signal.
   const pool = { keepAlive: true, maxSockets: 4, maxFreeSockets: 2 };
   const agents = { "http:": new HttpAgent(pool), "https:": new HttpsAgent(pool) };
   const closeAgents = () => {

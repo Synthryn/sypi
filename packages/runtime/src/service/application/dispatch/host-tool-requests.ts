@@ -20,9 +20,8 @@ import {
 } from "../rpc-frames.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
-// Every name any provider's built-in tool table offers, so a tool added to one table is reserved
-// here. Entries are flat (responses, messages), wrapped (chat `function`, bedrock `toolSpec`) or
-// grouped (gemini `functionDeclarations`).
+// Flattens every provider's built-in tool table: entries are flat (responses, messages), wrapped
+// (chat `function`, bedrock `toolSpec`) or grouped (gemini `functionDeclarations`).
 function namesOf(entry: ControlValue): readonly string[] {
   if (!isObject(entry)) return [];
   if (Array.isArray(entry["functionDeclarations"]))
@@ -32,9 +31,7 @@ function namesOf(entry: ControlValue): readonly string[] {
   return typeof entry["name"] === "string" ? [entry["name"]] : [];
 }
 
-export function builtInToolNames(
-  tables: readonly (readonly ControlValue[])[],
-): ReadonlySet<string> {
+function builtInToolNames(tables: readonly (readonly ControlValue[])[]): ReadonlySet<string> {
   return new Set(tables.flatMap((table) => table.flatMap(namesOf)));
 }
 
@@ -51,7 +48,6 @@ export function handleHostToolRequest(
   ctx: RuntimeContext,
   { call, connectionId }: DispatchRequest,
 ): DispatchResult {
-  if (call.kind !== "request") return UNHANDLED;
   try {
     switch (call.method) {
       case HOST_TOOLS_SET: {

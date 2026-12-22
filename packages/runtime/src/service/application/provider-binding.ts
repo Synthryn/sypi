@@ -300,7 +300,6 @@ export function optionalModel(binding: PrivateRuntimeProvider | undefined): { mo
   return binding === undefined ? {} : { model: binding.selection.model };
 }
 
-/** The reasoning effort a provider binding is configured with, when it has one. */
 export function bindingEffort(binding: PrivateRuntimeProvider): string | undefined {
   let effort: unknown;
   if (binding.kind === "meta-responses") effort = binding.selection.metaOptions?.reasoning?.effort;

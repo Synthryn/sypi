@@ -19,7 +19,6 @@ import { createPluginEffectLedger, pluginConsentPreparation } from "./dispatch-e
 import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { describeWrite } from "./backends/workspace-files.ts";
 
-/** Capabilities a package can be granted. */
 export const effectCapabilities: readonly EffectCapability[] = [
   "state.read",
   "state.write",
@@ -73,7 +72,6 @@ export const selector = (
 // Every persistent grant adds one epoch; only revocations advance the remainder.
 const revocationEpoch = (snapshot: AuthoritySnapshot) => snapshot.epoch - snapshot.grants.length;
 
-/** Reads a profile's persisted grants from the journal; the read-only handle opens on first use. */
 export function createAuthority(stateDirectory: string) {
   let authorityDatabase: DatabaseSync | undefined;
   const read = <T>(query: (database: DatabaseSync) => T): T => {
@@ -91,7 +89,6 @@ export function createAuthority(stateDirectory: string) {
     read(
       (database) => applyGrantCommand(database, { kind: "read", profileId }) as AuthoritySnapshot,
     );
-  /** The person's answer to the offer `approvalId`, if any. */
   const answered = (approvalId: string) => read((database) => recordedChoice(database, approvalId));
   const granted = (
     instance: PluginHostInstance,
@@ -117,11 +114,9 @@ export function createAuthority(stateDirectory: string) {
   };
 }
 
-/** The effect ledger every package host shares, built on first use. */
 export function effectLedger(ctx: PluginRuntimeContext) {
   const { input, generations, dispatcher, presentation, destinations, scrubber, jobs, hosts } = ctx;
-  const { launch } = ctx;
-  const { authority, granted, enabled, declaredSecret } = ctx;
+  const { launch, authority, granted, enabled, declaredSecret } = ctx;
   return (ctx.state.effects ??= createPluginEffectLedger({
     ...input,
     host: {

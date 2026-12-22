@@ -1,5 +1,5 @@
 import { adoptEnvTokens } from "./env-tokens.ts";
-import { isRecord, parseJsonObject } from "../../../protocol/src/value-guards.ts";
+import { isRecord, oneOf, parseJsonObject } from "../../../protocol/src/value-guards.ts";
 import { readSubscriptionUsage } from "../providers/_shared/subscription-usage.ts";
 import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
 import type { ProviderLimits, ProviderLimitsEvent } from "../../../protocol/src/provider-limits.ts";
@@ -91,8 +91,8 @@ import {
   secretValues,
 } from "../providers/_shared/credentials.ts";
 
-/** Providers with their own native family or a hand-written Chat Completions service. */
-const NATIVE_API_KEY_PROVIDERS = [
+/** Providers that are their own binding kind. */
+const NATIVE_KINDS = [
   "responses",
   "messages",
   "generate-content",
@@ -100,6 +100,10 @@ const NATIVE_API_KEY_PROVIDERS = [
   "meta-responses",
   "azure-responses",
   "bedrock-converse",
+] as const;
+/** Providers with their own native family or a hand-written Chat Completions service. */
+const NATIVE_API_KEY_PROVIDERS = [
+  ...NATIVE_KINDS,
   "openai",
   "deepinfra",
   "openrouter",
@@ -125,7 +129,6 @@ export const apiKeyProviders = (): readonly string[] => [
   ...customChatProviders().map(({ id }) => id),
   ...customNativeProviders().map(({ id }) => id),
 ];
-const NATIVE_KINDS: readonly string[] = NATIVE_API_KEY_PROVIDERS.slice(0, 7);
 
 /** The dialect service an account of this provider must select. */
 function expectedService(provider: string): string {
@@ -150,8 +153,8 @@ export function providerCatalogue(
   notices: readonly string[] = [],
   disabled: ReadonlySet<string> = new Set(),
 ): ProviderCatalogueEntry[] {
-  return listCatalogue(notices).map(({ models: _starting, ...entry }) =>
-    disabled.has(entry.id) || _starting === undefined ? entry : { ...entry, models: _starting },
+  return listCatalogue(notices).map(({ models, ...entry }) =>
+    disabled.has(entry.id) || models === undefined ? entry : { ...entry, models },
   );
 }
 interface AccountInput {
@@ -274,6 +277,7 @@ export class ProviderAccounts {
     const subscription = input.provider === "anthropic" || input.provider === "openai-codex";
     const descriptor = chatProvider(input.provider);
     const native = nativeProvider(input.provider);
+    const agent = agentProvider(input.provider);
     if (!subscription && !apiKeyProviders().includes(input.provider))
       throw new Error("Unsupported provider");
     // A subscription is signed in to before it can list its models: it starts on the provider's one
@@ -290,17 +294,17 @@ export class ProviderAccounts {
       input.optionsJson.length > 16_384
     )
       throw new Error("Invalid account/model metadata");
-    if (agentProvider(input.provider) !== undefined && input.optionsJson !== "")
-      throw new Error(`${agentProvider(input.provider)?.label} takes no account options`);
+    if (agent !== undefined && input.optionsJson !== "")
+      throw new Error(`${agent.label} takes no account options`);
     const kind =
       native?.kind ??
-      (agentProvider(input.provider) !== undefined
+      (agent !== undefined
         ? "acp"
         : input.provider === "anthropic"
           ? "messages"
           : input.provider === "openai-codex"
             ? "responses"
-            : NATIVE_KINDS.includes(input.provider)
+            : oneOf(NATIVE_KINDS, input.provider)
               ? input.provider
               : "chat-completions");
     let optionsJson = input.optionsJson || undefined;

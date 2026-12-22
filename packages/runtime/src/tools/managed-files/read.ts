@@ -23,13 +23,7 @@ import {
   validateManagedFileReadRange,
 } from "./identity.ts";
 import { readSnapshot } from "./snapshot.ts";
-import {
-  cancelIntent,
-  finish,
-  inputJournalIntent,
-  operationIdentity,
-  priorEffect,
-} from "./intent.ts";
+import { cancelIntent, finish, operationIdentity, priorEffect } from "./intent.ts";
 
 export function createReadOperations(ctx: ManagedFileContext) {
   const {
@@ -160,7 +154,7 @@ export function createReadOperations(ctx: ManagedFileContext) {
       if (!approved) return ctx.refuseAtApproval(callId, signature, operation);
     }
     return withCall(callId, signature, async () => {
-      const intent = await inputJournalIntent(options.journal, scope, callId, operation);
+      const intent = await options.journal.recordIntent(scope, callId, operation);
       const prior = priorEffect(intent);
       if (prior) return prior;
       if (!(await sourceCurrent()))

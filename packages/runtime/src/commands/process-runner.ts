@@ -125,7 +125,7 @@ export interface OwnedCommandResult extends OwnedCommandOutput {
   readonly reason?: string;
   readonly error?: string;
   readonly platform?: string;
-  readonly cause?: "exited" | "cancelled" | "timed_out" | "observer_error";
+  readonly cause?: StopCause;
 }
 
 type GroupState = "empty" | "present" | "unknown";
@@ -469,7 +469,7 @@ function result(
   details: {
     readonly reason?: string;
     readonly error?: string;
-    readonly cause?: "exited" | "cancelled" | "timed_out" | "observer_error";
+    readonly cause?: StopCause;
   } = {},
 ): OwnedCommandResult {
   return { ...output, status, exitCode: exit.code, signal: exit.signal, cleanup, ...details };

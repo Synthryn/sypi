@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { META_KINDS } from "../../../protocol/src/meta-address.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import {
   AddressError,
   clipText,
@@ -142,9 +143,6 @@ export interface HelpTool {
   readonly description: string;
   readonly topics: readonly { readonly name: string; readonly text: string }[];
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The help of every tool in a Responses-style definition list; nothing is written here that the definitions do not already say. */
 export function helpToolsFrom(definitions: readonly unknown[]): HelpTool[] {

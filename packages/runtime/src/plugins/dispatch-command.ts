@@ -12,7 +12,6 @@ import { EffectRefusal } from "./effects.ts";
 import { randomUUID } from "node:crypto";
 import type { PluginInvocationResult } from "./process-host.ts";
 
-/** Admits one plugin command: picks the single eligible host, binds its turn and child backends, and releases everything when it settles. */
 export function invokeCommand(
   d: DispatchState,
   reference: ContributionReference,

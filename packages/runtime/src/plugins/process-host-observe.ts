@@ -6,7 +6,6 @@ import type {
 import { EffectRefusal } from "./effects.ts";
 import { performance } from "node:perf_hooks";
 
-/** Delivers one event to the package under an observation occurrence the host issues for it. */
 export async function observeEvent(
   host: HostCore,
   params: Omit<PluginHostMethodMap["plugin.observe"]["params"], "occurrenceId">,
@@ -99,7 +98,6 @@ export function cancelObservation(
       .catch((error: unknown) => host.ops.fail(error));
 }
 
-/** Forwards a client's view action to the package under a client-action occurrence. */
 export async function viewAction(
   host: HostCore,
   params: Omit<PluginHostMethodMap["plugin.view.action"]["params"], "occurrenceId">,

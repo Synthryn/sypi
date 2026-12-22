@@ -171,7 +171,7 @@ export async function executeTurn(
     try {
       const context = await captureProviderRequestContext({
         planning: true,
-        ...(signal === undefined ? {} : { signal: signal }),
+        ...(signal === undefined ? {} : { signal }),
         journal,
         admitted,
         requestId,
@@ -526,7 +526,7 @@ export async function executeTurn(
     );
     toolResults.push(...execution.toolResults);
     await appendToolResults({
-      ...(signal ? { signal: signal } : {}),
+      ...(signal ? { signal } : {}),
       journal,
       admitted,
       results: execution.toolResults,

@@ -34,6 +34,23 @@ import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.
 // The same answer as for a run ID the runtime never had, so another window's subagent stays unseen.
 const UNKNOWN_CHILD = new EffectRefusal("stale-scope", "that agent is not kept any more");
 
+function queueScope(target: unknown): JournalScope | undefined {
+  if (
+    !isRecord(target) ||
+    !exactKeys(target, ["identity", "clientId", "submissionId"]) ||
+    !isHistoryIdentity(target["identity"]) ||
+    !identifier(target["clientId"]) ||
+    !identifier(target["submissionId"])
+  )
+    return undefined;
+  const { runtimeId, historyId, sessionId } = target["identity"];
+  return {
+    identity: { runtimeId, historyId, sessionId },
+    clientId: target["clientId"],
+    submissionId: target["submissionId"],
+  };
+}
+
 export async function handleQueueRequest(
   ctx: RuntimeContext,
   rpcRequest: DispatchRequest,
@@ -168,26 +185,8 @@ export async function handleQueueRequest(
     }
     case "client.queue.read": {
       const params = objectParams(call.params, ["scope"]);
-      const target = params?.["scope"];
-      if (
-        !isRecord(target) ||
-        !exactKeys(target, ["identity", "clientId", "submissionId"]) ||
-        !isRecord(target["identity"]) ||
-        !exactKeys(target["identity"], ["runtimeId", "historyId", "sessionId"]) ||
-        !Object.values(target["identity"]).every(identifier) ||
-        !identifier(target["clientId"]) ||
-        !identifier(target["submissionId"])
-      )
-        return rpcError(call, -32602, "invalid queue target");
-      const scope: JournalScope = {
-        identity: {
-          runtimeId: target["identity"]["runtimeId"] as string,
-          historyId: target["identity"]["historyId"] as string,
-          sessionId: target["identity"]["sessionId"] as string,
-        },
-        clientId: target["clientId"],
-        submissionId: target["submissionId"],
-      };
+      const scope = queueScope(params?.["scope"]);
+      if (!scope) return rpcError(call, -32602, "invalid queue target");
       const local = sessionIdentity(stateDirectory, scope.identity.sessionId);
       if (
         scope.identity.runtimeId !== local.runtimeId ||
@@ -277,28 +276,9 @@ export async function handleQueueRequest(
     case "client.queue.remove":
     case "client.queue.resume": {
       const params = objectParams(call.params, ["scope", "expectedVersion"]);
-      const target = params?.["scope"];
-      if (
-        !params ||
-        !isRecord(target) ||
-        !exactKeys(target, ["identity", "clientId", "submissionId"]) ||
-        !isRecord(target["identity"]) ||
-        !exactKeys(target["identity"], ["runtimeId", "historyId", "sessionId"]) ||
-        !Object.values(target["identity"]).every(identifier) ||
-        !identifier(target["clientId"]) ||
-        !identifier(target["submissionId"]) ||
-        !identifier(params["expectedVersion"])
-      )
+      const scope = queueScope(params?.["scope"]);
+      if (!params || !scope || !identifier(params["expectedVersion"]))
         return rpcError(call, -32602, "invalid queue target");
-      const scope: JournalScope = {
-        identity: {
-          runtimeId: target["identity"]["runtimeId"] as string,
-          historyId: target["identity"]["historyId"] as string,
-          sessionId: target["identity"]["sessionId"] as string,
-        },
-        clientId: target["clientId"],
-        submissionId: target["submissionId"],
-      };
       const resume = call.method === "client.queue.resume";
       const folder = ctx.workspaceOf(connectionId).identity;
       return serializeQueue(async () => {

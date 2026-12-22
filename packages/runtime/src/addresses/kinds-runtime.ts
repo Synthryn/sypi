@@ -23,6 +23,7 @@ import {
   type AddressRun,
 } from "./types.ts";
 
+const MAX_TEXT_BYTES = 64 * 1024;
 /** Per file; a report, data set or build log fits, and a command cannot grow one without end. */
 export const MAX_ARTIFACT_BYTES = 16 * 1024 * 1024;
 /** Per session; a few hundred MiB of scratch is routine and bounded far below a disk. */
@@ -72,15 +73,13 @@ const isScratchName = (name: string): boolean => {
 const digest = (text: string): string =>
   createHash("sha256").update(text).digest("hex").slice(0, 32);
 
-/** The file's stat when `path` is a plain file (a symlink or folder is not one). */
-function regular(path: string) {
+const lstatOrUndefined = (path: string): Stats | undefined => {
   try {
-    const info = lstatSync(path);
-    return info.isFile() ? info : undefined;
+    return lstatSync(path);
   } catch {
     return undefined;
   }
-}
+};
 
 /**
  * Artifacts were once one `<session>.<name>.json` file each beside the session folders. Moves a
@@ -111,7 +110,7 @@ function migrateLegacyArtifacts(base: string, sessionKey: string): void {
       const directory = join(base, digest(sessionKey));
       mkdirSync(directory, { recursive: true, mode: 0o700 });
       const target = join(directory, value.name);
-      if (regular(target) === undefined)
+      if (lstatOrUndefined(target)?.isFile() !== true)
         writeFileSync(target, value.text, { mode: 0o600, flag: "wx" });
       else if (readFileSync(target, "utf8") !== value.text) continue;
       unlinkSync(old);
@@ -120,14 +119,6 @@ function migrateLegacyArtifacts(base: string, sessionKey: string): void {
     }
   }
 }
-
-const lstatOrUndefined = (path: string): Stats | undefined => {
-  try {
-    return lstatSync(path);
-  } catch {
-    return undefined;
-  }
-};
 
 const linkRefused = (at: string): never => {
   throw new AddressError(`@out/${at}: a link inside the scratch folder; links are not followed`);
@@ -315,7 +306,7 @@ export function outKind(store: ArtifactStore): AddressKindSpec {
           log === null ? await run.outputs.read(name) : await run.outputs.log?.(Number(log[1]));
       }
       if (text === undefined) throw new AddressError(`@out/${name}: nothing saved under that name`);
-      return clipText(lineRange(text, address.range), 64 * 1024);
+      return clipText(lineRange(text, address.range), MAX_TEXT_BYTES);
     },
     locate(run, address) {
       const name = scratchName(address.path);

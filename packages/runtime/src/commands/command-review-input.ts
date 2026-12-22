@@ -63,7 +63,7 @@ export function isPlainRecord(value: unknown): value is Record<string, unknown> 
   );
 }
 
-function isDenseArray(value: unknown, maxLength: number): value is unknown[] {
+export function isDenseArray(value: unknown, maxLength: number): value is unknown[] {
   if (
     !Array.isArray(value) ||
     value.length > maxLength ||
@@ -184,7 +184,6 @@ function checkedContext(input: CommandReviewContext): {
     if (!isDenseArray(value, MAX_CONTEXT_ITEMS)) {
       throw new TypeError(`${label} must be a bounded list`);
     }
-    const sourceNames = new Map<string, Source>(allowedSources.map((source) => [source, source]));
     return Object.freeze(
       value.map((entry, index) => {
         if (!isPlainRecord(entry)) throw new TypeError(`${label}[${index}] must be an object`);
@@ -192,18 +191,14 @@ function checkedContext(input: CommandReviewContext): {
           throw new TypeError(`${label}[${index}] has unknown fields`);
         }
         const sourceName = entry["source"];
-        if (typeof sourceName !== "string") {
-          throw new TypeError(`${label}[${index}] has an unknown provenance`);
-        }
-        const source = sourceNames.get(sourceName);
+        const source = allowedSources.find((allowed) => allowed === sourceName);
         if (source === undefined)
           throw new TypeError(`${label}[${index}] has an unknown provenance`);
-        const result = Object.freeze({
+        return Object.freeze({
           source,
           label: read(entry["label"], `${label} label`),
           content: read(entry["content"], `${label} content`),
         });
-        return result;
       }),
     );
   };

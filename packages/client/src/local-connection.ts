@@ -115,7 +115,6 @@ function settlePending(
   return true;
 }
 
-/** Authenticate one local RPC connection before making its request path available. */
 export async function connectPrivateLocalService(input: {
   readonly socketPath: string;
   readonly credentialPath: string;

@@ -490,7 +490,7 @@ async function executeMessagesFileLoop(
     try {
       const context = await captureProviderRequestContext({
         planning: true,
-        ...(signal === undefined ? {} : { signal: signal }),
+        ...(signal === undefined ? {} : { signal }),
         journal,
         admitted,
         requestId,
@@ -732,7 +732,7 @@ async function executeMessagesFileLoop(
     if (response.toolCalls.length === 0) {
       if (
         roundNumber < maxModelRequests &&
-        (await continueBeforeSettle({ admitted, journal, requestId, signal: signal }))
+        (await continueBeforeSettle({ admitted, journal, requestId, signal }))
       )
         continue;
       await completeConversationSubmission(journal, admitted);
@@ -785,7 +785,7 @@ async function executeMessagesFileLoop(
     );
     toolResults.push(...execution.toolResults);
     await appendToolResults({
-      ...(signal ? { signal: signal } : {}),
+      ...(signal ? { signal } : {}),
       journal,
       admitted,
       results: execution.toolResults,

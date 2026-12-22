@@ -227,9 +227,8 @@ export function mcpAddressPort(ctx: RuntimeContext): McpPort {
       const granted = run.consent;
       if (granted === undefined)
         return { status: "denied", reason: "this run cannot ask for the server's consent" };
-      const chosen = await select(run, serverId, uri);
-      if ("status" in chosen) return chosen;
-      const selected = chosen;
+      const selected = await select(run, serverId, uri);
+      if ("status" in selected) return selected;
       const signal = ctx.activeTurns.get(run.scope.submissionId)?.controller.signal;
       const authorization = await authorizeMcpContext({
         operationId: randomUUID(),

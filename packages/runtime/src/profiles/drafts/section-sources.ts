@@ -25,7 +25,6 @@ import {
   type SourceMutationCheck,
 } from "./types.ts";
 
-/** The catalog operations section-source edits need, passed in so these functions stay free of the catalog's private state. */
 export interface SectionSourceHost {
   readonly profiles: () => ReadonlyMap<string, ProfileEntry>;
   readonly checkId: (id: string, kind: "client" | "profile") => void;

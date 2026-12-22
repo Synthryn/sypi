@@ -28,21 +28,6 @@ export function anthropicModelsRequest(accessToken: string): {
   };
 }
 
-function info(id: string, name: string, extra: Partial<ProviderModelInfo>): ProviderModelInfo {
-  return {
-    id,
-    name,
-    contextWindow: null,
-    maxOutputTokens: null,
-    tools: true,
-    vision: null,
-    reasoning: null,
-    pricing: null,
-    source: "provider-list",
-    ...extra,
-  };
-}
-
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 function supported(value: unknown): boolean {
@@ -85,17 +70,19 @@ export function parseAnthropicModels(json: unknown): ProviderModelInfo[] | undef
     const capabilities = record(entry["capabilities"]);
     const vision = record(capabilities?.["image_input"])?.["supported"];
     const released = releaseDate(entry["created_at"]);
-    models.push(
-      info(id, typeof name === "string" && name.trim() ? name.trim().slice(0, 80) : id, {
-        contextWindow: finiteNumber(entry["max_input_tokens"]),
-        maxOutputTokens: finiteNumber(entry["max_tokens"]),
-        vision: typeof vision === "boolean" ? vision : null,
-        reasoning: reasoning(capabilities),
-        pricing: pricingOf(entry["pricing"]),
-        ...(released === undefined ? {} : { releaseDate: released }),
-        ...(entry["lifecycle"] === "deprecated" ? { deprecated: true as const } : {}),
-      }),
-    );
+    models.push({
+      id,
+      name: typeof name === "string" && name.trim() ? name.trim().slice(0, 80) : id,
+      contextWindow: finiteNumber(entry["max_input_tokens"]),
+      maxOutputTokens: finiteNumber(entry["max_tokens"]),
+      tools: true,
+      vision: typeof vision === "boolean" ? vision : null,
+      reasoning: reasoning(capabilities),
+      pricing: pricingOf(entry["pricing"]),
+      source: "provider-list",
+      ...(released === undefined ? {} : { releaseDate: released }),
+      ...(entry["lifecycle"] === "deprecated" ? { deprecated: true as const } : {}),
+    });
   }
   return models;
 }

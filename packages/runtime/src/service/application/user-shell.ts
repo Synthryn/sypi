@@ -14,8 +14,6 @@ const refusedShell = (reason: string) => ({ status: "refused" as const, reason }
 export function installUserShell(ctx: RuntimeContext): void {
   ctx.startUserShell = startUserShell;
 
-  /** The one `!` command the user has running; Stop on it cancels this controller. */
-
   let userShellNotice: ReturnType<typeof setTimeout> | undefined;
   const announceUserShell = (now: boolean): void => {
     if (now) clearTimeout(userShellNotice);

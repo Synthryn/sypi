@@ -1,5 +1,5 @@
 import { unlink } from "node:fs/promises";
-import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
+import type { ControlObject } from "../../../../protocol/src/session-contract.ts";
 import { type Journal, type JournalScope } from "../../storage/journal.ts";
 import {
   type ManagedFileExecution,
@@ -55,15 +55,6 @@ export function controlObject(value: unknown): ControlObject | undefined {
 
 export async function cleanup(path: string | undefined): Promise<void> {
   if (path) await unlink(path).catch(() => undefined);
-}
-
-export async function inputJournalIntent(
-  journal: Journal,
-  scope: JournalScope,
-  callId: string,
-  operation: ControlValue,
-): ReturnType<Journal["recordIntent"]> {
-  return journal.recordIntent(scope, callId, operation);
 }
 
 export async function finish(

@@ -34,7 +34,7 @@ function collapseSpan(
 }
 
 /**
- * The items with every collapse applied: each run becomes `report(first, text)`. Runs are found
+ * The items with every collapse applied: each run becomes `render(first, report)`. Runs are found
  * on the original items, so they must not overlap; anything else refuses the request.
  */
 export function applyCollapses<T>(
@@ -50,7 +50,7 @@ export function applyCollapses<T>(
   let at = 0;
   for (const { from, to, report } of spans) {
     if (from >= to) continue;
-    if (from < at) throw new RequestTransformRefusal("message.before_request", "failed");
+    if (from < at) throw refuse();
     out.push(...items.slice(at, from), render(items[from] as T, report));
     at = to;
   }

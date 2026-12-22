@@ -209,7 +209,6 @@ export function providerIdFor(
       .digest("hex");
     return `${META_RESPONSES_PROVIDER_ID_PREFIX}${fingerprint}`;
   }
-  if (provider === "xai-responses") return PROVIDER_IDS[provider];
   if (provider !== "chat-completions") return PROVIDER_IDS[provider];
   if (service !== undefined) return chatProviderIdFor(service, model, options);
   return PROVIDER_IDS[provider];

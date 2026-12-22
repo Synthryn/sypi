@@ -23,24 +23,6 @@ import {
 import type { ControlObject } from "../../../../../protocol/src/session-contract.ts";
 import { parsePrivateProfileDraftGuard } from "../../../profiles/drafts/saved-sidebar.ts";
 import {
-  type ProfileDraftAuthReferencesDetachResult,
-  type ProfileDraftAuthReferencesFreezeResult,
-  type ProfileDraftAuthReferencesFollowResult,
-  type ProfileDraftAppearanceDetachResult,
-  type ProfileDraftAppearanceFreezeResult,
-  type ProfileDraftAppearanceFollowResult,
-  type ProfileDraftPluginConfigurationDetachResult,
-  type ProfileDraftPluginConfigurationFreezeResult,
-  type ProfileDraftPluginConfigurationFollowResult,
-  type ProfileDraftInstructionsDetachResult,
-  type ProfileDraftInstructionsFreezeResult,
-  type ProfileDraftInstructionsFollowResult,
-  type ProfileDraftSkillsDetachResult,
-  type ProfileDraftSkillsFreezeResult,
-  type ProfileDraftSkillsFollowResult,
-  type ProfileDraftNameResult,
-} from "../../../profiles/drafts/types.ts";
-import {
   APPEARANCE_COLOR_ROLES,
   parseAppearanceSettingsPatch,
 } from "../../../profiles/appearance-settings.ts";
@@ -154,11 +136,7 @@ export async function handleProfileEditRequest(
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
         return rpcError(call, -32004, "profile is unavailable");
       profileCatalog.openDraft(connectionId, profileId);
-      const result: ProfileDraftNameResult = profileCatalog.updateDraftName(
-        connectionId,
-        profileId,
-        params["displayName"],
-      );
+      const result = profileCatalog.updateDraftName(connectionId, profileId, params["displayName"]);
       return response(call, {
         result,
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -332,12 +310,11 @@ export async function handleProfileEditRequest(
         return rpcError(call, -32602, "invalid auth reference source");
       const profileId = params["profileId"];
       profileCatalog.openDraft(connectionId, profileId);
-      const result: ProfileDraftAuthReferencesFollowResult =
-        profileCatalog.setAuthReferencesFollowSource(
-          connectionId,
-          profileId,
-          params["sourceProfileId"],
-        );
+      const result = profileCatalog.setAuthReferencesFollowSource(
+        connectionId,
+        profileId,
+        params["sourceProfileId"],
+      );
       return response(call, {
         result,
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -348,8 +325,7 @@ export async function handleProfileEditRequest(
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid profile identity");
       const profileId = params["profileId"];
-      const result: ProfileDraftAuthReferencesFreezeResult =
-        profileCatalog.freezeFollowedAuthReferences(connectionId, profileId);
+      const result = profileCatalog.freezeFollowedAuthReferences(connectionId, profileId);
       return response(call, {
         result,
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -360,8 +336,7 @@ export async function handleProfileEditRequest(
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid profile identity");
       const profileId = params["profileId"];
-      const result: ProfileDraftAuthReferencesDetachResult =
-        profileCatalog.detachAuthReferencesSource(connectionId, profileId);
+      const result = profileCatalog.detachAuthReferencesSource(connectionId, profileId);
       return response(call, {
         result,
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -373,7 +348,7 @@ export async function handleProfileEditRequest(
         return rpcError(call, -32602, "invalid appearance source");
       const profileId = params["profileId"];
       profileCatalog.openDraft(connectionId, profileId);
-      const result: ProfileDraftAppearanceFollowResult = profileCatalog.setAppearanceFollowSource(
+      const result = profileCatalog.setAppearanceFollowSource(
         connectionId,
         profileId,
         params["sourceProfileId"],
@@ -388,10 +363,7 @@ export async function handleProfileEditRequest(
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid profile identity");
       const profileId = params["profileId"];
-      const result: ProfileDraftAppearanceFreezeResult = profileCatalog.freezeFollowedAppearance(
-        connectionId,
-        profileId,
-      );
+      const result = profileCatalog.freezeFollowedAppearance(connectionId, profileId);
       return response(call, {
         result,
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -402,10 +374,7 @@ export async function handleProfileEditRequest(
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid profile identity");
       const profileId = params["profileId"];
-      const result: ProfileDraftAppearanceDetachResult = profileCatalog.detachAppearanceSource(
-        connectionId,
-        profileId,
-      );
+      const result = profileCatalog.detachAppearanceSource(connectionId, profileId);
       return response(call, {
         result,
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -417,12 +386,11 @@ export async function handleProfileEditRequest(
         return rpcError(call, -32602, "invalid plugin configuration source");
       const profileId = params["profileId"];
       profileCatalog.openDraft(connectionId, profileId);
-      const result: ProfileDraftPluginConfigurationFollowResult =
-        profileCatalog.setPluginConfigurationFollowSource(
-          connectionId,
-          profileId,
-          params["sourceProfileId"],
-        );
+      const result = profileCatalog.setPluginConfigurationFollowSource(
+        connectionId,
+        profileId,
+        params["sourceProfileId"],
+      );
       return response(call, {
         result,
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -433,8 +401,7 @@ export async function handleProfileEditRequest(
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid profile identity");
       const profileId = params["profileId"];
-      const result: ProfileDraftPluginConfigurationFreezeResult =
-        profileCatalog.freezeFollowedPluginConfiguration(connectionId, profileId);
+      const result = profileCatalog.freezeFollowedPluginConfiguration(connectionId, profileId);
       return response(call, {
         result,
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -445,8 +412,7 @@ export async function handleProfileEditRequest(
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid profile identity");
       const profileId = params["profileId"];
-      const result: ProfileDraftPluginConfigurationDetachResult =
-        profileCatalog.detachPluginConfigurationSource(connectionId, profileId);
+      const result = profileCatalog.detachPluginConfigurationSource(connectionId, profileId);
       return response(call, {
         result,
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -823,7 +789,7 @@ export async function handleProfileEditRequest(
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
         return rpcError(call, -32004, "profile is unavailable");
       profileCatalog.openDraft(connectionId, profileId);
-      const result: ProfileDraftSkillsFollowResult = profileCatalog.setSkillsFollowSource(
+      const result = profileCatalog.setSkillsFollowSource(
         connectionId,
         profileId,
         params["sourceProfileId"],
@@ -842,10 +808,7 @@ export async function handleProfileEditRequest(
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
         return rpcError(call, -32004, "profile is unavailable");
       profileCatalog.openDraft(connectionId, profileId);
-      const result: ProfileDraftSkillsFreezeResult = profileCatalog.freezeFollowedSkills(
-        connectionId,
-        profileId,
-      );
+      const result = profileCatalog.freezeFollowedSkills(connectionId, profileId);
       if (result.status === "frozen") ctx.skillSettingsGeneration++;
       return response(call, {
         result,
@@ -860,10 +823,7 @@ export async function handleProfileEditRequest(
       if (profileCatalog.loadProfile(profileId)?.status !== "available")
         return rpcError(call, -32004, "profile is unavailable");
       profileCatalog.openDraft(connectionId, profileId);
-      const result: ProfileDraftSkillsDetachResult = profileCatalog.detachSkillsSource(
-        connectionId,
-        profileId,
-      );
+      const result = profileCatalog.detachSkillsSource(connectionId, profileId);
       if (result.status === "detached") ctx.skillSettingsGeneration++;
       return response(call, {
         result,
@@ -876,12 +836,11 @@ export async function handleProfileEditRequest(
         return rpcError(call, -32602, "invalid instructions source");
       const profileId = params["profileId"];
       profileCatalog.openDraft(connectionId, profileId);
-      const result: ProfileDraftInstructionsFollowResult =
-        profileCatalog.setInstructionsFollowSource(
-          connectionId,
-          profileId,
-          params["sourceProfileId"],
-        );
+      const result = profileCatalog.setInstructionsFollowSource(
+        connectionId,
+        profileId,
+        params["sourceProfileId"],
+      );
       return response(call, {
         result,
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -892,8 +851,7 @@ export async function handleProfileEditRequest(
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid profile identity");
       const profileId = params["profileId"];
-      const result: ProfileDraftInstructionsFreezeResult =
-        profileCatalog.freezeFollowedInstructions(connectionId, profileId);
+      const result = profileCatalog.freezeFollowedInstructions(connectionId, profileId);
       return response(call, {
         result,
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),
@@ -904,10 +862,7 @@ export async function handleProfileEditRequest(
       if (!params || !identifier(params["profileId"]))
         return rpcError(call, -32602, "invalid profile identity");
       const profileId = params["profileId"];
-      const result: ProfileDraftInstructionsDetachResult = profileCatalog.detachInstructionsSource(
-        connectionId,
-        profileId,
-      );
+      const result = profileCatalog.detachInstructionsSource(connectionId, profileId);
       return response(call, {
         result,
         ...resolvedView(profileCatalog, connectionId, profileId, providers, selectionToken),

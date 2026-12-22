@@ -44,7 +44,7 @@ function dataDirectory({ stateDirectory, packageId }: HostValueContext) {
   return { SYPI_PLUGIN_DATA_DIR: directory };
 }
 
-/** The runtime's own home (its HOME, which `os.homedir()` honours); nothing when unset, relative or not a path. */
+// HOME is what `os.homedir()` honours.
 function homeDirectory({ processEnv }: HostValueContext) {
   const home = processEnv["HOME"];
   return home !== undefined && isAbsolute(home) && !home.includes("\0")
@@ -54,7 +54,7 @@ function homeDirectory({ processEnv }: HostValueContext) {
 
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
-/** Comma-separated variable names (or prefixes) from a settings field; malformed entries are dropped. */
+// Comma-separated names or prefixes; malformed entries are dropped.
 function variableList(settings: Readonly<Record<string, unknown>>, key: string): string[] {
   const value = settings[key];
   if (typeof value !== "string") return [];
@@ -64,7 +64,6 @@ function variableList(settings: Readonly<Record<string, unknown>>, key: string):
     .filter((entry) => VARIABLE.test(entry));
 }
 
-/** The runtime's variables the user named in the package's own settings, as they were at start. */
 function environmentPassthrough({ processEnv, configuration }: HostValueContext) {
   const settings =
     typeof configuration === "object" && configuration !== null && !Array.isArray(configuration)
@@ -91,7 +90,7 @@ const providers: Record<PluginHostValue, (context: HostValueContext) => Record<s
   environmentPassthrough,
 };
 
-/** The environment a package receives for the host values its manifest declares, and nothing else. */
+/** Only the host values the manifest declares, and nothing else. */
 export function hostValueEnvironment(
   declared: readonly PluginHostValue[] | undefined,
   context: HostValueContext,

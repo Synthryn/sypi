@@ -3,7 +3,12 @@ import type { ChildWorkRef, ChildWorkSnapshot } from "../../../protocol/src/chil
 import { EffectRefusal } from "../plugins/effects.ts";
 import { DEFAULT_CHILD_SETTINGS } from "../service/application/child-work-policy.ts";
 import { withApprovedModels } from "../service/application/child-delegation-policy.ts";
-import type { ChildEntry, ChildWorkHost, Family } from "./child-work-types.ts";
+import {
+  childCompletion,
+  type ChildEntry,
+  type ChildWorkHost,
+  type Family,
+} from "./child-work-types.ts";
 
 /** What a revived agent is asked when the person pressed Revive without writing anything. */
 export const REVIVE_PROMPT = "Continue where you stopped, and finish the task you were given.";
@@ -78,19 +83,12 @@ export async function reviveChild(
     },
     record: { key, fingerprint: "revive", snapshot: fresh },
   });
-  let resolve!: () => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<void>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  promise.catch(() => {});
   const revived: ChildEntry = {
     snapshot: fresh,
     admitted,
     controller: new AbortController(),
     attempted: new Set<string>(),
-    done: { promise, resolve, reject },
+    done: childCompletion(),
     ...(entry.compaction === undefined ? {} : { compaction: entry.compaction }),
     ...(awaited ? {} : { detached: true as const }),
   };

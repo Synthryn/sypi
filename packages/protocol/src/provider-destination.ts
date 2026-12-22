@@ -1,3 +1,5 @@
+import { keys, object } from "./plugin-contribution-guards.ts";
+
 type PrivateProviderFamily =
   | "responses"
   | "messages"
@@ -17,25 +19,15 @@ export type PrivateNextDestination =
 
 const safeModelIdentifier = /^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,127}$/u;
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
-  return (
-    Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
-  );
-}
-
 export function parsePrivateNextDestination(
   value: unknown,
   profileId: string,
 ): PrivateNextDestination | undefined {
-  if (!record(value) || value["profileId"] !== profileId) return undefined;
-  if (value["status"] === "unavailable" && exactKeys(value, ["profileId", "status"])) {
+  if (!object(value) || value["profileId"] !== profileId) return undefined;
+  if (value["status"] === "unavailable" && keys(value, ["profileId", "status"])) {
     return { profileId, status: "unavailable" };
   }
-  if (value["status"] === "unknown" && exactKeys(value, ["profileId", "status"])) {
+  if (value["status"] === "unknown" && keys(value, ["profileId", "status"])) {
     return { profileId, status: "unknown" };
   }
 
@@ -43,7 +35,7 @@ export function parsePrivateNextDestination(
   const model = value["model"];
   if (
     value["status"] !== "configured" ||
-    !exactKeys(value, ["profileId", "status", "family", "model"]) ||
+    !keys(value, ["profileId", "status", "family", "model"]) ||
     (family !== "responses" &&
       family !== "messages" &&
       family !== "generate-content" &&

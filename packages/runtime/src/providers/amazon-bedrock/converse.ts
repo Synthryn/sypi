@@ -1,6 +1,7 @@
 import { encodeRpcNotification, parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
 import { createSafeProgress, reflectsSelectedCredential } from "../_shared/safe-progress.ts";
+import { payloadReflectsCredential } from "../_shared/wire-values.ts";
 import {
   BedrockProtocolError,
   MAX_MODEL_LENGTH,
@@ -11,7 +12,7 @@ import {
   protocolError,
   text,
 } from "./converse-protocol.ts";
-import { failure, payloadReflectsCredential, success } from "./converse-result.ts";
+import { failure, success } from "./converse-result.ts";
 import { decodeFrame, frameLength } from "./converse-eventstream.ts";
 
 export interface BedrockConverseSelection {
@@ -21,7 +22,6 @@ export interface BedrockConverseSelection {
   readonly model: string;
 }
 
-/** Native Converse request fields; model and bearer identity are selected separately. */
 interface BedrockConverseRequest {
   readonly selection: BedrockConverseSelection;
   readonly body: ControlObject;
@@ -39,7 +39,6 @@ export interface BedrockConverseRawEvent {
   readonly headerBytes: string;
   /** Exact UTF-8 JSON payload from the EventStream frame. */
   readonly data: string;
-  /** Parsed native Converse event, including provider-specific fields. */
   readonly payload: ControlObject;
 }
 
@@ -142,8 +141,7 @@ function pinSelection(selection: BedrockConverseSelection): PinnedSelection {
   if (selection === null || typeof selection !== "object") {
     throw new TypeError("provider selection is required");
   }
-  const fields = selection as unknown as Record<string, unknown>;
-  const keys = Reflect.ownKeys(fields);
+  const keys = Reflect.ownKeys(selection);
   if (
     (Object.getPrototypeOf(selection) !== Object.prototype &&
       Object.getPrototypeOf(selection) !== null) ||
@@ -155,19 +153,19 @@ function pinSelection(selection: BedrockConverseSelection): PinnedSelection {
     );
   }
 
-  const accountId = text(ownData(fields, "accountId"), "account identity");
-  const apiKey = text(ownData(fields, "apiKey"), "API key", 8_192);
+  const accountId = text(ownData(selection, "accountId"), "account identity");
+  const apiKey = text(ownData(selection, "apiKey"), "API key", 8_192);
   if (!/^[\x21-\x7e]+$/u.test(apiKey)) {
     throw new TypeError("API key must be a visible ASCII bearer value");
   }
-  const region = text(ownData(fields, "region"), "region", MAX_REGION_LENGTH);
+  const region = text(ownData(selection, "region"), "region", MAX_REGION_LENGTH);
   if (
     !/^[a-z]{2,4}(?:-[a-z0-9]+)+-\d{1,2}$/u.test(region) ||
     /^(?:cn-|us-gov-|us-iso-|us-isob-|us-isof-|eu-isoe-)/u.test(region)
   ) {
     throw new TypeError("region must identify a commercial AWS region");
   }
-  const model = text(ownData(fields, "model"), "model", MAX_MODEL_LENGTH);
+  const model = text(ownData(selection, "model"), "model", MAX_MODEL_LENGTH);
   if (model === "." || model === ".." || !/^[A-Za-z0-9][A-Za-z0-9._:/+-]*$/u.test(model)) {
     throw new TypeError("model must be a single safe Bedrock model identifier");
   }
@@ -214,9 +212,7 @@ export function serializeBedrockConverseRequestBody(
   if (payloadReflectsCredential(fields, selection.apiKey)) {
     throw new TypeError("Converse request must not contain the selected credential");
   }
-  const result = JSON.stringify(fields);
-  if (result === undefined) throw new TypeError("Converse request body must be JSON data");
-  return result;
+  return JSON.stringify(fields);
 }
 
 async function cancelBody(response: Response): Promise<void> {
@@ -305,7 +301,6 @@ async function readStream(
   }
 }
 
-/** Internal native ConverseStream boundary; it never signs, retries, executes, persists, or falls back. */
 export async function requestBedrockConverse(
   request: BedrockConverseRequest,
   fetcher: typeof fetch = fetch,

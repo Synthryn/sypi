@@ -14,6 +14,7 @@ import {
 } from "../usage/reported.ts";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import type { AdmittedResponsesFileTurnResult } from "../agent/file-turn.ts";
 import { captureSelectedModelTools, type SelectedModelTool } from "../agent/file-turn-core.ts";
 import { type CommandToolExecutor } from "../agent/file-tool-prepare.ts";
@@ -136,10 +137,6 @@ const admittedMcpSelections = new WeakMap<
 // A terminal display is attempted once per admitted object, even if its callback fails.
 const publishedTurns = new WeakSet<object>();
 const publishedUsage = new WeakSet<object>();
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function requestSequenceId(params: unknown): string | undefined {
   if (!isRecord(params)) return undefined;
@@ -360,6 +357,21 @@ export function createRuntimeClientPeer(
         throw new TypeError("Admitted MCP selection was refused");
       const mcpTools = mcpSelection.tools;
       await appendAdmittedUserMessage(journal, admitted);
+      const loop = {
+        admitted,
+        journal,
+        maxModelRequests,
+        toolDescriptions,
+        mcpTools,
+        onProgress,
+        ...(commandExecutor === undefined ? {} : { commandExecutor }),
+        ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
+        ...(input.recordContributors === undefined
+          ? {}
+          : { recordContributors: input.recordContributors }),
+        ...(fetcher === undefined ? {} : { fetcher }),
+        ...(signal === undefined ? {} : { signal }),
+      };
       if (provider === "acp") {
         if (input.provider !== "acp" || input.workspaceDirectory === undefined)
           throw new TypeError("an agent turn needs its agent and workspace");
@@ -409,7 +421,7 @@ export function createRuntimeClientPeer(
         const { runAdmittedChatCompletionsFileLoop } =
           await import("../agent/chat-completions-file-turn-loop.ts");
         const turn = await runAdmittedChatCompletionsFileLoop({
-          admitted,
+          ...loop,
           selection,
           ...(chatCompletionsOptions === undefined
             ? {}
@@ -446,18 +458,6 @@ export function createRuntimeClientPeer(
                   ? { moonshot: chatCompletionsOptions.moonshot }
                   : {}),
               }),
-          journal,
-          maxModelRequests,
-          toolDescriptions,
-          mcpTools,
-          ...(commandExecutor === undefined ? {} : { commandExecutor }),
-          onProgress,
-          ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
-          ...(input.recordContributors === undefined
-            ? {}
-            : { recordContributors: input.recordContributors }),
-          ...(fetcher === undefined ? {} : { fetcher }),
-          ...(signal === undefined ? {} : { signal }),
         });
         reportUsage(chatCompletionsUsageCalls(turn.responses));
         outcome = turnOutcome(turn, signal);
@@ -466,23 +466,7 @@ export function createRuntimeClientPeer(
           throw new TypeError("Messages peer requires a maximum output token count");
         }
         const { runAdmittedMessagesFileLoop } = await import("../agent/messages-file-turn.ts");
-        const turn = await runAdmittedMessagesFileLoop({
-          admitted,
-          selection,
-          journal,
-          maxModelRequests,
-          maxOutputTokens,
-          toolDescriptions,
-          mcpTools,
-          ...(commandExecutor === undefined ? {} : { commandExecutor }),
-          onProgress,
-          ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
-          ...(input.recordContributors === undefined
-            ? {}
-            : { recordContributors: input.recordContributors }),
-          ...(fetcher === undefined ? {} : { fetcher }),
-          ...(signal === undefined ? {} : { signal }),
-        });
+        const turn = await runAdmittedMessagesFileLoop({ ...loop, selection, maxOutputTokens });
         reportUsage(messagesUsageCalls(turn.messages));
         outcome = turnOutcome(turn, signal);
       } else if (provider === "bedrock-converse") {
@@ -492,21 +476,9 @@ export function createRuntimeClientPeer(
         const { runAdmittedBedrockConverseFileLoop } =
           await import("../agent/bedrock-file-turn.ts");
         const turn = await runAdmittedBedrockConverseFileLoop({
-          admitted,
+          ...loop,
           selection: selection as BedrockConverseSelection,
-          journal,
-          maxModelRequests,
           maxOutputTokens,
-          toolDescriptions,
-          mcpTools,
-          ...(commandExecutor === undefined ? {} : { commandExecutor }),
-          onProgress,
-          ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
-          ...(input.recordContributors === undefined
-            ? {}
-            : { recordContributors: input.recordContributors }),
-          ...(fetcher === undefined ? {} : { fetcher }),
-          ...(signal === undefined ? {} : { signal }),
         });
         reportUsage(bedrockConverseUsageCalls(turn.responses));
         outcome = turnOutcome(turn, signal);
@@ -518,42 +490,15 @@ export function createRuntimeClientPeer(
           const { runAdmittedGenerateContentFileLoop } =
             await import("../agent/generate-content-file-turn.ts");
           const turn = await runAdmittedGenerateContentFileLoop({
-            admitted,
+            ...loop,
             selection,
-            journal,
-            maxModelRequests,
             maxOutputTokens,
-            toolDescriptions,
-            mcpTools,
-            ...(commandExecutor === undefined ? {} : { commandExecutor }),
-            onProgress,
-            ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
-            ...(input.recordContributors === undefined
-              ? {}
-              : { recordContributors: input.recordContributors }),
-            ...(fetcher === undefined ? {} : { fetcher }),
-            ...(signal === undefined ? {} : { signal }),
           });
           reportUsage(generateContentUsageCalls(turn.responses));
           outcome = turnOutcome(turn, signal);
         } else {
           const { runAdmittedResponsesFileLoop } = await import("../agent/file-turn-loop.ts");
-          const turn = await runAdmittedResponsesFileLoop({
-            admitted,
-            selection,
-            journal,
-            maxModelRequests,
-            toolDescriptions,
-            mcpTools,
-            ...(commandExecutor === undefined ? {} : { commandExecutor }),
-            onProgress,
-            ...(input.recordUsage === undefined ? {} : { recordUsage: input.recordUsage }),
-            ...(input.recordContributors === undefined
-              ? {}
-              : { recordContributors: input.recordContributors }),
-            ...(fetcher === undefined ? {} : { fetcher }),
-            ...(signal === undefined ? {} : { signal }),
-          });
+          const turn = await runAdmittedResponsesFileLoop({ ...loop, selection });
           reportUsage(responsesUsageCalls(turn.responses));
           outcome = turnOutcome(turn, signal);
         }

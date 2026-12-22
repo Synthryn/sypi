@@ -14,7 +14,8 @@ import type { ControlValue } from "../../../../protocol/src/session-contract.ts"
 import type { openPrivateProfileCatalog } from "../../profiles/private-store.ts";
 import type { ToolCard } from "../../storage/conversation.ts";
 import type { ConversationScope, JournalDiscoveryBatch } from "../../storage/journal.ts";
-import type { SessionViewStore } from "../../storage/session-views.ts";
+import type { SavedMarker, SessionViewStore } from "../../storage/session-views.ts";
+import type { ConversationTextPage } from "../../storage/conversation-text.ts";
 import { issueClientSelectionToken } from "../../sessions/client-submit.ts";
 import { shownText } from "../../sessions/user-context.ts";
 import { placeUserCommands, UserShellLog } from "../../sessions/user-shell.ts";
@@ -38,6 +39,31 @@ import type { RecordedTurn } from "../../sessions/recorded-turns.ts";
 import type { RuntimeContext } from "./context.ts";
 import { folderShowing, ownersOfAdmitted } from "./folder-owners.ts";
 
+/** A display readback gives up after this long rather than hold up the turn. */
+async function withinDisplayDeadline<T>(read: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      read,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("display read timed out")), 500);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function firstUserText(page: ConversationTextPage | undefined): string {
+  const first = page?.messages.find((part) => part.kind === "user-message");
+  let text = "";
+  for (const part of page?.messages ?? []) {
+    if (part.kind !== "user-message" || part.sequence !== first?.sequence) break;
+    text += part.text;
+  }
+  return text;
+}
+
 export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void> {
   ctx.childEntries = childEntries;
   ctx.toolCards = toolCards;
@@ -57,50 +83,41 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
   ctx.runTools = runTools;
   ctx.hostTools = new HostToolRegistry((connectionId) => ctx.savedNoticeChannels.get(connectionId));
   configureRunTools(ctx.journal, runTools);
-  runTools.onContinued = ({ scope, profileId, ordinal, source, reason }) => {
+  const saveMarker = (identity: EventHistoryIdentity, marker: SavedMarker) => {
     try {
-      ctx.views.saveMarker(scope.identity, {
-        id: `continued-${scope.submissionId}-${ordinal}`,
-        profileId,
-        submissionId: scope.submissionId,
-        replaced: 0,
-        summary: `continued by ${source}: ${reason}`,
-        title: "continuation",
-      });
+      ctx.views.saveMarker(identity, marker);
     } catch {
-      // The marker is a transcript convenience; failing to save it never changes the turn.
+      // The marker is a transcript convenience; failing to save it changes nothing else.
     }
   };
-  runTools.onSettleSkipped = ({ scope, profileId, source, why }) => {
-    try {
-      ctx.views.saveMarker(scope.identity, {
-        id: `settle-skipped-${scope.submissionId}`,
-        profileId,
-        submissionId: scope.submissionId,
-        replaced: 0,
-        summary: `could not ask ${source} whether to continue: ${why}; the turn ended`,
-        title: "continuation",
-      });
-    } catch {
-      // The marker is a transcript convenience; failing to save it never changes the turn.
-    }
-  };
-  /** A visible line in the transcript about a continuation allowance; the allowance itself never depends on it. */
-  const noteAllowance = (identity: EventHistoryIdentity, profileId: string, summary: string) => {
-    try {
-      ctx.views.saveMarker(identity, {
-        id: `allowance-${randomUUID()}`,
-        profileId,
-        submissionId: null,
-        replaced: 0,
-        summary,
-        title: "continuation",
-      });
-    } catch {
-      // The marker is a transcript convenience; failing to save it never changes the allowance.
-    }
-  };
-  ctx.noteAllowance = noteAllowance;
+  runTools.onContinued = ({ scope, profileId, ordinal, source, reason }) =>
+    saveMarker(scope.identity, {
+      id: `continued-${scope.submissionId}-${ordinal}`,
+      profileId,
+      submissionId: scope.submissionId,
+      replaced: 0,
+      summary: `continued by ${source}: ${reason}`,
+      title: "continuation",
+    });
+  runTools.onSettleSkipped = ({ scope, profileId, source, why }) =>
+    saveMarker(scope.identity, {
+      id: `settle-skipped-${scope.submissionId}`,
+      profileId,
+      submissionId: scope.submissionId,
+      replaced: 0,
+      summary: `could not ask ${source} whether to continue: ${why}; the turn ended`,
+      title: "continuation",
+    });
+  /** A visible line in the transcript about a continuation allowance. */
+  ctx.noteAllowance = (identity, profileId, summary) =>
+    saveMarker(identity, {
+      id: `allowance-${randomUUID()}`,
+      profileId,
+      submissionId: null,
+      replaced: 0,
+      summary,
+      title: "continuation",
+    });
   /** Prompts asking the person to allow a package to keep working; closing the runtime withdraws them. */
   const consentPrompts = new Map<AbortController, EventHistoryIdentity>();
   ctx.consentPrompts = consentPrompts;
@@ -244,12 +261,8 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     }
     return results;
   }
-  /** A submission's rows between its prompt and closing reply: round text and tool calls in the order they happened. */
-  async function roundEntries(
-    scope: ConversationScope,
-    dropClosing: boolean,
-  ): Promise<PrivateRuntimeSnapshot["transcript"]> {
-    const [tools, segments] = await Promise.all([
+  const turnParts = (scope: ConversationScope) =>
+    Promise.all([
       toolEntries(scope),
       ctx.journal.conversation.readSegments({
         identity: scope.identity,
@@ -258,6 +271,12 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         profileId: scope.profileId,
       }),
     ]);
+  /** A submission's rows between its prompt and closing reply: round text and tool calls in the order they happened. */
+  async function roundEntries(
+    scope: ConversationScope,
+    dropClosing: boolean,
+  ): Promise<PrivateRuntimeSnapshot["transcript"]> {
+    const [tools, segments] = await turnParts(scope);
     return interleaveRounds(
       scope.submissionId,
       tools,
@@ -279,15 +298,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
   }
   /** The cards a submission's tool calls show, by effect id: what a pack carries in their place. */
   async function toolCards(scope: ConversationScope): Promise<ReadonlyMap<string, ToolCard>> {
-    const [tools, segments] = await Promise.all([
-      toolEntries(scope),
-      ctx.journal.conversation.readSegments({
-        identity: scope.identity,
-        clientId: scope.clientId,
-        submissionId: scope.submissionId,
-        profileId: scope.profileId,
-      }),
-    ]);
+    const [tools, segments] = await turnParts(scope);
     const cards = new Map<string, ToolCard>();
     for (const segment of segments)
       if (segment.kind === "tool-result" && segment.card !== undefined)
@@ -311,13 +322,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       const view = ctx.views.readSessionView(identity, scope.clientId, scope.submissionId);
       if (view === undefined) continue;
       const conversation = { ...scope, profileId: view.profileId };
-      const page = await ctx.journal.pageConversationText(conversation);
-      const first = page?.messages.find((part) => part.kind === "user-message");
-      let text = "";
-      for (const part of page?.messages ?? []) {
-        if (part.kind !== "user-message" || part.sequence !== first?.sequence) break;
-        text += part.text;
-      }
+      const text = firstUserText(await ctx.journal.pageConversationText(conversation));
       const entries = await toolEntries(conversation);
       const replied = await ctx.journal.conversation.readLatestAssistantText(conversation);
       const tools = entries.flatMap((entry) =>
@@ -335,27 +340,17 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     return turns;
   }
   async function refreshUserText(scope: ConversationScope, generation: number): Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const page = await Promise.race([
+      const page = await withinDisplayDeadline(
         ctx.journal.pageConversationText({
           identity: scope.identity,
           clientId: scope.clientId,
           submissionId: scope.submissionId,
           profileId: scope.profileId,
         }),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("user display read timed out")), 500);
-        }),
-      ]);
+      );
       if (!isCurrent(scope, generation)) return;
-      const first = page?.messages.find((part) => part.kind === "user-message");
-      let text = "";
-      for (const part of page?.messages ?? []) {
-        if (part.kind !== "user-message" || part.sequence !== first?.sequence) break;
-        text += part.text;
-      }
-      const shown = shownText(text);
+      const shown = shownText(firstUserText(page));
       if (shown.length === 0) userText.delete(assistantDisplayKey(scope));
       else userText.set(assistantDisplayKey(scope), shown.slice(0, MAX_HISTORY_TEXT));
       // A saved turn shows its closing reply as its own row; a running one has none yet.
@@ -366,24 +361,18 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     } catch {
       // Display readback must never block the turn; the user turn is simply omitted.
       if (isCurrent(scope, generation)) userText.delete(assistantDisplayKey(scope));
-    } finally {
-      clearTimeout(timer);
     }
   }
   async function refreshAssistantText(scope: ConversationScope, generation: number): Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const text = await Promise.race([
+      const text = await withinDisplayDeadline(
         ctx.journal.conversation.readLatestAssistantText({
           identity: scope.identity,
           clientId: scope.clientId,
           submissionId: scope.submissionId,
           profileId: scope.profileId,
         }),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("assistant display read timed out")), 500);
-        }),
-      ]);
+      );
       if (!isCurrent(scope, generation)) return;
       const key = assistantDisplayKey(scope);
       if (text === undefined || text.length === 0) assistantText.delete(key);
@@ -391,8 +380,6 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
     } catch {
       // Display readback must never prevent the actual turn from becoming terminal.
       if (isCurrent(scope, generation)) assistantText.delete(assistantDisplayKey(scope));
-    } finally {
-      clearTimeout(timer);
     }
   }
   /**
@@ -607,7 +594,6 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
             content: item.content,
           })),
         ...(() => {
-          // One load per build: the loop below has no await, so reloading per entry saw nothing newer.
           const scopes = new Map(
             visibleTranscriptEntries(
               session.profile.id,

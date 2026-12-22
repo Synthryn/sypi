@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import {
   PrivateFileBusyError,
   listPrivateJsonFiles,
@@ -144,7 +145,7 @@ function contribution(raw: unknown): SavedContribution {
     "configRevision",
   ];
   if (
-    !isObject(raw) ||
+    !isRecord(raw) ||
     !exactKeys(
       raw,
       [...fields, "operationId", "runId", "content"].concat(
@@ -192,7 +193,7 @@ function supersedes(next: SavedContribution, old: SavedContribution): boolean {
 function marker(raw: unknown): SavedMarker {
   const keys = ["id", "profileId", "submissionId", "replaced", "summary"];
   if (
-    !isObject(raw) ||
+    !isRecord(raw) ||
     !exactKeys(raw, Object.hasOwn(raw, "title") ? [...keys, "title"] : keys) ||
     (Object.hasOwn(raw, "title") && raw["title"] !== "continuation") ||
     !identifier(raw["id"]) ||
@@ -239,10 +240,6 @@ function viewPath(
   const session = digest(sessionKey(identity));
   const event = digest(JSON.stringify([clientId, submissionId]));
   return join(directory, `${session}.${event}.json`);
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -385,7 +382,7 @@ function makeSavedView(input: SessionViewInput): SavedSessionView {
 
 function validateSavedView(raw: unknown, path: string): SavedSessionView {
   if (
-    !isObject(raw) ||
+    !isRecord(raw) ||
     !allowedKeys(
       raw,
       [
@@ -405,7 +402,7 @@ function validateSavedView(raw: unknown, path: string): SavedSessionView {
     ) ||
     raw["kind"] !== "session-view" ||
     raw["schemaVersion"] !== 1 ||
-    !isObject(raw["identity"]) ||
+    !isRecord(raw["identity"]) ||
     !exactKeys(raw["identity"], ["runtimeId", "historyId", "sessionId"]) ||
     !Array.isArray(raw["effects"])
   ) {
@@ -416,7 +413,7 @@ function validateSavedView(raw: unknown, path: string): SavedSessionView {
   const effects = raw["effects"];
   for (const effect of effects) {
     if (
-      !isObject(effect) ||
+      !isRecord(effect) ||
       !exactKeys(effect, ["effectId", "intentSequence", "resultSequence", "outcome", "recovery"])
     ) {
       throw new TypeError(`saved session view effect is malformed: ${path}`);
@@ -482,7 +479,7 @@ export class SessionViewStore {
       throw error;
     }
     if (
-      !isObject(raw) ||
+      !isRecord(raw) ||
       !exactKeys(raw, ["identity", "markers"]) ||
       !Array.isArray(raw["markers"]) ||
       raw["markers"].length > MARKER_LIMIT
@@ -498,7 +495,6 @@ export class SessionViewStore {
     });
   }
 
-  /** Keeps the newest 32 markers of the session; saving one with a known ID replaces it. */
   saveMarker(identity: EventHistoryIdentity, input: SavedMarker): void {
     const captured = marker(input);
     const path = this.markerPath(identity);
@@ -522,9 +518,9 @@ export class SessionViewStore {
     }
     if (raw === undefined) return [];
     if (
-      !isObject(raw) ||
+      !isRecord(raw) ||
       !exactKeys(raw, ["identity", "contributions"]) ||
-      !isObject(raw["identity"]) ||
+      !isRecord(raw["identity"]) ||
       !exactKeys(raw["identity"], ["runtimeId", "historyId", "sessionId"]) ||
       sessionKey(raw["identity"] as unknown as EventHistoryIdentity) !== sessionKey(identity) ||
       !Array.isArray(raw["contributions"]) ||

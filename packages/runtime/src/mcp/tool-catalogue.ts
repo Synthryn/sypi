@@ -17,7 +17,7 @@ import {
   type CurrentMcpTransport,
   type McpProtocolVersion,
 } from "./current-lifecycle.ts";
-import { McpHttpConnectionError } from "./http-transport-shared.ts";
+import { deferred, McpHttpConnectionError, type Deferred } from "./http-transport-shared.ts";
 import type {
   CurrentMcpContextInvocation,
   CurrentMcpInvocationResult,
@@ -92,12 +92,6 @@ export interface CurrentMcpCatalogueScope {
   readonly timeoutMs?: number;
   /** What this client offers the server and answers for it; without it the server is offered nothing. */
   readonly client?: McpClientHandlers;
-}
-
-interface Deferred<T> {
-  readonly promise: Promise<T>;
-  resolve(value: T): void;
-  reject(reason?: unknown): void;
 }
 
 interface PendingRequest {
@@ -184,16 +178,6 @@ const CATALOGUE_FAMILIES = {
 
 class CatalogueInvalidatedError extends Error {}
 
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
-
 function asError(value: unknown): Error {
   return value instanceof Error ? value : new Error("MCP tool catalogue stopped");
 }
@@ -216,7 +200,7 @@ function managedTransport(transport: CurrentMcpTransport): {
       ...(transport.listen ? { listen: transport.listen.bind(transport) } : {}),
       close,
     },
-    close: () => close(),
+    close,
   };
 }
 
@@ -228,7 +212,6 @@ function validTimeout(value: number | undefined): number {
   return timeout;
 }
 
-/** Owns one selected source connection and its metadata and invocation exchanges. */
 export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMcpCatalogueFamily> {
   readonly #family: F;
   readonly #allowContextOnly: boolean;
@@ -500,9 +483,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         } catch (error) {
           this.#report(asError(error));
         }
-        throw new Error(
-          `MCP ${CATALOGUE_FAMILIES[this.#family].label} catalogue is disabled or not current`,
-        );
+        throw this.#notCurrent();
       }
       active.transport = wrapped.transport;
       active.closeTransport = wrapped.close;
@@ -560,11 +541,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
   refresh(): Promise<readonly CurrentMcpCatalogueEntry<F>[]> {
     const active = this.#active;
     if (!active || !active.ready || !this.#isCurrent(active) || !active.transport) {
-      return Promise.reject(
-        new Error(
-          `MCP ${CATALOGUE_FAMILIES[this.#family].label} catalogue is disabled or not current`,
-        ),
-      );
+      return Promise.reject(this.#notCurrent());
     }
     return this.#refresh(active) as Promise<readonly CurrentMcpCatalogueEntry<F>[]>;
   }
@@ -574,11 +551,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     family: CurrentMcpCatalogueFamily = this.#family,
   ): Promise<readonly CurrentMcpCatalogueEntry[]> {
     if (this.#active !== active || !active.ready || !this.#isCurrent(active) || !active.transport) {
-      return Promise.reject(
-        new Error(
-          `MCP ${CATALOGUE_FAMILIES[this.#family].label} catalogue is disabled or not current`,
-        ),
-      );
+      return Promise.reject(this.#notCurrent());
     }
     const state = this.#state(active, family);
     if (active.invocation) {
@@ -604,8 +577,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     };
     active.discovery = discovery;
     const work = this.#loadEntries(active, family, revision, discovery);
-    let request: Promise<readonly CurrentMcpCatalogueEntry[]>;
-    request = this.#withTimeout(active, work)
+    const request: Promise<readonly CurrentMcpCatalogueEntry[]> = this.#withTimeout(active, work)
       .catch((error: unknown) => {
         if (!(error instanceof CatalogueInvalidatedError) && this.#active === active) {
           this.#fail(active, error);
@@ -767,8 +739,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     try {
       const transport = active.transport;
       const send = Promise.resolve().then(() => transport.send(frame));
-      const exchange = Promise.all([send, result.promise]);
-      const [_, response] = await exchange;
+      const [, response] = await Promise.all([send, result.promise]);
       this.#assertCurrent(active);
       return response;
     } catch (error) {
@@ -937,12 +908,14 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     return true;
   }
 
+  #notCurrent(): Error {
+    return new Error(
+      `MCP ${CATALOGUE_FAMILIES[this.#family].label} catalogue is disabled or not current`,
+    );
+  }
+
   #assertCurrent(active: ActiveCatalogue): void {
-    if (!this.#isCurrent(active)) {
-      throw new Error(
-        `MCP ${CATALOGUE_FAMILIES[this.#family].label} catalogue is disabled or not current`,
-      );
-    }
+    if (!this.#isCurrent(active)) throw this.#notCurrent();
   }
 
   #stop(active: ActiveCatalogue, reason: Error): Error | undefined {

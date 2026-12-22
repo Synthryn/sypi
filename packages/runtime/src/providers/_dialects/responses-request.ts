@@ -62,9 +62,7 @@ export function snapshotJson(
     if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) {
       throw new TypeError("request must contain only finite safe JSON numbers");
     }
-    const encoded = JSON.stringify(value);
-    if (encoded === undefined) throw new TypeError("request must contain only JSON numbers");
-    reserveJson(budget, encoded.length);
+    reserveJson(budget, JSON.stringify(value).length);
     return value;
   }
   if (typeof value !== "object" || depth >= MAX_CONTROL_NESTING || active.has(value)) {
@@ -121,7 +119,6 @@ export function snapshotJson(
 
 export function boundedFrame(value: ControlValue): string {
   const json = JSON.stringify(value);
-  if (json === undefined) throw new TypeError("request must be JSON compatible");
   const frame = new TextEncoder().encode(`${json}\n`);
   parseControlFrame(frame);
   return json;

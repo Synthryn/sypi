@@ -67,7 +67,6 @@ function installProfileIdentity(value: ReturnType<ProfileDraftCatalog["admit"]>)
     : value;
 }
 
-/** The catalogue scope of one session's own history. */
 const catalogScope = (identity: PluginSessionIdentity) => ({
   runtimeId: identity.runtimeId,
   historyId: identity.historyId,
@@ -87,7 +86,6 @@ export function installPluginHosting(ctx: RuntimeContext): void {
     ctx.workspaceDirectory,
   );
   ctx.networkDestinations = networkDestinations;
-  /** The reviewed manifest of an installed package. */
   function installedManifest(origin: string, packageId: string): PluginManifest | undefined {
     return ctx.options.pluginManagement
       ?.list()
@@ -237,7 +235,6 @@ export function installPluginHosting(ctx: RuntimeContext): void {
   ctx.pluginSecrets = pluginSecrets;
   ctx.redactor.watchStored(networkSecrets.source);
   ctx.redactor.watchStored(pluginSecrets.source);
-  /** What packages get beyond their own state that belongs to a session: its job table and the clients' editor. */
   function pluginSessionServices(): Pick<
     PluginHostServices,
     "jobs" | "openFile" | "openUrl" | "handoff" | "dialog" | "sessionControl"
@@ -332,7 +329,6 @@ export function installPluginHosting(ctx: RuntimeContext): void {
   const CHANNEL_TURN_LIMIT_MS = 30 * 60_000;
   const channelSubmissions = new Map<string, () => void>();
   ctx.channelSubmissions = channelSubmissions;
-  /** What the application does for channel packages: run a routed message, answer an approval once, show what happened. */
   function pluginChannelServices(): NonNullable<PluginHostServices["channels"]> {
     return {
       // A message becomes a turn of the open session, and only when that session is the routed profile's.

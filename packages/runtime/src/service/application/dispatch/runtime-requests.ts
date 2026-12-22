@@ -402,17 +402,18 @@ export async function handleRuntimeRequest(
           maxRuntimeMs: childWork.maxRuntimeSeconds * 1000,
           delegation: delegation ?? DEFAULT_CHILD_DELEGATION,
         };
-        setDelegationStrength((delegation ?? DEFAULT_CHILD_DELEGATION).delegation);
-        setDirectorMode((delegation ?? DEFAULT_CHILD_DELEGATION).directorMode);
-        childWorktrees.backend = (delegation ?? DEFAULT_CHILD_DELEGATION).isolationBackend;
-        childWorktrees.ovnfsProgram = (delegation ?? DEFAULT_CHILD_DELEGATION).ovnfsPath;
+        const chosen = ctx.childSettings.delegation;
+        setDelegationStrength(chosen.delegation);
+        setDirectorMode(chosen.directorMode);
+        childWorktrees.backend = chosen.isolationBackend;
+        childWorktrees.ovnfsProgram = chosen.ovnfsPath;
         childWorktrees.directory =
           childWork.worktreeBase === ""
             ? join(ctx.stateDirectory, "worktrees")
             : childWork.worktreeBase;
         childWorktrees.branchPrefix = childWork.branchPrefix;
         childWorktrees.keepAll = childWork.keepWorktrees;
-        // The first policy is the runtime's start; later changes only redirect new children.
+        // The first policy arrives at runtime start; later changes only redirect new children.
         if (!ctx.childPolicyApplied) {
           ctx.childPolicyApplied = true;
           void ctx.sweepLeftovers();
@@ -447,9 +448,10 @@ export async function handleRuntimeRequest(
       }
       if (disabled !== undefined) accounts.disabledProviders = new Set(disabled as string[]);
       if (sources !== undefined) accounts.modelSources = sources as ModelSource[];
-      if (isRecord(custom))
+      if (isRecord(custom)) {
         accounts.customFile.configure(custom["enabled"] as boolean, custom["path"] as string);
-      if (isRecord(custom)) ctx.updateAccountBindings();
+        ctx.updateAccountBindings();
+      }
       if (deadlines)
         (managedPlugins?.dispatcher ?? options.pluginRoute?.dispatcher)?.setToolDeadlines(
           deadlines,

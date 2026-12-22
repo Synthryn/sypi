@@ -8,6 +8,12 @@ import { BatchActivity, runToolsFor } from "./run-tools.ts";
 const MAX_KEPT_CHARS = 64 * 1024;
 
 const OUTCOME = { completed: "completed", failed: "failed", stopped: "cancelled" } as const;
+const ACTIVITY_RESULT = {
+  running: { status: "denied", reason: "stopped" },
+  completed: { status: "completed" },
+  failed: { status: "failed" },
+  stopped: { status: "denied", reason: "stopped" },
+} as const;
 
 interface Recorded {
   readonly effectId: string;
@@ -90,7 +96,7 @@ export class CardJournal {
     const recorded = this.#recorded.get(card.id);
     if (recorded === undefined || this.#ended.has(card.id)) return;
     this.#ended.add(card.id);
-    this.#activity?.finish(recorded.effectId, ActivityResult[card.status]);
+    this.#activity?.finish(recorded.effectId, ACTIVITY_RESULT[card.status]);
   }
 
   async settle(card: ActionCard): Promise<void> {
@@ -139,10 +145,3 @@ export class CardJournal {
     this.#activity?.close();
   }
 }
-
-const ActivityResult = {
-  running: { status: "denied", reason: "stopped" },
-  completed: { status: "completed" },
-  failed: { status: "failed" },
-  stopped: { status: "denied", reason: "stopped" },
-} as const;

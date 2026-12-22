@@ -463,18 +463,15 @@ function assistantProjection(
   const reasoning =
     response.reasoningContent === undefined
       ? {}
-      : response.provider === "deepseek-chat-completions"
+      : response.provider === "deepseek-chat-completions" ||
+          response.provider === "fireworks-chat-completions" ||
+          response.provider === "moonshot-chat-completions"
         ? { reasoning_content: response.reasoningContent }
         : response.provider === "stepfun-chat-completions" ||
-            response.provider === "cerebras-chat-completions"
+            response.provider === "cerebras-chat-completions" ||
+            response.provider === "groq-chat-completions"
           ? { reasoning: response.reasoningContent }
-          : response.provider === "groq-chat-completions"
-            ? { reasoning: response.reasoningContent }
-            : response.provider === "fireworks-chat-completions"
-              ? { reasoning_content: response.reasoningContent }
-              : response.provider === "moonshot-chat-completions"
-                ? { reasoning_content: response.reasoningContent }
-                : {};
+          : {};
   const nativeDetails =
     response.provider === "openrouter-chat-completions" && response.reasoningDetails !== undefined
       ? { reasoning_details: response.reasoningDetails }

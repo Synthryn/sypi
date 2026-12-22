@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import {
   openPrivateSubdirectory,
   readPrivateJson,
@@ -28,7 +29,7 @@ export interface UsageReceiptStore {
   recordReviewer?(attempt: ReviewerAttempt): void;
   readReviewer?(
     scope: UsageObservation["scope"],
-    effect: NonNullable<JournalSubmission>["effects"][number],
+    effect: JournalSubmission["effects"][number],
   ):
     | { readonly status: "present"; readonly attempt: ReviewerAttempt }
     | { readonly status: "unknown" | "unavailable" };
@@ -48,9 +49,6 @@ function sameScope(left: UsageObservation["scope"], right: UsageObservation["sco
     left.identity.sessionId === right.identity.sessionId
   );
 }
-function object(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function identifier(candidate: unknown): boolean {
   return (
     typeof candidate === "string" &&
@@ -61,9 +59,9 @@ function identifier(candidate: unknown): boolean {
 }
 function validObservation(value: UsageObservation): boolean {
   return (
-    object(value.scope) &&
+    isRecord(value.scope) &&
     Object.keys(value.scope).length === 3 &&
-    object(value.scope.identity) &&
+    isRecord(value.scope.identity) &&
     Object.keys(value.scope.identity).length === 3 &&
     [
       value.scope.identity.runtimeId,
@@ -96,7 +94,7 @@ function parseReceipt(
   expected: UsageObservation,
 ): UsageObservation["call"] | undefined {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     Object.keys(value).length !== 6 ||
     value["kind"] !== "provider-usage" ||
     value["schemaVersion"] !== 1 ||
@@ -106,9 +104,9 @@ function parseReceipt(
     return undefined;
   const scope = value["scope"];
   if (
-    !object(scope) ||
+    !isRecord(scope) ||
     Object.keys(scope).length !== 3 ||
-    !object(scope["identity"]) ||
+    !isRecord(scope["identity"]) ||
     Object.keys(scope["identity"]).length !== 3
   )
     return undefined;
@@ -155,7 +153,7 @@ export function openUsageReceiptStore(options: {
         const existing = readPrivateJson(path, RECEIPT_BYTES);
         if (existing !== undefined) {
           if (
-            !object(existing) ||
+            !isRecord(existing) ||
             existing["kind"] !== "reviewer-attempt" ||
             existing["schemaVersion"] !== 1 ||
             Object.keys(existing).length !== 11 ||
@@ -174,10 +172,7 @@ export function openUsageReceiptStore(options: {
         writePrivateJsonAtomic(path, value, RECEIPT_BYTES);
       });
     },
-    readReviewer(
-      scope: UsageObservation["scope"],
-      effect: NonNullable<JournalSubmission>["effects"][number],
-    ) {
+    readReviewer(scope: UsageObservation["scope"], effect: JournalSubmission["effects"][number]) {
       try {
         const path =
           pathFor({
@@ -191,7 +186,7 @@ export function openUsageReceiptStore(options: {
         const value = readPrivateJson(path, RECEIPT_BYTES);
         if (value === undefined) return { status: "unknown" as const };
         if (
-          !object(value) ||
+          !isRecord(value) ||
           value["kind"] !== "reviewer-attempt" ||
           value["schemaVersion"] !== 1 ||
           Object.keys(value).length !== 11
@@ -340,7 +335,7 @@ function classifyReviewer(
 function validReviewer(
   value: Record<string, unknown>,
 ): value is Record<string, unknown> & ReviewerAttempt {
-  if (Object.keys(value).length !== 9 || !object(value["execution"]) || !object(value["scope"]))
+  if (Object.keys(value).length !== 9 || !isRecord(value["execution"]) || !isRecord(value["scope"]))
     return false;
   const provider = reviewerProvider(String(value["providerReference"]));
   if (provider === undefined || provider !== value["provider"]) return false;
@@ -363,7 +358,7 @@ function validReviewer(
     /^[a-f0-9]{64}$/u.test(value["operationDigest"]) &&
     typeof value["effectId"] === "string" &&
     classifyReviewer(value["effectId"])?.provider === value["provider"] &&
-    object(scope["identity"]) &&
+    isRecord(scope["identity"]) &&
     Object.keys(scope).length === 3 &&
     Object.keys(scope["identity"]).length === 3 &&
     [scope["clientId"], scope["submissionId"], ...Object.values(scope["identity"])].every(

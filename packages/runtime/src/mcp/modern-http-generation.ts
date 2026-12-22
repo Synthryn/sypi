@@ -1,6 +1,7 @@
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";
+import { freezeMetadata } from "./catalogue-validation.ts";
 import { captureModernToolHeaders } from "./modern-http-headers.ts";
 import { createStatelessHttpTransport } from "./streamable-http-transport.ts";
 import { type StatelessHttpTransportOptions } from "./http-transport-shared.ts";
@@ -32,12 +33,6 @@ function object(value: ControlValue | undefined): value is ControlObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function freeze(value: ControlValue | undefined): void {
-  if (value === null || typeof value !== "object") return;
-  for (const child of Object.values(value)) freeze(child);
-  Object.freeze(value);
-}
-
 function implementationInfo(value: ControlValue | undefined): value is ControlObject {
   return (
     object(value) &&
@@ -50,7 +45,6 @@ function implementationInfo(value: ControlValue | undefined): value is ControlOb
   );
 }
 
-/** Private, unactivated metadata generation captured under one endpoint and live authority. */
 export async function prepareModernHttpGeneration(
   input: ModernHttpGenerationOptions,
 ): Promise<ModernHttpGeneration> {
@@ -68,7 +62,7 @@ export async function prepareModernHttpGeneration(
     throw new TypeError("Modern MCP discovery requires client name and version");
   }
   const clientInfo = captured.params["clientInfo"];
-  freeze(clientInfo);
+  freezeMetadata(clientInfo);
   const options = Object.freeze({
     protocolVersion: input.protocolVersion,
     endpoint: input.endpoint,
@@ -169,10 +163,7 @@ export async function prepareModernHttpGeneration(
     const tools: ControlObject[] = [];
     const transportTools: NonNullable<StatelessHttpTransportOptions["tools"]>[number][] = [];
     const excludedTools: string[] = [];
-    const schemas: Record<string, ControlValue> = Object.create(null) as Record<
-      string,
-      ControlValue
-    >;
+    const schemas: Record<string, ControlValue> = Object.create(null);
     const names = new Set<string>();
     const cursors = new Set<string>();
     if (toolsCapability !== undefined) {
@@ -233,10 +224,10 @@ export async function prepareModernHttpGeneration(
     }
     // Apply the producer's aggregate schema limits as well as its per-definition checks.
     captureModernToolHeaders(schemas);
-    freeze(schemas);
-    freeze(capabilities);
-    for (const tool of tools) freeze(tool);
-    if (serverInfo !== undefined) freeze(serverInfo);
+    freezeMetadata(schemas);
+    freezeMetadata(capabilities);
+    for (const tool of tools) freezeMetadata(tool);
+    if (serverInfo !== undefined) freezeMetadata(serverInfo);
     assertCurrent();
     return Object.freeze({
       protocolVersion: options.protocolVersion,

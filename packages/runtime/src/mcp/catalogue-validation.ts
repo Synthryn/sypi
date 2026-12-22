@@ -7,7 +7,6 @@ import {
   type CurrentMcpCatalogueEntry,
 } from "./tool-catalogue.ts";
 
-// Closed-schema checks for server-supplied catalogue descriptors and call results.
 const TASK_SUPPORT = new Set(["forbidden", "optional", "required"]);
 const URI_TEMPLATE_OPERATORS = "+#./;?&=,!@|";
 const URI_TEMPLATE_VAR_NAME =

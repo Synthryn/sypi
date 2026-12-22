@@ -15,12 +15,13 @@ import {
 import { backgroundRunning } from "./child-background.ts";
 import { followedRole, withFollowedRole } from "../profiles/model-roles.ts";
 import { WorktreeError, type ChildWorktree } from "./child-worktree.ts";
-import type {
-  Admitted,
-  ChildCaller,
-  ChildEntry,
-  ChildWorkHost,
-  ChildWorkOwnerOptions,
+import {
+  childCompletion,
+  type Admitted,
+  type ChildCaller,
+  type ChildEntry,
+  type ChildWorkHost,
+  type ChildWorkOwnerOptions,
 } from "./child-work-types.ts";
 
 export async function startChild(
@@ -173,20 +174,12 @@ export async function startChild(
     if (tree) await host.input.worktrees?.remove(tree).catch(() => {});
     throw error;
   }
-  let resolveDone!: () => void;
-  let rejectDone!: (reason: unknown) => void;
-  const promise = new Promise<void>((resolve, reject) => {
-    resolveDone = resolve;
-    rejectDone = reject;
-  });
-  // Nobody may join a detached child, and its last journal write can fail once the runtime closes.
-  promise.catch(() => {});
   const entry: ChildEntry = {
     snapshot,
     admitted,
     controller: new AbortController(),
     attempted: new Set<string>(),
-    done: { promise, resolve: resolveDone, reject: rejectDone },
+    done: childCompletion(),
     ...(tree ? { worktree: { tree, state: "active" as const } } : {}),
     ...(effect.background === true ? { background: true } : {}),
     ...(effect.serviceTier === undefined ? {} : { serviceTier: effect.serviceTier }),

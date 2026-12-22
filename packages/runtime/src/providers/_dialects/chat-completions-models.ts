@@ -181,8 +181,7 @@ export function groqRequestSettings(
       throw new TypeError("Groq reasoning format must be parsed or hidden");
     }
     return {
-      reasoning_format:
-        settings.reasoningFormat === undefined ? "parsed" : settings.reasoningFormat,
+      reasoning_format: settings.reasoningFormat ?? "parsed",
       ...(effort === undefined ? {} : { reasoning_effort: effort }),
     };
   }

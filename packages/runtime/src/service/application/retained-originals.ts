@@ -28,7 +28,7 @@ export function installRetainedOriginals(ctx: RuntimeContext): void {
     );
     if (!submission) return undefined;
     const scope = submission.scope;
-    const effect = submission?.effects.find((item) => item.effectId === effectId);
+    const effect = submission.effects.find((item) => item.effectId === effectId);
     if (!current() || !effect || (effect.outcome !== "completed" && effect.outcome !== null))
       return undefined;
     const value = await createOriginalStore({
@@ -47,7 +47,7 @@ export function installRetainedOriginals(ctx: RuntimeContext): void {
       value,
       effect,
       scope,
-      profileId: profileId,
+      profileId,
       root: realpathSync(folder.workspace.directory),
       policy: ctx.filePolicy,
     };
@@ -110,7 +110,7 @@ export function installRetainedOriginals(ctx: RuntimeContext): void {
       : folder.commands.retainedOriginal({
           value,
           effect,
-          profileId: profileId,
+          profileId,
         });
     const retainedId = retained?.operation["grantId"];
     const consentBound = typeof retainedId === "string" && retainedId.startsWith("consent:");
@@ -118,7 +118,7 @@ export function installRetainedOriginals(ctx: RuntimeContext): void {
       retained && consentBound
         ? await folder.grants.enforcement.retained(
             {
-              profileId: profileId,
+              profileId,
               runId: retained.operation["runId"] as string,
               generation: retained.operation["generation"] as string,
               configRevision: retained.operation["configRevision"] as string,

@@ -7,6 +7,7 @@ import {
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
 import { createSafeProgress } from "../_shared/safe-progress.ts";
+import { freezeTree, hasControl, isObject, oneLineJson } from "../_shared/wire-values.ts";
 
 const ORIGIN = "https://generativelanguage.googleapis.com";
 const MAX_STREAM_BYTES = 4 * 1_048_576;
@@ -22,7 +23,6 @@ export interface GenerateContentSelection {
   readonly model: string;
 }
 
-/** Native GenerateContentRequest fields; model and streaming live in the endpoint. */
 interface GenerateContentRequest {
   readonly selection: GenerateContentSelection;
   readonly body: ControlObject;
@@ -43,9 +43,7 @@ interface GenerateContentRawEvent {
   readonly type: string;
   readonly sseEvent: string | null;
   readonly id: string | null;
-  /** SSE data after the protocol's multiline joining rule. */
   readonly data: string;
-  /** Parsed GenerateContent response, retaining provider-native fields. */
   readonly payload: ControlObject;
 }
 
@@ -61,7 +59,6 @@ export interface GenerateContentFunctionCall {
 
 export interface GenerateContentCandidate {
   readonly index: number;
-  /** Original candidate snapshots in stream order; candidates never share a call list. */
   readonly chunks: readonly ControlObject[];
   readonly text: string;
   readonly functionCalls: readonly GenerateContentFunctionCall[];
@@ -183,18 +180,6 @@ function object(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function isObject(value: ControlValue | undefined): value is ControlObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function hasControl(value: string): boolean {
-  for (let index = 0; index < value.length; index++) {
-    const code = value.charCodeAt(index);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
-}
-
 function text(value: unknown, label: string, max = 256): string {
   if (
     typeof value !== "string" ||
@@ -212,8 +197,7 @@ function pinSelection(selection: GenerateContentSelection): PinnedSelection {
   if (selection === null || typeof selection !== "object") {
     throw new TypeError("provider selection is required");
   }
-  const fields = selection as unknown as Record<string, unknown>;
-  const keys = Reflect.ownKeys(fields);
+  const keys = Reflect.ownKeys(selection);
   if (
     (Object.getPrototypeOf(selection) !== Object.prototype &&
       Object.getPrototypeOf(selection) !== null) ||
@@ -223,7 +207,7 @@ function pinSelection(selection: GenerateContentSelection): PinnedSelection {
     throw new TypeError("provider selection must explicitly identify account, API key, and model");
   }
   const selected = (key: string): unknown => {
-    const descriptor = Object.getOwnPropertyDescriptor(fields, key);
+    const descriptor = Object.getOwnPropertyDescriptor(selection, key);
     if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) {
       throw new TypeError("provider selection must contain data values");
     }
@@ -328,33 +312,11 @@ export function serializeGenerateContentRequestBody(
   if (encoded.kind !== "notification" || !object(encoded.params)) {
     throw new TypeError("GenerateContent request body must be bounded JSON data");
   }
-  const result = JSON.stringify(encoded.params);
-  if (result === undefined) throw new TypeError("GenerateContent request body must be JSON data");
-  return Object.freeze({ body: result, candidateCount });
+  return Object.freeze({ body: JSON.stringify(encoded.params), candidateCount });
 }
 
 function bytes(value: string): number {
   return new TextEncoder().encode(value).byteLength;
-}
-
-function oneLineJson(value: string): string {
-  let quoted = false;
-  let escaped = false;
-  let result = "";
-  for (const character of value) {
-    if (quoted) {
-      result += character;
-      if (escaped) escaped = false;
-      else if (character === "\\") escaped = true;
-      else if (character === '"') quoted = false;
-    } else if (character === '"') {
-      quoted = true;
-      result += character;
-    } else {
-      result += character === "\n" || character === "\r" ? " " : character;
-    }
-  }
-  return result;
 }
 
 function parsedObject(data: string): ControlObject {
@@ -366,14 +328,6 @@ function parsedObject(data: string): ControlObject {
   }
   if (!isObject(parsed)) protocolError("event-payload-not-object");
   return parsed;
-}
-
-function freezeTree<T>(value: T): T {
-  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const child of Object.values(value)) freezeTree(child);
-    Object.freeze(value);
-  }
-  return value;
 }
 
 function requiredText(value: ControlValue | undefined, reason: string, max = 256): string {
@@ -729,7 +683,6 @@ function hasCompleteSseFrame(tail: string): boolean {
   return false;
 }
 
-/** Internal Gemini Developer API boundary; it never executes calls, persists, retries, or falls back. */
 export async function requestGenerateContent(
   request: GenerateContentRequest,
   fetcher: typeof fetch = fetch,

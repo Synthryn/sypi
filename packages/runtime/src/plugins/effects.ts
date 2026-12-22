@@ -63,7 +63,7 @@ export type EffectCapability =
   | "child.message"
   | "child.revive"
   | "run.continue";
-/** Effects that reach outside the package each time they run, so each needs the person's consent. */
+// These reach outside the package every time, so each needs the person's consent.
 export const consentEffect = (effect: PluginHostEffectSpec): boolean =>
   effect.kind === "network.request" ||
   effect.kind === "workspace.write" ||
@@ -78,7 +78,6 @@ export interface EffectOccurrenceInput {
     readonly sessionId: string;
   };
   readonly operationId: string | null;
-  /** Dispatcher-issued identity, preserved by the ledger's private input clone. */
   readonly dispatcherOccurrenceId?: string;
   readonly runId: string | null;
   readonly permissionMode: "declared" | "inherit-profile";
@@ -105,8 +104,7 @@ export interface EffectAuthority {
     context: EffectBackendContext,
     epoch: number,
   ): Promise<{ epoch: number; current(): boolean; revalidate?(): Promise<boolean> }>;
-  /** Check installation, original profile, exact resource/approval and retained lease;
-   * epoch fences stop, revocation and eligibility changes before their acknowledgement. */
+  /** `epoch` fences stop, revocation and eligibility changes before they are acknowledged. */
   current(
     occurrence: EffectOccurrenceInput,
     effect: PluginHostEffectSpec,
@@ -169,12 +167,11 @@ interface Action {
 
 type EffectSettlementSink = (owner: EffectOccurrenceInput, outcome: Execute["result"]) => void;
 
-/** Connection-owned, bounded, non-replayable authority; never exported through the SDK. */
+/** Bounded, non-replayable authority owned by the connection; never exported through the SDK. */
 export class PluginEffectLedger {
   private readonly occurrences = new Map<string, Occurrence>();
-  /** The tool names of the active packages in a profile; set by the runtime that owns the registry. */
+  /** Tool names of the active packages in a profile. */
   installedTools: ((instance: PluginHostInstance) => readonly string[]) | undefined;
-  /** True while network use is switched off; a network request is then refused before any approval is asked. */
   offline: (() => boolean) | undefined;
   private readonly authority: EffectAuthority;
   private readonly backends: Partial<Record<PluginHostEffectSpec["kind"], EffectBackend>>;
@@ -206,7 +203,7 @@ export class PluginEffectLedger {
       (input.permissionMode === "inherit-profile" && input.requestedCapabilities.length)
     )
       throw new EffectRefusal("occurrence-conflict");
-    // One fresh UUID fits the minimum negotiated 64-byte identifier bound.
+    // A UUID fits the smallest negotiable identifier bound (64 bytes).
     const id = randomUUID();
     this.occurrences.set(id, { input: structuredClone(input), actions: new Map(), closed: false });
     return id;
@@ -380,8 +377,8 @@ export class PluginEffectLedger {
     if (!backend) throw new EffectRefusal("unavailable");
     action.state = "waiting";
     action.running = true;
-    // The wait for the person's approval is bounded by the occurrence (as for tool consent), not by
-    // the effect's own budget; that budget starts once the approval is in.
+    // Waiting for approval is bounded by the occurrence, not the effect's own budget, which starts
+    // once the approval is in.
     const budgetMs = action.deadline - this.now();
     if (this.authority.prepare) action.deadline = Math.max(action.deadline, record.input.deadline);
     let approving = this.authority.prepare !== undefined;
@@ -579,7 +576,7 @@ export class PluginEffectLedger {
       status: terminal ? "already-terminal" : "accepted",
     };
   }
-  /** Revocation owner calls this before acknowledging withdrawal. */
+  /** Revocation calls this before acknowledging withdrawal. */
   fence(profileId: string): void {
     for (const record of this.occurrences.values())
       if (record.input.instance.profileId === profileId)
@@ -592,18 +589,15 @@ export class PluginEffectLedger {
     for (const action of record.actions.values()) action.controller.abort();
     if ([...record.actions.values()].some((action) => action.running)) return;
     for (const action of record.actions.values()) {
-      action.controller.abort();
       this.actionCount--;
       this.actionBytes -= action.bytes;
     }
     this.occurrences.delete(occurrenceId);
   }
-  /** Whether the occurrence has no effect still running (an unknown occurrence has none). */
   idle(occurrenceId: string): boolean {
     const record = this.occurrences.get(occurrenceId);
     return !record || ![...record.actions.values()].some((action) => action.running);
   }
-  /** Instance-local withdrawal must not revoke another plugin sharing this ledger. */
   fenceInstance(instanceId: string): void {
     this.fencedInstances.add(instanceId);
   }
@@ -626,9 +620,9 @@ export class PluginEffectLedger {
   }
 }
 
-// Ownership attribution must not consume the legacy document's 64 KiB budget.
+// Attribution must not eat into the 64 KiB budget of the document itself.
 const attributedStateBytes = 131072;
-/** Generic private document store: namespace derives solely from authenticated ownership. */
+/** Private per-package documents; the namespace derives only from authenticated ownership. */
 export class PrivateEffectState implements EffectBackend {
   readonly capMs = 120000;
   private readonly directory: string;

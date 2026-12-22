@@ -6,14 +6,9 @@ const FREEZE_MS = 3_000;
 const QUIET_MS = 1_000;
 
 /**
- * One host's time with runtime freezes left out, in milliseconds.
- *
- * While the runtime is frozen neither the host nor its worker can act, so the
- * frozen span must not count against ping and call deadlines, receipt times or
- * idle windows. Every host-scoped deadline, receipt and tick reads this one
- * clock, so a ping answered right after a freeze is on time and a sleep does
- * not count toward an idle stop. Deadlines handed to other components (the
- * effect ledger, a caller's budget) stay on the raw monotonic clock.
+ * Milliseconds with runtime freezes left out. Neither a host nor its worker can act while the
+ * runtime is frozen, so host deadlines, receipt times and idle windows read this clock; deadlines
+ * handed to other components stay on the raw monotonic clock.
  */
 export class AwakeClock {
   private last = performance.now();

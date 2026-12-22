@@ -10,11 +10,11 @@ import { appendEvent } from "../session-state.ts";
 import { mcpLauncher } from "../mcp-connections.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
-/** The most servers one attach connects; each is a connection or a child process. */
-export const MAX_ACP_MCP_SERVERS = 16;
+/** Each server is a connection or a child process. */
+const MAX_ACP_MCP_SERVERS = 16;
 const NOT_ATTACHED = "ACP session is not attached";
 
-/** The tools of a run: the folder's configured servers, with the ACP session's own servers in front of same-named ones. */
+/** The folder's configured servers for a run, with the ACP session's own in front of same-named ones. */
 export function selectWithAcp(
   ctx: RuntimeContext,
   folder: Pick<FolderOwners, "workspace" | "mcp">,

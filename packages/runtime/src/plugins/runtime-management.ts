@@ -15,7 +15,6 @@ import { activateLocalGraph } from "./activation.ts";
 import { rmSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-/** The management surface the service uses to approve, update, disable, enable and remove packages. */
 export function createPluginManagement(
   ctx: PluginRuntimeContext,
   supervisor: ReturnType<typeof createHostSupervisor>,

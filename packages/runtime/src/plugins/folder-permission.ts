@@ -34,9 +34,8 @@ export type AskFolderPermission = (
 ) => Promise<"allow" | "deny" | undefined>;
 
 /**
- * The approval id of the one "already asked" record per plugin version and profile, an allow or a
- * refusal. It is keyed to the digest, so an update (which writes permission for every folder)
- * never inherits an older answer.
+ * The approval id of the "already asked" record, allow or refusal. It is keyed to the digest, so an
+ * update never inherits an older answer.
  */
 const askedId = (
   request: Pick<FolderPermissionRequest, "profileId" | "origin" | "packageId" | "digest">,
@@ -82,7 +81,6 @@ export function createFolderPermission(input: {
     return answers.get(approvalId);
   };
 
-  /** Stores the person's answer for every folder: allow grants, deny keeps a refusal receipt. */
   const record = async (request: FolderPermissionRequest, choice: "allow" | "deny") => {
     const { grants } = input;
     if (!grants) throw new Error("grant store unavailable");

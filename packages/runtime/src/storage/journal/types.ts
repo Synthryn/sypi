@@ -117,7 +117,7 @@ export type JournalQueueState =
   | "cancelled";
 
 /**
- * V3 enqueues retain resolved settings, Skill snapshots and execution policy for manual Resume.
+ * Enqueues retain resolved settings, Skill snapshots and execution policy for manual Resume.
  * Auth settings contain credential references only, never credential bytes. Missing snapshots
  * refuse Resume; recovery never resolves replacement settings or automatically replays effects.
  */

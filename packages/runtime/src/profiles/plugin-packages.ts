@@ -75,7 +75,7 @@ export function admittedPackageConfiguration(
   origin: string,
   packageId: string,
 ): PluginHostJson {
-  // Admissions carry the whole snapshot ({ profile, revisions }); older callers pass the profile.
+  // Accepts an admission snapshot ({ profile, revisions }) or the profile alone.
   const profile =
     settingsRecord(admitted) && settingsRecord(admitted["profile"])
       ? admitted["profile"]

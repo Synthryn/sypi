@@ -133,9 +133,11 @@ export function applyHashline(text: string, payload: string): EditOutcome {
   }
   const lines = [...source.lines];
   for (const { op, from, to } of ordered.toReversed()) lines.splice(from, to - from, ...op.body);
-  const text2 = joinLines(
-    { ...source, finalNewline: source.finalNewline || source.lines.length === 0 },
-    lines,
-  );
-  return { ok: true, text: text2 };
+  return {
+    ok: true,
+    text: joinLines(
+      { ...source, finalNewline: source.finalNewline || source.lines.length === 0 },
+      lines,
+    ),
+  };
 }

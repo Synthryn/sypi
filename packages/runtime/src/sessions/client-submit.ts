@@ -7,6 +7,7 @@ import {
   type RpcId,
   type RpcParams,
 } from "../../../protocol/src/rpc-envelope.ts";
+import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { isModelRole, type ModelRole } from "../profiles/model-roles.ts";
 import type { ExecutionIdentity } from "../../../protocol/src/handshake-contract.ts";
 import { parseAttachmentRefs, type AttachmentRef, type AttachmentResult } from "./attachments.ts";
@@ -68,12 +69,8 @@ function identifier(value: unknown): value is string {
   );
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function objectWithKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!isRecord(value)) return false;
   const actual = Object.keys(value);
   return actual.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }

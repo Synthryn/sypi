@@ -48,8 +48,8 @@ export async function handlePluginRequest(
     persistedProfileChanged,
     savedNoticeChannels,
   } = ctx;
-  // A session switch refreshes plugin hosts in the background; a person's plugin change waits it
-  // out, as it already waits out a crash recovery, instead of being refused as busy.
+  // A person's plugin change waits out a session switch's background host refresh instead of being
+  // refused as busy.
   if (WAITS_FOR_SESSION_HOSTS.has(call.method)) await ctx.settleSessionHosts();
   switch (call.method) {
     case "client.network.destinations.list": {
@@ -160,7 +160,7 @@ export async function handlePluginRequest(
       )
         return rpcError(call, -32602, "invalid plugin permission answer");
       if (!managedPlugins) return rpcError(call, -32601, "plugin activation unavailable");
-      // The answer holds for every folder, as from the prompt.
+      // The answer holds for every folder, as it does from the prompt.
       const answered = await managedPlugins.answerFolderPermission(
         params["origin"],
         params["packageId"],
@@ -214,7 +214,7 @@ export async function handlePluginRequest(
           ),
         );
       } catch (error) {
-        // The review's own refusals (a bad manifest, a digest mismatch) are what the person must see to fix the archive; a system error (it has a code) stays generic.
+        // The review's own refusals (bad manifest, digest mismatch) tell the person what to fix in the archive; a system error (it has a code) stays generic.
         if (error instanceof Error && !("code" in error))
           return rpcError(call, -32010, `review refused: ${error.message}`);
         throw error;

@@ -15,10 +15,7 @@ import type { BoundHost, CommandOwner, HostScope } from "./dispatch.ts";
 export const servesScope = (binding: BoundHost, scope: { workspaceIdentity?: string }) =>
   binding.serves?.(scope.workspaceIdentity) ?? true;
 
-/**
- * The dispatcher's mutable bookkeeping. The dispatcher alone holds it; the extracted invoke
- * functions receive it so they can admit and settle work without reaching into the dispatcher.
- */
+/** The dispatcher's mutable bookkeeping, shared with its invoke functions. */
 export class DispatchState {
   readonly hosts = new Map<string, BoundHost>();
   readonly submissions = new Set<string>();
@@ -117,7 +114,7 @@ export class DispatchState {
     } catch {
       return [];
     }
-    // Whether a host is eligible does not depend on the record, and asking costs a profile read: ask once per host.
+    // Eligibility does not depend on the record and costs a profile read: ask once per host.
     const eligible = new Map<BoundHost, boolean>();
     const eligibleHost = (binding: BoundHost, record: ContributionRecord) => {
       let value = eligible.get(binding);

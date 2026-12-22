@@ -175,9 +175,8 @@ export class SessionBuilder {
     this.nodes.push(node);
     for (const part of node.parts) {
       if (part.kind === "tool-call") {
-        const key = part.callId;
-        if (!this.resolved.has(key))
-          this.calls.set(key, { nodeId: node.id, callId: part.callId, name: part.name });
+        if (!this.resolved.has(part.callId))
+          this.calls.set(part.callId, { nodeId: node.id, callId: part.callId, name: part.name });
       }
       if (part.kind === "tool-result") {
         this.resolved.add(part.callId);

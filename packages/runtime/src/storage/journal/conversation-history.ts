@@ -2,7 +2,7 @@ import type { HistoryPart, HistoryPosition, HistoryRead } from "../../sessions/h
 import { conversationTextLimits, type ConversationTextPart } from "../conversation-text.ts";
 import { isConversationSearchQuery } from "../conversation-search.ts";
 import { decodeAssistantText } from "../conversation.ts";
-import { MAX_SEQUENCE_DIGITS, sequenceValue, validSequence, validSessionId } from "./events.ts";
+import { MAX_SEQUENCE_DIGITS, sequenceValue, validSequence, validIdentifier } from "./events.ts";
 import { HISTORY_ANCHOR_INDEX } from "./schema.ts";
 import { type Database, type JournalCommand, type RawConversationSearchMessage } from "./types.ts";
 import { readAdmissionMetadata } from "./submissions.ts";
@@ -183,7 +183,7 @@ export function readConversationHistoryPage(
     admission_sequence: string;
     journal_sequence: string | null;
   }[];
-  if (before?.end !== null && before !== null && rows[0]?.sequence !== before.sequence)
+  if (before !== null && before.end !== null && rows[0]?.sequence !== before.sequence)
     throw new Error("history continuation unavailable");
   const entries: HistoryPart[] = [];
   let position: HistoryPosition | null = null;
@@ -448,9 +448,9 @@ export function readConversationMessageSearchPage(
     }
     if (
       decoder.decode(encoder.encode(text)) !== text ||
-      !validSessionId(row.session_id) ||
-      !validSessionId(row.submission_id) ||
-      !validSessionId(row.profile_id) ||
+      !validIdentifier(row.session_id) ||
+      !validIdentifier(row.submission_id) ||
+      !validIdentifier(row.profile_id) ||
       !validSequence(row.admission_sequence) ||
       row.admission_sequence === "0" ||
       !validSequence(row.message_sequence) ||

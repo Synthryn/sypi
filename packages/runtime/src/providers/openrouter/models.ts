@@ -13,7 +13,6 @@ const USER_MODELS_URL = "https://openrouter.ai/api/v1/models/user";
 /** The full listing runs near a megabyte and grows with every model the router adds. */
 const MODELS_MAX_BYTES = 16 * 1024 * 1024;
 
-/** The models this account may use. */
 export function openrouterModelsRequest(apiKey: string): {
   url: string;
   headers: Record<string, string>;

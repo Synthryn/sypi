@@ -21,7 +21,7 @@ import {
   upgradeJournalSchema,
   validateConversationSchema,
 } from "./schema.ts";
-import { PURGED_EVENTS_KEY } from "./purge-markers.ts";
+import { NEWEST_EVENT_SQL, PURGED_EVENTS_KEY } from "./purge-markers.ts";
 import { type Database, type JournalBuild } from "./types.ts";
 import { transaction, validSequence } from "./events.ts";
 import { suspendQueuedAdmissions } from "./queue.ts";
@@ -93,67 +93,24 @@ async function openDatabaseOnce(
     ];
     const baseSchema = isExactSchema(objects, baseSchemaObjects);
     const currentConversationSchema = isExactSchema(objects, currentConversationSchemaObjects);
-    const indexedSchema = isExactSchema(objects, [
-      ...currentConversationSchemaObjects,
-      LATEST_ADMISSION_INDEX,
-    ]);
-    const queueSchema = isExactSchema(objects, [
-      ...currentConversationSchemaObjects,
-      LATEST_ADMISSION_INDEX,
+    const indexedSchemaObjects = [...currentConversationSchemaObjects, LATEST_ADMISSION_INDEX];
+    const indexedSchema = isExactSchema(objects, indexedSchemaObjects);
+    const queueSchemaObjects = [
+      ...indexedSchemaObjects,
       "journal_queue_v3",
       "journal_queue_events_v3",
       "journal_approvals_v3",
-    ]);
-    const authoritySchema = isExactSchema(objects, [
-      ...currentConversationSchemaObjects,
-      LATEST_ADMISSION_INDEX,
-      "journal_queue_v3",
-      "journal_queue_events_v3",
-      "journal_approvals_v3",
-      ...GRANT_TABLES,
-    ]);
-    const settingsSchema = isExactSchema(objects, [
-      ...currentConversationSchemaObjects,
-      LATEST_ADMISSION_INDEX,
-      "journal_queue_v3",
-      "journal_queue_events_v3",
-      "journal_approvals_v3",
-      ...GRANT_TABLES,
-      GRANT_SETTINGS_TABLE,
-    ]);
-    const compactionSchema = isExactSchema(objects, [
-      ...currentConversationSchemaObjects,
-      LATEST_ADMISSION_INDEX,
-      "journal_queue_v3",
-      "journal_queue_events_v3",
-      "journal_approvals_v3",
-      ...GRANT_TABLES,
-      GRANT_SETTINGS_TABLE,
-      ...COMPACTION_SCHEMA_OBJECTS,
-    ]);
-    const childSchema = isExactSchema(objects, [
-      ...currentConversationSchemaObjects,
-      LATEST_ADMISSION_INDEX,
-      "journal_queue_v3",
-      "journal_queue_events_v3",
-      "journal_approvals_v3",
-      ...GRANT_TABLES,
-      GRANT_SETTINGS_TABLE,
-      ...COMPACTION_SCHEMA_OBJECTS,
-      ...CHILD_SCHEMA_OBJECTS,
-    ]);
-    const catalogSchemaObjects = [
-      ...currentConversationSchemaObjects,
-      LATEST_ADMISSION_INDEX,
-      "journal_queue_v3",
-      "journal_queue_events_v3",
-      "journal_approvals_v3",
-      ...GRANT_TABLES,
-      GRANT_SETTINGS_TABLE,
-      ...COMPACTION_SCHEMA_OBJECTS,
-      ...CHILD_SCHEMA_OBJECTS,
-      ...SESSION_CATALOG_SCHEMA_OBJECTS,
     ];
+    const queueSchema = isExactSchema(objects, queueSchemaObjects);
+    const authoritySchemaObjects = [...queueSchemaObjects, ...GRANT_TABLES];
+    const authoritySchema = isExactSchema(objects, authoritySchemaObjects);
+    const settingsSchemaObjects = [...authoritySchemaObjects, GRANT_SETTINGS_TABLE];
+    const settingsSchema = isExactSchema(objects, settingsSchemaObjects);
+    const compactionSchemaObjects = [...settingsSchemaObjects, ...COMPACTION_SCHEMA_OBJECTS];
+    const compactionSchema = isExactSchema(objects, compactionSchemaObjects);
+    const childSchemaObjects = [...compactionSchemaObjects, ...CHILD_SCHEMA_OBJECTS];
+    const childSchema = isExactSchema(objects, childSchemaObjects);
+    const catalogSchemaObjects = [...childSchemaObjects, ...SESSION_CATALOG_SCHEMA_OBJECTS];
     const catalogSchema = isExactSchema(objects, catalogSchemaObjects);
     const historySchemaObjects = [...catalogSchemaObjects, HISTORY_INDEX, HISTORY_ANCHOR_INDEX];
     const historySchema = isExactSchema(objects, historySchemaObjects);
@@ -264,7 +221,7 @@ async function openDatabaseOnce(
       const lastEvent = database
         .prepare(
           schemaVersion >= 3
-            ? "SELECT sequence FROM (SELECT sequence FROM journal_events UNION ALL SELECT sequence FROM journal_queue_events_v3 UNION ALL SELECT sequence FROM journal_approvals_v3) ORDER BY length(sequence) DESC, sequence DESC LIMIT 1"
+            ? NEWEST_EVENT_SQL
             : "SELECT sequence FROM journal_events ORDER BY length(sequence) DESC, sequence DESC LIMIT 1",
         )
         .get() as { readonly sequence: string } | undefined;

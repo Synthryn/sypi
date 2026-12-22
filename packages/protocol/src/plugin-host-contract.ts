@@ -21,7 +21,6 @@ import {
 import { type ContributionDelivery } from "./plugin-contribution-snapshot.ts";
 import { type PublicActionValue } from "./public-session-views.ts";
 
-// These shape checks establish no authority, registration, or executable readiness.
 export type PluginHostId = string;
 export type PluginHostRevision = PluginHostId;
 export interface PluginHostVersion {

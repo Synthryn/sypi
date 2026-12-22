@@ -1,13 +1,5 @@
-/**
- * Kiro sign-in and token refresh as pure functions over an injected `fetch`.
- *
- * Four device sign-ins share one shape: `beginKiroLogin` -> challenge `{ url, code }` ->
- * `pollKiroLogin` until `complete` -> credential. AWS Builder ID and IAM Identity Center use
- * the SSO-OIDC device grant (a public client is registered first); Google and GitHub use Kiro's
- * own social auth service. `refreshKiroCredential` renews either kind. A `ksk_` API key needs
- * no flow. Failures carry a classification only: no token, code or secret reaches a message.
- */
 import { isRecord } from "../../../../protocol/src/value-guards.ts";
+import { KIRO_BOOTSTRAP_REGIONS } from "./endpoint.ts";
 
 export type KiroLoginMethod = "builder" | "idc" | "google" | "github";
 
@@ -97,6 +89,7 @@ export type KiroAuthErrorKind =
   | "discovery"
   | "refresh";
 
+/** Carries a classification only: no token, code or secret reaches a message. */
 export class KiroAuthError extends Error {
   readonly kind: KiroAuthErrorKind;
   readonly status?: number;
@@ -134,7 +127,6 @@ const TIMEOUT_MS = 30_000;
 const MAX_BODY = 128 * 1024;
 const DEFAULT_LIFETIME_MS = 3_600_000;
 const SLOW_DOWN_STEP_SECONDS = 5;
-const BOOTSTRAP_REGIONS = ["us-east-1", "eu-central-1"] as const;
 const GOVCLOUD_REGIONS = ["us-gov-west-1", "us-gov-east-1"] as const;
 const REGION = /^[a-z]{2}(?:-[a-z0-9]+)+-\d+$/;
 const PROFILE_ARN =
@@ -306,7 +298,6 @@ function parseTokens(
 
 const oidcUrl = (region: string): string => `https://oidc.${region}.amazonaws.com`;
 
-/** Starts a sign-in and returns the challenge to show plus the state to poll with. */
 export async function beginKiroLogin(
   options: KiroLoginOptions,
   deps: KiroLoginDeps,
@@ -493,7 +484,7 @@ export async function pollKiroLogin(
         profiles: [],
       };
     }
-    const profiles = await listKiroProfiles(tokens.accessToken, BOOTSTRAP_REGIONS, deps);
+    const profiles = await listKiroProfiles(tokens.accessToken, KIRO_BOOTSTRAP_REGIONS, deps);
     const only = profiles[0] ?? { arn: KIRO_SOCIAL_DEFAULT_PROFILE_ARN };
     return {
       status: "complete",
@@ -535,7 +526,7 @@ export async function pollKiroLogin(
   if (state.method === "builder") return { status: "complete", credential: base, profiles: [] };
   const profiles = await listKiroProfiles(
     tokens.accessToken,
-    state.oidcRegion.startsWith("us-gov-") ? GOVCLOUD_REGIONS : BOOTSTRAP_REGIONS,
+    state.oidcRegion.startsWith("us-gov-") ? GOVCLOUD_REGIONS : KIRO_BOOTSTRAP_REGIONS,
     deps,
   );
   if (profiles.length === 0) {

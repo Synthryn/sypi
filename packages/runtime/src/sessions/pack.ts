@@ -68,8 +68,6 @@ export interface PackManifest {
 
 const sha = (data: Uint8Array | string): string => createHash("sha256").update(data).digest("hex");
 
-// --- tar -------------------------------------------------------------------------------------
-
 function octal(value: number, width: number): string {
   return `${value.toString(8).padStart(width - 1, "0")}\0`;
 }
@@ -158,8 +156,6 @@ export function readTar(
     at = at + 512 + Math.ceil(size / 512) * 512;
   }
 }
-
-// --- building --------------------------------------------------------------------------------
 
 export interface BuildPackInput {
   readonly sourceSessionId: string;
@@ -404,8 +400,6 @@ export function buildPack(input: BuildPackInput): BuiltPack {
     throw new Error("the conversation is over the pack size limit");
   return { bytes, manifest: manifest() };
 }
-
-// --- reading ---------------------------------------------------------------------------------
 
 export interface ReadPack {
   readonly manifest: PackManifest;

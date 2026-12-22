@@ -1,7 +1,6 @@
 import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
 import { reflectsSelectedCredential } from "../_shared/safe-progress.ts";
 import { isObject } from "./chat-completions-options.ts";
-import { isSimpleChatService } from "./simple-services.ts";
 import type {
   ChatCompletionsError,
   ChatCompletionsResult,
@@ -30,44 +29,7 @@ export function base(
   toolCalls: readonly ChatCompletionsToolCall[] = [],
 ): ResultBase {
   return {
-    provider:
-      state.options.service === "stepfun"
-        ? "stepfun-chat-completions"
-        : state.options.service === "gmi-cloud"
-          ? "gmi-cloud-chat-completions"
-          : state.options.service === "deepseek"
-            ? "deepseek-chat-completions"
-            : state.options.service === "siliconflow-cn"
-              ? "siliconflow-cn-chat-completions"
-              : state.options.service === "mistral"
-                ? "mistral-chat-completions"
-                : state.options.service === "nvidia"
-                  ? "nvidia-chat-completions"
-                  : state.options.service === "deepinfra"
-                    ? "deepinfra-chat-completions"
-                    : state.options.service === "together"
-                      ? "together-chat-completions"
-                      : state.options.service === "cerebras"
-                        ? "cerebras-chat-completions"
-                        : state.options.service === "groq"
-                          ? "groq-chat-completions"
-                          : state.options.service === "fireworks"
-                            ? "fireworks-chat-completions"
-                            : state.options.service === "openrouter"
-                              ? "openrouter-chat-completions"
-                              : state.options.service === "venice"
-                                ? "venice-chat-completions"
-                                : state.options.service === "coreweave"
-                                  ? "coreweave-chat-completions"
-                                  : state.options.service === "novita"
-                                    ? "novita-chat-completions"
-                                    : state.options.service === "moonshot"
-                                      ? "moonshot-chat-completions"
-                                      : state.options.service === "local"
-                                        ? "local-chat-completions"
-                                        : isSimpleChatService(state.options.service)
-                                          ? `${state.options.service}-chat-completions`
-                                          : "openai-chat-completions",
+    provider: `${state.options.service}-chat-completions`,
     accountId: selection.accountId,
     model: selection.model,
     text: partialText(state),

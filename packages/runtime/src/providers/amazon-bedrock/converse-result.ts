@@ -1,5 +1,5 @@
 import type { ControlObject, ControlValue } from "../../../../protocol/src/session-contract.ts";
-import { reflectsSelectedCredential } from "../_shared/safe-progress.ts";
+import { freezeTree, isObject, payloadReflectsCredential } from "../_shared/wire-values.ts";
 import type {
   BedrockConverseError,
   BedrockConverseRawEvent,
@@ -16,26 +16,11 @@ import {
   asString,
   boundedIndex,
   bytes,
-  freezeTree,
-  isObject,
   parseJsonObject,
   payloadObject,
   protocolError,
   requiredText,
 } from "./converse-protocol.ts";
-
-export function payloadReflectsCredential(value: ControlValue, apiKey: string): boolean {
-  if (typeof value === "string") return reflectsSelectedCredential(value, apiKey);
-  if (Array.isArray(value)) return value.some((entry) => payloadReflectsCredential(entry, apiKey));
-  if (value !== null && typeof value === "object") {
-    return Object.entries(value).some(
-      ([key, entry]) =>
-        reflectsSelectedCredential(key, apiKey) ||
-        (entry !== undefined && payloadReflectsCredential(entry, apiKey)),
-    );
-  }
-  return false;
-}
 
 function partialText(state: StreamState): string {
   return [...state.blocks.values()]
@@ -197,13 +182,6 @@ export function success(state: StreamState): BedrockConverseResult {
   }
 
   const textValue = partialText(state);
-  if (reflectsSelectedCredential(textValue, state.selection.apiKey)) {
-    state.secretObserved = true;
-    return failure(state, "unknown", {
-      kind: "protocol",
-      reason: "credential-reflected-in-response",
-    });
-  }
   if (!state.projectProgress(textValue, true)) {
     state.secretObserved = true;
     return failure(state, "unknown", {
@@ -249,20 +227,9 @@ export function applyEvent(
     protocolError("message-start-must-be-first");
   }
 
-  const value = isObject(event.payload) ? event.payload : undefined;
-  const knownEvent = [
-    "messageStart",
-    "contentBlockStart",
-    "contentBlockDelta",
-    "contentBlockStop",
-    "messageStop",
-    "metadata",
-  ].includes(event.type);
-  if (knownEvent && value === undefined) protocolError("malformed-event-payload");
-
+  const value = event.payload;
   switch (event.type) {
     case "messageStart": {
-      if (!value) protocolError("malformed-event-payload");
       if (state.messageStart !== undefined || state.events.length !== 1) {
         protocolError("duplicate-message-start");
       }
@@ -271,7 +238,6 @@ export function applyEvent(
       return undefined;
     }
     case "contentBlockStart": {
-      if (!value) protocolError("malformed-event-payload");
       if (state.messageStart === undefined) protocolError("message-start-missing");
       const index = boundedIndex(value["contentBlockIndex"]);
       if (state.blocks.has(index) || state.blocks.size >= MAX_CONTENT_BLOCKS) {
@@ -306,7 +272,6 @@ export function applyEvent(
       return undefined;
     }
     case "contentBlockDelta": {
-      if (!value) protocolError("malformed-event-payload");
       if (state.messageStart === undefined) protocolError("message-start-missing");
       const index = boundedIndex(value["contentBlockIndex"]);
       const delta = payloadObject(value["delta"], "malformed-content-block-delta");
@@ -359,7 +324,6 @@ export function applyEvent(
       return undefined;
     }
     case "contentBlockStop": {
-      if (!value) protocolError("malformed-event-payload");
       if (state.messageStart === undefined) protocolError("message-start-missing");
       const index = boundedIndex(value["contentBlockIndex"]);
       const block = state.blocks.get(index);
@@ -368,7 +332,6 @@ export function applyEvent(
       return undefined;
     }
     case "messageStop": {
-      if (!value) protocolError("malformed-event-payload");
       if (state.messageStart === undefined) protocolError("message-start-missing");
       if ([...state.blocks.values()].some((block) => !block.stopped)) {
         protocolError("content-block-stop-missing");
@@ -378,7 +341,6 @@ export function applyEvent(
       return undefined;
     }
     case "metadata": {
-      if (!value) protocolError("malformed-event-payload");
       if (state.messageStop === undefined || state.metadata !== undefined) {
         protocolError("metadata-out-of-order");
       }

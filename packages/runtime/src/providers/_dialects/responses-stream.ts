@@ -4,6 +4,7 @@ import {
   type ControlValue,
 } from "../../../../protocol/src/session-contract.ts";
 import { reflectsSelectedCredential } from "../_shared/safe-progress.ts";
+import { freezeTree, isObject, payloadReflectsCredential } from "../_shared/wire-values.ts";
 import { validateMetaItems } from "./responses-request.ts";
 import type {
   ItemIdentity,
@@ -24,22 +25,9 @@ import {
   asText,
   bytes,
   identity,
-  isObject,
   protocolError,
   requiredText,
 } from "./responses-protocol.ts";
-
-function validateMetaResponseOutput(output: readonly ControlValue[]): void {
-  validateMetaItems(output, { output: true, requireCallResults: false });
-}
-
-function freezeTree<T>(value: T): T {
-  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const child of Object.values(value)) freezeTree(child);
-    Object.freeze(value);
-  }
-  return value;
-}
 
 function resultBase(
   selection: PinnedSelection,
@@ -136,18 +124,6 @@ export interface StreamState {
   textBytes: number;
 }
 
-function containsCredential(value: ControlValue | undefined, apiKey: string): boolean {
-  if (typeof value === "string") return reflectsSelectedCredential(value, apiKey);
-  if (Array.isArray(value)) return value.some((entry) => containsCredential(entry, apiKey));
-  if (isObject(value)) {
-    return Object.entries(value).some(
-      ([key, entry]) =>
-        reflectsSelectedCredential(key, apiKey) || containsCredential(entry, apiKey),
-    );
-  }
-  return false;
-}
-
 function embeddedOutputIsSafe(value: ControlValue | undefined, apiKey: string): boolean {
   if (value === undefined) return true;
   if (!Array.isArray(value)) return false;
@@ -159,7 +135,7 @@ function embeddedOutputIsSafe(value: ControlValue | undefined, apiKey: string): 
     if (typeof args !== "string") return false;
     try {
       const parsed = parseControlFrame(new TextEncoder().encode(`${args}\n`)).value;
-      if (!isObject(parsed) || containsCredential(parsed, apiKey)) return false;
+      if (!isObject(parsed) || payloadReflectsCredential(parsed, apiKey)) return false;
     } catch {
       return false;
     }
@@ -207,10 +183,6 @@ function refusedUsage(value: ControlValue | undefined): ControlObject | null {
 function refuseCredential(state: StreamState): never {
   state.credentialRefused = true;
   protocolError("credential-reflected-in-response");
-}
-
-function eventValue(event: ResponsesRawEvent): ControlObject {
-  return event.payload;
 }
 
 function responseIdentifier(state: StreamState, value: ControlObject): void {
@@ -300,7 +272,7 @@ function validateCompletion(
   }
   if (state.selection.service === "meta") {
     try {
-      validateMetaResponseOutput(output);
+      validateMetaItems(output, { output: true, requireCallResults: false });
     } catch {
       protocolError("malformed-meta-output");
     }
@@ -325,7 +297,7 @@ function validateCompletion(
     if (!isObject(parsed)) protocolError("tool-arguments-not-object");
     if (
       reflectsSelectedCredential(args, state.selection.apiKey) ||
-      containsCredential(parsed, state.selection.apiKey)
+      payloadReflectsCredential(parsed, state.selection.apiKey)
     ) {
       refuseCredential(state);
     }
@@ -356,13 +328,13 @@ export function processEvent(
   state: StreamState,
   raw: ResponsesRawEvent,
 ): ResponsesResult | undefined {
-  const value = eventValue(raw);
+  const value = raw.payload;
   const completedResponse = value["response"];
   if (value["type"] === "response.completed" && isObject(completedResponse)) {
     state.refusedUsage = refusedUsage(completedResponse["usage"]);
   }
   if (
-    containsCredential(value, state.selection.apiKey) ||
+    payloadReflectsCredential(value, state.selection.apiKey) ||
     [raw.id, raw.sseEvent, raw.data, raw.raw].some((field) =>
       reflectsSelectedCredential(field ?? undefined, state.selection.apiKey),
     )
@@ -662,7 +634,7 @@ export function failureBase(
         if (reflectsSelectedCredential(call.arguments, selection.apiKey)) return false;
         try {
           const parsed = parseControlFrame(new TextEncoder().encode(`${call.arguments}\n`)).value;
-          return isObject(parsed) && !containsCredential(parsed, selection.apiKey);
+          return isObject(parsed) && !payloadReflectsCredential(parsed, selection.apiKey);
         } catch {
           // Incomplete arguments have no established credential-safe projection.
           return false;

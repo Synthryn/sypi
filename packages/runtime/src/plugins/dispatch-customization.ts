@@ -10,7 +10,6 @@ import type { PluginInvocationResult } from "./process-host.ts";
 import { EffectRefusal } from "./effects.ts";
 import { randomUUID } from "node:crypto";
 
-/** Runs one loop, provider, transforming-hook or controller handler for an admitted run. */
 export async function invokeCustomization(
   d: DispatchState,
   reference: ContributionReference,

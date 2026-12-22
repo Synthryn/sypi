@@ -4,10 +4,9 @@ import type { RuntimeContext } from "../context.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 /**
- * Saved rate-limit resets. Listing is read-only. Spending is a person's act: it needs a connection
- * that authenticated as a user client window (`controllingUsers`; the router's `userOnly` keeps
- * plugin and model principals out) and is refused on `reentry`, which internal paths (wake, plugin
- * channel, fallback resubmit, package command callbacks) set even when they reuse the window's id.
+ * Listing saved rate-limit resets is read-only. Spending one is a person's act: it needs a user
+ * client window (`controllingUsers`) and is refused on `reentry`, which internal paths (wake,
+ * plugin channel, fallback resubmit, package command callbacks) set while reusing a window's id.
  */
 export async function handleAccountResetRequest(
   ctx: RuntimeContext,

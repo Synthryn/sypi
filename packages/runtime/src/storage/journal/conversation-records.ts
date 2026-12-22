@@ -16,7 +16,14 @@ import {
   type RawConversationSubmission,
   type RawSequence,
 } from "./types.ts";
-import { conflict, findSubmission, identityValues, transaction, validSequence } from "./events.ts";
+import {
+  conflict,
+  findSubmission,
+  identityValues,
+  transaction,
+  validIdentifier,
+  validSequence,
+} from "./events.ts";
 
 export const MAX_CONVERSATION_RECORDS = 128;
 
@@ -28,15 +35,7 @@ export function conversationScopeValues(scope: ConversationScope): readonly stri
 
 export function assertConversationScope(scope: ConversationScope): void {
   const fields = [...identityValues(scope), scope.profileId];
-  if (
-    fields.some(
-      (value) =>
-        typeof value !== "string" ||
-        value.length === 0 ||
-        value.length > 256 ||
-        value.includes("\0"),
-    )
-  ) {
+  if (fields.some((value) => !validIdentifier(value))) {
     throw new TypeError("conversation identity is invalid");
   }
 }
@@ -262,12 +261,7 @@ export function appendConversationRecord(
 ): StoredConversationRecord {
   return transaction(database, () => {
     assertConversationScope(write.scope);
-    if (
-      typeof write.recordId !== "string" ||
-      write.recordId.length === 0 ||
-      write.recordId.length > 256 ||
-      write.recordId.includes("\0")
-    ) {
+    if (!validIdentifier(write.recordId)) {
       throw new TypeError("conversation record identity is invalid");
     }
     if (
@@ -285,14 +279,8 @@ export function appendConversationRecord(
       throw new TypeError("conversation record is invalid");
     }
     if (
-      (write.providerId !== null &&
-        (write.providerId.length === 0 ||
-          write.providerId.length > 256 ||
-          write.providerId.includes("\0"))) ||
-      (write.accountBindingId !== null &&
-        (write.accountBindingId.length === 0 ||
-          write.accountBindingId.length > 256 ||
-          write.accountBindingId.includes("\0"))) ||
+      (write.providerId !== null && !validIdentifier(write.providerId)) ||
+      (write.accountBindingId !== null && !validIdentifier(write.accountBindingId)) ||
       (write.opaqueJson !== null && Buffer.byteLength(write.opaqueJson) > 1_048_576)
     ) {
       throw new TypeError("conversation provider data is invalid");
@@ -347,9 +335,6 @@ export function appendConversationRecord(
     }
     if (write.kind === "user-message" && write.providerId !== null) {
       throw new TypeError("user conversation record cannot contain provider data");
-    }
-    if (write.opaqueJson !== null && write.providerId === null) {
-      throw new TypeError("opaque provider history requires provider/account provenance");
     }
 
     const sequence = nextConversationSequence(database);

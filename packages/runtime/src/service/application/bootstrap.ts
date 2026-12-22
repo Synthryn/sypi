@@ -70,8 +70,7 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   ctx.idleTimeoutMs = idleTimeoutMs;
   if (!Number.isSafeInteger(idleTimeoutMs) || idleTimeoutMs < 0 || idleTimeoutMs > 2_147_483_647)
     throw new TypeError("idle timeout must be an integer from 0 to 2147483647 ms");
-  const selectMcpTools = ctx.options.selectMcpTools;
-  ctx.selectMcpTools = selectMcpTools;
+  ctx.selectMcpTools = ctx.options.selectMcpTools;
   ctx.acpMcp = new AcpMcpSessions();
   const filePolicy = Object.freeze({
     grants: Object.freeze(
@@ -108,8 +107,7 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   ctx.stateDirectory = stateDirectory;
   const workspaceDirectory = resolve(ctx.options.workspaceDirectory);
   ctx.workspaceDirectory = workspaceDirectory;
-  const quitSettings = openQuitSettings(stateDirectory, workspaceDirectory);
-  ctx.quitSettings = quitSettings;
+  ctx.quitSettings = openQuitSettings(stateDirectory, workspaceDirectory);
   setEnvFileStore(openEnvFileStore(stateDirectory, workspaceDirectory));
   const bootstrapProviders = [...providers];
   const accounts = new ProviderAccounts(
@@ -136,21 +134,18 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   ctx.launchWorkspace = workspaceContext(workspaceDirectory, workspaceIdentity);
   ctx.workspaces = new Map([[workspaceIdentity, ctx.launchWorkspace]]);
   ctx.folderOwners = new Map();
-  const cliSkillSelection =
+  ctx.cliSkillSelection =
     ctx.options.selectedSkillIds === undefined
       ? undefined
       : validateSkillIds(ctx.options.selectedSkillIds, "CLI selectedSkillIds");
-  ctx.cliSkillSelection = cliSkillSelection;
-  const skillSettingsStore = new SkillSettingsStore({
+  ctx.skillSettingsStore = new SkillSettingsStore({
     rootDirectory: resolve(ctx.options.skillsSettingsRootDirectory ?? stateDirectory),
     workspaceDirectory,
   });
-  ctx.skillSettingsStore = skillSettingsStore;
-  const mcpSettingsStore = new McpSettingsStore({
+  ctx.mcpSettingsStore = new McpSettingsStore({
     rootDirectory: resolve(ctx.options.mcpSettingsRootDirectory ?? stateDirectory),
     workspaceDirectory,
   });
-  ctx.mcpSettingsStore = mcpSettingsStore;
   const refs = defaultBindings(providers);
   const retainCredentialReferences = () => {
     for (const reference of accounts.references()) {
@@ -216,8 +211,7 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   ctx.publishSavedChange = publishSavedChange;
   const profileSelection = workspaceProfileSelection(stateDirectory, workspaceDirectory);
   ctx.profileSelection = profileSelection;
-  const workspaceDirectories = openWorkspaceDirectories(stateDirectory, workspaceDirectory);
-  ctx.workspaceDirectories = workspaceDirectories;
+  ctx.workspaceDirectories = openWorkspaceDirectories(stateDirectory, workspaceDirectory);
   const rememberedProfileId = profileSelection.read();
   ctx.rememberedProfileId = rememberedProfileId;
   ctx.onboarding = profileCatalog.listProfiles().length === 0 ? "first-run" : undefined;

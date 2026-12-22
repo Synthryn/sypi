@@ -216,8 +216,7 @@ function parseModels(models: unknown): void {
 }
 export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
   if (!isRecord(value)) throw new Error("Invalid login request");
-  const request = value;
-  const action = request["action"];
+  const action = value["action"];
   const fields =
     action === "list"
       ? ["action"]
@@ -240,15 +239,15 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
                       : [];
   if (
     !fields.length ||
-    Object.keys(request).length !== fields.length ||
-    fields.some((field) => !Object.hasOwn(request, field))
+    Object.keys(value).length !== fields.length ||
+    fields.some((field) => !Object.hasOwn(value, field))
   )
     throw new Error("Invalid login request");
   for (const field of fields.filter((name) => name !== "account"))
-    if (typeof request[field] !== "string" || request[field].length > 16_384)
+    if (typeof value[field] !== "string" || value[field].length > 16_384)
       throw new Error("Invalid login field");
-  if (Object.hasOwn(request, "account")) {
-    const account = request["account"];
+  if (Object.hasOwn(value, "account")) {
+    const account = value["account"];
     if (
       !isRecord(account) ||
       Object.keys(account).length !== (Object.hasOwn(account, "method") ? 5 : 4) ||
@@ -260,18 +259,15 @@ export function parseProviderAuthRequest(value: unknown): ProviderAuthRequest {
     )
       throw new Error("Invalid account metadata");
   }
-  if (
-    action === "agent" &&
-    !AGENT_OPERATIONS.some((operation) => operation === request["operation"])
-  )
+  if (action === "agent" && !AGENT_OPERATIONS.some((operation) => operation === value["operation"]))
     throw new Error("Invalid login field");
   if (
     action === "custom-file" &&
-    !CUSTOM_FILE_OPERATIONS.some((operation) => operation === request["operation"])
+    !CUSTOM_FILE_OPERATIONS.some((operation) => operation === value["operation"])
   )
     throw new Error("Invalid login field");
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the action table above fixes every field's name and string type
-  return request as unknown as ProviderAuthRequest;
+  return value as unknown as ProviderAuthRequest;
 }
 export function parseProviderAuthResult(value: unknown): ProviderAuthResult {
   if (!value || typeof value !== "object") throw new Error("Invalid login result");

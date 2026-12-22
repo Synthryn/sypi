@@ -54,6 +54,38 @@ export interface JournalPagingContext {
   readonly assertOpen: () => void;
 }
 
+function signCursor(key: Buffer, state: object): string {
+  const payload = Buffer.from(JSON.stringify(state)).toString("base64url");
+  return `${payload}.${createHmac("sha256", key).update(payload).digest("base64url")}`;
+}
+
+/** The state a `signCursor` cursor carries; anything not signed with `key`, byte for byte, throws. */
+function verifiedCursorState(key: Buffer, cursor: string, invalid: () => Error): unknown {
+  if (
+    typeof cursor !== "string" ||
+    cursor.length > conversationTextLimits.cursorCharacters ||
+    !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/u.test(cursor)
+  )
+    throw invalid();
+  const [payload, signature] = cursor.split(".");
+  if (payload === undefined || signature === undefined) throw invalid();
+  const actual = Buffer.from(signature, "base64url");
+  const expected = createHmac("sha256", key).update(payload).digest();
+  if (
+    actual.length !== expected.length ||
+    actual.toString("base64url") !== signature ||
+    !timingSafeEqual(actual, expected)
+  )
+    throw invalid();
+  const bytes = Buffer.from(payload, "base64url");
+  if (bytes.toString("base64url") !== payload) throw invalid();
+  try {
+    return JSON.parse(bytes.toString("utf8"));
+  } catch {
+    throw invalid();
+  }
+}
+
 export function pagingMethods({
   request,
   cursorKey: sessionPageCursorKey,
@@ -93,39 +125,12 @@ export function pagingMethods({
       ]);
       const purpose = "conversation-admissions-page-v1";
       const invalid = invalidConversationAdmissionCursor;
-      const sign = (sequenceCut: string, afterSequence: string | null) => {
-        const payload = Buffer.from(
-          JSON.stringify({ purpose, scopeKey, sequenceCut, afterSequence }),
-        ).toString("base64url");
-        return `${payload}.${createHmac("sha256", sessionPageCursorKey).update(payload).digest("base64url")}`;
-      };
+      const sign = (sequenceCut: string, afterSequence: string | null) =>
+        signCursor(sessionPageCursorKey, { purpose, scopeKey, sequenceCut, afterSequence });
       let sequenceCut: string | null = null;
       let afterSequence: string | null = null;
       if (cursor !== undefined) {
-        if (
-          typeof cursor !== "string" ||
-          cursor.length > 16384 ||
-          !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/u.test(cursor)
-        )
-          throw invalid();
-        const [payload, signature] = cursor.split(".");
-        if (payload === undefined || signature === undefined) throw invalid();
-        const actual = Buffer.from(signature, "base64url");
-        const expected = createHmac("sha256", sessionPageCursorKey).update(payload).digest();
-        if (
-          actual.length !== expected.length ||
-          actual.toString("base64url") !== signature ||
-          !timingSafeEqual(actual, expected)
-        )
-          throw invalid();
-        const bytes = Buffer.from(payload, "base64url");
-        if (bytes.toString("base64url") !== payload) throw invalid();
-        let state: unknown;
-        try {
-          state = JSON.parse(bytes.toString("utf8"));
-        } catch {
-          throw invalid();
-        }
+        const state = verifiedCursorState(sessionPageCursorKey, cursor, invalid);
         if (
           !isRecord(state) ||
           !exactKeys(state, ["purpose", "scopeKey", "sequenceCut", "afterSequence"]) ||
@@ -198,40 +203,17 @@ export function pagingMethods({
         scope.submissionId,
         scope.profileId,
       ]);
-      const sign = (sequenceCut: string, afterSequence: string, offset: number) => {
-        const payload = Buffer.from(
-          JSON.stringify({ purpose, scopeKey, sequenceCut, afterSequence, offset }),
-        ).toString("base64url");
-        return `${payload}.${createHmac("sha256", sessionPageCursorKey).update(payload).digest("base64url")}`;
-      };
+      const sign = (sequenceCut: string, afterSequence: string, offset: number) =>
+        signCursor(sessionPageCursorKey, { purpose, scopeKey, sequenceCut, afterSequence, offset });
       let sequenceCut: string | null = null;
       let afterSequence = "0";
       let offset = 0;
       if (cursor !== undefined) {
-        if (
-          typeof cursor !== "string" ||
-          cursor.length > conversationTextLimits.cursorCharacters ||
-          !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/u.test(cursor)
-        )
-          throw invalidConversationTextCursor();
-        const [payload, signature] = cursor.split(".");
-        if (payload === undefined || signature === undefined) throw invalidConversationTextCursor();
-        const expected = createHmac("sha256", sessionPageCursorKey).update(payload).digest();
-        const actual = Buffer.from(signature, "base64url");
-        if (
-          actual.length !== expected.length ||
-          actual.toString("base64url") !== signature ||
-          !timingSafeEqual(actual, expected)
-        )
-          throw invalidConversationTextCursor();
-        const bytes = Buffer.from(payload, "base64url");
-        if (bytes.toString("base64url") !== payload) throw invalidConversationTextCursor();
-        let state: unknown;
-        try {
-          state = JSON.parse(bytes.toString("utf8"));
-        } catch {
-          throw invalidConversationTextCursor();
-        }
+        const state = verifiedCursorState(
+          sessionPageCursorKey,
+          cursor,
+          invalidConversationTextCursor,
+        );
         if (
           !isRecord(state) ||
           !exactKeys(state, ["purpose", "scopeKey", "sequenceCut", "afterSequence", "offset"]) ||

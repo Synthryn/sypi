@@ -1,7 +1,6 @@
 import { type OwnedSession, startOwnedSession } from "../commands/process-runner.ts";
 import { sessionRegistryDirectory } from "../commands/session-registry.ts";
 
-/** What a placement needs to start one plugin entry; the host has already resolved every field. */
 export interface PluginLaunch {
   readonly executable: string;
   readonly argv: readonly string[];
@@ -12,7 +11,6 @@ export interface PluginLaunch {
   readonly onStdout: (chunk: Buffer) => void;
 }
 
-/** What to read for a plugin's resources: process groups for `ps`, and a thread's own counters. */
 export interface PlacementUsage {
   readonly groups: readonly number[];
   /** A plugin thread's JavaScript heap and the thread's CPU time, read without its cooperation. */
@@ -24,12 +22,10 @@ export interface PlacedSession extends OwnedSession {
   usage?(): Promise<PlacementUsage | undefined>;
 }
 
-/** Where a plugin's code runs. The host keeps framing and lifecycle; a placement only owns the transport. */
 export interface HostPlacement {
   start(launch: PluginLaunch): PlacedSession;
 }
 
-/** One owned OS process per plugin, behind a PID-reserving session anchor. */
 export const processPlacement: HostPlacement = {
   start: (launch) =>
     startOwnedSession({
