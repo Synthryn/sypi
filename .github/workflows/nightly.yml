@@ -1,0 +1,46 @@
+name: Nightly
+
+# Publishes staging under dist-tag next, after SyTUI's 06:00 UTC nightly.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 7 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: staging
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.23.2"
+      - name: skip an unchanged staging
+        id: version
+        run: |
+          published=$(npm view @synthryn/sypi@next sypiCommit 2>/dev/null || true)
+          if [[ "$published" == "$(git rev-parse HEAD)" ]]; then
+            echo "staging is already published"
+          else
+            echo "version=$(node scripts/version.mjs next)" >> "$GITHUB_OUTPUT"
+          fi
+
+  publish:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: write
+      id-token: write
+    secrets: inherit
+    with:
+      version: ${{ needs.plan.outputs.version }}

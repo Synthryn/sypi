@@ -1,0 +1,639 @@
+name: CI
+
+on:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: Requested tier; the selected ref's tier cannot be lowered
+        required: false
+        type: choice
+        default: dev
+        options: [dev, staging, master]
+  pull_request:
+  push:
+    branches: [dev, staging, master, sypi/reworkv2]
+  # The full unit suite on the dev tip every night, so a test an affected-only dev push skipped
+  # fails within a day.
+  schedule:
+    - cron: "17 7 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: >-
+    sypi-ci-${{ github.event_name }}-${{ github.event.number || github.ref }}-${{ github.base_ref || 'no-base' }}-${{ inputs.tier || 'default' }}
+  cancel-in-progress: >-
+    ${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev') ||
+    (github.event_name == 'pull_request' && github.base_ref == 'dev') ||
+    (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.tier == 'dev') }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: "22.23.2"
+  GIT_TERMINAL_PROMPT: "0"
+  CARGO_BUILD_JOBS: "1"
+  npm_config_jobs: "1"
+
+jobs:
+  history:
+    name: validate pull request history
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: corepack enable pnpm
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: validate actual pull request history
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GIT_NO_LAZY_FETCH: "1"
+        run: |
+          set -euo pipefail
+          oid='^([0-9a-f]{40}|[0-9a-f]{64})$'
+          [[ "$BASE_SHA" =~ $oid && "$HEAD_SHA" =~ $oid ]] || {
+            echo "pull request base/head must be full object IDs" >&2
+            exit 1
+          }
+          merge_base=$(git --no-replace-objects merge-base --all "$BASE_SHA" "$HEAD_SHA")
+          [[ "$merge_base" =~ $oid ]] || {
+            echo "pull request must have one complete merge base" >&2
+            exit 1
+          }
+          node scripts/git-hooks/history.mjs --range "$merge_base" "$HEAD_SHA"
+
+  check:
+    name: check
+    needs: [history]
+    # A push legitimately skips history; a failed history still fails the gate.
+    if: always()
+    outputs:
+      tier: ${{ steps.tier.outputs.tier }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: corepack enable pnpm
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: select fixed branch tier
+        id: tier
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
+          PR_BASE_REF: ${{ github.base_ref }}
+          REQUESTED_TIER: ${{ inputs.tier }}
+        run: |
+          tier=master
+          case "$EVENT_NAME" in
+            pull_request)
+              case "$PR_BASE_REF" in
+                dev|staging|master) tier=$PR_BASE_REF ;;
+              esac
+              ;;
+            push|workflow_dispatch|schedule)
+              case "$EVENT_REF" in
+                refs/heads/dev) tier=dev ;;
+                refs/heads/staging) tier=staging ;;
+                refs/heads/master) tier=master ;;
+              esac
+              ;;
+          esac
+
+          case "$tier" in
+            dev) minimum=0 ;;
+            staging) minimum=1 ;;
+            master) minimum=2 ;;
+          esac
+          if [[ "$EVENT_NAME" == workflow_dispatch && -n "$REQUESTED_TIER" ]]; then
+            case "$REQUESTED_TIER" in
+              dev) requested=0 ;;
+              staging) requested=1 ;;
+              master) requested=2 ;;
+              *) echo "Invalid requested CI tier" >&2; exit 1 ;;
+            esac
+            if (( requested > minimum )); then
+              tier=$REQUESTED_TIER
+            fi
+          fi
+          printf 'tier=%s\n' "$tier" >> "$GITHUB_OUTPUT"
+      - name: prepare the pinned private SDK bundle
+        env:
+          SYTUI_BUNDLE_URL: ${{ vars.SYTUI_BUNDLE_URL }}
+          SYTUI_BUNDLE_TOKEN: ${{ secrets.SYTUI_BUNDLE_TOKEN }}
+        run: |
+          node scripts/ci-bundle.mjs "$RUNNER_TEMP/sytui-bundle"
+          node scripts/setup.mjs --sytui-bundle "$RUNNER_TEMP/sytui-bundle"
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: record changed-path classification
+        # Advisory receipt only: it can report broad or full but never narrows or skips a gate.
+        env:
+          TIER: ${{ steps.tier.outputs.tier }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          node --input-type=module - <<'NODE'
+          import { spawnSync } from "node:child_process";
+          import { appendFileSync } from "node:fs";
+
+          const oid = /^([0-9a-f]{40}|[0-9a-f]{64})$/u;
+          const { TIER, EVENT_NAME, BASE_SHA = "", HEAD_SHA = "" } = process.env;
+          const strings = (value) => Array.isArray(value) && value.every((item) => typeof item === "string");
+          const git = (...args) => spawnSync("git", args, { encoding: "utf8", shell: false });
+          const record = { profile: "broad", tier: TIER, event: EVENT_NAME, base: BASE_SHA, head: HEAD_SHA, reasons: [], paths: [], selectedTests: [] };
+          try {
+            if (TIER !== "dev") {
+              record.profile = "full";
+              record.reasons.push("staging and master always run the full qualification");
+            } else if (!oid.test(BASE_SHA) || !oid.test(HEAD_SHA) || /^0+$/u.test(BASE_SHA)) {
+              record.reasons.push("trusted base or head is unavailable");
+            } else if (git("merge-base", "--is-ancestor", BASE_SHA, HEAD_SHA).status !== 0) {
+              record.reasons.push("base is not an ancestor of head");
+            } else {
+              const mergeBase = git("merge-base", BASE_SHA, HEAD_SHA).stdout.trim();
+              const result = spawnSync(process.execPath, ["scripts/check-changed.mjs", "--plan", "--base", mergeBase], {
+                encoding: "utf8", shell: false, timeout: 120000, maxBuffer: 8 * 1024 * 1024,
+              });
+              if (result.status !== 0) throw new Error("classifier failed");
+              const plan = JSON.parse(result.stdout);
+              if (typeof plan.broaderQualificationRequired !== "boolean" || !strings(plan.paths) ||
+                  !strings(plan.selectedTests) || !strings(plan.reasons))
+                throw new Error("classifier output is malformed");
+              record.paths = plan.paths;
+              record.selectedTests = plan.selectedTests;
+              record.reasons = plan.reasons;
+              if (!plan.broaderQualificationRequired) record.profile = "narrow";
+            }
+          } catch (error) {
+            record.profile = "broad";
+            record.reasons.push(error instanceof Error ? error.message : "classifier unavailable");
+          }
+          const text = JSON.stringify(record, null, 2);
+          console.log(text);
+          if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, "```json\n" + text + "\n```\n");
+          NODE
+      - run: pnpm run check
+      - name: lint test quality (blocking)
+        run: timeout --signal=TERM 120s pnpm run lint:tests
+      - name: verify test-quality checker
+        run: timeout --signal=TERM 60s node --test --test-concurrency=1 tests/unit/scripts/test-lint/lint.test.mjs
+      - name: verify fixed branch tier routing
+        run: >-
+          timeout --signal=TERM 240s node --test --test-concurrency=1
+          tests/unit/scripts/ci-tier.test.mjs
+          tests/unit/scripts/install-git-hooks.test.mjs
+          tests/unit/scripts/affected-tests.test.mjs
+          tests/unit/scripts/ci-profiles.test.mjs
+          tests/unit/scripts/ci-test-summary.test.mjs
+          tests/unit/scripts/start.test.mjs
+          tests/unit/scripts/catalog-drift.test.mjs
+      - name: verify MCP revision transports
+        run: |
+          set -o pipefail
+          timeout --signal=TERM 120s node --experimental-strip-types --test --test-reporter=tap --test-concurrency=1 \
+            tests/integration/mcp-revisions.test.mjs |
+            node scripts/ci-test-summary.mjs 22 tests/integration/mcp-revisions.test.mjs
+
+  unit:
+    name: unit suite
+    needs: [history]
+    # A push legitimately skips history; the gate still requires its result.
+    if: always()
+    runs-on: ubuntu-24.04
+    # Both 900 s lane steps plus ~5 min of setup fit inside the job limit.
+    timeout-minutes: 40
+    # One job prepares the inputs once; each lane step keeps its own step limit.
+    outputs:
+      scope: ${{ steps.select.outputs.scope }}
+      count: ${{ steps.select.outputs.count }}
+      files: ${{ steps.select.outputs.files }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: corepack enable pnpm
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          # The build checks package sources against their pinned catalog commit.
+          fetch-depth: 0
+      - name: prepare clean pinned dependencies
+        env:
+          SYTUI_BUNDLE_URL: ${{ vars.SYTUI_BUNDLE_URL }}
+          SYTUI_BUNDLE_TOKEN: ${{ secrets.SYTUI_BUNDLE_TOKEN }}
+        run: |
+          node scripts/ci-bundle.mjs "$RUNNER_TEMP/sytui-unit-bundle"
+          node scripts/setup.mjs --sytui-bundle "$RUNNER_TEMP/sytui-unit-bundle"
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: build private package
+        run: pnpm run build
+      # The catalog installs and builds every package itself.
+      - name: build official catalog archives and plugin packs
+        run: |
+          node scripts/catalog.mjs
+          node -p 'require("./catalog/packages.json").packages.map(({ id }) => id).join("\n")' |
+            xargs -P 6 -I '{}' pnpm --dir 'plugins/{}' run pack
+      # Dev pushes run the Vitest files their changes can reach; any change the selection cannot
+      # attribute, and every other branch, event or tier, runs the full suite. The gate names the scope.
+      - name: select the unit tests
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$EVENT_NAME" = push && "$REF" = refs/heads/dev ]]; then
+            node scripts/unit-selection.mjs --base "$BASE_SHA" --head "$HEAD_SHA" \
+              --output "$RUNNER_TEMP/unit-selection.json" --github-output "$GITHUB_OUTPUT"
+          else
+            node scripts/unit-selection.mjs --full "$EVENT_NAME to $REF runs the full suite" \
+              --output "$RUNNER_TEMP/unit-selection.json" --github-output "$GITHUB_OUTPUT"
+          fi
+      # Every Vitest file under tests and plugins (the client under its own config), with the lease-heavy
+      # update suites in their own one-worker lane; see scripts/test-unit.mjs.
+      # A fixed pool: load-based sizing would read the host-wide load (this
+      # job's own build and sibling jobs) and shrink the pool until the lanes overrun the step limit.
+      - name: run the base and serial unit lanes
+        env:
+          SYPI_UNIT_WORKERS: "6"
+        run: |
+          timeout --signal=TERM --kill-after=10s 900s \
+            node scripts/test-unit.mjs \
+            --files "$RUNNER_TEMP/unit-selection.json" --lane base --lane serial
+      # Runs whatever the base lanes concluded, so a failing base lane cannot hide the client's.
+      - name: run the client unit lane
+        if: (success() || failure()) && steps.select.outcome == 'success'
+        env:
+          SYPI_UNIT_WORKERS: "6"
+        run: |
+          timeout --signal=TERM --kill-after=10s 900s \
+            node scripts/test-unit.mjs \
+            --files "$RUNNER_TEMP/unit-selection.json" --lane client
+
+  node-tests:
+    name: node:test files
+    needs: [history]
+    # A push legitimately skips history; the gate still requires its result.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: corepack enable pnpm
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          # The build checks package sources against their pinned catalog commit.
+          fetch-depth: 0
+      - name: prepare clean pinned dependencies
+        env:
+          SYTUI_BUNDLE_URL: ${{ vars.SYTUI_BUNDLE_URL }}
+          SYTUI_BUNDLE_TOKEN: ${{ secrets.SYTUI_BUNDLE_TOKEN }}
+        run: |
+          node scripts/ci-bundle.mjs "$RUNNER_TEMP/sytui-node-bundle"
+          node scripts/setup.mjs --sytui-bundle "$RUNNER_TEMP/sytui-node-bundle"
+          pnpm install --frozen-lockfile --ignore-scripts
+      # Every tracked *.test.mjs except those listed in scripts/test-unit.mjs as needing prepared inputs.
+      - name: run every self-contained node:test file
+        run: timeout --signal=TERM --kill-after=10s 480s node scripts/test-unit.mjs --node
+
+  docs:
+    name: docs site
+    needs: [history]
+    # A push legitimately skips history; the gate still requires its result.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: corepack enable pnpm
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Only dev may skip: when nothing of the site changed and no file it could link to went away.
+      - name: select whether the site changed
+        id: site
+        env:
+          TARGET: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          changed=true
+          if [[ "$TARGET" = dev ]] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
+            git diff --quiet "$BASE_SHA" HEAD -- docs web packaging .github/workflows/ci.yml &&
+            git diff --quiet --diff-filter=DR "$BASE_SHA" HEAD; then
+            changed=false
+          fi
+          printf 'changed=%s\n' "$changed" >> "$GITHUB_OUTPUT"
+      - name: build the docs (dead links fail)
+        if: steps.site.outputs.changed == 'true'
+        # web/ is its own pnpm workspace; `pnpm docs:build` at the root would first install the product.
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web run build
+      - name: deploy the site (dry run unless master has the token)
+        if: steps.site.outputs.changed == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
+        run: |
+          args=(--dry-run)
+          if [[ "$PUBLISH" = true && -n "$CLOUDFLARE_API_TOKEN" ]]; then args=(); fi
+          pnpm --dir web run deploy "${args[@]}"
+
+  gate:
+    name: green gate
+    needs: [history, check, package, unit, node-tests, docs]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: corepack enable pnpm
+      - name: require a successful check
+        env:
+          CHECK_RESULT: ${{ needs.check.result }}
+        run: test "$CHECK_RESULT" = success
+      - name: require the docs site
+        env:
+          DOCS_RESULT: ${{ needs.docs.result }}
+        run: test "$DOCS_RESULT" = success
+      - name: require the selected qualification tier
+        env:
+          TIER: ${{ needs.check.outputs.tier }}
+          PACKAGE_RESULT: ${{ needs.package.result }}
+        run: |
+          case "$TIER" in
+            dev) test "$PACKAGE_RESULT" = skipped ;;
+            staging|master) test "$PACKAGE_RESULT" = success ;;
+            *) echo "CI tier selection is unavailable" >&2; exit 1 ;;
+          esac
+      - name: require the unit and node:test suites
+        env:
+          TIER: ${{ needs.check.outputs.tier }}
+          UNIT_RESULT: ${{ needs.unit.result }}
+          UNIT_SCOPE: ${{ needs.unit.outputs.scope }}
+          UNIT_COUNT: ${{ needs.unit.outputs.count }}
+          UNIT_FILES: ${{ needs.unit.outputs.files }}
+          NODE_TESTS_RESULT: ${{ needs.node-tests.result }}
+        run: |
+          test "$UNIT_RESULT" = success
+          test "$NODE_TESTS_RESULT" = success
+          case "$UNIT_SCOPE" in
+            full) echo "Unit tests: the full suite ran." ;;
+            affected)
+              test "$TIER" = dev || { echo "Tier $TIER requires the full unit suite" >&2; exit 1; }
+              echo "Unit tests: AFFECTED-ONLY run of $UNIT_COUNT test files; staging and master run the full suite."
+              node -e 'for (const file of JSON.parse(process.argv[1])) console.log(`  ${file}`)' "$UNIT_FILES"
+              ;;
+            *) echo "The unit job reported no test selection" >&2; exit 1 ;;
+          esac
+      - name: require pull request history validation
+        if: github.event_name == 'pull_request'
+        env:
+          HISTORY_RESULT: ${{ needs.history.result }}
+        run: test "$HISTORY_RESULT" = success
+      - name: require skipped history validation on pushes
+        if: github.event_name != 'pull_request'
+        env:
+          HISTORY_RESULT: ${{ needs.history.result }}
+        run: test "$HISTORY_RESULT" = skipped
+
+  package:
+    name: Linux qualification
+    if: >-
+      always() && needs.check.result == 'success' &&
+      needs.check.outputs.tier != 'dev' &&
+      ((github.event_name == 'pull_request' && needs.history.result == 'success') ||
+      (github.event_name != 'pull_request' && needs.history.result == 'skipped'))
+    needs: [history, check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: corepack enable pnpm
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          # The build checks package sources against their pinned catalog commit.
+          fetch-depth: 0
+      - name: prepare clean pinned dependencies
+        env:
+          SYTUI_BUNDLE_URL: ${{ vars.SYTUI_BUNDLE_URL }}
+          SYTUI_BUNDLE_TOKEN: ${{ secrets.SYTUI_BUNDLE_TOKEN }}
+        run: |
+          node scripts/ci-bundle.mjs "$RUNNER_TEMP/sytui-package-bundle"
+          node scripts/setup.mjs --sytui-bundle "$RUNNER_TEMP/sytui-package-bundle"
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: build private package
+        run: pnpm run build
+      - name: prepare the notifications local SDK and archive
+        working-directory: plugins/notifications
+        run: |
+          pnpm install --ignore-workspace --ignore-scripts --lockfile=false
+          pnpm run build
+          pnpm run pack
+      - name: prepare the plan local SDK and archive
+        working-directory: plugins/plan
+        run: |
+          pnpm install --ignore-workspace --ignore-scripts --lockfile=false
+          pnpm run build
+          pnpm run pack
+      - name: prepare the subagents local SDK and archive
+        working-directory: plugins/subagents
+        run: |
+          pnpm install --ignore-workspace --ignore-scripts --lockfile=false
+          pnpm run build
+          pnpm run pack
+      - name: prepare the search and fetch local SDK and archive
+        working-directory: plugins/search-fetch
+        run: |
+          pnpm install --ignore-workspace --ignore-scripts --lockfile=false
+          pnpm run build
+          pnpm run pack
+      - name: prepare the code intelligence local SDK
+        working-directory: plugins/code-intelligence
+        run: |
+          pnpm install --ignore-workspace --ignore-scripts --lockfile=false
+          pnpm run build
+      - name: prepare remaining official package build inputs
+        run: |
+          pnpm --dir plugins/goal install --ignore-workspace --ignore-scripts --lockfile=false
+          pnpm --dir plugins/memory install --ignore-workspace --ignore-scripts --lockfile=false
+          pnpm --dir plugins/reducer install --ignore-workspace --ignore-scripts --lockfile=false
+      - name: verify reproducible official catalog archives
+        run: node scripts/catalog.mjs
+      - name: prepare the selected runner input
+        run: node scripts/test-inputs.mjs "$RUNNER_TEMP/sypi-vitest-inputs.json" --plugins
+      - name: run maintained protocol and measurement tests
+        run: >-
+          node scripts/test.mjs
+          --files tests/unit/protocol/event-contract.test.ts
+          --files tests/unit/protocol/rpc-envelope.test.ts
+          --files tests/unit/protocol/session-contract.test.ts
+          --files tests/unit/plugin-sdk/protocol-peer.test.ts
+          --files tests/unit/runtime/service/queue-runtime.test.ts
+          --files tests/unit/runtime/service/idle-lifecycle.test.ts
+          --files tests/unit/runtime/plugins/dispatch.test.ts
+          --files tests/unit/runtime/plugins/hooks.test.ts
+          --files tests/unit/runtime/plugins/activation.test.ts
+          --files tests/integration/profile-continuity.test.ts
+          --files tests/unit/bench/measurement.test.ts
+          --files tests/unit/bench/task-request-measurement.test.ts
+          --process-scope group
+          --deadline-ms 120000
+          --external-inputs "$RUNNER_TEMP/sypi-vitest-inputs.json"
+      - name: run cross-layer integration journeys
+        run: >-
+          node scripts/test.mjs
+          --files tests/integration/approved-tool-run.test.ts
+          --files tests/integration/external-capabilities.test.ts
+          --files tests/integration/chaos-boundaries.test.ts
+          --files tests/integration/optional-absence.test.ts
+          --files tests/integration/optional-workflows.test.ts
+          --files tests/integration/plugin-lifecycle-journey.test.ts
+          --files tests/integration/profile-grants.test.ts
+          --files tests/integration/install-and-use.test.ts
+          --files tests/integration/optional-composition.test.ts
+          --process-scope group
+          --deadline-ms 120000
+          --external-inputs "$RUNNER_TEMP/sypi-vitest-inputs.json"
+      - name: run workflow impact, kill, migration and history journeys
+        run: >-
+          node scripts/test.mjs
+          --files tests/integration/workflow-impact.test.ts
+          --files tests/unit/client/history-page.test.ts
+          --files tests/unit/runtime/service/history-page.test.ts
+          --files tests/integration/runtime-kill.test.ts
+          --files tests/integration/migration.test.ts
+          --files tests/integration/code-intelligence-crash.test.ts
+          --process-scope group
+          --deadline-ms 120000
+          --external-inputs "$RUNNER_TEMP/sypi-vitest-inputs.json"
+      - name: run admitted package configuration boundaries
+        run: >-
+          node scripts/test.mjs
+          --files tests/unit/runtime/plugins/configuration.test.ts
+          --files tests/unit/runtime/service/plugin-settings.test.ts
+          --process-scope group
+          --deadline-ms 120000
+          --external-inputs "$RUNNER_TEMP/sypi-vitest-inputs.json"
+      - name: run frozen result projection and original read boundaries
+        run: >-
+          node scripts/test.mjs
+          --files tests/unit/runtime/plugins/result-projection.test.ts
+          --files tests/unit/runtime/profiles/customization.test.ts
+          --files plugins/reducer/test/reduce.test.ts
+          --files plugins/reducer/test/runtime.test.ts
+          --files plugins/reducer/test/application.test.ts
+          --process-scope group
+          --deadline-ms 120000
+          --external-inputs "$RUNNER_TEMP/sypi-vitest-inputs.json"
+      - name: run plugin management, presentation and journal boundaries
+        run: >-
+          node scripts/test.mjs
+          --files tests/unit/runtime/service/plugin-management.test.ts
+          --files tests/unit/runtime/service/plugin-presentation.test.ts
+          --files tests/unit/runtime/storage/journal.test.ts
+          --files tests/unit/client/plugin-client.test.ts
+          --process-scope group
+          --deadline-ms 120000
+          --external-inputs "$RUNNER_TEMP/sypi-vitest-inputs.json"
+      - name: run plugin and permission boundaries
+        run: >-
+          node scripts/test.mjs
+          --files tests/unit/runtime/service/plugin-update.test.ts
+          --files tests/unit/runtime/service/plugin-permissions.test.ts
+          --files tests/unit/runtime/service/plugin-route.test.ts
+          --files tests/unit/runtime/service/grants.test.ts
+          --files tests/unit/runtime/permissions/grants.test.ts
+          --files tests/unit/runtime/service/network-destinations.test.ts
+          --files tests/unit/runtime/service/plugin-tools.test.ts
+          --files tests/unit/runtime/plugins/backends/network.test.ts
+          --process-scope group
+          --deadline-ms 120000
+          --external-inputs "$RUNNER_TEMP/sypi-vitest-inputs.json"
+      - name: run notifications protocol and policy boundaries
+        run: >-
+          node scripts/test.mjs
+          --files plugins/notifications/test/protocol.test.ts
+          --files plugins/notifications/test/policy.test.ts
+          --files plugins/notifications/test/delivery-model.test.ts
+          --files plugins/notifications/test/application.test.ts
+          --files plugins/notifications/test/external.test.ts
+          --files plugins/search-fetch/test/web.test.ts
+          --files plugins/plan/test/application.test.ts
+          --files plugins/code-intelligence/test/application.test.ts
+          --files plugins/code-intelligence/test/backend.test.ts
+          --files plugins/code-intelligence/test/session.test.ts
+          --files plugins/code-intelligence/test/tsc-download.test.ts
+          --files plugins/code-intelligence/test/ts-client.test.ts
+          --files plugins/code-intelligence/test/diagnostics-command.test.ts
+          --process-scope group
+          --deadline-ms 120000
+          --external-inputs "$RUNNER_TEMP/sypi-vitest-inputs.json"
+      - name: run subagent persistence scheduling and managed package boundaries
+        run: >-
+          node scripts/test.mjs
+          --files tests/unit/runtime/storage/child-work.test.ts
+          --files tests/unit/runtime/sessions/child-work.test.ts
+          --files tests/unit/runtime/service/child-work.test.ts
+          --files plugins/subagents/test/application.test.ts
+          --process-scope group
+          --deadline-ms 120000
+          --external-inputs "$RUNNER_TEMP/sypi-vitest-inputs.json"
+      - name: run notifications installed SDK consumer
+        run: >-
+          node scripts/test.mjs
+          --files plugins/notifications/test/consumer.test.ts
+          --process-scope group
+          --deadline-ms 120000
+          --external-inputs "$RUNNER_TEMP/sypi-vitest-inputs.json"
+      - name: verify exact selected-test isolation
+        env:
+          SYPI_SUPERVISOR_TEST_EXTERNAL_INPUTS: ${{ runner.temp }}/sypi-vitest-inputs.json
+        run: >-
+          timeout --signal=TERM 120s node --test --test-concurrency=1
+          --test-name-pattern='^(runs only the literal selected file and case; lifecycle code stays out|selected runner supplies a canonical short private temp root and removes it on success and failure|generated inputs require frozen prepared provenance|refuses group signaling after owner exit; permits live-owner timeout cleanup|root setup cleans lazy harness consumers|selected runner preserves supervisor state and cleans harness roots on success and failure)$'
+          tests/unit/scripts/test.test.mjs
+      # Forward-reopen stays local-only: this job has no independently prepared,
+      # hash-bound baseline archive; never compare this candidate
+      # to itself as a substitute for a historical baseline.
+      - name: qualify packed runtime closure and installed client
+        # The installed journeys run npm offline; resolve the CLI bundled with this Node.
+        run: |
+          export SYPI_PACKED_PACKAGE=".cache/package/synthryn-sypi-$(node scripts/version.mjs current).tgz"
+          npm_execpath="$(dirname "$(dirname "$(command -v node)")")/lib/node_modules/npm/bin/npm-cli.js"
+          test -f "$npm_execpath"
+          export npm_execpath
+          timeout --signal=TERM --kill-after=10s 180s \
+            node --test --test-concurrency=1 tests/consumer/build-package.test.mjs
+      - name: hold master pending approved staging identity and smoke inputs
+        if: needs.check.outputs.tier == 'master'
+        run: |
+          echo "Master requires approved exact staging artifacts, qualification receipts and smoke wiring; unavailable" >&2
+          exit 1

@@ -1,0 +1,126 @@
+name: Release
+
+# A v* tag publishes a release (npm dist-tag latest, GitHub release, Homebrew). nightly.yml calls
+# this with a version to publish staging under dist-tag next, and nothing else.
+on:
+  push:
+    tags: ["v*"]
+  workflow_call:
+    inputs:
+      version:
+        description: Nightly version to build from staging
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sypi-publish
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: "22.23.2"
+  SYPI_RELEASE: "1"
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.version && 'staging' || github.ref }}
+          # The catalog pins name commits, and the changelog reads every tag.
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: https://registry.npmjs.org
+      - run: corepack enable pnpm
+      - name: set the version
+        env:
+          NIGHTLY: ${{ inputs.version }}
+        run: |
+          if [[ -n "$NIGHTLY" ]]; then
+            echo "SYPI_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+            node scripts/version.mjs set "$NIGHTLY"
+            git -c user.name=sypi-nightly -c user.email=nightly@invalid commit -am "chore(release): $NIGHTLY"
+          else
+            node scripts/version.mjs check
+            test "v$(node scripts/version.mjs current)" = "$GITHUB_REF_NAME"
+          fi
+          echo "VERSION=$(node scripts/version.mjs current)" >> "$GITHUB_ENV"
+      - name: wait for SyTUI to publish the same version
+        run: |
+          for _ in $(seq 60); do
+            [[ -n "$(npm view "@synthryn/sytui@$VERSION" version 2>/dev/null)" ]] && exit 0
+            sleep 30
+          done
+          echo "@synthryn/sytui@$VERSION is not on npm" >&2
+          exit 1
+      - name: depend on the published SyTUI
+        run: |
+          node scripts/release-pack.mjs --pin "$VERSION"
+          pnpm install --no-frozen-lockfile --ignore-scripts --config.minimumReleaseAge=0
+      - name: pin the nightly's plugin archives
+        if: inputs.version
+        run: |
+          pnpm run build
+          node scripts/catalog.mjs --repin
+      - name: build, pack and smoke test
+        run: node scripts/release-pack.mjs --release
+      - name: publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TAG: ${{ inputs.version && 'next' || 'latest' }}
+        run: |
+          while read -r tarball; do
+            spec=$(tar -xzOf "$tarball" package/package.json | jq -r '.name + "@" + .version')
+            # A rerun continues where a failed publish stopped.
+            if [[ -n "$(npm view "$spec" version 2>/dev/null)" ]]; then
+              echo "$spec is already published"
+              continue
+            fi
+            npm publish "$tarball" --provenance --access public --tag "$TAG"
+          done < .cache/release/publish-order.txt
+      - name: write the release notes
+        if: ${{ !inputs.version }}
+        uses: orhun/git-cliff-action@d77b37db2e3f7398432d34b72a12aa3e2ba87e51 # v4.6.0
+        with:
+          args: --latest --strip header
+        env:
+          OUTPUT: ${{ runner.temp }}/notes.md
+      - name: create the GitHub release
+        if: ${{ !inputs.version }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          [[ "$VERSION" != *-* ]] || flags=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+      - name: check out the Homebrew tap
+        if: ${{ !inputs.version }}
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Synthryn/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+      - name: update the formula
+        if: ${{ !inputs.version }}
+        run: |
+          sha256=$(sha256sum "$(head -n 1 .cache/release/publish-order.txt)" | cut -d' ' -f1)
+          cd homebrew-tap
+          node ../scripts/homebrew-formula.mjs "$VERSION" "$sha256"
+          git add Formula/sypi.rb
+          git diff --cached --quiet && exit 0
+          git -c user.name=sypi-release -c user.email=release@invalid commit -m "sypi $VERSION"
+          git push
