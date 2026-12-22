@@ -79,6 +79,17 @@ describe("review page", () => {
     expect(m.flat()).toContain("0 of 3 changes kept");
   });
 
+  it("leaves a reverted change reverted when Keep or Revert is pressed again", async () => {
+    const m = await mount({}, { files: { "src/app.ts": "keep one\nnew alpha\nkeep two\n" } });
+    await m.keys("r");
+    await m.keys("r");
+    await m.keys("y");
+    await m.keys("r");
+    expect(m.flat()).toMatch(/Change 1 of 2 ▐Reverted▌/u);
+    expect(m.flat()).toContain("0 of 3 changes kept");
+    expect(m.flat()).not.toContain("Revert refused");
+  });
+
   it("copies the change as a diff, with its header", async () => {
     const m = await mount();
     await m.keys("c");

@@ -153,6 +153,7 @@ export function createReview(deps: {
       asked = undefined;
       const at = guarded(ui().allowKeep, ui().keepLabel);
       if (at === undefined) return;
+      if (state.get().decisions[at.hunk.id]?.kind === "reverted") return;
       const kept = state.get().decisions[at.hunk.id]?.kind === "kept";
       decide(at.hunk.id, kept ? undefined : { kind: "kept" });
       patch({ notice: "" });
@@ -160,6 +161,7 @@ export function createReview(deps: {
     revert() {
       const at = guarded(ui().allowRevert, ui().revertLabel);
       if (at === undefined) return;
+      if (state.get().decisions[at.hunk.id]?.kind === "reverted") return;
       if (at.hunk.oldUnknown) return patch({ notice: ui().revertWholeFile });
       if (at.hunk.after === "") return patch({ notice: ui().revertNoPlace });
       const id = at.hunk.id;
