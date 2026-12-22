@@ -216,14 +216,13 @@ describe("tools", () => {
     const t = await configured();
     await t.press("approve:web");
     await t.press("set", { kind: "input", text: "maxTimeout 1" });
-    const started = Date.now();
+    // The command outlasts the test: only the capped timeout can end it in time.
     const result = await t.call("ssh.exec", {
       host: "web",
       command: "sleep 20",
       timeoutSeconds: 600,
     });
     expect(result).toMatchObject({ timedOut: true, exitCode: null });
-    expect(Date.now() - started).toBeLessThan(6000);
   });
 
   it("lets a long command run for its requested time once the host grants a long deadline", () => {

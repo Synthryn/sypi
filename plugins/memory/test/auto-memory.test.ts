@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { fakeHost, records, scope, type FakeHost } from "./fake-host.ts";
 
 const said = (host: FakeHost, role: "user" | "assistant", text: string, runId = "run") =>
@@ -32,6 +32,8 @@ const request = (
   requestId: "q1",
   instructions,
 });
+
+afterEach(() => vi.useRealTimers());
 
 it("auto-learn saves one lesson at run end and leaves the transcript and the retain note alone", async () => {
   const host = fakeHost({
@@ -179,10 +181,11 @@ it("auto-retain skips turns that did not complete or said nothing", async () => 
 });
 
 it("auto-retain keeps autoRetainMax notes by evicting the oldest automatic one, never a saved one", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
   const host = fakeHost({ config: { autoRetain: true, autoRetainMax: 2 } });
   await host.save("mine", "A note the user saved");
   for (const run of ["r1", "r2", "r3"]) {
-    await new Promise((resolve) => setTimeout(resolve, 2));
+    vi.setSystemTime(Date.now() + 1000);
     await turn(host, run, `task ${run}`);
   }
   const kept = records(host);
@@ -202,10 +205,11 @@ it("auto-retain leaves a store full of saved notes alone", async () => {
 });
 
 it("auto-retain makes room in a full store by removing an automatic note", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
   const host = fakeHost({ config: { autoRetain: true, autoRetainMax: 64 } });
   await fill(host, 127);
   await turn(host, "r1", "first task");
-  await new Promise((resolve) => setTimeout(resolve, 2));
+  vi.setSystemTime(Date.now() + 1000);
   await turn(host, "r2", "second task");
   const kept = records(host);
   expect(kept).toHaveLength(128);

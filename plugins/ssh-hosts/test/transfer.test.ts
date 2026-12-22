@@ -188,10 +188,10 @@ describe("transfer rules", () => {
     const dir = { "/tmp": { kind: "dir" as const, size: 0 } };
     const args = { localPath: "/tmp/b", remotePath: "/srv/b" };
     const d = deps({ remote: ok("12\n"), local: dir });
+    let size = 0;
     // A remote that lied about its size: writes 256 KiB every 5 ms, forever unless killed.
     d.fake.scp = async (argv, stop) => {
       const temp = argv.at(-1) as string;
-      let size = 0;
       while (!(stop as AbortSignal).aborted && size < 1024 * 1024 * 1024) {
         size += 256 * 1024;
         d.local[temp] = { kind: "file", size };
@@ -199,10 +199,10 @@ describe("transfer rules", () => {
       }
       return ok("", stop?.aborted ? null : 0);
     };
-    const started = Date.now();
     const outcome = await run("download", args, d, { maxTransferMb: 1 });
     expect(outcome.refusal).toMatch(/cap of 1048576 bytes/u);
-    expect(Date.now() - started).toBeLessThan(2000);
+    // Killed on the way, not after the fake had written its whole gigabyte.
+    expect(size).toBeLessThan(1024 * 1024 * 1024);
     expect(names(d)).toEqual(["/tmp"]);
   });
 

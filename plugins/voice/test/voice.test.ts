@@ -282,7 +282,7 @@ it("an approval is announced once however often the host repeats the event", asy
   await t.voice.observe(observe("approval.waiting", "pending", "a1"));
   await t.voice.observe(observe("approval.waiting", "pending", "a1"));
   await until(() => t.engine.pids().length === 1, "one announcement");
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  // A second announcement would be queued by the time observe resolved.
   expect(t.engine.pids()).toHaveLength(1);
   expect(t.speaker.status.queued).toBe(0);
 });

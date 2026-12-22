@@ -12,12 +12,11 @@ type Outcome = { status: string; action: string; target: string; preview: string
 type H = ReturnType<typeof createHarness>;
 
 async function until<T>(read: () => T | undefined): Promise<T> {
-  for (let tries = 0; tries < 200; tries++) {
+  for (;;) {
     const value = read();
     if (value !== undefined) return value;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  throw new Error("timed out");
 }
 const button = (h: H, kind: string) => h.panelIds().find((entry) => entry.startsWith(`${kind}-`));
 /** Runs a write tool, presses `kind` (approve or discard) on its staged card once it shows, and returns the answer. */

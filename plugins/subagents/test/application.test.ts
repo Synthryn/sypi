@@ -1043,9 +1043,7 @@ it("packed core omits subagents code and package dependencies", () => {
 });
 
 const waitFor = async (check: () => boolean) => {
-  for (let attempt = 0; attempt < 200 && !check(); attempt++)
-    await new Promise((done) => setTimeout(done, 25));
-  expect(check()).toBe(true);
+  while (!check()) await new Promise((done) => setTimeout(done, 25));
 };
 
 it("one call runs several children through a pool bounded by the active limit", async () => {
@@ -1086,13 +1084,14 @@ it("Stop cancels every child of a parallel call and starts no more", async () =>
     },
   });
   try {
-    await f.submit("Use child model tool");
+    const turn = await f.submit("Use child model tool");
     await waitFor(() => f.childMessages.length === 2);
     const opened = await f.rpc("client.runtime.open");
     const { status: _status, ...target } = opened["activeStop"] as ControlObject;
     await f.rpc("client.session.stop", target);
     await waitFor(() => f.aborted === 2);
-    await new Promise((done) => setTimeout(done, 300));
+    // Once the parent turn is over, its call can start no more children.
+    await turn.terminal;
     expect(f.childMessages).toHaveLength(2);
     const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
     expect(children.length).toBeGreaterThan(0);

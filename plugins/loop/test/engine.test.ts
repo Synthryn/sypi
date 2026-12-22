@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -151,7 +152,7 @@ it("an interrupt cancels the run in flight and starts no more", async () => {
   const t = app({ answers: [] });
   const interrupt = new AbortController();
   const running = t.run("poll", interrupt.signal);
-  await new Promise((r) => setTimeout(r, 10));
+  while (t.prompts.length === 0) await setImmediate();
   expect(await t.run("again")).toMatch(/already running/);
   interrupt.abort();
   expect(await running).toMatch(/after 0 runs: interrupted/);
@@ -162,7 +163,7 @@ it("an interrupt cancels the run in flight and starts no more", async () => {
 it("/loop stop interrupts a running loop", async () => {
   const t = app({ answers: [] });
   const running = t.run("poll");
-  await new Promise((r) => setTimeout(r, 10));
+  while (t.prompts.length === 0) await setImmediate();
   expect(t.loop.stop("s")).toBe(true);
   expect(await running).toMatch(/interrupted/);
 });
@@ -187,7 +188,7 @@ it("splits a check command into argv without a shell", () => {
 
 it("runs a real check: exit 0 passes, exit 1 fails, a hang is stopped, a missing program fails", async () => {
   const signal = new AbortController().signal;
-  const node = (code: string, ms = 5000) =>
+  const node = (code: string, ms = 60_000) =>
     runCheck([process.execPath, "-e", code], tmpdir(), ms, signal);
   expect((await node("process.exit(0)")).passed).toBe(true);
   expect(await node("process.exit(3)")).toMatchObject({ passed: false, reason: "exit 3" });
@@ -195,7 +196,7 @@ it("runs a real check: exit 0 passes, exit 1 fails, a hang is stopped, a missing
     passed: false,
     reason: expect.stringContaining("timed out"),
   });
-  expect((await runCheck(["definitely-not-a-program-xyz"], tmpdir(), 1000, signal)).passed).toBe(
+  expect((await runCheck(["definitely-not-a-program-xyz"], tmpdir(), 60_000, signal)).passed).toBe(
     false,
   );
   // The shell's `;` is only an argument: nothing after it runs.

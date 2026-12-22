@@ -293,14 +293,16 @@ it("minIntervalMs spaces engine requests apart", async () => {
       search: { minIntervalMs: 300, engines: { searxng: dest("searxng", "/searxng") } },
     }),
   );
+  // Measured from before the first request: a slow reply cannot shrink these gaps.
+  const start = Date.now();
   const times: number[] = [];
   for (let n = 0; n < 3; n += 1) {
     await search(c, {});
     times.push(Date.now());
   }
-  const [a = 0, b = 0, d = 0] = times;
-  expect(b - a).toBeGreaterThanOrEqual(280);
-  expect(d - b).toBeGreaterThanOrEqual(280);
+  const [, b = 0, d = 0] = times;
+  expect(b - start).toBeGreaterThanOrEqual(280);
+  expect(d - start).toBeGreaterThanOrEqual(580);
 });
 
 it("paging, result count, timeout and SearXNG settings are range-checked", () => {

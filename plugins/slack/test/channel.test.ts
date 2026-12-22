@@ -117,12 +117,9 @@ async function startRig(
   rigs.push(full);
   return full;
 }
-const until = async (check: () => boolean, what: string) => {
-  for (let i = 0; i < 300; i++) {
-    if (check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error(`timed out waiting for ${what}`);
+/** `_what` names the wait for the reader; the test timeout is the hang guard. */
+const until = async (check: () => boolean, _what: string) => {
+  while (!check()) await new Promise((resolve) => setTimeout(resolve, 10));
 };
 // The ack reaches the fake socket on its own path, so it can land after the reply post.
 const acked = (r: Rig, envelope: string) =>

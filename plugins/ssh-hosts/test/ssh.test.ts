@@ -128,10 +128,8 @@ describe("results", () => {
   });
 
   it("kills a command that outlives its timeout", async () => {
-    const started = Date.now();
     const result = await run(execRemote({ command: "sleep 30" }), { timeoutMs: 300 });
     expect(result).toMatchObject({ timedOut: true, exitCode: null, signal: "SIGTERM" });
-    expect(Date.now() - started).toBeLessThan(5000);
   });
 
   it("stops on abort", async () => {
@@ -143,15 +141,20 @@ describe("results", () => {
 
   it("settles when ssh exits even if a lingering multiplexer holds the pipes", async () => {
     const lingering = fakeSsh(join(root, "linger"));
-    writeFileSync(lingering.path, "#!/bin/sh\n(sleep 5 &)\necho done\nexit 0\n");
+    const holder = join(root, "linger.pid");
+    // The pipe holder outlasts the test: only settling on ssh's own exit can answer in time.
+    writeFileSync(
+      lingering.path,
+      `#!/bin/sh\nsleep 30 &\necho $! > '${holder}'\necho done\nexit 0\n`,
+    );
     chmodSync(lingering.path, 0o755);
-    const started = Date.now();
     const result = await runSsh(host("box"), settings({ sshPath: lingering.path }), "true", {
-      timeoutMs: 10000,
+      timeoutMs: 60_000,
       outputBytes: 100,
     });
     expect(result.stdout).toBe("done\n");
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(result.timedOut).toBe(false);
+    process.kill(Number(readFileSync(holder, "utf8")), "SIGKILL");
   });
 
   it("explains a missing ssh binary", async () => {

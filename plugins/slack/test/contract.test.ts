@@ -42,7 +42,7 @@ describe("the host checks a tool's input and output against the manifest's schem
     for (const press of ["discard", "approve"]) {
       const call = h.invoke("slack_post", { channel: "general", text: "hi", code: "x = 1" });
       let id: string | undefined;
-      for (let tries = 0; tries < 100 && id === undefined; tries++) {
+      while (id === undefined) {
         id = h.panelIds().find((entry) => entry.startsWith(`${press}-`));
         if (id === undefined) await new Promise((resolve) => setTimeout(resolve, 5));
       }
