@@ -21,14 +21,14 @@ function setup(idleStopMinutes = 0) {
     rootDirectory: join(root, "state"),
     workspaceDirectory: workspace,
   });
-  const configure = (profileId: string, tag: string) =>
+  const configure = (profileId: string, tag: string, enabled = true) =>
     settings.set(
       { scope: "profile", workspaceIdentity: workspace, profileId },
       settings.read().revision,
       {
         id: "server",
         name: "Controlled peer",
-        enabled: true,
+        enabled,
         transport: {
           kind: "stdio",
           command: realpathSync(process.execPath),
@@ -218,6 +218,33 @@ it("after the creator lets go, the remaining holder keeps its authority and answ
     });
     expect(result.status).toBe("completed");
     expect(answered).toEqual({ creator: 0, joiner: 1 });
+  } finally {
+    await f.close();
+  }
+}, 10_000);
+
+it("a kept process stops as soon as its server is disabled or its stored values change", async () => {
+  const f = setup(5);
+  try {
+    let envRevision = "1";
+    const runtime = f.client(true, { envRevision: () => envRevision });
+    f.configure("a", "one");
+    await connect(runtime, "a");
+    await runtime.disconnect("a", "server");
+    await runtime.reconcile();
+    expect(f.stopped).toEqual([]);
+    expect(runtime.status("a")[0]).toMatchObject({
+      status: "disconnected",
+      commandOutcome: "running",
+    });
+    envRevision = "2";
+    await runtime.reconcile();
+    expect(f.stopped).toHaveLength(1);
+    expect(runtime.status("a")[0]?.commandOutcome).not.toBe("running");
+    await connect(runtime, "a");
+    f.configure("a", "one", false);
+    await runtime.disconnect("a", "server");
+    expect(f.stopped).toHaveLength(2);
   } finally {
     await f.close();
   }

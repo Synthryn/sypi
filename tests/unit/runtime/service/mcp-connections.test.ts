@@ -423,7 +423,7 @@ it("MCP disconnect reports interrupted command effects without replaying on reen
       { status: "connected", commandOutcome: "running", tools: 1 },
     ]);
     expect(await peer.disconnectMcpServer(id, server.id)).toMatchObject([
-      { status: "disconnected", commandOutcome: "unknown", tools: 0 },
+      { status: "disconnected", commandOutcome: "running", tools: 0 },
     ]);
     await peer.setMcpSettings(id, "profile", 1, { ...server, enabled: false });
     await peer.setMcpSettings(id, "profile", 2, server);

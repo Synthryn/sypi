@@ -89,6 +89,7 @@ function mcpConnectionsIn(
     client: (profileId, server) => createMcpClientHandlers(profileId, server, clientServices),
     workspaceIdentity: workspace.identity,
     credential: (profileId, server) => mcpCredentials.read(profileId, server),
+    envRevision: (profileId, server) => mcpCredentials.envRevision(profileId, server),
     settings: (profileId) => {
       if (!workspace.identityIsCurrent()) throw new Error("runtime workspace identity changed");
       return resolveEffectiveMcpSettings(

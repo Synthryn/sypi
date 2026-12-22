@@ -1,6 +1,10 @@
 import { version } from "../package-version.ts";
-import type { SharedMcpConnections } from "./shared-connections.ts";
-import type { CachedContextEntry, Connection, ContextSnapshot } from "./connection-types.ts";
+import type {
+  CachedContextEntry,
+  Connection,
+  ContextSnapshot,
+  McpConnectionRuntimeOptions,
+} from "./connection-types.ts";
 import { configureMcpDiscovery } from "./discovery.ts";
 import { foldLargeMcpServer } from "./fold.ts";
 import type { McpClientHandlers } from "./client-requests.ts";
@@ -9,7 +13,6 @@ import {
   composeMcpInstructions,
   composeMcpInstructionsNotice,
 } from "./instructions.ts";
-import type { McpCredential } from "./credentials.ts";
 import { prepareModernHttpGeneration } from "./modern-http-generation.ts";
 import { ModernToolCatalogue } from "./modern-tool-catalogue.ts";
 import { DEFAULT_MCP_PROTOCOL_VERSION } from "./current-lifecycle.ts";
@@ -22,11 +25,9 @@ import { batchNotifications } from "./notification-batch.ts";
 import { digest, mcpContextDeclarationBinding } from "./context-consent.ts";
 import type { SelectedMcpContext } from "./context-operation.ts";
 import type { SelectedMcpTool } from "../agent/file-turn-core.ts";
-import type { OwnedSession } from "../commands/process-runner.ts";
 import type { ManagedFileExecution } from "../tools/managed-files/types.ts";
 import {
   filterMcpTools,
-  type EffectiveMcpSettings,
   type McpServerSetting,
   type McpServerProtocolVersion,
 } from "./settings.ts";
@@ -58,37 +59,6 @@ export interface McpConnectionStatus {
 }
 
 const CONTEXT_FAMILIES = ["resources", "prompts"] as const;
-interface McpConnectionRuntimeOptions {
-  readonly workspaceIdentity: string;
-  readonly settings: (profileId: string) => EffectiveMcpSettings;
-  readonly credential?: (profileId: string, server: McpServerSetting) => McpCredential | undefined;
-  readonly fetch?: (input: string, init: RequestInit) => Promise<Response>;
-  /** Read when a connection starts or re-discovers, so a changed setting applies to the next one. */
-  readonly budget?: () => McpBudget;
-  /** Minutes a connected server may sit unused before it is stopped; 0 or absent never stops one. Read on each use. */
-  readonly idleStopMinutes?: () => number;
-  /** A server with more tools than this is folded into one tool for the model; 0 or absent never folds. Read on each selection. */
-  readonly foldThreshold?: () => number;
-  /** The registry to share connections through, or undefined to give each runtime its own. Read on each connect. */
-  readonly shared?: () => SharedMcpConnections | undefined;
-  /** Whether a current-protocol server's change notices are acted on, and how long a burst is gathered first. */
-  readonly notifications?: () => { readonly enabled: boolean; readonly debounceMs: number };
-  /** The client side of a connection to a current-protocol server; without it the server is offered nothing. */
-  readonly client?: (profileId: string, server: McpServerSetting) => McpClientHandlers;
-  readonly launch: (input: {
-    readonly profileId: string;
-    readonly server: McpServerSetting & {
-      readonly transport: Extract<McpServerSetting["transport"], { readonly kind: "stdio" }>;
-    };
-    readonly signal: AbortSignal;
-    readonly isCurrent: () => boolean;
-    readonly onStdout: (chunk: Buffer) => void;
-  }) => Promise<{
-    readonly session: OwnedSession;
-    readonly env?: Readonly<Record<string, string>>;
-    readonly settled: Promise<"completed" | "unknown">;
-  }>;
-}
 
 const EMPTY_EXCLUDED_TOOLS: readonly string[] = Object.freeze([]);
 
@@ -118,6 +88,8 @@ export class McpConnectionRuntime {
   readonly #connections = new Map<string, Connection>();
   /** This runtime's own client side of each connection it holds. */
   readonly #clients = new WeakMap<Connection, McpClientHandlers>();
+  /** Shared connections this runtime let go of; their process may still be running. */
+  readonly #released = new Map<string, Connection>();
   /** Servers stopped for being idle; a later message starts them again. */
   readonly #parked = new Set<string>();
   /** What each profile's request was last told about each server's instructions. */
@@ -134,6 +106,11 @@ export class McpConnectionRuntime {
     return seconds === undefined ? base : { ...base, connectMs: seconds * 1000 };
   }
 
+  /** Everything a running process was started with, apart from the request credential. */
+  #binding(profileId: string, server: McpServerSetting): string {
+    return JSON.stringify([server.transport, this.#input.envRevision?.(profileId, server)]);
+  }
+
   #current(connection: Connection): boolean {
     if (connection.controller.signal.aborted) return false;
     try {
@@ -143,7 +120,7 @@ export class McpConnectionRuntime {
         current?.enabled === true &&
         this.#input.credential?.(connection.profileId, current)?.revision ===
           connection.credential?.revision &&
-        JSON.stringify(current.transport) === connection.transportBinding
+        this.#binding(connection.profileId, current) === connection.transportBinding
       );
     } catch {
       return false;
@@ -220,7 +197,7 @@ export class McpConnectionRuntime {
                   )
                 : null,
           commandOutcome:
-            connection?.commandOutcome ??
+            (connection ?? this.#released.get(key(profileId, serverId)))?.commandOutcome ??
             (definition.transport.kind === "stdio" ? "not-started" : "not-applicable"),
         };
       },
@@ -305,7 +282,8 @@ export class McpConnectionRuntime {
     if (protocolVersion === "2026-07-28" && definition.transport.kind !== "remote")
       throw new Error("Current-era stdio is not supported; no process was launched");
     const credential = this.#input.credential?.(profileId, definition);
-    const identity = `sha256:${digest([this.#input.workspaceIdentity, profileId, serverId, definition.transport, credential?.revision ?? "anonymous"])}`;
+    const transportBinding = this.#binding(profileId, definition);
+    const identity = `sha256:${digest([this.#input.workspaceIdentity, profileId, serverId, transportBinding, credential?.revision ?? "anonymous"])}`;
     const registry = this.#input.shared?.();
     const joined = registry?.find(identity);
     if (registry && joined) {
@@ -321,7 +299,7 @@ export class McpConnectionRuntime {
     const connection: Connection = {
       profileId,
       serverId,
-      transportBinding: JSON.stringify(definition.transport),
+      transportBinding,
       protocolVersion,
       identity,
       controller: new AbortController(),
@@ -958,9 +936,11 @@ export class McpConnectionRuntime {
     const registry = connection.shared;
     if (registry) {
       this.#connections.delete(id);
+      this.#released.set(id, connection);
       if (registry.release(connection, this) > 0) return;
       const minutes = this.#input.idleStopMinutes?.() ?? 0;
-      if (!force && connection.status === "connected" && minutes > 0) {
+      // A disabled, removed, changed or revoked server is never kept waiting for a rejoin.
+      if (!force && connection.status === "connected" && minutes > 0 && this.#current(connection)) {
         this.#touch(connection);
         return this.#armIdle(connection);
       }
@@ -982,19 +962,29 @@ export class McpConnectionRuntime {
     await connection.cleanup;
   }
 
-  async reconcile(): Promise<void> {
-    await Promise.all(
-      [...this.#connections.values()]
-        .filter((item) => !this.#current(item))
-        .map((item) => this.disconnect(item.profileId, item.serverId)),
+  /** Released connections that no runtime holds any more. */
+  #orphans(): Connection[] {
+    return [...this.#released.values()].filter(
+      (item) => item.status === "connected" && !item.shared?.holders(item).length,
     );
   }
 
+  async reconcile(): Promise<void> {
+    const stale = this.#orphans().filter((item) => !this.#current(item));
+    await Promise.all([
+      ...stale.map((item) => this.#teardown(item)),
+      ...[...this.#connections.values()]
+        .filter((item) => !this.#current(item))
+        .map((item) => this.disconnect(item.profileId, item.serverId)),
+    ]);
+  }
+
   async close(): Promise<void> {
-    await Promise.all(
-      [...this.#connections.values()].map((item) =>
+    await Promise.all([
+      ...this.#orphans().map((item) => this.#teardown(item)),
+      ...[...this.#connections.values()].map((item) =>
         this.disconnect(item.profileId, item.serverId, true),
       ),
-    );
+    ]);
   }
 }

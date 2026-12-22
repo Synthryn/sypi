@@ -148,6 +148,13 @@ export class McpCredentials {
     }
     return Object.freeze(values);
   }
+  /** Identifies the stored values without reading them. */
+  envRevision(profileId: string, server: McpServerSetting): string {
+    if (server.transport.kind !== "stdio") return "";
+    return (server.transport.env ?? [])
+      .map((name) => this.#storedRecord(this.#envBinding(profileId, server.id, name))?.revision)
+      .join(",");
+  }
   hasEnv(profileId: string, server: McpServerSetting, name: string): boolean {
     return this.#storedRecord(this.#envBinding(profileId, server.id, name)) !== undefined;
   }
