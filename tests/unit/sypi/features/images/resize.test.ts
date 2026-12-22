@@ -64,7 +64,7 @@ describe("shrinking attached images", () => {
 });
 
 describe("images read through the terminal", () => {
-  it("are read up to the same limit as local files", async () => {
+  it("are read up to less than local files, which need no transfer", async () => {
     const limits: number[] = [];
     const made = createImageIntake({
       config: createStore(testConfig({ images: { autoResize: true } })),
@@ -83,7 +83,7 @@ describe("images read through the terminal", () => {
     await made.load("/tmp/a.png", "/tmp");
     await made.pasteClipboard("s", receive);
     await made.paste("s", "/tmp", "/Users/me/a.png", receive);
-    expect(limits).toEqual([8 * 1024 * 1024, 8 * 1024 * 1024, 8 * 1024 * 1024]);
+    expect(limits).toEqual([25_000_000, 8 * 1024 * 1024, 8 * 1024 * 1024]);
   });
 
   it("an image the terminal finds too large is not called an empty clipboard", async () => {
@@ -91,17 +91,29 @@ describe("images read through the terminal", () => {
     const said = await made.pasteClipboard("s", () =>
       Promise.resolve({ ok: false, code: "SYTUI_CLIPBOARD_TOO_LARGE", message: "too large" }),
     );
-    expect(said).toBe("The image on the clipboard is over the 8.0 MiB limit.");
+    expect(said).toBe("The image from your terminal is over the 8.0 MiB limit.");
+  });
+
+  it("a too-large drop over SSH says so instead of claiming nothing was sent", async () => {
+    const made = createImageIntake({
+      config: createStore(testConfig({ images: { autoResize: true } })),
+      source: noFiles,
+      remoteHost: () => "devbox",
+    });
+    const outcome = await made.paste("s", "/tmp", "/Users/me/a.png", () =>
+      Promise.resolve({ ok: false, code: "SYTUI_CLIPBOARD_TOO_LARGE", message: "too large" }),
+    );
+    expect(outcome?.notice).toBe("The image from your terminal is over the 8.0 MiB limit.");
   });
 
   it("a local file over the read limit is told that limit", async () => {
     const made = createImageIntake({
       config: createStore(testConfig({ images: { autoResize: true } })),
       source: {
-        read: () => Promise.resolve({ ok: false, reason: "too-large", size: 10 * 1024 * 1024 }),
+        read: () => Promise.resolve({ ok: false, reason: "too-large", size: 30 * 1024 * 1024 }),
       },
     });
     const loaded = await made.load("/tmp/a.png", "/tmp");
-    expect(loaded).toEqual({ ok: false, reason: "a.png is 10.0 MiB; the limit is 8.0 MiB." });
+    expect(loaded).toEqual({ ok: false, reason: "a.png is 30.0 MiB; the limit is 23.8 MiB." });
   });
 });
