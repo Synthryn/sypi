@@ -55,8 +55,15 @@ export function arrange(
   forks: ReadonlyMap<string, SessionForkLink> | undefined,
   groupOf?: (session: LibrarySession) => WorktreeGroup,
 ): Arranged {
-  const listed = arrangeForks(sortSessions(sessions, order, untitled), forks);
-  return groupOf === undefined ? { ...listed, headers: new Map() } : group(listed, groupOf);
+  const sorted = sortSessions(sessions, order, untitled);
+  if (groupOf === undefined) return { ...arrangeForks(sorted, forks), headers: new Map() };
+  const groups = new Map(sorted.map((session) => [session.id, groupOf(session)]));
+  const of = (id: string) => groups.get(id) as WorktreeGroup;
+  const listed = arrangeForks(sorted, forks, (a, b) => {
+    const [one, two] = [of(a), of(b)];
+    return one.repository === two.repository && one.worktree === two.worktree;
+  });
+  return group(listed, (session) => of(session.id));
 }
 
 /**
@@ -95,6 +102,8 @@ function group(
 function arrangeForks(
   sorted: LibrarySession[],
   forks: ReadonlyMap<string, SessionForkLink> | undefined,
+  /** False keeps a fork from standing under a parent that is listed in another group. */
+  together: (child: string, parent: string) => boolean = () => true,
 ): Omit<Arranged, "headers"> {
   if (forks === undefined) return { rows: sorted, depth: new Map() };
   const listed = new Set(sorted.map((session) => session.id));
@@ -102,7 +111,13 @@ function arrangeForks(
   const roots: LibrarySession[] = [];
   for (const session of sorted) {
     const parent = forks.get(session.id)?.parentSessionId;
-    if (parent === undefined || parent === session.id || !listed.has(parent)) roots.push(session);
+    if (
+      parent === undefined ||
+      parent === session.id ||
+      !listed.has(parent) ||
+      !together(session.id, parent)
+    )
+      roots.push(session);
     else children.set(parent, [...(children.get(parent) ?? []), session]);
   }
   const rows: LibrarySession[] = [];

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { arrange } from "../../../../../apps/sypi/src/features/library/order.ts";
 import { worktreeOf } from "../../../../../apps/sypi/src/features/library/worktree.ts";
 import type { LibrarySession } from "../../../../../apps/sypi/src/runtime/control.ts";
+import type { SessionForkLink } from "../../../../../apps/sypi/src/runtime/fork-control.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -70,4 +71,21 @@ describe("grouping sessions by worktree", () => {
     const arranged = arrange([session("a", "/x", 1)], "recent", (s) => s.id, undefined);
     expect(arranged.headers.size).toBe(0);
   });
+});
+
+it("does not indent a fork under a session of another group", () => {
+  const sessions = [
+    session("parent", "/a", 3),
+    session("other", "/b", 2),
+    session("fork", "/b", 1),
+  ];
+  const arranged = arrange(
+    sessions,
+    "recent",
+    (s) => s.id,
+    new Map([["fork", { sessionId: "fork", parentSessionId: "parent" } as SessionForkLink]]),
+    (s) => ({ repository: s.workspace ?? "", worktree: "", label: s.workspace ?? "" }),
+  );
+  expect(arranged.rows.map((s) => s.id)).toEqual(["parent", "other", "fork"]);
+  expect(arranged.depth.get("fork")).toBe(0);
 });
