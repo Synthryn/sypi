@@ -60,6 +60,7 @@ import { hostToolControl } from "./host-tool-control.ts";
 import { contextViewOf, libraryControl } from "./catalog.ts";
 import { readbackControls } from "./readbacks.ts";
 import { openApprovalDetails } from "./approval-details.ts";
+import { Redactor } from "../../../../packages/runtime/src/redaction/redactor.ts";
 import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
 import {
   answerApproval,
@@ -106,10 +107,12 @@ export async function connectRuntime(
     let root = workspace;
     const approvals = approvalDescriber(() => resync());
     const commandPatternCache = new Map<string, CommandOffered>();
+    // Masks as the approval dock does: the built-in patterns and the person's own.
+    const secrets = new Redactor();
     let followedQueue: RuntimeClientSnapshot["queue"];
     const feed = (snapshot: RuntimeClientSnapshot): void => {
       const details = {
-        ...openApprovalDetails(pending, pendingCommand, commandPatternCache, root),
+        ...openApprovalDetails(pending, pendingCommand, commandPatternCache, root, secrets),
         ...consent.waiting(),
       };
       const inProjection = snapshot.projection.waitingApprovals.some(
@@ -344,7 +347,10 @@ export async function connectRuntime(
           { profile: () => session.snapshot?.profile.id, workspace: () => workspace },
           files,
         ),
-      setPolicy: (policy) => sendPolicy(request, roles.split(policy)),
+      setPolicy: (policy) => {
+        secrets.configure({ patterns: policy.redaction.patterns });
+        return sendPolicy(request, roles.split(policy));
+      },
       readback: () => exclusive(async () => apply(...(await read()))),
       get sessionId() {
         return session.snapshot?.projection.identity.sessionId;

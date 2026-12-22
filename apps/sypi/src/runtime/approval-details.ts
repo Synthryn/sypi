@@ -9,6 +9,7 @@ import {
   resolveProgram,
 } from "../../../../packages/runtime/src/commands/compound-command.ts";
 import { criticalCommandReason } from "../../../../packages/runtime/src/commands/critical-command.ts";
+import { Redactor } from "../../../../packages/runtime/src/redaction/redactor.ts";
 import type { ApprovalDetail } from "../state/entities.ts";
 import { noOffers, type CommandOffered } from "./approval-patterns.ts";
 
@@ -29,6 +30,8 @@ export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDeta
   };
 }
 
+const builtinSecrets = new Redactor();
+
 const HIDDEN_PART = "Part of this command is hidden, so it can only be allowed once or denied.";
 
 /** What a command approval asks for, in the words the approval dock shows. `workspace` is a real path. */
@@ -36,6 +39,7 @@ export function describeCommandApproval(
   approval: PrivateRuntimeCommandApproval,
   workspace: string,
   offered: CommandOffered = noOffers,
+  secrets: Redactor = builtinSecrets,
 ): ApprovalDetail {
   const { executable, argv, cwd } = approval.action;
   const args = Array.isArray(argv) ? argv.map(String) : [];
@@ -55,7 +59,12 @@ export function describeCommandApproval(
     arguments: [`command: ${line}`, `directory: ${String(cwd)}`].join("\n"),
     scope: "this exact command",
   };
-  if (approval.action["redacted"] || approval.action["truncated"])
+  // The dock masks the joined line, which can hide words that no single argument gave away.
+  if (
+    approval.action["redacted"] ||
+    approval.action["truncated"] ||
+    secrets.text("display", base.arguments) !== base.arguments
+  )
     return {
       ...base,
       everyCall: true,
@@ -76,6 +85,7 @@ export function openApprovalDetails(
   command: PrivateRuntimeCommandApproval | undefined,
   patterns: ReadonlyMap<string, CommandOffered>,
   workspace: string,
+  secrets?: Redactor,
 ): Record<string, ApprovalDetail> {
   return {
     ...(file === undefined ? {} : { [file.approvalId]: describeApproval(file) }),
@@ -86,6 +96,7 @@ export function openApprovalDetails(
             command,
             workspace,
             patterns.get(command.approvalId),
+            secrets,
           ),
         }),
   };

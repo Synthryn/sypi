@@ -105,6 +105,16 @@ describe("describing a command approval", () => {
 });
 
 describe("describing a command the person cannot see whole", () => {
+  it("treats a command as hidden when masking the whole line changes it", () => {
+    const detail = describeCommandApproval(
+      command("bash", ["-c", 'eval "$1"', "password:", "rm -rf ~/work"]),
+      "/work",
+      { patterns: [] },
+    );
+    expect(detail.unavailable).toContain("hidden");
+    expect(detail.session).toBeUndefined();
+  });
+
   it("says part is hidden and offers only once or deny", () => {
     for (const flag of ["redacted", "truncated"]) {
       const shown = command("npm", ["test"]);
