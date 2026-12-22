@@ -77,6 +77,8 @@ the key and the summary (`eng-12-fix-the-header`), the convention Jira's own dev
 created with it shows up on the issue. The package cannot see the working tree, so it suggests the name; it does not
 run git.
 
+An unreadable links file is renamed to `links.json.corrupt-<time>` and a new one is started.
+
 ## Package settings
 
 Profile editor, **Settings → Plugins → Package settings**, as a JSON value for package `jira` with origin

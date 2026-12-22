@@ -72,6 +72,8 @@ platform), `kimi-code-global` Kimi Code (overseas, API key), `xiaomi-token-plan-
 `liquid` Liquid AI, `modular` Modular Cloud, `umans` Umans, `verda` Verda Inference, `cline-pass`
 ClinePass.
 
+Cursor cannot receive images; the text is sent with a note.
+
 ### Custom endpoint
 
 `custom-endpoint` signs in to an OpenAI-compatible server you name. It is set in your own sign-in

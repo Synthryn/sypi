@@ -101,10 +101,11 @@ The library (`/resume`) has visible **Pin / Unpin**, **Delete** and **Delete all
 deletes the selected session (or every marked one) and Alt+X deletes all listed sessions; both ask
 first (`library.confirmDelete`; delete all always asks). Pinned sessions and the open session are
 never deleted by delete all, and the open session is refused by delete. Deleting removes the
-session's own messages, metadata and helper-agent records; stored originals (such as saved tool
-results) stay until they expire, and usage receipts stay. A session with queued, running or
-paused work, an action without a result, an unfinished turn or a running helper agent is refused
-with the reason.
+session's own messages, metadata and helper-agent records, and erases its approvals, helper
+conversations and `!` history. Permissions that are still active stay, stored originals (such as
+saved tool results) stay until they expire, and usage receipts stay. A session with queued,
+running or paused work, an action without a result, an unfinished turn or a running helper agent
+is refused with the reason.
 `library.allowDelete` turns the buttons and keys off; the keys are `library.keyDelete` and
 `library.keyDeleteAll`.
 

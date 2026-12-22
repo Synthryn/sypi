@@ -16,6 +16,8 @@ A project prompt wins over a global one of the same name, and any prompt in your
 over one read from another setup's folder. A name a built-in command already uses is left to the
 built-in.
 
+A prompt file that cannot be read is skipped with a notice.
+
 ### Folders kept by other setups
 
 Prompts saved in `.claude/commands`, `.codex/prompts`, `.opencode/commands` or

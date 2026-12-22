@@ -19,7 +19,7 @@ The message joins the last user turn where the provider needs roles to alternate
 
 ## Compaction
 
-A summary request keeps the session's system prompt and tool list and replaces only the history with the summary prompt, so it starts with the same cached prefix. The summary prompt tells the model to call no tools.
+A summary request keeps the session's system prompt and tool list and replaces only the history with the summary prompt, so it starts with the same cached prefix. If the request would not fit with the tools, they are left out. The summary prompt tells the model to call no tools.
 
 ## History from another model
 

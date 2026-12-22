@@ -40,4 +40,4 @@ Settings > Plugins tab > Package settings > Security scan settings. `ignore` (a 
 
 ## Limits
 
-Pattern matching reads one line at a time: it finds the common mistakes, not data flow. Expect false positives; put paths in `ignore`.
+Pattern matching reads one line at a time: it finds the common mistakes, not data flow. Expect false positives; put paths in `ignore`. Lines over 4000 characters are not scanned; the results say how many.

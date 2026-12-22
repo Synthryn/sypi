@@ -161,6 +161,13 @@ image under about 44 KB (the other fields take a little of the frame). A larger 
 at the call site with an error naming the `read-image` result and the limit; shrink or
 re-encode it first.
 
+### Waiting for host replies
+
+`Pending` from `@synthryn/sypi/sdk/host` tracks a plugin's requests to the host.
+`call(id, method, params, ms)` rejects after `ms`, except `host.effect.execute`, which waits for
+the host's longest deadline (30 minutes) plus one minute and is cancelled when that passes.
+`settle(id, outcome)` delivers a reply; one that arrives after its deadline is dropped.
+
 ### Reading incoming frames
 
 A plugin's stdin loop passes each line to `decodePluginHostFrame` with the method of the

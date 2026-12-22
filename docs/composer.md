@@ -66,7 +66,8 @@ package enabled, `#` completes nothing. The lists are asked for once and kept fo
 `@path` mentions a file or folder of the workspace; the popover completes it. A mention takes an
 optional line range, `@src/app.ts:4-9`, and a path with spaces is quoted, `@"my file.ts":3-9`.
 Only words that name a real file count; anything else starting with `@` stays plain text. A prompt
-takes at most 16 files.
+takes at most 16 files. While the workspace files cannot be listed, a prompt with `@` mentions is
+not sent.
 
 An `@path` to an image attaches the image when the prompt is sent (`images.attachMentions`); an
 `@path` to a `.har` file attaches a HAR capture.
@@ -149,8 +150,8 @@ does not read images refuses them with a message naming `/model`; when the provi
 that carries an image. With `images.autoResize` on (default), an image whose
 longest side is over `images.resizeMaxDimension` (1568 pixels), or whose file is over
 `images.maxBytes`, is shrunk to a JPEG of `images.resizeQuality` (80) with the machine's own
-`sips`, `magick` or `convert` before it is attached, and images up to 25 MB are read for that; an
-animated GIF keeps its first frame.
+`sips`, `magick` or `convert` before it is attached; an animated GIF keeps its first frame. Image
+files are read up to 25 MB; images sent by the terminal up to 8 MiB.
 
 A profile's Context setting `imageInput` decides how attached images reach the model: `inline`
 (default) puts the picture in the request, `withhold` sends none and tells the model each was left

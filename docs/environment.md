@@ -104,6 +104,8 @@ you drag a file from your own computer into the terminal, SyPi asks the terminal
 bytes and attaches them. If the terminal cannot send them, the path does not exist on the remote
 machine: SyPi says so (`images.remoteMissing`, with `{path}` and `{host}`) and does not attach it.
 Then attach an image that is on the remote machine, or copy the file there first.
+With `images.autoResize` on, image files are read up to 25 MB; images sent by the terminal up to
+8 MiB.
 
 Inline drawing needs a graphics route through the connection. Where there is none, or for formats
 the terminal route cannot draw (only PNG and JPEG are; `images.whyFormat`), the tool card shows a

@@ -132,6 +132,7 @@ Invalid settings are refused as a whole and `/rules` says why; until fixed no ru
   reaches the request that carries the reply; if the hooks run once, it comes one request later.
 - Request hooks run without permission to store or publish anything. Hit counts and the last stop therefore
   live in the plugin's memory: they last while the plugin runs and are gone when it restarts.
+- Deleting a chat drops its hit counts and held calls.
 - The host does not hand `todo` calls to request hooks, so a rule cannot require "a todo call" to have
   happened; it can only react to the mention.
 - A matched reply is judged once; later requests that still contain it do not stop again.

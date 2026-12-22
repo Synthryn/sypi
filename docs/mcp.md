@@ -62,6 +62,9 @@ every label on this page, and `mcp.renderMarkdownResults` (on): a server's plain
 | `mcp.shared`                 | on / off (on)    | One server process per identical profile, workspace, configuration and credentials, used by every window and client of the runtime. |
 | `mcp.namespaceThreshold`     | 0 to 500 (0)     | A server with more tools than this reaches the model as one tool (see below). 0 shows every tool separately.                        |
 
+A stdio server process has no lifetime limit; only `mcp.idleStopMinutes` stops an unused one. Disabling or changing a
+server stops it at once, and so does revoking a command grant.
+
 ### Big servers as one tool
 
 With `mcp.namespaceThreshold` above 0, a server that offers more tools than that is shown to the model as a single tool named

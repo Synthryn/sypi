@@ -123,11 +123,13 @@ reviewers and project configuration cannot choose a principal or mint an offer.
   this; the client settings are `approvals.review*`.
 - Command offers default to exact argv/cwd/environment binding. For normalized
   relative path arguments, separately displayed per-position sibling-path patterns
-  retain fixed arity and all other literals. Shell/eval payloads stay opaque.
+  retain fixed arity and all other literals. No path patterns are offered for a
+  command that names a shell or interpreter, and a saved one does not match it.
   Program-in-folder permits arbitrary argv and is explicitly high risk. Broader
   selectors cannot receive all-workspaces offers. All-workspaces exact offers and
-  broader workspace offers require explicit risk confirmation. Redacted/truncated
-  commands allow deny/once only and disclose why persistence is unavailable;
+  broader workspace offers require explicit risk confirmation. A command with
+  redacted or truncated parts can only be allowed once or denied, and the client
+  is told why persistence is unavailable;
   unredacted secret-bearing argv is not written to consent/grant projections.
 - `client.profile.grants.list {profileId}` returns incarnation, epoch, grants with
   exact selector/scope/status/revision, and disclosed legacy configured sources.
@@ -180,6 +182,9 @@ SQLite acknowledgement. Failed persistence retains the fence. Dispatch checks th
 retained epoch immediately before spawn/publication, and a changed epoch requires
 fresh admission; it cannot silently borrow another grant. Already dispatched
 effects retain truthful completed/unknown outcomes rather than claiming rollback.
+Revoking a command grant stops the profile's stdio MCP servers; the next message
+starts those that were in use and asks again if needed. Revoking other grants
+leaves them running.
 Once approvals bind the exact execution and action/revision digest, are claimed
 once in the live runtime, and cannot be resumed from an old receipt after restart.
 Retained file originals accept both legacy grant receipts and exact consent-bound
@@ -381,10 +386,14 @@ it, and the runtime reads it at start.
 
 ## Command safety
 
-Four rules sit in front of the command approval modes. The runtime applies them to the command and
-to every command a script it runs (`sh`, `bash` or `zsh -c '...'`, nested up to three levels)
-could start; `env`, `nohup`, `time` and similar wrappers, leading `VAR=value` words and git's
-global options (`git -C dir push`) are looked through.
+These rules catch mistakes. They are not a security boundary; use an OS sandbox or a separate
+account for untrusted work.
+
+Four rules sit in front of the command approval modes. The rules read commands inside `sh`,
+`bash` or `zsh -c '...'`, `eval`, `trap`, `alias` and `timeout`, and the operands after a `-c`
+script, with scripts nested up to three levels; `env`, `nohup`, `time` and similar wrappers,
+leading `VAR=value` words and git's global options (`git -C dir push`) are looked through. On
+macOS, program names match regardless of case.
 
 - **Deny list** (`grants.commandDeny`): comma-separated argv prefixes, program first (`git push`,
   `rm -rf`, `/usr/bin/curl`). An entry matches when the command starts with exactly those words;
@@ -404,7 +413,8 @@ global options (`git -C dir push`) are looked through.
   it was asked. Unattended runs refuse such a command. The shapes are: `rm` or `chmod`/`chown`/
   `chgrp` with a recursive flag on `/`, `~`, `$HOME`, the home directory, `/*` or a top-level
   system folder (`/usr`, `/etc`, `/Users`, ...); `rm --no-preserve-root`; `git push` with
-  `--force`, `-f`, `--force-with-lease`, `--force-if-includes` or a `+refspec`; `dd` with
+  `--force`, `-f`, `--force-with-lease`, `--force-if-includes`, an abbreviation such as
+  `--force-w`, or a `+refspec`; `dd` with
   `of=/dev/...`; `mkfs*`, `newfs*`, `wipefs`; `diskutil erase*`, `zero*`, `secureErase*`,
   `partitionDisk`, `reformat`; `shutdown`, `reboot`, `halt`, `poweroff`. An ordinary command is
   unaffected. The match reads the argv, not intent: a command that does the same through a
@@ -412,13 +422,15 @@ global options (`git -C dir push`) are looked through.
   deny list. The approval panel draws the reason as a line of its own
   (`approvals.criticalLabel`) and offers no session or lasting answer for such a command.
 
-  Coverage: the gate, the deny list and the git guard look through the wrapper programs `env`,
-  `command`, `exec`, `nohup`, `time` and `nice`, including their options and option values
-  (`nice -n 10 git push --force` reads as `git push --force`), and through the scripts of `sh`,
-  `bash`, `zsh`, `dash`, `ksh`, `mksh`, `csh`, `tcsh` and `fish` run with `-c`, including command
-  substitutions. A wrapper option that is not on the wrapper's known list (`env -S`, say) cannot be
-  read, so the command is treated as critical and asks a person. Other launchers (`sudo`, `xargs`,
-  `find -exec`, `eval`, interpreters such as `python -c`) are not looked through.
+  Coverage: the gate, the deny list, the always-ask list and the git guard look through the
+  wrapper programs `env`, `command`, `exec`, `nohup`, `time`, `timeout` and `nice`, including
+  their options and option values (`nice -n 10 git push --force` reads as `git push --force`),
+  and through the scripts of `sh`, `bash`, `zsh`, `dash`, `ksh`, `mksh`, `csh`, `tcsh` and
+  `fish` run with `-c`, including command substitutions. A wrapper option that is not on the
+  wrapper's known list (`env -S`, say) cannot be read, so the command is treated as critical and
+  asks a person. Not followed: `python -c`, script files, text piped to a shell, `xargs`,
+  `find -exec`, `sudo`, names built from variables or globs, existing git aliases, and `cd`
+  before git. Anything nested too deeply or unreadable asks a person.
 
 - **Git guard** (`runtime.gitGuard`, off by default): in a main checkout (not a linked worktree) it
   refuses `git stash` (except `list` and `show`), `reset --hard`, `clean` (except a dry run),
@@ -490,6 +502,9 @@ global options (`git -C dir push`) are looked through.
 
 All three settings and the deny list are sensitive: a project file cannot set them. They are read
 when the runtime starts.
+
+An external agent can run commands itself. SyPi can only judge what it reports when it asks
+for permission; when such a command cannot be read, a person is always asked.
 
 ## Client permissions
 

@@ -329,6 +329,8 @@ and `--offline`, and shown on the status line while on (`privacy.privateLabel`,
   the library, is never erased. Nothing is hidden while SyPi runs: the messages are saved like any
   session's, and a crash or a killed terminal leaves them until you delete the session in the
   library. Runs without the screen (`sypi --print`) are not covered.
+  Erasing leaves stored originals (until they expire), usage receipts, permissions that are still
+  active, package permission receipts, and MCP server launch and context records.
 - **Offline mode** (`privacy.offline`, off). Every network request and background model call a
   plugin makes (prompt suggestions, for one) is refused with "offline mode is on" before any
   approval is asked, and the version check is skipped. The extension manager does not fetch a catalog source either (it says "offline mode is on"). The conversation's own model requests and

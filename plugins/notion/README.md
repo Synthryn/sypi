@@ -30,7 +30,7 @@ property/value filter. **Append** and **New subpage** open a draft: write Markdo
 **Paste selection** / **Paste clipboard** (the client runs `/notion` with the text, and inside a draft that text is
 added to it; `/notion cancel` leaves the draft; client setting _Plugins > Terminal clipboard_ asks first). To
 save the conversation, press **Save conversation** (it fills the message with a request) and the model calls
-`notion_create`. The panel's drafts hold at most 8000 bytes; longer text goes through the tools.
+`notion_create`. A draft or a tool call holds at most 8000 bytes of Markdown; split longer text into several calls.
 
 ## Connect it
 
@@ -59,7 +59,8 @@ write tool also asks the host for consent on every call. The panel's own drafts 
 
 A proposal no destination covers is refused before anything is shown. Long text goes out in several requests
 (at most 100 blocks and about 13 KB each, the host's 16 KiB request cap); if a later part fails the result says
-how many parts were added ("Not confirmed"; check Notion before retrying). A proposal holds at most 300 blocks.
+how many parts were added ("Not confirmed"; check Notion before retrying). A proposal, from a tool or a panel
+draft, holds at most 8000 bytes of Markdown and 300 blocks.
 
 ## Markdown that becomes blocks
 

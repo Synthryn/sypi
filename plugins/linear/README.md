@@ -78,6 +78,9 @@ Issues are named by their identifier (`ENG-12`), teams by key or name, states by
 Filters run on Linear's side, so a list is exact however many issues the workspace has. A response the host
 cut at its size cap keeps the rows that arrived whole and says it is truncated.
 
+Session links are kept in `links.json` in the package's data folder. An unreadable links file is renamed to
+`links.json.corrupt-<time>` and a new one is started.
+
 ## Settings
 
 Package settings (Settings > Plugins tab > Package settings > Linear settings). Every one has a default; the guided setup writes

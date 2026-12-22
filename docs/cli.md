@@ -78,17 +78,18 @@ for this run only; nothing is written to a file.
 
 ### Output and headless
 
-| Flag                   | Value    | Does                                                                              |
-| ---------------------- | -------- | --------------------------------------------------------------------------------- |
-| `-p`, `--print`        |          | Runs once without the screen. The prompt words, then piped input, are the prompt. |
-| `--mode ndjson`        | `ndjson` | The machine protocol on stdin and stdout.                                         |
-| `--json`               |          | Headless: prints one JSON object instead of the text.                             |
-| `--color`              |          | Headless: colours the error line.                                                 |
-| `--print-thoughts`     |          | Headless: shows the model's reasoning (stderr, or `thinking` events).             |
-| `--wait-async`         |          | Headless: stays until background jobs and the runs they start are over.           |
-| `--max-time <seconds>` | seconds  | Headless: stops a run that lasts longer.                                          |
-| `--max-cost <usd>`     | usd      | Headless: stops once the session has spent this much.                             |
-| `--warn-cost <usd>`    | usd      | Headless: warns once when the session has spent this much.                        |
+| Flag                               | Value    | Does                                                                                                                   |
+| ---------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `-p`, `--print`                    |          | Runs once without the screen. The prompt words, then piped input, are the prompt.                                      |
+| `--mode ndjson`                    | `ndjson` | The machine protocol on stdin and stdout.                                                                              |
+| `--json`                           |          | Headless: prints one JSON object instead of the text.                                                                  |
+| `--output-schema <file>[:lenient]` | file     | Headless: checks the final `--print` answer against a JSON Schema; `format`, `$defs` and boolean branches are refused. |
+| `--color`                          |          | Headless: colours the error line.                                                                                      |
+| `--print-thoughts`                 |          | Headless: shows the model's reasoning (stderr, or `thinking` events).                                                  |
+| `--wait-async`                     |          | Headless: stays until background jobs and the runs they start are over.                                                |
+| `--max-time <seconds>`             | seconds  | Headless: stops a run that lasts longer.                                                                               |
+| `--max-cost <usd>`                 | usd      | Headless: stops once the session has spent this much.                                                                  |
+| `--warn-cost <usd>`                | usd      | Headless: warns once when the session has spent this much.                                                             |
 
 See [headless](headless.md).
 

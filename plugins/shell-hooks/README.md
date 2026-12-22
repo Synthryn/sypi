@@ -56,7 +56,9 @@ environment (`PATH`, `HOME`, `LANG`, `TERM=dumb`, `NO_COLOR`, plus `SYPI_HOOK_EV
 
 **Result.** Exit `2` refuses (`pre-tool`, `prompt`); what the command wrote to stderr (else stdout) is the
 reason. On exit `0` the output is read as JSON `{"decision":"allow"|"deny"|"block","message":"…"}` (also
-`reason` or `context` for the words) when it parses, otherwise as plain text. Any other exit code does not
+`reason` or `context` for the words) when it parses, otherwise as plain text. A line that is a deny object
+refuses even among log lines. A pre-tool hook also refuses output that does not parse but names `decision`
+or `block`, or that filled the 64 KiB capture. Any other exit code does not
 refuse, but its output is still kept (a failing linter is exactly what the model should hear). A crash, a
 missing program or a timeout is a failure: before a tool call or a prompt it follows the hook's `failure`
 setting.
