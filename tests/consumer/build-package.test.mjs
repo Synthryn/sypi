@@ -165,6 +165,9 @@ void test(
     const childSource = `
     process.on("SIGINT", () => {});
     process.on("SIGTERM", () => {});
+    // Its terminal closes with the owner: without this a killed test would leave it running.
+    const quit = () => process.exit();
+    process.stdin.on("end", quit).on("error", quit).resume();
     process.stdout.write("SYPI_CHILD_READY\\n");
     setInterval(() => {}, 1_000);
   `;
