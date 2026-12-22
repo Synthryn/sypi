@@ -9,9 +9,16 @@ const LEADING_KEYWORDS = new Set(
     " ",
   ),
 );
+/** Words after which `case` is still the reserved word. */
+const RESERVED_WORDS = new Set("if then elif else while until do ! coproc time".split(" "));
 /** Shell syntax that changes what a word means; an unquoted one makes a chain too opaque to match. */
 const UNSAFE_UNQUOTED = new Set("<>();`$*?[{~#!\\\n");
 const MAX_DEPTH = 3;
+
+/** `name` as the disk matches a program: macOS volumes ignore case by default. */
+export function foldCase(name: string): string {
+  return process.platform === "darwin" ? name.toLowerCase() : name;
+}
 
 /** The script of `sh|bash|zsh -c '<script>'`, or undefined for any other command. */
 export function shellScript(executable: string, argv: readonly string[]): string | undefined {
@@ -72,8 +79,8 @@ export function splitAndChain(script: string): string[][] | undefined {
 
 /** How one shell reads what another reads differently. */
 interface Dialect {
-  /** `&>` is a lone `&` and a redirection, as in dash. */
-  readonly splitsAmpersandRedirect: boolean;
+  /** As dash reads: `&>` is a lone `&` and a redirection, and `$'` and `$[` are not special. */
+  readonly posix: boolean;
   /** Braces need no spaces around them. */
   readonly tightBraces: boolean;
 }
@@ -84,28 +91,65 @@ const ANSI_ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r", e: "\u
 /** The text of a `$'...'` body. */
 function ansiText(body: string): string {
   return body.replace(
-    /\\(?:x([0-9A-Fa-f]{1,2})|([0-7]{1,3})|(.))/gsu,
-    (_, hex: string | undefined, octal: string | undefined, other: string | undefined) => {
+    /\\(?:(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8}))|([0-7]{1,3})|(.))/gsu,
+    (
+      all: string,
+      byte: string | undefined,
+      short: string | undefined,
+      wide: string | undefined,
+      octal: string | undefined,
+      other: string | undefined,
+    ) => {
       if (other !== undefined) return ANSI_ESCAPES[other] ?? other;
-      return String.fromCharCode(Number.parseInt(hex ?? octal ?? "", hex === undefined ? 8 : 16));
+      const point = Number.parseInt(
+        byte ?? short ?? wide ?? octal ?? "",
+        octal === undefined ? 16 : 8,
+      );
+      return point > 0x10_ff_ff ? all : String.fromCodePoint(point);
     },
   );
 }
 
 /**
  * Appends to `pieces` every command-shaped piece of `script`, however it is chained, those in
- * substitutions and heredoc bodies included; over-approximates, never under.
+ * substitutions and heredoc bodies included. This is not a shell: it reads more than one would in
+ * places and cannot read everything. In a `strict` script, what it can tell it cannot follow becomes
+ * an `UNRECOGNISED_WRAPPER` piece. It catches mistakes and is not a security boundary.
  */
-function looseWords(script: string, dialect: Dialect, pieces: string[][], prose = false): void {
-  const heredocs: { delimiter: string; stripTabs: boolean; literal: boolean }[] = [];
+function looseWords(
+  script: string,
+  dialect: Dialect,
+  pieces: string[][],
+  strict: boolean,
+  prose = false,
+): void {
+  const heredocs: {
+    delimiter: string;
+    stripTabs: boolean;
+    literal: boolean;
+    owner: readonly string[];
+  }[] = [];
+  /** Records that the parser lost its place; a `strict` script must parse. */
+  const lost = () => {
+    if (strict) pieces.push([UNRECOGNISED_WRAPPER]);
+  };
+
+  /** The index of the `'` closing a body that starts at `i`; a `$'...'` body has escapes. */
+  const quoteEnd = (i: number, ansi: boolean): number => {
+    while (i < script.length && script[i] !== "'") i += ansi && script[i] === "\\" ? 2 : 1;
+    if (i >= script.length) lost();
+    return i;
+  };
 
   /** Skips the expansion starting at `i`, scanning the commands in it; returns its last index. */
   const expansion = (i: number, inQuotes: boolean): number => {
     if (script[i] === "`") {
       let end = i + 1;
       while (end < script.length && script[end] !== "`") end += script[end] === "\\" ? 2 : 1;
+      if (end >= script.length) lost();
       const body = script.slice(i + 1, end);
-      looseWords(body.replace(inQuotes ? /\\([\\`$"])/gu : /\\([\\`$])/gu, "$1"), dialect, pieces);
+      const inner = body.replace(inQuotes ? /\\([\\`$"])/gu : /\\([\\`$])/gu, "$1");
+      looseWords(inner, dialect, pieces, strict);
       return end;
     }
     if (script[i] !== "$") return i;
@@ -114,22 +158,28 @@ function looseWords(script: string, dialect: Dialect, pieces: string[][], prose 
     const next = script[at];
     if (next === "$") return at;
     if (next === "(") return code(at + 1, ")");
+    // `$[1+2]` is arithmetic, except to dash.
+    if (next === "[" && !dialect.posix) return enclosed(at + 1, "]", inQuotes);
     if (next !== "{") return i;
     // `${ list; }` runs its commands.
-    return /[\s|]/u.test(script[at + 1] ?? "") ? code(at + 1, "}") : braces(at + 1, inQuotes);
+    return /[\s|]/u.test(script[at + 1] ?? "")
+      ? code(at + 1, "}")
+      : enclosed(at + 1, "}", inQuotes);
   };
 
-  /** Skips a `${...}` whose body starts at `i`; returns the index of its `}`. */
-  const braces = (i: number, inQuotes: boolean): number => {
-    for (; i < script.length && script[i] !== "}"; i++) {
+  /** Skips a `${...}` or `$[...]` whose body starts at `i`; returns the index of its `close`. */
+  const enclosed = (i: number, close: "}" | "]", inQuotes: boolean): number => {
+    let open = 0;
+    for (; i < script.length && (script[i] !== close || open > 0); i++) {
       const char = script[i];
-      if (char === "\\") i++;
+      if (close === "]" && (char === "[" || char === "]")) open += char === "[" ? 1 : -1;
+      else if (char === "\\") i++;
       else if (char === '"') i = doubleQuoted(i + 1, '"')[1];
-      else if (char === "'" && !inQuotes) {
-        const end = script.indexOf("'", i + 1);
-        i = end < 0 ? script.length : end;
-      } else i = expansion(i, inQuotes);
+      else if (char === "$" && script[i + 1] === "'" && !dialect.posix) i = quoteEnd(i + 2, true);
+      else if (char === "'" && !inQuotes) i = quoteEnd(i + 1, false);
+      else i = expansion(i, inQuotes);
     }
+    if (i >= script.length) lost();
     return i;
   };
 
@@ -145,34 +195,42 @@ function looseWords(script: string, dialect: Dialect, pieces: string[][], prose 
       text += script.slice(i, end + 1);
       i = end;
     }
+    if (close !== "" && i >= script.length) lost();
     return [text, i];
   };
 
   /** Reads the pending heredoc bodies, which start at `i`; returns where the script goes on. */
   const heredocBodies = (i: number, inSubstitution: boolean): number => {
-    for (const { delimiter: end, stripTabs, literal } of heredocs.splice(0)) {
+    for (const { delimiter: end, stripTabs, literal, owner } of heredocs.splice(0)) {
       const lines: string[] = [];
+      let closed = false;
       while (i < script.length) {
         const newline = script.indexOf("\n", i);
         const stop = newline < 0 ? script.length : newline;
         let line = script.slice(i, stop);
         if (stripTabs) line = line.replace(/^\t+/u, "");
-        if (line.replace(/\r$/u, "") === end) {
+        if (line === end) {
           i = stop + 1;
+          closed = true;
           break;
         }
         // `$(cat <<EOF` may close on the delimiter's line.
         if (inSubstitution && line.startsWith(`${end})`)) {
           i = stop - line.length + end.length;
+          closed = true;
           break;
         }
         lines.push(line);
         i = stop + 1;
       }
-      // A body may feed a shell, and must not open a quote in the script around it.
+      if (!closed) lost();
+      // A body may feed a shell, and must not open a quote in the script around it. Only one a
+      // shell reads on its stdin has to parse as a script.
       const body = lines.join("\n");
-      looseWords(body, dialect, pieces);
-      if (!literal) looseWords(body, dialect, pieces, true);
+      const program = normalizePiece(owner)[0];
+      const fed = program !== undefined && SHELLS.has(foldCase(basename(program)));
+      looseWords(body, dialect, pieces, strict && fed);
+      if (!literal) looseWords(body, dialect, pieces, false, true);
     }
     return i;
   };
@@ -189,23 +247,38 @@ function looseWords(script: string, dialect: Dialect, pieces: string[][], prose 
     const parens: boolean[] = [];
     // Open `case` statements, whose patterns end in an unpaired `)`.
     let cases = 0;
-    const add = (text: string) => {
+    // The word's unquoted characters, `_` standing for each other part.
+    let bare = "";
+    // Words of this piece whose brace or `=` expansion decides what they are.
+    const opaque = new Set<string>();
+    // Whether every word of this piece so far is a reserved one, so `case` would be one too.
+    let reserved = true;
+    // Inside `[[`; zsh runs what follows `]]` in the short form of `if`.
+    let inTest = false;
+    const add = (text: string, seen = "_") => {
       word = (word ?? "") + text;
+      bare += seen;
     };
     const flush = () => {
       if (words.length > 0) {
         pieces.push(words);
         const head = normalizePiece(words)[0];
-        if (head !== undefined && SHELLS.has(basename(head)))
+        if (head !== undefined && SHELLS.has(foldCase(basename(head))))
           for (const text of input) pieces.push([head, "-c", text]);
+        if (strict && head !== undefined && opaque.has(head))
+          pieces.push([UNRECOGNISED_WRAPPER, ...words]);
       }
       words = [];
+      opaque.clear();
+      reserved = true;
     };
     const endWord = () => {
       let text = word;
       word = undefined;
       const plain = !quoted;
       quoted = false;
+      const seen = bare;
+      bare = "";
       if (text === undefined) return;
       if (redirected !== undefined) {
         if (redirected === "text") input.push(text);
@@ -220,9 +293,16 @@ function looseWords(script: string, dialect: Dialect, pieces: string[][], prose 
           closes = text.endsWith("}") && !text.includes("{");
           if (closes) text = text.slice(0, -1);
         }
-        if ((text === "case" || text === "esac") && words.every((w) => LEADING_KEYWORDS.has(w)))
+        if ((text === "case" || text === "esac") && reserved)
           cases = Math.max(0, cases + (text === "case" ? 1 : -1));
+        if (text === "[[") inTest = true;
+        else if (text === "]]" && inTest) {
+          inTest = false;
+          closes = true;
+        }
       }
+      reserved &&= plain && RESERVED_WORDS.has(text);
+      if (!inTest && /\{[^{}]*(?:,|\.\.)[^{}]*\}|^=./u.test(seen)) opaque.add(text);
       words.push(text);
       if (closes) flush();
     };
@@ -235,16 +315,13 @@ function looseWords(script: string, dialect: Dialect, pieces: string[][], prose 
     for (; i < script.length; i++) {
       const char = script[i] as string;
       const next = script[i + 1];
-      if (char === "'" || (char === "$" && next === "'")) {
+      if (char === "'" || (char === "$" && next === "'" && !dialect.posix)) {
         const ansi = char === "$";
-        let end = i + (ansi ? 2 : 1);
-        const start = end;
-        while (end < script.length && script[end] !== "'")
-          end += ansi && script[end] === "\\" ? 2 : 1;
-        const body = script.slice(start, end);
+        const start = i + (ansi ? 2 : 1);
+        i = quoteEnd(start, ansi);
+        const body = script.slice(start, i);
         add(ansi ? ansiText(body) : body);
         quoted = true;
-        i = end;
       } else if (char === '"' || (char === "$" && next === '"')) {
         const [text, end] = doubleQuoted(i + (char === "$" ? 2 : 1), '"');
         add(text);
@@ -276,9 +353,13 @@ function looseWords(script: string, dialect: Dialect, pieces: string[][], prose 
         break;
       } else if (char === "<" || char === ">") {
         // `2>` and `{fd}>` name the descriptor, not an argument.
-        if (word !== undefined && /^(?:\d+|\{\w+\})$/u.test(word)) word = undefined;
+        if (word !== undefined && /^(?:\d+|\{\w+\})$/u.test(word)) {
+          word = undefined;
+          bare = "";
+        }
         endWord();
-        const heredoc = /^<<(?!<)(-?)[ \t]*((?:\\.|'[^']*'|"[^"]*"|[^\s;&|<>()'"\\])+)/u;
+        reserved = false;
+        const heredoc = /^<<(?!<)(-?)[ \t]*((?:\\.|'[^']*'|"[^"]*"|[^ \t\n;&|<>()'"\\])+)/u;
         const match =
           char === "<" && next === "<" && !parens.includes(true)
             ? heredoc.exec(script.slice(i))
@@ -292,13 +373,14 @@ function looseWords(script: string, dialect: Dialect, pieces: string[][], prose 
             delimiter: raw.replace(/\\(.)|['"]/gu, "$1"),
             stripTabs: dash === "-",
             literal: /['"\\]/u.test(raw),
+            owner: words,
           });
           i += all.length - 1;
         } else {
           while ("<>&|".includes(script[i + 1] ?? " ")) i++;
           redirected = "target";
         }
-      } else if (char === "&" && next === ">" && !dialect.splitsAmpersandRedirect) {
+      } else if (char === "&" && next === ">" && !dialect.posix) {
         endWord();
       } else if (char === "(") {
         endPiece();
@@ -313,10 +395,11 @@ function looseWords(script: string, dialect: Dialect, pieces: string[][], prose 
       } else if (BLANKS.includes(char)) {
         endWord();
       } else {
-        add(char);
+        add(char, char);
       }
     }
     endPiece();
+    if (close !== "" && i >= script.length) lost();
     return i;
   };
 
@@ -325,7 +408,10 @@ function looseWords(script: string, dialect: Dialect, pieces: string[][], prose 
   else code(0, "");
 }
 
-/** Head of a piece whose wrapper options could not be read; the critical gate sends such a piece to a person. */
+/**
+ * Head of a piece standing for something the parser cannot follow (an unknown wrapper option, an
+ * unclosed quote, scripts nested too deep); the critical gate sends such a piece to a person.
+ */
 export const UNRECOGNISED_WRAPPER = "<unrecognised-wrapper-option>";
 
 /** A wrapper's options: short letters and long names that take a value, and those that take none. */
@@ -406,7 +492,7 @@ function normalizePiece(piece: readonly string[]): string[] {
       words.splice(0, 2);
       continue;
     }
-    const name = basename(head);
+    const name = foldCase(basename(head));
     if (!Object.hasOwn(WRAPPER_OPTIONS, name)) break;
     const skipped = skipWrapperOptions(words.slice(1), WRAPPER_OPTIONS[name] as WrapperOptions);
     if (skipped === undefined) return [UNRECOGNISED_WRAPPER, ...words];
@@ -419,23 +505,37 @@ function normalizePiece(piece: readonly string[]): string[] {
 /** A piece with git's global options (`-C dir`, `-c k=v`) removed, so `git -C x push` reads as `git push`. */
 export function withoutGitGlobals(piece: readonly string[]): readonly string[] {
   const [head, ...tail] = piece;
-  return head !== undefined && basename(head) === "git"
+  return head !== undefined && foldCase(basename(head)) === "git"
     ? [head, ...gitArguments(tail).rest]
     : piece;
 }
 
-/** Splits git's global options (`-C dir`, `-c k=v`, `--git-dir=...`) from the subcommand and its arguments. */
-export function gitArguments(args: readonly string[]): { dir?: string; rest: string[] } {
+/**
+ * Splits git's global options (`-C dir`, `-c k=v`, `--git-dir=...`) from the subcommand and its
+ * arguments. `aliased` is true when an option defines an alias, so the subcommand may not be what runs.
+ */
+export function gitArguments(args: readonly string[]): {
+  dir?: string;
+  aliased: boolean;
+  rest: string[];
+} {
   let dir: string | undefined;
+  let aliased = false;
   let i = 0;
   for (; i < args.length; i++) {
     const arg = args[i] as string;
-    if (arg === "-C") dir = args[++i];
-    else if (arg === "-c" || arg === "--git-dir" || arg === "--work-tree" || arg === "--namespace")
-      i++;
+    if (arg === "-C") {
+      // A later relative `-C` starts from the earlier one.
+      const next = args[++i] ?? "";
+      dir = dir === undefined || isAbsolute(next) ? next : join(dir, next);
+    } else if (arg === "-c" || arg === "--config-env") {
+      aliased ||= /^alias\./iu.test(args[++i] ?? "");
+    } else if (arg.startsWith("--config-env=")) {
+      aliased ||= /^--config-env=alias\./iu.test(arg);
+    } else if (["--git-dir", "--work-tree", "--namespace", "--attr-source"].includes(arg)) i++;
     else if (!arg.startsWith("-")) break;
   }
-  return { ...(dir === undefined ? {} : { dir }), rest: args.slice(i) };
+  return { ...(dir === undefined ? {} : { dir }), aliased, rest: args.slice(i) };
 }
 
 /**
@@ -455,48 +555,69 @@ function piecesOf(
 ): string[][] {
   const direct = normalizePiece([executable, ...argv]);
   const [head = executable, ...args] = direct;
-  const name = basename(head);
+  const name = foldCase(basename(head));
   const own = SHELLS.has(name) ? name : shell;
-  const scripts = depth >= MAX_DEPTH ? [] : scriptsOf(name, args);
-  const nested: string[][] = [];
+  const { scripts, operands } = scriptsOf(name, args);
+  const unread =
+    (depth >= MAX_DEPTH && scripts.length > 0) || (name === "git" && gitArguments(args).aliased);
+  const nested: string[][] = unread ? [[UNRECOGNISED_WRAPPER, ...direct]] : [];
+  if (depth >= MAX_DEPTH) return [direct, ...nested];
+  const look = (piece: readonly string[]) => {
+    const [program, ...rest] = normalizePiece(piece);
+    if (program !== undefined) nested.push(...piecesOf(program, rest, own, depth + 1));
+  };
   for (const script of scripts) {
     const zsh = own === "zsh";
-    // `sh` may be bash or dash, so a script with `&>` is read both ways.
-    const readings = !zsh && own !== "bash" && script.includes("&>") ? [false, true] : [false];
-    for (const splitsAmpersandRedirect of readings) {
+    // `sh` may be bash or dash, so a script they read differently is read both ways.
+    const both = !zsh && own !== "bash" && /&>|\$['[]/u.test(script);
+    for (const posix of both ? [false, true] : [false]) {
       const found: string[][] = [];
-      looseWords(script, { splitsAmpersandRedirect, tightBraces: zsh }, found);
-      for (const piece of found) {
-        const [program, ...rest] = normalizePiece(piece);
-        if (program !== undefined) nested.push(...piecesOf(program, rest, own, depth + 1));
-      }
+      looseWords(script, { posix, tightBraces: zsh }, found, true);
+      found.forEach(look);
     }
   }
+  // `-c '"$@"'` runs the operands after the script, `-c '"$0" "$@"'` from its `$0` on.
+  look(operands);
+  look(operands.slice(1));
   return [direct, ...nested];
 }
 
+const only = (scripts: string[]) => ({ scripts, operands: [] });
+
 /**
- * The scripts a command runs: a shell's `-c` operand, also with extra flags (`-lc`, `-c -e --`),
- * and what `eval`, `trap` and `alias` are given.
+ * The scripts a command runs, and the operands after a shell's script: a shell's `-c` operand,
+ * also with extra flags (`-lc`, `-c -e --`), and what `eval`, `trap` and `alias` are given.
  */
-function scriptsOf(name: string, argv: readonly string[]): string[] {
-  if (name === "eval") return [argv.join(" ")];
-  if (name === "trap") return argv.filter((arg) => !arg.startsWith("-")).slice(0, 1);
+function scriptsOf(
+  name: string,
+  argv: readonly string[],
+): { scripts: string[]; operands: readonly string[] } {
+  if (name === "eval") return only([argv.join(" ")]);
+  if (name === "trap") return only(argv.filter((arg) => !arg.startsWith("-")).slice(0, 1));
   if (name === "alias")
-    return argv.flatMap((arg) => (arg.includes("=") ? [arg.slice(arg.indexOf("=") + 1)] : []));
-  if (!SHELLS.has(name)) return [];
+    return only(
+      argv.flatMap((arg) => (arg.includes("=") ? [arg.slice(arg.indexOf("=") + 1)] : [])),
+    );
+  if (!SHELLS.has(name)) return only([]);
   if (name === "fish") {
     const long = argv.findIndex((arg) => /^--command(?:=|$)/u.test(arg));
-    if (long >= 0) return [argv[long]?.split("=").slice(1).join("=") || (argv[long + 1] ?? "")];
+    if (long >= 0) {
+      const attached = argv[long]?.split("=").slice(1).join("=");
+      return {
+        scripts: [attached || (argv[long + 1] ?? "")],
+        operands: argv.slice(long + (attached ? 1 : 2)),
+      };
+    }
   }
   const flag = argv.findIndex((arg) => /^-[A-Za-z]*c[A-Za-z]*$/u.test(arg));
-  if (flag < 0) return [];
+  if (flag < 0) return only([]);
   const scripts: string[] = [];
   // The script is the first operand after `-c`; more options may stand between them.
   for (let i = flag; i < argv.length; i++) {
     const arg = argv[i] as string;
-    if (arg === "--" || arg === "-") return [...scripts, ...argv.slice(i + 1, i + 2)];
-    if (!/^[-+]./u.test(arg)) return [...scripts, arg];
+    if (arg === "--" || arg === "-")
+      return { scripts: [...scripts, ...argv.slice(i + 1, i + 2)], operands: argv.slice(i + 2) };
+    if (!/^[-+]./u.test(arg)) return { scripts: [...scripts, arg], operands: argv.slice(i + 1) };
     if (/^[-+][A-Za-z]*[oO]$/u.test(arg)) i++;
     else if (/^[-+][A-Za-z]*[oO]/u.test(arg)) {
       // zsh reads the rest of the word as the option's name, bash takes the next word: keep both.
@@ -507,7 +628,7 @@ function scriptsOf(name: string, argv: readonly string[]): string[] {
       }
     }
   }
-  return scripts;
+  return only(scripts);
 }
 
 /** The real path of `name` as a shell with `env`'s PATH would find it; undefined when it is not an executable file there. */

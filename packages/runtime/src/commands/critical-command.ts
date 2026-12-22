@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { basename, posix } from "node:path";
-import { UNRECOGNISED_WRAPPER, withoutGitGlobals } from "./compound-command.ts";
+import { foldCase, UNRECOGNISED_WRAPPER, withoutGitGlobals } from "./compound-command.ts";
 
 const SYSTEM_DIRECTORIES = new Set([
   "/",
@@ -60,10 +60,7 @@ function forcePush(args: readonly string[]): boolean {
   let options = true;
   return args.slice(1).some((arg) => {
     if (arg === "--") options = false;
-    if (options && arg.startsWith("--"))
-      return (
-        arg === "--force" || arg.startsWith("--force-with-lease") || arg === "--force-if-includes"
-      );
+    if (options && arg.startsWith("--")) return arg.startsWith("--forc");
     if (options && arg.startsWith("-")) return arg.includes("f");
     return arg.startsWith("+");
   });
@@ -76,11 +73,10 @@ function forcePush(args: readonly string[]): boolean {
 function criticalPiece(piece: readonly string[]): string | undefined {
   const [head, ...args] = withoutGitGlobals(piece);
   if (head === undefined) return undefined;
-  if (head === UNRECOGNISED_WRAPPER)
-    return "starts a program through a wrapper whose options the safety checks cannot read";
+  if (head === UNRECOGNISED_WRAPPER) return "runs something the safety checks cannot follow";
   if (head === UNREADABLE_COMMAND)
     return "is run by an external agent that did not clearly say what it runs or where";
-  const name = basename(head);
+  const name = foldCase(basename(head));
   if (name === "rm") {
     const { recursive, targets } = recursiveTargets(args);
     if (args.includes("--no-preserve-root"))

@@ -201,6 +201,91 @@ it("reads `&>` as bash does for bash and both ways for sh", () => {
   expect(critical("/bin/zsh", "-c", "-oerrexit", "git push -f")).toBeTypeOf("string");
 });
 
+describe("what the parser cannot follow goes to a person", () => {
+  it.each([
+    ["/bin/sh", "eval eval eval git push --force"],
+    ["/bin/sh", "cat <<'E'\nE\r\nit's\nE\ngit push --force"],
+    ["/bin/bash", ": ${x:-$'\\''}; git push --force #'"],
+    ["/bin/bash", ': "$(builtin case)"; git push --force #"'],
+    ["/bin/bash", ': "$("if" case)"; git push --force #"'],
+    ["/bin/sh", ": $'\\'; git push --force #'"],
+    ["/bin/dash", "echo $[ ; git push --force"],
+    ["/bin/bash", "$'\\u0067it' push --force"],
+    ["/bin/bash", "$'\\U00000067it' push --force"],
+    ["/bin/bash", "{git,push,--force}"],
+    ["/bin/bash", "FOO=1 {git,'push',--force}"],
+    ["/bin/zsh", "{git,push,--force}"],
+    ["/bin/zsh", "=git push --force"],
+    ["/bin/zsh", "if [[ 1 ]] git push --force"],
+    ["/bin/zsh", "echo $[ #HOME ]; git push --force"],
+    ["/bin/zsh", "echo $[ a[1] + $(git push -f) ]"],
+    ["/bin/bash", "git -c alias.p=push p --force"],
+    ["/bin/bash", "git --config-env alias.p=HOME p"],
+    ["/bin/bash", "git --config-env user.name=HOME push --force"],
+    ["/bin/bash", "git --attr-source HEAD push --force"],
+    ["/bin/bash", "git push --force-w"],
+    ["/bin/bash", "echo 'open"],
+    ["/bin/bash", 'echo "open'],
+    ["/bin/bash", "echo `open"],
+    ["/bin/bash", "echo $(open"],
+    ["/bin/bash", "echo ${open"],
+    ["/bin/bash", "cat <<EOF\nno end"],
+    ["/bin/bash", "bash <<'EOF'\n{git,push,-f}\nEOF"],
+  ])("%s -c %j is critical", (shell, script) => {
+    expect(critical(shell, "-c", script)).toBeTypeOf("string");
+  });
+
+  it("checks the operands after a -c script as a command", () => {
+    expect(critical("/bin/bash", "-c", '"$@"', "x", "git", "push", "--force")).toBeTypeOf("string");
+    expect(critical("/bin/bash", "-c", '"$0" "$@"', "rm", "-rf", "~")).toBeTypeOf("string");
+    expect(denied("/bin/sh", ["-c", '"$@"', "x", "git", "push"], "git push")).toBe("git push");
+    expect(critical("/bin/sh", "-c", 'echo "$1"', "x", "rm -rf ~")).toBeUndefined();
+  });
+
+  it.runIf(process.platform === "darwin")("ignores the case of program names on macOS", () => {
+    expect(critical("/bin/sh", "-c", "RM -rf ~")).toBeTypeOf("string");
+    expect(critical("/bin/sh", "-c", "Git push -f")).toBeTypeOf("string");
+    expect(denied("/bin/sh", ["-c", "GIT push"], "git push")).toBe("git push");
+    expect(critical("/bin/sh", "-c", "BASH -c 'rm -rf ~'")).toBeTypeOf("string");
+  });
+});
+
+describe("everyday commands stay silent", () => {
+  const scripts = [
+    "git status",
+    "git log --oneline -5 | head -n 3",
+    "git -c core.pager=cat diff HEAD@{1}",
+    "git commit -m \"$(cat <<'EOF'\nfix: don't drop the {a,b} case\n\nIt's `quoted` and $HOME.\nEOF\n)\"",
+    "git commit -F - <<EOF\nfix: handle $(date +%F)\nEOF",
+    "npm test",
+    "pnpm run typecheck && pnpm exec vitest run",
+    "rg -n \"it's|don't\" src",
+    "rg 'foo\\(\"bar\"\\)' -g '*.ts'",
+    "grep -E 'a{2,3}|^=x' file",
+    "find . -name '*.ts' -not -path './node_modules/*'",
+    "jq '.items[] | {name, id: .[\"id\"]}' data.json",
+    'jq -r --arg v "$v" \'select(.v == $v) | "\\(.a)"\' x.json',
+    'for f in src/*.ts; do wc -l "$f"; done',
+    'for i in {1..3}; do echo "$i"; done',
+    "mkdir -p src/{a,b} && ls src",
+    'if [[ -f x && $y == *")"* ]]; then cat x; fi',
+    "echo $(( 1 << 2 )) $[1+2] $'a\\tb'",
+    "case $1 in a) echo a;; *) echo b;; esac",
+    "awk '{print $1}' log | sort | uniq -c",
+    "sed -i '' 's/a/b/g' \"${file%.*}.txt\"",
+    "cat > notes.md <<'EOF'\nIt's {done}\nEOF",
+    "sh -c 'wc -l \"$1\"' sh file.txt",
+  ];
+
+  it.each(scripts.flatMap((script) => ["/bin/bash", "/bin/zsh"].map((shell) => [shell, script])))(
+    "%s -c %j",
+    (shell, script) => {
+      expect(critical(shell, "-c", script)).toBeUndefined();
+      expect(denied(shell, ["-c", script], "git push")).toBeUndefined();
+    },
+  );
+});
+
 describe("a deny entry's reason", () => {
   it("is returned with the matched pattern", () => {
     const pieces = commandPieces("/usr/bin/git", ["push"]);
