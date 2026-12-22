@@ -87,11 +87,20 @@ function commandLine(raw: Record<string, unknown> | undefined): string | undefin
     : undefined;
 }
 
-function clip(text: string): { text: string; truncated: boolean } {
+/** The first `limit` bytes of `text`, ending on a character boundary. */
+function clip(text: string, limit: number): { text: string; truncated: boolean } {
   const bytes = Buffer.from(text);
-  return bytes.byteLength <= MAX_OUTPUT_BYTES
-    ? { text, truncated: false }
-    : { text: bytes.subarray(0, MAX_OUTPUT_BYTES).toString("utf8"), truncated: true };
+  if (bytes.byteLength <= limit) return { text, truncated: false };
+  let end = limit;
+  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
+  return { text: bytes.subarray(0, end).toString("utf8"), truncated: true };
+}
+
+/** A command argument may hold 8 KiB; a longer one would be denied without anyone being asked. */
+function argument(text: string): string {
+  const marker = "… [cut]";
+  const cut = clip(text, 8 * 1024 - Buffer.byteLength(marker));
+  return cut.truncated ? `${cut.text}${marker}` : text;
 }
 
 /**
@@ -142,7 +151,7 @@ export function createAcpHost(input: {
             line !== undefined
               ? ["-c", line]
               : unreadable
-                ? ["unreadable command", title, JSON.stringify(raw) ?? "no input"]
+                ? ["unreadable command", argument(title), argument(JSON.stringify(raw) ?? "no input")]
                 : [kind, ...(target === "" ? [] : [target])],
           cwd: folder ?? ".",
           why: `The agent asks to: ${title}`,
@@ -198,7 +207,7 @@ export function createAcpHost(input: {
         requestId: AGENT_REQUEST_ID,
       });
       if (result.status !== "completed") throw refused("a command");
-      const output = clip(`${result.stdout}${result.stderr}`);
+      const output = clip(`${result.stdout}${result.stderr}`, MAX_OUTPUT_BYTES);
       return {
         output: output.text,
         truncated: output.truncated || result.stdoutTruncated || result.stderrTruncated,

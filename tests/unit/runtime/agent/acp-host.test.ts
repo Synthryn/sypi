@@ -97,6 +97,13 @@ describe("a command the agent asks to run", () => {
     expect(call.person).toBeDefined();
   });
 
+  it("is cut to a size the person can still be asked about", async () => {
+    const call = await asked({ command: "é".repeat(10_000), args: [] }, { kind: "execute" });
+    const sent = call.argv.at(-1) ?? "";
+    expect(Buffer.byteLength(sent)).toBeLessThanOrEqual(8 * 1024);
+    expect(sent).toMatch(/^\{"command":"é+… \[cut\]$/u);
+  });
+
   it("is judged by the safety rules as the shell command it is", async () => {
     setCommandSafety({ deny: ["git push"] });
     try {
