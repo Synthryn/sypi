@@ -73,6 +73,8 @@ export function createLibrary(deps: {
   readonly foreignRoots?: () => { readonly workspace: string | undefined; readonly home: string };
   /** Prompt folders of enabled plugin bundles, read after the folders above. */
   readonly bundleDirs?: () => readonly string[];
+  /** A prompt file that could not be read; called again on each reload that finds it. */
+  readonly unreadable?: (path: string, reason: string) => void;
   /** Runs after each reload with the fresh list. */
   readonly changed: (list: readonly PromptTemplate[]) => void;
   /** Whether a change under a folder reloads the list by itself (`reload.auto`); read on each reload. */
@@ -152,7 +154,7 @@ export function createLibrary(deps: {
       try {
         do {
           dirty = false;
-          const list = await loadTemplates(readDirs());
+          const list = await loadTemplates(readDirs(), deps.unreadable);
           if (disposed) return;
           const { at, query } = state.get();
           const shown = filterTemplates(list, query).length;

@@ -7,6 +7,7 @@ import type { Feature, FeatureContext } from "../feature.ts";
 import type { RuntimeControl } from "../../runtime/control.ts";
 import type { ModelsSource } from "../../runtime/models.ts";
 import { postNotice } from "../../state/notice.ts";
+import { showToast } from "../toasts/hub.ts";
 import type { EffortOnce } from "../effort/once.ts";
 import { ConsentSheet, createConsent } from "./consent.tsx";
 import { createLibrary } from "./library.ts";
@@ -70,7 +71,13 @@ export function createPromptsFeature(
     install(context: FeatureContext) {
       const { actions, app, client, config, slots } = context;
       const prefix = (): string => config.get().composer.slashPrefix;
+      const reported = new Set<string>();
       const library = createLibrary({
+        unreadable: (path, reason) => {
+          if (reported.has(path)) return;
+          reported.add(path);
+          showToast(app, { tone: "warning", text: `Prompt skipped, it cannot be read: ${reason}` });
+        },
         config: () => config.get().prompts,
         projectDir: () => {
           const dir = config.get().prompts.projectDirectory;

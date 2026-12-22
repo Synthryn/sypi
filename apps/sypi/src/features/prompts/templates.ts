@@ -105,13 +105,14 @@ export function expandTemplate(body: string, args: readonly string[]): string {
     .trimEnd();
 }
 
-/** Every regular `*.md` in the folders, sorted by name; a folder that does not exist holds none. */
+/** Every regular `*.md` in the folders, sorted by name; a folder that does not exist holds none, a file that cannot be read is reported and left out. */
 export async function loadTemplates(
   folders: readonly {
     readonly path: string;
     readonly source: PromptTemplate["source"];
     readonly foreign?: string;
   }[],
+  unreadable?: (path: string, reason: string) => void,
 ): Promise<PromptTemplate[]> {
   const found = await Promise.all(
     folders.map(async ({ path, source, foreign }) => {
@@ -125,8 +126,12 @@ export async function loadTemplates(
       const read = await Promise.all(
         files.map(async (file) => {
           const full = join(path, file.name);
-          const text = await readFile(full, "utf8").catch(() => "");
-          if (text.length > MAX_BYTES) return undefined;
+          const text = await readFile(full, "utf8").catch((error: NodeJS.ErrnoException) => {
+            // Deleted since the folder was read: nothing to report.
+            if (error.code !== "ENOENT") unreadable?.(full, error.message);
+            return undefined;
+          });
+          if (text === undefined || text.length > MAX_BYTES) return undefined;
           return {
             name: basename(file.name, ".md"),
             ...parseTemplate(text),
