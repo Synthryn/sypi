@@ -1,4 +1,4 @@
-import { isAbsolute, basename, relative } from "node:path";
+import { isAbsolute, basename, relative, sep } from "node:path";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { Store } from "../../state/create-store.ts";
 import { absolutePath, droppedImagePaths } from "../images/media.ts";
@@ -42,7 +42,7 @@ export function createHarIntake(deps: { readonly config: Store<SypiConfig> }): H
       let attached = 0;
       for (const path of paths) {
         const inside = relative(workspace, absolutePath(path, workspace));
-        if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) {
+        if (inside === "" || inside.split(sep)[0] === ".." || isAbsolute(inside)) {
           failures.push(fill(t.outside, { path }));
         } else if (of(sessionId).length >= t.maxPerPrompt) {
           failures.push(fill(t.tooMany, { count: t.maxPerPrompt }));
