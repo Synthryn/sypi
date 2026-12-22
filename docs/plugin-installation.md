@@ -99,16 +99,15 @@ other profiles require explicit Enable. Existing project/global disables remain.
 
 ## Accountless Browse and onboarding
 
-In either presentation, open **Plugins → Browse**, select a package, enter the
-path of its separately obtained local `.tgz`, and choose **Review local .tgz /
-update**. Read the full-access, permissions, dependency and overhead disclosure
+In either presentation, open **Plugins**, choose **Install from path…**, enter the
+path of a separately obtained local `.tgz`, choose **Review**, then **Install and
+enable**. Read the full-access, permissions, dependency and overhead disclosure
 before approving. Setup also offers **Browse optional packages** after saving
 the profile. Skipping this selection installs nothing; already approved packages
 are not removed by leaving onboarding.
 
 `catalog/packages.json` is the versioned local index, copied into the packed
-core as metadata only. It lists goal, memory, plan, search-fetch, notifications,
-code-intelligence, subagents and reducer. No optional package code is bundled or loaded
+core as metadata only. It lists all 75 official plugins. No optional package code is bundled or loaded
 by browsing. No SyPi account, package download or lifecycle script is involved, and
 opening Browse makes no network request. Source URLs are displayed as provenance;
 SyPi never fetches them.

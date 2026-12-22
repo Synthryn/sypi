@@ -23,6 +23,9 @@ pnpm check:fast            # typecheck, lint, format and affected tests for your
 pnpm test --files <path>   # one test file; repeat --files for more
 ```
 
+If `pnpm test --files` refuses a plugin test, run
+`node_modules/.bin/vitest run -c vitest.base.ts plugins/<id>/test/<name>.test.ts`.
+
 Lint has zero warnings allowed. Fix the cause where you can. A disable comment needs the `oxlint-`
 prefix and a reason after `--`:
 

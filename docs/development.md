@@ -63,7 +63,8 @@ one-time copy: `pnpm run start -- --migrate-state --dry-run` lists what would be
 
 ## Checks
 
-Run `pnpm check:fast` while working and `pnpm test --files <path>` for focused tests. Timing budgets
+Run `pnpm check:fast` while working and `pnpm test --files <path>` for focused tests. Client tests
+run with `node_modules/.bin/vitest run -c apps/sypi/vitest.config.ts <path>`. Timing budgets
 run with `pnpm --filter sypi-app run test:perf`. Security reporting is in
 [SECURITY.md](../SECURITY.md).
 
