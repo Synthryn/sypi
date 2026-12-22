@@ -6,7 +6,7 @@ import {
   plural,
 } from "@synthryn/sypi/sdk/host";
 import { grammarStore, hostWriter } from "./host-effect.ts";
-import { BUDGET, size } from "./shape.ts";
+import { BUDGET, message, size } from "./shape.ts";
 import { IDLE, pages, panelChildren, pending } from "./rewrite-panel.ts";
 import { publishPanel, type Request } from "./panel.ts";
 import { VIEW, root } from "./declarations.ts";
@@ -32,7 +32,6 @@ interface Session {
   page: number;
   notice: string;
 }
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export class Rewriter {
   private readonly sessions = new Map<string, Session>();

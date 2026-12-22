@@ -1,10 +1,10 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
 /**
  * Compact shapes built from Slack's Web API answers. The host may cut a response at its size cap, so every
  * field is optional on the wire and falls back to "" (or 0) here.
  */
 type Json = Record<string, unknown>;
-export const record = (value: unknown): Json =>
-  value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {};
+export const record = (value: unknown): Json => (isRecord(value) ? value : {});
 export const text = (value: unknown): string => (typeof value === "string" ? value : "");
 export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const count = (value: unknown): number =>

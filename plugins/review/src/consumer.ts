@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostMethodMap,
-  PluginHostScope,
-} from "@synthryn/sypi/sdk/host";
 import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
+import {
+  plural,
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { digest, excerpt, readPlain, suggestionWrite } from "./apply.ts";
 import { batches, collect, type ChangedFile } from "./collect.ts";
 import { configuration, type Configuration } from "./config.ts";
@@ -222,7 +223,7 @@ export class ReviewConsumer {
     }));
     const count = collected.files.length - left.length;
     context.status = [
-      `Reviewed ${count} file${count === 1 ? "" : "s"} (${collected.source}).`,
+      `Reviewed ${plural(count, "file")} (${collected.source}).`,
       ...(rejected > 0
         ? [`${rejected} malformed finding${rejected === 1 ? " was" : "s were"} discarded.`]
         : []),

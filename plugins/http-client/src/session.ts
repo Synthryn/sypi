@@ -1,6 +1,11 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, isAbsolute, relative, resolve } from "node:path";
-import { isRecord, type PluginHostMethodMap, type PluginHostScope } from "@synthryn/sypi/sdk/host";
+import {
+  isRecord,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+  plural,
+} from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { panelDelivery } from "./delivery.ts";
 import { IDLE } from "./declarations.ts";
@@ -272,7 +277,7 @@ export class Panel {
           ? typed
           : readImportFile(this.workspace, typed.trim());
         const done = importInto(this.store, session.collection, parseAny(source), false);
-        notice = `Imported ${done.names.length} request${done.names.length === 1 ? "" : "s"}.${done.notes.length > 0 ? ` ${done.notes.join(" ")}` : ""}`;
+        notice = `Imported ${plural(done.names.length, "request")}.${done.notes.length > 0 ? ` ${done.notes.join(" ")}` : ""}`;
         session.selected = done.names[0] ?? session.selected;
       } else if (value.kind === "press") {
         if (nodeId === "run") {

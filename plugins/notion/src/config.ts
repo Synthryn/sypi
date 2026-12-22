@@ -1,4 +1,4 @@
-import { isPluginHostId } from "@synthryn/sypi/sdk/host";
+import { isPluginHostId, isRecord } from "@synthryn/sypi/sdk/host";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { idOf } from "./models.ts";
 
@@ -56,9 +56,7 @@ const bad = (what: string): never => {
   throw new Error(`Invalid Notion configuration: ${what}`);
 };
 const record = (value: unknown, what: string): Record<string, unknown> =>
-  value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : bad(what);
+  isRecord(value) ? value : bad(what);
 
 function destination(entry: unknown): Destination {
   const item = record(entry, "a destination must be an object");

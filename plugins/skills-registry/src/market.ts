@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 /**
  * The public skills index (the one `npx skills` queries):
  *   GET <api>search?q=<2+ chars>[&owner=<github owner>]
@@ -99,5 +100,5 @@ export const cloneUrl = (repositoryBase: string, source: string): string | undef
 export function installs(total: number): string {
   if (total >= 1e6) return `${(total / 1e6).toFixed(1).replace(/\.0$/u, "")}M installs`;
   if (total >= 1e3) return `${(total / 1e3).toFixed(1).replace(/\.0$/u, "")}K installs`;
-  return `${total} install${total === 1 ? "" : "s"}`;
+  return plural(total, "install");
 }

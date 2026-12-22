@@ -1,3 +1,4 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
 /** What a model costs per million tokens, in US dollars; used only when the provider reports no cost. */
 export interface Price {
   /** Exact model id, or a prefix ending in `*`. */
@@ -37,9 +38,6 @@ export const DEFAULTS: Configuration = {
 };
 
 const fail = (why: string) => new Error(`Invalid usage-insights configuration: ${why}`);
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /** Host JSON has no fractions: a fractional price is decimal text ("2.5"), a whole one may be a number. */
 const rate = (value: unknown, label: string): number => {
   const parsed =
@@ -54,7 +52,7 @@ const rate = (value: unknown, label: string): number => {
 };
 
 function price(value: unknown): Price {
-  if (!isObject(value)) throw fail("each price must be an object");
+  if (!isRecord(value)) throw fail("each price must be an object");
   for (const key of Object.keys(value))
     if (!["model", "input", "output", "cachedInput"].includes(key))
       throw fail(`unknown price field ${key}`);
@@ -99,7 +97,7 @@ const folder = (value: unknown): string => {
 
 export function configuration(value: unknown): Configuration {
   if (value === null || value === undefined) return DEFAULTS;
-  if (!isObject(value)) throw fail("expected an object");
+  if (!isRecord(value)) throw fail("expected an object");
   const known = new Set([
     "enabled",
     "utc",

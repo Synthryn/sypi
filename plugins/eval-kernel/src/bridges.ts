@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   expectChildRoles,
   expectChildSnapshot,
+  plural,
   type PluginHostEffectSpec,
   type PluginHostJson,
 } from "@synthryn/sypi/sdk/host";
@@ -412,5 +413,5 @@ const plain = (value: unknown) => (typeof value === "string" ? value : "");
 export function spendLine(spend: Spend, session: Spend): string {
   const calls = spend.tools + spend.agents + spend.modelCalls;
   if (calls === 0) return "";
-  return `Bridges: ${spend.tools} tool, ${spend.agents} agent, ${spend.modelCalls} model call${spend.modelCalls === 1 ? "" : "s"} (${tokens(spend)} tokens${cost(spend)}); session total ${session.tools + session.agents + session.modelCalls} calls, ${tokens(session)} tokens${cost(session)}. Agents' model use is counted as their own runs.`;
+  return `Bridges: ${spend.tools} tool, ${spend.agents} agent, ${plural(spend.modelCalls, "model call")} (${tokens(spend)} tokens${cost(spend)}); session total ${session.tools + session.agents + session.modelCalls} calls, ${tokens(session)} tokens${cost(session)}. Agents' model use is counted as their own runs.`;
 }

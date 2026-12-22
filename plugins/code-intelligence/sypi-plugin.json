@@ -675,7 +675,7 @@
     {
       "kind": "tool",
       "contributionId": "code.actions",
-      "description": "List the language server's code actions (quick fixes, refactors) for the symbol or line you point at, numbered. Language servers only; for TypeScript and JavaScript use code.ast-edit. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
+      "description": "List the language server's code actions (quick fixes, refactors) for the symbol or line you point at, numbered. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
       "handler": {
         "id": "code.actions",
         "inputContract": "json-v2",
@@ -1185,7 +1185,7 @@
     {
       "kind": "tool",
       "contributionId": "code.ast-edit",
-      "description": "List TypeScript language-service AST refactors for a range (a table of refactor/action names), or propose edits using a listed refactor/action (a diff plus exact edits). Never writes; apply the edits (path/start/length/oldText/newText) with core managed edit consent. Point at the symbol with `line` (one-based) plus `symbol` (its text on that line; `occurrence` picks the Nth when it repeats), or give a zero-based UTF-16 `position`.",
+      "description": "Unavailable: TypeScript 7 has no refactoring API, so every call is refused. Use code.actions or code.rename.",
       "handler": {
         "id": "code.ast-edit",
         "inputContract": "json-v2",

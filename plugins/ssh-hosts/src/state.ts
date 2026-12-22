@@ -1,3 +1,4 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
 export interface Settings {
   /** ssh executable; a bare name is looked up on a fixed system path. */
   sshPath: string;
@@ -132,10 +133,7 @@ export function applySetting(settings: Settings, line: string): Settings {
 export const agentSocketFor = (settings: Settings, offered: string): string =>
   settings.agentSocket !== "" ? settings.agentSocket : settings.useAgent ? offered : "";
 
-const record = (value: unknown): Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 const num = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;
 const code = (value: unknown): number | null =>

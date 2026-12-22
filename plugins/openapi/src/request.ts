@@ -1,6 +1,7 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { exampleOf, plain } from "./schema.ts";
-import { isObj, type Content, type Operation, type Param, type Spec } from "./spec.ts";
+import { type Content, type Operation, type Param, type Spec } from "./spec.ts";
 
 export interface Draft {
   /** Parameter values by `<in>:<name>`. */
@@ -44,7 +45,7 @@ export function serversFor(op: Operation, spec: Spec, config: Configuration): st
 }
 
 const hasDefault = (schema: unknown) =>
-  isObj(schema) &&
+  isRecord(schema) &&
   (Object.hasOwn(schema, "default") ||
     Object.hasOwn(schema, "example") ||
     Array.isArray(schema["enum"]));

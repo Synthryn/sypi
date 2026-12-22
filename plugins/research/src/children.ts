@@ -3,6 +3,7 @@ import {
   expectChildSnapshot,
   type ChildRoleBinding,
   type PluginHostEffectSpec,
+  plural,
 } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import type { ChildResult, Children, Role } from "./engine.ts";
@@ -33,7 +34,7 @@ function webToolProblem(
     return `The researcher role "${role.roleId}" cannot read the web: ${missing.join(" and ")} ${missing.length === 1 ? "is" : "are"} not installed in this profile. Install and enable the Web search and fetch package (search-fetch), then add ${needed.join(" and ")} to the role under Plugins > Child work (or bind an MCP search tool to it). ${ESCAPE}`;
   const bound = role.tools.filter((tool) => tool.kind === "extension").length;
   if (bound < needed.length)
-    return `${needed.join(" and ")} are installed, but the researcher role "${role.roleId}" has ${bound} extension tool${bound === 1 ? "" : "s"} bound and needs both. Add them to the role under Plugins > Child work. ${ESCAPE}`;
+    return `${needed.join(" and ")} are installed, but the researcher role "${role.roleId}" has ${plural(bound, "extension tool")} bound and needs both. Add them to the role under Plugins > Child work. ${ESCAPE}`;
   return undefined;
 }
 

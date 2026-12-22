@@ -12,6 +12,7 @@ const PARALLEL = 4;
 
 /** What a person can act on: the setup to run, or what the server said. */
 export class OsvError extends Error {}
+export class OsvNotConnected extends OsvError {}
 
 /** One advisory as OSV describes it. */
 export interface Detail {
@@ -37,7 +38,7 @@ async function send(
   payload?: unknown,
 ): Promise<{ text: string; truncated: boolean }> {
   const destination = destinationFor(config, method, url);
-  if (!destination) throw new OsvError(setup);
+  if (!destination) throw new OsvNotConnected(setup);
   const value = record(
     await effect(
       {

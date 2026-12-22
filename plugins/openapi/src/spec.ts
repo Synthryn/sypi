@@ -1,8 +1,7 @@
 import { parse as parseYaml } from "yaml";
+import { isRecord } from "@synthryn/sypi/sdk/host";
 
 export type Obj = Record<string, unknown>;
-export const isObj = (value: unknown): value is Obj =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 export const text = (value: unknown): string => (typeof value === "string" ? value : "");
 export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
@@ -100,7 +99,7 @@ export function pointer(root: unknown, ref: string): unknown {
   for (const part of ref.slice(2).split("/")) {
     const key = unescape(part);
     if (Array.isArray(node)) node = node[Number(key)];
-    else if (isObj(node) && Object.hasOwn(node, key)) node = node[key];
+    else if (isRecord(node) && Object.hasOwn(node, key)) node = node[key];
     else return undefined;
   }
   return node;
@@ -109,7 +108,7 @@ export function pointer(root: unknown, ref: string): unknown {
 /** Follows `$ref` links (a chain is followed, a cycle gives up); `undefined` when one does not resolve. */
 export function resolve(root: unknown, node: unknown): unknown {
   let current = node;
-  for (let hops = 0; isObj(current) && typeof current["$ref"] === "string"; hops++) {
+  for (let hops = 0; isRecord(current) && typeof current["$ref"] === "string"; hops++) {
     if (hops > 16) return undefined;
     current = pointer(root, current["$ref"]);
   }

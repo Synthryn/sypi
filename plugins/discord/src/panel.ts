@@ -2,7 +2,7 @@ import type { Configuration } from "./config.ts";
 import type { Channel } from "./models.ts";
 import type { Draft, Line, Opened } from "./session.ts";
 import { label } from "./tools.ts";
-import { clipLine } from "@synthryn/sypi/sdk/host";
+import { clipLine, plural } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -86,7 +86,7 @@ function lineNode(opened: Opened, line: Line, at: number, chars: number): Node {
       parts.push(
         button(
           `thread:${at}`,
-          `${line.threadName ? `${clipLine(line.threadName, 40)} · ` : ""}${line.replies} ${line.replies === 1 ? "message" : "messages"}`,
+          `${line.threadName ? `${clipLine(line.threadName, 40)} · ` : ""}${plural(line.replies, "message")}`,
         ),
       );
   }

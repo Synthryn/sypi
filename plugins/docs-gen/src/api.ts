@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { sampleProblem, type Draft } from "./draft.ts";
 import { DocsError } from "./host.ts";
@@ -89,7 +90,7 @@ function draftFile(
     digest: sample.digest,
     before: sample.text,
     after,
-    note: `${sample.label}: ${entries.length} doc comment${entries.length === 1 ? "" : "s"}${style}.`,
+    note: `${sample.label}: ${plural(entries.length, "doc comment")}${style}.`,
     problem: sampleProblem(sample, after),
   };
 }

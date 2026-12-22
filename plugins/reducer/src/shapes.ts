@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 /**
  * Tool-specific summaries of command output: test runners, compilers, package installs and git.
  * The raw output is untouched (the host keeps it, and `original-read` returns it); a shape only
@@ -60,7 +61,7 @@ const goTests: Detector = (text, rows) => {
   return {
     name: "go test",
     lines: [
-      `${ok} package${ok === 1 ? "" : "s"} ok`,
+      `${plural(ok, "package")} ok`,
       ...listed(match(rows, /^(?:FAIL\s|---\s+FAIL:|panic:)/u)),
     ],
   };
@@ -76,7 +77,7 @@ const compiler: Detector = (text, rows) => {
     lines: [
       ...(compiled > 0 ? [`${compiled} crates compiled`] : []),
       ...match(rows, /^\s+Finished\s|^Found \d+ errors?|^error: could not compile/u),
-      ...(errors.length > 0 ? [`${errors.length} error${errors.length === 1 ? "" : "s"}`] : []),
+      ...(errors.length > 0 ? [plural(errors.length, "error")] : []),
       ...(warnings > 0 ? [`${warnings} warnings`] : []),
       ...listed(errors.map((row) => row.trim())),
     ],
@@ -145,7 +146,7 @@ const gitDiff: Detector = (text, rows) => {
   return {
     name: "git diff",
     lines: [
-      `${files.length} file${files.length === 1 ? "" : "s"} changed, +${added} -${removed}`,
+      `${plural(files.length, "file")} changed, +${added} -${removed}`,
       ...listed(
         files.map((file) => `${file.path} +${file.added} -${file.removed}`),
         25,

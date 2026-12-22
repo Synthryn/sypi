@@ -3,6 +3,8 @@ import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { DocsError } from "./host.ts";
 
+export class MissingFileError extends DocsError {}
+
 export interface Sample {
   /** The workspace-relative path as the person wrote it. */
   readonly label: string;
@@ -23,7 +25,7 @@ export function locate(workspace: string, label: string) {
   try {
     real = realpathSync(full);
   } catch {
-    throw new DocsError(`Nothing at ${label} in the workspace.`);
+    throw new MissingFileError(`Nothing at ${label} in the workspace.`);
   }
   const inside = relative(realpathSync(workspace), real);
   if (inside.startsWith("..") || isAbsolute(inside))
@@ -59,7 +61,7 @@ export function readExisting(workspace: string, label: string, limit: number): S
   try {
     return readSample(workspace, label, limit);
   } catch (error) {
-    if (error instanceof DocsError && error.message.startsWith("Nothing at")) return undefined;
+    if (error instanceof MissingFileError) return undefined;
     throw error;
   }
 }

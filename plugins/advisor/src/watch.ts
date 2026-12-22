@@ -1,3 +1,5 @@
+import { plural } from "@synthryn/sypi/sdk/host";
+
 export type Severity = "ok" | "concern" | "serious";
 
 /** Asked of the advisor at turn end; the answer's first line carries the severity. */
@@ -23,5 +25,5 @@ export function preview(text: string, lines: number): string {
   const all = text.split("\n");
   return all.length <= lines
     ? text
-    : `${all.slice(0, lines).join("\n")}\n… ${all.length - lines} more ${all.length - lines === 1 ? "line" : "lines"}`;
+    : `${all.slice(0, lines).join("\n")}\n… ${plural(all.length - lines, "more line")}`;
 }

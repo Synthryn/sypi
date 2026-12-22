@@ -1,3 +1,4 @@
+import { oneLine } from "@synthryn/sypi/sdk/host";
 export type Kind = "json" | "html" | "xml" | "text" | "empty" | "binary";
 export type Tone = "success" | "warning" | "danger" | "info" | "neutral";
 
@@ -117,7 +118,7 @@ export function prettyMarkup(source: string): string {
     const token = match[0];
     const name = /^<\/?([A-Za-z][^\s/>]*)/u.exec(token)?.[1]?.toLowerCase() ?? "";
     if (!token.startsWith("<") || token === "<") {
-      const text = token.replace(/\s+/gu, " ").trim();
+      const text = oneLine(token);
       if (text !== "") pieces.push({ kind: "text", name: "", text });
     } else if (name === "" || token.endsWith("/>") || VOID.has(name))
       pieces.push({ kind: "flat", name: "", text: token });

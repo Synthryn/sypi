@@ -1,3 +1,4 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -202,9 +203,6 @@ function native(id: string, tool: Native, env: Record<string, string>): Resolved
   };
 }
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /**
  * An adapter defined in `.sypi/dap.json`, a map of name to `{command, args?, listen?, launch?,
  * attach?}` where `launch` and `attach` are default request fields. `undefined` when the file has
@@ -221,16 +219,16 @@ function custom(id: string, workspace: string, env: Record<string, string>): Res
       ? { problem: `${file} is not valid JSON: ${error.message}` }
       : undefined;
   }
-  const entry = record(all) ? all[id] : undefined;
+  const entry = isRecord(all) ? all[id] : undefined;
   if (entry === undefined) return undefined;
   const bad = (why: string): Resolved => ({ problem: `.sypi/dap.json adapter ${id}: ${why}` });
-  if (!record(entry) || typeof entry["command"] !== "string" || entry["command"] === "")
+  if (!isRecord(entry) || typeof entry["command"] !== "string" || entry["command"] === "")
     return bad("needs a command");
   const args = entry["args"] ?? [];
   if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string"))
     return bad("args must be a list of texts");
   for (const key of ["launch", "attach"])
-    if (entry[key] !== undefined && !record(entry[key])) return bad(`${key} must be an object`);
+    if (entry[key] !== undefined && !isRecord(entry[key])) return bad(`${key} must be an object`);
   const wanted = entry["command"].includes("/")
     ? resolve(workspace, entry["command"])
     : entry["command"];

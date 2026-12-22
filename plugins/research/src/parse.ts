@@ -1,3 +1,4 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
 /** What a researcher says when it was given no way to search or read the web. */
 export const NO_WEB = "NO_WEB_TOOLS";
 
@@ -39,8 +40,6 @@ export function extractJson(text: string, only?: "object"): unknown {
   return undefined;
 }
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const str = (value: unknown, size: number) =>
   typeof value === "string" ? value.trim().slice(0, size) : "";
 
@@ -49,11 +48,11 @@ export function parsePlan(text: string, max: number, known: readonly string[] = 
   const json = extractJson(text);
   const listed = Array.isArray(json)
     ? json
-    : record(json) && Array.isArray(json["questions"])
+    : isRecord(json) && Array.isArray(json["questions"])
       ? json["questions"]
       : undefined;
   const raw: string[] = listed
-    ? listed.map((item) => str(record(item) ? item["question"] : item, 300))
+    ? listed.map((item) => str(isRecord(item) ? item["question"] : item, 300))
     : text.split("\n").flatMap((line) => {
         const match = /^\s*(?:\d+[.)]|[-*•])\s+(.+)$/u.exec(line);
         return match?.[1] ? [str(match[1].replace(/\*\*/gu, ""), 300)] : [];
@@ -75,10 +74,10 @@ const URL_IN_TEXT = /https?:\/\/[^\s)\]>"']+/gu;
 /** A researcher's reply as an answer and its sources; free text still yields the links it holds. */
 export function parseFinding(text: string): Finding {
   const json = extractJson(text, "object");
-  if (record(json) && typeof json["answer"] === "string") {
+  if (isRecord(json) && typeof json["answer"] === "string") {
     const sources = (Array.isArray(json["sources"]) ? json["sources"] : []).flatMap(
       (item): RawSource[] =>
-        record(item) && str(item["url"], 2048) !== ""
+        isRecord(item) && str(item["url"], 2048) !== ""
           ? [
               {
                 url: str(item["url"], 2048),

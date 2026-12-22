@@ -4,7 +4,7 @@ import type {
   PluginStreamWatchOutput,
   PluginTransformInput,
 } from "@synthryn/sypi/sdk/hooks";
-import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
+import { plural, type PluginHostScope } from "@synthryn/sypi/sdk/host";
 import {
   callOf,
   compile,
@@ -414,7 +414,7 @@ export class Engine {
       } else if (word === "" || word === "status") {
         const total = Object.values(state.hits).reduce((sum, count) => sum + count, 0);
         const on = compile(config.rules).length;
-        status = `${config.enabled ? "● Watching" : "○ Off"} ${on} rule${on === 1 ? "" : "s"} · ${total} hit${total === 1 ? "" : "s"} this session`;
+        status = `${config.enabled ? "● Watching" : "○ Off"} ${plural(on, "rule")} · ${plural(total, "hit")} this session`;
       } else
         status = "Use /rules to see the rules and their hits, or /rules reset to clear the counts.";
     } catch (error) {

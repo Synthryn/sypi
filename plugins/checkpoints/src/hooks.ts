@@ -1,3 +1,4 @@
+import { oneLine } from "@synthryn/sypi/sdk/host";
 import type { PluginMessageCollapse, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import type { Checkpoints } from "./checkpoints.ts";
 import type { Context } from "./context.ts";
@@ -48,7 +49,7 @@ export class Hooks {
       if (input.phase === "message.before_request") {
         const said = input.messages.findLast((message) => message.role === "user")?.text ?? "";
         this.prompts.set(scope.sessionId, {
-          label: said.replace(/\s+/gu, " ").trim().slice(0, LABEL_CHARS),
+          label: oneLine(said).slice(0, LABEL_CHARS),
           prompt: said.slice(0, PROMPT_CHARS),
         });
         const value = this.context.collapses(scope.sessionId, input.messages);

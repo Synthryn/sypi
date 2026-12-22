@@ -1,5 +1,10 @@
-import type { PluginHostObserveParams, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { PluginRunScope, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
+import {
+  plural,
+  oneLine,
+  type PluginHostObserveParams,
+  type PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { rank, type Ranked } from "./rank.ts";
 import { inScope, type Port, type Recall } from "./recall.ts";
 import type { Settings } from "./settings.ts";
@@ -31,7 +36,7 @@ function inject(
     const label = `- [${record.id}] `;
     const room = budget - used - bytes(label) - 1;
     if (room <= 0) break;
-    const clean = record.text.replace(/\s+/gu, " ").trim();
+    const clean = oneLine(record.text);
     const text = clipBytes(clean, room);
     lines.push(label + text);
     ids.push(record.id);
@@ -154,7 +159,7 @@ export class AutoRecall {
     scope: PluginHostScope,
     added: { ids: string[]; tokens: number },
   ) {
-    const count = `${added.ids.length} ${added.ids.length === 1 ? "memory" : "memories"}`;
+    const count = plural(added.ids.length, "memory", "memories");
     await this.port.publisher.show(occurrenceId, scope, "Recalled memories", [
       `● Recalled ${count} (~${added.tokens} tokens)`,
       added.ids.join(", "),

@@ -1,3 +1,5 @@
+import { oneLine } from "@synthryn/sypi/sdk/host";
+
 export interface Symbol {
   kind: string;
   name: string;
@@ -114,7 +116,6 @@ function mask(text: string, lex: Lexical): string {
   return out.join("");
 }
 
-const flat = (text: string) => text.replace(/\s+/gu, " ").trim();
 const clip = (text: string) =>
   text.length > SIGNATURE_CHARS ? `${text.slice(0, SIGNATURE_CHARS)}…` : text;
 
@@ -140,8 +141,8 @@ function header(
   last = Math.min(last, lines.length - 1);
   const cut = masked.search(stops);
   return {
-    text: flat(cut < 0 ? text : text.slice(0, cut)),
-    masked: flat(cut < 0 ? masked : masked.slice(0, cut)),
+    text: oneLine(cut < 0 ? text : text.slice(0, cut)),
+    masked: oneLine(cut < 0 ? masked : masked.slice(0, cut)),
     last,
   };
 }
@@ -193,7 +194,7 @@ function scanBraces(
       const found = classify(at, { depth: stack.length, container: top });
       for (const item of found === undefined ? [] : Array.isArray(found) ? found : [found]) {
         const declared = item as Declared;
-        const signature = clip(declared.signature ?? flat(lines[at] ?? ""));
+        const signature = clip(declared.signature ?? oneLine(lines[at] ?? ""));
         const symbol: Symbol = {
           kind: declared.kind,
           name: declared.name,
@@ -284,7 +285,7 @@ function scanPython(lines: readonly string[], code: readonly string[]): Symbol[]
           kind: isClass ? "class" : inClass ? "method" : "function",
           name,
           line: at + 1,
-          signature: clip(flat(source)),
+          signature: clip(oneLine(source)),
           depth: stack.length,
           exported: !name.startsWith("_") || /^__\w+__$/u.test(name),
         });
@@ -298,7 +299,7 @@ function scanPython(lines: readonly string[], code: readonly string[]): Symbol[]
         kind: "const",
         name: constant[1] as string,
         line: at + 1,
-        signature: clip(flat(lines[at] ?? "")),
+        signature: clip(oneLine(lines[at] ?? "")),
         depth: 0,
         exported: true,
       });
@@ -537,7 +538,7 @@ function scanC(lines: readonly string[], code: string[]): Symbol[] {
         name: define[1] as string,
         line: at + 1,
         signature: clip(
-          flat(lines[at] ?? "")
+          oneLine(lines[at] ?? "")
             .replace(/\\$/u, "")
             .trim(),
         ),

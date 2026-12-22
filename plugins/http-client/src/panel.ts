@@ -1,4 +1,4 @@
-import type { Configuration } from "./config.ts";
+import { METHODS, type Configuration } from "./config.ts";
 import { size, span } from "./format.ts";
 import { headerLines } from "./request.ts";
 import { lastLine } from "./result.ts";
@@ -80,7 +80,6 @@ export interface PanelState {
   readonly lines: number;
 }
 
-const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const text = (nodeId: string, body: string): Node => ({
   kind: "text",
   nodeId,

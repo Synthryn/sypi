@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import { Redactor } from "@synthryn/sypi/sdk/redaction";
 import { codeBlock, markdownToHtml } from "./markdown.ts";
 import { escapeHtml } from "./highlight.ts";
@@ -96,7 +97,7 @@ function renderHtml(items: readonly Item[], meta: Meta): string {
     timeStyle: "short",
     timeZone: "UTC",
   }).format(meta.exportedAt);
-  const count = `${items.length} ${items.length === 1 ? "entry" : "entries"}`;
+  const count = plural(items.length, "entry", "entries");
   return `<!doctype html>
 <html lang="en">
 <head>

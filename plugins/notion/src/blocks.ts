@@ -1,4 +1,5 @@
 import { NotionError } from "./api.ts";
+import { pieces } from "./markdown.ts";
 import { record, text, type Json } from "./models.ts";
 
 /** A text run longer than this is split: one request body may hold 16 KiB. */
@@ -85,26 +86,6 @@ export function richText(source: string, marks: Marks = {}, link?: string): Json
   return out;
 }
 
-function pieces(value: string): string[] {
-  const out: string[] = [];
-  let current = "";
-  for (const line of value.split("\n")) {
-    if (current !== "" && current.length + line.length + 1 > PIECE) {
-      out.push(current);
-      current = "";
-    }
-    let rest = line;
-    while (rest.length > PIECE) {
-      if (current !== "") out.push(current);
-      out.push(rest.slice(0, PIECE));
-      current = "";
-      rest = rest.slice(PIECE);
-    }
-    current = current === "" ? rest : `${current}\n${rest}`;
-  }
-  if (current !== "") out.push(current);
-  return out;
-}
 const single = (line: string): string => {
   if (line.length > PIECE)
     throw new NotionError(`A heading or list line is longer than ${PIECE} characters; split it.`);
@@ -113,7 +94,7 @@ const single = (line: string): string => {
 
 const block = (type: string, body: Json): Json => ({ object: "block", type, [type]: body });
 const paragraph = (value: string): Json[] =>
-  pieces(value).map((piece) => block("paragraph", { rich_text: richText(piece) }));
+  pieces(value, PIECE).map((piece) => block("paragraph", { rich_text: richText(piece) }));
 
 const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/u;
 const FENCE = /^\s*(```|~~~)\s*(\S*)\s*$/u;
@@ -186,7 +167,7 @@ export function toBlocks(markdown: string): Json[] {
         at++
       )
         body.push(lines[at] ?? "");
-      for (const piece of pieces(body.join("\n")))
+      for (const piece of pieces(body.join("\n"), PIECE))
         out.push(
           block("code", {
             rich_text: richText(piece).map(plainRun),
@@ -228,7 +209,7 @@ export function toBlocks(markdown: string): Json[] {
       for (; at < lines.length && (lines[at] ?? "").startsWith(">"); at++)
         quoted.push((lines[at] ?? "").replace(/^>\s?/u, ""));
       at--;
-      for (const piece of pieces(quoted.join("\n")))
+      for (const piece of pieces(quoted.join("\n"), PIECE))
         out.push(block("quote", { rich_text: richText(piece) }));
       continue;
     }

@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import { readFileSync, statSync } from "node:fs";
 import { extname, relative } from "node:path";
 import { FAMILIES, globFilter, MAX_FILES, walk } from "./ast-search.ts";
@@ -323,7 +324,7 @@ export async function workspaceAsk(
     type: "ask",
     summary: (rows.length === 0
       ? `No candidates for: ${keywords.join(", ")}${note}`
-      : `${String(rows.length)} likely place${rows.length === 1 ? "" : "s"}, best first${note}`
+      : `${plural(rows.length, "likely place")}, best first${note}`
     ).slice(0, 512),
     count: rows.length,
     truncated: stopped !== undefined || all.length > candidates.length,

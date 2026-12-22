@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import type { Context } from "./context.ts";
 import {
@@ -30,7 +31,7 @@ async function browse(effect: Effect, context: Context, config: Configuration) {
   const found = parseListings(body);
   context.market.listings = found.slice(0, config.resultsShown);
   context.market.heading = searching
-    ? `${found.length} result${found.length === 1 ? "" : "s"} for "${query}"`
+    ? `${plural(found.length, "result")} for "${query}"`
     : HEADINGS[kind];
   closeDetail(context);
 }

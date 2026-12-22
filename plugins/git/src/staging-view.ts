@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import { settings } from "./config.ts";
 import { hunkText, type FileDiff, type Hunk, type Side } from "./staging.ts";
 import { isStaged, type Entry } from "./status.ts";
@@ -222,7 +223,7 @@ export function stagingNodes(s: Staging, message: string): Node[] {
     {
       kind: "text",
       nodeId: "staged",
-      text: `${s.staged} ${s.staged === 1 ? "file is" : "files are"} staged.`,
+      text: `${plural(s.staged, "file is", "files are")} staged.`,
     },
     {
       kind: "input",

@@ -82,7 +82,7 @@ function chain(dir: string, workspace: string): string[] {
   return out;
 }
 
-const normalized = (name: string) => name.toLowerCase().replace(/[-_.]+/gu, "-");
+export const normalized = (name: string) => name.toLowerCase().replace(/[-_.]+/gu, "-");
 
 function npmInstalled(subject: Subject, workspace: string): Installed | undefined {
   for (const dir of chain(subject.dir, workspace)) {
@@ -152,20 +152,21 @@ function cargoInstalled(subject: Subject, workspace: string, env: Env): Installe
       return { version: found.slice(subject.name.length + 1), dir: join(root, found) };
   }
   if (version === undefined) return undefined;
-  const vendored = chain(subject.dir, workspace)
-    .map((dir) => join(dir, "vendor", subject.name))
-    .find(isDir);
+  const vendored = vendoredDir(subject, workspace);
   return { version, dir: vendored };
 }
+
+const vendoredDir = (subject: Subject, workspace: string) =>
+  chain(subject.dir, workspace)
+    .map((dir) => join(dir, "vendor", subject.name))
+    .find(isDir);
 
 /** Go escapes capital letters in module cache paths: `!` and the lower-case letter. */
 const escapeModule = (module: string) =>
   module.replace(/[A-Z]/gu, (letter) => `!${letter.toLowerCase()}`);
 function goInstalled(subject: Subject, workspace: string, env: Env): Installed | undefined {
   if (subject.range === "") return undefined;
-  const vendored = chain(subject.dir, workspace)
-    .map((dir) => join(dir, "vendor", subject.name))
-    .find(isDir);
+  const vendored = vendoredDir(subject, workspace);
   const cache =
     env.vars["GOMODCACHE"] ??
     join((env.vars["GOPATH"] ?? join(env.home, "go")).split(":")[0] as string, "pkg", "mod");

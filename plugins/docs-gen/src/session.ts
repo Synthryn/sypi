@@ -1,4 +1,9 @@
-import { isRecord, type PluginHostMethodMap, type PluginHostScope } from "@synthryn/sypi/sdk/host";
+import {
+  isRecord,
+  plural,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { panelDelivery } from "./delivery.ts";
 import { IDLE } from "./declarations.ts";
@@ -99,7 +104,7 @@ export class Panel {
         notes.push(`${draft.label}: ${error.message}`);
       }
     }
-    return [written > 0 ? `Wrote ${written} file${written === 1 ? "" : "s"}.` : "", ...notes]
+    return [written > 0 ? `Wrote ${plural(written, "file")}.` : "", ...notes]
       .filter(Boolean)
       .join(" ");
   }

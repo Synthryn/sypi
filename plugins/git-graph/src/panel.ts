@@ -3,7 +3,7 @@ import type { Change, Detail } from "./detail.ts";
 import type { Row } from "./lanes.ts";
 import { age, type Branch, type Ref } from "./log.ts";
 import { byline, graphLines, refText } from "./text.ts";
-import { clip } from "@synthryn/sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 
 type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 export type Node =
@@ -255,7 +255,7 @@ function detailNodes(input: PanelInput, found: NonNullable<Shown["detail"]>): No
   children.push({
     kind: "text",
     nodeId: "stat",
-    text: `${detail.totalFiles} file${detail.totalFiles === 1 ? "" : "s"} changed${merge}, +${detail.added} -${detail.deleted}${
+    text: `${plural(detail.totalFiles, "file")} changed${merge}, +${detail.added} -${detail.deleted}${
       detail.totalFiles > detail.changes.length ? ` (first ${detail.changes.length} listed)` : ""
     }`,
   });

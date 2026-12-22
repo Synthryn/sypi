@@ -1,5 +1,5 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
 import {
-  isObj,
   list,
   parseDocument,
   Refusal,
@@ -23,15 +23,15 @@ const strings = (value: unknown): string[] =>
 
 function exampleIn(media: Obj): unknown {
   if (Object.hasOwn(media, "example")) return media["example"];
-  const named = isObj(media["examples"]) ? Object.values(media["examples"])[0] : undefined;
-  return isObj(named) && Object.hasOwn(named, "value") ? named["value"] : undefined;
+  const named = isRecord(media["examples"]) ? Object.values(media["examples"])[0] : undefined;
+  return isRecord(named) && Object.hasOwn(named, "value") ? named["value"] : undefined;
 }
 
 function contentsOf(root: unknown, map: unknown): Content[] {
-  if (!isObj(map)) return [];
+  if (!isRecord(map)) return [];
   return Object.entries(map).flatMap(([type, media]) => {
     const found = resolve(root, media);
-    return isObj(found) ? [{ type, schema: found["schema"], example: exampleIn(found) }] : [];
+    return isRecord(found) ? [{ type, schema: found["schema"], example: exampleIn(found) }] : [];
   });
 }
 
@@ -39,7 +39,7 @@ function paramsOf(root: unknown, value: unknown, swagger: boolean): Param[] {
   return list(value)
     .map((raw) => resolve(root, raw))
     .flatMap((param): Param[] => {
-      if (!isObj(param)) return [];
+      if (!isRecord(param)) return [];
       const place = text(param["in"]);
       const name = text(param["name"]);
       if (!PLACES.includes(place) || name === "") return [];
@@ -59,12 +59,12 @@ function paramsOf(root: unknown, value: unknown, swagger: boolean): Param[] {
 
 function serversOf(value: unknown): string[] {
   return list(value).flatMap((server) => {
-    if (!isObj(server) || typeof server["url"] !== "string") return [];
-    const variables = isObj(server["variables"]) ? server["variables"] : {};
+    if (!isRecord(server) || typeof server["url"] !== "string") return [];
+    const variables = isRecord(server["variables"]) ? server["variables"] : {};
     return [
       server["url"].replaceAll(/\{(\w+)\}/gu, (whole, name: string) => {
         const variable = variables[name];
-        return isObj(variable) && typeof variable["default"] === "string"
+        return isRecord(variable) && typeof variable["default"] === "string"
           ? variable["default"]
           : whole;
       }),
@@ -83,13 +83,13 @@ function swaggerServers(root: Obj): string[] {
 function schemesOf(root: Obj, swagger: boolean): Record<string, Scheme> {
   const defs = swagger
     ? root["securityDefinitions"]
-    : isObj(root["components"])
+    : isRecord(root["components"])
       ? root["components"]["securitySchemes"]
       : undefined;
   const out: Record<string, Scheme> = {};
-  for (const [name, raw] of Object.entries(isObj(defs) ? defs : {})) {
+  for (const [name, raw] of Object.entries(isRecord(defs) ? defs : {})) {
     const def = resolve(root, raw);
-    if (!isObj(def)) continue;
+    if (!isRecord(def)) continue;
     const type = text(def["type"]);
     const scheme = text(def["scheme"]).toLowerCase();
     const where = text(def["in"]);
@@ -109,7 +109,7 @@ function schemesOf(root: Obj, swagger: boolean): Record<string, Scheme> {
 
 /** A Swagger 2 request body: a `body` parameter, or the `formData` ones gathered into one object. */
 function swaggerBody(root: Obj, op: Obj, params: readonly unknown[]): Body | undefined {
-  const found = params.map((raw) => resolve(root, raw)).filter(isObj);
+  const found = params.map((raw) => resolve(root, raw)).filter(isRecord);
   const consumes = strings(op["consumes"] ?? root["consumes"]);
   const body = found.find((param) => param["in"] === "body");
   if (body)
@@ -140,13 +140,13 @@ function swaggerBody(root: Obj, op: Obj, params: readonly unknown[]): Body | und
 
 function repliesOf(root: Obj, op: Obj, swagger: boolean): Reply[] {
   const produces = strings(op["produces"] ?? root["produces"]);
-  return Object.entries(isObj(op["responses"]) ? op["responses"] : {}).flatMap(
+  return Object.entries(isRecord(op["responses"]) ? op["responses"] : {}).flatMap(
     ([status, raw]): Reply[] => {
       const reply = resolve(root, raw);
-      if (!isObj(reply)) return [];
+      if (!isRecord(reply)) return [];
       let contents = contentsOf(root, reply["content"]);
       if (swagger && reply["schema"] !== undefined) {
-        const samples = isObj(reply["examples"]) ? reply["examples"] : {};
+        const samples = isRecord(reply["examples"]) ? reply["examples"] : {};
         const types = produces.length === 0 ? ["application/json"] : produces;
         contents = types.map((type) => ({
           type,
@@ -176,7 +176,7 @@ function operation(
   const requestBody = resolve(root, op["requestBody"]);
   const body = swagger
     ? swaggerBody(root, op, [...shared, ...own])
-    : isObj(requestBody)
+    : isRecord(requestBody)
       ? {
           required: requestBody["required"] === true,
           description: text(requestBody["description"]),
@@ -200,7 +200,7 @@ function operation(
     params: [...merged.values()],
     body,
     replies: repliesOf(root, op, swagger),
-    security: [...new Set(wanted.flatMap((entry) => (isObj(entry) ? Object.keys(entry) : [])))],
+    security: [...new Set(wanted.flatMap((entry) => (isRecord(entry) ? Object.keys(entry) : [])))],
     servers,
   };
 }
@@ -209,25 +209,25 @@ function normalize(
   value: unknown,
   info: { name: string; path: string; origin: string; untagged: string },
 ): Spec {
-  if (!isObj(value)) throw new Refusal(`${info.name} is not an OpenAPI or Swagger document`);
+  if (!isRecord(value)) throw new Refusal(`${info.name} is not an OpenAPI or Swagger document`);
   const swagger = typeof value["swagger"] === "string" && value["swagger"].startsWith("2");
   const openapi = typeof value["openapi"] === "string" && value["openapi"].startsWith("3");
   if (!swagger && !openapi)
     throw new Refusal(
       `${info.name} is not an OpenAPI 3 or Swagger 2 document (no openapi or swagger version)`,
     );
-  const head = isObj(value["info"]) ? value["info"] : {};
+  const head = isRecord(value["info"]) ? value["info"] : {};
   const operations: Operation[] = [];
-  for (const [path, raw] of Object.entries(isObj(value["paths"]) ? value["paths"] : {})) {
+  for (const [path, raw] of Object.entries(isRecord(value["paths"]) ? value["paths"] : {})) {
     const item = resolve(value, raw);
-    if (!path.startsWith("/") || !isObj(item)) continue;
+    if (!path.startsWith("/") || !isRecord(item)) continue;
     for (const method of METHODS) {
       const op = item[method];
-      if (isObj(op))
+      if (isRecord(op))
         operations.push(operation(value, swagger, info.untagged, path, item, method, op));
     }
   }
-  const declared = list(value["tags"]).flatMap((tag) => (isObj(tag) ? [text(tag["name"])] : []));
+  const declared = list(value["tags"]).flatMap((tag) => (isRecord(tag) ? [text(tag["name"])] : []));
   const used = operations.flatMap((op) => op.tags);
   return {
     name: info.name,

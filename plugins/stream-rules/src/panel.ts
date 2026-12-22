@@ -3,7 +3,7 @@ import type {
   ContributionDelivery,
   ContributionDescriptor,
 } from "@synthryn/sypi/sdk/contributions";
-import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
+import { plural, type PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { SessionState } from "./engine.ts";
 import type { Host } from "./host.ts";
 import type { Rule, Settings } from "./rules.ts";
@@ -54,8 +54,6 @@ function describe(rule: Rule): string {
   return `${parts.join(" ")} → ${rule.action}`;
 }
 
-const times = (count: number) => `${count} hit${count === 1 ? "" : "s"}`;
-
 export function nodes(config: Settings | undefined, state: SessionState, status: string) {
   const children: (TextNode | GroupNode)[] = [text("status", status)];
   if (config) {
@@ -66,7 +64,7 @@ export function nodes(config: Settings | undefined, state: SessionState, status:
       children: config.rules.map((rule, index) =>
         text(
           `rule-${index}`,
-          `${rule.enabled ? "●" : "○"} ${rule.id} · ${times(state.hits[rule.id] ?? 0)}\n${rule.description ?? describe(rule)}`,
+          `${rule.enabled ? "●" : "○"} ${rule.id} · ${plural(state.hits[rule.id] ?? 0, "hit")}\n${rule.description ?? describe(rule)}`,
         ),
       ),
     });

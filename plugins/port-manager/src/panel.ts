@@ -1,7 +1,7 @@
 import type { Configuration } from "./config.ts";
 import { copyButton, tableNode, type Drawn, type Node } from "./nodes.ts";
 import { selection, startedText, urlOf, type Listener, type Snapshot } from "./ports.ts";
-import { clip } from "@synthryn/sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 
 export const FILTER_BYTES = 120;
 
@@ -63,7 +63,7 @@ export function screen(
   session.offset = Math.min(session.offset, last * config.rowsShown);
   const page = rows.slice(session.offset, session.offset + config.rowsShown);
   const own = snapshot.listeners.filter((l) => l.workspace).length;
-  const summary = `${rows.length} listening port${rows.length === 1 ? "" : "s"}, ${own} from this workspace.`;
+  const summary = `${plural(rows.length, "listening port")}, ${own} from this workspace.`;
   const counts = [
     { label: `${rows.length} listening`, tone: "info" as const },
     {

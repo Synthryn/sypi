@@ -14,12 +14,11 @@ import { record } from "./models.ts";
 import { COMPOSE_BYTES, IDLE, interactionsOf, panelChildren } from "./panel.ts";
 import type { Session, WriteOutcome } from "./session.ts";
 import { label, readTool, type Args } from "./tools.ts";
-import { describePost } from "./writes.ts";
+import { describePost, THREAD } from "./writes.ts";
 
 /** Time kept back from a tool call's deadline to answer the model after the wait. */
 const APPROVAL_MARGIN_MS = 3000;
 const SNOWFLAKE = /^[CGD][A-Z0-9]{8,}$/u;
-const THREAD = /^[0-9]{1,10}\.[0-9]{1,6}$/u;
 const USAGE =
   "Use /slack, /slack #channel, /slack search words, /slack post #channel text, /slack reply #channel ts text, /slack share [#channel] text or /slack code [#channel] text";
 const WRITES = ["slack_post"];

@@ -1,3 +1,4 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
 /** A small JSON Schema subset for a child's structured answer: no references, no composition, no formats. */
 const TYPES = ["object", "array", "string", "number", "integer", "boolean", "null"] as const;
 const MAX_DEPTH = 6;
@@ -11,14 +12,11 @@ const KEYWORDS = new Set([
   "additionalProperties",
 ]);
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-
 /** The problem with a schema the model wrote, or `undefined` when it is inside the subset and the size bound. */
 export function schemaProblem(schema: unknown, depth = 0): string | undefined {
   if (depth === 0 && JSON.stringify(schema).length > MAX_BYTES)
     return `the schema is larger than ${MAX_BYTES} bytes`;
-  if (!record(schema)) return "a schema must be an object";
+  if (!isRecord(schema)) return "a schema must be an object";
   if (depth > MAX_DEPTH) return `the schema nests deeper than ${MAX_DEPTH} levels`;
   for (const key of Object.keys(schema))
     if (!KEYWORDS.has(key)) return `unsupported schema keyword ${key}`;
@@ -27,7 +25,7 @@ export function schemaProblem(schema: unknown, depth = 0): string | undefined {
     return `unsupported type ${JSON.stringify(type)}`;
   const properties = schema["properties"];
   if (properties !== undefined) {
-    if (!record(properties)) return "properties must be an object";
+    if (!isRecord(properties)) return "properties must be an object";
     for (const child of Object.values(properties)) {
       const problem = schemaProblem(child, depth + 1);
       if (problem) return problem;
@@ -74,8 +72,8 @@ export function validate(schema: Record<string, unknown>, value: unknown, path =
     !allowed.some((item) => JSON.stringify(item) === JSON.stringify(value))
   )
     errors.push(`${path}: not one of ${JSON.stringify(allowed)}`);
-  if (record(value)) {
-    const properties = (record(schema["properties"]) ? schema["properties"] : {}) as Record<
+  if (isRecord(value)) {
+    const properties = (isRecord(schema["properties"]) ? schema["properties"] : {}) as Record<
       string,
       Record<string, unknown>
     >;
@@ -88,7 +86,7 @@ export function validate(schema: Record<string, unknown>, value: unknown, path =
         errors.push(`${path}.${name}: not allowed`);
     }
   }
-  if (Array.isArray(value) && record(schema["items"]))
+  if (Array.isArray(value) && isRecord(schema["items"]))
     value.forEach((item, index) =>
       errors.push(
         ...validate(schema["items"] as Record<string, unknown>, item, `${path}[${index}]`),

@@ -1,3 +1,5 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
+
 /** What a model costs per million tokens, in US dollars. */
 export interface Price {
   /** Exact model id, or a prefix ending in `*`. */
@@ -142,8 +144,6 @@ const KNOWN = new Set([
 ]);
 
 const fail = (why: string) => new Error(`Invalid cost-guard configuration: ${why}`);
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 /**
  * Host JSON has no fractions, so a fractional amount is decimal text ("0.92"); whole numbers
  * may stay numbers. Nine decimals at most, so the value is exact enough for a price.
@@ -162,7 +162,7 @@ const amount = (value: unknown, label: string, min: number, max: number): number
 const rate = (value: unknown, label: string) => amount(value, label, 0, 1e6);
 
 function price(value: unknown): Price {
-  if (!isObject(value)) throw fail("each price must be an object");
+  if (!isRecord(value)) throw fail("each price must be an object");
   for (const key of Object.keys(value))
     if (!["model", "input", "output", "cachedInput"].includes(key))
       throw fail(`unknown price field ${key}`);
@@ -181,7 +181,7 @@ function price(value: unknown): Price {
 
 export function configuration(value: unknown): Configuration {
   if (value === null || value === undefined) return DEFAULTS;
-  if (!isObject(value)) throw fail("expected an object");
+  if (!isRecord(value)) throw fail("expected an object");
   for (const key of Object.keys(value)) if (!KNOWN.has(key)) throw fail(`unknown ${key}`);
   const out = { ...DEFAULTS };
   for (const [key, [min, max]] of Object.entries(NUMBERS) as [NumberKey, Range][]) {

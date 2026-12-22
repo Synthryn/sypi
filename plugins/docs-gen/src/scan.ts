@@ -1,6 +1,6 @@
 import { extname } from "node:path";
 import type { Language } from "./config.ts";
-import { clip } from "@synthryn/sypi/sdk/host";
+import { clip, oneLine } from "@synthryn/sypi/sdk/host";
 
 type Kind =
   | "function"
@@ -61,8 +61,6 @@ export function languageOf(path: string): Language | undefined {
     return undefined;
   return language;
 }
-
-const squash = (value: string) => value.replace(/\s+/gu, " ").trim();
 
 /** The index of the bracket closing the one at `open`, or -1. Strings are not understood: signatures hold few. */
 function closing(text: string, open: number): number {
@@ -158,7 +156,7 @@ function tsParams(inside: string): Param[] {
     else if (bare.startsWith("[")) out.push({ name: "values", type: tsType(bare) });
     else {
       const m = /^(?:\.\.\.)?([\w$]+)\??\s*(?::\s*([\s\S]*?))?\s*(?:=[\s\S]*)?$/u.exec(bare);
-      if (m) out.push({ name: m[1] as string, type: squash(m[2] ?? "") });
+      if (m) out.push({ name: m[1] as string, type: oneLine(m[2] ?? "") });
     }
   }
   return out;
@@ -167,13 +165,13 @@ function tsParams(inside: string): Param[] {
 function tsType(part: string): string {
   const end = closing(part, 0);
   const m = end < 0 ? null : /^\s*:\s*([\s\S]*?)\s*(?:=[\s\S]*)?$/u.exec(part.slice(end + 1));
-  return squash(m?.[1] ?? "");
+  return oneLine(m?.[1] ?? "");
 }
 
 function tsReturns(after: string, lines: readonly string[], from: number): string | null {
   const m = /^\s*:\s*([\s\S]+?)\s*(?:\{|=>|;|$)/u.exec(after);
   if (m) {
-    const type = squash(m[1] as string);
+    const type = oneLine(m[1] as string);
     return NOTHING.test(type) ? null : type;
   }
   if (/^\s*=>/u.test(after) && !/^\s*=>\s*\{/u.test(after)) return "";
@@ -261,7 +259,7 @@ function scanScript(lines: readonly string[], language: Language): Sym[] {
       params,
       returns,
       documented: blockDocAbove(lines, at),
-      signature: clip(squash(line), 120),
+      signature: clip(oneLine(line), 120),
     });
   }
   return out;
@@ -340,12 +338,12 @@ function scanPython(lines: readonly string[], includePrivate: boolean): Sym[] {
       for (const part of splitTop(found.inside)) {
         const p = /^\*{0,2}([A-Za-z_]\w*)\s*(?::\s*([\s\S]*?))?\s*(?:=[\s\S]*)?$/u.exec(part);
         if (p && p[1] !== "self" && p[1] !== "cls")
-          params.push({ name: p[1] as string, type: squash(p[2] ?? "") });
+          params.push({ name: p[1] as string, type: oneLine(p[2] ?? "") });
       }
     let returns: string | null = null;
     if (!isClass) {
       const ann = /->\s*([\s\S]+?)\s*$/u.exec(found?.after ?? "");
-      if (ann) returns = squash(ann[1] as string) === "None" ? null : squash(ann[1] as string);
+      if (ann) returns = oneLine(ann[1] as string) === "None" ? null : oneLine(ann[1] as string);
       else
         for (let k = end + 1; k < lines.length; k++) {
           const row = lines[k] as string;
@@ -367,7 +365,7 @@ function scanPython(lines: readonly string[], includePrivate: boolean): Sym[] {
       params,
       returns,
       documented,
-      signature: clip(squash(text), 120),
+      signature: clip(oneLine(text), 120),
     });
   }
   return out;
@@ -382,7 +380,7 @@ function goParams(inside: string): Param[] {
     const m = /^(\w+)\s+(?:\.\.\.)?([\s\S]+)$/u.exec(part);
     if (m) {
       for (const name of [...pending, m[1] as string])
-        out.push({ name, type: squash(m[2] as string) });
+        out.push({ name, type: oneLine(m[2] as string) });
       pending = [];
     } else if (/^\w+$/u.test(part)) pending.push(part);
   }
@@ -431,7 +429,7 @@ function scanGo(lines: readonly string[], includePrivate: boolean): Sym[] {
       params,
       returns: null,
       documented: (prev.startsWith("//") && !prev.startsWith("//go:")) || blockDocAbove(lines, i),
-      signature: clip(squash(line), 120),
+      signature: clip(oneLine(line), 120),
     });
   }
   return out;
@@ -468,10 +466,10 @@ function scanRust(lines: readonly string[]): Sym[] {
         for (const part of splitTop(found.inside)) {
           if (/^(?:&\s*(?:'\w+\s+)?(?:mut\s+)?|mut\s+)?self\b/u.test(part)) continue;
           const p = /^(?:mut\s+)?([A-Za-z_]\w*)\s*:\s*([\s\S]+)$/u.exec(part);
-          if (p) params.push({ name: p[1] as string, type: squash(p[2] as string) });
+          if (p) params.push({ name: p[1] as string, type: oneLine(p[2] as string) });
         }
         const r = /^\s*->\s*([\s\S]+?)\s*(?:\{|where\b|;|$)/u.exec(found.after);
-        const type = r ? squash(r[1] as string) : "";
+        const type = r ? oneLine(r[1] as string) : "";
         returns = type === "" || type === "()" ? null : type;
       }
     }
@@ -491,7 +489,7 @@ function scanRust(lines: readonly string[]): Sym[] {
       params,
       returns,
       documented,
-      signature: clip(squash(line), 120),
+      signature: clip(oneLine(line), 120),
     });
   }
   return out;

@@ -1,7 +1,7 @@
 import type { Cache } from "./cache.ts";
 import type { Configuration, Source } from "./config.ts";
 import { DocsError, type Host } from "./host.ts";
-import { installedOf, localDocs, type Env, type Installed } from "./local.ts";
+import { installedOf, localDocs, normalized, type Env, type Installed } from "./local.ts";
 import {
   ECOSYSTEMS,
   manifestEcosystems,
@@ -40,7 +40,6 @@ export interface Ask {
   readonly refresh?: boolean | undefined;
 }
 
-const normalized = (name: string) => name.toLowerCase().replace(/[-_.]+/gu, "-");
 const sameName = (dep: Dep, wanted: string) =>
   dep.ecosystem === "pypi"
     ? normalized(dep.name) === normalized(wanted)

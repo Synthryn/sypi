@@ -1,6 +1,6 @@
 import type { Configuration } from "./config.ts";
 import type { Language, Status } from "./kernel.ts";
-import { clip } from "@synthryn/sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -39,7 +39,7 @@ function kernelGroup(status: Status, now: number): Node {
           status.state === "busy" ? "running a cell" : "idle",
           status.version === "" ? "" : `version ${status.version}`,
           `pid ${status.pid ?? "?"}`,
-          `${status.cells} ${status.cells === 1 ? "cell" : "cells"}`,
+          plural(status.cells, "cell"),
           status.lastMs === undefined ? "" : `last ${took(status.lastMs)}`,
           status.startedAt === undefined ? "" : `up since ${ago(now, status.startedAt)}`,
         ];

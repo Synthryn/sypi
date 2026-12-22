@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
+import { isRecord } from "@synthryn/sypi/sdk/host";
 
 /** One cell as nbformat stores it; only the fields this package reads are typed. */
 export interface RawCell extends Record<string, unknown> {
@@ -24,10 +25,8 @@ export interface Notebook {
 /** A refusal before anything is read or written: the reason is told to the model as a result. */
 export class Refusal extends Error {}
 
-const record = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+export const record = (value: unknown): Record<string, unknown> | undefined =>
+  isRecord(value) ? value : undefined;
 
 export const revisionOf = (bytes: Uint8Array): string =>
   `sha256:${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}`;

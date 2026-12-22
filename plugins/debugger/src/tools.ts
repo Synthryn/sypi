@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
+import { plural, type PluginHostJson } from "@synthryn/sypi/sdk/host";
 import { adapterFor, resolveAdapter, type AdapterSpec } from "./adapters.ts";
 import type { Configuration } from "./config.ts";
 import {
@@ -327,7 +327,7 @@ async function breakpoints(args: Args, call: Call): Promise<Result> {
       list.splice(index, 1);
       removed++;
     }
-    lead = `Cleared ${removed} breakpoint${removed === 1 ? "" : "s"}.`;
+    lead = `Cleared ${plural(removed, "breakpoint")}.`;
   } else if (action === "exceptions") {
     const mode = args["mode"];
     if (mode !== "none" && mode !== "uncaught" && mode !== "all")
@@ -353,7 +353,7 @@ async function breakpoints(args: Args, call: Call): Promise<Result> {
     const rest = session.data.filter((entry) => name !== undefined && entry.name !== name);
     const removed = session.data.length - rest.length;
     if (removed > 0) await session.setData(rest);
-    lead = `Removed ${removed} watchpoint${removed === 1 ? "" : "s"}.`;
+    lead = `Removed ${plural(removed, "watchpoint")}.`;
   } else if (action !== "list")
     throw new DebugError(
       'action must be "set", "clear", "list", "exceptions", "watch", "unwatch" or "watchInfo"',
@@ -520,7 +520,7 @@ export async function runTool(tool: string, input: PluginHostJson, call: Call): 
       return result(
         session,
         true,
-        `${total} frame${total === 1 ? "" : "s"}${HIDDEN(hidden)}${total > frames.length ? `, first ${frames.length} read` : ""}. ${whereIs(session, top, call.workspace)}`,
+        `${plural(total, "frame")}${HIDDEN(hidden)}${total > frames.length ? `, first ${frames.length} read` : ""}. ${whereIs(session, top, call.workspace)}`,
         {
           text: top ? context(top.file, top.line, call.config.contextLines) : "",
           columns: ["#", "frame", "location", "frameId"],
@@ -532,7 +532,7 @@ export async function runTool(tool: string, input: PluginHostJson, call: Call): 
     case "debug.threads": {
       const threads = await session.threads();
       const here = session.stop?.threadId;
-      return result(session, true, `${threads.length} thread${threads.length === 1 ? "" : "s"}.`, {
+      return result(session, true, `${plural(threads.length, "thread")}.`, {
         columns: ["id", "name", "note"],
         rows: threads
           .slice(0, call.config.maxRows)

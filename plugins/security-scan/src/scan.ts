@@ -8,6 +8,7 @@ import {
   realpathSync,
 } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
+import { clip } from "@synthryn/sypi/sdk/host";
 import { ignorer, SEVERITIES, type Configuration, type Severity } from "./config.ts";
 import { CODE_RULES, ENTROPY_RULE, extensionOf, SECRET_RULES, type Rule } from "./rules.ts";
 
@@ -60,7 +61,7 @@ const mask = (secret: string) =>
 function snippetOf(line: string, secrets: readonly string[], limit: number): string {
   let shown = line.trim();
   for (const secret of secrets) shown = shown.split(secret).join(mask(secret));
-  return shown.length > limit ? `${shown.slice(0, limit - 1)}…` : shown;
+  return clip(shown, limit);
 }
 
 /** Findings on one line, one per rule; a secret two rules both match is reported once. */

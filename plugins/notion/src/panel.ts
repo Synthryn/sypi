@@ -1,5 +1,5 @@
 import type { Hit } from "./api.ts";
-import { toMarkdown, type Segment } from "./markdown.ts";
+import { pieces, toMarkdown, type Segment } from "./markdown.ts";
 import type { Compose, OpenDatabase, OpenPage } from "./session.ts";
 import { clipLine } from "@synthryn/sypi/sdk/host";
 
@@ -134,28 +134,6 @@ function fitTable(
   return { node, hidden: rows.length - shown };
 }
 
-function pieces(value: string): string[] {
-  const out: string[] = [];
-  let current = "";
-  const flush = () => {
-    if (current !== "") out.push(current);
-    current = "";
-  };
-  for (const line of value.split("\n")) {
-    if (current.length + line.length + 1 > PIECE_CHARS) flush();
-    for (let rest = line; ; rest = rest.slice(PIECE_CHARS)) {
-      if (rest.length <= PIECE_CHARS) {
-        current = current === "" ? rest : `${current}\n${rest}`;
-        break;
-      }
-      flush();
-      out.push(rest.slice(0, PIECE_CHARS));
-    }
-  }
-  flush();
-  return out;
-}
-
 function segmentNode(segment: Segment, nodeId: string, drawn: Drawn): Node {
   if (segment.kind === "text") return text(nodeId, segment.text);
   if (segment.kind === "code")
@@ -176,7 +154,7 @@ export function parts(segments: readonly Segment[], drawn: Drawn): Segment[][] {
       if (hidden > 0)
         flat.push({ kind: "text", text: `… ${hidden} more table rows are not shown.` });
     } else
-      for (const piece of pieces(segment.text))
+      for (const piece of pieces(segment.text, PIECE_CHARS))
         flat.push(
           segment.kind === "text" ? { kind: "text", text: piece } : { ...segment, text: piece },
         );

@@ -1,4 +1,4 @@
-import type { PluginHostObserveParams } from "@synthryn/sypi/sdk/host";
+import { clipLine, type PluginHostObserveParams } from "@synthryn/sypi/sdk/host";
 import type { Port } from "./recall.ts";
 import { STORE_RECORDS } from "./shared.ts";
 
@@ -10,11 +10,6 @@ const USER_CHARS = 160;
 const ASSISTANT_CHARS = 240;
 /** The newest user and assistant text, and the earlier asks not yet in a note. */
 type Turns = { user: string; assistant: string; asks: string[] };
-const clip = (text: string, limit: number) => {
-  const flat = text.replace(/\s+/gu, " ").trim();
-  return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
-};
-
 /**
  * `autoRetain` (on by default) saves a short note every `autoRetainEvery` finished turns, covering
  * the asks since the last note.
@@ -65,7 +60,7 @@ export class AutoMemory {
       scope,
       {
         id: `${AUTO_PREFIX}${Date.now().toString(36)}-${scope.runId.slice(0, 8)}`,
-        text: `Asked: ${clip(asks.join("; "), USER_CHARS * asks.length)} Done: ${clip(turn.assistant, ASSISTANT_CHARS)}`,
+        text: `Asked: ${clipLine(asks.join("; "), USER_CHARS * asks.length)} Done: ${clipLine(turn.assistant, ASSISTANT_CHARS)}`,
         source: "auto-retain",
       },
       fits,

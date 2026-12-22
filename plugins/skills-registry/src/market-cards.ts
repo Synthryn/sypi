@@ -1,4 +1,4 @@
-import type { Act, Node } from "./cards.ts";
+import { PREVIEW_LINES, text, type Act, type Node } from "./cards.ts";
 import type { Context, Mode } from "./context.ts";
 import { installs, REPOSITORY, type Listing } from "./market.ts";
 
@@ -9,10 +9,6 @@ export const MODES: readonly { id: Mode; label: string }[] = [
   { id: "market", label: "Market" },
   { id: "trending", label: "Trending" },
 ];
-const PREVIEW_LINES = 14;
-
-const text = (nodeId: string, value: string): Node => ({ kind: "text", nodeId, text: value });
-
 /** The tabs and the one box; in the marketplace the box searches as you type. */
 export function browseNodes(context: Context): Node[] {
   const market = context.mode === "market";

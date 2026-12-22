@@ -1,3 +1,4 @@
+import { oneLine } from "@synthryn/sypi/sdk/host";
 import type { CodeBlocks } from "./config.ts";
 
 export interface Spoken {
@@ -89,7 +90,7 @@ export function prepare(markdown: string, options: Preparation): Spoken {
       .replace(/^#{1,6}\s+/u, "")
       .replace(/^>\s?/gu, "")
       .replace(/^([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/u, "");
-    const spoken = inline(body, options).replace(/\s+/gu, " ").trim();
+    const spoken = oneLine(inline(body, options));
     if (spoken !== "") out.push(closed(spoken));
   }
   // An unterminated fence still counts as the block it was.

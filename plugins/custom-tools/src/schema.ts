@@ -1,3 +1,5 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
+
 interface Property {
   readonly type: "string" | "integer" | "number" | "boolean";
   readonly description?: string;
@@ -30,8 +32,6 @@ const NAME = /^[a-z][a-z0-9_-]{0,63}$/u;
 const PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_]*)\}/gu;
 const TYPES = new Set(["string", "integer", "number", "boolean"]);
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown, max: number): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= max && !value.includes("\0");
 const matches = (value: unknown, type: string) =>
@@ -44,7 +44,7 @@ const matches = (value: unknown, type: string) =>
         : typeof value === "number" && Number.isFinite(value);
 
 function parseProperty(name: string, value: unknown): Property {
-  if (!record(value) || typeof value["type"] !== "string" || !TYPES.has(value["type"]))
+  if (!isRecord(value) || typeof value["type"] !== "string" || !TYPES.has(value["type"]))
     throw new Error(`property ${name}: type must be string, integer, number or boolean`);
   const type = value["type"] as Property["type"];
   const list = value["enum"];
@@ -76,7 +76,7 @@ function parseProperty(name: string, value: unknown): Property {
 
 /** Reads one definition file's JSON; throws a one-line reason when it is not a valid definition. */
 export function parseDefinition(source: unknown): ToolDefinition {
-  if (!record(source)) throw new Error("the file must hold one JSON object");
+  if (!isRecord(source)) throw new Error("the file must hold one JSON object");
   const { name, description, command, args, inputSchema, required, timeoutSeconds } = source;
   if (typeof name !== "string" || !NAME.test(name))
     throw new Error("name must be lowercase letters, digits, - and _, starting with a letter");
@@ -89,7 +89,7 @@ export function parseDefinition(source: unknown): ToolDefinition {
     !argv.every((arg) => typeof arg === "string" && arg.length <= 1024 && !arg.includes("\0"))
   )
     throw new Error("args must be a list of up to 64 strings");
-  if (inputSchema !== undefined && !record(inputSchema))
+  if (inputSchema !== undefined && !isRecord(inputSchema))
     throw new Error("inputSchema must be an object of properties");
   const properties: Record<string, Property> = {};
   for (const [key, value] of Object.entries(inputSchema ?? {})) {
@@ -129,7 +129,7 @@ export function parseDefinition(source: unknown): ToolDefinition {
 
 /** The model's arguments, exactly as the schema allows: no unknown keys, no coercion. Returns the reason on refusal. */
 export function validateArguments(tool: ToolDefinition, given: unknown): string | undefined {
-  if (!record(given)) return "arguments must be an object";
+  if (!isRecord(given)) return "arguments must be an object";
   for (const key of Object.keys(given))
     if (!Object.hasOwn(tool.inputSchema, key))
       return `unknown argument ${JSON.stringify(key.slice(0, 40))}`;

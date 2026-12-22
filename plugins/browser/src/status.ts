@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
-import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
+import { plural, type PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { Request } from "./consumer.ts";
 import type { RelayLink } from "./relay-link.ts";
 import type { BrowserSession } from "./session.ts";
@@ -17,7 +17,7 @@ export function statusText(
   if (!link.relay.connected) return `Chrome relay: extension not connected${why}`;
   const count = session.runningAs("relay") ? session.list().length : 0;
   return count
-    ? `Chrome relay: ${count} tab${count === 1 ? "" : "s"} attached`
+    ? `Chrome relay: ${plural(count, "tab")} attached`
     : `Chrome relay: no tab attached${why}`;
 }
 

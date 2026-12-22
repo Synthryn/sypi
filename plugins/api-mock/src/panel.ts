@@ -11,7 +11,7 @@ import {
 import type { Configuration } from "./config.ts";
 import { requestText, responseText } from "./log.ts";
 import type { Logged } from "./server.ts";
-import { clip } from "@synthryn/sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 
 export interface View {
   readonly config: Configuration;
@@ -101,7 +101,7 @@ export function panelChildren(view: View, drawn: Drawn): Node[] {
     text(
       "overrides",
       overrides.error === ""
-        ? `Overrides: ${overrides.file} (${overrides.count} route${overrides.count === 1 ? "" : "s"}).`
+        ? `Overrides: ${overrides.file} (${plural(overrides.count, "route")}).`
         : `Overrides: ${overrides.file} is not used: ${overrides.error}`,
     ),
   );

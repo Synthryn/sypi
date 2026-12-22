@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import { createHash } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { GitError, git, run } from "./git.ts";
@@ -142,7 +143,7 @@ async function restore(file: string, saved: Buffer): Promise<void> {
 }
 
 const kept = (made: number) =>
-  `Nothing was rewound: ${made} ${made === 1 ? "commit was" : "commits were"} not undone and stay on the branch. Your files are untouched.`;
+  `Nothing was rewound: ${plural(made, "commit was", "commits were")} not undone and stay on the branch. Your files are untouched.`;
 
 /** Moves HEAD back only if nothing but this run's own commits sit on it; otherwise says why it did not. */
 async function rewind(
@@ -168,6 +169,6 @@ async function rewind(
   return {
     done: true,
     message: (made) =>
-      `Nothing was kept: ${made} earlier ${made === 1 ? "commit was" : "commits were"} undone and the index is as before. Your files are untouched.`,
+      `Nothing was kept: ${plural(made, "earlier commit was", "earlier commits were")} undone and the index is as before. Your files are untouched.`,
   };
 }

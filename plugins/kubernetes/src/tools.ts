@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import {
   argumentsOf,
   flag,
@@ -217,7 +218,7 @@ export async function logs(call: Call, input: unknown): Promise<Card> {
   const lines = ran.stdout.split("\n").filter((line) => line !== "").length;
   return textCard(
     "logs",
-    `${lines} log line${lines === 1 ? "" : "s"} from ${pod}${previous ? " (previous container)" : ""}`,
+    `${plural(lines, "log line")} from ${pod}${previous ? " (previous container)" : ""}`,
     ran.stdout,
     call.config,
     [

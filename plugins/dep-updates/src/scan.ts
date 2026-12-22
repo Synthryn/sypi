@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -284,7 +285,7 @@ export class Scanner {
     const note =
       problem !== ""
         ? `crates.io could not be asked: ${problem}`
-        : `cargo outdated is not installed: asked crates.io for ${asked.length} crate${asked.length === 1 ? "" : "s"}${
+        : `cargo outdated is not installed: asked crates.io for ${plural(asked.length, "crate")}${
             crates.length > asked.length
               ? ` of ${crates.length} (raise registryLimit for the rest)`
               : ""

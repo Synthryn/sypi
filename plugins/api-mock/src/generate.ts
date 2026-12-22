@@ -1,4 +1,4 @@
-import { isObj, resolve, text, type Obj } from "./spec.ts";
+import { isObj, list, resolve, text, type Obj } from "./spec.ts";
 
 /** A small seeded generator (mulberry32): the same seed always gives the same sequence. */
 export function random(seed: number): () => number {
@@ -38,7 +38,6 @@ const WORDS = [
   "prairie",
 ];
 const HEX = "0123456789abcdef";
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const numeric = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) ? value : undefined;
 

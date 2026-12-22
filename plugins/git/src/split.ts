@@ -27,7 +27,7 @@ export interface Group {
 export const MAX_UNITS = 400;
 const MAX_GROUPS = 24;
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u;
-const WHOLE_HEADER =
+export const WHOLE_HEADER =
   /^(new file mode|deleted file mode|old mode|new mode|similarity|rename |copy |Binary files|GIT binary patch)/mu;
 // Lockfile -> the manifest it is generated from, in the same directory.
 const LOCKS: Record<string, readonly string[]> = {

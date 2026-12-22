@@ -11,6 +11,7 @@ import {
   type ChildWorkSnapshot,
   type PluginHostEffectSpec,
   type PluginHostScope,
+  plural,
 } from "@synthryn/sypi/sdk/host";
 
 /** What the plugin needs of its host connection: run one effect, show one status text. */
@@ -114,7 +115,7 @@ async function pendingJobs(
         settle(host, occurrenceId, childId, entry.child.execution.runId).catch(() => undefined),
       ),
     );
-    return `The child finished with ${live.length} background job${live.length === 1 ? "" : "s"} running (${ids}); they were awaited, collect their results with agent-collect.`;
+    return `The child finished with ${plural(live.length, "background job")} running (${ids}); they were awaited, collect their results with agent-collect.`;
   }
   if (policy === "cancel") {
     await Promise.all(
@@ -129,7 +130,7 @@ async function pendingJobs(
           .catch(() => undefined),
       ),
     );
-    return `The child finished with ${live.length} background job${live.length === 1 ? "" : "s"} still running (${ids}); they were stopped (subagents pendingJobs is cancel).`;
+    return `The child finished with ${plural(live.length, "background job")} still running (${ids}); they were stopped (subagents pendingJobs is cancel).`;
   }
   return `The child finished while ${live.length} background job${live.length === 1 ? " is" : "s are"} still running (${ids}); they keep going. Results arrive on their own; agent-collect reads one.`;
 }
@@ -405,7 +406,7 @@ export async function delegate(
   if (off.length > 0)
     return `Role disabled in the subagents settings (disabledRoles): ${[...new Set(off.map((task) => task.role))].join(", ")}. Offered roles: ${usable.map((role) => role.roleId).join(", ")}. ${disclosure}`;
   if ((depths.get(parentRunId) ?? 0) + 1 > config.maxDepth)
-    return `Delegation is nested ${config.maxDepth} level${config.maxDepth === 1 ? "" : "s"} deep already (subagents maxDepth); do this work yourself. ${disclosure}`;
+    return `Delegation is nested ${plural(config.maxDepth, "level")} deep already (subagents maxDepth); do this work yourself. ${disclosure}`;
   for (const task of roled) {
     const widened = widening(
       offered.roles.find((role) => role.roleId === task.role),
@@ -462,7 +463,7 @@ export async function delegate(
     scope,
     single
       ? `${first?.label}: awaiting child. ${disclosure}`
-      : `Starting ${tasks.length} subagent${tasks.length === 1 ? "" : "s"}. ${disclosure}`,
+      : `Starting ${plural(tasks.length, "subagent")}. ${disclosure}`,
   );
   const finished: string[] = [];
   let progress = Promise.resolve();

@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { oneLine } from "@synthryn/sypi/sdk/host";
 import type { Configuration, Tone } from "./config.ts";
 
 /** The issue a session is about; the title and status are as last read. */
@@ -57,7 +58,7 @@ export class Links {
   }
 }
 
-const clean = (value: string, max: number) => value.replaceAll(/\s+/gu, " ").trim().slice(0, max);
+const clean = (value: string, max: number) => oneLine(value).slice(0, max);
 
 export function format(template: string, link: Link): string {
   return clean(

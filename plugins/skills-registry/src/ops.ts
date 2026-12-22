@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { plural } from "@synthryn/sypi/sdk/host";
 import type { Act, Hit, Review } from "./cards.ts";
 import type { Configuration } from "./config.ts";
 import type { Context, Outcome } from "./context.ts";
@@ -92,7 +93,7 @@ export class Operations {
       throw new Error(`${describe(location)} has no skill named ${name}.${note}`);
     context.hits = hits;
     context.query = "";
-    context.status = `${describe(location)} offers ${hits.length} skill${hits.length === 1 ? "" : "s"}. Nothing is installed until you review and confirm.${note}`;
+    context.status = `${describe(location)} offers ${plural(hits.length, "skill")}. Nothing is installed until you review and confirm.${note}`;
     const [only] = chosen;
     if (only) {
       this.stage(context, config, only);
@@ -179,7 +180,7 @@ export class Operations {
         failures.push(`${entry.name}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    context.status = `${context.reviews.size} update${context.reviews.size === 1 ? "" : "s"} to review, ${current} up to date${failures.length ? `. ${failures.join("; ")}` : ""}`;
+    context.status = `${plural(context.reviews.size, "update")} to review, ${current} up to date${failures.length ? `. ${failures.join("; ")}` : ""}`;
   }
 
   /** A skill this plugin installed: the only kind it may change or delete. */

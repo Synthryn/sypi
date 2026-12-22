@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import {
   argumentsOf,
   MAX_ROWS,
@@ -218,7 +219,7 @@ export async function logs(call: Call, input: unknown): Promise<Card> {
   const lines = shape.lines(ran.stdout).slice(-tail);
   return textCard(
     "logs",
-    `${lines.length} log line${lines.length === 1 ? "" : "s"} from ${service} (last ${since})`,
+    `${plural(lines.length, "log line")} from ${service} (last ${since})`,
     lines.join("\n"),
     config,
     via(target),

@@ -5,6 +5,7 @@ export type Obj = Record<string, unknown>;
 export const isObj = (value: unknown): value is Obj =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 export const text = (value: unknown): string => (typeof value === "string" ? value : "");
+export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 /** Why a document is not usable; its message reaches the person and the model. */
 export class Refusal extends Error {}

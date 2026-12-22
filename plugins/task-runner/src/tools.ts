@@ -1,4 +1,4 @@
-import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
+import { plural, type PluginHostJson } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { argvOf, type Task } from "./discover.ts";
 import { Refusal, textOf, type Job, type ReadyProbe } from "./jobs.ts";
@@ -169,7 +169,7 @@ export function listResult(
     summary:
       shown.length === 0
         ? "No tasks found. Sources: package.json scripts, Makefile, justfile, Taskfile, cargo aliases, pyproject scripts, mise."
-        : `${shown.length} task${shown.length === 1 ? "" : "s"}. Run one with tasks.run using its id.`,
+        : `${plural(shown.length, "task")}. Run one with tasks.run using its id.`,
     count: shown.length,
     columns: ["task", "command", "about", "last run", "fav"],
     rows,
@@ -197,7 +197,7 @@ export function servicesResult(
     summary:
       rows.length === 0
         ? "No services. Name a running task with tasks.service (action name)."
-        : `${rows.length} service${rows.length === 1 ? "" : "s"}. Read one with tasks.output, stop it with tasks.stop, or use tasks.service to attach or restart it.`,
+        : `${plural(rows.length, "service")}. Read one with tasks.output, stop it with tasks.stop, or use tasks.service to attach or restart it.`,
     count: rows.length,
     columns: ["service", "task", "job", "status", "started in"],
     rows,

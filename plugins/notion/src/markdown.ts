@@ -204,3 +204,26 @@ export function toMarkdown(segments: readonly Segment[]): string {
     })
     .join("\n\n");
 }
+
+/** `value` in chunks of at most `size` characters, broken between lines where one fits. */
+export function pieces(value: string, size: number): string[] {
+  const out: string[] = [];
+  let current = "";
+  const flush = () => {
+    if (current !== "") out.push(current);
+    current = "";
+  };
+  for (const line of value.split("\n")) {
+    if (current.length + line.length + 1 > size) flush();
+    for (let rest = line; ; rest = rest.slice(size)) {
+      if (rest.length <= size) {
+        current = current === "" ? rest : `${current}\n${rest}`;
+        break;
+      }
+      flush();
+      out.push(rest.slice(0, size));
+    }
+  }
+  flush();
+  return out;
+}

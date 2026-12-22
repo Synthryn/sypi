@@ -2,7 +2,16 @@ import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { LEVELS, levelRank, type Level } from "./cvss.ts";
 import { readLockfiles, type Locked, type Pkg } from "./lockfiles.ts";
-import { advisoryOf, describe, kevIds, OsvError, pool, queryBatch, type Detail } from "./osv.ts";
+import {
+  advisoryOf,
+  describe,
+  kevIds,
+  OsvError,
+  OsvNotConnected,
+  pool,
+  queryBatch,
+  type Detail,
+} from "./osv.ts";
 import type { Effect } from "./registry.ts";
 
 export interface Finding extends Detail {
@@ -94,8 +103,7 @@ export class VulnLookup {
         raws.set(id, await advisoryOf(effect, config, id));
       } catch (error) {
         // A denied destination stops the lookup; one bad record does not.
-        if (error instanceof OsvError && error.message.startsWith("OSV is not connected"))
-          throw error;
+        if (error instanceof OsvNotConnected) throw error;
         unreadable++;
       }
     });

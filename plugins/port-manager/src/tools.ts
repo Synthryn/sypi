@@ -1,4 +1,4 @@
-import { type PluginHostJson, clip } from "@synthryn/sypi/sdk/host";
+import { type PluginHostJson, clip, plural } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { Refusal, selection, startedText, type Listener, type Ports } from "./ports.ts";
 
@@ -145,7 +145,7 @@ export async function list(
   const own = found.filter((l) => l.workspace).length;
   return {
     type: "ports",
-    summary: `${found.length} listening port${found.length === 1 ? "" : "s"}, ${own} started from this workspace.`,
+    summary: `${plural(found.length, "listening port")}, ${own} started from this workspace.`,
     status: "ok",
     source: snapshot.source,
     columns: COLUMNS,

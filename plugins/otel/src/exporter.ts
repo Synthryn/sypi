@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import type { Metrics } from "./metrics.ts";
 import {
@@ -117,7 +118,7 @@ export class Exporter {
   ): Promise<void> {
     if (this.unwarned > 0) {
       this.warn(
-        `OpenTelemetry: dropped ${this.unwarned} span${this.unwarned === 1 ? "" : "s"}; the queue holds ${config.queueSpans} and the collector did not take them.`,
+        `OpenTelemetry: dropped ${plural(this.unwarned, "span")}; the queue holds ${config.queueSpans} and the collector did not take them.`,
       );
       this.unwarned = 0;
     }
@@ -135,7 +136,7 @@ export class Exporter {
         count += 1;
       }
       const batch = this.queue.slice(0, count);
-      const what = `${count} span${count === 1 ? "" : "s"}`;
+      const what = plural(count, "span");
       if (!(await this.send(post, config.tracesPath, tracesBody(resource, batch), what))) {
         if (failedBefore === 0)
           this.warn(

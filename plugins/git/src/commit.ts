@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  plural,
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostMethodMap,
+  type PluginHostScope,
 } from "@synthryn/sypi/sdk/host";
 import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import { INTERACTIONS, root } from "./declarations.ts";
@@ -402,7 +403,7 @@ export class CommitConsumer {
       .map((choice) => choice.entry.path);
     if (paths.length === 0) throw new Error("Select at least one file to stage.");
     await git(this.workspace, ["add", "--", ...paths], { timeoutMs: 60_000 });
-    context.status = `Staged ${paths.length} ${paths.length === 1 ? "file" : "files"}. Run /commit again to write the message.`;
+    context.status = `Staged ${plural(paths.length, "file")}. Run /commit again to write the message.`;
     context.phase = "idle";
     context.choices = [];
   }
@@ -455,10 +456,10 @@ export class CommitConsumer {
       else if (value.optionId === "merge" && at > 0) mergeUp(groups, at);
       else if (value.optionId === "split") splitLast(groups, at);
       else throw new Error("Unsupported commit action");
-      context.status = `${groups.length} ${groups.length === 1 ? "commit" : "commits"} proposed. Review, edit or reorder them, then choose Commit all. Nothing is committed until you do.`;
+      context.status = `${plural(groups.length, "commit")} proposed. Review, edit or reorder them, then choose Commit all. Nothing is committed until you do.`;
     } else if (value.kind === "press" && nodeId === "commitall") {
       const done = await commitGroups(this.workspace, changes, groups);
-      context.status = `Committed ${done.length} ${done.length === 1 ? "commit" : "commits"}:\n${done.join("\n")}`;
+      context.status = `Committed ${plural(done.length, "commit")}:\n${done.join("\n")}`;
       context.phase = "idle";
       context.split = undefined;
     } else throw new Error("Unsupported commit action");
@@ -625,7 +626,7 @@ export class CommitConsumer {
     const what = fresh.whole
       ? `the file ${fresh.path}`
       : picked
-        ? `${picked.size} selected ${picked.size === 1 ? "line" : "lines"} of hunk ${hunk + 1} in ${fresh.path}`
+        ? `${plural(picked.size, "selected line")} of hunk ${hunk + 1} in ${fresh.path}`
         : `hunk ${hunk + 1} in ${fresh.path}`;
     await this.refreshStaging(context);
     if (context.phase === "staging")

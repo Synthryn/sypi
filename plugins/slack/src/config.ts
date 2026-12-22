@@ -1,4 +1,4 @@
-import { isPluginHostId } from "@synthryn/sypi/sdk/host";
+import { isPluginHostId, isRecord } from "@synthryn/sypi/sdk/host";
 
 /** A consented endpoint: the folder prefix (or exact URL) one method may reach. */
 interface Destination {
@@ -70,9 +70,7 @@ const bad = (what: string): never => {
   throw new Error(`Invalid Slack configuration: ${what}`);
 };
 const record = (value: unknown, what: string): Record<string, unknown> =>
-  value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : bad(what);
+  isRecord(value) ? value : bad(what);
 
 function destination(entry: unknown): Destination {
   const { destinationId, destinationRevision, method, url } = record(

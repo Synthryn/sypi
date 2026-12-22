@@ -1,7 +1,7 @@
 import { button, text, type Node } from "./nodes.ts";
 import { inText, whenText } from "./rules.ts";
 import type { Job } from "./store.ts";
-import { clip, oneLine } from "@synthryn/sypi/sdk/host";
+import { clip, oneLine, plural } from "@synthryn/sypi/sdk/host";
 
 export const COMMAND = "schedule";
 export const IDLE =
@@ -78,7 +78,7 @@ export function panelChildren(shown: Shown): Node[] {
   const summary =
     jobs.length === 0
       ? IDLE
-      : `${jobs.length} schedule${jobs.length === 1 ? "" : "s"}${
+      : `${plural(jobs.length, "schedule")}${
           soonest === undefined
             ? ", none waiting"
             : `, next ${whenText(soonest, now)} (${inText(soonest, now)})`

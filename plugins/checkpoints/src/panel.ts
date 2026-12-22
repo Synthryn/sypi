@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import { diffText } from "./diff.ts";
 import type { Configuration } from "./config.ts";
 import type { FileChange, Store, Turn } from "./store.ts";
@@ -135,7 +136,7 @@ function turnNode(view: View, turn: Turn, lines: number, last: boolean): Node {
     ...(last ? [] : [button(`w:${turn.n}`, "Rewind to before this turn")]),
     ...promptNodes(turn, `prompt-${turn.n}`, "Edit this prompt"),
   ];
-  const label = `#${turn.n}  ${clock(turn.at)}  ${turn.files.length} file${turn.files.length === 1 ? "" : "s"}${
+  const label = `#${turn.n}  ${clock(turn.at)}  ${plural(turn.files.length, "file")}${
     undone === turn.files.length ? "  (all reverted)" : undone > 0 ? `  (${undone} reverted)` : ""
   }${turn.label === "" ? "" : `  ${turn.label}`}`;
   return {
@@ -175,7 +176,7 @@ function build(view: View, lines: number): Node[] {
       "summary",
       turns.length === 0
         ? "No checkpoints yet: they are taken just before the agent edits or writes a file."
-        : `${turns.length} turn${turns.length === 1 ? "" : "s"} with changes, ${kb(view.bytes)} of snapshots. ${view.config.captureCommands && view.insideGit ? "Files changed by commands are caught through git." : "Edits made by running commands are not tracked."}`,
+        : `${plural(turns.length, "turn")} with changes, ${kb(view.bytes)} of snapshots. ${view.config.captureCommands && view.insideGit ? "Files changed by commands are caught through git." : "Edits made by running commands are not tracked."}`,
     ),
     ...(view.insideGit && config.gitHint
       ? [

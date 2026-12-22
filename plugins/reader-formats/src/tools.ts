@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
+import { plural } from "@synthryn/sypi/sdk/host";
 import { listArchive, readMember } from "./archive.ts";
 import { parseJson, queryJson } from "./json.ts";
 import { openDocument } from "./office.ts";
@@ -179,7 +180,7 @@ function table(out: Output, result: QueryResult, limit: number): Output {
   out.rows = result.rows.map((row) => row.slice(0, 64));
   out.count = result.rows.length;
   out.truncated = result.more;
-  out.summary = `${result.rows.length} row${result.rows.length === 1 ? "" : "s"}${result.more ? ` (limit ${limit})` : ""}`;
+  out.summary = `${plural(result.rows.length, "row")}${result.more ? ` (limit ${limit})` : ""}`;
   return out;
 }
 
@@ -193,7 +194,7 @@ async function sqliteQuery(ctx: Context, input: Record<string, unknown>): Promis
   if (sql === undefined) {
     const tables = await run({ file: file.abs, sql: LIST_TABLES, limit: ENTRIES });
     const listed = table(out, tables, ENTRIES);
-    listed.summary = `${tables.rows.length} table${tables.rows.length === 1 ? "" : "s"} and views`;
+    listed.summary = `${plural(tables.rows.length, "table")} and views`;
     return listed;
   }
   return table(out, await run({ file: file.abs, sql, limit }), limit);

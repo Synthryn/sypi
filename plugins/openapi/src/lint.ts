@@ -1,4 +1,5 @@
-import { isObj, pointer, unescape, type Obj, type Spec } from "./spec.ts";
+import { isRecord } from "@synthryn/sypi/sdk/host";
+import { pointer, unescape, type Obj, type Spec } from "./spec.ts";
 
 type Severity = "error" | "warning";
 export interface Issue {
@@ -25,11 +26,11 @@ interface Ref {
 
 function refsIn(node: unknown, where: string, out: Ref[]): Ref[] {
   if (Array.isArray(node)) node.forEach((item, at) => refsIn(item, `${where}[${at}]`, out));
-  else if (isObj(node)) {
+  else if (isRecord(node)) {
     for (const [key, value] of Object.entries(node)) {
       const here = where === "" ? key : `${where}.${key}`;
       if (key === "$ref" && typeof value === "string") out.push({ ref: value, where });
-      else if (key === "mapping" && isObj(value))
+      else if (key === "mapping" && isRecord(value))
         for (const target of Object.values(value))
           if (typeof target === "string")
             out.push({
@@ -44,9 +45,10 @@ function refsIn(node: unknown, where: string, out: Ref[]): Ref[] {
 
 function schemaTable(root: Obj): { prefix: string; table: Obj } | undefined {
   const components = root["components"];
-  if (isObj(components) && isObj(components["schemas"]))
+  if (isRecord(components) && isRecord(components["schemas"]))
     return { prefix: "#/components/schemas/", table: components["schemas"] };
-  if (isObj(root["definitions"])) return { prefix: "#/definitions/", table: root["definitions"] };
+  if (isRecord(root["definitions"]))
+    return { prefix: "#/definitions/", table: root["definitions"] };
   return undefined;
 }
 
@@ -55,7 +57,7 @@ function unusedSchemas(root: Obj): string[] {
   if (!found) return [];
   const { prefix, table } = found;
   const outside: Obj = { ...root };
-  if (isObj(outside["components"]))
+  if (isRecord(outside["components"]))
     outside["components"] = { ...outside["components"], schemas: {} };
   delete outside["definitions"];
   const wanted = new Set<string>();

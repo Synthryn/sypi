@@ -15,7 +15,7 @@ export interface DictationView {
   readonly models: readonly ModelFile[];
 }
 
-const headWithEllipsis = (value: string, max: number): string =>
+export const headWithEllipsis = (value: string, max: number): string =>
   value.length > max ? `${value.slice(0, max)}…` : value;
 
 export function dictationView(

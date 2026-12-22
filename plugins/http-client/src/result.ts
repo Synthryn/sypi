@@ -1,4 +1,4 @@
-import { type PluginHostJson, clip } from "@synthryn/sypi/sdk/host";
+import { type PluginHostJson, clip, plural } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { lineDiff } from "./diff.ts";
 import { kindOf, pretty, size, span, statusLine, toneOf, type Kind } from "./format.ts";
@@ -150,7 +150,7 @@ export function compare(older: Run, newer: Run) {
   const facts = [
     older.status !== newer.status ? `status ${older.status} → ${newer.status}` : "",
     older.size !== newer.size ? `size ${size(older.size)} → ${size(newer.size)}` : "",
-    headers.length > 0 ? `${headers.length} header${headers.length === 1 ? "" : "s"} changed` : "",
+    headers.length > 0 ? `${plural(headers.length, "header")} changed` : "",
     body.added + body.removed > 0 ? `body +${body.added} −${body.removed} lines` : "",
   ].filter((fact) => fact !== "");
   return { body, headers, summary: facts.length === 0 ? "identical" : facts.join(", ") };
@@ -169,7 +169,7 @@ export function listing(
   const environments = Object.entries(collection.environments);
   return {
     type: "http-collection",
-    summary: `${name}: ${requests.length} saved request${requests.length === 1 ? "" : "s"}, ${environments.length} environment${environments.length === 1 ? "" : "s"}${collection.env === "" ? "" : `, using ${collection.env}`}`,
+    summary: `${name}: ${plural(requests.length, "saved request")}, ${plural(environments.length, "environment")}${collection.env === "" ? "" : `, using ${collection.env}`}`,
     count: requests.length,
     truncated: requests.length > config.requestsShown,
     text: "",

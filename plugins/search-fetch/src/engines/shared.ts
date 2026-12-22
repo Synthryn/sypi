@@ -1,3 +1,4 @@
+import { isRecord, oneLine } from "@synthryn/sypi/sdk/host";
 import { walk, type El } from "../dom.ts";
 
 /** Engines the plugin can talk to. Being listed here only makes an engine configurable; nothing is sent until a profile configures it. */
@@ -67,11 +68,9 @@ export interface Engine {
 }
 
 export const text = (value: unknown, max: number): string =>
-  typeof value === "string" ? value.replace(/\s+/gu, " ").trim().slice(0, max) : "";
+  typeof value === "string" ? oneLine(value).slice(0, max) : "";
 export const object = (value: unknown): Record<string, unknown> | undefined =>
-  value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  isRecord(value) ? value : undefined;
 export const webUrl = (value: unknown): string => {
   const raw = text(value, 2048);
   try {

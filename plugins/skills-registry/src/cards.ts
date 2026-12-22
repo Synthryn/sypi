@@ -55,11 +55,15 @@ export interface Review {
   readonly beforeDigest?: string;
 }
 
-const text = (nodeId: string, value: string): Node => ({ kind: "text", nodeId, text: value });
+export const text = (nodeId: string, value: string): Node => ({
+  kind: "text",
+  nodeId,
+  text: value,
+});
 const kib = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
 const short = (digest: string) => digest.slice(0, 19);
 const FILE_LINES = 20;
-const PREVIEW_LINES = 14;
+export const PREVIEW_LINES = 14;
 const DIFF_CHARS = 6000;
 
 const REVIEW_VERB = {

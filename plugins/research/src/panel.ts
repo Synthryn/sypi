@@ -1,7 +1,7 @@
 import type { Configuration } from "./config.ts";
 import type { Phase, Progress, Result } from "./engine.ts";
 import type { Stop, SubState } from "./report.ts";
-import { clip } from "@synthryn/sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 import { IDLE } from "./declarations.ts";
 
 type Tone = "neutral" | "info" | "success" | "warning" | "danger";
@@ -107,8 +107,7 @@ function statusBadges(input: PanelInput): Node | undefined {
     { label: seconds(input.elapsedMs), tone: "neutral" },
   ];
   const sources = input.report?.consolidated.sources.length;
-  if (sources !== undefined)
-    items.push({ label: `${sources} source${sources === 1 ? "" : "s"}`, tone: "neutral" });
+  if (sources !== undefined) items.push({ label: plural(sources, "source"), tone: "neutral" });
   if (progress.stop) items.push({ label: STOPPED[progress.stop], tone: "warning" });
   return { kind: "badges", nodeId: "status", items };
 }
@@ -171,9 +170,7 @@ function reportGroup(input: PanelInput, report: NonNullable<PanelInput["report"]
   const cut = sections.length - findings.length;
   if (sections.length === 0) findings.push(text("findings-none", "No sub-question was answered."));
   if (cut > 0)
-    findings.push(
-      text("findings-cut", `${cut} more finding${cut === 1 ? "" : "s"} in the saved report.`),
-    );
+    findings.push(text("findings-cut", `${plural(cut, "more finding")} in the saved report.`));
   parts.push(group("findings", "Findings", findings));
   const open = (input.progress?.subs ?? []).filter((sub) => sub.state !== "done");
   if (open.length > 0)

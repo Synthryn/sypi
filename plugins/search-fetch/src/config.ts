@@ -1,4 +1,4 @@
-import { isPluginHostId } from "@synthryn/sypi/sdk/host";
+import { isPluginHostId, isRecord } from "@synthryn/sypi/sdk/host";
 import { ENGINE_IDS, ENGINES, type EngineId } from "./engines/index.ts";
 
 export interface Destination {
@@ -41,9 +41,7 @@ const bad = (what: string): never => {
   throw new Error(`Invalid search/fetch configuration: ${what}`);
 };
 const record = (value: unknown, what: string): Record<string, unknown> =>
-  value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : bad(`${what} must be an object`);
+  isRecord(value) ? value : bad(`${what} must be an object`);
 const only = (value: Record<string, unknown>, keys: readonly string[], what: string) => {
   for (const key of Object.keys(value))
     if (!keys.includes(key)) bad(`unknown field ${key} in ${what}`);

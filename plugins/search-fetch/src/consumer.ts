@@ -3,6 +3,7 @@ import {
   type PluginHostEffectSpec,
   type PluginHostJson,
   type PluginHostMethodMap,
+  oneLine,
 } from "@synthryn/sypi/sdk/host";
 import { configuration, SETUP_HINT, type Configuration, type Destination } from "./config.ts";
 import { ENGINES, RECENCIES, type EngineId, type Hit, type Recency } from "./engines/index.ts";
@@ -35,8 +36,7 @@ async function pace(minIntervalMs: number): Promise<void> {
   lastSearchAt = due;
   if (due > now) await sleep(due - now);
 }
-const oneLineHead = (value: string, max = 160): string =>
-  value.replace(/\s+/gu, " ").trim().slice(0, max);
+const oneLineHead = (value: string, max = 160): string => oneLine(value).slice(0, max);
 
 /** The decoded body of a completed GET or POST, or the reason it is unusable. */
 interface Response {

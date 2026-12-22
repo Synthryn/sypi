@@ -1,12 +1,11 @@
 import { GitError, git, run } from "./git.ts";
+import { WHOLE_HEADER } from "./split.ts";
 import type { Entry } from "./status.ts";
 
 const L = "--literal-pathspecs";
 const DIFF = ["-U3", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"];
 const FILE_BYTES = 400_000;
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/u;
-const WHOLE_HEADER =
-  /^(new file mode|deleted file mode|old mode|new mode|similarity|rename |copy |Binary files|GIT binary patch)/mu;
 
 /** `unstaged` is the working tree against the index; `staged` is the index against HEAD. */
 export type Side = "unstaged" | "staged";

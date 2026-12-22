@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import { SORTS, type Configuration, type Sort } from "./config.ts";
 import type { DiffCoverage } from "./diff.ts";
 import type { Last } from "./jobs.ts";
@@ -132,9 +133,7 @@ function excerpt(
 ): string {
   const out = snippet(file, source, ranges, config, config.contextLines, config.maxCodeLines);
   const more = ranges.length - out.shown;
-  return more > 0
-    ? `${out.text}\n… ${more} more uncovered ${more === 1 ? "range" : "ranges"}`
-    : out.text;
+  return more > 0 ? `${out.text}\n… ${plural(more, "more uncovered range")}` : out.text;
 }
 
 function diffNodes(view: View, config: Configuration, drawn: Drawn): Node[] {

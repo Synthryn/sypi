@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { oneLine } from "@synthryn/sypi/sdk/host";
 import type { Configuration, Manager, Source } from "./config.ts";
 import { firstString, parseTables, plain, strings } from "./toml.ts";
 
@@ -30,7 +31,7 @@ const read = (file: string): string | undefined => {
 };
 const first = (root: string, names: readonly string[]) =>
   names.map((name) => read(join(root, name))).find((text) => text !== undefined);
-const oneLineHead = (text: string) => text.replace(/\s+/gu, " ").trim().slice(0, 160);
+const oneLineHead = (text: string) => oneLine(text).slice(0, 160);
 
 function task(
   source: Source,

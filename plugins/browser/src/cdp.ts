@@ -1,7 +1,7 @@
 type Params = Record<string, unknown>;
 export type Listener = (params: Params, sessionId: string | undefined) => void;
 
-const str = (value: unknown) => (typeof value === "string" ? value : undefined);
+export const str = (value: unknown) => (typeof value === "string" ? value : undefined);
 const asParams = (value: unknown): Params | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value))

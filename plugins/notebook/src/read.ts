@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { type PluginHostJson, clip } from "@synthryn/sypi/sdk/host";
+import { type PluginHostJson, clip, plural } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
-import { Refusal, sourceOf, type Notebook, type RawCell } from "./notebook.ts";
+import { record, Refusal, sourceOf, type Notebook, type RawCell } from "./notebook.ts";
 
 type Json = { [key: string]: PluginHostJson };
 
@@ -14,10 +14,6 @@ const MAX_OUTPUTS = 12;
 const PICTURES: Readonly<Record<string, string>> = { "image/png": "png", "image/jpeg": "jpg" };
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[ -/]*[@-~]`, "gu");
 
-const record = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
 const joined = (value: unknown): string =>
   Array.isArray(value) ? value.join("") : typeof value === "string" ? value : "";
 
@@ -210,7 +206,7 @@ export function readResult(
   else if (cells.length === 0)
     notes.unshift(`No cells from ${window.start}; the notebook has ${all.length}`);
   output["summary"] =
-    `${nb.path}: ${all.length} ${all.length === 1 ? "cell" : "cells"}${nb.language === "" ? "" : `, ${nb.language} kernel`}. ` +
+    `${nb.path}: ${plural(all.length, "cell")}${nb.language === "" ? "" : `, ${nb.language} kernel`}. ` +
     `${notes.join(". ")}${notes.length > 0 ? "." : ""} Revision ${nb.revision}.`.trim();
   return output;
 }

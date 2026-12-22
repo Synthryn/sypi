@@ -1,8 +1,9 @@
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  isRecord,
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostMethodMap,
+  type PluginHostScope,
 } from "@synthryn/sypi/sdk/host";
 import {
   configuration,
@@ -36,10 +37,7 @@ export interface Reply {
   readonly withheld: string;
 }
 
-const record = (value: unknown): Record<string, unknown> =>
-  value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+const record = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 
 function destinationFor(config: Configuration, method: Method, url: string): Destination {
   const found = config.destinations

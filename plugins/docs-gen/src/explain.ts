@@ -2,10 +2,10 @@ import { join, posix } from "node:path";
 import type { Configuration } from "./config.ts";
 import { sampleProblem, sizeProblem, type Draft } from "./draft.ts";
 import { DocsError } from "./host.ts";
-import { locate, readSample } from "./sample.ts";
+import { locate, MissingFileError, readSample } from "./sample.ts";
 import { languageOf } from "./scan.ts";
 import { walk } from "./walk.ts";
-import { clip } from "@synthryn/sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 
 export interface Module {
   /** Path relative to the explained folder. */
@@ -207,12 +207,12 @@ function overview(folder: string, modules: readonly Module[], truncated: boolean
   out.push(
     "## Overview",
     "",
-    `${title} holds ${modules.length} source file${modules.length === 1 ? "" : "s"} and ${total} lines: ` +
+    `${title} holds ${plural(modules.length, "source file")} and ${total} lines: ` +
       [...byLanguage]
         .toSorted((a, b) => b[1].lines - a[1].lines)
         .map(
           ([language, { files, lines }]) =>
-            `${NAMES[language] ?? language} ${files} file${files === 1 ? "" : "s"} (${lines} lines)`,
+            `${NAMES[language] ?? language} ${plural(files, "file")} (${lines} lines)`,
         )
         .join(", ") +
       ".",
@@ -267,7 +267,7 @@ function overview(folder: string, modules: readonly Module[], truncated: boolean
       "",
       ...named.map(
         ([dir, inside]) =>
-          `- \`${dir}/\` — ${inside.length} file${inside.length === 1 ? "" : "s"}, ${inside.reduce((sum, module) => sum + module.lines, 0)} lines`,
+          `- \`${dir}/\` — ${plural(inside.length, "file")}, ${inside.reduce((sum, module) => sum + module.lines, 0)} lines`,
       ),
       "",
     );
@@ -301,11 +301,10 @@ export function draftExplain(
   try {
     existing = readSample(workspace, label, config.sampleBytes);
   } catch (error) {
-    if (!(error instanceof DocsError) || !error.message.startsWith("Nothing at")) throw error;
+    if (!(error instanceof MissingFileError)) throw error;
   }
   const notes: string[] = [];
-  if (skipped > 0)
-    notes.push(`${skipped} file${skipped === 1 ? "" : "s"} could not be read and are left out.`);
+  if (skipped > 0) notes.push(`${plural(skipped, "file")} could not be read and are left out.`);
   if (existing !== undefined && !existing.text.includes("<!-- docs-gen:explain -->"))
     notes.push(`${label} exists and was not generated here; applying the draft replaces it.`);
   return {
@@ -317,7 +316,7 @@ export function draftExplain(
       digest: existing?.digest ?? null,
       before: existing?.text ?? "",
       after: text,
-      note: `${label}: overview of ${modules.length} source file${modules.length === 1 ? "" : "s"}.`,
+      note: `${label}: overview of ${plural(modules.length, "source file")}.`,
       problem: existing === undefined ? sizeProblem(label, text) : sampleProblem(existing, text),
     },
   };

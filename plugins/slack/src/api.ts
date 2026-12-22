@@ -25,6 +25,7 @@ export class SlackError extends Error {
   constructor(
     reason: string,
     readonly effects: "none" | "unknown" = "none",
+    readonly code?: string,
   ) {
     super(reason);
   }
@@ -130,6 +131,8 @@ export class Slack {
             : undefined;
         throw new SlackError(
           `Slack ${method}: ${code}${HINT[code] || scope ? ` (${scope ?? HINT[code]})` : ""}`,
+          "none",
+          code,
         );
       }
       return { data: body, truncated: response.truncated || !parsed.complete };
@@ -211,8 +214,7 @@ export class Slack {
         );
       } catch (error) {
         // A user Slack does not know stays an id; any other failure (scope, rate limit) stops the lookups.
-        if (error instanceof SlackError && error.message.includes("user_not_found"))
-          this.users.set(id, id);
+        if (error instanceof SlackError && error.code === "user_not_found") this.users.set(id, id);
         else this.namesFailed = true;
       }
     }

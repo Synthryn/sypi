@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Configuration } from "./config.ts";
@@ -283,7 +284,7 @@ export function draftReadme(
       digest: sample?.digest ?? null,
       before,
       after: text,
-      note: `${label}: ${sample === undefined ? "new file" : "updated"}, ${added} section${added === 1 ? "" : "s"} written.`,
+      note: `${label}: ${sample === undefined ? "new file" : "updated"}, ${plural(added, "section")} written.`,
       problem: sample === undefined ? sizeProblem(label, text) : sampleProblem(sample, text),
     },
     notes,

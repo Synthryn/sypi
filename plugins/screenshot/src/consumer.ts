@@ -23,6 +23,8 @@ interface Session extends View {
   busy: boolean;
 }
 
+class Cancelled extends Refusal {}
+
 export class Consumer {
   private readonly sessions = new Map<string, Session>();
   /** Paths chosen for captures still waiting on the person. */
@@ -62,7 +64,7 @@ export class Consumer {
       choose(config, mode, captureEnv(config));
       if (delaySeconds > 0)
         await sleep(delaySeconds * 1000, undefined, { signal: budget.signal }).catch(() => {
-          throw new Refusal("Cancelled.");
+          throw new Cancelled("Cancelled.");
         });
       const result = await capture(config, mode, file, { timeoutMs, signal: budget.signal });
       if (result.status === "cancelled") return { status: "cancelled" };
@@ -84,7 +86,7 @@ export class Consumer {
       };
     } catch (error) {
       discard(this.directory, basename(file));
-      if (error instanceof Refusal && error.message !== "Cancelled.")
+      if (error instanceof Refusal && !(error instanceof Cancelled))
         throw new Refusal(`${error.message} ${config.hostNote}`);
       throw error;
     } finally {

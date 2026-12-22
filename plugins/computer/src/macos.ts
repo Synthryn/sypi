@@ -1,3 +1,5 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
+
 export const SCREENCAPTURE = "/usr/sbin/screencapture";
 export const OSASCRIPT = "/usr/bin/osascript";
 export const PBCOPY = "/usr/bin/pbcopy";
@@ -52,8 +54,6 @@ export interface Window {
 }
 
 const MAX_WINDOWS = 150;
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const num = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) ? Math.round(value) : 0;
 const str = (value: unknown, max: number): string =>

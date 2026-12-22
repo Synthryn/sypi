@@ -3,6 +3,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   toHostJson,
+  isRecord,
 } from "@synthryn/sypi/sdk/host";
 import { matchesToolSchema, type ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 import { root } from "./declarations.ts";
@@ -27,9 +28,6 @@ interface Context {
   status: string;
   reviewDraft: string;
 }
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function stages(value: unknown): string[] {
   if (
     !Array.isArray(value) ||
@@ -44,7 +42,7 @@ function stages(value: unknown): string[] {
 }
 function assertState(value: unknown): asserts value is State {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     value["schemaVersion"] !== 1 ||
     !Array.isArray(value["plans"]) ||
     value["plans"].length > 64
@@ -53,7 +51,7 @@ function assertState(value: unknown): asserts value is State {
   stages(value["stages"]);
   for (const plan of value["plans"]) {
     if (
-      !record(plan) ||
+      !isRecord(plan) ||
       typeof plan["id"] !== "string" ||
       typeof plan["text"] !== "string" ||
       !plan["text"].trim() ||
@@ -68,14 +66,14 @@ function assertState(value: unknown): asserts value is State {
     if (plan["review"] !== undefined) {
       const review = plan["review"];
       if (
-        !record(review) ||
+        !isRecord(review) ||
         typeof review["id"] !== "string" ||
         !Array.isArray(review["paths"]) ||
         !review["paths"].every((path) => typeof path === "string") ||
         reviewPaths(review["paths"].join(",")).join(",") !== review["paths"].join(",") ||
         JSON.stringify(stages(review["stages"])) !== JSON.stringify(review["stages"]) ||
         (review["result"] !== null &&
-          (!record(review["result"]) ||
+          (!isRecord(review["result"]) ||
             !matchesToolSchema(reviewResultSchema, review["result"]))) ||
         Buffer.byteLength(JSON.stringify(review)) > 12000
       )
@@ -102,7 +100,7 @@ export class PlanConsumer {
       expectedRevision: context.revision,
       value: toHostJson(next),
     });
-    if (!record(result) || typeof result["revision"] !== "string")
+    if (!isRecord(result) || typeof result["revision"] !== "string")
       throw new Error("Invalid state publication response");
     context.revision = result["revision"];
     context.state = next;
@@ -190,7 +188,7 @@ export class PlanConsumer {
       expectedRevision: context.viewRevision,
       delivery,
     });
-    if (!record(result) || typeof result["revision"] !== "string")
+    if (!isRecord(result) || typeof result["revision"] !== "string")
       throw new Error("Invalid presentation response");
     context.viewRevision = result["revision"];
   }
@@ -202,7 +200,10 @@ export class PlanConsumer {
     )
       throw new Error("Plan text must be 1–4096 bytes");
     const loaded = await this.effects.run(occurrenceId, { kind: "state.read", key: "plans" });
-    if (!record(loaded) || !(loaded["revision"] === null || typeof loaded["revision"] === "string"))
+    if (
+      !isRecord(loaded) ||
+      !(loaded["revision"] === null || typeof loaded["revision"] === "string")
+    )
       throw new Error("Invalid state response");
     let current: State;
     if (loaded["revision"] === null)
@@ -281,7 +282,7 @@ export class PlanConsumer {
       },
       120000,
     );
-    if (!record(submitted) || typeof submitted["text"] !== "string")
+    if (!isRecord(submitted) || typeof submitted["text"] !== "string")
       throw new Error("Invalid model submission response");
     const reply = submitted["text"];
     let findings: unknown;
@@ -290,7 +291,7 @@ export class PlanConsumer {
     } catch {
       throw new Error("The review reply was not JSON; run /plan-review again");
     }
-    if (!record(findings) || !matchesToolSchema(reviewResultSchema, findings))
+    if (!isRecord(findings) || !matchesToolSchema(reviewResultSchema, findings))
       throw new Error("Invalid review findings");
     const files = findings["files"] as NonNullable<Review["result"]>["files"];
     const results = findings["stages"] as NonNullable<Review["result"]>["stages"];

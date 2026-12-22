@@ -3,6 +3,7 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   clip,
+  plural,
 } from "@synthryn/sypi/sdk/host";
 import { argumentsOf, draftOf, flag, overrides, text, type Args } from "./args.ts";
 import { NAME, type Configuration } from "./config.ts";
@@ -147,7 +148,7 @@ export class Consumer {
         ]);
       return {
         type: "http-history",
-        summary: `${rows.length} request${rows.length === 1 ? "" : "s"} with runs`,
+        summary: `${plural(rows.length, "request")} with runs`,
         count: rows.length,
         truncated: false,
         text: "",
@@ -179,7 +180,7 @@ export class Consumer {
     const diff = older === undefined ? undefined : compare(older, newer);
     return {
       type: "http-history",
-      summary: `${name || request}: ${runs.length} run${runs.length === 1 ? "" : "s"}${diff ? `; #${older?.n} → #${newer.n}: ${diff.summary}` : ""}`,
+      summary: `${name || request}: ${plural(runs.length, "run")}${diff ? `; #${older?.n} → #${newer.n}: ${diff.summary}` : ""}`,
       count: runs.length,
       truncated: runs.length > config.historyShown,
       text: diff?.body.patch ?? "",
@@ -281,7 +282,7 @@ export class Consumer {
           flag(args, "overwrite"),
         );
         count = done.names.length;
-        summary = `Imported ${count} request${count === 1 ? "" : "s"}: ${done.names.slice(0, 8).join(", ")}${count > 8 ? ", …" : ""}.`;
+        summary = `Imported ${plural(count, "request")}: ${done.names.slice(0, 8).join(", ")}${count > 8 ? ", …" : ""}.`;
         notes = done.notes;
       } else throw new Error("Unknown handler");
       await this.panel.refresh(occurrenceId, scope, config);

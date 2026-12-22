@@ -1,3 +1,5 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
+import { str } from "./cdp.ts";
 import type { Tab } from "./tab.ts";
 import {
   call,
@@ -31,14 +33,11 @@ interface Found {
 const GRACE_MS = 300;
 const EVAL_CAP = 6000;
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-const str = (value: unknown) => (typeof value === "string" ? value : undefined);
 const num = (value: unknown) => (typeof value === "number" ? value : undefined);
 /** The page script's JSON answer, checked field by field; anything else is a refusal. */
 const parseFound = (raw: string): Found => {
   const parsed: unknown = JSON.parse(raw);
-  if (!isObject(parsed)) throw new Error("The page script returned something unexpected");
+  if (!isRecord(parsed)) throw new Error("The page script returned something unexpected");
   return {
     error: str(parsed["error"]),
     x: num(parsed["x"]),

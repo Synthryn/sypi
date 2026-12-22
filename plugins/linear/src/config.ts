@@ -1,4 +1,4 @@
-import { isPluginHostId } from "@synthryn/sypi/sdk/host";
+import { isPluginHostId, isRecord } from "@synthryn/sypi/sdk/host";
 
 /** A consented endpoint: the folder prefix (or exact URL) one method may reach. */
 interface Destination {
@@ -110,9 +110,7 @@ const bad = (what: string): never => {
   throw new Error(`Invalid Linear configuration: ${what}`);
 };
 const record = (value: unknown, what: string): Record<string, unknown> =>
-  value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : bad(what);
+  isRecord(value) ? value : bad(what);
 const oneOf = (list: readonly string[], value: unknown): boolean =>
   typeof value === "string" && list.includes(value);
 

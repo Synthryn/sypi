@@ -22,7 +22,7 @@ import { changedSince, filesystemNow } from "./fs-clock.ts";
 import { PROJECT_FILE, readProjectServers } from "./project-servers.ts";
 import { DEFAULT_LIMITS, type Limits } from "./limits.ts";
 import { TSC_MISSING, tscExecutable } from "./tsc-binary.ts";
-import { isRecord } from "@synthryn/sypi/sdk/host";
+import { isRecord, plural } from "@synthryn/sypi/sdk/host";
 
 /** Files opened for a workspace symbol search when the workspace has no tsconfig.json. */
 const SYMBOL_FILES = 500;
@@ -142,7 +142,7 @@ export function locate(text: string, input: Input): Located {
         throw new Error(
           seen === 0
             ? `Symbol "${input.symbol}" not found on ${place}`
-            : `Symbol "${input.symbol}" occurs ${String(seen)} time${seen === 1 ? "" : "s"} on ${place}, not ${String(wanted)}`,
+            : `Symbol "${input.symbol}" occurs ${plural(seen, "time")} on ${place}, not ${String(wanted)}`,
         );
       offset = found;
       end = found + input.symbol.length;
@@ -356,34 +356,33 @@ class Server {
   ): Promise<unknown> {
     if (signal.aborted) return Promise.reject(new Error("Cancelled"));
     const id = ++this.serial;
-    // ES2022 does not expose Promise.withResolvers.
-    return new Promise((accept, reject) => {
-      const cancel = () => {
+    const { promise, resolve: accept, reject: refuse } = Promise.withResolvers<unknown>();
+    const cancel = () => {
+      finish();
+      this.pending.delete(id);
+      void this.dispose().then(
+        () => refuse(new Error("Cancelled; server terminated")),
+        (error: unknown) => refuse(error),
+      );
+    };
+    const timer = setTimeout(cancel, timeoutMs);
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", cancel);
+    };
+    this.pending.set(id, {
+      resolve(value) {
         finish();
-        this.pending.delete(id);
-        void this.dispose().then(
-          () => reject(new Error("Cancelled; server terminated")),
-          (error: unknown) => reject(error),
-        );
-      };
-      const timer = setTimeout(cancel, timeoutMs);
-      const finish = () => {
-        clearTimeout(timer);
-        signal.removeEventListener("abort", cancel);
-      };
-      this.pending.set(id, {
-        resolve(value) {
-          finish();
-          accept(value);
-        },
-        reject(error) {
-          finish();
-          reject(error);
-        },
-      });
-      signal.addEventListener("abort", cancel, { once: true });
-      this.send({ jsonrpc: "2.0", id, method, params });
+        accept(value);
+      },
+      reject(error) {
+        finish();
+        refuse(error);
+      },
     });
+    signal.addEventListener("abort", cancel, { once: true });
+    this.send({ jsonrpc: "2.0", id, method, params });
+    return promise;
   }
   async dispose() {
     this.stopped = true;

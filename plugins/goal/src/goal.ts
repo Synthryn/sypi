@@ -1,3 +1,5 @@
+import { oneLine } from "@synthryn/sypi/sdk/host";
+
 export type Status = "active" | "paused" | "limited" | "blocked" | "complete";
 const STATUSES: readonly Status[] = ["active", "paused", "limited", "blocked", "complete"];
 
@@ -35,8 +37,7 @@ export type Result =
 const ok = (goal: Goal): Result => ({ ok: true, goal });
 const no = (reason: string): Result => ({ ok: false, reason });
 
-const oneLineHead = (text: string, max: number): string =>
-  text.replace(/\s+/gu, " ").trim().slice(0, max);
+const oneLineHead = (text: string, max: number): string => oneLine(text).slice(0, max);
 
 /** Adds the time since the last fold while the goal is active. */
 function fold(goal: Goal, now: number): Goal {

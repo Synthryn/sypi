@@ -33,12 +33,11 @@ function parseEvent(line: string): Event {
 
 const FRAME = /^\s*(?:=== |--- |FAIL$|PASS$|FAIL\t|ok\s|\?\s)/u;
 
-/** Where a package lives under the workspace, from its import path and the module line of go.mod. */
-function directoryOf(root: string, pkg: string): string {
-  const mod = existsSync(join(root, "go.mod"))
+/** The module line of the workspace's go.mod, which package import paths start with. */
+function moduleOf(root: string): string | undefined {
+  return existsSync(join(root, "go.mod"))
     ? /^module\s+(\S+)/mu.exec(readFileSync(join(root, "go.mod"), "utf8"))?.[1]
     : undefined;
-  return mod !== undefined && pkg.startsWith(`${mod}/`) ? pkg.slice(mod.length + 1) : "";
 }
 
 /** `go test -json`: one event per line; a test's output lines are its failure message. */
@@ -74,6 +73,11 @@ export function parseGo({ root, stdout }: ParseInput): Parsed {
       });
     }
   }
+  const parents = new Set<string>();
+  for (const key of done.keys())
+    for (let at = key.indexOf("/"); at >= 0; at = key.indexOf("/", at + 1))
+      parents.add(key.slice(0, at));
+  const mod = moduleOf(root);
   const tests: TestCase[] = [];
   for (const [key, { status, elapsed }] of done) {
     const [pkg = "", path = ""] = key.split("\t");
@@ -81,11 +85,10 @@ export function parseGo({ root, stdout }: ParseInput): Parsed {
       .join("")
       .split("\n")
       .filter((l) => !FRAME.test(l) && l.trim() !== "");
-    const children = [...done.keys()].some((other) => other.startsWith(`${key}/`));
     // A parent that failed only because a subtest did says nothing of its own.
-    if (children && lines.length === 0) continue;
+    if (parents.has(key) && lines.length === 0) continue;
     const parts = path.split("/");
-    const dir = directoryOf(root, pkg);
+    const dir = mod !== undefined && pkg.startsWith(`${mod}/`) ? pkg.slice(mod.length + 1) : "";
     const at = /(\S+\.go):(\d+)/u.exec(lines.join("\n"));
     const file = at?.[1] === undefined ? "" : [dir, at[1]].filter(Boolean).join("/");
     tests.push({

@@ -1,9 +1,9 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
 export const KINDS = ["pods", "deployments", "services", "events", "nodes", "namespaces"] as const;
 export type Kind = (typeof KINDS)[number];
 export const CLUSTER_WIDE: readonly Kind[] = ["nodes", "namespaces"];
 type Json = Record<string, unknown>;
-const obj = (value: unknown): Json =>
-  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Json) : {};
+const obj = (value: unknown): Json => (isRecord(value) ? value : {});
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 const num = (value: unknown): number => (typeof value === "number" ? value : 0);

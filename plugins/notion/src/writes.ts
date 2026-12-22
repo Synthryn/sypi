@@ -3,7 +3,7 @@ import { batches, blockCount, richText, toBlocks } from "./blocks.ts";
 import type { Configuration } from "./config.ts";
 import { databaseTitle, pageTitle, record, type Json } from "./models.ts";
 import { str, type Args } from "./tools.ts";
-import { clipLine } from "@synthryn/sypi/sdk/host";
+import { clipLine, plural } from "@synthryn/sypi/sdk/host";
 
 /** A change the user must approve before anything is sent. */
 export interface Staged {
@@ -27,7 +27,7 @@ function content(markdown: string | undefined): { blocks: Json[]; count: number 
   return { blocks, count };
 }
 const previewOf = (head: string[], markdown: string, count: number) =>
-  [...head, `${count} block${count === 1 ? "" : "s"}:`, "", markdown.slice(0, 1500)].join("\n");
+  [...head, `${plural(count, "block")}:`, "", markdown.slice(0, 1500)].join("\n");
 
 export async function describeAppend(api: Notion, ref: string, markdown: string): Promise<Staged> {
   if (markdown.trim() === "") throw new NotionError("markdown is required");
@@ -56,7 +56,7 @@ export async function describeAppend(api: Notion, ref: string, markdown: string)
         }
         done++;
       }
-      return `appended ${count} block${count === 1 ? "" : "s"} to “${clipLine(title, 80)}”`;
+      return `appended ${plural(count, "block")} to “${clipLine(title, 80)}”`;
     },
   };
 }

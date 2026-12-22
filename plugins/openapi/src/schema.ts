@@ -1,4 +1,5 @@
-import { isObj, list, resolve, text, type Obj } from "./spec.ts";
+import { isRecord } from "@synthryn/sypi/sdk/host";
+import { list, resolve, text, type Obj } from "./spec.ts";
 
 const refName = (ref: string): string => {
   const last = ref.split("/").at(-1) ?? ref;
@@ -14,7 +15,7 @@ const literals = (values: readonly unknown[]): string => {
 };
 const note = (root: unknown, schema: unknown): string => {
   const target = resolve(root, schema);
-  const described = isObj(target) ? text(target["description"]) : "";
+  const described = isRecord(target) ? text(target["description"]) : "";
   const line = described.split("\n")[0]?.trim() ?? "";
   return line === "" ? "" : ` // ${line.length > 60 ? `${line.slice(0, 59)}…` : line}`;
 };
@@ -30,13 +31,13 @@ export function describeType(
   indent = "",
   seen: readonly string[] = [],
 ): string {
-  if (!isObj(schema)) return "any";
+  if (!isRecord(schema)) return "any";
   const ref = schema["$ref"];
   if (typeof ref === "string") {
     const name = refName(ref);
     const target = resolve(root, schema);
     if (target === undefined) return `${name} /* unresolved */`;
-    if (depth <= 0 || seen.includes(ref) || !isObj(target)) return name;
+    if (depth <= 0 || seen.includes(ref) || !isRecord(target)) return name;
     const inner = describeType(root, target, depth, indent, [...seen, ref]);
     if (inner.startsWith("{")) return `${name} ${inner}`;
     return Array.isArray(target["enum"]) ? `${name} (${inner})` : name;
@@ -56,7 +57,7 @@ export function describeType(
   const kinds = (Array.isArray(given) ? given : [given]).filter(
     (kind): kind is string => typeof kind === "string",
   );
-  if (kinds.length === 0 && isObj(schema["properties"])) kinds.push("object");
+  if (kinds.length === 0 && isRecord(schema["properties"])) kinds.push("object");
   if (schema["nullable"] === true) kinds.push("null");
   if (kinds.length === 0) return "any";
   return kinds
@@ -79,9 +80,9 @@ function objectType(
   indent: string,
   seen: readonly string[],
 ): string {
-  const props = isObj(schema["properties"]) ? Object.entries(schema["properties"]) : [];
+  const props = isRecord(schema["properties"]) ? Object.entries(schema["properties"]) : [];
   const extra = schema["additionalProperties"];
-  const mapped = isObj(extra) ? describeType(root, extra, depth - 1, indent, seen) : "any";
+  const mapped = isRecord(extra) ? describeType(root, extra, depth - 1, indent, seen) : "any";
   if (props.length === 0)
     return extra === undefined || extra === false ? "object" : `Record<string, ${mapped}>`;
   if (depth <= 0) return "object";
@@ -93,7 +94,7 @@ function objectType(
         `${indent}  ${key}${required.has(key) ? "" : "?"}: ${describeType(root, child, depth - 1, `${indent}  `, seen)};${note(root, child)}`,
     );
   if (props.length > 40) lines.push(`${indent}  // … ${props.length - 40} more`);
-  if (isObj(extra)) lines.push(`${indent}  [key: string]: ${mapped};`);
+  if (isRecord(extra)) lines.push(`${indent}  [key: string]: ${mapped};`);
   return `{\n${lines.join("\n")}\n${indent}}`;
 }
 
@@ -120,12 +121,12 @@ export function exampleOf(
   depth = 5,
   seen: readonly string[] = [],
 ): unknown {
-  if (!isObj(input)) return null;
+  if (!isRecord(input)) return null;
   let schema = input;
   const ref = schema["$ref"];
   if (typeof ref === "string") {
     const target = resolve(root, schema);
-    if (!isObj(target) || seen.includes(ref) || depth <= 0) return null;
+    if (!isRecord(target) || seen.includes(ref) || depth <= 0) return null;
     return exampleOf(root, target, depth, [...seen, ref]);
   }
   if (Object.hasOwn(schema, "example")) return schema["example"];
@@ -137,7 +138,7 @@ export function exampleOf(
   if (choices.length > 0) return choices[0];
   const merged = list(schema["allOf"]).map((part) => exampleOf(root, part, depth, seen));
   if (merged.length > 0) {
-    const objects = merged.filter(isObj);
+    const objects = merged.filter(isRecord);
     return objects.length === merged.length ? Object.assign({}, ...objects) : merged[0];
   }
   for (const key of ["oneOf", "anyOf"]) {
@@ -147,9 +148,9 @@ export function exampleOf(
   const given = schema["type"];
   const kind =
     (Array.isArray(given) ? given.find((item) => item !== "null") : given) ??
-    (isObj(schema["properties"]) ? "object" : "");
+    (isRecord(schema["properties"]) ? "object" : "");
   if (kind === "object") {
-    schema = isObj(schema["properties"]) ? schema : { properties: {} };
+    schema = isRecord(schema["properties"]) ? schema : { properties: {} };
     if (depth <= 0) return {};
     return Object.fromEntries(
       Object.entries(schema["properties"] as Obj).map(([key, child]) => [

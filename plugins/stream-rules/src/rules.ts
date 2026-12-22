@@ -1,4 +1,5 @@
 import type { PluginHookTool } from "@synthryn/sypi/sdk/hooks";
+import { isRecord } from "@synthryn/sypi/sdk/host";
 import { DEFAULT_RULES } from "./builtin.ts";
 
 export type Action = "remind" | "hold" | "stop" | "abort";
@@ -67,9 +68,7 @@ const bad = (what: string): never => {
   throw new Error(`Invalid stream-rules settings: ${what}`);
 };
 const object = (value: unknown, what: string): Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : bad(`${what} must be an object`);
+  isRecord(value) ? value : bad(`${what} must be an object`);
 const only = (input: Record<string, unknown>, allowed: readonly string[], what: string) => {
   for (const key of Object.keys(input)) if (!allowed.includes(key)) bad(`unknown ${what} "${key}"`);
 };

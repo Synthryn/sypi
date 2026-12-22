@@ -10,6 +10,7 @@ import type { Edit } from "./edits.ts";
 import type { Limits } from "./limits.ts";
 import type { Finding } from "./present.ts";
 import { digest, planWrites, type Write } from "./rewrite.ts";
+import { message } from "./shape.ts";
 
 /** Helpers working at once; the host's own active limit may lower it. */
 const FIX_CONCURRENCY = 2;
@@ -92,7 +93,6 @@ function editsFrom(path: string, text: string, answer: string): Edit[] | string 
   return edits;
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const taskFor = (group: Group): string =>
   [
     `Fix the diagnostics of ${group.path}. Read it first.`,

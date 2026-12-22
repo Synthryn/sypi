@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import { SEVERITIES, type Severity } from "./config.ts";
 import type { Finding } from "./findings.ts";
 
@@ -50,7 +51,7 @@ function summary(entries: readonly Entry[]): string {
     .filter((part) => part.count > 0)
     .map((part) => `${part.count} ${part.severity}`);
   const applied = live.filter((entry) => entry.state === "applied").length;
-  return `${live.length} finding${live.length === 1 ? "" : "s"}: ${parts.join(", ")}${applied > 0 ? ` (${applied} applied)` : ""}.`;
+  return `${plural(live.length, "finding")}: ${parts.join(", ")}${applied > 0 ? ` (${applied} applied)` : ""}.`;
 }
 
 function findingNode(entry: Entry, limit: number): Node {

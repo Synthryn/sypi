@@ -5,7 +5,7 @@ import type {
   PluginHostScope,
 } from "@synthryn/sypi/sdk/host";
 import type { Settings } from "./config.ts";
-import { dictate, dictationView } from "./dictate.ts";
+import { dictate, dictationView, headWithEllipsis } from "./dictate.ts";
 import type { Dictation } from "./dictation.ts";
 import { detect, listVoices, type Engine } from "./engine.ts";
 import { AUTOS, effective, parseSession, type Auto, type Host, type SessionState } from "./host.ts";
@@ -27,9 +27,6 @@ const USAGE =
 const onOff = (on: boolean) => (on ? "on" : "off");
 const TEST_TEXT = "This is how SyPi sounds.";
 const MAX_SPEAK = 8000;
-
-const headWithEllipsis = (value: string, max = 300): string =>
-  value.length > max ? `${value.slice(0, max)}…` : value;
 
 /** The session's resolved settings and switches; cached until the configuration revision changes. */
 interface Resolved {

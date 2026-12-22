@@ -1,4 +1,4 @@
-import { type PluginHostJson, clip } from "@synthryn/sypi/sdk/host";
+import { clip, plural, type PluginHostJson } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import type { Loaded, Target } from "./library.ts";
 import type { Hit, Section } from "./sections.ts";
@@ -62,7 +62,7 @@ const facts = (loaded: Loaded) => [
 export function dependencyList(targets: readonly Target[], total: number, config: Configuration) {
   return shaped({
     type: "docs-dependencies",
-    summary: `${total} dependenc${total === 1 ? "y" : "ies"} in the workspace manifests${total > targets.length ? `, ${targets.length} shown` : ""}`,
+    summary: `${plural(total, "dependency", "dependencies")} in the workspace manifests${total > targets.length ? `, ${targets.length} shown` : ""}`,
     count: total,
     truncated: total > targets.length,
     columns: ["Package", "Registry", "Declared", "Installed", "Docs"],
@@ -116,7 +116,7 @@ export function searchResult(loaded: Loaded, query: string, hits: readonly Hit[]
     summary:
       hits.length === 0
         ? `No section of ${named(loaded.target, loaded.version)} matches “${clip(query, 80)}”.`
-        : `${hits.length} section${hits.length === 1 ? "" : "s"} of ${named(loaded.target, loaded.version)} match “${clip(query, 80)}”${hits.length > shown.length ? `, best ${shown.length} shown` : ""}`,
+        : `${plural(hits.length, "section")} of ${named(loaded.target, loaded.version)} match “${clip(query, 80)}”${hits.length > shown.length ? `, best ${shown.length} shown` : ""}`,
     count: hits.length,
     truncated: hits.length > shown.length,
     columns: ["Section", "Title", "Snippet"],
@@ -144,7 +144,7 @@ export function outline(loaded: Loaded, config: Configuration) {
   const shown = loaded.sections.slice(0, config.sectionsShown);
   return shaped({
     type: "docs-outline",
-    summary: `${named(loaded.target, loaded.version)}: ${loaded.sections.length} section${loaded.sections.length === 1 ? "" : "s"}`,
+    summary: `${named(loaded.target, loaded.version)}: ${plural(loaded.sections.length, "section")}`,
     count: loaded.sections.length,
     truncated: loaded.sections.length > shown.length,
     columns: ["Section", "Title", "Size"],

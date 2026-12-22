@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import { describe, type Group, type Unit } from "./split.ts";
 
 const SHOWN_LINES = 6;
@@ -10,7 +11,7 @@ function summary(units: readonly Unit[], group: Group) {
   const paths = [...new Set(mine.map((unit) => unit.path))];
   const shown =
     paths.slice(0, 4).join(", ") + (paths.length > 4 ? ` +${paths.length - 4} more` : "");
-  return `${mine.length} ${mine.length === 1 ? "change" : "changes"}  +${added} -${deleted}  ${shown}`;
+  return `${plural(mine.length, "change")}  +${added} -${deleted}  ${shown}`;
 }
 
 /** Every hunk of a group with its own stat and the first changed lines. */

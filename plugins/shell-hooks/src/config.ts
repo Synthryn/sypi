@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isRecord } from "@synthryn/sypi/sdk/host";
 
 /**
  * When a hook runs: before or after a tool call, when a prompt is sent, when a turn ends, before the
@@ -103,9 +104,7 @@ const bad = (what: string): never => {
   throw new Error(`Invalid shell-hooks settings: ${what}`);
 };
 const object = (value: unknown, what: string): Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : bad(`${what} must be an object`);
+  isRecord(value) ? value : bad(`${what} must be an object`);
 const only = (input: Record<string, unknown>, allowed: readonly string[], what: string) => {
   for (const key of Object.keys(input)) if (!allowed.includes(key)) bad(`unknown ${what} "${key}"`);
 };

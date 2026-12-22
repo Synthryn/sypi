@@ -1,3 +1,4 @@
+import { plural } from "@synthryn/sypi/sdk/host";
 import type { Configuration } from "./config.ts";
 import { sampleProblem, sizeProblem, type Draft } from "./draft.ts";
 import { DocsError } from "./host.ts";
@@ -47,13 +48,13 @@ export function entryOf(changes: readonly Change[]): Map<Category, string[]> {
         folders.set(folder, (folders.get(folder) ?? 0) + 1);
       }
       for (const [folder, count] of folders)
-        push(cat, `${verb[cat]} ${count} file${count === 1 ? "" : "s"} in \`${folder}\`.`);
+        push(cat, `${verb[cat]} ${plural(count, "file")} in \`${folder}\`.`);
     }
   }
   const tests = changes.filter((change) => isTest(change.path)).length;
   const docs = changes.filter((change) => isDoc(change.path) && !isTest(change.path)).length;
-  if (tests > 0) push("Changed", `Update ${tests} test file${tests === 1 ? "" : "s"}.`);
-  if (docs > 0) push("Changed", `Update ${docs} documentation file${docs === 1 ? "" : "s"}.`);
+  if (tests > 0) push("Changed", `Update ${plural(tests, "test file")}.`);
+  if (docs > 0) push("Changed", `Update ${plural(docs, "documentation file")}.`);
   return out;
 }
 
@@ -133,7 +134,7 @@ export async function draftChangelog(
       digest: sample?.digest ?? null,
       before: sample?.text ?? "",
       after,
-      note: `${label}: ${lines} entry line${lines === 1 ? "" : "s"} from ${changes.length} staged file${changes.length === 1 ? "" : "s"}.`,
+      note: `${label}: ${plural(lines, "entry line")} from ${plural(changes.length, "staged file")}.`,
       problem: sample === undefined ? sizeProblem(label, after) : sampleProblem(sample, after),
     },
   };

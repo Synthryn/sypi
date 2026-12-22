@@ -1,6 +1,7 @@
 // The OpenAPI document reader, as the openapi plugin has it: plugins ship standalone, so api-mock keeps its own copy.
 import {
   isObj,
+  list,
   parseDocument,
   Refusal,
   resolve,
@@ -18,7 +19,6 @@ import {
 const METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
 const PLACES = ["path", "query", "header", "cookie"];
 
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const strings = (value: unknown): string[] =>
   list(value).filter((item): item is string => typeof item === "string");
 

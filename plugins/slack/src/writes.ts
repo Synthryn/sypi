@@ -14,7 +14,7 @@ export interface Staged {
 }
 /** The longest message the plugin sends; Slack truncates far longer ones, and the card must show all of it. */
 const MAX_TEXT = 3000;
-const THREAD = /^[0-9]{1,10}\.[0-9]{1,6}$/u;
+export const THREAD = /^[0-9]{1,10}\.[0-9]{1,6}$/u;
 const FENCE = "```";
 
 /** A code block as Slack draws it; a fence inside the code is broken with a zero-width space so it cannot end the block. */

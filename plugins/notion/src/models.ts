@@ -1,7 +1,7 @@
+import { isRecord } from "@synthryn/sypi/sdk/host";
 /** The host may cut a response at its cap, so every field may be missing and reads as empty. */
 export type Json = Record<string, unknown>;
-export const record = (value: unknown): Json =>
-  value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {};
+export const record = (value: unknown): Json => (isRecord(value) ? value : {});
 export const text = (value: unknown): string => (typeof value === "string" ? value : "");
 export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 

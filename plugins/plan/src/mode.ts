@@ -1,4 +1,5 @@
 import type { PluginHookTool } from "@synthryn/sypi/sdk/hooks";
+import { plural, isRecord } from "@synthryn/sypi/sdk/host";
 
 /** `off` → `planning` → `review` → `approved`; every transition is a function below, nothing else writes a phase. */
 type Phase = "off" | "planning" | "review" | "approved";
@@ -39,9 +40,6 @@ export class ModeError extends Error {}
 const MAX_PLAN_BYTES = 5500;
 const MAX_TEXT_BYTES = 2000;
 const bytes = (text: string) => Buffer.byteLength(text);
-const record = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-
 function strings(value: unknown, what: string, max: number, length: number): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > max)
@@ -56,14 +54,14 @@ function strings(value: unknown, what: string, max: number, length: number): str
 
 /** The plan the agent submitted, checked against the limits the manifest declares. */
 export function parsePlan(value: unknown): ModePlan {
-  if (!record(value) || typeof value["title"] !== "string" || !Array.isArray(value["steps"]))
+  if (!isRecord(value) || typeof value["title"] !== "string" || !Array.isArray(value["steps"]))
     throw new ModeError("Submit a title and a list of steps");
   const title = value["title"].trim();
   if (!title || title.length > 120) throw new ModeError("The title must be 1–120 characters");
   if (value["steps"].length < 1 || value["steps"].length > 20)
     throw new ModeError("Submit 1–20 steps");
   const steps = value["steps"].map((step: unknown): Step => {
-    if (!record(step) || typeof step["text"] !== "string")
+    if (!isRecord(step) || typeof step["text"] !== "string")
       throw new ModeError("Each step needs its text");
     const text = step["text"].trim();
     if (!text || text.length > 240) throw new ModeError("Each step must be 1–240 characters");
@@ -80,7 +78,7 @@ export function parseMode(value: unknown): Mode {
   if (value === null || value === undefined) return OFF;
   const phases = ["off", "planning", "review", "approved"];
   if (
-    !record(value) ||
+    !isRecord(value) ||
     value["schemaVersion"] !== 1 ||
     typeof value["phase"] !== "string" ||
     !phases.includes(value["phase"])
@@ -239,7 +237,7 @@ export const approvedCard = (plan: ModePlan) => ({
 export function card(plan: ModePlan) {
   return {
     type: "plan",
-    summary: `${plan.title} · ${plan.steps.length} ${plan.steps.length === 1 ? "step" : "steps"}`,
+    summary: `${plan.title} · ${plural(plan.steps.length, "step")}`,
     columns: ["#", "Step", "Files"],
     rows: plan.steps.map((step, index) => [String(index + 1), step.text, step.files.join(", ")]),
     text:

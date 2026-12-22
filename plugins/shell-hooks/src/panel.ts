@@ -3,7 +3,7 @@ import type {
   ContributionDelivery,
   ContributionDescriptor,
 } from "@synthryn/sypi/sdk/contributions";
-import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
+import { plural, type PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { granted, grantOf, type Hook, type Settings } from "./config.ts";
 import type { RunInfo, SessionState } from "./engine.ts";
 import type { Host } from "./host.ts";
@@ -69,7 +69,7 @@ function describe(hook: Hook, last: RunInfo | undefined): string {
     ? "disabled"
     : granted(hook)
       ? last
-        ? `${last.status} · ${last.note} · ${(last.ms / 1000).toFixed(1)} s · ${when(last.at)} · ${last.runs} run${last.runs === 1 ? "" : "s"}`
+        ? `${last.status} · ${last.note} · ${(last.ms / 1000).toFixed(1)} s · ${when(last.at)} · ${plural(last.runs, "run")}`
         : "not run yet"
       : `not granted: add "grant": "${grantOf(hook)}" to allow exactly this command`;
   return `${mark} ${hook.id} · ${trigger}\n${hook.command.join(" ")}\n${state}`;

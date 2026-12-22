@@ -1,4 +1,4 @@
-import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
+import { oneLine, type PluginHostJson } from "@synthryn/sypi/sdk/host";
 import {
   build,
   isSkillName,
@@ -8,7 +8,7 @@ import {
   type SkillPackage,
 } from "./skill.ts";
 
-const quote = (value: string) => JSON.stringify(value.replaceAll(/\s+/gu, " ").trim());
+const quote = (value: string) => JSON.stringify(oneLine(value));
 
 /** A skill the model drafted: SKILL.md assembled from name, description and body, plus resource files. */
 export function draft(input: PluginHostJson): SkillPackage {

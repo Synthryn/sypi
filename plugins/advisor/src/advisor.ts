@@ -2,6 +2,7 @@ import {
   expectChildRoles,
   expectChildSnapshot,
   toHostJson,
+  plural,
   type PluginHostJson,
   type PluginHostScope,
 } from "@synthryn/sypi/sdk/host";
@@ -40,7 +41,6 @@ const fact = (key: string, value: string) => ({
   key: key.slice(0, 80),
   value: value.slice(0, 200),
 });
-const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const approx = (n: number) => (n < 1000 ? `${n}` : `${(n / 1000).toFixed(1)}k`);
 
 export class Advisor {
@@ -178,13 +178,13 @@ export class Advisor {
       return show({
         status: auto ? "● Auto mode on" : "○ Auto mode off",
         facts: auto
-          ? `Asks for a consult after ${count(config.autoAfterToolCalls, "tool call")} and ${
+          ? `Asks for a consult after ${plural(config.autoAfterToolCalls, "tool call")} and ${
               config.riskyEdits === "hold"
                 ? "holds the first risky change"
                 : config.riskyEdits === "nudge"
                   ? "reminds before a risky change"
                   : "never reacts to risky changes"
-            }; at most ${count(config.maxConsultsPerTurn, "consult")} per turn.`
+            }; at most ${plural(config.maxConsultsPerTurn, "consult")} per turn.`
           : "The model can still call advisor.consult itself; nothing is asked automatically.",
       });
     }
@@ -193,7 +193,7 @@ export class Advisor {
       const auto = state.auto ?? config.auto;
       return show({
         status: auto ? "● Auto mode on" : "○ Auto mode off",
-        facts: `Advisor role "${config.role}" · ${count(state.consults, "consult")} this session · ~${approx(state.tokens)} of ${approx(config.tokenBudget)} tokens used · at most ${count(config.maxConsultsPerTurn, "consult")} per turn`,
+        facts: `Advisor role "${config.role}" · ${plural(state.consults, "consult")} this session · ~${approx(state.tokens)} of ${approx(config.tokenBudget)} tokens used · at most ${plural(config.maxConsultsPerTurn, "consult")} per turn`,
       });
     }
     if (word !== "ask" || argument === "") return show({ status: USAGE });
@@ -270,7 +270,7 @@ export class Advisor {
     if (run.consults >= config.maxConsultsPerTurn)
       return stop(
         "⚠ Consult limit reached",
-        `The advisor was already consulted ${count(run.consults, "time")} this turn (limit ${config.maxConsultsPerTurn}). Decide with the advice you have.`,
+        `The advisor was already consulted ${plural(run.consults, "time")} this turn (limit ${config.maxConsultsPerTurn}). Decide with the advice you have.`,
       );
     const plan = redact(input.plan ?? "");
     const built = await this.material(call, config, plan, scope.runId);

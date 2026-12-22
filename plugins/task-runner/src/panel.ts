@@ -2,7 +2,7 @@ import type { Configuration } from "./config.ts";
 import type { Task } from "./discover.ts";
 import { textOf, type Job } from "./jobs.ts";
 import { durationOf, isFavorite, lastRun, span } from "./tools.ts";
-import { clip } from "@synthryn/sypi/sdk/host";
+import { clip, plural } from "@synthryn/sypi/sdk/host";
 
 export type Node =
   | { kind: "text"; nodeId: string; text: string }
@@ -187,7 +187,7 @@ export function panelChildren(input: PanelInput): Node[] {
     out.push({
       kind: "text",
       nodeId: "more",
-      text: `${hidden} more task${hidden === 1 ? "" : "s"}. Type in Search to narrow the list.`,
+      text: `${plural(hidden, "more task")}. Type in Search to narrow the list.`,
     });
   if (latest)
     out.push({

@@ -12,6 +12,7 @@ export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value
 export const str = (value: unknown): string => (typeof value === "string" ? value : "");
 export const int = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isInteger(value) ? value : undefined;
+export const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 export const size = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
 
 /** A file's text with its line starts, so offsets and zero-based lines convert both ways. */
