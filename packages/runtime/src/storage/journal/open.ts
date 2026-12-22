@@ -194,9 +194,7 @@ async function openDatabaseOnce(
         !dispatchSchema &&
         !homeSchema
       ) {
-        throw new Error(
-          "unsupported SQLite journal schema; refusing implicit migration or downgrade",
-        );
+        throw new Error("unrecognized SQLite journal schema; refusing to open it");
       }
       const values = new Map(meta.map(({ key, value }) => [key, value]));
       schemaVersion = assertJournalSchemaVersion(values.get("format"));
@@ -216,7 +214,7 @@ async function openDatabaseOnce(
       const lastSequence = values.get("last_sequence");
       if (!lastSequence || !validSequenceCut(lastSequence)) {
         throw new Error(
-          "unsupported or invalid SQLite journal format; refusing implicit migration or downgrade",
+          "invalid SQLite journal sequence metadata; refusing to open it",
         );
       }
       const lastEvent = database
