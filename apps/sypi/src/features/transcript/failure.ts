@@ -1,6 +1,7 @@
 import type { FailureConfig } from "../../config/domains/failures.ts";
 import type { ClientState } from "../../state/client-store.ts";
 import { selectBlock, selectMessage } from "../../state/selectors.ts";
+import { fill } from "../../text/template.ts";
 
 export const joinBlocks = (state: ClientState, messageId: string): string =>
   (selectMessage(state, messageId)?.blockIds ?? [])
@@ -72,5 +73,5 @@ export function failureText(
     .replace(/^\s*Reason:\s*/u, "")
     .trim()
     .replace(/\.+$/u, "");
-  return cleaned === "" ? t.plainBare : t.plain.replace("{reason}", cleaned);
+  return cleaned === "" ? t.plainBare : fill(t.plain, { reason: cleaned });
 }

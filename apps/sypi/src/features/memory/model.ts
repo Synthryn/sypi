@@ -3,6 +3,7 @@ import type { MemoryItem, MemorySource, PendingReflection } from "../../runtime/
 import { createStore, type Store } from "../../state/create-store.ts";
 import { clockText, type ClockFormat } from "../../text/clock.ts";
 import { dayKey } from "../ledger/ledger.ts";
+import { fill } from "../../text/template.ts";
 
 interface MemoryState {
   readonly open: boolean;
@@ -73,13 +74,13 @@ export function provenance(
   clock: ClockFormat,
 ): string {
   const parts = [
-    item.source === "" ? "" : config.sourceLabel.replace("{source}", item.source),
+    item.source === "" ? "" : fill(config.sourceLabel, { source: item.source }),
     item.learnedAt === undefined
       ? ""
-      : config.whenLabel.replace("{when}", whenText(item.learnedAt, now, config.whenFormat, clock)),
+      : fill(config.whenLabel, { when: whenText(item.learnedAt, now, config.whenFormat, clock) }),
     item.where === undefined || item.where === ""
       ? ""
-      : config.whereLabel.replace("{where}", shortSession(item.where)),
+      : fill(config.whereLabel, { where: shortSession(item.where) }),
   ];
   return parts.filter((part) => part !== "").join(config.separator);
 }
