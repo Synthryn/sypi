@@ -58,6 +58,16 @@ describe("output", () => {
     expect(cut).toBe("éééé…");
   });
 
+  it("lets a guard's JSON log lines pass and honours a deny printed after them", () => {
+    const base = { stderr: "", ms: 1, timedOut: false, exit: 0 };
+    const logs = '{"level":"info"}\n{"msg":"checked"}';
+    expect(verdictOf({ ...base, stdout: logs }, 100, true).allow).toBe(true);
+    const denied = '{"level":"info"}\n{"decision":"deny","reason":"r"}';
+    expect(verdictOf({ ...base, stdout: denied }, 100, true)).toEqual({ allow: false, text: "r" });
+    const cut = `{"level":"info"}\n${"x".repeat(64 * 1024)}`.slice(0, 64 * 1024);
+    expect(verdictOf({ ...base, stdout: cut }, 100, true).allow).toBe(false);
+  });
+
   it("verdicts: exit 2 refuses, JSON decides, plain text is context", () => {
     const base = { stderr: "", ms: 1, timedOut: false };
     expect(verdictOf({ ...base, exit: 2, stdout: "", stderr: "why" }, 100)).toEqual({

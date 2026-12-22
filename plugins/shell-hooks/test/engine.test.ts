@@ -129,8 +129,8 @@ describe("pre-tool", () => {
     });
   });
 
-  it("refuses, with the reason, output that starts like JSON but does not parse", async () => {
-    const { engine } = setup([guard], () => done('{"decision":"deny"}\ndone'));
+  it("refuses, with the reason, output that names a decision but does not parse", async () => {
+    const { engine } = setup([guard], () => done('{"decision":"allow"}\ndone'));
     expect(await engine.handle("o", tool("c1", "src/a.ts"))).toMatchObject({
       status: "refused",
       message: expect.stringContaining("does not parse"),

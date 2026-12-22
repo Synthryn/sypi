@@ -117,39 +117,57 @@ export interface Verdict {
   readonly text: string;
 }
 
+function jsonObject(text: string): Record<string, unknown> | undefined {
+  if (!text.trimStart().startsWith("{")) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? Object.fromEntries(Object.entries(parsed))
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const denies = (body: Record<string, unknown>): boolean => {
+  const decision = body["decision"] ?? body["block"];
+  return decision === "deny" || decision === "block" || decision === true;
+};
+
 /**
  * Reads a finished command. Exit 2 refuses with what the command wrote. On exit 0 a JSON object
- * `{"decision":"deny"|"allow","message":"…"}` (or `reason`/`context`) decides; any other output is
- * plain text, except that a `guard` refuses output that starts like JSON and does not parse: a
- * decision followed by a log line, or cut off, must not allow the call. Any other exit code carries its output but does not refuse: the caller applies the
- * hook's `failure` setting.
+ * `{"decision":"deny"|"allow","message":"…"}` (or `reason`/`context`) decides, and a line that is
+ * a deny object refuses even among log lines; any other output is plain text. A `guard` also
+ * refuses unparsable output that names a decision or filled the capture: the decision may be cut
+ * off or not readable. Any other exit code carries its output but does not refuse: the caller
+ * applies the hook's `failure` setting.
  */
 export function verdictOf(outcome: Outcome, limit: number, guard = false): Verdict {
   const stdout = outcome.stdout.trim();
   const stderr = outcome.stderr.trim();
   if (outcome.exit === 2) return { allow: false, text: bounded(stderr || stdout, limit) };
-  if (outcome.exit === 0 && stdout.startsWith("{")) {
-    try {
-      const parsed: unknown = JSON.parse(stdout);
-      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
-        throw new Error("not an object");
-      const body: Record<string, unknown> = Object.fromEntries(Object.entries(parsed));
+  if (outcome.exit === 0) {
+    const body =
+      jsonObject(stdout) ??
+      stdout
+        .split("\n")
+        .map(jsonObject)
+        .find((line) => line !== undefined && denies(line));
+    if (body) {
       const said = [body["message"], body["reason"], body["context"]].find(
         (value): value is string => typeof value === "string",
       );
-      const decision = body["decision"] ?? body["block"];
-      return {
-        allow: !(decision === "deny" || decision === "block" || decision === true),
-        text: bounded(said ?? "", limit),
-      };
-    } catch {
-      if (guard)
-        return {
-          allow: false,
-          text: "the hook's output starts like JSON but does not parse, so the call is refused",
-        };
-      // Not JSON after all: it is plain text.
+      return { allow: !denies(body), text: bounded(said ?? "", limit) };
     }
+    if (
+      guard &&
+      (Buffer.byteLength(outcome.stdout) >= CAPTURE ||
+        (/^\s*\{/mu.test(stdout) && /"(?:decision|block)"\s*:/u.test(stdout)))
+    )
+      return {
+        allow: false,
+        text: "the hook's decision does not parse or was cut off, so the call is refused",
+      };
   }
   return {
     allow: true,
