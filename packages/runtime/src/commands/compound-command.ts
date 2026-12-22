@@ -300,13 +300,18 @@ function looseWords(
     const flush = () => {
       if (words.length > 0) {
         pieces.push(words);
-        const head = normalizePiece(words)[0];
+        const [head, ...args] = normalizePiece(words);
         if (head !== undefined && SHELLS.has(foldCase(basename(head))))
           for (const text of input) {
             spend(budget, text.length + 1);
             pieces.push([head, "-c", text]);
           }
-        if (strict && head !== undefined && opaque.has(head))
+        if (
+          strict &&
+          head !== undefined &&
+          opaque.size > 0 &&
+          (opaque.has(head) || (foldCase(basename(head)) === "git" && hidesGit(args, opaque)))
+        )
           pieces.push([UNRECOGNISED_WRAPPER, ...words]);
       }
       words = [];
@@ -457,6 +462,18 @@ function expands(seen: string): boolean {
   return (seen.match(/\{[^{}]*\}/gu) ?? []).some(
     (group) => group.includes(",") || group.includes(".."),
   );
+}
+
+/** Whether an unexpanded word could be git's subcommand, a global option or one of its options. */
+function hidesGit(args: readonly string[], opaque: ReadonlySet<string>): boolean {
+  const { rest } = gitArguments(args);
+  const subcommand = args.length - rest.length;
+  const end = args.indexOf("--", subcommand);
+  return args
+    .slice(0, end < 0 ? args.length : end)
+    .some(
+      (arg, i) => opaque.has(arg) && (i <= subcommand || /^(?:[-+]|\{(?:.*[{,])?[-+])/su.test(arg)),
+    );
 }
 
 /**
