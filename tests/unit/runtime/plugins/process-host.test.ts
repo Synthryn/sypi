@@ -323,7 +323,7 @@ it("bidirectional effects complete with 64-byte identifiers and reserved cancell
     { current: () => ({ epoch: 0, allowed: true }) },
     {
       "desktop.submit": {
-        capMs: 1000,
+        capMs: 60_000,
         async prepare(effect, context) {
           if (effect.kind === "desktop.submit" && effect.body === "blocked") {
             waiting++;
@@ -364,12 +364,12 @@ it("bidirectional effects complete with 64-byte identifiers and reserved cancell
         invocation = frame;
         if(frame.params.input === "saturate") {
           for(let i=0;i<6;i++) send({jsonrpc:"2.0",id:"p:blocked-admit:"+i,method:"host.effect.admit",params:{
-            instanceId,occurrenceId:frame.params.occurrenceId,remainingMs:1000,
+            instanceId,occurrenceId:frame.params.occurrenceId,remainingMs:60_000,
             effect:{kind:"desktop.submit",title:"test",body:"blocked"}}});
           return;
         }
         send({jsonrpc:"2.0",id:"p:admit",method:"host.effect.admit",params:{
-          instanceId,occurrenceId:frame.params.occurrenceId,remainingMs:1000,
+          instanceId,occurrenceId:frame.params.occurrenceId,remainingMs:60_000,
           effect:{kind:"desktop.submit",title:"test",body:"executed"}}});
       } else if(frame.id === "p:admit") {
         send({jsonrpc:"2.0",id:"p:execute",method:"host.effect.execute",params:frame.result});

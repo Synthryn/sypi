@@ -166,23 +166,29 @@ it("another profile or a changed configuration spawns a separate process; the ol
 }, 15_000);
 
 it("the last release stops the process after the idle window, and a reopen before it reuses it", async () => {
-  const f = setup(0.02); // 1.2 s, so the reopen below always lands inside the window
+  const f = setup(1);
   try {
     f.configure("a", "one");
     const [first, second] = [f.client(true), f.client(true)];
     await connect(first, "a");
     await connect(second, "a");
+    // The one-minute window passes only when this test moves the clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     await first.disconnect("a", "server");
     await second.disconnect("a", "server");
+    vi.advanceTimersByTime(59_000);
     expect(f.stopped).toEqual([]);
     const third = f.client(true);
     await connect(third, "a");
     expect(f.launches).toHaveLength(1);
     await third.disconnect("a", "server");
+    vi.advanceTimersByTime(60_000);
+    vi.useRealTimers();
     await vi.waitFor(() => expect(f.stopped).toHaveLength(1), { timeout: 3000 });
     await connect(third, "a");
     expect(f.launches).toHaveLength(2);
   } finally {
+    vi.useRealTimers();
     await f.close();
   }
 }, 15_000);
