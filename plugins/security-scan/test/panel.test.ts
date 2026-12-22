@@ -10,6 +10,7 @@ const report: Report = {
   truncated: false,
   extensions: {},
   skipped: 0,
+  longLines: 0,
 };
 const text = (nodes: Node[], id: string) =>
   nodes.find((n) => n.nodeId === id && n.kind === "text") as { text: string } | undefined;

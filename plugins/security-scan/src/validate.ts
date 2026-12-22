@@ -24,7 +24,7 @@ function current(base: string, path: string, config: Configuration): Current {
     const stat = lstatSync(full);
     if (!stat.isFile() || stat.size > config.maxFileBytes) return UNCHECKED;
     if (!realpathSync(full).startsWith(base + sep)) return UNCHECKED;
-    return scanText(path, readFileSync(full, "utf8"), config);
+    return scanText(path, readFileSync(full, "utf8"), config).findings;
   } catch {
     return undefined;
   }

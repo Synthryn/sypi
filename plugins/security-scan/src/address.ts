@@ -3,6 +3,7 @@ import { SEVERITIES, type Severity } from "./config.ts";
 import { countsLine } from "./report.ts";
 import { validationLine } from "./validate.ts";
 import { CODE_RULES, SECRET_RULES } from "./rules.ts";
+import { longLineNote } from "./scan.ts";
 import type { ScanStore, StoredFinding, StoredScan } from "./store.ts";
 
 /** A bad address, or one that names no stored scan. */
@@ -99,6 +100,7 @@ function coverage(scan: StoredScan): string {
     `categories: ${scan.categories.join(", ")} (${rules} rules)`,
     `files scanned: ${scan.scannedFiles} of at most ${settings.maxFiles}${scan.truncated ? "; the file limit stopped the scan, later files were not read" : ""}`,
     `skipped: ${scan.skipped} binary files or files over ${settings.maxFileBytes} bytes`,
+    ...(scan.longLines ? [longLineNote(scan.longLines)] : []),
     `ignored paths: ${settings.ignore.join(", ") || "(none)"}`,
     `lowest severity reported: ${settings.minSeverity}`,
     `random-looking strings: ${settings.entropyScan ? `reported above ${settings.entropyThreshold} bits per character` : "not reported"}`,
@@ -129,6 +131,7 @@ function report(scan: StoredScan): string {
     `Scanned ${scope(scan)} on ${scan.at}: ${scan.scannedFiles} files, ${total(scan)} findings (${counts(scan)}).`,
     ...(scan.truncated ? ["The file limit stopped the scan early."] : []),
     ...(scan.findingsCut ? ["More findings were made than are listed."] : []),
+    ...(scan.longLines ? [`${longLineNote(scan.longLines)}.`] : []),
     "",
     ...groups,
   ].join("\n");

@@ -1,5 +1,6 @@
 import { SEVERITIES } from "./config.ts";
 import { countsLine, type Report } from "./report.ts";
+import { longLineNote } from "./scan.ts";
 import type { Finding } from "./scan.ts";
 
 export type Node =
@@ -41,7 +42,7 @@ export function panelChildren(report: Report, notice: string, validation = ""): 
     {
       kind: "text",
       nodeId: "summary",
-      text: `${countsLine(report.counts)}  ·  ${report.scannedFiles} files scanned${report.truncated ? " (file limit reached)" : ""}`,
+      text: `${countsLine(report.counts)}  ·  ${report.scannedFiles} files scanned${report.truncated ? " (file limit reached)" : ""}${report.longLines > 0 ? `  ·  ${longLineNote(report.longLines)}` : ""}`,
     },
     ...(validation === ""
       ? []

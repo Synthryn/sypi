@@ -25,6 +25,8 @@ export interface StoredScan {
   readonly counts: Readonly<Record<Severity, number>>;
   readonly scannedFiles: number;
   readonly skipped: number;
+  /** Absent in scans stored before lines were counted. */
+  readonly longLines?: number;
   readonly extensions: Readonly<Record<string, number>>;
   /** The file limit stopped the scan early. */
   readonly truncated: boolean;
@@ -93,6 +95,7 @@ export class ScanStore {
       counts: report.counts,
       scannedFiles: report.scannedFiles,
       skipped: report.skipped,
+      longLines: report.longLines,
       extensions: report.extensions,
       truncated: report.truncated,
       findingsCut: report.findings.length > KEEP_FINDINGS,

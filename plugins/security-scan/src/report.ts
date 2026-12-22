@@ -1,5 +1,5 @@
 import { SEVERITIES, type Configuration, type Severity } from "./config.ts";
-import { rank, scanWorkspace, type Finding } from "./scan.ts";
+import { longLineNote, rank, scanWorkspace, type Finding } from "./scan.ts";
 import { clip } from "@synthryn/sypi/sdk/host";
 
 export const CATEGORIES = ["secrets", "code"] as const;
@@ -20,6 +20,7 @@ export interface Report {
   readonly truncated: boolean;
   readonly extensions: Readonly<Record<string, number>>;
   readonly skipped: number;
+  readonly longLines: number;
 }
 
 const order = (a: Finding, b: Finding) =>
@@ -48,6 +49,7 @@ export function run(
     truncated: scanned.truncated,
     extensions: scanned.extensions,
     skipped: scanned.skipped,
+    longLines: scanned.longLines,
   };
 }
 
@@ -75,7 +77,13 @@ export function card(report: Report): Record<string, unknown> {
   const build = () => ({
     language: "security",
     // The search card's count line is matches per file with a match; this says how much was read.
-    pattern: `${countsLine(report.counts)} · ${report.scannedFiles} files scanned`,
+    pattern: [
+      countsLine(report.counts),
+      `${report.scannedFiles} files scanned`,
+      longLineNote(report.longLines),
+    ]
+      .filter(Boolean)
+      .join(" · "),
     count: report.findings.length,
     files: new Set(report.findings.map((f) => f.path)).size,
     truncated: report.truncated || matches.length < report.findings.length,

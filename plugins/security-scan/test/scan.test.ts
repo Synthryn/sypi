@@ -160,3 +160,11 @@ describe("settings and the card", () => {
     expect(Buffer.byteLength(JSON.stringify(card(report)))).toBeLessThan(50000);
   });
 });
+
+describe("long lines", () => {
+  it("counts the lines it did not match and says so on the card", () => {
+    const { report } = scan({}, {}, { "long.js": `eval(x);${" ".repeat(4000)}\neval(x);` });
+    expect(report.longLines).toBe(1);
+    expect(card(report)["pattern"]).toContain("1 lines over 4000 characters not scanned");
+  });
+});

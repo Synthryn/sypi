@@ -33,6 +33,8 @@ export interface Scanned {
   readonly extensions: Readonly<Record<string, number>>;
   /** Files passed over because they are binary or larger than the size limit. */
   readonly skipped: number;
+  /** Lines of the files read that are too long to be matched. */
+  readonly longLines: number;
 }
 
 /** Files whose long random strings are hashes, not secrets. */
@@ -117,14 +119,23 @@ function scanLine(
     }));
 }
 
-/** Findings in one file's text. */
-export function scanText(path: string, text: string, config: Configuration): Finding[] {
+/** What was not matched, for the reports; empty when every line was. */
+export const longLineNote = (count: number): string =>
+  count > 0 ? `${count} lines over ${MAX_LINE} characters not scanned` : "";
+
+/** Findings in one file's text, and how many of its lines were too long to match. */
+export function scanText(
+  path: string,
+  text: string,
+  config: Configuration,
+): { readonly findings: Finding[]; readonly longLines: number } {
   const extension = extensionOf(path);
-  const out: Finding[] = [];
-  const lines = text.split("\n");
-  for (const [index, line] of lines.entries())
-    if (line.length <= MAX_LINE) out.push(...scanLine(line, path, index + 1, extension, config));
-  return out;
+  const findings: Finding[] = [];
+  let longLines = 0;
+  for (const [index, line] of text.split("\n").entries())
+    if (line.length > MAX_LINE) longLines += 1;
+    else findings.push(...scanLine(line, path, index + 1, extension, config));
+  return { findings, longLines };
 }
 
 const isBinary = (path: string): boolean => {
@@ -156,6 +167,7 @@ export function scanWorkspace(
   const findings: Finding[] = [];
   let files = 0;
   let skipped = 0;
+  let longLines = 0;
   const extensions: Record<string, number> = {};
   const stopped = { limit: false };
   /** Reads one file; false once the file limit stops the scan. */
@@ -172,7 +184,9 @@ export function scanWorkspace(
     const rel = relative(base, full).split(sep).join("/");
     const extension = extensionOf(rel);
     extensions[extension] = (extensions[extension] ?? 0) + 1;
-    findings.push(...scanText(rel, readFileSync(full, "utf8"), config));
+    const scanned = scanText(rel, readFileSync(full, "utf8"), config);
+    findings.push(...scanned.findings);
+    longLines += scanned.longLines;
     return true;
   };
   // A file as the scan root is scanned itself, whatever the ignore list says about its name.
@@ -192,5 +206,5 @@ export function scanWorkspace(
       else if (entry.isFile() && !visit(full)) break;
     }
   }
-  return { findings, files, truncated: stopped.limit, extensions, skipped };
+  return { findings, files, truncated: stopped.limit, extensions, skipped, longLines };
 }
