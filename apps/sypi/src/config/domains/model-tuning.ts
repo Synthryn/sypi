@@ -328,6 +328,7 @@ export interface ModelTuningConfig {
   readonly effortAutoCeiling: EffortLevel;
   readonly effortAutoTimeoutMs: number;
   readonly effortBudgets: Readonly<Partial<Record<EffortLevel, number>>>;
+  readonly fastCommand: boolean;
   /** What the runtime lays over model requests; nothing set sends nothing. */
   readonly requestTuning: RequestTuning;
 }
@@ -361,6 +362,7 @@ export function modelTuningConfig(get: ReadSetting): ModelTuningConfig {
     effortAutoCeiling: get(effortAutoCeiling),
     effortAutoTimeoutMs: get(effortAutoTimeout),
     effortBudgets: get(effortBudgets),
+    fastCommand: get(fastCommand),
     requestTuning: {
       sampling,
       ...(variant === "none" ? {} : { openrouterVariant: variant }),
