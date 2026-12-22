@@ -948,6 +948,16 @@ export class McpConnectionRuntime {
     await this.#teardown(connection);
   }
 
+  /** Ends the profile's stdio processes, shared or idle ones too; none restarts by itself. */
+  stopStdio(profileId: string): void {
+    const held = new Set([...this.#connections.values(), ...this.#released.values()]);
+    for (const item of held) {
+      if (item.profileId !== profileId || item.transport.kind !== "stdio") continue;
+      this.#parked.delete(key(profileId, item.serverId));
+      void this.#teardown(item).catch(() => {});
+    }
+  }
+
   async #teardown(connection: Connection): Promise<void> {
     connection.shared?.drop(connection);
     clearTimeout(connection.idleTimer);

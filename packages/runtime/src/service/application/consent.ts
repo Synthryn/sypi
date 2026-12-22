@@ -152,6 +152,8 @@ export async function installConsent(ctx: RuntimeContext): Promise<void> {
       for (const entry of ctx.approvalRecords.values()) {
         if (!entry.receipt && entry.execution.profileId === profileId) entry.settle("denied");
       }
+      // No time limit ends a stdio server started under a grant, so revoking one stops them.
+      for (const mcp of ctx.folderMcp.values()) mcp.stopStdio(profileId);
     },
   });
   ctx.grantService = grantService;

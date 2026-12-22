@@ -117,6 +117,26 @@ it("two clients with the same profile and configuration spawn one process", asyn
   }
 }, 10_000);
 
+it("revocation stops the profile's stdio process even while another client holds it", async () => {
+  const f = setup();
+  try {
+    f.configure("a", "one");
+    f.configure("b", "one");
+    const [first, second] = [f.client(true), f.client(true)];
+    await connect(first, "a");
+    await connect(second, "a");
+    await connect(first, "b");
+    first.stopStdio("a");
+    await vi.waitFor(() => expect(f.stopped).toEqual([expect.stringMatching(/^a:/)]));
+    expect(first.status("a")[0]?.status).toBe("disconnected");
+    expect(first.status("b")[0]?.status).toBe("connected");
+    await connect(first, "a");
+    expect(f.launches).toHaveLength(3);
+  } finally {
+    await f.close();
+  }
+}, 10_000);
+
 it("another profile or a changed configuration spawns a separate process; the old one drains", async () => {
   const f = setup();
   try {
