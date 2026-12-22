@@ -27,8 +27,11 @@ it("private summaries page stable identities with current exact admission metada
     return scope;
   };
   try {
-    for (let index = 0; index < 65; index++)
-      await save(`saved-${index.toString().padStart(2, "0")}`, index !== 1);
+    await Promise.all(
+      Array.from({ length: 65 }, (_, index) =>
+        save(`saved-${index.toString().padStart(2, "0")}`, index !== 1),
+      ),
+    );
     const first = await f.peer.pageRecordedSummaries?.();
     expect(first).toMatchObject({ metadataTiming: "current-records", truncated: true });
     expect(first?.summaries).toHaveLength(64);

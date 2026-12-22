@@ -22,6 +22,7 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
+import { MAX_PROJECTION_ENTRIES } from "../../../../packages/protocol/src/event-contract.ts";
 import { object } from "../../../helpers/service-provider-rpc.ts";
 
 interface Deferred<T> {
@@ -244,6 +245,26 @@ async function fixture() {
       expectedVersion: entry["version"],
     });
   }
+  /** Queues and removes each message behind a held turn; returns the first receipt. */
+  async function retire(client: PrivateLocalConnection, ids: readonly string[]) {
+    const { selectionRevision } = await rpc(client, "client.runtime.open");
+    let first: ControlObject | undefined;
+    for (const sequenceId of ids) {
+      const admitted = await rpc(client, "client.session.submit", {
+        sequenceId,
+        payload: { text: sequenceId },
+        selectionRevision,
+      });
+      const receipt = object(admitted["receipt"]);
+      first ??= receipt;
+      const { version } = await rpc(client, "client.queue.read", { scope: receipt["scope"] });
+      await rpc(client, "client.queue.remove", {
+        scope: receipt["scope"],
+        expectedVersion: version as string,
+      });
+    }
+    return first;
+  }
   async function reopen(commandPolicyConfigured = false) {
     for (const client of clients) await client.close();
     for (const gate of gates) gate?.resolve();
@@ -270,6 +291,7 @@ async function fixture() {
     stop,
     row: queueRow,
     remove,
+    retire,
     reopen,
     rebindAccount(accountId: string) {
       provider = { ...provider, selection: { ...provider.selection, accountId } };
@@ -283,7 +305,47 @@ async function fixture() {
   };
 }
 
+// The runtime keeps this many retired rows in a snapshot.
+const RETIRED_ROWS = 64;
+const removals = (count: number) => Array.from({ length: count }, (_, index) => `removed-${index}`);
+
 it("queue snapshots bound retired rows without dropping pending work or replay identity", async () => {
+  const f = await fixture();
+  const gate = f.hold(0);
+  try {
+    const client = await f.connect("bounded");
+    await f.submit(client, "running");
+    await gate.started;
+    await f.submit(client, "pending");
+    const firstReceipt = await f.retire(client, removals(RETIRED_ROWS + 1));
+    const snapshot = await f.rpc(client, "client.queue.snapshot");
+    const visible = rows(snapshot);
+    expect(visible.map((row) => object(row["scope"])["submissionId"])).toEqual([
+      "running",
+      "pending",
+      ...removals(RETIRED_ROWS + 1).slice(1),
+    ]);
+    const replay = await f.rpc(client, "client.queue.follow", { epoch: "expired", cursor: "0" });
+    expect(replay["status"]).toBe("resync-required");
+    expect(rows(object(replay["snapshot"]))).toEqual(visible);
+    expect(await f.submit(client, "removed-0")).toEqual(firstReceipt);
+    expect(f.requests).toHaveLength(1);
+    const originalScope = firstReceipt?.["scope"];
+    expect(await f.rpc(client, "client.queue.read", { scope: originalScope })).toMatchObject({
+      state: "removed",
+    });
+    await f.reopen();
+    const reopened = await f.connect("bounded");
+    expect(await f.rpc(reopened, "client.queue.read", { scope: originalScope })).toMatchObject({
+      state: "removed",
+    });
+  } finally {
+    await f.close();
+  }
+  // Dozens of submit-and-remove round trips against a real runtime outlast the default timeout.
+}, 20_000);
+
+it("a follower behind the retired rows still learns that the running turn completed", async () => {
   const f = await fixture();
   const gate = f.hold(0);
   const pendingGate = f.hold(1);
@@ -292,38 +354,15 @@ it("queue snapshots bound retired rows without dropping pending work or replay i
     await f.submit(client, "running");
     await gate.started;
     await f.submit(client, "pending");
-    let firstReceipt: ControlObject | undefined;
-    for (let index = 0; index < 66; index++) {
-      const receipt = await f.submit(client, `removed-${index}`);
-      if (index === 0) firstReceipt = receipt;
-      await f.remove(client, `removed-${index}`);
-    }
     const snapshot = await f.rpc(client, "client.queue.snapshot");
-    const visible = rows(snapshot);
-    expect(visible).toHaveLength(66);
-    expect(visible.map((row) => object(row["scope"])["submissionId"])).toEqual([
-      "running",
-      "pending",
-      ...Array.from({ length: 64 }, (_, index) => `removed-${index + 2}`),
-    ]);
-    const replay = await f.rpc(client, "client.queue.follow", { epoch: "expired", cursor: "0" });
-    expect(replay["status"]).toBe("resync-required");
-    expect(rows(object(replay["snapshot"]))).toEqual(visible);
-    expect(await f.submit(client, "removed-0")).toEqual(firstReceipt);
-    expect(f.requests).toHaveLength(1);
     gate.release();
     await pendingGate.started;
-    const latestTerminal = await f.rpc(client, "client.queue.snapshot");
-    expect(rows(latestTerminal)).toContainEqual(
-      expect.objectContaining({
-        scope: expect.objectContaining({ submissionId: "running" }),
-        state: "completed",
-      }),
-    );
-    for (let index = 0; index < 65; index++) {
-      await f.submit(client, `late-removed-${index}`);
-      await f.remove(client, `late-removed-${index}`);
-    }
+    const completed = expect.objectContaining({
+      scope: expect.objectContaining({ submissionId: "running" }),
+      state: "completed",
+    });
+    expect(rows(await f.rpc(client, "client.queue.snapshot"))).toContainEqual(completed);
+    await f.retire(client, removals(RETIRED_ROWS));
     const reconciled = await f.rpc(client, "client.queue.follow", {
       epoch: snapshot["epoch"],
       cursor: "0",
@@ -337,25 +376,11 @@ it("queue snapshots bound retired rows without dropping pending work or replay i
     const peer = createRemoteProfilePeer(client);
     if (!peer.followQueue) throw new Error("queue following unavailable");
     const caughtUp = await peer.followQueue(privateRuntimeQueue({ ...snapshot, cursor: "0" }));
-    expect(caughtUp.rows).toContainEqual(
-      expect.objectContaining({
-        scope: expect.objectContaining({ submissionId: "running" }),
-        state: "completed",
-      }),
-    );
-    const originalScope = firstReceipt?.["scope"];
-    expect(await f.rpc(client, "client.queue.read", { scope: originalScope })).toMatchObject({
-      state: "removed",
-    });
-    await f.reopen();
-    const reopened = await f.connect("bounded");
-    expect(await f.rpc(reopened, "client.queue.read", { scope: originalScope })).toMatchObject({
-      state: "removed",
-    });
+    expect(caughtUp.rows).toContainEqual(completed);
   } finally {
     await f.close();
   }
-  // Hundreds of submit-and-remove round trips against a real runtime outlast the default timeout.
+  // Dozens of submit-and-remove round trips against a real runtime outlast the default timeout.
 }, 20_000);
 
 it.each([0, 2])(
@@ -1002,17 +1027,26 @@ it("full lifecycle capacity refuses before commit and removal permits another ad
     const a = await f.connect("a");
     await f.submit(a, "running");
     await held.started;
-    for (let index = 0; index < 127; index++) await f.submit(a, `queued-${index}`);
-    const selected = await f.rpc(a, "client.runtime.open");
-    const intent = {
-      sequenceId: "overflow",
-      payload: { text: "overflow" },
-      selectionRevision: selected["selectionRevision"],
-    };
+    const { selectionRevision } = await f.rpc(a, "client.runtime.open");
+    // Batches stay under the client's cap on requests in flight.
+    for (let first = 0; first < MAX_PROJECTION_ENTRIES - 1; first += 32) {
+      const batch = Math.min(32, MAX_PROJECTION_ENTRIES - 1 - first);
+      await Promise.all(
+        Array.from({ length: batch }, async (_, index) => {
+          const admitted = await f.rpc(a, "client.session.submit", {
+            sequenceId: `queued-${first + index}`,
+            payload: { text: `queued-${first + index}` },
+            selectionRevision,
+          });
+          expect(admitted["status"]).toBe("admitted");
+        }),
+      );
+    }
+    const intent = { sequenceId: "overflow", payload: { text: "overflow" }, selectionRevision };
     expect(await f.raw(a, "client.session.submit", intent)).toMatchObject({
       error: { code: -32006 },
     });
-    expect(rows(await f.rpc(a, "client.queue.snapshot"))).toHaveLength(128);
+    expect(rows(await f.rpc(a, "client.queue.snapshot"))).toHaveLength(MAX_PROJECTION_ENTRIES);
     await f.remove(a, "queued-0");
     expect(await f.rpc(a, "client.session.submit", intent)).toMatchObject({ status: "admitted" });
     expect((await f.row(a, "overflow"))["state"]).toBe("queued");
@@ -1022,7 +1056,7 @@ it("full lifecycle capacity refuses before commit and removal permits another ad
   } finally {
     await f.close();
   }
-  // 128 real round trips, each persisting a row, outlast the default timeout.
+  // 128 admissions, each persisting a row, outlast the default timeout.
 }, 20_000);
 
 it("a stop holds only its own session's queue: a new session sends, and resume releases only that session", async () => {

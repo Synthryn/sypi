@@ -24,8 +24,9 @@ import {
   result as rpcResult,
 } from "../../../helpers/service-provider-rpc.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import { MAX_JOURNAL_DISCOVERY_RESULTS } from "../../../../packages/runtime/src/storage/journal/types.ts";
 
-// 65 profiles with one recorded run each cross the 64-entry page, which outlasts the default timeout.
 it("private recorded-session pages preserve scope without replay", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-session-catalog-"));
   const stateDirectory = join(directory, "state");
@@ -85,36 +86,44 @@ it("private recorded-session pages preserve scope without replay", async () => {
       nextCursor: null,
       truncated: false,
     });
-    const profiles: string[] = [];
-    for (let index = 0; index < 65; index++) {
-      const created = await peer.createProfile(`Recorded ${index}`);
-      if (created.status !== "created") throw new Error("profile was not created");
-      profiles.push(created.profile.id);
-      // New profiles do not inherit a credential binding; bind before submitting.
-      rpcResult(
-        await rpc(user, "client.profile.authReferences.select", {
-          profileId: created.profile.id,
-          credentialReference: "offline-account",
-          modelReference: "offline-binding",
-        }),
+    const opened = (await peer.openWorkspace()).runtime;
+    const terminal = notification(user, "runtime.session.terminal");
+    const submitted = await rpc(user, "client.session.submit", {
+      sequenceId: "recorded-run",
+      payload: { text: "Record this response." },
+      selectionRevision: (rpcResult(await rpc(user, "client.runtime.open", {})) as ControlObject)[
+        "selectionRevision"
+      ],
+    });
+    expect(submitted.kind === "response" && "result" in submitted).toBe(true);
+    expect(object((await terminal).params)["status"]).toBe("completed");
+    // One session more than a page: the rest are saved directly, since only the first is run.
+    const seeded = Array.from(
+      { length: MAX_JOURNAL_DISCOVERY_RESULTS },
+      (_, index) => `recorded-${index}`,
+    );
+    const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+    try {
+      await Promise.all(
+        seeded.map((sessionId) =>
+          journal.admit({
+            scope: {
+              identity: { ...opened.projection.identity, sessionId },
+              clientId: "private-user",
+              submissionId: sessionId,
+            },
+            payload: { text: "Saved request." },
+          }),
+        ),
       );
-      rpcResult(await rpc(user, "client.profile.save", { profileId: created.profile.id }));
-      await peer.selectProfile(created.profile.id);
-      const terminal = notification(user, "runtime.session.terminal");
-      const submitted = await rpc(user, "client.session.submit", {
-        sequenceId: `recorded-${index}`,
-        payload: { text: "Record this response." },
-        selectionRevision: (rpcResult(await rpc(user, "client.runtime.open", {})) as ControlObject)[
-          "selectionRevision"
-        ],
-      });
-      expect(submitted.kind === "response" && "result" in submitted).toBe(true);
-      expect(object((await terminal).params)["status"]).toBe("completed");
+    } finally {
+      await journal.close();
     }
+    const sessions = [opened.session.id, ...seeded];
     const unrecorded = await peer.createProfile("Not admitted");
     if (unrecorded.status !== "created") throw new Error("profile was not created");
     const profilesBefore = peer.listProfiles();
-    expect(calls).toBe(65);
+    expect(calls).toBe(1);
     for (const principal of ["model", "plugin"] as const) {
       const denied = await rpc(await connect(principal), "client.session.recorded.page", {});
       expect(denied.kind === "response" && "error" in denied && denied.error.code).toBe(-32001);
@@ -123,7 +132,7 @@ it("private recorded-session pages preserve scope without replay", async () => {
       { runtimeId: "other" },
       { historyId: "other" },
       { clientId: "other" },
-      { sessionId: profiles[0] ?? "other" },
+      { sessionId: sessions[0] ?? "other" },
       { cursor: "" },
       { cursor: 1 },
     ];
@@ -134,7 +143,7 @@ it("private recorded-session pages preserve scope without replay", async () => {
     const invalid = await rpc(user, "client.session.recorded.page", { cursor: "invalid" });
     expect(invalid.kind === "response" && "error" in invalid).toBe(true);
     const first = await peer.pageRecordedSessions();
-    expect(first.sessions).toHaveLength(64);
+    expect(first.sessions).toHaveLength(MAX_JOURNAL_DISCOVERY_RESULTS);
     expect(first.truncated).toBe(true);
     if (!first.nextCursor) throw new Error("missing continuation");
     const second = await peer.pageRecordedSessions(first.nextCursor);
@@ -144,13 +153,13 @@ it("private recorded-session pages preserve scope without replay", async () => {
     expect(second.truncated).toBe(false);
     const identities = [...first.sessions, ...second.sessions];
     expect(identities.map((identity) => identity.sessionId).toSorted()).toEqual(
-      profiles.toSorted(),
+      sessions.toSorted(),
     );
     expect(new Set(identities.map((identity) => identity.runtimeId)).size).toBe(1);
     expect(new Set(identities.map((identity) => identity.historyId)).size).toBe(1);
     expect(await peer.pageRecordedSessions()).toEqual(first);
     expect(peer.listProfiles()).toEqual(profilesBefore);
-    expect(calls).toBe(65);
+    expect(calls).toBe(1);
 
     const identity = first.sessions[0];
     if (!identity) throw new Error("missing permitted identity");
@@ -158,7 +167,9 @@ it("private recorded-session pages preserve scope without replay", async () => {
       { sessions: [], nextCursor: null, truncated: false, output: "private" },
       { sessions: [], nextCursor: "cursor", truncated: false },
       {
-        sessions: Array.from({ length: 65 }, () => ({ ...identity })),
+        sessions: Array.from({ length: MAX_JOURNAL_DISCOVERY_RESULTS + 1 }, () => ({
+          ...identity,
+        })),
         nextCursor: null,
         truncated: false,
       },
@@ -188,7 +199,7 @@ it("private recorded-session pages preserve scope without replay", async () => {
     await application.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 15000);
+});
 
 it("private user session metadata cannot be changed by model or plugin principals", async () => {
   const f = await recordedServiceFixture("session-metadata", "client.session.metadata.update");

@@ -1,5 +1,5 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
-import { object } from "../../../helpers/service-provider-rpc.ts";
+import { notification, object } from "../../../helpers/service-provider-rpc.ts";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -299,31 +299,18 @@ function result(value: ReturnType<typeof parseRpcEnvelope>): ControlObject {
   if (value.kind !== "response" || "error" in value) throw new Error("request failed");
   return object(value.result);
 }
-function waitNotice(connection: PrivateLocalConnection, method: string): Promise<ControlObject> {
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      unsubscribe();
-      reject(new Error(`missing ${method}`));
-    }, 2500);
-    const unsubscribe = connection.onFrame((frame) => {
-      const notice = parseRpcEnvelope(frame);
-      if (notice.kind === "notification" && notice.method === method) {
-        clearTimeout(timeout);
-        unsubscribe();
-        resolve(object(notice.params));
-      }
-    });
-  });
-}
+const notified = async (connection: PrivateLocalConnection, method: string) =>
+  object((await notification(connection, method)).params);
 
-it("trusted usage readback binds all native request receipts without replay", async () => {
-  for (const providerKind of [
-    "responses",
-    "messages",
-    "generate-content",
-    "bedrock-converse",
-    "chat-completions",
-  ] as const) {
+it.each([
+  "responses",
+  "messages",
+  "generate-content",
+  "bedrock-converse",
+  "chat-completions",
+] as const)(
+  "trusted usage readback binds all native request receipts without replay (%s)",
+  async (providerKind) => {
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), `sypi-usage-${providerKind}-`));
     const stateDirectory = join(temporary, "state"),
       workspaceDirectory = join(temporary, "workspace");
@@ -403,11 +390,9 @@ it("trusted usage readback binds all native request receipts without replay", as
         status: "unknown",
         calls: [],
       });
-      const usagePromise = waitNotice(user, "runtime.session.usage"),
-        terminalPromise = waitNotice(user, "runtime.session.terminal"),
-        approvalPromise = waitNotice(user, "runtime.approval.pending");
-      for (const notice of [usagePromise, terminalPromise, approvalPromise])
-        void notice.catch(() => undefined);
+      const usagePromise = notified(user, "runtime.session.usage"),
+        terminalPromise = notified(user, "runtime.session.terminal"),
+        approvalPromise = notified(user, "runtime.approval.pending");
       const submitPromise = rpc(user, "client.session.submit", {
         sequenceId: submissionId,
         payload: { text: "Read then edit the permitted note." },
@@ -487,8 +472,9 @@ it("trusted usage readback binds all native request receipts without replay", as
       await application?.close();
       rmSync(temporary, { recursive: true, force: true });
     }
-  }
-}, 20_000);
+  },
+  20_000,
+);
 
 it("saved usage and history reopen across client instances of the same user", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-saved-owner-"));
@@ -527,8 +513,7 @@ it("saved usage and history reopen across client instances of the same user", as
       const opened = result(await rpc(client, "client.runtime.open", {}));
       profileId = object(opened["profile"])["id"] as string;
       sessionId = object(opened["session"])["id"] as string;
-      const terminal = waitNotice(client, "runtime.session.terminal");
-      void terminal.catch(() => undefined);
+      const terminal = notified(client, "runtime.session.terminal");
       expect(
         result(
           await rpc(client, "client.session.submit", {
