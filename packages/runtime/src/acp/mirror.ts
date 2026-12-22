@@ -75,6 +75,8 @@ export class ActionMirror {
   readonly #sink: MirrorSink;
   readonly #terminals: (id: string) => string | undefined;
   readonly #cards = new Map<string, ActionCard>();
+  /** The kind each tool call was announced with: a later permission request may leave it out. */
+  readonly #kinds = new Map<string, string>();
   /** Diffs the permission requests carried, by `tool:target`, waiting for an execution frame. */
   readonly #echoed = new Map<string, ActionDiff>();
 
@@ -106,8 +108,13 @@ export class ActionMirror {
     return path === undefined ? "" : this.#shown(path);
   }
 
+  kindOf(toolCallId: string): string | undefined {
+    return this.#kinds.get(toolCallId);
+  }
+
   /** A `tool_call` or `tool_call_update` frame of the running prompt. */
   frame(frame: AcpToolFrame): void {
+    if (frame.kind !== undefined) this.#kinds.set(frame.toolCallId, frame.kind);
     const previous = this.#cards.get(frame.toolCallId);
     if (previous && previous.status !== "running") return;
     const tool = this.#toolOf(frame, previous);

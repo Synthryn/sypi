@@ -144,7 +144,7 @@ describe("a turn on the provider's own agent", () => {
     });
     box.agent.closeAll();
     expect(turn.status === "completed" && turn.text.includes('"optionId":"no"')).toBe(true);
-    expect(asked[0]).toMatchObject({ argv: ["execute", "rm -rf build"] });
+    expect(asked[0]).toMatchObject({ argv: ["-c", "rm -rf build"] });
     expect((await box.journal.readSubmission(box.admitted.admission.scope))?.effects).toEqual([]);
   });
 

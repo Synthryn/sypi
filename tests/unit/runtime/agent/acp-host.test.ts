@@ -1,6 +1,15 @@
-import { describe, expect, it } from "vitest";
-import type { ActionMirror } from "../../../../packages/runtime/src/acp/mirror.ts";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { ActionMirror } from "../../../../packages/runtime/src/acp/mirror.ts";
+import type { AcpToolFrame } from "../../../../packages/runtime/src/acp/frames.ts";
 import type { ManagedFileToolPort } from "../../../../packages/runtime/src/tools/managed-files/types.ts";
+import type { CommandToolCall } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
+import {
+  commandSafety,
+  setCommandSafety,
+} from "../../../../packages/runtime/src/sessions/command-policy.ts";
 import { createAcpHost } from "../../../../packages/runtime/src/agent/acp-host.ts";
 
 describe("the agent's file paths", () => {
@@ -33,5 +42,102 @@ describe("the agent's file paths", () => {
     ]);
     await host.writeText({ path: "src/a.ts", content: "hi" });
     expect(paths.at(-1)).toBe("src/a.ts");
+  });
+});
+
+const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sypi-acp-")));
+mkdirSync(join(workspace, "sub"));
+symlinkSync(tmpdir(), join(workspace, "out"));
+afterAll(() => rmSync(workspace, { recursive: true, force: true }));
+
+/**
+ * The command call the person is asked about when the agent wants to run something with `rawInput`,
+ * after announcing the call as `announced`.
+ */
+async function asked(
+  rawInput: unknown,
+  frame: Partial<AcpToolFrame> = { kind: "execute" },
+  announced?: string,
+): Promise<CommandToolCall> {
+  const mirror = new ActionMirror(
+    workspace,
+    { started: () => {}, settled: () => {} },
+    () => undefined,
+  );
+  const base = { toolCallId: "p", content: [], locations: [] };
+  if (announced !== undefined) mirror.frame({ ...base, kind: announced });
+  const calls: CommandToolCall[] = [];
+  const host = createAcpHost({
+    cwd: workspace,
+    executable: process.execPath,
+    tools: {} as ManagedFileToolPort,
+    commands: {
+      execute: () => Promise.reject(new Error("the agent runs its own commands")),
+      decide: ({ call }) => Promise.resolve(calls.push(call) > 0),
+    },
+    mirror,
+  });
+  await host.permission(
+    { ...base, title: "Run the cleanup", ...frame, rawInput },
+    new AbortController().signal,
+  );
+  const [call] = calls;
+  if (call === undefined) throw new Error("nobody was asked");
+  return call;
+}
+
+const verdict = (call: CommandToolCall) => commandSafety({ ...call, cwd: process.cwd() });
+
+describe("a command the agent asks to run", () => {
+  it("is judged by the safety rules as the shell command it is", async () => {
+    setCommandSafety({ deny: ["git push"] });
+    try {
+      expect(verdict(await asked({ command: "npm test && git push" })).refusal).toContain(
+        "git push",
+      );
+      expect(verdict(await asked({ command: "rm -rf /" })).critical).toBeDefined();
+      expect(verdict(await asked({ command: "ls" }))).toEqual({});
+    } finally {
+      setCommandSafety({ deny: [] });
+    }
+  });
+
+  it("always goes to a person, with the agent's title, when it cannot be read", async () => {
+    for (const rawInput of [
+      undefined,
+      { command: ["rm", "-rf", "/"] },
+      { command: " " },
+      { command: "rm", args: ["-rf", "/"] },
+      { command: "ls", cmd: "rm -rf /" },
+      { command: "ls", cwd: "/" },
+      { command: "ls", cwd: "out" },
+      { command: "ls", cwd: "missing" },
+    ]) {
+      const call = await asked(rawInput);
+      expect(call.argv).toContain("Run the cleanup");
+      expect(verdict(call).critical).toBeDefined();
+    }
+  });
+});
+
+describe("a command request with an unusual shape", () => {
+  it("is still a shell command when the request leaves out or misnames its kind", async () => {
+    for (const call of [
+      await asked({ command: "git push" }, {}),
+      await asked({ cmd: "git push" }, { kind: "other" }),
+    ])
+      expect(call.argv).toEqual(["-c", "git push"]);
+  });
+
+  it("takes a missing kind from the tool call announced under the same id", async () => {
+    const call = await asked(undefined, {}, "execute");
+    expect(call.argv).toContain("Run the cleanup");
+    expect(verdict(call).critical).toBeDefined();
+  });
+
+  it("is asked about in the folder it names inside the workspace", async () => {
+    expect((await asked({ command: "ls", cwd: "sub" })).cwd).toBe(join(workspace, "sub"));
+    expect((await asked({ command: "ls", cmd: "ls", cwd: workspace })).cwd).toBe(workspace);
+    expect((await asked({ command: "ls" })).cwd).toBe(".");
   });
 });

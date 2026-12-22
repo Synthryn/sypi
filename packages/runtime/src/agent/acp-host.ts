@@ -4,6 +4,8 @@ import type { AcpHost, AcpTerminalResult } from "../acp/connection.ts";
 import { AGENT_REQUEST_ID, type AcpToolFrame } from "../acp/frames.ts";
 import { RpcError, INVALID_PARAMS } from "../acp/rpc.ts";
 import type { ActionMirror } from "../acp/mirror.ts";
+import { UNREADABLE_COMMAND } from "../commands/critical-command.ts";
+import { relativeWithin } from "../sessions/command-policy.ts";
 import type { ManagedFileToolPort } from "../tools/managed-files/types.ts";
 import type { CommandToolExecutor } from "./file-tool-prepare.ts";
 
@@ -42,6 +44,42 @@ function resolveProgram(command: string, cwd: string, env: NodeJS.ProcessEnv): s
   return undefined;
 }
 
+/** The folder a request names, when it is a directory of the workspace. */
+function folderInside(cwd: string, folder: unknown): string | undefined {
+  if (typeof folder !== "string") return undefined;
+  try {
+    const real = realpathSync(resolve(cwd, folder));
+    return statSync(real).isDirectory() && relativeWithin(realpathSync(cwd), real)
+      ? real
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The shell command a request names, as the arguments and folder of `sh`, so the safety rules judge
+ * what will run. One that cannot be read is marked so a person is asked every time, by its title.
+ */
+function shellCall(
+  raw: Record<string, unknown> | undefined,
+  title: string,
+  workspace: string,
+): { argv: string[]; cwd: string } {
+  const command = raw?.["command"];
+  const cmd = raw?.["cmd"];
+  const line = command ?? cmd;
+  const cwd = raw?.["cwd"] === undefined ? "." : folderInside(workspace, raw["cwd"]);
+  // Two lines that differ, or separate `args`, leave it open what would really run.
+  return cwd !== undefined &&
+    typeof line === "string" &&
+    line.trim() !== "" &&
+    (cmd === undefined || cmd === line) &&
+    raw?.["args"] === undefined
+    ? { argv: ["-c", line], cwd }
+    : { argv: ["-c", UNREADABLE_COMMAND, title], cwd: cwd ?? "." };
+}
+
 function clip(text: string): { text: string; truncated: boolean } {
   const bytes = Buffer.from(text);
   return bytes.byteLength <= MAX_OUTPUT_BYTES
@@ -70,23 +108,24 @@ export function createAcpHost(input: {
     async permission(frame: AcpToolFrame, signal: AbortSignal): Promise<boolean> {
       mirror.echo(frame);
       if (commands?.decide === undefined || signal.aborted) return false;
-      const kind = frame.kind ?? "other";
+      const kind = frame.kind ?? mirror.kindOf(frame.toolCallId) ?? "other";
       const raw = frame.rawInput as Record<string, unknown> | undefined;
       const target =
-        typeof raw?.["command"] === "string"
-          ? raw["command"]
-          : (frame.locations[0]?.path ??
-            frame.content.find((item) => item.type === "diff")?.path ??
-            "");
+        frame.locations[0]?.path ?? frame.content.find((item) => item.type === "diff")?.path ?? "";
       const title = frame.title ?? kind;
+      // `kind` is optional and the agent's own word: a request that names a command is judged as one.
+      const shell =
+        kind === "execute" || raw?.["command"] !== undefined || raw?.["cmd"] !== undefined
+          ? shellCall(raw, title, cwd)
+          : undefined;
       return commands.decide({
         call: {
           kind: "command",
           callId: next("acp-permission"),
-          executable: input.executable,
-          // What the person is asked about: the kind of action and what it touches.
-          argv: [kind, ...(target === "" ? [] : [target])],
-          cwd: ".",
+          executable: shell === undefined ? input.executable : "/bin/sh",
+          // What the person is asked about: the shell command, or the kind of action and what it touches.
+          argv: shell?.argv ?? [kind, ...(target === "" ? [] : [target])],
+          cwd: shell?.cwd ?? ".",
           why: `The agent asks to: ${title}`,
         },
         requestId: AGENT_REQUEST_ID,
