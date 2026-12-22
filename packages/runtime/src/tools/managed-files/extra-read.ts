@@ -4,7 +4,7 @@ import { extname, resolve } from "node:path";
 import type { ControlObject } from "../../../../protocol/src/session-contract.ts";
 import { directoryTree } from "../directory-tree.ts";
 import { globWorkspace, type GlobInput } from "../glob.ts";
-import { imageMaxBytes, imageMimeType, imageMatchesType } from "../image-read.ts";
+import { imageMaxBytes, imageMimeType, imageMatchesType } from "../image-types.ts";
 import { splitSelectors, type RangePart } from "../../../../protocol/src/meta-address.ts";
 import { PdfError } from "../pdf/pdf.ts";
 import { readPdf } from "../pdf/read.ts";

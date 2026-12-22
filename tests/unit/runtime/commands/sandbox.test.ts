@@ -240,8 +240,9 @@ it.runIf(available)(
       expect(ok.exitCode).toBe(0);
       expect((await sh(root, hookAttack(".git"))).exitCode).not.toBe(0);
       expect(existsSync(join(root, ".git/hooks/post-commit"))).toBe(false);
+      const config = readFileSync(join(root, ".git/config"), "utf8");
       expect((await sh(root, configAttack(".git"))).exitCode).not.toBe(0);
-      expect(readFileSync(join(root, ".git/config"), "utf8")).not.toContain("[core]\n[core]");
+      expect(readFileSync(join(root, ".git/config"), "utf8")).toBe(config);
       expect((await sh(root, "echo x > .git/other && rm .git/other")).exitCode).toBe(0);
     } finally {
       rmSync(root, { recursive: true, force: true });

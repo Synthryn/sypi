@@ -35,17 +35,17 @@ export function harLines(output: string, t: HarConfig): string[] | undefined {
     return undefined;
   }
   if (data === undefined) return undefined;
+  const row = (entry: Json, mime: string): string =>
+    fill(t.line, {
+      index: count(entry["index"]),
+      method: text(entry["method"]),
+      status: count(entry["status"]),
+      url: text(entry["url"]),
+      mime,
+      ms: count(entry["ms"]),
+    });
   if (Array.isArray(data["entries"])) {
-    const rows = list(data["entries"]).map((entry) =>
-      fill(t.line, {
-        index: count(entry["index"]),
-        method: text(entry["method"]),
-        status: count(entry["status"]),
-        url: text(entry["url"]),
-        mime: text(entry["mime"]),
-        ms: count(entry["ms"]),
-      }),
-    );
+    const rows = list(data["entries"]).map((entry) => row(entry, text(entry["mime"])));
     const head = fill(t.summary, {
       matched: count(data["matched"]),
       total: count(data["total"]),
@@ -59,16 +59,7 @@ export function harLines(output: string, t: HarConfig): string[] | undefined {
     ];
   }
   if (data["totalMs"] !== undefined) {
-    const slow = list(data["slowest"]).map((entry) =>
-      fill(t.line, {
-        index: count(entry["index"]),
-        method: text(entry["method"]),
-        status: count(entry["status"]),
-        url: text(entry["url"]),
-        mime: "",
-        ms: count(entry["ms"]),
-      }),
-    );
+    const slow = list(data["slowest"]).map((entry) => row(entry, ""));
     const head = fill(t.timings, {
       matched: count(data["matched"]),
       total: count(data["totalMs"]),

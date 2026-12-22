@@ -26,6 +26,177 @@ const PROFILE_READS: ReadonlySet<string> = new Set([
   "client.profile.grants.list",
 ]);
 
+/** What held when a call was sent: its reply is judged against this. */
+interface IssuedCall {
+  readonly method: string;
+  readonly params: Record<string, unknown>;
+  readonly sequence: number;
+  readonly workspaceRequest: boolean;
+  readonly savedCut: number;
+  readonly savedOrder: number;
+  readonly profileId: string | undefined;
+  readonly epoch: number;
+  readonly profileEpoch: number | undefined;
+  readonly profileFence: number | undefined;
+  readonly cut: ReadonlyMap<string, number>;
+  readonly epochCut: ReadonlyMap<string, number>;
+}
+
+function superseded(ctx: PeerContext, call: IssuedCall): boolean {
+  const { profileId } = call;
+  return (
+    call.epoch !== ctx.peerEpoch ||
+    (call.workspaceRequest && ctx.workspaceIssued !== call.sequence) ||
+    (profileId !== undefined &&
+      (ctx.issued.get(profileId) !== call.profileFence ||
+        (ctx.epochs.get(profileId) ?? 0) !== call.profileEpoch))
+  );
+}
+
+/** A later change to this profile since the call was sent. */
+function profileMoved(ctx: PeerContext, call: IssuedCall, profileId: string): boolean {
+  return (
+    ctx.issued.get(profileId) !== call.cut.get(profileId) ||
+    (ctx.epochs.get(profileId) ?? 0) !== (call.epochCut.get(profileId) ?? 0)
+  );
+}
+
+function assertReplyId(call: IssuedCall, matches: boolean): void {
+  const { method } = call;
+  if (
+    (method === "client.session.recorded.preview" ||
+      method === "client.session.history.page" ||
+      method === "client.session.recorded.messages.page" ||
+      method === "client.session.recorded.messages.search" ||
+      method === "client.session.recorded.turns" ||
+      method === "client.session.recorded.filtered.page" ||
+      method === "client.session.recorded.admissions.page" ||
+      method === "client.session.usage.requests.page") &&
+    !matches
+  )
+    throw new Error("private runtime returned a mismatched recorded reply response");
+  if (
+    (method.startsWith("client.skills.settings.") || method.startsWith("client.profile.skills.")) &&
+    !matches
+  )
+    throw new Error("private runtime returned a mismatched Skill response");
+  if ((call.workspaceRequest || method.startsWith("client.profile.")) && !matches)
+    throw new Error("private runtime returned a mismatched profile response");
+}
+
+interface WorkspaceReply {
+  readonly value: Record<string, unknown>;
+  readonly profileId: string;
+}
+
+function workspaceReply(
+  ctx: PeerContext,
+  call: IssuedCall,
+  result: Record<string, unknown>,
+): WorkspaceReply {
+  const { method, params } = call;
+  const value = method === "client.profile.delete" ? result["snapshot"] : result;
+  if (!isRecord(value) || !isRecord(value["profile"]) || !text(value["profile"]["id"]))
+    throw new Error("private runtime returned an invalid workspace profile");
+  const profileId = value["profile"]["id"];
+  if (profileMoved(ctx, call, profileId)) throw new StaleProfileReply();
+  if (
+    (method === "client.profile.select" || method === "client.session.create") &&
+    profileId !== params["profileId"]
+  )
+    throw new Error("private runtime returned a mismatched selected profile");
+  if (
+    method === "client.session.open" &&
+    (!isRecord(value["session"]) || value["session"]["id"] !== params["sessionId"])
+  )
+    throw new Error("private runtime returned a mismatched selected session");
+  return { value, profileId };
+}
+
+/** Keeps what a reply says about profiles, and drops what it makes stale. */
+function recordProfileReply(
+  ctx: PeerContext,
+  { method, sequence, profileId, epoch, cut }: IssuedCall,
+  result: Record<string, unknown>,
+): Record<string, unknown> {
+  const view = isRecord(result["view"]) ? result["view"] : result;
+  const profile = view["profile"];
+  if (
+    profileId !== undefined &&
+    isRecord(profile) &&
+    profile["profileId"] !== undefined &&
+    profile["profileId"] !== profileId
+  )
+    throw new Error("private runtime returned a mismatched profile");
+  const summary = view["profiles"] ?? result["profiles"];
+  if (Array.isArray(summary)) ctx.summaryCuts.set(summary, { issued: cut, sequence, epoch });
+  if (isRecord(result["snapshot"]) && Array.isArray(result["snapshot"]["profiles"]))
+    ctx.summaryCuts.set(result["snapshot"]["profiles"], { issued: cut, sequence, epoch });
+  const guarded = isRecord(result["result"]) ? result["result"] : undefined;
+  if (
+    profileId !== undefined &&
+    guarded?.["status"] === "unavailable" &&
+    guarded["reason"] === "profile-unavailable"
+  ) {
+    ctx.views.delete(profileId);
+    ctx.editorStates.delete(profileId);
+  }
+  const state = guarded?.["editorState"] ?? view["editorState"];
+  if (state !== undefined && state !== null) {
+    const checked = editorState(state, profileId);
+    ctx.editorStates.set(checked.profileId, checked);
+    if (checked.sidebar.status === "invalid") ctx.views.delete(checked.profileId);
+  }
+  if (
+    profileId !== undefined &&
+    ((method === "client.profile.delete" && result["deleted"] === true) ||
+      (["client.profile.save", "client.profile.discard"].includes(method) &&
+        (guarded?.["status"] === "saved" ||
+          guarded?.["status"] === "discarded" ||
+          result["discarded"] === true)))
+  )
+    ctx.epochs.set(profileId, (ctx.epochs.get(profileId) ?? 0) + 1);
+  if (profileId !== undefined && method === "client.profile.delete" && result["deleted"] === true) {
+    ctx.editorStates.delete(profileId);
+    ctx.summaryVersions.set(profileId, sequence);
+  }
+  return view;
+}
+
+/** Marks the reply's objects so a later use of them can be refused as stale. */
+function fenceReply(
+  ctx: PeerContext,
+  call: IssuedCall,
+  result: Record<string, unknown>,
+  view: Record<string, unknown>,
+  workspace: WorkspaceReply | undefined,
+): void {
+  const { profileId, epoch } = call;
+  if (profileId !== undefined) {
+    const fence = {
+      profileId,
+      sequence: call.profileFence,
+      epoch,
+      profileEpoch: ctx.epochs.get(profileId) ?? 0,
+    };
+    ctx.replyFences.set(result, fence);
+    ctx.replyFences.set(view, fence);
+    if (isRecord(result["snapshot"])) ctx.replyFences.set(result["snapshot"], fence);
+  }
+  if (workspace !== undefined) {
+    const fence = {
+      profileId: workspace.profileId,
+      sequence: call.cut.get(workspace.profileId),
+      epoch,
+      profileEpoch: ctx.epochs.get(workspace.profileId) ?? 0,
+      workspaceSequence: call.sequence,
+    };
+    ctx.replyFences.set(result, fence);
+    ctx.replyFences.set(workspace.value, fence);
+    ctx.savedCuts.set(workspace.value, { generation: call.savedCut, order: call.savedOrder });
+  }
+}
+
 export function installRpcCall(ctx: PeerContext): void {
   ctx.decideMcpConsent = decideMcpConsent;
   ctx.call = call;
@@ -109,23 +280,27 @@ export function installRpcCall(ctx: PeerContext): void {
     // A listed read is fenced only by later state-changing calls, so reads never supersede each other.
     if (profileId !== undefined && !PROFILE_READS.has(method)) ctx.issued.set(profileId, sequence);
     const profileFence = profileId === undefined ? undefined : ctx.issued.get(profileId);
-    const cut = new Map(ctx.issued);
-    const epochCut = new Map(ctx.epochs);
+    const issued: IssuedCall = {
+      method,
+      params,
+      sequence,
+      workspaceRequest,
+      savedCut,
+      savedOrder,
+      profileId,
+      epoch,
+      profileEpoch,
+      profileFence,
+      cut: new Map(ctx.issued),
+      epochCut: new Map(ctx.epochs),
+    };
     const selectedAtIssue = ctx.selectedProfileId;
     const assertCallFence = (): void => {
-      if (
-        epoch !== ctx.peerEpoch ||
-        (workspaceRequest && ctx.workspaceIssued !== sequence) ||
-        (profileId !== undefined &&
-          (ctx.issued.get(profileId) !== profileFence ||
-            (ctx.epochs.get(profileId) ?? 0) !== profileEpoch))
-      )
-        throw new StaleProfileReply();
+      if (superseded(ctx, issued)) throw new StaleProfileReply();
       if (
         workspaceRequest &&
         selectedAtIssue !== undefined &&
-        (ctx.issued.get(selectedAtIssue) !== cut.get(selectedAtIssue) ||
-          (ctx.epochs.get(selectedAtIssue) ?? 0) !== (epochCut.get(selectedAtIssue) ?? 0))
+        profileMoved(ctx, issued, selectedAtIssue)
       )
         throw new StaleProfileReply();
     };
@@ -151,26 +326,7 @@ export function installRpcCall(ctx: PeerContext): void {
     }
     const envelope = parseRpcEnvelope(transport.frame);
     if (envelope.kind !== "response") throw new Error("private runtime omitted an RPC response");
-    if (
-      (method === "client.session.recorded.preview" ||
-        method === "client.session.history.page" ||
-        method === "client.session.recorded.messages.page" ||
-        method === "client.session.recorded.messages.search" ||
-        method === "client.session.recorded.turns" ||
-        method === "client.session.recorded.filtered.page" ||
-        method === "client.session.recorded.admissions.page" ||
-        method === "client.session.usage.requests.page") &&
-      envelope.id !== requestId
-    )
-      throw new Error("private runtime returned a mismatched recorded reply response");
-    if (
-      (method.startsWith("client.skills.settings.") ||
-        method.startsWith("client.profile.skills.")) &&
-      envelope.id !== requestId
-    )
-      throw new Error("private runtime returned a mismatched Skill response");
-    if ((workspaceRequest || method.startsWith("client.profile.")) && envelope.id !== requestId)
-      throw new Error("private runtime returned a mismatched profile response");
+    assertReplyId(issued, envelope.id === requestId);
     if ("error" in envelope) {
       if (workspaceRequest) {
         assertCallFence();
@@ -182,116 +338,12 @@ export function installRpcCall(ctx: PeerContext): void {
         envelope.error.code,
       );
     }
-    if (
-      epoch !== ctx.peerEpoch ||
-      (workspaceRequest && ctx.workspaceIssued !== sequence) ||
-      (profileId !== undefined &&
-        (ctx.issued.get(profileId) !== profileFence ||
-          (ctx.epochs.get(profileId) ?? 0) !== profileEpoch))
-    )
-      throw new StaleProfileReply();
+    if (superseded(ctx, issued)) throw new StaleProfileReply();
     if (isRecord(envelope.result)) {
       const result = envelope.result;
-      const workspaceValue = workspaceRequest
-        ? method === "client.profile.delete"
-          ? result["snapshot"]
-          : result
-        : undefined;
-      let workspaceProfileId: string | undefined;
-      if (workspaceRequest) {
-        if (
-          !isRecord(workspaceValue) ||
-          !isRecord(workspaceValue["profile"]) ||
-          !text(workspaceValue["profile"]["id"])
-        )
-          throw new Error("private runtime returned an invalid workspace profile");
-        workspaceProfileId = workspaceValue["profile"]["id"];
-        if (
-          ctx.issued.get(workspaceProfileId) !== cut.get(workspaceProfileId) ||
-          (ctx.epochs.get(workspaceProfileId) ?? 0) !== (epochCut.get(workspaceProfileId) ?? 0)
-        )
-          throw new StaleProfileReply();
-        if (
-          (method === "client.profile.select" || method === "client.session.create") &&
-          workspaceProfileId !== params["profileId"]
-        )
-          throw new Error("private runtime returned a mismatched selected profile");
-        if (
-          method === "client.session.open" &&
-          (!isRecord(workspaceValue["session"]) ||
-            workspaceValue["session"]["id"] !== params["sessionId"])
-        )
-          throw new Error("private runtime returned a mismatched selected session");
-      }
-      const view = isRecord(result["view"]) ? result["view"] : result;
-      const profile = view["profile"];
-      if (
-        profileId !== undefined &&
-        isRecord(profile) &&
-        profile["profileId"] !== undefined &&
-        profile["profileId"] !== profileId
-      )
-        throw new Error("private runtime returned a mismatched profile");
-      const summary = view["profiles"] ?? result["profiles"];
-      if (Array.isArray(summary)) ctx.summaryCuts.set(summary, { issued: cut, sequence, epoch });
-      if (isRecord(result["snapshot"]) && Array.isArray(result["snapshot"]["profiles"]))
-        ctx.summaryCuts.set(result["snapshot"]["profiles"], { issued: cut, sequence, epoch });
-      const guarded = isRecord(result["result"]) ? result["result"] : undefined;
-      if (
-        profileId !== undefined &&
-        guarded?.["status"] === "unavailable" &&
-        guarded["reason"] === "profile-unavailable"
-      ) {
-        ctx.views.delete(profileId);
-        ctx.editorStates.delete(profileId);
-      }
-      const state = guarded?.["editorState"] ?? view["editorState"];
-      if (state !== undefined && state !== null) {
-        const checked = editorState(state, profileId);
-        ctx.editorStates.set(checked.profileId, checked);
-        if (checked.sidebar.status === "invalid") ctx.views.delete(checked.profileId);
-      }
-      if (
-        profileId !== undefined &&
-        ((method === "client.profile.delete" && result["deleted"] === true) ||
-          (["client.profile.save", "client.profile.discard"].includes(method) &&
-            (guarded?.["status"] === "saved" ||
-              guarded?.["status"] === "discarded" ||
-              result["discarded"] === true)))
-      )
-        ctx.epochs.set(profileId, (ctx.epochs.get(profileId) ?? 0) + 1);
-      if (
-        profileId !== undefined &&
-        method === "client.profile.delete" &&
-        result["deleted"] === true
-      ) {
-        ctx.editorStates.delete(profileId);
-        ctx.summaryVersions.set(profileId, sequence);
-      }
-      if (profileId !== undefined) {
-        const fence = {
-          profileId,
-          sequence: profileFence,
-          epoch,
-          profileEpoch: ctx.epochs.get(profileId) ?? 0,
-        };
-        ctx.replyFences.set(result, fence);
-        ctx.replyFences.set(view, fence);
-        if (isRecord(result["snapshot"])) ctx.replyFences.set(result["snapshot"], fence);
-      }
-      if (workspaceProfileId !== undefined) {
-        const fence = {
-          profileId: workspaceProfileId,
-          sequence: cut.get(workspaceProfileId),
-          epoch,
-          profileEpoch: ctx.epochs.get(workspaceProfileId) ?? 0,
-          workspaceSequence: sequence,
-        };
-        ctx.replyFences.set(result, fence);
-        if (isRecord(workspaceValue)) ctx.replyFences.set(workspaceValue, fence);
-        if (isRecord(workspaceValue))
-          ctx.savedCuts.set(workspaceValue, { generation: savedCut, order: savedOrder });
-      }
+      const workspace = workspaceRequest ? workspaceReply(ctx, issued, result) : undefined;
+      const view = recordProfileReply(ctx, issued, result);
+      fenceReply(ctx, issued, result, view, workspace);
     }
     return envelope.result;
   }

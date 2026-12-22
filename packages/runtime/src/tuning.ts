@@ -45,7 +45,7 @@ import { setMaxLineChars } from "./tools/line-cap.ts";
 import type { RuntimeCommandLimits } from "./sessions/command-execution.ts";
 import { setMaxFileReadBytes } from "./tools/file-read.ts";
 import { PDF_PAGE_IMAGES, setPdfOptions, type PdfPageImages } from "./tools/pdf/read.ts";
-import { setImageMaxBytes } from "./tools/image-read.ts";
+import { setImageMaxBytes } from "./tools/image-types.ts";
 import { configureBackgroundModel } from "./plugins/background-model.ts";
 import { setCommandEnvSettings } from "./commands/command-env.ts";
 import { setWaitSeconds, waitSeconds } from "./tools/wait.ts";

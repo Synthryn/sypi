@@ -79,7 +79,7 @@ export function createTimeline(client: ClientStore, clock: () => number = Date.n
   };
 }
 
-/** `<1m`, `4m`, `1h 5m`: minute resolution, so an idle board never needs a tick. */
+/** `<1m`, `4m`, `1h 5m`. The board has no timer for it: a running time moves on the next redraw. */
 export function formatElapsed(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return "<1m";

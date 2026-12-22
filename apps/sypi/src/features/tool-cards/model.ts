@@ -100,14 +100,16 @@ export function str(args: Args, ...keys: string[]): string {
   return "";
 }
 
+const pathArg = (args: Args): string => str(args, "path", "file", "filePath", "file_path");
+
 /** The file a read, edit or write call is about; empty for any other call. */
 export function filePathOf(kind: ToolKind, call: Call): string {
   return kind === "read" || kind === "edit" || kind === "write"
-    ? str(call.args, "path", "file", "filePath", "file_path") || call.text
+    ? pathArg(call.args) || call.text
     : "";
 }
 
-/** `path:lines` or `path bytes a-b`, as the argument summary of a read. */
+/** The lines a read call names, by start and end or by offset and limit; undefined when neither. */
 export function readRange(args: Args): { first: number; last: number | undefined } | undefined {
   const first = num(args["startLine"]) ?? num(args["start"]) ?? num(args["line"]);
   const last = num(args["endLine"]) ?? num(args["end"]);
@@ -174,7 +176,7 @@ export function summarize(kind: ToolKind, call: Call, summaryKeys = ""): string 
   const { args, text } = call;
   switch (kind) {
     case "read": {
-      const path = str(args, "path", "file", "filePath", "file_path") || text;
+      const path = pathArg(args) || text;
       const lines = readRange(args);
       if (lines !== undefined)
         return `${path}:${lines.first}${lines.last === undefined ? "" : `-${lines.last}`}`;
@@ -188,7 +190,7 @@ export function summarize(kind: ToolKind, call: Call, summaryKeys = ""): string 
     }
     case "edit":
     case "write":
-      return str(args, "path", "file", "filePath", "file_path") || text;
+      return pathArg(args) || text;
     case "bash":
       return commandLine(call);
     case "mcp": {

@@ -27,7 +27,7 @@ function sortSessions(
   );
 }
 
-/** Where each forked session came from, by session id; a runtime that cannot say lists none. */
+/** Where each forked session came from, by session id; a failed read lists none. */
 export async function loadForks(
   read: () => Promise<readonly SessionForkLink[]>,
 ): Promise<ReadonlyMap<string, SessionForkLink>> {

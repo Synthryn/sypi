@@ -23,12 +23,7 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
     !/^(0|[1-9]\d*)$/u.test(value["cursor"]) ||
     value["providerCapacity"] !== 1 ||
     !Array.isArray(value["pausedSessions"]) ||
-    value["pausedSessions"].some((identity: unknown) => {
-      return (
-        !isRecord(identity) ||
-        !["runtimeId", "historyId", "sessionId"].every((key) => text(identity[key]))
-      );
-    }) ||
+    value["pausedSessions"].some((identity: unknown) => !historyIdentity(identity)) ||
     !["fifo", "single-controller"].includes(String(value["mode"])) ||
     (value["controller"] !== null && !text(value["controller"])) ||
     !Array.isArray(value["rows"]) ||
@@ -44,9 +39,8 @@ export function privateRuntimeQueue(value: unknown): NonNullable<RuntimeClientSn
     value["rows"].some((row: unknown) => {
       if (!isRecord(row) || !isRecord(row["scope"]) || !isRecord(row["scope"]["identity"]))
         return true;
-      const identity = row["scope"]["identity"];
       return (
-        !["runtimeId", "historyId", "sessionId"].every((key) => text(identity[key])) ||
+        !historyIdentity(row["scope"]["identity"]) ||
         !text(row["scope"]["clientId"]) ||
         !text(row["scope"]["submissionId"]) ||
         !text(row["version"]) ||

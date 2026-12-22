@@ -11,10 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import {
-  openWorkspaceDirectories,
-  workspaceTree,
-} from "../../../../packages/runtime/src/context/workspace-directories.ts";
+import { openWorkspaceDirectories } from "../../../../packages/runtime/src/context/workspace-directories.ts";
+import { workspaceTree } from "../../../../packages/runtime/src/context/workspace-tree.ts";
 
 const boxes: string[] = [];
 afterEach(() => boxes.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));

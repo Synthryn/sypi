@@ -8,7 +8,7 @@ import {
 } from "../../../profiles/plugin-order.ts";
 import { isUnattendedRuns } from "../../../profiles/unattended.ts";
 import { loadConfiguredRuleFiles, withRuleFiles } from "../../../context/rule-files.ts";
-import { workspaceTree, withWorkspaceTree } from "../../../context/workspace-directories.ts";
+import { workspaceTree, withWorkspaceTree } from "../../../context/workspace-tree.ts";
 import { withDirectories } from "../../../context/added-directories.ts";
 import { withAddresses } from "../../../addresses/hint.ts";
 import { DEFAULT_CONTEXT_SETTINGS, contextSettings } from "../../../profiles/context-settings.ts";

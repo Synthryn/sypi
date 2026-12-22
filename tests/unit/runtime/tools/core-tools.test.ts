@@ -23,7 +23,7 @@ import {
   type JournalScope,
 } from "../../../../packages/runtime/src/storage/journal.ts";
 import { setGlobLimits } from "../../../../packages/runtime/src/tools/glob.ts";
-import { setImageMaxBytes } from "../../../../packages/runtime/src/tools/image-read.ts";
+import { setImageMaxBytes } from "../../../../packages/runtime/src/tools/image-types.ts";
 import { setListMaxEntries } from "../../../../packages/runtime/src/tools/directory-tree.ts";
 import { setMaxLineChars } from "../../../../packages/runtime/src/tools/line-cap.ts";
 import { createManagedFileTools } from "../../../../packages/runtime/src/tools/managed-files.ts";

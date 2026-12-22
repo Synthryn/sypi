@@ -60,7 +60,7 @@ function InlineEdit({
   );
 }
 
-function ValueChip({
+function ValueControl({
   page,
   definition,
   value,
@@ -264,7 +264,7 @@ const SettingRow = memo(function SettingRow({
             {!narrow && pending !== undefined && <Chip tone="warning" text={ui.unsaved} />}
             {!narrow && !definition.hot && <Chip tone="warning" text={ui.restart} />}
             {narrow && !editing && (
-              <ValueChip page={page} definition={definition} value={value} selected={selected} />
+              <ValueControl page={page} definition={definition} value={value} selected={selected} />
             )}
           </div>
           {editing && <InlineEdit page={page} definition={definition} />}
@@ -279,7 +279,7 @@ const SettingRow = memo(function SettingRow({
           </span>
         </div>
         {!narrow && !editing && (
-          <ValueChip page={page} definition={definition} value={value} selected={selected} />
+          <ValueControl page={page} definition={definition} value={value} selected={selected} />
         )}
       </div>
       {ignored.map((problem) => (

@@ -18,6 +18,9 @@ import {
   text,
 } from "./command-review-input.ts";
 import { GEMINI_COMMAND_REVIEW_SCHEMA, risk } from "./command-review-schema.ts";
+import type { MessagesResult } from "../providers/_dialects/messages.ts";
+import type { ResponsesResult } from "../providers/_dialects/responses.ts";
+import type { GenerateContentResult } from "../providers/_dialects/generate-content.ts";
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 
 const MAX_CHAT_RESPONSE_BYTES = 12 * 1024;
@@ -62,73 +65,82 @@ export function createSupportedChatJudgeBackend(input: {
       throw new CommandReviewFailure("incomplete-context");
     }
     const attempt = await request.accounting?.begin(selection);
-    if (selection.providerReference === "anthropic-messages") {
-      const { requestMessages } = await import("../providers/_dialects/messages.ts");
-      const result = await requestMessages(
-        {
-          selection: selected,
-          body: {
-            max_tokens: 1024,
-            system: request.systemPolicy,
-            messages: [{ role: "user", content: request.state }],
-            output_config: {
-              format: { type: "json_schema", schema: request.outputSchema },
-            },
-          },
-          signal: request.signal,
-        },
-        fetcher,
-      );
+    const completed = async <
+      Result extends MessagesResult | ResponsesResult | GenerateContentResult,
+    >(
+      result: Result,
+    ): Promise<Result> => {
       await attempt?.completed(result);
       if (result.status !== "completed") throw new CommandReviewFailure("transport");
+      return result;
+    };
+    if (selection.providerReference === "anthropic-messages") {
+      const { requestMessages } = await import("../providers/_dialects/messages.ts");
+      const result = await completed(
+        await requestMessages(
+          {
+            selection: selected,
+            body: {
+              max_tokens: 1024,
+              system: request.systemPolicy,
+              messages: [{ role: "user", content: request.state }],
+              output_config: {
+                format: { type: "json_schema", schema: request.outputSchema },
+              },
+            },
+            signal: request.signal,
+          },
+          fetcher,
+        ),
+      );
       return result.text;
     }
     if (selection.providerReference === "openai-responses") {
       const { requestResponses } = await import("../providers/_dialects/responses.ts");
-      const result = await requestResponses(
-        {
-          selection: selected,
-          body: {
-            instructions: request.systemPolicy,
-            input: request.state,
-            max_output_tokens: 1024,
-            text: {
-              format: {
-                type: "json_schema",
-                name: "sypi_command_review",
-                strict: true,
-                schema: request.outputSchema,
+      const result = await completed(
+        await requestResponses(
+          {
+            selection: selected,
+            body: {
+              instructions: request.systemPolicy,
+              input: request.state,
+              max_output_tokens: 1024,
+              text: {
+                format: {
+                  type: "json_schema",
+                  name: "sypi_command_review",
+                  strict: true,
+                  schema: request.outputSchema,
+                },
               },
             },
+            signal: request.signal,
           },
-          signal: request.signal,
-        },
-        fetcher,
+          fetcher,
+        ),
       );
-      await attempt?.completed(result);
-      if (result.status !== "completed") throw new CommandReviewFailure("transport");
       return result.text;
     }
     if (selection.providerReference === "google-generate-content") {
       const { requestGenerateContent } = await import("../providers/_dialects/generate-content.ts");
-      const result = await requestGenerateContent(
-        {
-          selection: selected,
-          body: {
-            systemInstruction: { parts: [{ text: request.systemPolicy }] },
-            contents: [{ role: "user", parts: [{ text: request.state }] }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              responseSchema: GEMINI_COMMAND_REVIEW_SCHEMA,
-              maxOutputTokens: 1024,
+      const result = await completed(
+        await requestGenerateContent(
+          {
+            selection: selected,
+            body: {
+              systemInstruction: { parts: [{ text: request.systemPolicy }] },
+              contents: [{ role: "user", parts: [{ text: request.state }] }],
+              generationConfig: {
+                responseMimeType: "application/json",
+                responseSchema: GEMINI_COMMAND_REVIEW_SCHEMA,
+                maxOutputTokens: 1024,
+              },
             },
+            signal: request.signal,
           },
-          signal: request.signal,
-        },
-        fetcher,
+          fetcher,
+        ),
       );
-      await attempt?.completed(result);
-      if (result.status !== "completed") throw new CommandReviewFailure("transport");
       return result.candidates.map((candidate) => candidate.text).join("");
     }
     throw new CommandReviewFailure("unsupported");

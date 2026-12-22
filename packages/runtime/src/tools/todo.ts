@@ -258,7 +258,8 @@ export function todoSessionKey(identity: EventHistoryIdentity): string {
 
 /**
  * Per-session todo lists in an append-only JSON-lines journal: every accepted operation appends its
- * resulting snapshot, so reload reads the last intact line and a torn tail loses at most one write.
+ * resulting snapshot, and reload reads the last intact line. A torn tail has no newline, so the next
+ * snapshot joins it and is unreadable too; the one after that is whole.
  */
 export class TodoStore {
   readonly #directory: string;

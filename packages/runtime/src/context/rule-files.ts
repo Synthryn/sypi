@@ -4,7 +4,7 @@ import { open, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeniedPath } from "../tools/denied-paths.ts";
-import { TREE_SKIP } from "./workspace-directories.ts";
+import { TREE_SKIP } from "./workspace-tree.ts";
 
 /**
  * Rule files other tools keep in a project, read live and read-only (never written): the text

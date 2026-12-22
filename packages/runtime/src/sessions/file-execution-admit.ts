@@ -4,7 +4,7 @@ import { createSkillFiles } from "../addresses/skill-files.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { loadConfiguredRuleFiles } from "../context/rule-files.ts";
 import { environmentLine } from "../context/system-sections.ts";
-import { workspaceTree } from "../context/workspace-directories.ts";
+import { workspaceTree } from "../context/workspace-tree.ts";
 import { contextSettings } from "../profiles/context-settings.ts";
 import { randomUUID } from "node:crypto";
 import { createOriginalStore } from "../artifacts/originals.ts";
