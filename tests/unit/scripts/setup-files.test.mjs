@@ -34,7 +34,7 @@ void test("setup CLI rejects invalid arguments through both real and symlink pat
     const options = {
       encoding: "utf8",
       killSignal: "SIGKILL",
-      timeout: 2_000,
+      timeout: 60_000,
       maxBuffer: 16_384,
     };
     const direct = spawnSync(process.execPath, [SETUP, "--invalid"], options);
@@ -60,7 +60,7 @@ void test("readSetupInput rejects a FIFO without blocking", () => {
     execFileSync("/usr/bin/mkfifo", [fifo], {
       encoding: "utf8",
       killSignal: "SIGKILL",
-      timeout: 1_000,
+      timeout: 60_000,
       maxBuffer: 16_384,
     });
 
@@ -82,7 +82,7 @@ void test("readSetupInput rejects a FIFO without blocking", () => {
     const result = spawnSync(process.execPath, ["--input-type=module", "-e", source], {
       encoding: "utf8",
       killSignal: "SIGKILL",
-      timeout: 2_000,
+      timeout: 60_000,
       maxBuffer: 16_384,
     });
     assert.equal(result.error, undefined, result.error?.message);

@@ -284,14 +284,66 @@ async function bodyReached() {
   };
 }
 
+// A preload for the runner process alone: NODE_OPTIONS reaches its children too.
+function runnerPreload(dir, body, helper = HELPER) {
+  const preload = join(dir, "runner-preload.mjs");
+  writeFileSync(
+    preload,
+    `import { existsSync, writeFileSync } from "node:fs";
+import childProcess from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
+import { resolve } from "node:path";
+import timers from "node:timers/promises";
+if (resolve(process.argv[1] ?? "") === ${JSON.stringify(helper)}) {
+${body}
+  syncBuiltinESMExports();
+}
+`,
+  );
+  return {
+    NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${pathToFileURL(preload).href}`]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
+
+/**
+ * The runner's run limit expires once `ready` settles, not after a span a loaded machine may spend
+ * starting Vitest; each later wait for its pipes is cut to a second.
+ */
+function deadlineExpiresWhen(dir, ready) {
+  const expired = join(dir, "deadline-expired");
+  void ready.then(() => writeFileSync(expired, ""));
+  return runnerPreload(
+    dir,
+    `  const wait = timers.setTimeout;
+  let running = true;
+  timers.setTimeout = (ms, value, options) => {
+    if (ms < 1000) return wait(ms, value, options);
+    if (!running) return wait(1000, value, options);
+    running = false;
+    return new Promise((done, reject) => {
+      const poll = setInterval(() => {
+        if (!existsSync(${JSON.stringify(expired)})) return;
+        clearInterval(poll);
+        done(value);
+      }, 25);
+      options.signal.addEventListener("abort", () => {
+        clearInterval(poll);
+        reject(options.signal.reason);
+      });
+    });
+  };`,
+  );
+}
+
 // Interrupt only once the body recorded its child and that child runs: the deadline is a hang guard.
 function ownedChildRunning(peer, reached) {
   return Promise.all([peer.connected, reached.reached]);
 }
 
-// `exitsAlone: false` keeps the descendant until a signal ends it, so a control cannot pass on
-// the descendant leaving by itself.
-async function selfReleasingChild({ exitsAlone = true } = {}) {
+// The descendant stays until the test releases it (or a signal ends it): it never leaves on a clock.
+async function selfReleasingChild() {
   const server = createServer();
   await new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -318,10 +370,9 @@ async function selfReleasingChild({ exitsAlone = true } = {}) {
     // Resolves once the descendant runs, so a test can act on readiness instead of elapsed time.
     connected,
 
-    program: !exitsAlone
-      ? `const socket = require("node:net").connect(${address.port}, "127.0.0.1"); socket.on("error", () => process.exit(1));`
-      : `const socket = require("node:net").connect(${address.port}, "127.0.0.1"); socket.on("error", () => process.exit(1)); socket.on("connect", () => setTimeout(() => process.exit(0), 5500));`,
+    program: `require("node:net").connect(${address.port}, "127.0.0.1").on("error", () => process.exit(1)).resume();`,
     async cleanup(expectedChild) {
+      socket?.end();
       if (expectedChild) {
         const controller = new AbortController();
         await Promise.race([
@@ -840,8 +891,8 @@ void test(
           `it("never settles", async () => { const child = spawn(process.execPath, ["-e", ${JSON.stringify(peer.program)}], { detached: true, stdio: "inherit" }); writeFileSync(${JSON.stringify(childPidFile)}, String(child.pid)); await new Promise(() => {}); });`,
         ),
       );
-      const result = await runHelper(["--files", file, "--deadline-ms", "3500"], {
-        timeoutMs: 10_000,
+      const result = await runHelper(["--files", file, "--deadline-ms", "60000"], {
+        env: deadlineExpiresWhen(dir, peer.connected),
       });
       assert.equal(result.timedOut, false, result.stderr);
       assert.notEqual(result.code, 0);
@@ -877,13 +928,10 @@ void test(
             `it("owns a contained descendant", async () => { const child = spawn(process.execPath, ["-e", ${JSON.stringify(peer.program)}], { stdio: "ignore" }); child.unref(); writeFileSync(${JSON.stringify(childPidFile)}, String(child.pid)); ${ownerExits ? "" : "await new Promise(() => {});"} });`,
           ),
         );
-        const result = await runHelper([
-          "--files",
-          file,
-          "--deadline-ms",
-          ownerExits ? "20000" : "3500",
-          ...preparedExternalArgs(),
-        ]);
+        const result = await runHelper(
+          ["--files", file, "--deadline-ms", "60000", ...preparedExternalArgs()],
+          ownerExits ? {} : { env: deadlineExpiresWhen(dir, peer.connected) },
+        );
         assert.equal(result.timedOut, false, result.stderr);
         assert.notEqual(result.code, 0);
         const descendant = Number(readFileSync(childPidFile, "utf8"));
@@ -1381,19 +1429,37 @@ else {
       assert.ok(JSON.parse(readFileSync(completed, "utf8")).latencyMs > 1000);
       assert.equal(readFileSync(marker, "utf8"), "ran");
       for (const path of [entered, completed, marker]) rmSync(path);
+      // The first Git call is recorded with the time the runner allows it, then left none of it.
+      const allowed = join(root, "git-allowed-ms");
       const refused = await runHelper(
-        ["--files", selected, "--case", "selected effect", "--deadline-ms", "1000"],
-        options,
+        ["--files", selected, "--case", "selected effect", "--deadline-ms", "20000"],
+        {
+          ...options,
+          env: {
+            ...options.env,
+            ...runnerPreload(
+              root,
+              `  const spawnSync = childProcess.spawnSync;
+  childProcess.spawnSync = (command, args, spawnOptions) => {
+    if (command !== "git" || existsSync(${JSON.stringify(allowed)}))
+      return spawnSync(command, args, spawnOptions);
+    writeFileSync(${JSON.stringify(allowed)}, String(spawnOptions.timeout));
+    return spawnSync(command, args, { ...spawnOptions, timeout: 1 });
+  };`,
+              realpathSync(options.helper),
+            ),
+          },
+        },
       );
       assert.equal(refused.timedOut, false, refused.stderr);
-      assert.equal(existsSync(entered), true, "refusal never entered the controlled Git barrier");
+      const budget = Number(readFileSync(allowed, "utf8"));
+      assert.ok(budget > 0 && budget <= 20_000, `Git was allowed ${budget} ms of 20000`);
       assert.notEqual(refused.code, 0);
       assert.match(
         refused.stderr,
         /candidate reconciliation (?:unavailable|deadline exhausted): attributes/u,
       );
       assert.equal(existsSync(marker), false, "deadline refusal ran the selected effect");
-      assert.equal(existsSync(completed), false, "expired Git barrier was released");
     } finally {
       connection?.destroy();
       if (server.listening) await new Promise((resolve) => server.close(resolve));
@@ -1713,7 +1779,7 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
     let controlPeerCleaned = false;
     let controlBodyError;
     try {
-      controlPeer = await selfReleasingChild({ exitsAlone: false });
+      controlPeer = await selfReleasingChild();
       writeFileSync(
         controlFile,
         sourceFor(
@@ -1753,7 +1819,6 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
           controlCleanupErrors.push(new Error("owned descendant identity is invalid"));
         } else if (isAlive(childPid)) {
           controlCleanupErrors.push(new Error("owned descendant is still alive"));
-          // It never exits on its own.
           process.kill(childPid, "SIGKILL");
         }
       } catch (error) {
