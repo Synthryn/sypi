@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type {
   PluginHostInstance,
   PluginHostMethodMap,
@@ -172,6 +173,7 @@ export async function until(condition: () => boolean, ms = 4000) {
   const end = Date.now() + ms;
   while (!condition()) {
     if (Date.now() > end) throw new Error("timed out waiting");
-    await new Promise((done) => setTimeout(done, 20));
+    // node:timers/promises stays real when a test fakes the product's timers.
+    await sleep(20);
   }
 }

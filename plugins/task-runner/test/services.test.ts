@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app, cleanup, MAKEFILE, project, until } from "./helpers.ts";
 
+// The stop grace and the task timeout pass only when a test advances them.
+beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+afterEach(() => vi.useRealTimers());
 afterEach(cleanup);
 const live: (() => void)[] = [];
 afterEach(() => live.splice(0).forEach((stop) => stop()));
@@ -16,6 +19,8 @@ const alive = (pid: number) => {
   }
 };
 type Result = Record<string, unknown>;
+/** The runner's default wait between SIGTERM and SIGKILL. */
+const GRACE_MS = 2000;
 
 /** A project whose `daemon` task starts a child that ignores the stop signal and writes its pid. */
 function boxed(config: unknown = null) {
@@ -72,8 +77,18 @@ describe("services", () => {
       ["dev", "daemon", job, expect.stringMatching(/^running/), "another session"],
     ]);
     // The pid file is written before the task prints, so wait for the line to arrive.
-    await until(() => box.reports.some((r) => r.jobId === job && r.append?.includes("daemon up")));
-    const output = await two.call("tasks.output", { job: "dev" });
+    // Output reaches the tray on the reporter's batching timer.
+    const reported = (id: string) => () => {
+      vi.advanceTimersByTime(100);
+      return box.reports.some((r) => r.jobId === id && r.append?.includes("daemon up"));
+    };
+    await until(reported(job));
+    // Reading output without waitSeconds still sets a 0 ms wait.
+    const reading = two.call("tasks.output", { job: "dev" });
+    let read = false;
+    void reading.then(() => (read = true));
+    await until(() => (vi.advanceTimersByTime(1), read));
+    const output = await reading;
     expect(output).toMatchObject({ status: "running", refused: false });
     expect(output["stdout"]).toContain("daemon up");
 
@@ -84,15 +99,20 @@ describe("services", () => {
     await two.call("tasks.service", { action: "attach", job: "dev" });
     expect(registered()).toHaveLength(2);
     expect(registered()[1]).toMatchObject({ jobId: `${job}~1`, stoppable: true });
-    await until(() =>
-      box.reports.some((r) => r.jobId === `${job}~1` && r.append?.includes("daemon up")),
-    );
+    await until(reported(`${job}~1`));
 
     // Stopped from the other session: the task and the child that ignored the stop are gone.
     expect(alive(child)).toBe(true);
-    expect(await two.call("tasks.stop", { job: "dev" })).toMatchObject({ status: "stopped" });
-    await until(() => !alive(child), 6000);
-    await until(() => box.reports.some((r) => r.jobId === `${job}~1` && r.status === "cancelled"));
+    const stop = vi.spyOn(box.consumer.jobs, "stop");
+    const stopping = two.call("tasks.stop", { job: "dev" });
+    await until(() => stop.mock.calls.length > 0);
+    await vi.advanceTimersByTimeAsync(GRACE_MS);
+    expect(await stopping).toMatchObject({ status: "stopped" });
+    await until(() => !alive(child));
+    await until(() => {
+      vi.advanceTimersByTime(100);
+      return box.reports.some((r) => r.jobId === `${job}~1` && r.status === "cancelled");
+    });
   });
 
   it("a task that is not a service ends with its session and cannot be reached from another; the service stays", async () => {
@@ -107,8 +127,9 @@ describe("services", () => {
       refused: true,
     });
     await box.session("session.detached", "one");
-    await until(() => box.status(plain.job) === "stopped", 6000);
-    await until(() => !alive(plainChild), 6000);
+    await vi.advanceTimersByTimeAsync(GRACE_MS);
+    await until(() => box.status(plain.job) === "stopped");
+    await until(() => !alive(plainChild));
     expect(box.status(kept.job)).toBe("running");
     expect(alive(await kept.pid())).toBe(true);
   });
@@ -122,8 +143,9 @@ describe("services", () => {
     await box.session("session.detached", "one");
     expect(box.status(job)).toBe("running");
     await box.session("session.detached", "one");
-    await until(() => box.status(job) === "stopped", 6000);
-    await until(() => !alive(child), 6000);
+    await vi.advanceTimersByTimeAsync(GRACE_MS);
+    await until(() => box.status(job) === "stopped");
+    await until(() => !alive(child));
 
     const keep = boxed({ endWithSession: false });
     await keep.session("session.attached", "one");
@@ -140,8 +162,8 @@ describe("services", () => {
     const again = await box.as("two").call("tasks.service", { action: "restart", job: "dev" });
     expect(again).toMatchObject({ status: "running", refused: false });
     expect(again["job"]).not.toBe(job);
-    // The leader exited at once but its stubborn child is killed with the restart, not after the 2 s grace.
-    await until(() => !alive(child), 1000);
+    // The grace timer never fires here, so only the restart itself can have killed the stubborn child.
+    await until(() => !alive(child));
     const rows = (await box.as("two").call("tasks.services", {}))["rows"] as string[][];
     expect(rows.map((row) => [row[0], row[2]])).toEqual([["dev", again["job"]]]);
   });
@@ -151,11 +173,11 @@ describe("services", () => {
     const { job, pid } = await box.as("one").daemon("quiet");
     const child = await pid();
     box.consumer.jobs.stop(job);
-    await box.consumer.jobs.wait(job, 3000);
+    await box.consumer.jobs.wait(job, 60_000);
     expect(box.status(job)).toBe("stopped");
     expect(alive(child)).toBe(true);
     box.consumer.jobs.shutdown();
-    await until(() => !alive(child), 1000);
+    await until(() => !alive(child));
   });
 
   it("refuses naming when services are off, over the limit, badly named or already taken; a plain job is not attachable", async () => {
@@ -188,8 +210,9 @@ describe("services", () => {
     const plainChild = await plain.pid();
     const service = await one.daemon();
     await one.call("tasks.service", { action: "name", job: service.job, name: "dev" });
-    await until(() => box.status(plain.job) === "timed_out", 6000);
-    await until(() => !alive(plainChild), 6000);
+    await vi.advanceTimersByTimeAsync(1000 + GRACE_MS);
+    await until(() => box.status(plain.job) === "timed_out");
+    await until(() => !alive(plainChild));
     expect(box.status(service.job)).toBe("running");
   });
 });

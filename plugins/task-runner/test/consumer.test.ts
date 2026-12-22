@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { once } from "node:events";
 import { createServer, type AddressInfo } from "node:net";
 import { cleanup, project, until, app } from "./helpers.ts";
 
+afterEach(() => vi.useRealTimers());
 afterEach(cleanup);
 const live: ReturnType<typeof app>[] = [];
 const start = (root: string, config: unknown = null) => {
@@ -63,10 +64,15 @@ describe("tasks.run", () => {
     });
   });
   it("leaves a slow task running after waitSeconds, then tasks.output waits and tasks.stop ends it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const run = start(project(), { waitSeconds: 1 });
-    const running = await run.call("tasks.run", { name: "slow" });
+    const waiting = run.call("tasks.run", { name: "slow" });
+    await until(() => run.consumer.jobs.get("t1")?.stdout.includes("started") === true);
+    await vi.advanceTimersByTimeAsync(1000);
+    const running = await waiting;
     expect(running).toMatchObject({ status: "running", exitCode: null, stdout: "started\n" });
     const job = String(running["job"]);
+    vi.useRealTimers();
     expect(await run.call("tasks.output", { job })).toMatchObject({ status: "running" });
     expect(await run.call("tasks.stop", { job })).toMatchObject({ status: "stopped", job });
     expect(await run.call("tasks.output", { job })).toMatchObject({ status: "stopped" });
@@ -75,14 +81,14 @@ describe("tasks.run", () => {
     const run = start(project());
     const started = await run.call("tasks.run", { name: "ok", background: true });
     expect(started["job"]).toBe("t1");
-    expect(await run.call("tasks.output", { job: "t1", waitSeconds: 3 })).toMatchObject({
+    expect(await run.call("tasks.output", { job: "t1", waitSeconds: 60 })).toMatchObject({
       status: "exited",
       exitCode: 0,
     });
   });
   it("readyLog and readyPort return as soon as a server is up, and say when it never came up", async () => {
     const run = start(project(), { waitSeconds: 30 });
-    const before = Date.now();
+    // Both return long before the 30 s wait: the default test timeout is shorter.
     expect(await run.call("tasks.run", { name: "slow", readyLog: "^start" })).toMatchObject({
       status: "running",
       ready: true,
@@ -95,13 +101,12 @@ describe("tasks.run", () => {
       ready: true,
     });
     server.close();
-    expect(Date.now() - before).toBeLessThan(5000);
     const quick = start(project(), { waitSeconds: 1 });
     expect(await quick.call("tasks.run", { name: "slow", readyLog: "never" })).toMatchObject({
       status: "running",
       ready: false,
     });
-    expect(await quick.call("tasks.run", { name: "ok", readyLog: "never" })).toMatchObject({
+    expect(await run.call("tasks.run", { name: "ok", readyLog: "never" })).toMatchObject({
       status: "exited",
       ready: false,
     });
@@ -109,19 +114,26 @@ describe("tasks.run", () => {
       refused: true,
       stderr: "readyLog is not a valid regular expression",
     });
-    expect(await quick.call("tasks.run", { name: "ok" })).not.toHaveProperty("ready");
+    expect(await run.call("tasks.run", { name: "ok" })).not.toHaveProperty("ready");
   });
   it("waitSeconds changes how long a call waits", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const run = start(project(), { waitSeconds: 1 });
-    const before = Date.now();
-    await run.call("tasks.run", { name: "slow" });
-    expect(Date.now() - before).toBeLessThan(2500);
+    let returned = false;
+    const waiting = run.call("tasks.run", { name: "slow" }).finally(() => (returned = true));
+    await until(() => vi.getTimerCount() === 2);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(returned).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await waiting).toMatchObject({ status: "running" });
   });
   it("a cancelled call stops the task it was waiting for", async () => {
     const run = start(project(), { waitSeconds: 30 });
     const controller = new AbortController();
-    setTimeout(() => controller.abort(), 300);
-    const result = await run.call("tasks.run", { name: "slow" }, 60000, controller.signal);
+    const waiting = run.call("tasks.run", { name: "slow" }, 60000, controller.signal);
+    await until(() => run.consumer.jobs.get("t1") !== undefined);
+    controller.abort();
+    const result = await waiting;
     await until(() => run.consumer.jobs.get(String(result["job"]))?.status !== "running");
     expect(run.consumer.jobs.get(String(result["job"]))?.status).toBe("stopped");
   });
