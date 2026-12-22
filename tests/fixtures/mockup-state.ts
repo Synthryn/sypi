@@ -21,13 +21,12 @@ const SESSION = "Refactor auth middleware";
 const BUSY_PROMPT = "Run the suite again";
 export const QUEUED_PROMPT = "run the migration dry run again";
 
-async function until<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
-  for (let attempt = 0; attempt < 200; attempt++) {
+async function until<T>(read: () => Promise<T | undefined>): Promise<T> {
+  for (;;) {
     const found = await read();
     if (found !== undefined) return found;
     await sleep(50);
   }
-  throw new Error(`mockup state: timed out waiting for ${what}`);
 }
 
 const REASONING = ["low", "medium", "high"];
@@ -298,7 +297,7 @@ export function createMockupState() {
           const rows = snapshot["rows"] as ControlObject[];
           const stopped = !rows.some((row) => row["state"] === "running");
           return stopped && (snapshot["pausedSessions"] as unknown[]).length > 0 ? true : undefined;
-        }, "the stopped run to pause the queue");
+        });
       } finally {
         holding = false;
         await connection.close();

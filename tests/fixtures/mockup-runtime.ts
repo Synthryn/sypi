@@ -5,6 +5,7 @@ import { realpathSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import type * as Runtime from "../../packages/runtime/src/main.ts";
 import type * as Tuning from "../../packages/runtime/src/tuning.ts";
+import type * as RunTools from "../../packages/runtime/src/agent/run-tools.ts";
 import {
   createMockupProviderFixture,
   finishMockupRefactor,
@@ -24,9 +25,10 @@ const built = (file: string): string =>
   new URL(`../../dist/packages/runtime/src/${file}`, import.meta.url).href;
 const { startPrivateRuntimeApplication } = (await import(built("main.js"))) as typeof Runtime;
 const { applyRuntimeTuning } = (await import(built("tuning.js"))) as typeof Tuning;
+const { BatchActivity } = (await import(built("agent/run-tools.js"))) as typeof RunTools;
 
 const mockup = createMockupState();
-installMockupShim();
+installMockupShim(BatchActivity);
 // The mockup's commands name `npm` bare, which the runtime finds on the PATH they inherit.
 applyRuntimeTuning({ commandEnvPass: ["PATH"] }, workspaceDirectory);
 const options = {

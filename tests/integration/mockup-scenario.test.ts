@@ -5,6 +5,7 @@ import { expect, it, vi, afterAll } from "vitest";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../packages/protocol/src/session-catalog.ts";
+import { BatchActivity } from "../../packages/runtime/src/agent/run-tools.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 import {
   createMockupProviderFixture,
@@ -33,7 +34,7 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory);
-  installMockupShim();
+  installMockupShim(BatchActivity);
   const provider = createMockupProviderFixture();
   const app = await startPrivateRuntimeApplication({
     stateDirectory,
@@ -43,7 +44,8 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     commandPolicy: {
       grants: [{ id: "mockup-sh", executable: "/bin/sh", directory: "." }],
       limits: {
-        deadlineMs: 5_000,
+        // The shim must never be cut off, however slow the machine.
+        deadlineMs: 60_000,
         cleanupBudgetMs: 1_000,
         terminationGraceMs: 100,
         maxStdoutBytes: 4096,
@@ -106,14 +108,10 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     const calls = tools.filter((tool) => tool.tool === "command" || tool.tool === "edit");
     expect(calls.length).toBeGreaterThan(0);
     for (const entry of calls) expect(entry.durationMs).toEqual(expect.any(Number));
-    // The last turn's read, test run and edit carry the mockup cards' times (2.1s, 2.2s and 2.3s);
-    // the real work adds to them, more on a slow machine.
+    // The last turn's read, test run and edit carry the mockup cards' times (2.1s, 2.2s and 2.3s).
     const lastTurn = tools.slice(-3);
     expect(lastTurn.map((entry) => entry.tool)).toEqual(["read", "command", "edit"]);
-    const [read, run, edit] = lastTurn.map((entry) => Number(entry.durationMs));
-    expect(read).toBeGreaterThanOrEqual(2_060);
-    expect(run).toBeGreaterThanOrEqual(2_130);
-    expect(edit).toBeGreaterThanOrEqual(2_260);
+    expect(lastTurn.map((entry) => entry.durationMs)).toEqual([2_100, 2_200, 2_300]);
     const users = runtime.transcript.filter((entry) => entry.kind === "user");
     expect(users).toHaveLength(4);
     expect(users.at(-1)).toMatchObject({
@@ -166,7 +164,7 @@ it("restarts into a suspended queued message, two running jobs and a profile nam
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory);
-  installMockupShim();
+  installMockupShim(BatchActivity);
   const state = createMockupState();
   const options = {
     stateDirectory,

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { lineHash } from "../../packages/runtime/src/tools/edit-formats/hashline.ts";
+import type { BatchActivity } from "../../packages/runtime/src/agent/run-tools.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -161,7 +162,8 @@ export function createMockupProviderFixture(): PrivateRuntimeProvider {
       );
     }
     if (step.delayMs) skewClock(step.delayMs);
-    pendingToolMs = step.call ? (step.toolMs ?? 0) : 0;
+    // Kept until that call finishes: a concurrent title request must not clear it.
+    if (step.toolMs !== undefined) pendingToolMs = step.toolMs;
     return answer(step, body.stream === true);
   };
   return {
@@ -509,19 +511,24 @@ case "$2" in
   build|watch) exec /bin/sleep 3600 ;;
   lint) while [ ! -e "${LINT_RELEASE}" ] && kill -0 $PPID 2>/dev/null; do /bin/sleep 0.2; done; exit 0 ;;
 esac
-/bin/sleep 0.4
 printf '2 passed, 1 failed\\nrefresh rejects expired token\\n'
 exit 1
 `;
 
+/** The runtime's tool activity tracker; a built runtime passes the class of its own build. */
+export interface ToolActivity {
+  readonly prototype: Pick<BatchActivity, "finish">;
+}
+
 /**
- * A stand-in `npm` for the mockup's cards: `npm test -- auth` fails after 2.2s (mostly clock skew, so load cannot move it), as the mockup's card
- * reads, and `npm run lint|build|watch` are a lint that ends when the live events land and a build and a watcher that
+ * A stand-in `npm` for the mockup's cards: `npm test -- auth` fails, as the mockup's card reads, and
+ * `npm run lint|build|watch` are a lint that ends when the live events land and a build and a watcher that
  * run on; the lint also ends when the runtime that started it is gone, so a killed run leaves no loop behind. Commands name it bare, so the runtime finds it on the PATH this puts first, and commands
  * inherit that PATH.
  */
-export function installMockupShim(): void {
+export function installMockupShim(activity: ToolActivity): void {
   installSkewedClock();
+  skewToolTimes(activity);
   mkdirSync(SHIM_DIRECTORY, { recursive: true });
   rmSync(LINT_RELEASE, { force: true });
   writeFileSync(join(SHIM_DIRECTORY, "npm"), NPM, { mode: 0o755 });
@@ -536,6 +543,10 @@ export function removeMockupShim(): void {
 
 let skew = 0;
 let skewed = false;
+/** While a seeded turn runs the clocks stand still, so a duration is exactly what was skewed into it. */
+let frozen: { readonly date: number; readonly performance: number } | undefined;
+const realNow = Date.now.bind(Date);
+const realPerformanceNow = performance.now.bind(performance);
 
 /**
  * Reads a slow model answer's duration off the clock without waiting for it: the runtime's clocks
@@ -545,25 +556,36 @@ function skewClock(ms: number): void {
   skew += ms;
 }
 
-/** The tool time of the call the model just made; the approval loop spends it once the call has been allowed. */
+/** The tool time of the call the model just made, spent as that call finishes. */
 let pendingToolMs = 0;
+const timedActivities = new WeakSet<ToolActivity>();
+
+function skewToolTimes(activity: ToolActivity): void {
+  if (timedActivities.has(activity)) return;
+  timedActivities.add(activity);
+  const { finish } = activity.prototype;
+  activity.prototype.finish = function (this: BatchActivity, callId, result) {
+    skewClock(pendingToolMs);
+    pendingToolMs = 0;
+    finish.call(this, callId, result);
+  };
+}
 
 function installSkewedClock(): void {
   if (skewed) return;
   skewed = true;
-  const realNow = Date.now.bind(Date);
-  const realPerformanceNow = performance.now.bind(performance);
+  const now = (): number => (frozen?.date ?? realNow()) + skew;
   class SkewedDate extends Date {
     constructor(...args: [] | [number | string | Date]) {
-      if (args.length === 0) super(realNow() + skew);
+      if (args.length === 0) super(now());
       else super(...(args as [number]));
     }
     static override now(): number {
-      return realNow() + skew;
+      return now();
     }
   }
   globalThis.Date = SkewedDate as DateConstructor;
-  performance.now = () => realPerformanceNow() + skew;
+  performance.now = () => (frozen?.performance ?? realPerformanceNow()) + skew;
 }
 
 interface Turn {
@@ -619,7 +641,7 @@ function refactorTurns(): readonly Turn[] {
           cost: COST,
           tokens: 1500,
           delayMs: 10_000,
-          toolMs: 2_060,
+          toolMs: 2_100,
           file: { path: "src/auth/middleware.ts", content: REFRESH_BEFORE },
         },
         {
@@ -637,9 +659,9 @@ function refactorTurns(): readonly Turn[] {
             },
           },
           cost: COST,
-          toolMs: 1_730,
+          toolMs: 2_200,
         },
-        { ...edit("src/auth/middleware.ts", REFRESH_BEFORE, REFRESH_AFTER), toolMs: 2_260 },
+        { ...edit("src/auth/middleware.ts", REFRESH_BEFORE, REFRESH_AFTER), toolMs: 2_300 },
         final(
           "Fixed: the comparison now uses milliseconds on both sides and expired tokens return 401. Running the suite again.",
           0.12,
@@ -745,6 +767,7 @@ async function runRefactor(
     credentialPath: runtime.credentialPaths.user,
   });
   try {
+    frozen = { date: realNow(), performance: realPerformanceNow() };
     const submitPeer = createRemoteProfilePeer(submitter);
     for (const [offset, turn] of turns.entries()) {
       const index = first + offset;
@@ -766,25 +789,18 @@ async function runRefactor(
         if (process.uptime() > deadline)
           throw new Error(`mockup fixture: turn ${index} did not settle`);
         const file = (await peer.openWorkspace()).pendingApproval;
-        if (file) {
-          await peer.decideApproval(file, "allow-once");
-          // The tool runs from here, and the clock is read off at its end: it reads as the step's time.
-          skewClock(pendingToolMs);
-          pendingToolMs = 0;
-        }
+        if (file) await peer.decideApproval(file, "allow-once");
         const command = (await peer.getCommandState()).pendingApproval;
         if (command && command.approvalId !== answered) {
           answered = command.approvalId;
           await answerCommand(peer, command);
-          // The shim returns quickly; the rest of the card's 2.2s is read off the clock, as the file tools' are.
-          skewClock(pendingToolMs);
-          pendingToolMs = 0;
         }
         if (!file) await new Promise((wake) => setTimeout(wake, 5));
       }
       await sent;
     }
   } finally {
+    frozen = undefined;
     await submitter.close();
     for (const [path, content] of before)
       if (content === null) rmSync(path, { force: true });
@@ -872,10 +888,8 @@ async function runStopped(
       "activeStop"
     ] as Record<string, unknown>;
     await rpc("client.session.stop", target as ControlObject);
-    for (let waited = 0; waited < 10_000; waited += 20) {
-      if ((await rpc("client.runtime.open"))["activeStop"] === undefined) break;
+    while ((await rpc("client.runtime.open"))["activeStop"] !== undefined)
       await new Promise((wake) => setTimeout(wake, 20));
-    }
   } finally {
     await connection.close();
     if (!existed) rmSync(file, { force: true });
@@ -1057,7 +1071,9 @@ async function connectMockupMcp(peer: RemoteProfilePeer): Promise<void> {
   });
   // Its launch asks once, and the answer is a standing grant, so the next launch connects unasked.
   const connecting = peer.connectMcpServer(profileId, "forgejo");
-  for (let waited = 0; waited < 10_000; waited += 20) {
+  const launch = { settled: false };
+  void connecting.finally(() => (launch.settled = true)).catch(() => undefined);
+  while (!launch.settled) {
     const command = (await peer.getCommandState()).pendingApproval;
     if (command) {
       await answerCommand(peer, command, "all-workspaces");
