@@ -19,7 +19,7 @@ export function createResync(read: () => Promise<void>): {
     if (looping) return;
     looping = true;
     void (async () => {
-      // eslint-disable-next-line no-unmodified-loop-condition -- `exclusive` changes `selecting` while a read is awaited
+      // oxlint-disable-next-line no-unmodified-loop-condition -- `exclusive` changes `selecting` while a read is awaited
       while (again && selecting === 0) {
         again = false;
         const covered = waiting;

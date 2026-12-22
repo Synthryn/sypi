@@ -9,7 +9,7 @@ export function cleanMcpInstructions(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const text = value
     .replace(/\r\n?/gu, "\n")
-    // eslint-disable-next-line no-control-regex -- stripping C0 and C1 controls is the point
+    // oxlint-disable-next-line no-control-regex -- stripping C0 and C1 controls is the point
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/gu, "")
     .trim();
   let kept = "";

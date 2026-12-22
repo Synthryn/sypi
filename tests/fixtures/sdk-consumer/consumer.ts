@@ -129,26 +129,27 @@ export async function consume(): Promise<void> {
 export const roleIds = (offered: ChildRolesResult): string[] =>
   offered.roles.map((role) => role.roleId);
 
-// Compile-only controls: never execute invalid operations or create pending requests.
-export function rejectInvalidTypes(exchange: PublicExchange): void {
-  // @ts-expect-error Detach requires attachmentId, not subscriptionId.
-  exchange.prepare("client.session.detach", { subscriptionId: "wrong" });
-  // @ts-expect-error Detach cannot return an unsubscribe status.
-  encodePublicResult("client.session.detach", "request", { status: "unsubscribed" });
-  // @ts-expect-error The method-specific result excludes unsubscribe status.
-  const wrong: PublicResult<"client.session.detach"> = { status: "unsubscribed" };
-  void wrong;
-  // @ts-expect-error Action values are portable controls, never arbitrary JSON.
-  const invalidAction: PublicActionValue = { kind: "press", permission: true };
-  const invalidExecute: PluginHostMethodMap["host.effect.execute"]["params"] = {
-    instanceId: "i",
-    occurrenceId: "o",
-    actionId: "a",
-    actionRevision: "r",
-    remainingMs: 1,
-    // @ts-expect-error Execute cannot replace an admitted effect's arguments.
-    effect: { kind: "state.read", key: "key" },
-  };
-  void invalidExecute;
-  void invalidAction;
-}
+type KeyOf<T> = T extends unknown ? keyof T : never;
+type Has<T, K extends string> = K extends KeyOf<T> ? true : false;
+type Accepts<T, V> = V extends T ? true : false;
+type DetachParams = Parameters<typeof PublicExchange.prototype.prepare<"client.session.detach">>[1];
+type DetachResult = PublicResult<"client.session.detach">;
+type EncodedDetach = Parameters<typeof encodePublicResult<"client.session.detach">>[2];
+type Unsubscribed = { status: "unsubscribed" };
+
+/** What the published types must refuse; a wrong entry fails the typecheck. */
+export const publishedTypes: {
+  detachTakesAttachment: Has<DetachParams, "attachmentId">;
+  detachTakesSubscription: Has<DetachParams, "subscriptionId">;
+  detachResultUnsubscribes: Accepts<DetachResult, Unsubscribed>;
+  encodedDetachUnsubscribes: Accepts<EncodedDetach, Unsubscribed>;
+  actionValueCarriesPermission: Has<PublicActionValue, "permission">;
+  executeReplacesEffect: Has<PluginHostMethodMap["host.effect.execute"]["params"], "effect">;
+} = {
+  detachTakesAttachment: true,
+  detachTakesSubscription: false,
+  detachResultUnsubscribes: false,
+  encodedDetachUnsubscribes: false,
+  actionValueCarriesPermission: false,
+  executeReplacesEffect: false,
+};
