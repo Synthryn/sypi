@@ -9,7 +9,7 @@ export interface Candidate {
 }
 
 /** The menu being shown: its targets and the cell it opened at. */
-export interface OpenMenu {
+interface OpenMenu {
   readonly targets: readonly TargetRef[];
   /** The element the popover is anchored to. */
   readonly trigger: DirectHandle;
@@ -52,7 +52,7 @@ function innermost(
   return best?.candidate;
 }
 
-export function createContextMenus(): ContextMenus {
+function createContextMenus(): ContextMenus {
   const open = createStore<OpenMenu | undefined>(undefined);
   const menus: ContextMenus = {
     registry: createRegistry(),

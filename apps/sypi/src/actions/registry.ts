@@ -81,7 +81,7 @@ export interface ActionRegistry {
 }
 
 /** What `provide` takes: the title only matters for an action nothing declared. */
-export type ProvidedAction = Omit<ActionSpec, "title"> & { readonly title?: string };
+type ProvidedAction = Omit<ActionSpec, "title"> & { readonly title?: string };
 
 const OK: ActionResult = { ok: true };
 

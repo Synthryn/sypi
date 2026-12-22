@@ -22,7 +22,7 @@ export type TreeOptions = Pick<
 /** A folder bigger than this is cut before it is sorted: the tree must stay quick in a huge repo. */
 const READ_LIMIT = 20_000;
 /** Rows of one drawn tree; a deeper or wider tree stops here and says so. */
-export const ROW_LIMIT = 2000;
+const ROW_LIMIT = 2000;
 /** Files a filter looks through when git cannot list them. */
 const WALK_LIMIT = 20_000;
 

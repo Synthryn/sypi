@@ -22,7 +22,7 @@ import { SidebarWorkspace } from "./sidebar-workspace.tsx";
 import { CheckpointsGroup } from "./sidebar-checkpoints.tsx";
 import { getRecentLoader, useClientSlice, useShellClient } from "./shell-client.ts";
 
-export interface SidebarSessionItem {
+interface SidebarSessionItem {
   readonly id: string;
   readonly title: string;
   readonly updatedAt?: number;

@@ -60,7 +60,7 @@ export interface McpForm {
   readonly enabled: boolean;
 }
 
-export interface McpState {
+interface McpState {
   readonly open: boolean;
   readonly status: "idle" | "loading" | "ready" | "failed";
   readonly servers: readonly McpServerView[];

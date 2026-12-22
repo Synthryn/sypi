@@ -4,7 +4,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import type { Cols } from "./space.ts";
 
 /** The sizes every control and region of the kit follows, resolved from the settings and the window. */
-export interface Metrics {
+interface Metrics {
   /** The window is narrow (a phone) or the setting asks for large targets: controls are tall and wide. */
   readonly touch: boolean;
   /** SyTUI's button size: `md` is three rows, `sm` one. */

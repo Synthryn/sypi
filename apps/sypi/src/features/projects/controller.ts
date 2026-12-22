@@ -17,7 +17,7 @@ import {
   type Project,
 } from "./model.ts";
 
-export interface ProjectsState {
+interface ProjectsState {
   readonly open: boolean;
   readonly list: readonly Project[];
   readonly info: Readonly<Record<string, FolderInfo>>;

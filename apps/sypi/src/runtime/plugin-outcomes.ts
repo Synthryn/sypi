@@ -29,7 +29,7 @@ const KEPT = 64;
  * Why `outcome` counts as a failure, in the runtime's words or the package's own refusal;
  * `undefined` when the command did its work.
  */
-export function failureReason(outcome: CommandOutcome): string | undefined {
+function failureReason(outcome: CommandOutcome): string | undefined {
   // A package that failed with a thrown error reports it as "Error: <message>": the person reads the message.
   if (outcome.status !== "completed")
     return outcome.reason?.replace(/^Error:\s*/u, "") ?? `the command ${outcome.status}`;

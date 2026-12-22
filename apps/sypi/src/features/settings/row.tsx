@@ -212,7 +212,7 @@ export function SettingDetail({
   return <span className={`flex-1 min-w-0 truncate ${theme.typography.footnote}`}>{detail}</span>;
 }
 
-export const SettingRow = memo(function SettingRow({
+const SettingRow = memo(function SettingRow({
   page,
   definition,
   selected,

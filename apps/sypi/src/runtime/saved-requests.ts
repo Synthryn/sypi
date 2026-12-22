@@ -19,7 +19,7 @@ export interface SavedRequestPage {
 }
 
 /** A count a provider reported, by the runtime's field name; `null` where it stated nothing. */
-export interface ReceiptCount {
+interface ReceiptCount {
   readonly field: string;
   readonly value: number | null;
 }
@@ -56,7 +56,7 @@ export interface ContributorEntry {
   readonly checksum: string;
 }
 
-export interface ContributorRequest {
+interface ContributorRequest {
   readonly effectId: string;
   readonly status: "available" | "unknown" | "unavailable";
   readonly contributors: readonly ContributorEntry[];
@@ -153,7 +153,7 @@ export function receiptOf(readback: UsageReadback): Receipt {
   };
 }
 
-export function contributorsOf(readback: ContributorReadback): Contributors {
+function contributorsOf(readback: ContributorReadback): Contributors {
   return {
     status: readback.status,
     requests: readback.requests.map((request) => ({

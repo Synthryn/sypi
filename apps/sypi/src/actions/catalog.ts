@@ -3,7 +3,7 @@ import { actionIconOf } from "./action-icons.ts";
 import { COMMAND_ALIASES } from "./aliases.ts";
 import type { ActionMeta, ActionOwner } from "./registry.ts";
 
-export interface CommandOverride {
+interface CommandOverride {
   readonly title?: string;
   /** Replaces the canonical slash name; the old names stay as aliases. */
   readonly rename?: string;
@@ -20,7 +20,7 @@ export interface KeymapOverride {
   readonly source?: "preset";
 }
 
-export type KeySource = "default" | "preset" | "user";
+type KeySource = "default" | "preset" | "user";
 
 export interface ActionOverrides {
   readonly keymap: Readonly<Record<string, KeymapOverride>>;
@@ -49,7 +49,7 @@ export interface ResolvedAction {
   readonly argumentHint: string | undefined;
 }
 
-export interface Completion {
+interface Completion {
   readonly name: string;
   readonly title: string;
   readonly id: string;

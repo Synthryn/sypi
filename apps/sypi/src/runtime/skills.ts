@@ -20,7 +20,7 @@ function header(text: string, key: string): string {
 }
 
 /** The short name of a skill root: its parent folder when it is called `skills` (`.claude/skills` is `claude`), else its own name. */
-export function skillNamespace(directory: string): string {
+function skillNamespace(directory: string): string {
   const parts = directory.split(/[\\/]/u).filter((part) => part !== "");
   const last = parts.at(-1) ?? "";
   const own = last === "skills" ? (parts.at(-2) ?? last) : last;

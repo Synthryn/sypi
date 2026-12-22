@@ -10,7 +10,7 @@ import { createThemesPanel } from "./themes.tsx";
 import type { SettingDefinition } from "../../../config/registry.ts";
 import type { Panel, PanelContext } from "./types.ts";
 
-export type { Panel, PanelContext } from "./types.ts";
+export type { PanelContext } from "./types.ts";
 
 export interface Panels {
   readonly all: readonly Panel[];

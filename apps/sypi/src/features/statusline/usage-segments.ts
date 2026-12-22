@@ -4,7 +4,7 @@ import { providerIconId } from "./provider-icon.ts";
 import type { SegmentData, SegmentRender } from "./segments.ts";
 
 /** `12s`, `4m05s`, `1h20m`. */
-export function span(ms: number): string {
+function span(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);

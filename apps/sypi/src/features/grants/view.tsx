@@ -22,7 +22,7 @@ import type { ToolSwitches } from "./tool-switches.ts";
 import { ToolsCard } from "./tools-card.tsx";
 import { UnattendedCard } from "./unattended.tsx";
 
-export function GrantCard({
+function GrantCard({
   grant,
   onRevoke,
 }: {

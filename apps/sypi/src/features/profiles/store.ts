@@ -7,7 +7,7 @@ import { parseToml } from "../../config/toml.ts";
 import { setAside } from "../../set-aside.ts";
 
 /** How a profile's setting relates to its parent's: live copy, remembered copy, or its own. */
-export type Link = "follow" | "freeze" | "detach";
+type Link = "follow" | "freeze" | "detach";
 
 /** What `profile.json` remembers beside the profile's settings. */
 interface Meta {
@@ -34,7 +34,7 @@ export interface ProfileRow {
   readonly conflict: Conflict | undefined;
 }
 
-export const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/u;
+const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/u;
 /** Written next to the managed file; the profile layer reads it first so own values win. */
 const INHERITED_FILE = "inherited.toml";
 const META_FILE = "profile.json";

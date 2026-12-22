@@ -37,7 +37,7 @@ export function resolveSource(
   }
 }
 
-export interface SourceListing {
+interface SourceListing {
   readonly url: string;
   readonly revision: number;
   readonly entries: readonly {
@@ -48,7 +48,7 @@ export interface SourceListing {
   }[];
 }
 
-export interface SourcesState {
+interface SourcesState {
   readonly draft: string;
   /** A source being looked at: `keep` when pressing Add would remember it, false when browsing one already kept. */
   readonly pending:

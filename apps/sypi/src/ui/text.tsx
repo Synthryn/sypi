@@ -4,10 +4,10 @@ import { useEnvironment } from "../theme/context.tsx";
 import type { Typography } from "../theme/tokens.ts";
 import { TONE_TEXT, type Tone } from "./tone.ts";
 
-export type TextSize = "xs" | "sm" | "base" | "md" | "lg" | "xl";
-export type TextWeight = "regular" | "medium" | "strong";
+type TextSize = "xs" | "sm" | "base" | "md" | "lg" | "xl";
+type TextWeight = "regular" | "medium" | "strong";
 
-export interface TextProps {
+interface TextProps {
   readonly tone?: Tone;
   readonly size?: TextSize;
   readonly weight?: TextWeight;
@@ -56,7 +56,7 @@ function weightClass(typography: Typography, weight: TextWeight): string {
   }
 }
 
-export function Text({
+function Text({
   tone,
   size,
   weight = "regular",
@@ -92,35 +92,11 @@ export function Text({
   return block ? <div {...props}>{children}</div> : <span {...props}>{children}</span>;
 }
 
-export function Mono(props: Omit<TextProps, "mono">): ReactElement {
-  return <Text size="sm" {...props} mono />;
-}
-
 export function Muted({ tone = "muted", ...props }: TextProps): ReactElement {
   return <Text {...props} tone={tone} />;
 }
 
-export function Caption({
-  className = "",
-  testId,
-  children,
-}: {
-  readonly className?: string;
-  readonly testId?: string;
-  readonly children: ReactNode;
-}): ReactElement {
-  const { theme } = useEnvironment();
-  return (
-    <div
-      {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={`${theme.typography.caption} font-medium text-subtle ${className}`}
-    >
-      {children}
-    </div>
-  );
-}
-
-export interface HeadingProps {
+interface HeadingProps {
   readonly level?: 1 | 2 | 3 | 4 | 5 | 6;
   readonly size?: TextSize;
   readonly tone?: Tone;

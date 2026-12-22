@@ -33,7 +33,7 @@ async function inChunks(
   return combined;
 }
 
-export interface PruneState {
+interface PruneState {
   /** The last preview or applied report. */
   readonly report: PruneReport | undefined;
   /**

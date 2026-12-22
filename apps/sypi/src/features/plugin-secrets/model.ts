@@ -10,7 +10,7 @@ import { editMasked } from "../mcp/model.ts";
 export const rowKey = (row: Pick<PluginSecretRow, "origin" | "packageId" | "secretId">): string =>
   JSON.stringify([row.origin, row.packageId, row.secretId]);
 
-export interface SecretsState {
+interface SecretsState {
   readonly status: "idle" | "loading" | "ready" | "failed";
   readonly rows: readonly PluginSecretRow[];
   /** What was typed per secret; kept here so it survives a redraw and is dropped once sent. */

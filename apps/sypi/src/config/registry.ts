@@ -8,7 +8,7 @@ export interface SettingUi {
   readonly label: string;
 }
 
-export type SettingType = "boolean" | "integer" | "string" | "enum" | "object";
+type SettingType = "boolean" | "integer" | "string" | "enum" | "object";
 
 /** Where a setting makes sense: the platforms, a graphics terminal, another setting's value (all that are given must hold). */
 export interface Applies {

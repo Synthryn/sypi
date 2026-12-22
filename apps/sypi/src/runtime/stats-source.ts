@@ -18,7 +18,7 @@ export interface StatsSession {
   readonly sequence: string;
 }
 
-export interface StatsSessionPage {
+interface StatsSessionPage {
   readonly sessions: readonly StatsSession[];
   /** Continues with older sessions; `undefined` once the catalogue is exhausted. */
   readonly cursor: string | undefined;

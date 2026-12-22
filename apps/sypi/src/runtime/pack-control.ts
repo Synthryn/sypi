@@ -6,15 +6,13 @@ import type {
 } from "../../../../packages/protocol/src/session-pack.ts";
 import { failure } from "./control.ts";
 
-export type { SessionPackResult, SessionUnpackResult };
-
 /** The settings a pack is made under: whether referenced files go in, and the size limit in bytes. */
-export interface PackOptions {
+interface PackOptions {
   readonly includeFiles: boolean;
   readonly maxBytes: number;
 }
 
-export type PackOutcome<T> =
+type PackOutcome<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly reason: string };
 

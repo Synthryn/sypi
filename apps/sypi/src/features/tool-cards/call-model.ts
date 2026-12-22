@@ -17,7 +17,7 @@ const json = (text: string): Readonly<Record<string, unknown>> | undefined => {
 const STATUSES: readonly JobStatus[] = ["running", "exited", "failed", "cancelled", "timed_out"];
 
 /** One job a `wait` call reported: as a job the Jobs views know how to word, and how long it had run. */
-export interface WaitedJob {
+interface WaitedJob {
   readonly job: JobEntity;
   readonly elapsedMs: number;
 }
@@ -62,7 +62,7 @@ export function parseWait(output: string, sessionId: string): Waited | undefined
   return { jobs, timedOut: value["timedOut"] === true, unknown };
 }
 
-export type AskOutcome = "answered" | "skipped" | "timed-out";
+type AskOutcome = "answered" | "skipped" | "timed-out";
 
 export interface Answer {
   readonly outcome: AskOutcome;
@@ -94,7 +94,7 @@ export function parseAnswer(output: string): Answer | undefined {
 }
 
 /** The job id a background command's result names ("Started in the background as job <id>."). */
-export function startedJobId(output: string): string | undefined {
+function startedJobId(output: string): string | undefined {
   return /\bjob\s+([\w-]+)/iu.exec(output)?.[1];
 }
 

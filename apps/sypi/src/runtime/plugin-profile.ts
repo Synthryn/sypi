@@ -18,7 +18,7 @@ export interface ResolvedOrder {
   readonly conflicts: readonly string[];
 }
 
-export type DraftResult<T> =
+type DraftResult<T> =
   | ({ readonly ok: true } & T)
   | { readonly ok: false; readonly reason: string; readonly pending?: true };
 

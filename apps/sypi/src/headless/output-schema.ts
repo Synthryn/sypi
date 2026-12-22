@@ -76,7 +76,7 @@ function findUnsupported(node: unknown): string | undefined {
 }
 
 /** The JSON in a final answer: the whole text, or the one fenced block it holds. */
-export function answerJson(text: string): { ok: true; value: Json } | { ok: false; error: string } {
+function answerJson(text: string): { ok: true; value: Json } | { ok: false; error: string } {
   const body = /^\s*```(?:json)?\s*\n([\s\S]*?)\n```\s*$/u.exec(text)?.[1] ?? text;
   try {
     return { ok: true, value: JSON.parse(body) as Json };
@@ -86,7 +86,7 @@ export function answerJson(text: string): { ok: true; value: Json } | { ok: fals
 }
 
 /** Every way `value` breaks `schema`, as `path: problem` lines; empty when it fits. */
-export function validate(schema: Schema, value: Json, path = "$"): string[] {
+function validate(schema: Schema, value: Json, path = "$"): string[] {
   const problems: string[] = [];
   const bad = (message: string): number => problems.push(`${path}: ${message}`);
   const { type, enum: options, const: only } = schema;

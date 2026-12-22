@@ -17,16 +17,3 @@ export function pluginCommands(session: RuntimeSession): PluginCommand[] {
   }
   return found;
 }
-
-/** Runs `/name argument` as the package command it names; `undefined` when `line` names none. */
-export function runSlash(session: RuntimeSession, line: string) {
-  const match = /^\/(\S+)(?:\s+([\s\S]*))?$/u.exec(line.trim());
-  const command = pluginCommands(session).find((entry) => entry.name === match?.[1]);
-  if (match === null || command === undefined) return undefined;
-  const argument = match[2]?.trim();
-  return session.pluginViews?.run(
-    command.package,
-    command.name,
-    argument === "" ? undefined : argument,
-  );
-}

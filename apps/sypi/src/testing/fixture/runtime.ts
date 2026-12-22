@@ -20,7 +20,7 @@ import { FixtureAsks, type AskAnswerInput } from "./asks.ts";
 import { FixtureJobs, type FixtureJobOutput } from "./jobs.ts";
 
 /** An agent-side transcript row: the same fields as the client's stream entries. */
-export interface StreamEntry {
+interface StreamEntry {
   readonly id: string;
   readonly kind: "assistant" | "tool" | "reasoning" | "system";
   readonly status: "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -45,7 +45,7 @@ export type FixtureOutput =
   /** What an approval asks for; published before its `approval.waiting` event. */
   | { readonly kind: "approval"; readonly approvalId: string; readonly detail: ApprovalDetail };
 
-export type ApprovalDecision = "approved" | "denied" | "cancelled";
+type ApprovalDecision = "approved" | "denied" | "cancelled";
 
 export interface FixtureScript {
   /** Rows already in the transcript before the turn starts. */
@@ -72,7 +72,7 @@ export interface FixtureOptions {
   readonly autoApprove?: { readonly afterMs: number; readonly decision: ApprovalDecision };
 }
 
-export const FIXTURE_IDENTITY: EventHistoryIdentity = {
+const FIXTURE_IDENTITY: EventHistoryIdentity = {
   runtimeId: "fixture-runtime",
   historyId: "fixture-history",
   sessionId: "fixture-session",

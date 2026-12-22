@@ -101,7 +101,7 @@ async function recentStored(
 }
 
 /** Messages a resumed session shows at once; the rest of a longer conversation stays on disk. */
-export const RESUME_MESSAGES = 200;
+const RESUME_MESSAGES = 200;
 
 /** The events that make `messages` the transcript of the stored view `viewId`. */
 export function recordedEvents(

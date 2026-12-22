@@ -9,7 +9,7 @@ import { px } from "../../../ui/space.ts";
 import { HintLine } from "../../hint-line.tsx";
 
 /** `hints` led by the save chord, so every page that stages changes says how to keep them. */
-export function withSave(hints: string, config: SypiConfig): string {
+function withSave(hints: string, config: SypiConfig): string {
   const { keySave, save } = config.settingsUi;
   if (hints === "" || keySave === "") return hints;
   return `${formatChord(keySave)} ${save.toLowerCase()}  ${hints}`;

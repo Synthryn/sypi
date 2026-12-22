@@ -13,7 +13,7 @@ const pairs = (value: string): RegExp =>
   new RegExp(`^(\\s*${ID}\\s*=\\s*${value}\\s*(,\\s*${ID}\\s*=\\s*${value}\\s*)*)?$`, "u");
 export const POSITIONS = ["top", "bottom", "side"] as const;
 
-export const TONES = ["neutral", "info", "success", "warning", "danger", "accent"] as const;
+const TONES = ["neutral", "info", "success", "warning", "danger", "accent"] as const;
 export const SEPARATOR_STYLES = [
   "custom",
   "pipe",
@@ -33,9 +33,9 @@ export const MODEL_FORMATS = [
   "short+effort",
   "short+provider",
 ] as const;
-export type ModelFormat = (typeof MODEL_FORMATS)[number];
-export const GIT_DETAILS = ["count", "split", "none"] as const;
-export const WORKSPACE_STYLES = ["path", "name", "short"] as const;
+type ModelFormat = (typeof MODEL_FORMATS)[number];
+const GIT_DETAILS = ["count", "split", "none"] as const;
+const WORKSPACE_STYLES = ["path", "name", "short"] as const;
 const HEX = "#[0-9a-fA-F]{6}";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Status line", label });

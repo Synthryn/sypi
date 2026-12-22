@@ -87,7 +87,7 @@ const SOURCE_FOLDERS = [
   "~/.claude/skills",
   "~/.agents/skills",
 ] as const;
-export const skillsSources = switchSetting({
+const skillsSources = switchSetting({
   id: "skills.sources",
   folders: SOURCE_FOLDERS,
   on: false,

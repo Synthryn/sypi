@@ -4,7 +4,7 @@
  * shows the action's title.
  * A title the user set in `commands.<id>.title` replaces the line.
  */
-export const SLASH_MENU: readonly (readonly [id: string, description: string])[] = [
+const SLASH_MENU: readonly (readonly [id: string, description: string])[] = [
   ["help.open", "Help and first steps"],
   ["cheatsheet.open", "Every hotkey"],
   ["model.pick", "Choose model"],

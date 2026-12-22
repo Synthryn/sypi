@@ -14,7 +14,7 @@ export interface BranchProps {
 }
 
 /** The mark between the arrows: the place of a branch and how many there are. */
-export const branchText = (ui: ForkConfig, index: number, total: number): string =>
+const branchText = (ui: ForkConfig, index: number, total: number): string =>
   fill(ui.branchIndicator, { index: String(index + 1), total: String(total) });
 
 /**

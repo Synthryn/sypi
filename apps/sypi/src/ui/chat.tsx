@@ -1,15 +1,13 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import { Button as Pressable } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
-import type { IconId } from "../theme/tokens.ts";
 import { Button } from "./button.tsx";
 import { Chevron, Collapse } from "./collapse.tsx";
-import { Icon } from "./icon.tsx";
 import { gap, px, py } from "./space.ts";
 import { ProgressBar } from "./spinner.tsx";
 import { TONE_TEXT, type Tone } from "./tone.ts";
 
-export interface ThinkingProps {
+interface ThinkingProps {
   readonly secs?: number;
   readonly live?: boolean;
   readonly defaultOpen?: boolean;
@@ -67,7 +65,7 @@ export function contextGaugeTone(pct: number): Tone {
   return "muted";
 }
 
-export interface ContextGaugeProps {
+interface ContextGaugeProps {
   /** Context window fill percentage (`0` to `100`). */
   readonly pct: number;
   readonly onPress?: () => void;
@@ -132,50 +130,6 @@ export function ContextGauge({
   );
 }
 
-export interface SeparatorProps {
-  readonly icon?: IconId;
-  readonly tone?: Tone;
-  readonly action?: ReactNode;
-  readonly className?: string;
-  readonly testId?: string;
-  readonly children: ReactNode;
-}
-
-export function Separator({
-  icon,
-  tone = "muted",
-  action,
-  className = "",
-  testId,
-  children,
-}: SeparatorProps): ReactElement {
-  const { config, theme } = useEnvironment();
-  const rule = config.appearance.ascii ? (
-    <span aria-hidden="true" className="flex-1 overflow-hidden text-subtle-low">
-      {"-".repeat(40)}
-    </span>
-  ) : (
-    <div aria-hidden="true" className="flex-1 border-t border-hair" />
-  );
-  const labelColor = tone === "muted" || tone === "neutral" ? "text-subtle" : TONE_TEXT[tone];
-
-  return (
-    <div
-      role="separator"
-      {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={`flex flex-row items-center ${gap(1)} ${py(0)} ${theme.typography.footnote} ${className}`}
-    >
-      {rule}
-      <div className={`flex flex-row items-center min-w-0 shrink ${gap(1)} ${labelColor}`}>
-        {icon === undefined ? null : <Icon name={icon} />}
-        <span className="truncate">{children}</span>
-      </div>
-      {action}
-      {rule}
-    </div>
-  );
-}
-
 const DEFAULT_COLLAPSE_LINES = 8;
 
 function classifyOutputLine(line: string): { readonly tone: string; readonly text: string } {
@@ -188,7 +142,7 @@ function classifyOutputLine(line: string): { readonly tone: string; readonly tex
   return { tone: "text-ink", text: line === "" ? " " : line };
 }
 
-export interface OutputProps {
+interface OutputProps {
   readonly lines?: readonly string[];
   readonly children?: ReactNode;
   /** Collapse outputs longer than this many lines behind a "Show more" toggle (default 8). */

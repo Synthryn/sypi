@@ -19,7 +19,7 @@ export interface ConsentState {
   readonly confirming: McpGrantDecision | undefined;
 }
 
-export interface StoredOutput {
+interface StoredOutput {
   readonly text: string;
   readonly offset: number;
   readonly bytes: number;
@@ -27,7 +27,7 @@ export interface StoredOutput {
   readonly truncated: boolean;
 }
 
-export interface McpContextState {
+interface McpContextState {
   readonly open: boolean;
   readonly serverId: string | undefined;
   readonly items: readonly McpContextItem[];

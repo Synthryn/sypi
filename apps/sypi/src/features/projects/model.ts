@@ -24,7 +24,7 @@ export interface ProjectRow extends Project {
 }
 
 /** The last path segment: the name a project goes by. */
-export function nameOf(path: string): string {
+function nameOf(path: string): string {
   return (
     path
       .split("/")

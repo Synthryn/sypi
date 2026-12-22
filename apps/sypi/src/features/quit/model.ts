@@ -3,7 +3,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 
 export const QUIT_SETTINGS_ACTION = "quit.settings";
 
-export interface QuitUi {
+interface QuitUi {
   readonly dialog: "quit" | "settings" | null;
   /** A runtime call is in flight; the dialog refuses a second answer meanwhile. */
   readonly pending: boolean;

@@ -19,7 +19,7 @@ import type { EditorPage } from "./editor-page.ts";
 import { attachedLoad, closedNotice, escaper, previewReads } from "./editor-reads.ts";
 import { createTransferActions } from "./editor-transfer.ts";
 
-export type { EditorState, Preview } from "./editor-state.ts";
+export type { Preview } from "./editor-state.ts";
 
 /**
  * What the runtime Profiles page does. Every edit goes to the runtime's draft of the selected

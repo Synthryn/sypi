@@ -4,13 +4,13 @@ import type { CheatsheetConfig } from "../../config/domains/cheatsheet.ts";
 import { rank } from "../palette/scopes.ts";
 import { tableArea, tablePosition } from "./order.ts";
 
-export const AREAS = ["global", "composer", "transcript", "approvals", "panes", "plugins"] as const;
+const AREAS = ["global", "composer", "transcript", "approvals", "panes", "plugins"] as const;
 export type AreaId = (typeof AREAS)[number];
 
 export const CHEATSHEET_OPEN = "cheatsheet.open";
 
 /** The area an action is listed under. */
-export function areaOf(action: ResolvedAction): AreaId {
+function areaOf(action: ResolvedAction): AreaId {
   const { id } = action;
   if (action.owner !== "core") return "plugins";
   if (id.startsWith("approval.")) return "approvals";
@@ -20,7 +20,7 @@ export function areaOf(action: ResolvedAction): AreaId {
   return "global";
 }
 
-export interface Entry {
+interface Entry {
   readonly id: string;
   readonly title: string;
   /** Chords as drawn (`Ctrl+N`), current rebinding applied. */

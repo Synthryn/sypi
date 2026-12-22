@@ -211,7 +211,7 @@ export const sandboxCommand = (program: string, args: readonly string[], profile
 });
 
 /** Flags that leave a browser with no way out: nothing resolves, nothing proxies anywhere, no background fetches. */
-export const OFFLINE_BROWSER_ARGS = [
+const OFFLINE_BROWSER_ARGS = [
   "--host-resolver-rules=MAP * ~NOTFOUND",
   "--proxy-server=http://127.0.0.1:9",
   "--disable-background-networking",

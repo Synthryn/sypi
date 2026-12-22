@@ -14,7 +14,7 @@ const WATCHED = [THEME, DENSITY, ASCII, CONTRAST];
  * surface takes far longer than moving the cursor, so a held arrow key moves at once and only the
  * theme it stops on is drawn.
  */
-export const HOVER_SETTLE_MS = 120;
+const HOVER_SETTLE_MS = 120;
 
 /**
  * Draws the appearance as the page would save it: the theme under the cursor (`hover`), else the

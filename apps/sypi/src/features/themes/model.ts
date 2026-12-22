@@ -152,7 +152,7 @@ export function deriveFromAccent(
   };
 }
 
-export type Edits = Partial<Record<ColorRole, string>>;
+type Edits = Partial<Record<ColorRole, string>>;
 
 /** The theme being edited: a base it inherits from, and the tokens it sets itself. */
 export interface Draft {

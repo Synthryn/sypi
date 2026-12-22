@@ -1,11 +1,10 @@
 import type { ReactElement, ReactNode } from "react";
-import { Chart, type ChartMode } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { Grid } from "./layout.tsx";
 import { gap, gapY, px, py } from "./space.ts";
 import { TONE_TEXT, type Tone } from "./tone.ts";
 
-export interface KeyValueProps {
+interface KeyValueProps {
   readonly rows: readonly (readonly [string, ReactNode])[];
   /** Width of the label column in terminal cells (`ch`, default 14). */
   readonly keyWidth?: number;
@@ -40,7 +39,7 @@ export function KeyValue({
   );
 }
 
-export interface StatProps {
+interface StatProps {
   readonly label: string;
   readonly value: ReactNode;
   readonly sub?: ReactNode;
@@ -49,7 +48,7 @@ export interface StatProps {
   readonly testId?: string;
 }
 
-export function Stat({ label, value, sub, tone, className = "", testId }: StatProps): ReactElement {
+function Stat({ label, value, sub, tone, className = "", testId }: StatProps): ReactElement {
   const { theme } = useEnvironment();
   return (
     <div
@@ -71,7 +70,7 @@ export function Stat({ label, value, sub, tone, className = "", testId }: StatPr
   );
 }
 
-export interface StatsProps {
+interface StatsProps {
   readonly items?: readonly StatProps[];
   readonly columns?: number;
   readonly className?: string;
@@ -100,54 +99,5 @@ export function Stats({
         <Stat key={item.label} {...item} />
       ))}
     </Grid>
-  );
-}
-
-export interface BarChartProps {
-  readonly data: readonly number[];
-  readonly labels?: readonly string[];
-  /** Plot width in terminal cells (default 40). */
-  readonly width?: number;
-  /** Plot height in terminal rows (default 6). */
-  readonly height?: number;
-  readonly tone?: Tone;
-  readonly mode?: ChartMode;
-  readonly label?: string;
-  readonly showValues?: boolean;
-  readonly className?: string;
-  readonly testId?: string;
-}
-
-export function BarChart({
-  data,
-  labels,
-  width = 40,
-  height = 6,
-  tone = "accent",
-  mode = "blocks",
-  label = "Bar chart",
-  showValues = true,
-  className = "",
-  testId,
-}: BarChartProps): ReactElement {
-  const { config } = useEnvironment();
-  const points = data.map((value, index) => ({
-    label: labels?.[index] ?? String(index + 1),
-    value,
-  }));
-  return (
-    <Chart
-      points={points}
-      label={label}
-      width={width}
-      height={height}
-      mode={mode}
-      showValues={showValues}
-      unicodeProfile={config.appearance.ascii ? "ascii" : "unicode"}
-      {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={({ defaultClassName }) =>
-        `${defaultClassName ?? ""} ${TONE_TEXT[tone]} ${className}`
-      }
-    />
   );
 }

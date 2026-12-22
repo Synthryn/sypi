@@ -20,7 +20,7 @@ const TAB_OPTIONS = 6;
 const TAB_WIDTH = 24;
 
 /** Whether a button's label starts with a selection mark (the older way to draw a pick list). */
-export const isMarked = (node: PublicClientNode): boolean =>
+const isMarked = (node: PublicClientNode): boolean =>
   node.kind === "button" && /^[●○◉◯]/u.test(node.label.trim());
 
 /** A run of two or more picking buttons is a selection list. */

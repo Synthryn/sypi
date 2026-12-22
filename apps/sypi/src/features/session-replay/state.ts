@@ -13,7 +13,7 @@ import {
 } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
-export interface ReplayState {
+interface ReplayState {
   readonly open: boolean;
   /** The session shown; it stays the one opened even if the conversation switches meanwhile. */
   readonly sessionId: string | undefined;

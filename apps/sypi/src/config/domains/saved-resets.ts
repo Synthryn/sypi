@@ -4,7 +4,7 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 const UI = { tab: "Interface", group: "Saved resets" } as const;
 
 /** Off until chosen: the provider endpoints behind saved resets are not official. A project file cannot choose it or a spend. */
-export const savedResets = sensitive(
+const savedResets = sensitive(
   boolSetting({
     id: "usage.savedResets",
     default: false,
@@ -17,7 +17,7 @@ export const savedResets = sensitive(
 const AUTO = { ...UI, group: "Saved resets (automatic)" } as const;
 
 /** Spending on your behalf is the risky part, so every automatic spend setting starts off. */
-export const autoSpendAfterMinutes = sensitive(
+const autoSpendAfterMinutes = sensitive(
   intSetting({
     id: "savedResets.autoSpendAfterMinutes",
     default: 0,
@@ -29,7 +29,7 @@ export const autoSpendAfterMinutes = sensitive(
   }),
 );
 
-export const keepInReserve = sensitive(
+const keepInReserve = sensitive(
   intSetting({
     id: "savedResets.keepInReserve",
     default: 0,
@@ -41,7 +41,7 @@ export const keepInReserve = sensitive(
   }),
 );
 
-export const salvageExpiring = sensitive(
+const salvageExpiring = sensitive(
   boolSetting({
     id: "savedResets.salvageExpiring",
     default: false,
@@ -51,7 +51,7 @@ export const salvageExpiring = sensitive(
   }),
 );
 
-export const spendBeforeExpiryHours = sensitive(
+const spendBeforeExpiryHours = sensitive(
   intSetting({
     id: "savedResets.spendBeforeExpiryHours",
     default: 6,
@@ -62,7 +62,7 @@ export const spendBeforeExpiryHours = sensitive(
   }),
 );
 
-export const notifyBeforeExpiry = boolSetting({
+const notifyBeforeExpiry = boolSetting({
   id: "savedResets.notifyBeforeExpiry",
   default: true,
   description:
@@ -70,7 +70,7 @@ export const notifyBeforeExpiry = boolSetting({
   ui: { ...AUTO, label: "Notify before a reset expires" },
 });
 
-export const expiryNoticeHours = intSetting({
+const expiryNoticeHours = intSetting({
   id: "savedResets.expiryNoticeHours",
   default: 24,
   min: 1,

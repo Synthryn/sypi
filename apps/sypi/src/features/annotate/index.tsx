@@ -7,7 +7,7 @@ import { NoteTray } from "./tray.tsx";
 export { withAnnotations } from "./control.ts";
 export { createAnnotations, type Annotations, type Target } from "./notes.ts";
 
-export const ANNOTATE_ADD = "annotate.add";
+const ANNOTATE_ADD = "annotate.add";
 
 /** Opens the note editor on `target` through the feature's action; says why when it cannot. */
 export function annotate(actions: ActionRegistry, target: Target) {

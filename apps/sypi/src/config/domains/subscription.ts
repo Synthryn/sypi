@@ -109,7 +109,7 @@ const subscriptionCancelLabel = text(
   "Button that fails the waiting requests instead of waiting.",
   "Cancel button",
 );
-export const subscriptionFailed = text(
+const subscriptionFailed = text(
   "failed",
   "Not sent",
   "Prefix before the reason when the runtime refuses a resume or cancel.",

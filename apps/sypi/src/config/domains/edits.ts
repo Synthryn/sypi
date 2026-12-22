@@ -11,9 +11,9 @@ import {
 } from "../registry.ts";
 
 /** How the model states an edit: the whole file, a unified diff, line-anchored edits, search/replace blocks, or a patch set over several files. */
-export const EDIT_FORMATS = ["whole", "patch", "hashline", "replace", "patchset"] as const;
+const EDIT_FORMATS = ["whole", "patch", "hashline", "replace", "patchset"] as const;
 const GENERATED_KINDS = ["none", "lockfiles", "headers", "both"] as const;
-export type EditFormat = (typeof EDIT_FORMATS)[number];
+type EditFormat = (typeof EDIT_FORMATS)[number];
 
 type FormatTable = Readonly<Record<string, EditFormat>>;
 

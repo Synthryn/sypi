@@ -192,13 +192,13 @@ export function positionOf(
   return later === undefined ? visible.list.length - 1 : (visible.index.get(later.id) ?? 0);
 }
 
-export interface KindStat {
+interface KindStat {
   readonly tool: ToolKind;
   readonly count: number;
   readonly ms: number;
 }
 
-export interface FileStat {
+interface FileStat {
   readonly path: string;
   readonly reads: number;
   readonly changes: number;

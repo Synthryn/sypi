@@ -40,7 +40,7 @@ const textOf = (node: PublicClientNode): string =>
       : "";
 
 /** What the running package contributes: its commands as actions, bottom components as status segments. */
-export function surfacesOf(
+function surfacesOf(
   records: readonly ContributionRecord[],
   origin: string,
   id: string,

@@ -5,9 +5,9 @@ import type { Store } from "../../state/create-store.ts";
 import type { SessionPreview } from "./preview.ts";
 import type { SavedView } from "./recorded.ts";
 
-export type LibraryOrder = LibraryConfig["order"];
+type LibraryOrder = LibraryConfig["order"];
 export type LibraryView = LibraryConfig["view"];
-export type LibraryScope = LibraryConfig["scope"];
+type LibraryScope = LibraryConfig["scope"];
 
 export interface LibraryState {
   readonly open: boolean;

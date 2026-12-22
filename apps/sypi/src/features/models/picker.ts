@@ -25,7 +25,7 @@ import { roleMarks } from "./role-marks.ts";
 import { tuningActions, type TuningDeps } from "./picker-tuning.ts";
 import { fill } from "../../text/template.ts";
 
-export interface PickerState {
+interface PickerState {
   /** Set while choosing the model of a role (Settings) instead of switching the session. */
   readonly role: ModelRole | undefined;
   readonly stage: "closed" | "loading" | "models" | "destination" | "levels" | "notice";

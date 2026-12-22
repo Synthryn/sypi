@@ -1,5 +1,5 @@
 /** What one output of a cell printed. */
-export interface CellOutput {
+interface CellOutput {
   /** `stream`, `result`, `display` or `error`; any other word draws as plain output. */
   readonly kind: string;
   readonly text: string;

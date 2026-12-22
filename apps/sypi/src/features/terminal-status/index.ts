@@ -24,7 +24,7 @@ import {
 const HEARTBEAT_MS = 10_000;
 
 /** The active session's state: waiting on the person, running, or how its latest run ended. */
-export function runState(state: ClientState): {
+function runState(state: ClientState): {
   state: RunState;
   kind?: "permission" | "question";
 } {

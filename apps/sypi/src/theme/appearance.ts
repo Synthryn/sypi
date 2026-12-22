@@ -19,7 +19,7 @@ const TEXT_ROLES: readonly ColorRole[] = [
 
 const BORDER_RATIO = 3;
 
-export const ZERO_RADIUS: Radius = {
+const ZERO_RADIUS: Radius = {
   sm: "0px",
   control: "0px",
   card: "0px",
@@ -27,7 +27,7 @@ export const ZERO_RADIUS: Radius = {
   pill: "0px",
 };
 
-export const ZERO_COMPONENT_RADIUS: ComponentRadius = {
+const ZERO_COMPONENT_RADIUS: ComponentRadius = {
   button: "0px",
   chip: "0px",
   tooltip: "0px",

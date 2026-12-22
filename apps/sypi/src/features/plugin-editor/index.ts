@@ -5,7 +5,7 @@ import { showToast } from "../toasts/hub.ts";
 import { PANES_NVIM } from "../panes/model.ts";
 
 /** What the editor pane's action takes for a package's request: `path`, or `path:line`. */
-export const editorArgument = (request: PluginOpenFile, withLine: boolean): string =>
+const editorArgument = (request: PluginOpenFile, withLine: boolean): string =>
   withLine && request.line !== undefined ? `${request.path}:${request.line}` : request.path;
 
 /**

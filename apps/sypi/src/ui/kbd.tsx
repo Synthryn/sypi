@@ -1,11 +1,10 @@
 import type { ReactElement, ReactNode } from "react";
-import { useRenderContext } from "sytui";
 import { useGraphics } from "../shell/graphics.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { formatChord, useShortcut } from "./shortcut.ts";
 import { px } from "./space.ts";
 
-export interface KbdProps {
+interface KbdProps {
   /** Key chord string formatted via `formatChord` (e.g. `"ctrl+k"` -> `"Ctrl+K"`). */
   readonly keys?: string;
   /** Action id whose bound shortcut is read from the active keymap via `useShortcut`. */
@@ -68,29 +67,5 @@ export function Kbd({
     >
       {resolved}
     </span>
-  );
-}
-
-export function Chord({
-  keys,
-  action,
-  on,
-  className,
-  testId,
-  children,
-}: KbdProps): ReactElement | null {
-  const { config } = useEnvironment();
-  const { columns } = useRenderContext().viewport;
-  if (columns < config.responsive.narrowColumns) return null;
-  return (
-    <Kbd
-      {...(keys === undefined ? {} : { keys })}
-      {...(action === undefined ? {} : { action })}
-      {...(on === undefined ? {} : { on })}
-      {...(className === undefined ? {} : { className })}
-      {...(testId === undefined ? {} : { testId })}
-    >
-      {children}
-    </Kbd>
   );
 }

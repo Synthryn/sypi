@@ -24,7 +24,7 @@ const within = (base: string, target: string): boolean => {
 };
 
 /** Where `name` lands in the workspace, or why it may not: outside it (also through a link), or empty. */
-export function savePlan(
+function savePlan(
   workspace: string,
   name: string,
 ): { readonly path: string } | { readonly reason: "outside" | "invalid"; readonly path: string } {

@@ -12,7 +12,7 @@ import { useUiMode } from "../../slots/slot.tsx";
 import { CliOnboarding } from "./cli.tsx";
 import { OnboardingView } from "./view.tsx";
 
-export const ONBOARDING_RUN = "onboarding.run";
+const ONBOARDING_RUN = "onboarding.run";
 const OWNER = "onboarding";
 
 function Current({

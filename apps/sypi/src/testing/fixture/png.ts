@@ -10,7 +10,7 @@ const chunk = (type: string, data: Buffer): Buffer => {
 };
 
 /** A valid 8-bit RGB PNG of `width` x `height` pixels, each coloured by `pixel(x, y)`. */
-export function makePng(
+function makePng(
   width: number,
   height: number,
   pixel: (x: number, y: number) => readonly [number, number, number],

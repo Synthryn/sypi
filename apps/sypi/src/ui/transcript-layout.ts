@@ -23,7 +23,7 @@ const number = (value: string, auto: number): number => {
  * The transcript's `auto` layout settings resolved for one interface: Minimal is the plain CLI look
  * (full width, left-anchored, your messages on the left); Full keeps the centred column and Zen widens it.
  */
-export function transcriptLayout(
+function transcriptLayout(
   cli: boolean,
   zen: boolean,
   transcript: SypiConfig["transcript"],

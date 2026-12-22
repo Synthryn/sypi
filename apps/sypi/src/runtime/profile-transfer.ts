@@ -22,7 +22,7 @@ import { reread } from "./reread.ts";
 
 export { unavailableTransfer } from "./profile-transfer-unavailable.ts";
 
-export type { ExternalItem, ExternalSource, PortableCoreProfile, ProfileTransferWarning };
+export type { ExternalItem, ExternalSource, ProfileTransferWarning };
 
 /** Where other tools keep their files: the home and the project the client was started in. */
 export interface ScanRoots {
@@ -40,7 +40,7 @@ const defaultRoots = (): ScanRoots => ({ home: homedir(), project: process.cwd()
  * project, so `<folder>/.claude/skills`, `<folder>/AGENTS.md` and the rest are found, and paths are
  * written from it (`~/old-setup/.claude/skills/x`).
  */
-export function folderRoots(folder: string, roots: ScanRoots, home = homedir()): ScanRoots {
+function folderRoots(folder: string, roots: ScanRoots, home = homedir()): ScanRoots {
   const full = resolve(roots.project, folder.replace(/^~(?=\/|$)/u, home));
   const shown = full === home || full.startsWith(`${home}/`) ? `~${full.slice(home.length)}` : full;
   return {
@@ -51,7 +51,7 @@ export function folderRoots(folder: string, roots: ScanRoots, home = homedir()):
   };
 }
 
-export type Reply<T> =
+type Reply<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly reason: string };
 
@@ -75,7 +75,7 @@ export interface ImportView extends ExportView {
   readonly servers: readonly McpServerSetting[];
 }
 
-export interface Imported {
+interface Imported {
   readonly profile: ProfileSummary;
   readonly warnings: readonly ProfileTransferWarning[];
 }

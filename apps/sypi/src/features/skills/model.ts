@@ -9,7 +9,7 @@ import type { SkillUses } from "./uses.ts";
 export const listingTokens = (skill: SkillEntry): number =>
   tokensOfText(`${skill.name}: ${skill.description}`);
 
-export interface SkillsState {
+interface SkillsState {
   readonly open: boolean;
   readonly status: "idle" | "loading" | "ready" | "failed";
   readonly skills: readonly SkillEntry[];
@@ -33,7 +33,7 @@ const START: SkillsState = {
 };
 
 /** What keeps the list current while `reload.auto` is on. */
-export interface SkillsFollow {
+interface SkillsFollow {
   readonly auto: () => boolean;
   /** Absolute skill folders to watch; a missing one is picked up by the next read. */
   readonly roots: () => readonly string[];

@@ -6,7 +6,7 @@ import { failure, type ControlResult } from "./control.ts";
 type RuntimeQueue = NonNullable<RuntimeClientSnapshot["queue"]>;
 type RuntimeRow = RuntimeQueue["rows"][number];
 
-export type QueueRowState = "queued" | "running" | "suspended";
+type QueueRowState = "queued" | "running" | "suspended";
 
 /** One message waiting behind (or being served by) the provider. */
 export interface QueueRow {
@@ -26,7 +26,7 @@ export interface QueueView {
 }
 
 /** A run this window sent that ended; its session may not be the one shown. */
-export interface EndedRun {
+interface EndedRun {
   /** The submission it ran, which the session's projection names the run by. */
   readonly runId: string;
   readonly sessionId: string;

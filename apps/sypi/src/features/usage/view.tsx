@@ -32,7 +32,7 @@ export type UsageReadout =
   | { readonly kind: "no-session" }
   | { readonly kind: "measured"; readonly totals: SessionUsage };
 
-export type UsageLoad =
+type UsageLoad =
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly reason: string }
   | {

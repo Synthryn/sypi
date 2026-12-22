@@ -157,7 +157,7 @@ export interface ExtensionReview {
 }
 
 /** `enable: false` installs a new package turned off, in the same step as the install. */
-export interface InstallOptions {
+interface InstallOptions {
   readonly enable?: boolean;
 }
 

@@ -15,7 +15,7 @@ export interface RuntimeStatus {
 }
 
 /** How full the model's context window is, as the runtime last measured it. */
-export interface ContextUsage {
+interface ContextUsage {
   /** Whole percent of the window in use; `null` when it is `unavailable`. */
   readonly percent: number | null;
   /** Whether the provider reported the request's size or the runtime estimated it. */

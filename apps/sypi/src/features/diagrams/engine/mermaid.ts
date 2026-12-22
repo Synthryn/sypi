@@ -9,7 +9,7 @@ import { parseState } from "./state-parse.ts";
 export const BUILTIN_TYPES = ["flowchart", "state", "sequence"] as const;
 
 /** Source without a leading `---` front-matter block. */
-export function body(source: string): string {
+function body(source: string): string {
   const match = /^\s*---\r?\n[\s\S]*?\r?\n---\r?\n/u.exec(source);
   return match ? source.slice(match[0].length) : source;
 }

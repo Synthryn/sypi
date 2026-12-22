@@ -2,106 +2,12 @@ import type { ReactElement, ReactNode } from "react";
 import { Separator as SytuiSeparator } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import type { IconId } from "../theme/tokens.ts";
-import { Badge } from "./badge.tsx";
 import { Button } from "./button.tsx";
 import { Icon } from "./icon.tsx";
-import { useMetrics } from "./metrics.ts";
 import { gap, gapY, px, py } from "./space.ts";
-import { Heading } from "./text.tsx";
 import { isDangerTone, isMutedTone, TONE_SOFT, TONE_TEXT, type Tone } from "./tone.ts";
 
 export { Card } from "./surfaces.tsx";
-
-export interface SectionProps {
-  readonly title: string;
-  readonly hint?: ReactNode;
-  readonly right?: ReactNode;
-  readonly className?: string;
-  readonly testId?: string;
-  readonly children?: ReactNode;
-}
-
-export function Section({
-  title,
-  hint,
-  right,
-  className = "",
-  testId,
-  children,
-}: SectionProps): ReactElement {
-  const { theme } = useEnvironment();
-  return (
-    <section
-      {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={`flex flex-col ${gapY(1)} ${className}`}
-    >
-      <div className={`flex flex-row items-center ${gap(1)}`}>
-        <div className="flex flex-col flex-1 min-w-0">
-          <Heading level={3} truncate>
-            {title}
-          </Heading>
-          {hint === undefined ? null : <div className={theme.typography.footnote}>{hint}</div>}
-        </div>
-        {right}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-export interface PageProps {
-  readonly icon?: IconId;
-  readonly title: string;
-  readonly sub?: ReactNode;
-  readonly badge?: string;
-  readonly tone?: Tone;
-  readonly badges?: ReactNode;
-  readonly actions?: ReactNode;
-  readonly wide?: boolean;
-  readonly className?: string;
-  readonly testId?: string;
-  readonly children: ReactNode;
-}
-
-export function Page({
-  icon,
-  title,
-  sub,
-  badge,
-  tone = "muted",
-  badges,
-  actions,
-  wide = false,
-  className = "",
-  testId,
-  children,
-}: PageProps): ReactElement {
-  const { theme } = useEnvironment();
-  const { page } = useMetrics();
-  return (
-    <div
-      {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={`mx-auto flex w-full flex-col ${gapY(1)} ${px(page)} ${py(1)} ${wide ? "max-w-[110ch]" : "max-w-[92ch]"} ${className}`}
-    >
-      <div className="flex flex-col">
-        <div className={`flex flex-row flex-wrap items-center ${gap(1)}`}>
-          {icon === undefined ? null : <Icon name={icon} className="text-subtle" />}
-          <Heading level={1} truncate>
-            {title}
-          </Heading>
-          {badge === undefined ? null : <Badge tone={tone}>{badge}</Badge>}
-          {badges}
-          <div className="flex-1" />
-          {actions === undefined ? null : (
-            <div className={`flex flex-row items-center ${gap(1)}`}>{actions}</div>
-          )}
-        </div>
-        {sub === undefined ? null : <div className={theme.typography.footnote}>{sub}</div>}
-      </div>
-      {children}
-    </div>
-  );
-}
 
 function noticeIcon(tone: Tone): IconId {
   if (isDangerTone(tone)) return "danger";
@@ -110,7 +16,7 @@ function noticeIcon(tone: Tone): IconId {
   return "info";
 }
 
-export interface NoticeProps {
+interface NoticeProps {
   readonly tone?: Tone;
   readonly icon?: IconId;
   readonly className?: string;
@@ -140,7 +46,7 @@ export function Notice({
   );
 }
 
-export interface EmptyStateProps {
+interface EmptyStateProps {
   readonly icon?: IconId;
   readonly iconTone?: Tone;
   readonly title: string;
@@ -186,7 +92,7 @@ export function EmptyState({
   );
 }
 
-export interface DividerProps {
+interface DividerProps {
   readonly vertical?: boolean;
   readonly label?: string;
   readonly className?: string;

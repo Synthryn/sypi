@@ -16,7 +16,7 @@ import { CapabilityList } from "./capability-list.tsx";
 import type { Bundles } from "./bundles.ts";
 import { BundleGrid } from "./bundle-views.tsx";
 
-export function BundleCapabilityPane({
+function BundleCapabilityPane({
   bundles,
   compact = false,
 }: {
@@ -80,11 +80,7 @@ export function BundleCapabilityPane({
   );
 }
 
-export function CustomPluginPicker({
-  bundles,
-}: {
-  readonly bundles: Bundles;
-}): ReactElement | null {
+function CustomPluginPicker({ bundles }: { readonly bundles: Bundles }): ReactElement | null {
   const { config } = useEnvironment();
   const state = useStore(bundles.state, (s) => s);
   const [query, setQuery] = useState("");

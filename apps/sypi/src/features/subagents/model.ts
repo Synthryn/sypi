@@ -94,7 +94,7 @@ export function findAgent(
   );
 }
 
-export interface SubagentUi {
+interface SubagentUi {
   /** The agent whose live view is open. */
   readonly open: string | undefined;
   readonly list: boolean;

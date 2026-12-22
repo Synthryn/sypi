@@ -17,7 +17,7 @@ export type ContextPhase =
 /** What the runtime says would make it compact: `none`, or the threshold or limit reached. */
 export type ContextTrigger = ContextCapacity["trigger"];
 
-export interface ContextBlocksControl {
+interface ContextBlocksControl {
   /** The saved conversation as the next request would carry it, oldest first. */
   list(): Promise<readonly ContextBlock[]>;
   /** Leave the completed turn `turnId` out of future requests; the saved messages stay on disk. */

@@ -213,7 +213,7 @@ export const PANES_SETTINGS = [
 
 const KINDS = { lazygit, nvim } as const;
 
-export interface PaneKindConfig {
+interface PaneKindConfig {
   readonly command: string;
   readonly args: string;
   readonly cwd: string;

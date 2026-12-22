@@ -3,11 +3,11 @@ import type { PublicClientNode } from "../../../../../packages/protocol/src/publ
 const PREFIX = "payload:";
 
 /** A text node whose id starts `payload:` is not drawn: it holds text a button's `client:` intent names. */
-export const isPayloadNode = (node: PublicClientNode): boolean =>
+const isPayloadNode = (node: PublicClientNode): boolean =>
   node.kind === "text" && node.nodeId.startsWith(PREFIX);
 
 /** A text node whose id starts `wake:` asks the runtime to run a package command later (docs/plugin-sdk.md, Wake at); the client only hides it. */
-export const isWakeNode = (node: PublicClientNode): boolean =>
+const isWakeNode = (node: PublicClientNode): boolean =>
   node.kind === "text" && node.nodeId.startsWith("wake:");
 
 /** Whether a text node is data for the client rather than something to draw. */

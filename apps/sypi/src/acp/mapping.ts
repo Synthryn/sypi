@@ -63,7 +63,7 @@ export function placeOf(
   return { ...place, diff: { type: "diff", path: abs, oldText: old, newText: next } };
 }
 
-export function planOf(phases: readonly TodoPhase[]): Record<string, unknown>[] {
+function planOf(phases: readonly TodoPhase[]): Record<string, unknown>[] {
   return phases.flatMap((phase) =>
     phase.items.flatMap((item) =>
       item.status === "dropped"

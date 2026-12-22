@@ -18,7 +18,7 @@ import { ReviewBody } from "./review.tsx";
 import { fill } from "../../text/template.ts";
 
 /** The glyph a bundle's icon name maps to, from the text settings an icon pack restyles. */
-export function bundleGlyph(text: Readonly<Record<string, string>>, icon: string): string {
+function bundleGlyph(text: Readonly<Record<string, string>>, icon: string): string {
   const key = `bundleIcon${icon.charAt(0).toUpperCase()}${icon.slice(1)}`;
   return text[key] ?? text["bundleIconDefault"] ?? "";
 }

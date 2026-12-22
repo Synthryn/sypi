@@ -20,7 +20,7 @@ export interface PendingReflection {
   readonly sources: readonly string[];
 }
 
-export type MemoryListing =
+type MemoryListing =
   | {
       readonly ok: true;
       readonly items: readonly MemoryItem[];

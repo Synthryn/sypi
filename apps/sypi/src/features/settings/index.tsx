@@ -17,7 +17,7 @@ import { hideForPage } from "../page.ts";
 import { SettingsView } from "./view.tsx";
 
 export const SETTINGS_OPEN = "settings.open";
-export const SETTINGS_CLOSE = "settings.close";
+const SETTINGS_CLOSE = "settings.close";
 const OWNER = "settings";
 
 /**

@@ -91,7 +91,7 @@ export function segmentText(
   });
 }
 
-export interface JobOutputView {
+interface JobOutputView {
   readonly status: "loading" | "ready" | "failed";
   /** The newest part of the output, as loaded. */
   readonly text: string;
@@ -100,7 +100,7 @@ export interface JobOutputView {
   readonly reason: string | undefined;
 }
 
-export interface JobUi {
+interface JobUi {
   readonly open: string | undefined;
   readonly output: JobOutputView;
   readonly failure: string | undefined;

@@ -13,7 +13,7 @@ import { createHomeData } from "./data.ts";
 import { HomeView } from "./view.tsx";
 import { readWorkspace } from "./workspace.ts";
 
-export const HOME_FOCUS = "home.focus";
+const HOME_FOCUS = "home.focus";
 
 /**
  * The home dashboard: replaces the welcome card (slot `home`) while a conversation is empty.

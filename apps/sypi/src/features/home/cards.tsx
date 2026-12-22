@@ -21,7 +21,7 @@ export function ago(at: number, now: number, text: Words): string {
   return fill(text.agoDays, { count: String(Math.floor(hours / 24)) });
 }
 
-export function metaLine(row: SessionRow, parts: readonly string[], now: number, text: Words) {
+function metaLine(row: SessionRow, parts: readonly string[], now: number, text: Words) {
   return parts
     .flatMap((part): string[] => {
       if (part === "workspace" && row.workspace !== undefined) {
@@ -64,7 +64,7 @@ export function Sub({ children }: { readonly children: ReactNode }): ReactElemen
   return <span className="text-subtle break-words">{children}</span>;
 }
 
-export function SessionCard({
+function SessionCard({
   row,
   now,
   words,

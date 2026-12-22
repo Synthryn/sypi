@@ -21,7 +21,7 @@ export const RISK_TONE: Readonly<Record<string, Tone>> = {
 };
 
 /** A choice drawn as a card: marker, title and description, ringed in the accent when chosen. */
-export function OptionCard({
+function OptionCard({
   chosen,
   title,
   description,

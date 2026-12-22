@@ -235,7 +235,7 @@ export function SearchField({
   );
 }
 
-export interface Segment {
+interface Segment {
   readonly id: string;
   readonly label: string;
   readonly icon?: IconId;

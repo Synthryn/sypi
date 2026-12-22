@@ -1,11 +1,11 @@
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 
-export interface InstructionSource {
+interface InstructionSource {
   readonly kind: string;
   readonly id: string;
 }
 
-export interface InstructionRevision {
+interface InstructionRevision {
   readonly profileId: string;
   /** `available` carries a revision; the others say why none could be read. */
   readonly status: string;

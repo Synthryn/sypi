@@ -1,16 +1,10 @@
-import type { ReactElement, ReactNode, RefObject } from "react";
-import {
-  Popover,
-  Sheet as SytuiSheet,
-  useRenderContext,
-  type DirectHandle,
-  type SheetSide,
-} from "sytui";
+import type { ReactElement, ReactNode } from "react";
+import { Sheet as SytuiSheet, useRenderContext, type SheetSide } from "sytui";
 import { useEnvironment } from "../theme/context.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { px, py } from "./space.ts";
 
-export interface SheetProps {
+interface SheetProps {
   readonly isOpen?: boolean;
   readonly side?: SheetSide;
   readonly title?: string;
@@ -75,67 +69,5 @@ export function Sheet({
         </div>
       </OnCardProvider>
     </SytuiSheet>
-  );
-}
-
-export interface FloatingProps {
-  readonly isOpen?: boolean;
-  readonly triggerRef?: RefObject<DirectHandle | null>;
-  readonly placement?: string;
-  readonly offset?: number;
-  readonly onClose?: () => void;
-  readonly label?: string;
-  readonly className?: string;
-  readonly testId?: string;
-  readonly children: ReactNode;
-}
-
-export function Floating({
-  isOpen = true,
-  triggerRef,
-  placement = "bottom",
-  offset = 1,
-  onClose,
-  label,
-  className = "",
-  testId,
-  children,
-}: FloatingProps): ReactElement | null {
-  if (!isOpen) return null;
-
-  const surfaceClass = `flex flex-col rounded-card border border-border bg-overlay ${px(1)} ${py(0)} ${className}`;
-
-  if (triggerRef !== undefined) {
-    return (
-      <Popover
-        isOpen
-        triggerRef={triggerRef}
-        placement={placement}
-        offset={offset}
-        {...(label === undefined ? {} : { "aria-label": label })}
-        {...(onClose === undefined
-          ? {}
-          : {
-              onOpenChange: (next) => {
-                if (!next) onClose();
-              },
-            })}
-        {...(testId === undefined ? {} : { "data-testid": testId })}
-        className={() => surfaceClass}
-      >
-        <OnCardProvider value>{children}</OnCardProvider>
-      </Popover>
-    );
-  }
-
-  return (
-    <div
-      role="listbox"
-      {...(label === undefined ? {} : { "aria-label": label })}
-      {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={surfaceClass}
-    >
-      <OnCardProvider value>{children}</OnCardProvider>
-    </div>
   );
 }

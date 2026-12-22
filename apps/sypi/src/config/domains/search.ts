@@ -128,26 +128,26 @@ const searchImageLabel = fileText(
   "{path} ({type}, {size} bytes)",
   "Line above a picture the read tool returned; {path}, {type} and {size} (bytes) describe it.",
 );
-export const searchShowNotice = boolSetting({
+const searchShowNotice = boolSetting({
   id: "search.showNotice",
   default: true,
   description:
     "Show the caution an edit or write result carries, such as a file that looks generated.",
   ui: ui("File cards", "Show tool notices"),
 });
-export const fetchShowUrl = boolSetting({
+const fetchShowUrl = boolSetting({
   id: "search.fetchShowUrl",
   default: true,
   description: "Show the address of a fetched page.",
   ui: ui("Web fetch card", "Show address"),
 });
-export const fetchMarkdown = boolSetting({
+const fetchMarkdown = boolSetting({
   id: "search.fetchMarkdown",
   default: true,
   description: "Draw a fetched page's preview as Markdown; off shows it as plain text.",
   ui: ui("Web fetch card", "Render Markdown"),
 });
-export const fetchPreviewRows = intSetting({
+const fetchPreviewRows = intSetting({
   id: "search.fetchPreviewRows",
   default: 8,
   min: 1,
@@ -155,43 +155,43 @@ export const fetchPreviewRows = intSetting({
   description: "Lines of a fetched page shown before 'show more'.",
   ui: ui("Web fetch card", "Preview lines"),
 });
-export const fetchMetaLabel = text(
+const fetchMetaLabel = text(
   "fetchMetaLabel",
   "Page details text",
   "{type}, {size}",
   "Details line of a fetched page; {type} is its content type and {size} its size.",
 );
-export const fetchPageLabel = text(
+const fetchPageLabel = text(
   "fetchPageLabel",
   "Page range text",
   "bytes {from}-{to} of {total}",
   "Shown when a fetched document is longer than one page; {from} and {to} are byte offsets and {total} the document's size.",
 );
-export const fetchNextLabel = text(
+const fetchNextLabel = text(
   "fetchNextLabel",
   "Next page text",
   "more at offset {next}",
   "Shown after the page range when more of the document can be fetched; {next} is the offset to ask for.",
 );
-export const fetchStatusLabel = text(
+const fetchStatusLabel = text(
   "fetchStatusLabel",
   "Status text",
   "HTTP {status}",
   "Status of a fetched page when the tool reports one; {status} is the code.",
 );
-export const fetchTruncatedLabel = text(
+const fetchTruncatedLabel = text(
   "fetchTruncatedLabel",
   "Page cut-off text",
   "the tool cut the page short",
   "Shown when the fetch tool says it returned only part of the page.",
 );
-export const fetchMoreLabel = text(
+const fetchMoreLabel = text(
   "fetchMoreLabel",
   "Expand button",
   "show {n} more lines",
   "Label of the button that shows the rest of a page; {n} is the number of lines left.",
 );
-export const fetchLessLabel = text(
+const fetchLessLabel = text(
   "fetchLessLabel",
   "Collapse button",
   "show less",

@@ -174,7 +174,7 @@ export interface AgentDisclosure {
   readonly executes: string;
 }
 
-export type AgentResult =
+type AgentResult =
   | {
       readonly ok: true;
       readonly state: "missing" | "installed";
@@ -185,11 +185,11 @@ export type AgentResult =
     }
   | { readonly ok: false; readonly reason: string };
 
-export type BeginResult =
+type BeginResult =
   | { readonly ok: true; readonly challenge: LoginChallenge }
   | { readonly ok: false; readonly reason: string };
 
-export type KeyResult = ControlResult & {
+type KeyResult = ControlResult & {
   readonly models?: readonly ModelEntry[];
   /** Why the account lists fewer models than the provider serves, when it does. */
   readonly narrowed?: string | undefined;

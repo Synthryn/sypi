@@ -6,7 +6,7 @@ export interface Pill {
 }
 
 /** The segments that are always offered; segments only a package adds follow them. */
-export const PILL_SEGMENTS = ["jobs", "agents", "todos"] as const;
+const PILL_SEGMENTS = ["jobs", "agents", "todos"] as const;
 
 export const pillIds = (contributed: readonly string[]): readonly string[] => [
   ...PILL_SEGMENTS,

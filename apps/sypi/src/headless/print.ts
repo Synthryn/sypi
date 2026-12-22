@@ -16,7 +16,7 @@ export interface Output {
 type Approval = Extract<HeadlessEvent, { type: "approval_request" }>;
 
 /** The one-line reason a run stops at an approval it may not answer. */
-export function approvalRefusal(approval: Approval): string {
+function approvalRefusal(approval: Approval): string {
   const first = approval.arguments.split("\n", 1)[0] ?? "";
   const detail = first === "" ? "" : ` (${first.length > 80 ? `${first.slice(0, 77)}...` : first})`;
   if (approval.critical !== undefined)

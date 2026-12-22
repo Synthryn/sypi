@@ -9,7 +9,7 @@ export const realClock: Clock = {
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
-export interface ManualClock extends Clock {
+interface ManualClock extends Clock {
   /** Move time forward, firing due timers in (time, creation) order. */
   advance(ms: number): Promise<void>;
   /** Fire every pending timer, including ones created while draining. */

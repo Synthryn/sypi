@@ -7,7 +7,7 @@ import { type ImageAttachment, type ImageIntake } from "./intake.ts";
 import { fill } from "../../text/template.ts";
 
 /** The model the session uses and whether it reads images (`null`: the provider did not say). */
-export interface ModelVision {
+interface ModelVision {
   readonly model: string;
   readonly vision: boolean | null;
 }

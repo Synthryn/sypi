@@ -2,7 +2,7 @@ import type { Feature } from "../features/feature.ts";
 import { showToast } from "../features/toasts/hub.ts";
 import { fill } from "../text/template.ts";
 
-export const FOCUS_TOGGLE = "focus.toggle";
+const FOCUS_TOGGLE = "focus.toggle";
 
 /**
  * Focus mode: the shell drops the header, sidebars and (by setting) the status line and centres the

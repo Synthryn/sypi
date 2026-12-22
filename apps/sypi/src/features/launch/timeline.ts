@@ -1,6 +1,6 @@
 import { curve, lerpCells } from "../../ui/motion.ts";
 
-export const SCRIM = 0.92;
+const SCRIM = 0.92;
 
 export interface Look {
   /** Opacity of the veil over the app, 0-1. */

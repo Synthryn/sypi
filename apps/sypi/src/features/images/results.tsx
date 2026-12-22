@@ -15,7 +15,7 @@ const DISPLAY_BYTES = 8 * 1024 * 1024;
 const withinCap = (t: ImagesConfig, index: number): boolean =>
   t.maxInline === 0 || index < t.maxInline;
 
-export function ImageResults({ result }: { readonly result: ImageResult }): ReactElement {
+function ImageResults({ result }: { readonly result: ImageResult }): ReactElement {
   const { config } = useEnvironment();
   return (
     <div className="flex flex-col">

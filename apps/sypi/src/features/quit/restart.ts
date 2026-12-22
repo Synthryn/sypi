@@ -4,7 +4,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import type { LaunchArguments } from "../../runtime/launch-args.ts";
 
 /** The arguments that reopen `sessionId` in the same workspace with the same state, config and overrides. */
-export function restartArguments(
+function restartArguments(
   args: Pick<LaunchArguments, "stateDirectory" | "config" | "overrides">,
   workspace: string,
   sessionId: string,

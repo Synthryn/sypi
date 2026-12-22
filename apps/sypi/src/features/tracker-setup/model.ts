@@ -6,14 +6,14 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { idle, READY, type SetupPhase } from "../../state/setup-phase.ts";
 import { fill } from "../../text/template.ts";
 
-export interface TrackerForm {
+interface TrackerForm {
   readonly url: string;
   readonly workspace: string;
   /** The API key as typed (the view draws a mask). */
   readonly key: string;
 }
 
-export interface TrackerSetupState {
+interface TrackerSetupState {
   readonly open: boolean;
   readonly phase: SetupPhase;
   readonly form: TrackerForm;

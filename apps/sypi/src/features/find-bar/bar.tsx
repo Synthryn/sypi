@@ -12,7 +12,7 @@ import { FieldFrame, fieldInk } from "../../ui/text-box.tsx";
 import { useSearchHeight } from "../../ui/list.tsx";
 
 /** The text beside the field: where the current match sits, or why there is none. */
-export function countText(
+function countText(
   state: FindState,
   words: { counter: string; capped: string; none: string; invalid: string },
 ): string {

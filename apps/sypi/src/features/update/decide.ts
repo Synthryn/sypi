@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 /** The one request the update check makes: the npm registry's dist-tags for SyPi. */
 export const DIST_TAGS_URL = "https://registry.npmjs.org/-/package/@synthryn/sypi/dist-tags";
-export const RELEASES_URL = "https://github.com/Synthryn/sypi/releases";
+const RELEASES_URL = "https://github.com/Synthryn/sypi/releases";
 
 export type DistTag = "latest" | "next";
 

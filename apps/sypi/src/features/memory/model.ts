@@ -3,7 +3,7 @@ import type { MemoryItem, MemorySource, PendingReflection } from "../../runtime/
 import { createStore, type Store } from "../../state/create-store.ts";
 import { clockText, type ClockFormat } from "../../text/clock.ts";
 
-export interface MemoryState {
+interface MemoryState {
   readonly open: boolean;
   readonly status: "idle" | "loading" | "ready" | "failed";
   readonly items: readonly MemoryItem[];

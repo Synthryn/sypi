@@ -19,7 +19,7 @@ export interface SettingsCard {
   readonly saved: Saved;
 }
 
-export interface SettingsState {
+interface SettingsState {
   readonly status: "idle" | "ready" | "failed";
   readonly profile: string | undefined;
   readonly cards: readonly SettingsCard[];

@@ -42,7 +42,7 @@ export function choose(
 }
 
 /** The palette has no composer to say what a command answered: a note is a toast, a refusal a warning. */
-export function said(app: AppStore, result: ActionResult): void {
+function said(app: AppStore, result: ActionResult): void {
   if (!result.ok) showToast(app, { tone: "warning", text: result.reason });
   else if (result.message !== undefined && result.message !== "")
     showToast(app, { tone: "success", text: result.message });

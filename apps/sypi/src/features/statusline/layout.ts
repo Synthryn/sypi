@@ -6,10 +6,10 @@ export const PRESS_PAD = 0;
 /** The same on a phone, where the button is a full tap target (two columns at each side). */
 export const TOUCH_PRESS_PAD = 4;
 /** Cells a leading StatusDot + gap adds to a segment. */
-export const DOT_PAD = 2;
+const DOT_PAD = 2;
 /** Cells of a context meter and the gap before its percentage, and of the padding a pill adds. */
 export const METER_CELLS = 8;
-export const PILL_PAD = 2;
+const PILL_PAD = 2;
 const span = (item: Placed, pressPad: number): number =>
   width(item.text) +
   (item.action === undefined ? 0 : pressPad) +

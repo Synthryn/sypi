@@ -12,7 +12,7 @@ import { iconOf, titleOf, toneOf } from "./present.ts";
 import type { Frame } from "./state.ts";
 
 /** The first row of a window of `rows` rows that keeps `at` in the middle without leaving the list. */
-export const windowStart = (at: number, total: number, rows: number): number =>
+const windowStart = (at: number, total: number, rows: number): number =>
   Math.max(0, Math.min(at - Math.floor(rows / 2), total - rows));
 
 const Row = memo(function Row({

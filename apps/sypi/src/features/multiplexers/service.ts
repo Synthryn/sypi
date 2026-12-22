@@ -18,7 +18,7 @@ import {
 
 const TIMEOUT_MS = 10_000;
 
-export function runner(env: () => Env): Run {
+function runner(env: () => Env): Run {
   // lib target lacks Promise.withResolvers
   return (file, args) =>
     new Promise((resolve, reject) => {

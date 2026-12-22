@@ -12,7 +12,7 @@ import { isRecord } from "../files.ts";
 
 const ui = (group: string, label: string) => ({ tab: "Agents", group, label });
 
-export const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 type Effort = (typeof EFFORTS)[number];
 
 /** A model the user approved for agents to choose when they delegate. */
@@ -22,7 +22,7 @@ export interface AllowedModel {
   readonly efforts: readonly Effort[];
 }
 
-export const subagentsRolesDirs = sensitive(
+const subagentsRolesDirs = sensitive(
   objectSetting<readonly string[]>({
     id: "subagents.rolesDirs",
     default: [],
@@ -69,7 +69,7 @@ export const subagentsAllowedModels = sensitive(
   }),
 );
 
-export const subagentsMaxEffort = sensitive(
+const subagentsMaxEffort = sensitive(
   choiceSetting({
     id: "subagents.maxEffort",
     default: "high",
@@ -80,7 +80,7 @@ export const subagentsMaxEffort = sensitive(
   }),
 );
 
-export const subagentsIsolatedCommands = sensitive(
+const subagentsIsolatedCommands = sensitive(
   choiceSetting({
     id: "subagents.isolatedCommands",
     default: "deny",
@@ -91,7 +91,7 @@ export const subagentsIsolatedCommands = sensitive(
   }),
 );
 
-export const subagentsIsolationBackend = sensitive(
+const subagentsIsolationBackend = sensitive(
   choiceSetting({
     id: "subagents.isolationBackend",
     default: "git-worktree",
@@ -113,7 +113,7 @@ export const subagentsOvnfsPath = sensitive(
   }),
 );
 
-export const subagentsMaxBackground = intSetting({
+const subagentsMaxBackground = intSetting({
   id: "subagents.maxBackground",
   default: 3,
   min: 0,
@@ -123,7 +123,7 @@ export const subagentsMaxBackground = intSetting({
   ui: ui("Pool", "Background agents"),
 });
 
-export const subagentsMaxDetached = intSetting({
+const subagentsMaxDetached = intSetting({
   id: "subagents.maxDetached",
   default: 0,
   min: 0,
@@ -133,7 +133,7 @@ export const subagentsMaxDetached = intSetting({
   ui: ui("Pool", "Detached agents"),
 });
 
-export const subagentsRevive = boolSetting({
+const subagentsRevive = boolSetting({
   id: "subagents.revive",
   default: true,
   description:
@@ -141,7 +141,7 @@ export const subagentsRevive = boolSetting({
   ui: ui("Pool", "Revive agents"),
 });
 
-export const subagentsDirectorMode = boolSetting({
+const subagentsDirectorMode = boolSetting({
   id: "subagents.directorMode",
   default: false,
   description:
@@ -149,7 +149,7 @@ export const subagentsDirectorMode = boolSetting({
   ui: ui("Pool", "Director mode"),
 });
 
-export const subagentsStructured = boolSetting({
+const subagentsStructured = boolSetting({
   id: "subagents.structured",
   default: true,
   description:
@@ -157,7 +157,7 @@ export const subagentsStructured = boolSetting({
   ui: ui("Pool", "Structured answers"),
 });
 
-export const subagentsDelegation = choiceSetting({
+const subagentsDelegation = choiceSetting({
   id: "subagents.delegation",
   default: "balanced",
   options: ["low", "balanced", "high"] as const,
@@ -166,7 +166,7 @@ export const subagentsDelegation = choiceSetting({
   ui: ui("Pool", "Delegation"),
 });
 
-export const subagentsAutoApprove = boolSetting({
+const subagentsAutoApprove = boolSetting({
   id: "subagents.autoApprove",
   default: false,
   description:

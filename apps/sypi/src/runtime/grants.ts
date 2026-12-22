@@ -14,15 +14,15 @@ import { reread } from "./reread.ts";
 export { READ_ONLY_RUNS, type UnattendedRuns };
 export type { GrantRecord, ProfileGrants, Starter, StarterOffer };
 
-export type GrantsListing =
+type GrantsListing =
   | { readonly ok: true; readonly view: ProfileGrants }
   | { readonly ok: false; readonly reason: string };
 
-export type StarterStart =
+type StarterStart =
   | { readonly ok: true; readonly profileId: string; readonly offer: StarterOffer }
   | { readonly ok: false; readonly reason: string };
 
-export type UnattendedListing =
+type UnattendedListing =
   | { readonly ok: true; readonly value: UnattendedRuns }
   | { readonly ok: false; readonly reason: string };
 

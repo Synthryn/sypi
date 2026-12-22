@@ -11,7 +11,7 @@ import type {
 } from "../../runtime/extensions.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 
-export interface ExtensionsState {
+interface ExtensionsState {
   /** The palette sheet is open; the settings section shows the manager regardless. */
   readonly open: boolean;
   readonly status: "idle" | "loading" | "ready" | "failed";

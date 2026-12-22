@@ -16,7 +16,7 @@ interface Located extends CodeBlock {
 }
 
 /** What a text is made of, in order: prose to draw as markdown, and closed fenced blocks. */
-export type Segment =
+type Segment =
   | { readonly kind: "prose"; readonly text: string }
   | {
       readonly kind: "code";

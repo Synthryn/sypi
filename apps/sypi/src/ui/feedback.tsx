@@ -15,7 +15,7 @@ function bannerIcon(tone: Tone): IconId {
   return "info";
 }
 
-export interface BannerProps {
+interface BannerProps {
   readonly tone?: Tone;
   readonly icon?: IconId;
   readonly title?: ReactNode;
@@ -80,7 +80,7 @@ export function Banner({
   );
 }
 
-export interface LoadingProps {
+interface LoadingProps {
   readonly label?: string;
   readonly tone?: Tone;
   readonly className?: string;
@@ -107,7 +107,7 @@ export function Loading({
 
 const SKELETON_WIDTHS = [88, 65, 76, 54, 82, 60] as const;
 
-export interface SkeletonProps {
+interface SkeletonProps {
   readonly rows?: number;
   readonly className?: string;
   readonly testId?: string;
@@ -140,7 +140,7 @@ export function Skeleton({ rows = 3, className = "", testId }: SkeletonProps): R
   );
 }
 
-export interface ErrorStateProps {
+interface ErrorStateProps {
   readonly title: string;
   readonly detail?: ReactNode;
   readonly retryLabel?: string;

@@ -13,8 +13,6 @@ import { createRecall, type SearchState } from "./recall.ts";
 import { SearchView } from "./search-view.tsx";
 import { EditBanner, EditButton } from "./views.tsx";
 
-export { MESSAGE_EDIT, MESSAGE_EDIT_CANCEL, MESSAGE_EDIT_LAST, MESSAGE_RESEND, PROMPT_SEARCH };
-
 /**
  * Earlier prompts and edited messages: a prompt search over this session and every session, and
  * editing a past message so that sending it branches the session from just before it. Like the

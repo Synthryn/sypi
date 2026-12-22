@@ -18,7 +18,7 @@ import {
 } from "./list-model.ts";
 import type { Panel, PanelContext, PanelKey } from "./types.ts";
 
-export const LIST_PANEL = "list";
+const LIST_PANEL = "list";
 
 /**
  * One editor for the settings that carry an `editor`: an ordered list of choices (toggle, reorder)

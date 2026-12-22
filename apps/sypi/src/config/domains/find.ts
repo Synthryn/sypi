@@ -17,7 +17,7 @@ const key = (id: string, value: string, label: string, description: string) =>
     chord: true,
   });
 
-export const TONES = ["warning", "info", "success", "danger", "accent"] as const;
+const TONES = ["warning", "info", "success", "danger", "accent"] as const;
 export type FindTone = (typeof TONES)[number];
 
 const enabled = boolSetting({

@@ -12,7 +12,7 @@ export function schemeFromColorFgBg(value: string | undefined): ColorScheme | un
 }
 
 /** macOS keeps `AppleInterfaceStyle` only in dark mode: its absence means light. */
-export const macAppearance: SchemeSource = () =>
+const macAppearance: SchemeSource = () =>
   new Promise((resolve) => {
     execFile(
       "/usr/bin/defaults",

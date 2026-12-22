@@ -2,7 +2,7 @@ import type { ControlObject } from "../../../../packages/protocol/src/session-co
 import { failure, type ControlResult, type RuntimeControl } from "./control.ts";
 
 /** A window of a background job's output, redacted by the runtime. */
-export interface JobOutputRange {
+interface JobOutputRange {
   /** Offset of the first byte returned; later than asked when older output has left the window. */
   readonly offset: number;
   readonly nextOffset: number;

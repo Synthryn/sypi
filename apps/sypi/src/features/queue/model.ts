@@ -60,7 +60,7 @@ export const shown = (config: QueueConfig, view: SessionQueueView): boolean =>
         row.state === "suspended" || (row.state === "queued" && (index > 0 || view.busy)),
     ));
 
-export interface QueueUi {
+interface QueueUi {
   readonly expanded: boolean;
   readonly failure: string | undefined;
 }

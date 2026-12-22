@@ -113,7 +113,7 @@ export function speedOf(receipt: Receipt): {
   };
 }
 
-export function spanOf(receipt: Receipt): { readonly start?: number; readonly end?: number } {
+function spanOf(receipt: Receipt): { readonly start?: number; readonly end?: number } {
   const calls = receipt.calls.filter((call) => call.reviewer === undefined);
   const starts = calls.flatMap((call) => (call.startedAt === null ? [] : [call.startedAt]));
   const ends = calls.flatMap((call) => (call.finishedAt === null ? [] : [call.finishedAt]));

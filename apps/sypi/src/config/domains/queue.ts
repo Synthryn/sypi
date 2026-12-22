@@ -57,7 +57,7 @@ const queuePausedTitle = text(
   "Paused title",
   "Banner while the runtime holds the queue back after a stop; {count} is filled in if used.",
 );
-export const queueRow = text(
+const queueRow = text(
   "row",
   "{text}",
   "Row text",

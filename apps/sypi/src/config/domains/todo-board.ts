@@ -96,7 +96,7 @@ export const TODO_BOARD_SETTINGS = [
   ...Object.values(BOARD_TEXT),
 ] as const;
 
-export type TodoBoardText = TextValues<typeof BOARD_TEXT>;
+type TodoBoardText = TextValues<typeof BOARD_TEXT>;
 
 export type TodoBoardConfig = TodoBoardText & {
   readonly enabled: boolean;

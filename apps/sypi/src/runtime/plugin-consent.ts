@@ -115,7 +115,7 @@ function changeOf(approval: PluginApproval): ApprovalDiff | undefined {
 }
 
 /** What a package's request asks for, in the words the approval dock shows. */
-export function describePluginApproval(approval: PluginApproval): ApprovalDetail {
+function describePluginApproval(approval: PluginApproval): ApprovalDetail {
   const { selector } = approval;
   const diff = changeOf(approval);
   const effect = parseEffect(approval.operation);

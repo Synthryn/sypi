@@ -5,7 +5,7 @@ import type { Feature } from "../feature.ts";
 import { startEdit, type EditSession } from "./model.ts";
 import { DraftEditorView } from "./view.tsx";
 
-export const EDIT_DRAFT = "composer.editDraft";
+const EDIT_DRAFT = "composer.editDraft";
 
 /**
  * Edit the draft in the person's own editor (`$VISUAL`, else `$EDITOR`): the draft goes to a

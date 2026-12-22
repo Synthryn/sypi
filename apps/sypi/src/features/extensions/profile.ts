@@ -10,7 +10,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { changeLayout, type LayoutAction } from "../plugin-views/layout.ts";
 import { fill } from "../../text/template.ts";
 
-export interface PluginProfileState {
+interface PluginProfileState {
   /** The order being edited: what the draft resolves to, then the person's moves. */
   readonly working: readonly PluginOrderEntry[] | undefined;
   readonly conflicts: readonly string[];

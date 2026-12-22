@@ -17,21 +17,21 @@ import { PickerView } from "./picker-view.tsx";
 import { describeLocalServers, detectLocalServers } from "./local-detect.ts";
 import { showToast } from "../toasts/hub.ts";
 
-export const MODEL_PICK = "model.pick";
-export const PROVIDER_LOGIN = "provider.login";
-export const MODEL_PRESET = "model.preset";
+const MODEL_PICK = "model.pick";
+const PROVIDER_LOGIN = "provider.login";
+const MODEL_PRESET = "model.preset";
 /** Turns the public model catalogs on (every recommended source) and refreshes the picker's list. */
-export const MODEL_CATALOGS_ON = "model.catalogsOn";
-export const MODEL_CYCLE = "model.cycle";
-export const MODEL_CYCLE_BACK = "model.cycleBack";
+const MODEL_CATALOGS_ON = "model.catalogsOn";
+const MODEL_CYCLE = "model.cycle";
+const MODEL_CYCLE_BACK = "model.cycleBack";
 /** Opens the picker for one role's model (`/settings`); the argument is the role id. */
 export const MODEL_ROLE_PICK = "model.role.pick";
-export const MODEL_SAVE_DEFAULT = "model.saveDefault";
+const MODEL_SAVE_DEFAULT = "model.saveDefault";
 /** Opens the reasoning levels of the model in use; `/effort` without a level runs it. */
 export const MODEL_LEVELS = "model.levels";
-export const SESSION_LOGOUT = "session.logout";
+const SESSION_LOGOUT = "session.logout";
 /** Scans the default loopback ports for Ollama, LM Studio and llama.cpp; only on this explicit action. */
-export const MODEL_DETECT_LOCAL = "model.detectLocal";
+const MODEL_DETECT_LOCAL = "model.detectLocal";
 
 /**
  * `/model` and `/login`: the model picker (grouped by provider, searchable, with what each model can

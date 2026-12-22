@@ -14,11 +14,8 @@ import { SaveView, type SaveSheet } from "./save.tsx";
 import { ContextMenuView } from "./view.tsx";
 import { pluginEntries, pluginMenus } from "./plugin-items.ts";
 
-export const CONTEXT_MENU_OPEN = "contextmenu.open";
-export const PINS_OPEN = "pins.open";
-export { contextMenus } from "./controller.ts";
-export { useContextTarget } from "./target.ts";
-export type { MenuEntry, MenuServices, TargetRef } from "./registry.ts";
+const CONTEXT_MENU_OPEN = "contextmenu.open";
+const PINS_OPEN = "pins.open";
 
 /**
  * Context menus: right-click (or the menu key) on a message, tool card or path opens a menu of

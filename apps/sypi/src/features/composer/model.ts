@@ -19,7 +19,7 @@ export interface Paste {
 }
 
 /** What stands in the input line for a chip; the chip above it carries the words. */
-export const pasteMark = (n: number): string => `[▣${n}]`;
+const pasteMark = (n: number): string => `[▣${n}]`;
 
 /** What the composer remembers per session beyond the draft itself. */
 export interface SessionMemory {
@@ -154,7 +154,7 @@ export function matchesChord(
 }
 
 /** Where Alt+D stops: past any separators after `at`, then to the end of the word (readline's kill-word). */
-export function wordEnd(text: string, at: number): number {
+function wordEnd(text: string, at: number): number {
   const word = /[\p{L}\p{N}_]/u;
   let end = at;
   while (end < text.length && !word.test(text[end] ?? "")) end++;

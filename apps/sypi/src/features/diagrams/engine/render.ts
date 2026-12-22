@@ -26,7 +26,6 @@ import { BUILTIN_TYPES, mermaidType } from "./mermaid.ts";
 import type { Palette } from "../../../../../../packages/plugin-sdk/src/draw/hex.ts";
 
 export type Kind = "mermaid" | "dot" | "plantuml" | "svg";
-export const KINDS: readonly Kind[] = ["mermaid", "dot", "plantuml", "svg"];
 
 export interface Rendered {
   readonly path: string;

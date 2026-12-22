@@ -22,7 +22,7 @@ const TONE: Readonly<Record<TodoColor, Tone>> = {
 };
 
 /** The state of a background job in the words and colour the Jobs tray uses. */
-export function JobChip({ job }: { readonly job: JobEntity }): ReactElement {
+function JobChip({ job }: { readonly job: JobEntity }): ReactElement {
   const { config } = useEnvironment();
   return <Chip tone={TONE[config.jobs.colors[stateOf(job)]]} text={chipText(job, config.jobs)} />;
 }

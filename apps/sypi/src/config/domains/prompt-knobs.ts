@@ -35,7 +35,7 @@ export const toolsAllowed = sensitive(
   }),
 );
 
-export const instructionsAppend = sensitive(
+const instructionsAppend = sensitive(
   textSetting({
     id: "instructions.append",
     default: "",
@@ -49,7 +49,7 @@ export const instructionsAppend = sensitive(
   }),
 );
 
-export const promptPersonality = choiceSetting({
+const promptPersonality = choiceSetting({
   id: "prompt.personality",
   default: "default",
   options: PERSONALITIES,
@@ -58,7 +58,7 @@ export const promptPersonality = choiceSetting({
   ...base,
 });
 
-export const promptPersonalityText = textSetting({
+const promptPersonalityText = textSetting({
   id: "prompt.personalityText",
   default: "",
   empty: true,
@@ -69,7 +69,7 @@ export const promptPersonalityText = textSetting({
   ...base,
 });
 
-export const contextBasePrompt = sensitive(
+const contextBasePrompt = sensitive(
   textSetting({
     id: "context.basePrompt",
     default: "builtin",

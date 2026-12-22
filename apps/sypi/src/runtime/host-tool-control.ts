@@ -12,7 +12,7 @@ import type {
 import { failure, type ControlResult } from "./control.ts";
 
 /** What the runtime tells the program that declared the tools. */
-export type HostToolFrame =
+type HostToolFrame =
   | {
       readonly type: "call";
       readonly callId: string;

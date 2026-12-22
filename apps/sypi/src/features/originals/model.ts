@@ -19,7 +19,7 @@ export type OriginalMessage =
   | "retentionConflict"
   | "retentionInvalid";
 
-export interface OriginalState {
+interface OriginalState {
   readonly open: boolean;
   readonly ref: OriginalRef | undefined;
   readonly message: OriginalMessage;

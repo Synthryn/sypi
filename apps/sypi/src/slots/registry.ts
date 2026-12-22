@@ -6,7 +6,7 @@ export type UiMode = "full" | "minimal" | "zen";
 /** What a contributor draws (a view, or the data a surface such as the status line reads); `props` are whatever the surface passes to `<Slot props>`. */
 export type SlotRender = (props: never) => unknown;
 
-export type SlotOp =
+type SlotOp =
   /** Draw in addition to the default (`before` or `after` it, default `after`). */
   | { readonly kind: "add"; readonly placement?: "before" | "after" }
   /** Draw instead of the default; the highest priority replacement wins. */
@@ -16,7 +16,7 @@ export type SlotOp =
   /** Draw this slot's default inside another slot. */
   | { readonly kind: "move"; readonly to: string };
 
-export interface ContributionSpec {
+interface ContributionSpec {
   readonly slot: string;
   /** Who contributes; stable across reloads. `default` is reserved for built-ins. */
   readonly owner: string;
@@ -49,7 +49,7 @@ export interface Registration {
   dispose(): void;
 }
 
-export type RegisterResult =
+type RegisterResult =
   | { readonly ok: true; readonly registration: Registration }
   | { readonly ok: false; readonly reason: string };
 

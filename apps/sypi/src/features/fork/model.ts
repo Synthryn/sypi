@@ -182,7 +182,7 @@ const forkableIds = (state: ClientState, sessionId: string): readonly string[] =
  * differ. A fork copies the parent up to the message, so it sits just after the parent's place of
  * that message; `undefined` while the parent's transcript is not held or `member` has nothing there.
  */
-export function divergentMessage(
+function divergentMessage(
   state: ClientState,
   group: BranchGroup,
   member: string,

@@ -5,8 +5,8 @@ import { controlsFor, nextLevelWord, parseEffort, withLevel } from "./model.ts";
 import type { EffortOnce } from "./once.ts";
 import { showEffort } from "./status.ts";
 
-export const MODEL_EFFORT = "model.effort";
-export const MODEL_EFFORT_CYCLE = "model.effortCycle";
+const MODEL_EFFORT = "model.effort";
+const MODEL_EFFORT_CYCLE = "model.effortCycle";
 const USAGE = "Use /effort low, medium, high, max or default, then next for the next prompt only.";
 
 /**

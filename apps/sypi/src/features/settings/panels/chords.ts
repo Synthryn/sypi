@@ -29,7 +29,7 @@ export function chordOf(event: PanelKey): string | undefined {
 }
 
 /** The chord in the form `chordOf` gives. */
-export function canonical(chord: string): string {
+function canonical(chord: string): string {
   const parts = chord.trim().toLowerCase().split("+");
   const key = parts.pop() ?? "";
   return normalizeChord([...parts, NAMES[key] ?? key].join("+"));

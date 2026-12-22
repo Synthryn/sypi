@@ -8,7 +8,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { buttonIds, groupIds, type PendingFocus } from "./refocus.ts";
 import { panelDeliveries } from "./status.ts";
 
-export interface ViewsState {
+interface ViewsState {
   readonly deliveries: readonly ViewDelivery[];
   /** Text typed in a field, by `<deliveryId>/<nodeId>`; dropped with the view it was typed in. */
   readonly fields: Readonly<Record<string, string>>;

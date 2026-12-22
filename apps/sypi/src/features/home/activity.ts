@@ -4,7 +4,7 @@ import { joinBlocks } from "../transcript/failure.ts";
 import type { LedgerStorage } from "../ledger/book.ts";
 
 /** What the catalogue does not list about a session: where it ran, how many messages, when it last moved. */
-export interface Activity {
+interface Activity {
   readonly workspace: string | undefined;
   readonly messages: number;
   /** The first line of its first request; the catalogue lists no title until someone names the session. */

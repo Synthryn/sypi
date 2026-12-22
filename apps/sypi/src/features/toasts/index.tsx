@@ -8,7 +8,7 @@ import { CliToasts } from "./cli.tsx";
 import { ToastStack } from "./view.tsx";
 import { watchJobs } from "./watch.ts";
 
-export const TOAST_SHOW = "toast.show";
+const TOAST_SHOW = "toast.show";
 export { parseToast };
 
 /**

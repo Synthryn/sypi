@@ -9,7 +9,7 @@ export interface DayFigures {
   readonly messages: number;
 }
 
-export interface ModelRow {
+interface ModelRow {
   readonly provider: string;
   readonly model: string | null;
   readonly requests: number;
@@ -19,7 +19,7 @@ export interface ModelRow {
   readonly costPartial: boolean;
 }
 
-export interface ToolRow {
+interface ToolRow {
   readonly name: string;
   readonly calls: number;
   readonly failures: number;

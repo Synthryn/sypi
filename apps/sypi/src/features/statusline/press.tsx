@@ -8,7 +8,7 @@ import type { Placed } from "./layout.ts";
  * A segment that runs an action when pressed: a quiet button, so hover, focus and Tab come from
  * the kit, one row tall on a desktop and a full tap target on a phone.
  */
-export function PressSegment({
+function PressSegment({
   action,
   label,
   className,

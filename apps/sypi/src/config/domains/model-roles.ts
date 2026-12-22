@@ -70,7 +70,7 @@ export const modelRoleSettings = Object.fromEntries(
   MODEL_ROLES.map((id) => [id, role(id)]),
 ) as Record<ModelRole, SettingDefinition<RoleBinding>>;
 
-export const effortFormat = textSetting({
+const effortFormat = textSetting({
   id: "effort.format",
   default: "{model} ({effort})",
   empty: true,
@@ -86,13 +86,13 @@ const rolesText = (key: string, value: string, label: string, description: strin
     description,
     ui: { tab: "Labels", group: "Roles", label },
   });
-export const pickerTitle = rolesText(
+const pickerTitle = rolesText(
   "pickerTitle",
   "Model for {role}",
   "Picker title",
   "Heading of the model picker while it chooses a role's model; {role} is replaced.",
 );
-export const unbound = rolesText(
+const unbound = rolesText(
   "unbound",
   "Same as default",
   "Unbound role",

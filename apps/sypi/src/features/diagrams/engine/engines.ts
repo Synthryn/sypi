@@ -163,7 +163,7 @@ export interface Request {
 const quote = (value: string) => `"${value}"`;
 
 /** The graph source with the theme's colours set first, so the author's own attributes still win. */
-export function themedDot(source: string, palette: Palette): string {
+function themedDot(source: string, palette: Palette): string {
   const open = source.indexOf("{");
   if (open < 0) throw new RenderProblem("a dot graph needs a body in { }");
   const face = 'fontname="Helvetica"';
@@ -247,7 +247,7 @@ export async function renderSvg(request: Request, program: string): Promise<Buff
 }
 
 /** PlantUML source with the theme's colours set as a root style, after `@start...`. */
-export function themedPlantuml(source: string, palette: Palette, dpi: number): string {
+function themedPlantuml(source: string, palette: Palette, dpi: number): string {
   const start = /^\s*@start\w+[^\n]*\n/mu.exec(source);
   if (!start)
     throw new RenderProblem("PlantUML source starts with @startuml (or another @start line)");

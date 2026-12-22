@@ -20,7 +20,7 @@ export function Chip({
 }
 
 /** A glyph and its word in two parts: a symbol the text font lacks must not change the word's font. */
-export function Glyphed({ text }: { readonly text: string }): ReactElement {
+function Glyphed({ text }: { readonly text: string }): ReactElement {
   const [glyph = "", ...rest] = text.split(" ");
   return (
     <>

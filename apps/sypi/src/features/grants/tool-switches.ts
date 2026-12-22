@@ -2,7 +2,7 @@ import { TOOL_NAMES, toolsAllowed } from "../../config/domains/prompt-knobs.ts";
 import type { Settings } from "../../config/settings.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 
-export interface ToolSwitchesState {
+interface ToolSwitchesState {
   /** The tools offered; every tool when the setting is empty. */
   readonly on: readonly string[];
   /** A saved choice that the running runtime has not read yet. */

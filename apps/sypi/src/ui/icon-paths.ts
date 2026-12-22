@@ -28,7 +28,7 @@ const PATHS: Readonly<Partial<Record<IconId, string>>> = {
 };
 
 /** An icon is a square of 16 canvas pixels (one cell row, two columns); its drawing's grid is 24 units. */
-export const ICON_PX = 16;
+const ICON_PX = 16;
 export const ICON_STROKE = (1.75 * ICON_PX) / 24;
 
 const ARGS: Readonly<Record<string, number>> = {

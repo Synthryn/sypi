@@ -16,7 +16,7 @@ export interface Turn {
 }
 
 /** A heading of a reply: jumping to it shows the reply's message. */
-export interface Heading {
+interface Heading {
   /** The reply message's ID. */
   readonly id: string;
   /** `#` count, 1 to 6. */

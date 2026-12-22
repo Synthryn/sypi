@@ -159,7 +159,7 @@ export const takesReasoning = (entry: ModelEntry): boolean =>
   entry.efforts.length > 0 || entry.thinking.length > 0;
 
 /** The provider as the picker names it: the short name `models.providerNames` gives, else its own label. */
-export const providerName = (entry: ModelEntry, config: ModelsConfig): string =>
+const providerName = (entry: ModelEntry, config: ModelsConfig): string =>
   config.providerNames[entry.provider] ?? entry.providerLabel;
 
 /**

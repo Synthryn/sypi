@@ -35,7 +35,7 @@ const STATUS_TONE = {
  * Whether a call's body shows, by the same Tool cards settings as the full card: a failed call or
  * one that returned pictures opens regardless.
  */
-export function toolOpenState(
+function toolOpenState(
   call: ToolCallEntity,
   toggled: boolean,
   config: SypiConfig,

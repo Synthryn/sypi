@@ -18,7 +18,7 @@ export interface Note {
   readonly note: string;
 }
 
-export interface Editor {
+interface Editor {
   readonly sessionId: string;
   readonly target: Target;
   readonly range: string;

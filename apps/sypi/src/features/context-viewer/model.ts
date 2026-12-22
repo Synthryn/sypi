@@ -4,7 +4,7 @@ import type { RuntimeControl } from "../../runtime/control.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 
-export interface ContextViewerState {
+interface ContextViewerState {
   readonly open: boolean;
   readonly status: "loading" | "ready" | "unavailable";
   readonly blocks: readonly ContextBlock[];

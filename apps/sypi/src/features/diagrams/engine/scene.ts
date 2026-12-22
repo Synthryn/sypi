@@ -14,7 +14,7 @@ export interface Scene {
   paint(canvas: Canvas): void;
 }
 
-export interface Picture {
+interface Picture {
   readonly png: Buffer;
   readonly width: number;
   readonly height: number;

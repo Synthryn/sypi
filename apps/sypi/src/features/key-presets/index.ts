@@ -3,7 +3,7 @@ import type { Feature } from "../feature.ts";
 import { enterVimStart } from "../composer/preset-keys.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 
-export const modeSegment: SegmentRender = ({ app, config }) => {
+const modeSegment: SegmentRender = ({ app, config }) => {
   const { preset, modeNormal, modeInsert, modeOther } = config.keyPresets;
   if (preset !== "vim") return modeOther === "" ? null : { text: modeOther, tone: "neutral" };
   const normal = app.vimNormal === true;

@@ -1,7 +1,7 @@
 import { appendFileSync } from "node:fs";
 
 /** One element with a `data-testid` in a committed frame (SyTUI's `SytuiFrameNode`). */
-export interface InspectNode {
+interface InspectNode {
   readonly testId: string;
   readonly role: string | null;
   readonly name: string | null;

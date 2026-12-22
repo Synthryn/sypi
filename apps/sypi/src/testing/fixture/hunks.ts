@@ -9,7 +9,7 @@ const after = before.map((line, i) =>
 after.splice(27, 1);
 
 /** An edit of three separate places waiting for a change-by-change review. */
-export const hunks: FixtureScript = {
+const hunks: FixtureScript = {
   async run(turn) {
     turn.begin("Tidy src/steps.ts: compute step 2, raise step 14 and drop step 27.");
     await turn.say("assistant-1", "assistant", "Three small changes in src/steps.ts. ");
@@ -27,7 +27,7 @@ export const hunks: FixtureScript = {
 const LONG = `const message = "${"a very long line that must end in an ellipsis or wrap, never run off the edge ".repeat(4)}";`;
 
 /** A finished edit with a long three-hunk diff, long lines included: the card shows the large-diff summary. */
-export const bigdiff: FixtureScript = {
+const bigdiff: FixtureScript = {
   async run(turn) {
     turn.begin("Rework src/steps.ts.");
     const hunk = (start: number, tag: string) => [

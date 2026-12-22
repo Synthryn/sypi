@@ -17,7 +17,7 @@ export interface Reference {
   readonly stored: boolean | undefined;
 }
 
-export interface CredentialsState {
+interface CredentialsState {
   /** Whether the full-screen sheet (palette) shows the tokens. */
   readonly open: boolean;
   readonly status: "idle" | "loading" | "ready" | "failed";

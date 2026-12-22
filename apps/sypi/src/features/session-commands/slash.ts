@@ -9,7 +9,7 @@ import { userMessages } from "../prompt-history/model.ts";
 
 export const SESSION_RETRY = "session.retry";
 export const SESSION_PIN = "session.pin";
-export const SESSION_UNPIN = "session.unpin";
+const SESSION_UNPIN = "session.unpin";
 export const MODEL_FAST = "model.fast";
 /** The tier `/fast` turns on, per picker provider id, with the tier family the protocol knows it by. */
 const FAST: Readonly<

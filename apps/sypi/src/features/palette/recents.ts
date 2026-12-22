@@ -14,7 +14,7 @@ interface Use {
 }
 
 /** What the recents need of the settings. */
-export interface RecentsPolicy {
+interface RecentsPolicy {
   readonly keep: number;
   /** Days after which a use counts half. */
   readonly halfLifeDays: number;

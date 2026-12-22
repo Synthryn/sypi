@@ -28,7 +28,7 @@ import { PackageRequestLine, packageRequest } from "./package-request.tsx";
 import { ToolCall } from "./tool-call.tsx";
 import { summaryOf } from "./thinking.tsx";
 
-export function cliUserMessage(
+function cliUserMessage(
   client: ClientStore,
   metas: Store<TurnMetas>,
 ): (props: MessageProps) => ReactElement {
@@ -91,7 +91,7 @@ function useItems(client: ClientStore, ids: readonly string[]): readonly Item[] 
       }));
 }
 
-export function cliAssistantMessage(
+function cliAssistantMessage(
   client: ClientStore,
   metas: Store<TurnMetas>,
 ): (props: MessageProps) => ReactElement {
@@ -144,7 +144,7 @@ export function cliAssistantMessage(
   };
 }
 
-export function cliThinkingBlock(client: ClientStore): (props: ThinkingProps) => ReactElement {
+function cliThinkingBlock(client: ClientStore): (props: ThinkingProps) => ReactElement {
   return function CliThinking({ blockId }) {
     const { config } = useEnvironment();
     const t = config.transcript;

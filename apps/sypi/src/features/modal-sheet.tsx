@@ -199,6 +199,6 @@ export function scrollKey(box: DirectHandle | null, key: string): boolean {
 }
 
 /** The box's `onScroll`: its offset is current again, whatever moved it (keys, wheel, a reveal). */
-export function scrolled(box: DirectHandle | null): void {
+function scrolled(box: DirectHandle | null): void {
   if (box) sent.delete(box);
 }

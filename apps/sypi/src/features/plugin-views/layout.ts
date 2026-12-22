@@ -13,7 +13,7 @@ export type LayoutAction =
   | "expand"
   | "collapse";
 
-export const sameSelector = (a: PluginSelector, b: PluginSelector): boolean =>
+const sameSelector = (a: PluginSelector, b: PluginSelector): boolean =>
   a.origin === b.origin && a.packageId === b.packageId && a.contributionId === b.contributionId;
 
 type Content = PluginSlotSelection["contents"][number];

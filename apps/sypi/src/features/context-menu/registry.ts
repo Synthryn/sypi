@@ -42,7 +42,7 @@ export interface MenuEntry<P = never> {
 }
 
 /** Further targets that always come with one: a tool card comes with its message. */
-export type Deriver<P = never> = (target: TargetRef<P>) => readonly TargetRef[];
+type Deriver<P = never> = (target: TargetRef<P>) => readonly TargetRef[];
 
 /** One item as the menu draws it. */
 export interface ResolvedItem {
@@ -70,7 +70,7 @@ export interface ContextMenuRegistry {
 }
 
 /** The ids the "hidden items" setting names. */
-export function hiddenIds(setting: string): ReadonlySet<string> {
+function hiddenIds(setting: string): ReadonlySet<string> {
   return new Set(
     setting
       .split(",")

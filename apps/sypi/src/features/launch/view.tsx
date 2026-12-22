@@ -6,7 +6,7 @@ import { useEnvironment } from "../../theme/context.tsx";
 import { scaledMs, useTransition } from "../../ui/motion.ts";
 import { look } from "./timeline.ts";
 
-export const markRowsFor = (rows: number): number => Math.min(8, Math.max(3, Math.floor(rows / 4)));
+const markRowsFor = (rows: number): number => Math.min(8, Math.max(3, Math.floor(rows / 4)));
 
 /**
  * The intro over the app: a veil dims it, the mark springs in, the title rises under it, and they

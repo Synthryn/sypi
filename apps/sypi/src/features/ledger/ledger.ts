@@ -8,7 +8,7 @@
 export const UNDATED = "undated";
 
 /** What one model, under one provider API, used on one day. */
-export interface Tally {
+interface Tally {
   requests: number;
   input: number;
   output: number;
@@ -20,12 +20,12 @@ export interface Tally {
   costed: number;
 }
 
-export interface ModelDay extends Tally {
+interface ModelDay extends Tally {
   readonly provider: string;
   readonly model: string | null;
 }
 
-export interface ToolDay {
+interface ToolDay {
   calls: number;
   failures: number;
 }
@@ -40,7 +40,7 @@ export interface DayStats {
 }
 
 /** How far one session's saved requests were read; requests are read newest first. */
-export interface SessionMark {
+interface SessionMark {
   /** Newest and oldest request sequence read. */
   high: string;
   low: string;

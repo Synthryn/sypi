@@ -1,5 +1,5 @@
 /** A markdown table whose labels and one column of numbers can be drawn as a bar chart. */
-export interface TableChart {
+interface TableChart {
   readonly title: string;
   readonly points: readonly {
     readonly id: string;

@@ -19,7 +19,7 @@ const OWNER = "plugin:mcp-prompts";
 const SEND = "session.send";
 
 /** Unknown mappings must not turn a possible prompt command into model input. */
-export function promptHold(
+function promptHold(
   text: string,
   status: MappingsStatus,
   labels: Pick<McpContextConfig, "holdLoading" | "holdFailed">,

@@ -3,7 +3,7 @@ import { type ImageIntake } from "./intake.ts";
 import { AttachmentTray } from "./tray.tsx";
 import { fill } from "../../text/template.ts";
 
-export { modelVision, splitImageMentions, withImages, type ModelVision } from "./control.ts";
+export { withImages } from "./control.ts";
 export { createImageIntake, localImageSource, type ImageIntake } from "./intake.ts";
 
 /**

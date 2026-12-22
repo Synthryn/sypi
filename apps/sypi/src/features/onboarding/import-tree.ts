@@ -89,7 +89,7 @@ function frozen(node: Building): ImportFolder {
 const trees = new WeakMap<readonly ExternalSource[], readonly ImportFolder[]>();
 
 /** The scan as folders: home folders first in the scan's order, the project last. */
-export function importTree(found: readonly ExternalSource[]): readonly ImportFolder[] {
+function importTree(found: readonly ExternalSource[]): readonly ImportFolder[] {
   const known = trees.get(found);
   if (known !== undefined) return known;
   const roots = new Map<string, Building>();
@@ -121,7 +121,7 @@ export function itemsUnder(folder: ImportFolder): readonly ExternalItem[] {
 }
 
 /** The top folders start open, so the first look shows files, not just tool names. */
-export const openAtFirst = (found: readonly ExternalSource[]): readonly string[] =>
+const openAtFirst = (found: readonly ExternalSource[]): readonly string[] =>
   importTree(found).map((folder) => folder.key);
 
 /**

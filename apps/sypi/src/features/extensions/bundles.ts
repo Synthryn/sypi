@@ -6,13 +6,13 @@ import type {
 } from "../../runtime/extensions.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 
-export interface BundleFailure {
+interface BundleFailure {
   readonly id: string;
   readonly reason: string;
 }
 
 /** One combined review: every package the chosen bundles would add, and those that could not be read. */
-export interface BundleReview {
+interface BundleReview {
   readonly reviews: readonly ExtensionReview[];
   readonly failures: readonly BundleFailure[];
 }

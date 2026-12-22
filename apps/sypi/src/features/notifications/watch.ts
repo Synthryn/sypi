@@ -8,7 +8,7 @@ import type { Notice } from "./notifier.ts";
 import { observePaneExits } from "./pane-exits.ts";
 
 /** The notice for `event` from the settings text; `{state}` is filled in. */
-export function noticeFor(
+function noticeFor(
   config: SypiConfig,
   event: NotificationEvent,
   state = "",

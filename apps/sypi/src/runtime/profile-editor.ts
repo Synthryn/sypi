@@ -3,7 +3,7 @@ import type { ContextSettings } from "../../../../packages/runtime/src/profiles/
 export type { ContextSettings };
 
 /** The parts of a runtime profile that can follow another profile. */
-export const SECTIONS = [
+const SECTIONS = [
   "instructions",
   "skills",
   "context",
@@ -19,7 +19,7 @@ export type Link =
   | { readonly kind: "snapshot" };
 
 /** What a profile's package keeps for one installed package, as JSON text. */
-export interface PackageSetting {
+interface PackageSetting {
   readonly origin: string;
   readonly packageId: string;
   readonly value: string;
@@ -52,7 +52,7 @@ export interface ProfileSummary {
   readonly name: string;
 }
 
-export type ProfileListing =
+type ProfileListing =
   | {
       readonly ok: true;
       readonly profiles: readonly ProfileSummary[];
@@ -61,7 +61,7 @@ export type ProfileListing =
     }
   | { readonly ok: false; readonly reason: string };
 
-export type SavedPackages =
+type SavedPackages =
   | { readonly ok: true; readonly packages: readonly PackageSetting[] }
   | { readonly ok: false; readonly reason: string };
 
@@ -74,7 +74,7 @@ export type DraftResult =
   | { readonly ok: true; readonly draft: ProfileDraft }
   | { readonly ok: false; readonly reason: string };
 
-export type SaveResult =
+type SaveResult =
   | { readonly ok: true; readonly draft: ProfileDraft }
   /** Another client changed one of the profiles the draft depends on; the draft is kept. */
   | { readonly ok: false; readonly conflict: boolean; readonly reason: string };
@@ -83,7 +83,7 @@ export type CreateResult =
   | { readonly ok: true; readonly profile: ProfileSummary }
   | { readonly ok: false; readonly reason: string };
 
-export type LinkChange =
+type LinkChange =
   | { readonly kind: "follow"; readonly from: string }
   | { readonly kind: "freeze" }
   | { readonly kind: "detach" };

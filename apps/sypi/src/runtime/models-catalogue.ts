@@ -49,7 +49,7 @@ export function alternateSignIns(): ProviderEntry[] {
   });
 }
 
-export const FLOW_OF: Record<Exclude<ProviderCatalogueEntry["auth"], "login">, SignInFlow> = {
+const FLOW_OF: Record<Exclude<ProviderCatalogueEntry["auth"], "login">, SignInFlow> = {
   "api-key": "api-key",
   "optional-key": "api-key",
   keyless: "keyless",
@@ -57,7 +57,7 @@ export const FLOW_OF: Record<Exclude<ProviderCatalogueEntry["auth"], "login">, S
 };
 
 /** The sheet's flow for a provider's sign-in: a code typed at a URL, or a browser round trip. */
-export const loginFlow = (login: NonNullable<ProviderCatalogueEntry["login"]>): SignInFlow =>
+const loginFlow = (login: NonNullable<ProviderCatalogueEntry["login"]>): SignInFlow =>
   login === "device-code" ? "device-code" : login === "agent" ? "agent" : "oauth";
 
 export const providerLabel = (

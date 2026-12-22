@@ -17,7 +17,7 @@ export interface SkillEntry {
 /** Finds the skill files the client can see: their descriptions, paths and scopes. */
 export type SkillFiles = () => Promise<readonly SkillInfo[]>;
 
-export type SkillListing =
+type SkillListing =
   | { readonly ok: true; readonly skills: readonly SkillEntry[] }
   | { readonly ok: false; readonly reason: string };
 

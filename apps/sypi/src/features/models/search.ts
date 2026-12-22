@@ -1,8 +1,7 @@
 import type { PaletteItem } from "../palette/results.ts";
 
 /** Letters and digits only, lower-cased: "GPT-6.1-Sol" and "gpt 61 sol" both become words of "gpt61sol". */
-export const squash = (text: string): string =>
-  text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, "");
+const squash = (text: string): string => text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, "");
 
 /** How well one query word finds an item, 0 when it does not. */
 function wordScore(word: string, label: string, hidden: string): number {

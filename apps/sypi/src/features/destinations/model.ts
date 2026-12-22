@@ -6,7 +6,7 @@ import type {
 } from "../../runtime/destinations.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 
-export interface DestinationForm {
+interface DestinationForm {
   readonly mode: "new" | "edit";
   readonly id: string;
   readonly url: string;
@@ -20,7 +20,7 @@ export interface DestinationForm {
   readonly maxFileBytes: string;
 }
 
-export interface DestinationsState {
+interface DestinationsState {
   readonly open: boolean;
   readonly status: "idle" | "loading" | "ready" | "failed";
   readonly destinations: readonly NetworkDestination[];

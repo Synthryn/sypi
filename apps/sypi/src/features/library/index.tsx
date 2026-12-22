@@ -42,14 +42,14 @@ export async function resumeSession(
 }
 
 /** The stored view of one admission is a client session of its own: `<session>#<admission>`. */
-export const admissionViewId = (item: Pick<SavedItem, "sessionId" | "submissionId">): string =>
+const admissionViewId = (item: Pick<SavedItem, "sessionId" | "submissionId">): string =>
   `${item.sessionId}#${item.submissionId}`;
 
 /**
  * Shows one saved admission's stored messages as a read-only transcript. Reading it again later
  * shows what was loaded; nothing is replayed and the runtime keeps serving the session it served.
  */
-export async function showAdmission(
+async function showAdmission(
   control: RuntimeControl,
   client: ClientStore,
   item: SavedItem,

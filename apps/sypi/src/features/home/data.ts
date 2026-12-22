@@ -16,7 +16,7 @@ export interface SessionRow {
 }
 
 /** `undefined` while a part is still being read. */
-export interface HomeState {
+interface HomeState {
   readonly sessions: readonly SessionRow[] | undefined;
   readonly workspace: WorkspaceInfo | undefined;
   /** Why the catalogue could not be listed; `sessions` is empty then, but nothing says there are none. */

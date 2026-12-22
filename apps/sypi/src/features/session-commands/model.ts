@@ -23,7 +23,7 @@ export interface SideUi {
 }
 
 /** What the person is told about a compaction, in the runtime's own order of states. */
-export type CompactUi =
+type CompactUi =
   | { readonly phase: "idle" }
   | { readonly phase: "queued" }
   | { readonly phase: "autoQueued"; readonly percent: number }
@@ -31,13 +31,13 @@ export type CompactUi =
   | { readonly phase: "awaiting" }
   | { readonly phase: "failed"; readonly reason: string };
 
-export type MoveUi =
+type MoveUi =
   | { readonly phase: "idle" }
   | { readonly phase: "confirm"; readonly from: string; readonly to: string }
   | { readonly phase: "moving"; readonly from: string; readonly to: string }
   | { readonly phase: "failed"; readonly reason: string };
 
-export interface SessionUi {
+interface SessionUi {
   readonly clear: ClearUi;
   readonly side: SideUi | undefined;
   readonly compact: CompactUi;
@@ -78,7 +78,7 @@ const unsupported = (what: string) => ({
 });
 
 /** The share of the window in use as a whole percent, or `undefined` when the model's limit is unknown. */
-export const percentOf = (ratio: number | null): number | undefined =>
+const percentOf = (ratio: number | null): number | undefined =>
   ratio === null ? undefined : Math.round(ratio * 100);
 
 export function createSessionCommands(deps: {

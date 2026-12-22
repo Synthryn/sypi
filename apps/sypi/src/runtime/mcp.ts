@@ -29,7 +29,7 @@ export interface McpSignIn {
 export type McpScope = "global" | "project" | "profile";
 export type McpStatus = "connecting" | "connected" | "disconnected" | "unavailable";
 
-export type McpTransport =
+type McpTransport =
   | {
       readonly kind: "stdio";
       readonly command: string;
@@ -153,7 +153,7 @@ export const isHidden = (filter: McpToolFilter | undefined, name: string): boole
   filter?.exclude?.includes(name) === true;
 
 /** The names of `tools` the filter keeps from the model. */
-export const hiddenOf = (tools: readonly string[], filter: McpToolFilter | undefined): string[] =>
+const hiddenOf = (tools: readonly string[], filter: McpToolFilter | undefined): string[] =>
   tools.filter((name) => isHidden(filter, name));
 
 /** Every tool the server offers: the runtime lists the ones the filter hides apart from `tools`. */

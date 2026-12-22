@@ -10,7 +10,7 @@ import type { ApprovalDetail } from "../../state/entities.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 import type { FixtureEntry, FixtureRuntime } from "./runtime.ts";
 
-export interface FixtureSnapshot {
+interface FixtureSnapshot {
   readonly profile: { readonly id: string; readonly label: string };
   readonly projection: EventProjection;
   readonly transcript: readonly FixtureEntry[];

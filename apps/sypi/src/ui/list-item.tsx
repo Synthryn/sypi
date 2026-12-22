@@ -9,7 +9,7 @@ import { PRESSED } from "./surfaces.tsx";
 import { testIdKey } from "./test-id.ts";
 import { TONE_TEXT, type Tone } from "./tone.ts";
 
-export interface ListProps {
+interface ListProps {
   readonly box?: boolean;
   readonly divided?: boolean;
   readonly label?: string;
@@ -58,7 +58,7 @@ export function ListHeading({
   );
 }
 
-export interface ListItemProps {
+interface ListItemProps {
   readonly icon?: IconId;
   readonly title?: ReactNode;
   readonly sub?: ReactNode;

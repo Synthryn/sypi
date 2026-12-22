@@ -16,7 +16,7 @@ export function rowText(template: string, item: LeftoverView): string {
   return template.replace(/\{(\w+)\}/gu, (whole, name: string) => values[name] ?? whole);
 }
 
-export interface LeftoversUi {
+interface LeftoversUi {
   readonly failure: string | undefined;
 }
 

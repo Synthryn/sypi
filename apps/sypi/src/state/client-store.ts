@@ -4,7 +4,7 @@ import { onFrame } from "./frame.ts";
 import { withHistory, withoutMessage, type HistoryMessage } from "./history.ts";
 import { createStore, type Store } from "./create-store.ts";
 
-export interface ScrollAnchor {
+interface ScrollAnchor {
   readonly messageId: string;
   /** Rows between the anchor's top edge and the viewport top. */
   readonly offset: number;

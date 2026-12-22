@@ -32,7 +32,7 @@ export interface ModuleSelection {
   readonly effectiveVisible: boolean;
 }
 
-export const moduleKey = (origin: string, packageId: string, contributionId: string): string =>
+const moduleKey = (origin: string, packageId: string, contributionId: string): string =>
   `${origin}/${packageId}/${contributionId}`;
 
 /**

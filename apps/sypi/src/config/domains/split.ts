@@ -3,7 +3,7 @@ import { textTable, textValues, type TextValues } from "../text-table.ts";
 
 const ui = (label: string) => ({ tab: "Appearance", group: "Split view", label });
 
-export const splitMinColumns = intSetting({
+const splitMinColumns = intSetting({
   id: "split.minColumns",
   default: 100,
   min: 40,

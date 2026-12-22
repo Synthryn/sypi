@@ -4,7 +4,7 @@ import { toBraille, type BrailleOptions, type Run } from "./braille.ts";
 /** ASCII density ramp indexed by raised braille dot count (0..8). */
 const ASCII_DENSITY = " ..::**###";
 
-export function asciiGlyph(ch: string): string {
+function asciiGlyph(ch: string): string {
   const code = ch.codePointAt(0);
   if (code === undefined) return " ";
   const offset = code - 0x2800;

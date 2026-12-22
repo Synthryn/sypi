@@ -1,5 +1,5 @@
 /** Fixed surfaces. Families (`tool.card.<kind>`, ...) are matched by `FAMILIES`. */
-export const FIXED_SLOTS = [
+const FIXED_SLOTS = [
   "header",
   "header.items",
   "chat.banner",
@@ -43,7 +43,7 @@ export const FIXED_SLOTS = [
 ] as const;
 
 /** Prefixes whose suffix names the instance: `tool.card.read`, `pane.terminal`... */
-export const FAMILIES = [
+const FAMILIES = [
   "tool.card.",
   "settings.section.",
   "onboarding.step.",

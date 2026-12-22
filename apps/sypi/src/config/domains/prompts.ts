@@ -20,7 +20,7 @@ const promptsEnabled = boolSetting({
   ui: { ...UI, label: "Enabled" },
 });
 // A repository's own settings must not redirect where prompts are read and written.
-export const promptsDirectory = sensitive(
+const promptsDirectory = sensitive(
   textSetting({
     id: "prompts.directory",
     default: "",
@@ -29,7 +29,7 @@ export const promptsDirectory = sensitive(
     ui: { ...UI, label: "Folder" },
   }),
 );
-export const promptsExtraDirectories = sensitive(
+const promptsExtraDirectories = sensitive(
   objectSetting<readonly string[]>({
     id: "prompts.extraDirectories",
     default: [],
@@ -45,13 +45,13 @@ export const promptsExtraDirectories = sensitive(
   }),
 );
 /** Prompt folders other setups keep; each is read in the workspace and in the home folder. */
-export const FOREIGN_FOLDERS = [
+const FOREIGN_FOLDERS = [
   ".claude/commands",
   ".codex/prompts",
   ".opencode/commands",
   ".agents/commands",
 ] as const;
-export const foreignDirs = switchSetting({
+const foreignDirs = switchSetting({
   id: "commands.foreignDirs",
   folders: FOREIGN_FOLDERS,
   on: true,

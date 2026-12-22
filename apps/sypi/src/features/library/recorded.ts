@@ -32,7 +32,7 @@ export interface SavedView {
   readonly notice: string | undefined;
 }
 
-export const admissionLine = (row: AdmissionRow, ui: LibraryConfig): string =>
+const admissionLine = (row: AdmissionRow, ui: LibraryConfig): string =>
   fill(ui.admissionRow, {
     sequence: row.sequence,
     completion: row.completed ? ui.completed : ui.incomplete,

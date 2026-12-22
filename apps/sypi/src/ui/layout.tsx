@@ -1,9 +1,8 @@
-import type { ReactElement, ReactNode, Ref } from "react";
-import type { DirectHandle } from "sytui";
+import type { ReactElement, ReactNode } from "react";
 import { gap, gapY, px, py, type Cols, type Rows } from "./space.ts";
 
-export type Align = "start" | "center" | "end" | "stretch" | "baseline";
-export type Justify = "start" | "center" | "end" | "between";
+type Align = "start" | "center" | "end" | "stretch" | "baseline";
+type Justify = "start" | "center" | "end" | "between";
 
 const ALIGN: Readonly<Record<Align, string>> = {
   start: "items-start",
@@ -20,71 +19,7 @@ const JUSTIFY: Readonly<Record<Justify, string>> = {
   between: "justify-between",
 };
 
-const PANEL_TONE = {
-  canvas: "bg-canvas",
-  surface: "bg-surface",
-  raised: "bg-raised",
-} as const;
-
-const PANEL_EDGE = {
-  left: "border-l border-hair",
-  right: "border-r border-hair",
-  top: "border-t border-hair",
-  bottom: "border-b border-hair",
-} as const;
-
-export interface StackProps {
-  readonly gap?: Rows;
-  readonly padX?: Cols;
-  readonly padY?: Rows;
-  readonly align?: Align;
-  readonly justify?: Justify;
-  readonly grow?: boolean;
-  readonly role?: string;
-  readonly "aria-label"?: string;
-  readonly testId?: string;
-  readonly className?: string;
-  readonly children?: ReactNode;
-}
-
-export function Stack({
-  gap: rowGap = 1,
-  padX,
-  padY,
-  align,
-  justify,
-  grow = false,
-  role,
-  "aria-label": ariaLabel,
-  testId,
-  className = "",
-  children,
-}: StackProps): ReactElement {
-  const classes = [
-    "flex flex-col",
-    gapY(rowGap),
-    padX === undefined ? "" : px(padX),
-    padY === undefined ? "" : py(padY),
-    align === undefined ? "" : ALIGN[align],
-    justify === undefined ? "" : JUSTIFY[justify],
-    grow ? "min-h-0 min-w-0 flex-1" : "",
-    className,
-  ]
-    .filter((token) => token !== "")
-    .join(" ");
-  return (
-    <div
-      {...(role === undefined ? {} : { role })}
-      {...(ariaLabel === undefined ? {} : { "aria-label": ariaLabel })}
-      {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={classes}
-    >
-      {children}
-    </div>
-  );
-}
-
-export interface RowProps {
+interface RowProps {
   readonly gap?: Cols;
   readonly padX?: Cols;
   readonly padY?: Rows;
@@ -138,7 +73,7 @@ export function Row({
   );
 }
 
-export interface GridProps {
+interface GridProps {
   readonly columns: number | string;
   readonly gapX?: Cols;
   readonly gapY?: Rows;
@@ -175,88 +110,5 @@ export function Grid({
     >
       {children}
     </div>
-  );
-}
-
-export function Spacer(): ReactElement {
-  return <div className="flex-1" />;
-}
-
-export function ScrollArea({
-  axis = "y",
-  grow = true,
-  ref,
-  className = "",
-  testId,
-  children,
-}: {
-  readonly axis?: "x" | "y";
-  readonly grow?: boolean;
-  readonly ref?: Ref<DirectHandle>;
-  readonly className?: string;
-  readonly testId?: string;
-  readonly children: ReactNode;
-}): ReactElement {
-  const overflow = axis === "y" ? "overflow-y-auto" : "overflow-x-auto";
-  return (
-    <div
-      {...(ref === undefined ? {} : { ref })}
-      {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={`flex flex-col ${overflow} ${grow ? "min-h-0 min-w-0 flex-1" : ""} ${className}`}
-    >
-      {children}
-    </div>
-  );
-}
-
-export interface PanelProps {
-  readonly tone?: keyof typeof PANEL_TONE;
-  readonly edge?: keyof typeof PANEL_EDGE;
-  readonly grow?: boolean;
-  /** Fixed width in terminal columns (`ch`). */
-  readonly width?: number;
-  readonly as?: "div" | "aside" | "main" | "nav";
-  readonly padX?: Cols;
-  readonly padY?: Rows;
-  readonly "aria-label"?: string;
-  readonly testId?: string;
-  readonly className?: string;
-  readonly children: ReactNode;
-}
-
-export function Panel({
-  tone = "canvas",
-  edge,
-  grow = false,
-  width,
-  as: Tag = "div",
-  padX,
-  padY,
-  "aria-label": ariaLabel,
-  testId,
-  className = "",
-  children,
-}: PanelProps): ReactElement {
-  const classes = [
-    "flex flex-col min-h-0 min-w-0",
-    PANEL_TONE[tone],
-    edge === undefined ? "" : PANEL_EDGE[edge],
-    grow ? "flex-1" : "",
-    width === undefined ? "" : "shrink-0",
-    padX === undefined ? "" : px(padX),
-    padY === undefined ? "" : py(padY),
-    className,
-  ]
-    .filter((token) => token !== "")
-    .join(" ");
-  return (
-    <Tag
-      {...(ariaLabel === undefined ? {} : { "aria-label": ariaLabel })}
-      {...(testId === undefined ? {} : { "data-testid": testId })}
-      {...(width === undefined ? {} : { style: { width: `${width}ch` } })}
-      className={classes}
-    >
-      {children}
-    </Tag>
   );
 }

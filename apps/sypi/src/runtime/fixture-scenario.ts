@@ -23,7 +23,7 @@ function builtArchive(from: string): string {
  * model's delegate tool comes from it. Installs the checkout's built archive through the same
  * review and install the extension manager uses, and does nothing when it is already there.
  */
-export async function installSubagentPackage(extensions: ExtensionsSource): Promise<void> {
+async function installSubagentPackage(extensions: ExtensionsSource): Promise<void> {
   const listing = await extensions.list();
   if (listing.ok && listing.installed.some((item) => item.id === "subagents")) return;
   const path = builtArchive(dirname(fileURLToPath(import.meta.url)));

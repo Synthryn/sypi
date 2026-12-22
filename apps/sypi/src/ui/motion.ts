@@ -5,7 +5,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import type { Theme } from "../theme/tokens.ts";
 
 /** Ease-out enters, ease-in leaves, ease-in-out moves, spring is a small bounce. */
-export type Curve = "out" | "in" | "in-out" | "spring";
+type Curve = "out" | "in" | "in-out" | "spring";
 export type Duration = "micro" | "standard" | "large";
 
 const clamp = (t: number): number => Math.min(1, Math.max(0, t));

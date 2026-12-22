@@ -1,7 +1,7 @@
 import { FLAGS, type FlagSpec } from "./table.ts";
 import { UsageError } from "./usage.ts";
 
-export interface Given {
+interface Given {
   readonly spec: FlagSpec;
   /** A switch is true, or false when given as `--no-<name>`; a valued flag its text (`true` when its optional value was left out). */
   readonly value: string | boolean;

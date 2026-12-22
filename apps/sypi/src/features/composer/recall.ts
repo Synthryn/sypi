@@ -76,12 +76,7 @@ export function walkPrompt(
  * Which way Up or Down walks history from the caret: only from the first or last row.
  * shortcut: wrapped lines count only by width, so Up/Down on a wrapped first/last row may still recall history
  */
-export function historyStep(
-  key: string,
-  draft: string,
-  at: number,
-  columns: number,
-): -1 | 1 | undefined {
+function historyStep(key: string, draft: string, at: number, columns: number): -1 | 1 | undefined {
   if (
     key === "ArrowUp" &&
     !draft.slice(0, at).includes("\n") &&

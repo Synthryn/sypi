@@ -8,7 +8,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 
 type StepId = TourConfig["steps"][number];
 
-export interface TourState {
+interface TourState {
   readonly open: boolean;
   readonly step: number;
   /** The steps taken when the tour opened. */

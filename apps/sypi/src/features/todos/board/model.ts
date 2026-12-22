@@ -6,7 +6,7 @@ import { fill } from "../../../text/template.ts";
 
 export const BOARD_OPEN = "todos.board.open";
 
-export type ColumnId = TodoStatus;
+type ColumnId = TodoStatus;
 
 export interface BoardCard {
   readonly content: string;

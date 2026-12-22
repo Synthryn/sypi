@@ -33,7 +33,7 @@ export function surfaceViewKeys(
 }
 
 /** The `<package>/<view>` of every live view placed on the status surface. */
-export const statusViewKeys = (records: readonly ContributionRecord[]): ReadonlySet<string> =>
+const statusViewKeys = (records: readonly ContributionRecord[]): ReadonlySet<string> =>
   surfaceViewKeys(records, SURFACE);
 
 const statusKey = (delivery: ViewDelivery): string | undefined =>

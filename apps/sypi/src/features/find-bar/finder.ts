@@ -10,7 +10,7 @@ import { clearMarks, findMarks } from "./marks.ts";
 import { createSearcher, locate, type Result } from "./searcher.ts";
 import type { Query } from "./search.ts";
 
-export type Status = "idle" | "none" | "invalid" | "found";
+type Status = "idle" | "none" | "invalid" | "found";
 
 export interface FindState {
   readonly open: boolean;

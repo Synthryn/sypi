@@ -9,7 +9,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
  * into `stopped` only when that report is a cancellation, and into `idle` when the run finished
  * or failed on its own first.
  */
-export type RunPhase = "idle" | "running" | "stopping" | "stopFailed" | "stopped";
+type RunPhase = "idle" | "running" | "stopping" | "stopFailed" | "stopped";
 
 /** Client-side memory of what was asked, keyed by the run it was asked about. */
 export interface RunUi {

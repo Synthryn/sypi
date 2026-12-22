@@ -38,7 +38,7 @@ export const sameQueue = (a: AskQueue, b: AskQueue): boolean =>
   a.current === b.current && a.queued === b.queued;
 
 /** The person's work on the question on screen: what is ticked, what is typed, what is in flight. */
-export interface AskUi {
+interface AskUi {
   /** The question this state belongs to; a different one resets it. */
   readonly askId: string | undefined;
   readonly cursor: number;

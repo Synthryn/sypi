@@ -7,7 +7,7 @@ import { Kbd } from "./kbd.tsx";
 import { useGraphics } from "../shell/graphics.tsx";
 import { gap, px } from "./space.ts";
 
-export interface ChromeButtonProps {
+interface ChromeButtonProps {
   readonly icon: IconId;
   readonly label: string;
   readonly testId: string;

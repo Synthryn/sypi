@@ -33,7 +33,7 @@ export const commandMetaOf = (
   new Map(extensions.flatMap((e) => e.commands.map((c) => [`${e.id}/${c.name}`, c] as const)));
 
 /** `memory-list` reads as "Memory list" in a list of commands. */
-export const titleOf = (name: string): string => {
+const titleOf = (name: string): string => {
   const words = name.replace(/[-_.]+/g, " ").trim();
   return words === "" ? name : words.charAt(0).toUpperCase() + words.slice(1);
 };

@@ -13,7 +13,7 @@ import { pillIds, pillsOf } from "./model.ts";
 const PREFIX = "statusline.segment.";
 
 /** The segments as the minimal status row resolves them: the winning render of each id. */
-export function segmentsOf(slots: SlotRegistry): { id: string; render: SegmentRender }[] {
+function segmentsOf(slots: SlotRegistry): { id: string; render: SegmentRender }[] {
   return pillIds(slots.contributedUnder(PREFIX).map((slot) => slot.slice(PREFIX.length))).flatMap(
     (id) =>
       slots

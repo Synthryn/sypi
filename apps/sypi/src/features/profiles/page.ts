@@ -5,7 +5,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import type { Outcome, ProfileRow, ProfileStore } from "./store.ts";
 import { fill } from "../../text/template.ts";
 
-export interface PageState {
+interface PageState {
   readonly open: boolean;
   /** The profile being looked at; `""` is no profile. */
   readonly selected: string;

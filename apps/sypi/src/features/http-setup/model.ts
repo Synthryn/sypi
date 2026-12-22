@@ -11,7 +11,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { idle, READY, type SetupPhase } from "../../state/setup-phase.ts";
 import { fill } from "../../text/template.ts";
 
-export interface HttpForm {
+interface HttpForm {
   readonly url: string;
   /** Short name the destination ids and the credential carry; derived from the address when empty. */
   readonly name: string;
@@ -22,13 +22,13 @@ export interface HttpForm {
 }
 
 /** An enabled package that offers the guided HTTP API setup. */
-export interface HttpTarget {
+interface HttpTarget {
   readonly origin: string;
   readonly id: string;
   readonly name: string;
 }
 
-export interface HttpSetupState {
+interface HttpSetupState {
   readonly open: boolean;
   /** The packages the destinations can be added to; loaded when the sheet opens. */
   readonly targets: readonly HttpTarget[];

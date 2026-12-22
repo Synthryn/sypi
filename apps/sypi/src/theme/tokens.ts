@@ -77,7 +77,7 @@ export interface Typography {
   readonly caption: string;
 }
 
-export interface SpacingSet {
+interface SpacingSet {
   readonly gap: string;
   readonly pad: string;
   readonly padCard: string;
@@ -229,14 +229,14 @@ export interface Modal {
 
 export const MODAL_KEYS = ["full"] as const satisfies readonly (keyof Modal)[];
 
-export interface Elevation {
+interface Elevation {
   readonly card: string;
   readonly popover: string;
   readonly modal: string;
 }
 
 /** Milliseconds; 0 disables the transition. */
-export interface Motion {
+interface Motion {
   /** The three durations every transition picks from: a press, a panel, a page. */
   readonly micro: number;
   readonly standard: number;

@@ -17,7 +17,7 @@ export interface ForgeForm {
   readonly token: string;
 }
 
-export interface ForgeSetupState {
+interface ForgeSetupState {
   readonly open: boolean;
   readonly phase: SetupPhase;
   /** The installed package for this recipe takes a directory write destination. */

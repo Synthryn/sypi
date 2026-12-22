@@ -21,13 +21,13 @@ const TEMP_NAMES = [
   "sypi-tests-",
 ] as const;
 
-export interface Target {
+interface Target {
   readonly path: string;
   readonly bytes: number;
   readonly what: string;
 }
 
-export interface Worktree {
+interface Worktree {
   /** Where git runs for this worktree: the repository's shared git directory. */
   readonly gitDirectory: string;
   readonly path: string;

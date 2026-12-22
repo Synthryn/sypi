@@ -8,7 +8,7 @@ import type { MenuEntry } from "./registry.ts";
 import { fill } from "../../text/template.ts";
 
 /** The action the composer provides to run a line as the user's own shell command. */
-export const SHELL_ACTION = "composer.shell";
+const SHELL_ACTION = "composer.shell";
 
 /** `{language}` and `{n}` of a code item; a block without a language leaves no double space. */
 export const codeLabel = (template: string, target: CodeTarget): string =>

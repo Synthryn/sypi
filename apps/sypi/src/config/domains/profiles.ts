@@ -23,7 +23,7 @@ const text = (key: string, value: string, name: string, description: string) =>
     ui: ui("Profiles page", name),
   });
 
-export const profilesTitle = text("title", "Profiles", "Title", "Heading of the Profiles page.");
+const profilesTitle = text("title", "Profiles", "Title", "Heading of the Profiles page.");
 const profilesNone = text(
   "none",
   "default",

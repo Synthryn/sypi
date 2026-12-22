@@ -11,9 +11,6 @@ import type { PromptTemplate } from "./templates.ts";
 /** A command line inside a prompt: !`git diff --stat`. */
 const BANG = /!`([^`\n]+)`/gu;
 
-export const bangCommands = (body: string): string[] =>
-  [...body.matchAll(BANG)].map((match) => match[1] ?? "");
-
 export type Outcome<T> =
   | ({ readonly ok: true } & T)
   | { readonly ok: false; readonly reason: string };

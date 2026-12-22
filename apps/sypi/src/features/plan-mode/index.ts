@@ -15,8 +15,8 @@ import { commandActionId } from "../plugin-views/commands.ts";
 import type { SegmentRender } from "../statusline/segments.ts";
 import { chipText, findExecuteModel, followUp, readPlanPanel, type PlanPanel } from "./model.ts";
 
-export const PLAN_TOGGLE = "plan.toggle";
-export const PLAN_FRESH = "plan.fresh";
+const PLAN_TOGGLE = "plan.toggle";
+const PLAN_FRESH = "plan.fresh";
 
 const segment: SegmentRender = ({ app, config }) => chipText(app.planMode, config.planMode);
 

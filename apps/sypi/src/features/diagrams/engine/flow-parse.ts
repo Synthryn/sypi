@@ -1,7 +1,7 @@
 import type { Direction } from "./layout.ts";
 import { cleanText, parseStyle, SyntaxProblem, sourceLines, type Style } from "./source.ts";
 
-export type Shape =
+type Shape =
   | "rect"
   | "round"
   | "stadium"

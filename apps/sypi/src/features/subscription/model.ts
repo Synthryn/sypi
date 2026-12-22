@@ -65,11 +65,7 @@ export function nextPause(
 }
 
 /** `template` with `{window}`, `{provider}`, `{plan}` and `{countdown}` filled in. */
-export function fillPause(
-  template: string,
-  summary: PauseSummary,
-  config: SubscriptionConfig,
-): string {
+function fillPause(template: string, summary: PauseSummary, config: SubscriptionConfig): string {
   const values: Record<string, string> = {
     window: summary.view.window,
     provider: summary.view.provider,
@@ -94,7 +90,7 @@ export function bannerText(summary: PauseSummary, config: SubscriptionConfig): s
   return summary.resuming ? config.resuming : fillPause(config.bannerText, summary, config);
 }
 
-export interface SubscriptionUi {
+interface SubscriptionUi {
   readonly sending: boolean;
   readonly failure: string | undefined;
 }

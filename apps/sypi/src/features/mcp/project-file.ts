@@ -2,7 +2,7 @@ import type { McpProjectFileView } from "../../../../../packages/runtime/src/mcp
 import type { McpSource } from "../../runtime/mcp.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
 
-export interface ProjectFileState {
+interface ProjectFileState {
   readonly status: "idle" | "loading" | "ready" | "failed";
   readonly view: McpProjectFileView | undefined;
   readonly error: string | undefined;

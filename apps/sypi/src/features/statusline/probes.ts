@@ -12,7 +12,7 @@ import {
 } from "./sources.ts";
 
 /** Session spend as the runtime's receipts total it. */
-export interface Cost {
+interface Cost {
   /** US dollars the providers reported; `null` while none did. */
   readonly usd: number | null;
   readonly tokens: number;
@@ -22,7 +22,7 @@ export interface Cost {
   readonly cacheRead: number | null;
 }
 
-export interface Timing {
+interface Timing {
   readonly start: number;
   readonly end: number | null;
   readonly spent: number;
@@ -70,7 +70,7 @@ const workspace = (d: ProbeDeps): string | undefined => d.app.get().runtime?.wor
  * when a run ends, and when the workspace or session changes; versions once per workspace; load
  * and battery when the bar's shared minute tick passes (`refresh`).
  */
-export function createProbes() {
+function createProbes() {
   const readings = createStore<Readings>({});
   const owners = new Map<symbol, ReadonlySet<Key>>();
   let deps: ProbeDeps | undefined;

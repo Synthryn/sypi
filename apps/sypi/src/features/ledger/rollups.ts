@@ -30,7 +30,7 @@ export interface Percentiles {
   readonly p90: number;
 }
 
-export interface SpeedRow extends Readonly<Record<"ttft" | "tps", Percentiles | null>> {
+interface SpeedRow extends Readonly<Record<"ttft" | "tps", Percentiles | null>> {
   readonly model: string | null;
 }
 

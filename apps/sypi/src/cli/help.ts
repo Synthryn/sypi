@@ -61,7 +61,7 @@ type Described = Pick<
   | "setting"
 >;
 
-export function modeFlags(spec: FlagSpec): Described[] {
+function modeFlags(spec: FlagSpec): Described[] {
   const mode = spec.mode;
   if (mode === undefined) return [];
   const globals = (mode.globals ?? []).flatMap((name) =>

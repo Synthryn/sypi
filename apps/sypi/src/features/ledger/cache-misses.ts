@@ -11,7 +11,7 @@ export interface CacheMiss {
 }
 
 /** How long a provider keeps a cached prefix, as the shortest common lifetime. */
-export const CACHE_TTL_MS = 5 * 60_000;
+const CACHE_TTL_MS = 5 * 60_000;
 
 /** A call counts as a miss when less than this share of its input came from the cache. */
 const MISS_BELOW = 0.5;

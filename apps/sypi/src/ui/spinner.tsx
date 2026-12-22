@@ -21,7 +21,7 @@ const UNICODE_FRAMES = [
 const ASCII_FRAMES = ["|", "/", "-", "\\"] as const;
 const FRAME_MS = 80;
 
-export interface SpinnerProps {
+interface SpinnerProps {
   readonly tone?: Tone;
   readonly label?: string;
   /** Freeze animation without unmounting; also freezes automatically under reduced motion. */
@@ -66,7 +66,7 @@ export function Spinner({
   );
 }
 
-export interface ProgressBarProps {
+interface ProgressBarProps {
   /** Progress value in `[minValue, maxValue]`; omit for an indeterminate bar. */
   readonly value?: number;
   readonly minValue?: number;

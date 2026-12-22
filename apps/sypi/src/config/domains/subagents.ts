@@ -39,10 +39,10 @@ const SUBAGENT_STATES = [
   "stopped",
   "unknown",
 ] as const;
-export type SubagentState = (typeof SUBAGENT_STATES)[number];
+type SubagentState = (typeof SUBAGENT_STATES)[number];
 
 const FALLBACK_REASONS = ["unavailable", "provider-error", "rate-limit"] as const;
-export type FallbackReason = (typeof FALLBACK_REASONS)[number];
+type FallbackReason = (typeof FALLBACK_REASONS)[number];
 
 const OUTCOME_STATES = ["completed", "failed", "stopped", "unknown"] as const;
 const OUTCOME_TEXT: Record<(typeof OUTCOME_STATES)[number], string> = {

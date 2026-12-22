@@ -19,7 +19,7 @@ interface Choice extends Option {
 }
 
 /** What a provider answers with: its signed-in models, else the ones it offers before any account. */
-export function choicesFor(
+function choicesFor(
   entries: readonly ModelEntry[],
   provider: ProviderEntry | undefined,
   contextText: string,

@@ -8,7 +8,7 @@ import type { ComposerMemory } from "./model.ts";
 import { localSources, type ComposerSources } from "./sources.ts";
 
 export { COMPOSER_SEND, RUN_STOP };
-export { parseMentions, withMentions } from "./mentions.ts";
+export { withMentions } from "./mentions.ts";
 export type { ComposerSources };
 
 /**

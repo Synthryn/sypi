@@ -7,7 +7,7 @@ import { createStore, type Store } from "../state/create-store.ts";
 import type { RuntimeEntry } from "./adapter.ts";
 import type { ControlResult } from "./control.ts";
 
-export type SubagentState =
+type SubagentState =
   | "queued"
   | "running"
   | "stopping"

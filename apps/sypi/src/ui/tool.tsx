@@ -18,7 +18,7 @@ function statusIcon(status: Tone): IconId | undefined {
   return undefined;
 }
 
-export interface ToolCardFrameProps {
+interface ToolCardFrameProps {
   readonly icon?: IconId;
   readonly title: string;
   /** Optional monospace argument or target summary beside the title. */
@@ -154,7 +154,7 @@ export function ToolCardFrame({
   );
 }
 
-export interface ApproveCardProps {
+interface ApproveCardProps {
   readonly title: string;
   readonly target?: string;
   readonly badgeLabel?: string;

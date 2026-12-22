@@ -22,9 +22,9 @@ export const RevealNew = createContext<(target: DirectHandle) => boolean>(() => 
 const DRAW_FRAMES = 6;
 
 /** The nodeId of the group a view already on screen newly shows, first in reading order. */
-export const FreshGroup = createContext<string | undefined>(undefined);
+const FreshGroup = createContext<string | undefined>(undefined);
 
-export function idsOf(node: PublicClientNode, into = new Set<string>()): Set<string> {
+function idsOf(node: PublicClientNode, into = new Set<string>()): Set<string> {
   into.add(node.nodeId);
   if (node.kind === "group") for (const child of node.children) idsOf(child, into);
   return into;
@@ -33,11 +33,11 @@ export function idsOf(node: PublicClientNode, into = new Set<string>()): Set<str
 /** What each view on screen showed last, by `package/view`; a view drawn again compares itself with it. */
 const shownBefore = new WeakMap<object, Map<string, ReadonlySet<string>>>();
 
-export function seenBefore(owner: object, view: string): ReadonlySet<string> | undefined {
+function seenBefore(owner: object, view: string): ReadonlySet<string> | undefined {
   return shownBefore.get(owner)?.get(view);
 }
 
-export function remember(owner: object, view: string, root: PublicClientNode): void {
+function remember(owner: object, view: string, root: PublicClientNode): void {
   const views = shownBefore.get(owner) ?? new Map<string, ReadonlySet<string>>();
   views.set(view, idsOf(root));
   shownBefore.set(owner, views);
@@ -60,7 +60,7 @@ export function FreshView({
 }
 
 /** The first group in `node` that is not in `seen` and whose parent is: the card that appeared. */
-export function firstNewGroup(
+function firstNewGroup(
   node: PublicClientNode,
   seen: ReadonlySet<string> | undefined,
 ): string | undefined {

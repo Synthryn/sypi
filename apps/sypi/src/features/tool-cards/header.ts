@@ -7,13 +7,13 @@ import { displayNameOf, toolNaming, type PluginNaming } from "./plugin-names.ts"
 import { batchSize, delegatedLabels, pluginText, pluginTitle } from "./plugin-text.ts";
 
 /** Added and removed line counts shown on edit/write headers. */
-export interface DiffStats {
+interface DiffStats {
   readonly added: number;
   readonly removed: number;
 }
 
 /** Counts added/removed lines for `edit` and `write` calls so headers can show `+N -M` chips. */
-export function diffStats(kind: ToolKind, parsed: Call, output: string): DiffStats | undefined {
+function diffStats(kind: ToolKind, parsed: Call, output: string): DiffStats | undefined {
   if (kind === "edit") {
     const raw = diffOf(parsed, output);
     let added = 0;

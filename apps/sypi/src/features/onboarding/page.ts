@@ -24,7 +24,7 @@ import {
 import { buildCatalog, type ResolvedAction } from "../../actions/catalog.ts";
 
 /** A titled group on the key basics step: its actions with their current keys. */
-export interface KeyGroup {
+interface KeyGroup {
   readonly title: string;
   readonly actions: readonly ResolvedAction[];
 }
@@ -36,7 +36,7 @@ export interface ThemeChoice {
   readonly scheme: "dark" | "light";
 }
 
-export interface PageState {
+interface PageState {
   readonly open: boolean;
   /** Index into the steps taken when the flow opened. */
   readonly step: number;

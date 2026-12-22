@@ -80,7 +80,7 @@ const notificationsEnabled = boolSetting({
   description: "Master switch for every notification channel.",
   ui: ui("Notifications"),
 });
-export const notificationEvents = {
+const notificationEvents = {
   runFinished: eventFlag("runFinished"),
   approval: eventFlag("approval"),
   subscription: eventFlag("subscription"),

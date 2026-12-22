@@ -26,12 +26,12 @@ import {
 } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
-export interface Notice {
+interface Notice {
   readonly ok: boolean;
   readonly text: string;
 }
 
-export interface StudioState {
+interface StudioState {
   readonly open: boolean;
   readonly draft: Draft | undefined;
   /** The draft resolved; what the preview draws. */

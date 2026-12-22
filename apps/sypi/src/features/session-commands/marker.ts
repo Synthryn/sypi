@@ -10,7 +10,7 @@ const firstLines = (text: string, max: number): string => {
 };
 
 /** The transcript block of a finished compaction, in the user's words (`session.compact*` settings). */
-export function compactionText(
+function compactionText(
   settings: SypiConfig["session"],
   replaced: number,
   summary: string,

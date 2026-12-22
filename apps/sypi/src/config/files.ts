@@ -29,7 +29,7 @@ export interface Entry {
   readonly line?: number;
 }
 
-export const FILE_SCOPES = ["global", "project", "profile"] as const;
+const FILE_SCOPES = ["global", "project", "profile"] as const;
 export type FileScope = (typeof FILE_SCOPES)[number];
 /** Written by `set` for file layers; read last so the Settings screen wins inside its layer. */
 export const MANAGED_FILE = "settings.toml";

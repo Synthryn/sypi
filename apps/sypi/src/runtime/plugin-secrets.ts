@@ -14,7 +14,7 @@ export interface PluginSecretRow {
 }
 export type PluginSecretTarget = Pick<PluginSecretRow, "origin" | "packageId" | "secretId">;
 
-export type PluginSecretListing =
+type PluginSecretListing =
   | { readonly ok: true; readonly rows: readonly PluginSecretRow[] }
   | { readonly ok: false; readonly reason: string };
 export type PluginSecretOutcome =

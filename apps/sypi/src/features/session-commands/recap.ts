@@ -30,7 +30,7 @@ function latestLine(
   return undefined;
 }
 
-export function awayText(ms: number): string {
+function awayText(ms: number): string {
   const minutes = Math.round(ms / 60_000);
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.round(minutes / 60);

@@ -4,7 +4,7 @@ import { isAbsolute, relative, sep } from "node:path";
 import { treeRows, type Row, type Tree, type TreeOptions } from "./tree.ts";
 
 /** Prefix of the id of a heading row: one directory the session added. */
-export const ROOT_PREFIX = "root:";
+const ROOT_PREFIX = "root:";
 
 const home = homedir();
 const tilde = (path: string): string =>

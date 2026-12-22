@@ -21,7 +21,7 @@ export interface Where {
   readonly focus: boolean;
 }
 
-export interface Ctx {
+interface Ctx {
   readonly run: Run;
   readonly env: Env;
   readonly bin: string;

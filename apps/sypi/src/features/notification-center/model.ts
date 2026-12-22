@@ -28,8 +28,8 @@ export interface Entry {
   readonly actions: readonly ToastButton[];
 }
 
-export const SESSION_RESUME = "session.resume";
-export const JOB_OPEN = "jobs.open";
+const SESSION_RESUME = "session.resume";
+const JOB_OPEN = "jobs.open";
 
 /** The label of the button a toast's own click becomes. */
 function clickLabel(request: ToastRequest, words: CenterConfig): string {

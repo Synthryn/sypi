@@ -108,7 +108,7 @@ export const sandboxMode = sensitive(
   }),
 );
 
-export const sandboxNetwork = sensitive(
+const sandboxNetwork = sensitive(
   choiceSetting({
     id: "runtime.sandboxNetwork",
     default: "allow",

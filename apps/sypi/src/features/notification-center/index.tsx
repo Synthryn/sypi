@@ -17,8 +17,8 @@ import {
 import { CenterPanel, type PanelProps } from "./view.tsx";
 import { fill } from "../../text/template.ts";
 
-export const CENTER_OPEN = "center.open";
-export const CENTER_DND = "center.dnd";
+const CENTER_OPEN = "center.open";
+const CENTER_DND = "center.dnd";
 const OWNER = "notification-center";
 
 function Panel({

@@ -1,6 +1,6 @@
 import { boolSetting, choiceSetting, type SettingDefinition } from "../registry.ts";
 
-export const TOKEN_RATE_IDLE = ["last", "hidden"] as const;
+const TOKEN_RATE_IDLE = ["last", "hidden"] as const;
 
 const tokenRateStatusSegment = boolSetting({
   id: "tokenRate.statusSegment",

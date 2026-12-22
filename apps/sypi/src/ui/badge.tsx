@@ -7,7 +7,7 @@ import { isMutedTone, TONE_SOFT, TONE_TEXT, type Tone } from "./tone.ts";
 
 export { Chip } from "./surfaces.tsx";
 
-export interface BadgeProps {
+interface BadgeProps {
   readonly tone?: Tone;
   readonly icon?: IconId;
   readonly className?: string;
@@ -38,7 +38,7 @@ export function Badge({
 
 const PULSE_MS = 600;
 
-export interface StatusDotProps {
+interface StatusDotProps {
   readonly tone?: Tone;
   /** Only set for active running states; stays static at idle and when reduced motion is active. */
   readonly pulse?: boolean;

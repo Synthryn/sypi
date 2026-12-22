@@ -7,7 +7,7 @@ export interface VimRegister {
 }
 
 /** One finished normal-mode command: the new draft, what it took into the register, whether typing resumes. */
-export interface VimEdit {
+interface VimEdit {
   readonly draft: string;
   readonly register?: VimRegister;
   readonly insert?: boolean;

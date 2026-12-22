@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import { MoreBelow, Reveal, useMoreBelow } from "../../ui/index.ts";
 import { revealIn } from "../extensions/reveal.ts";
 
-export const ROW_GAP = "1rem";
+const ROW_GAP = "1rem";
 
 /** A list that takes the rest of the step's height and scrolls on its own, so what sits above and below it stays put. */
 export function FitScroll({ children }: { readonly children: ReactNode }): ReactElement {

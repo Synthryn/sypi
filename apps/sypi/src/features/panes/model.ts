@@ -12,7 +12,7 @@ import { fill } from "../../text/template.ts";
 import { announcePaneExit } from "../notifications/pane-exits.ts";
 import { builtinProgram, kindConfig, type PaneProgram } from "./programs.ts";
 
-export interface PaneExit {
+interface PaneExit {
   readonly code: number | null;
   readonly signal: number | null;
 }
@@ -40,7 +40,7 @@ export interface PaneInstance {
   readonly exit: PaneExit | undefined;
 }
 
-export interface PaneState {
+interface PaneState {
   readonly panes: readonly PaneInstance[];
   readonly active: string | undefined;
   /** Bumps whenever a pane should take focus. */
@@ -59,7 +59,7 @@ export const PANES_NEXT = "panes.next";
 export const PANES_CLOSE = "panes.close";
 export const PANES_RESTART = "panes.restart";
 export const PANE_ESCAPE = "pane.escape";
-export const COMPOSER_FOCUS = "composer.focus";
+const COMPOSER_FOCUS = "composer.focus";
 
 /** `PATH` lookup (or the path itself when it has a slash) of an executable file. */
 export function findExecutable(command: string, cwd: string, path = process.env["PATH"]): boolean {

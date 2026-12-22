@@ -26,7 +26,7 @@ export type Target =
   | `context:${string}`
   | `package:${number}`;
 
-export type RowKind = "text" | "cycle" | "toggle" | "link" | "grants" | "transfer";
+type RowKind = "text" | "cycle" | "toggle" | "link" | "grants" | "transfer";
 
 export interface Row {
   readonly id: string;

@@ -25,7 +25,7 @@ export interface ImageAttachment extends ImageData {
   readonly path: string;
 }
 
-export type ReadResult =
+type ReadResult =
   | { readonly ok: true; readonly bytes: Uint8Array }
   | { readonly ok: false; readonly reason: "missing" | "unreadable" }
   | { readonly ok: false; readonly reason: "too-large"; readonly size: number };
@@ -94,7 +94,7 @@ const RESIZERS: readonly (readonly [
   ],
 ];
 
-export const systemShrinker: Shrinker = async (bytes, side, quality) => {
+const systemShrinker: Shrinker = async (bytes, side, quality) => {
   const folder = await mkdtemp(join(tmpdir(), "sypi-image-"));
   try {
     const from = join(folder, "in");
@@ -120,7 +120,7 @@ const SHRINKABLE_READ_BYTES = 25_000_000;
 /** The terminal's answer for a pasted path: the file bytes over the clipboard protocol (SyTUI `receivePaste`). */
 export type ReceiveFiles = (pasted: string, maxBytes: number) => Promise<SytuiPasteReceipt>;
 
-export type Loaded =
+type Loaded =
   | { readonly ok: true; readonly image: ImageAttachment }
   | { readonly ok: false; readonly reason: string };
 

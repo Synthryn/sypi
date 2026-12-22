@@ -47,7 +47,7 @@ export const sameQueue = (a: ApprovalQueue, b: ApprovalQueue): boolean =>
   a.current === b.current && a.queued === b.queued;
 
 /** The user's in-flight and failed answers, keyed by the approval they were about. */
-export interface ApprovalUi {
+interface ApprovalUi {
   /** The approval being denied with a note, and the words typed so far. */
   readonly note: { readonly approvalId: string; readonly text: string } | undefined;
   readonly sending: string | undefined;

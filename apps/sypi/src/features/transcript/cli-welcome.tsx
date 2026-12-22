@@ -14,7 +14,7 @@ const TIP_WIDTH = 76;
 const ART_RESERVE = 24;
 
 /**
- * The empty session in the minimal interface: the hero artwork the other interfaces draw, the version, a centred tip, then a prompt to choose a model while none is set. The same `hero.tint`, tips and empty-state texts the other interfaces read.
+ * The empty session in the minimal interface: hero artwork, version, a centred tip, then a prompt to choose a model while none is set.
  */
 export function CliWelcome({
   app,

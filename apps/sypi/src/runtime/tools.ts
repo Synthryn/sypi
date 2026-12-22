@@ -9,7 +9,7 @@ export interface ToolCost {
   readonly tokens: number;
 }
 
-export type ToolPreview =
+type ToolPreview =
   | { readonly status: "unavailable" }
   | { readonly status: "ready"; readonly tools: readonly ToolCost[] };
 

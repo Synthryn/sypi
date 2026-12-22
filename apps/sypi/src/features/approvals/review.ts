@@ -43,7 +43,7 @@ export function planReview(
 }
 
 /** One edit approval being reviewed change by change. */
-export interface ReviewState {
+interface ReviewState {
   /** The approval under review; `undefined` when none is. */
   readonly approvalId: string | undefined;
   /** The new text each change has in the model's edit, to tell a rewrite from an untouched change. */

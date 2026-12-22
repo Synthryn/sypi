@@ -8,7 +8,7 @@ import {
 } from "../registry.ts";
 
 // Each ping is a real (cheap) request on the account, so a project file must not turn it on.
-export const cacheWarming = sensitive(
+const cacheWarming = sensitive(
   boolSetting({
     id: "models.cacheWarming",
     default: false,
@@ -54,7 +54,7 @@ const cacheWarmingMaxIdle = intSetting({
 });
 
 // Each touch is a real request on the account whose price is not confirmed, so a project file must not turn it on.
-export const cacheKeepalive = sensitive(
+const cacheKeepalive = sensitive(
   boolSetting({
     id: "models.cacheKeepalive",
     default: false,

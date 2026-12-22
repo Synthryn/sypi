@@ -16,7 +16,7 @@ import { useCopy } from "../tool-cards/copy.ts";
 import { codeBlocks } from "../transcript/code-blocks.ts";
 import { fill } from "../../text/template.ts";
 
-export const SLASH_ACTIONS = {
+const SLASH_ACTIONS = {
   copy: "clipboard.copyLast",
   copyPrompt: "clipboard.copyPrompt",
   status: "status.open",
@@ -32,7 +32,7 @@ interface Reply {
 const SNIPPET_CHARS = 90;
 
 /** The first words of a reply on one line. */
-export function snippet(text: string): string {
+function snippet(text: string): string {
   const line = text.replace(/\s+/gu, " ").trim();
   return line.length > SNIPPET_CHARS ? `${line.slice(0, SNIPPET_CHARS - 1)}…` : line;
 }

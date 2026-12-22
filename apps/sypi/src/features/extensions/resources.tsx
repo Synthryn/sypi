@@ -9,7 +9,7 @@ import { Row } from "./kit.tsx";
 export type Usage = ExtensionResources | undefined | null;
 
 /** MB below a gigabyte, GB above; the unit is always shown. */
-export function memoryText(bytes: number): string {
+function memoryText(bytes: number): string {
   const mb = bytes / 1_048_576;
   return mb < 1024 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(1)} GB`;
 }

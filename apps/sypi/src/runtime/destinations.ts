@@ -5,7 +5,7 @@ export type { NetworkDestination };
 /** What a person fills in; the runtime adds the revision. */
 export type DestinationDraft = Omit<NetworkDestination, "revision">;
 
-export type DestinationListing =
+type DestinationListing =
   | { readonly ok: true; readonly destinations: readonly NetworkDestination[] }
   | { readonly ok: false; readonly reason: string };
 

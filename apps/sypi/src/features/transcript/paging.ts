@@ -4,10 +4,10 @@ import type { ClientStore } from "../../state/client-store.ts";
 import type { HistoryMessage } from "../../state/history.ts";
 import { createHistoryWindow, type HistoryWindow } from "./history.ts";
 
-export const GAP_ID = "history:gap";
+const GAP_ID = "history:gap";
 const NOTE_ID = "history:note";
 
-export interface Range {
+interface Range {
   readonly first: number;
   readonly last: number;
 }

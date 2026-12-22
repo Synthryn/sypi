@@ -8,7 +8,7 @@ export const THINKING_TOGGLE = "thinking.toggle";
 export const TOOL_ACTIVITY_CYCLE = "tools.activity.cycle";
 
 /** What the tool activity levels are called on screen; the setting keeps `concise` for the short one. */
-export const ACTIVITY_NAMES: Readonly<Record<string, string>> = {
+const ACTIVITY_NAMES: Readonly<Record<string, string>> = {
   detailed: "Detailed",
   concise: "Short",
   hidden: "Hidden",

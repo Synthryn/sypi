@@ -63,7 +63,7 @@ function channel(v: number): number {
 }
 
 /** WCAG 2.x relative luminance. */
-export function luminance(color: string): number {
+function luminance(color: string): number {
   const { r, g, b } = parseHex(color);
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 }

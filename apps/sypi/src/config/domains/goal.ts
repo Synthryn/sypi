@@ -7,7 +7,7 @@ import {
 } from "../registry.ts";
 import { TODO_COLORS, type TodoColor } from "./todos.ts";
 
-export const GOAL_STATUSES = ["active", "paused", "limited", "blocked", "complete"] as const;
+const GOAL_STATUSES = ["active", "paused", "limited", "blocked", "complete"] as const;
 export type GoalStatus = (typeof GOAL_STATUSES)[number];
 
 const cap = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);

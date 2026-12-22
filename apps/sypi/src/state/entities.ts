@@ -2,18 +2,17 @@ import type {
   AskOption,
   SettingChange,
   JobStatus,
-  TodoItem,
   TodoPhase,
   TodoStatus,
   ToolOutcome,
 } from "../../../../packages/protocol/src/event-contract.ts";
 
-export type { AskOption, JobStatus, SettingChange, TodoItem, TodoPhase, TodoStatus, ToolOutcome };
+export type { JobStatus, TodoPhase, TodoStatus, ToolOutcome };
 
 /** The normalized transcript model: flat tables keyed by stable IDs, parents hold child ID lists. */
-export type Table<T> = Readonly<Record<string, T>>;
+type Table<T> = Readonly<Record<string, T>>;
 
-export interface SessionEntity {
+interface SessionEntity {
   readonly id: string;
   readonly title: string;
   readonly messageIds: readonly string[];
@@ -174,7 +173,7 @@ export interface RunEntity {
 }
 
 /** What the agent is doing now, per session: the latest stated intent and the plan. */
-export interface ActivityEntity {
+interface ActivityEntity {
   /** The session ID. */
   readonly id: string;
   /** Latest `run.intent` text; empty before any. */
@@ -183,7 +182,7 @@ export interface ActivityEntity {
 }
 
 /** Runtime-measured timing of one tool call, keyed by the runtime's call ID. */
-export interface ToolTimingEntity {
+interface ToolTimingEntity {
   readonly id: string;
   readonly sessionId: string;
   readonly tool: string;

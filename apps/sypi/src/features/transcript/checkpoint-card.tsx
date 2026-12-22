@@ -22,7 +22,7 @@ export function filesChangedBy(s: ClientState, ...messages: readonly MessageEnti
 }
 
 /** How many earlier turns among these messages changed files (a prompt that was stopped or answered in text earns no checkpoint). */
-export function checkpointsBefore(s: ClientState, ids: readonly string[]): number {
+function checkpointsBefore(s: ClientState, ids: readonly string[]): number {
   let count = 0;
   let files = 0;
   for (const id of ids) {

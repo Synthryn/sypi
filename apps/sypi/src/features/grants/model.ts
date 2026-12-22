@@ -10,7 +10,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { fill } from "../../text/template.ts";
 import { describeName } from "./describe.ts";
 
-export interface GrantsState {
+interface GrantsState {
   readonly open: boolean;
   readonly status: "idle" | "loading" | "ready" | "failed";
   /** The profile whose grants are listed: not necessarily the one the runtime serves. */

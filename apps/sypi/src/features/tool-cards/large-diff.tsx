@@ -5,7 +5,7 @@ import { ModalSheet } from "../modal-sheet.tsx";
 import { DiffBody } from "./diff-body.tsx";
 
 /** Added and removed lines of a diff, headers (`+++`, `---`) not counted. */
-export function countChanges(diff: string): { added: number; removed: number } {
+function countChanges(diff: string): { added: number; removed: number } {
   let added = 0;
   let removed = 0;
   for (const line of diff.split("\n")) {

@@ -13,7 +13,7 @@ import { createProfilesPage } from "./page.ts";
 import { ProfileStore } from "./store.ts";
 import { ProfilesHost } from "./host.tsx";
 
-export const PROFILE_PICK = "profile.pick";
+const PROFILE_PICK = "profile.pick";
 const OWNER = "profiles";
 
 /**

@@ -52,7 +52,7 @@ export function fixtureGoal(initial: GoalView): GoalControl {
 }
 
 /** The host asks, for a package, to let a goal keep working: the permission card. */
-export const consent: FixtureScript = {
+const consent: FixtureScript = {
   async run(turn) {
     turn.begin("/goal Make the retry loop survive a flaky network");
     await turn.asks.ask("consent-1", {
