@@ -85,6 +85,11 @@ export interface ApprovalConsentTarget {
 
 const hash = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const pickBound = ({ approvalBinding, binding, grantId }: Record<string, unknown>) => ({
+  approvalBinding,
+  binding,
+  grantId,
+});
 const originalClaimKey = (
   execution: ApprovalConsentTarget["execution"],
   consentId: string,
@@ -289,12 +294,15 @@ export function createGrantService(options: {
       receipts: Map<string, ConsentOffer>;
     }
   >();
+  // What a replay or a later claim needs; the decided target (a whole replacement text) is not kept.
   const resolved = new Map<
     string,
     {
       reply: GrantDecisionReply;
       result: GrantDecisionReceipt;
-      target: unknown;
+      targetDigest: string;
+      bound: { approvalBinding?: unknown; binding?: unknown; grantId?: unknown };
+      offered: { digest: string; displayed: ApprovalOffers };
       owner: Pick<ApprovalConsentTarget, "execution" | "operationId">;
     }
   >();
@@ -422,12 +430,9 @@ export function createGrantService(options: {
             : undefined;
         }
         const receipt = result.result.receipt;
-        const target = result.target;
+        const { approvalBinding, binding: targetBinding, grantId } = result.bound;
         if (
-          !target ||
-          typeof target !== "object" ||
-          (!("approvalBinding" in target && target.approvalBinding === binding) &&
-            !("binding" in target && target.binding === binding)) ||
+          (approvalBinding !== binding && targetBinding !== binding) ||
           hash(execution) !== receipt.offer.executionId
         )
           return undefined;
@@ -441,8 +446,8 @@ export function createGrantService(options: {
         const fresh = await capture(profileId);
         if (fresh.epoch !== receipt.epoch) return undefined;
         const claim = makeClaim(approvalId, profileId, fresh);
-        if ("grantId" in target && typeof target.grantId === "string")
-          originalClaims.set(originalClaimKey(execution, target.grantId), claim);
+        if (typeof grantId === "string")
+          originalClaims.set(originalClaimKey(execution, grantId), claim);
         return claim;
       },
       async retained(execution, consentId, operation) {
@@ -464,7 +469,11 @@ export function createGrantService(options: {
         if (!isDeepStrictEqual(old.target, target)) throw new Error("approval changed");
         return structuredClone(old.displayed);
       }
-      if (resolved.has(target.approvalId)) throw new Error("approval already resolved");
+      const done = resolved.get(target.approvalId)?.offered;
+      if (done) {
+        if (done.digest !== hash(target)) throw new Error("approval changed");
+        return structuredClone(done.displayed);
+      }
       const authority = await options.store.read(target.execution.profileId);
       const displayed: ApprovalOffers = {
         approvalId: target.approvalId,
@@ -563,7 +572,7 @@ export function createGrantService(options: {
       target = structuredClone(target);
       const old = resolved.get(approvalId);
       if (old) {
-        if (!isDeepStrictEqual(old.reply, reply) || !isDeepStrictEqual(old.target, target))
+        if (!isDeepStrictEqual(old.reply, reply) || old.targetDigest !== hash(target))
           throw new Error("consent conflict");
         return structuredClone(old.result);
       }
@@ -607,7 +616,9 @@ export function createGrantService(options: {
       };
       resolved.set(approvalId, {
         reply: structuredClone(reply),
-        target: structuredClone(target),
+        targetDigest: hash(target),
+        bound: target && typeof target === "object" ? pickBound(target) : {},
+        offered: { digest: hash(entry.target), displayed: entry.displayed },
         result,
         owner: structuredClone(
           entry.target.refreshOwner ?? {
@@ -616,6 +627,7 @@ export function createGrantService(options: {
           },
         ),
       });
+      pending.delete(approvalId);
       await capture(offer.profileId);
       options.notify("runtime.grants.changed", {
         profileId: offer.profileId,
@@ -681,8 +693,16 @@ export function createGrantRoutes(options: {
   profileAvailable(profileId: string): boolean;
   commit(approvalId: string, target: unknown, decision: "approved" | "denied"): Promise<unknown>;
 }) {
-  const onceOffers = new Map<string, ApprovalOffers>();
-  const displayedTargets = new Map<string, ApprovalConsentTarget>();
+  // Small enough to outlive the approval, so a repeated once/deny still reads as a replay.
+  const onceOffers = new Map<
+    string,
+    Pick<ApprovalOffers, "defaultOfferId" | "revision" | "epoch">
+  >();
+  // `admitted` holds the whole operation, so it is dropped once the approval is decided.
+  const displayedTargets = new Map<
+    string,
+    { admitted?: ApprovalConsentTarget; digest: string; displayed: ApprovalOffers }
+  >();
   // `view` is the grant view of the asking window's folder, which lists that folder's legacy sources.
   return async (
     method: string,
@@ -745,11 +765,18 @@ export function createGrantRoutes(options: {
         typeof target.approvalId === "string"
           ? target.approvalId
           : undefined;
-      const admitted = admit(target) ?? (suppliedId ? displayedTargets.get(suppliedId) : undefined);
+      const seen = suppliedId ? displayedTargets.get(suppliedId) : undefined;
+      const admitted = admit(target) ?? seen?.admitted;
+      if (!admitted && seen && !seen.admitted && seen.digest === hash(target))
+        return structuredClone(seen.displayed);
       if (!admitted || !isDeepStrictEqual(admitted.target, target))
         throw new Error("approval unavailable or changed");
       const displayed = await options.service.offers(admitted);
-      displayedTargets.set(admitted.approvalId, structuredClone(admitted));
+      displayedTargets.set(admitted.approvalId, {
+        admitted: structuredClone(admitted),
+        digest: hash(target),
+        displayed: structuredClone(displayed),
+      });
       return displayed;
     }
     // Once/deny bind the displayed exact operation, not a future reusable selector.
@@ -765,7 +792,8 @@ export function createGrantRoutes(options: {
       if (!displayed) {
         const admitted = admit(target);
         if (!admitted) throw new Error("approval unavailable or changed");
-        displayed = await options.service.offers(admitted);
+        const { defaultOfferId, revision, epoch } = await options.service.offers(admitted);
+        displayed = { defaultOfferId, revision, epoch };
         onceOffers.set(target.approvalId, displayed);
       }
       Object.assign(input, {
@@ -801,6 +829,7 @@ export function createGrantRoutes(options: {
       },
       () => options.isPending(target.approvalId as string),
     );
+    delete displayedTargets.get(result.approvalId)?.admitted;
     await options.commit(
       result.approvalId,
       target,
