@@ -887,7 +887,8 @@ export function createCommandTurnExecutor(
             ...approval,
             rationale,
             grantId: initialAuthorization.authorization.grant.id,
-            ...(personMustDecide !== undefined && { personMustDecide }),
+            // Every critical reason, so no client offers a grant that would not be honoured.
+            ...(critical !== undefined && { personMustDecide: critical }),
             ...(input.isolatedRoot !== undefined && { isolatedRoot: owner.workspaceRoot }),
           },
           initialAuthorization.authorization.action,

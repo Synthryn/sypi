@@ -313,3 +313,15 @@ it("a call a person must decide asks even in Approve all, with the reason", asyn
     await h.close();
   }
 });
+
+it("an always-ask match is sent as one only a person decides", async () => {
+  const h = await harness({ mode: "approve-all", consent: false, configured: [node] });
+  try {
+    setCommandSafety({ ask: [`${basename(node)} -p`] });
+    expect((await h.run({ executable: node, argv: ["-p", "1"] })).status).toBe("denied");
+    expect(h.requests[0]?.personMustDecide).toContain("always-ask pattern");
+  } finally {
+    setCommandSafety({ ask: [] });
+    await h.close();
+  }
+});
