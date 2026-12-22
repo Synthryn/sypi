@@ -322,3 +322,63 @@ it("a file swapped after listing is refused when read, never followed", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+const deadPid = (): number => {
+  const child = spawnSync(process.execPath, ["--eval", ""], { timeout: 2000 });
+  expect(child.status).toBe(0);
+  return child.pid;
+};
+const owner = (pid: number, digit: string): string =>
+  JSON.stringify({ pid, token: digit.repeat(32) });
+
+it("takes over an empty lock left by a process that died before writing it", () => {
+  const { root, path } = createPrivateDirectory();
+  const file = join(path, "notes.json");
+  try {
+    writeFileSync(`${file}.lock`, "", { mode: 0o600 });
+    expect(withPrivateFileLock(file, () => "ran")).toBe("ran");
+    expect(readdirSync(path)).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("takes over a cleanup guard left by a dead process, and never one that is held", () => {
+  const { root, path } = createPrivateDirectory();
+  const file = join(path, "notes.json");
+  const lock = `${file}.lock`;
+  const guard = `${lock}.reap-${"a".repeat(32)}`;
+  try {
+    const gone = deadPid();
+    writeFileSync(lock, owner(gone, "a"), { mode: 0o600 });
+    writeFileSync(guard, owner(process.pid, "b"), { mode: 0o600 });
+    expect(() => withPrivateFileLock(file, () => undefined)).toThrow(PrivateFileBusyError);
+    expect(readFileSync(lock, "utf8")).toBe(owner(gone, "a"));
+
+    for (const leftover of [owner(gone, "b"), ""]) {
+      writeFileSync(lock, owner(gone, "a"), { mode: 0o600 });
+      writeFileSync(guard, leftover, { mode: 0o600 });
+      expect(withPrivateFileLock(file, () => "ran")).toBe("ran");
+      expect(readdirSync(path)).toEqual([]);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("honours a live holder whose lock still has its publishing name, and takes it once dead", () => {
+  const { root, path } = createPrivateDirectory();
+  const file = join(path, "notes.json");
+  const lock = `${file}.lock`;
+  const temporary = `${lock}.tmp-${"c".repeat(24)}`;
+  try {
+    writeFileSync(temporary, owner(process.pid, "a"), { mode: 0o600 });
+    linkSync(temporary, lock);
+    expect(listPrivateJsonFiles(path)).toEqual([]);
+    expect(() => withPrivateFileLock(file, () => undefined)).toThrow(PrivateFileBusyError);
+    writeFileSync(lock, owner(deadPid(), "a"));
+    expect(withPrivateFileLock(file, () => "ran")).toBe("ran");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -5,6 +5,7 @@ import {
   closeSync,
   constants,
   fstatSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -120,18 +121,20 @@ export function openPrivateSubdirectory(
   return area;
 }
 
-function privateRegularStat(path: string, stat: Stats): void {
-  if (!stat.isFile() || stat.uid !== ownerId() || stat.nlink !== 1 || (stat.mode & 0o077) !== 0)
+/** A lock keeps a second name between its publication and the removal of its temporary one. */
+function privateRegularStat(path: string, stat: Stats, lock = false): void {
+  const linked = lock ? stat.nlink > 2 : stat.nlink !== 1;
+  if (!stat.isFile() || stat.uid !== ownerId() || linked || (stat.mode & 0o077) !== 0)
     throw new TypeError(`private state file must be owner-owned regular mode 0600: ${path}`);
 }
 
-function privateRegularFile(path: string, fd: number): Stats {
+function privateRegularFile(path: string, fd: number, lock = false): Stats {
   const stat = fstatSync(fd);
-  privateRegularStat(path, stat);
+  privateRegularStat(path, stat, lock);
   return stat;
 }
 
-function readPrivateBytes(path: string, maxBytes: number): Buffer | undefined {
+function readPrivateBytes(path: string, maxBytes: number, lock = false): Buffer | undefined {
   privateDirectory(dirname(path));
   let fd: number;
   try {
@@ -145,7 +148,7 @@ function readPrivateBytes(path: string, maxBytes: number): Buffer | undefined {
     throw error;
   }
   try {
-    const stat = privateRegularFile(path, fd);
+    const stat = privateRegularFile(path, fd, lock);
     if (stat.size > maxBytes) throw new RangeError(`private state file exceeds ${maxBytes} bytes`);
     const bytes = readFileSync(fd);
     if (bytes.length > maxBytes)
@@ -245,49 +248,94 @@ export function writePrivateJsonAtomic(
   if (cleanupFailed) throw cleanupError;
 }
 
+const lockToken = (): string =>
+  JSON.stringify({ pid: process.pid, token: randomBytes(16).toString("hex") });
+
+/** Publishes a fully written lock, so none is ever seen half-made; false when one is there. */
+function publishLock(lock: string, token: string): boolean {
+  const temporary = `${lock}.tmp-${randomBytes(12).toString("hex")}`;
+  const fd = openSync(
+    temporary,
+    constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0),
+    FILE_MODE,
+  );
+  try {
+    try {
+      chmodSync(temporary, FILE_MODE);
+      writeFileSync(fd, token, "utf8");
+    } finally {
+      closeSync(fd);
+    }
+    try {
+      linkSync(temporary, lock);
+      return true;
+    } catch (error) {
+      if (errno(error) !== "EEXIST") throw error;
+      return false;
+    }
+  } finally {
+    try {
+      unlinkSync(temporary);
+    } catch {
+      // A leftover name is harmless; throwing here would strand a lock this process now holds.
+    }
+  }
+}
+
+function takeLock(lock: string, token: string, onDeadOwner?: () => void): void {
+  if (publishLock(lock, token)) return;
+  reconcileDeadLock(lock, onDeadOwner);
+  if (!publishLock(lock, token)) throw new PrivateFileBusyError();
+}
+
+function releaseLock(lock: string, token: string): void {
+  const bytes = readPrivateBytes(lock, 256, true);
+  if (bytes?.toString("utf8") === token) unlinkSync(lock);
+}
+
 function reconcileDeadLock(lock: string, onDeadOwner?: () => void): void {
-  const bytes = readPrivateBytes(lock, 256);
+  const bytes = readPrivateBytes(lock, 256, true);
   if (!bytes) throw new PrivateFileBusyError();
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(bytes.toString("utf8"));
-  } catch {
-    throw new PrivateFileBusyError();
+  // Nothing publishes an empty lock now; one is left by an owner that died before writing it.
+  let generation = "0".repeat(32);
+  if (bytes.length > 0) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(bytes.toString("utf8"));
+    } catch {
+      throw new PrivateFileBusyError();
+    }
+    if (
+      !isRecord(parsed) ||
+      typeof parsed["pid"] !== "number" ||
+      !Number.isSafeInteger(parsed["pid"]) ||
+      parsed["pid"] <= 0 ||
+      typeof parsed["token"] !== "string" ||
+      !/^[a-f0-9]{32}$/u.test(parsed["token"])
+    )
+      throw new PrivateFileBusyError();
+    const owner = { pid: parsed["pid"], token: parsed["token"] };
+    let alive = true;
+    try {
+      process.kill(owner.pid, 0);
+    } catch (error) {
+      // PID reuse and permission failures are deliberately treated as live/unknown.
+      alive = errno(error) !== "ESRCH";
+    }
+    if (alive) throw new PrivateFileBusyError(owner.pid);
+    generation = owner.token;
   }
-  if (
-    !isRecord(parsed) ||
-    typeof parsed["pid"] !== "number" ||
-    !Number.isSafeInteger(parsed["pid"]) ||
-    parsed["pid"] <= 0 ||
-    typeof parsed["token"] !== "string" ||
-    !/^[a-f0-9]{32}$/u.test(parsed["token"])
-  )
-    throw new PrivateFileBusyError();
-  const owner = { pid: parsed["pid"], token: parsed["token"] };
-  let alive = true;
-  try {
-    process.kill(owner.pid, 0);
-  } catch (error) {
-    // PID reuse and permission failures are deliberately treated as live/unknown.
-    alive = errno(error) !== "ESRCH";
-  }
-  if (alive) throw new PrivateFileBusyError(owner.pid);
-  const guard = `${lock}.reap-${owner.token}`;
-  let fd: number;
-  try {
-    fd = openSync(guard, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, FILE_MODE);
-  } catch (error) {
-    if (errno(error) === "EEXIST") throw new PrivateFileBusyError();
-    throw error;
-  }
+  // The guard is itself a lock, so one left by a dead reclaimer is reclaimed the same way.
+  const guard = `${lock}.reap-${generation}`;
+  const token = lockToken();
+  takeLock(guard, token);
   try {
     // Serialize reclaimers of this exact dead owner, never unlink a replacement lock.
-    if (!readPrivateBytes(lock, 256)?.equals(bytes)) throw new PrivateFileBusyError();
+    if (!readPrivateBytes(lock, 256, true)?.equals(bytes)) throw new PrivateFileBusyError();
     onDeadOwner?.();
     unlinkSync(lock);
   } finally {
-    closeSync(fd);
-    unlinkSync(guard);
+    releaseLock(guard, token);
   }
 }
 
@@ -298,51 +346,12 @@ export interface PrivateFileLease {
 export function acquirePrivateFileLock(path: string, onDeadOwner?: () => void): PrivateFileLease {
   privateDirectory(dirname(path));
   const lock = `${path}.lock`;
-  const token = JSON.stringify({ pid: process.pid, token: randomBytes(16).toString("hex") });
-  let fd: number;
-  try {
-    fd = openSync(
-      lock,
-      constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0),
-      FILE_MODE,
-    );
-  } catch (error) {
-    if (errno(error) !== "EEXIST") throw error;
-    reconcileDeadLock(lock, onDeadOwner);
-    try {
-      fd = openSync(
-        lock,
-        constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0),
-        FILE_MODE,
-      );
-    } catch (retryError) {
-      if (errno(retryError) === "EEXIST") throw new PrivateFileBusyError();
-      throw retryError;
-    }
-  }
-  let failure: unknown;
-  try {
-    chmodSync(lock, FILE_MODE);
-    writeFileSync(fd, token, "utf8");
-  } catch (error) {
-    failure = error;
-    throw error;
-  } finally {
-    closeSync(fd);
-    if (failure !== undefined) {
-      try {
-        unlinkSync(lock);
-      } catch {
-        // Preserve the lock initialization failure.
-      }
-    }
-  }
-
+  const token = lockToken();
+  takeLock(lock, token, onDeadOwner);
   return {
     release() {
       try {
-        const bytes = readPrivateBytes(lock, 256);
-        if (bytes?.toString("utf8") === token) unlinkSync(lock);
+        releaseLock(lock, token);
       } catch (error) {
         // A lock whose file or folder is gone is already released, and nothing waits on it.
         if (errno(error) !== "ENOENT") throw error;
@@ -379,7 +388,9 @@ export function listPrivateJsonFiles(directory: string): readonly string[] {
   const files: string[] = [];
   for (const name of readdirSync(directory)) {
     const path = join(directory, name);
-    const stat = lstatSync(path);
+    // Lock and temporary files come and go while another process works here.
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    if (!stat) continue;
     if (stat.isSymbolicLink())
       throw new TypeError(`private state cannot contain symlinks: ${path}`);
     if (!stat.isFile()) throw new TypeError(`private state contains an unsupported entry: ${path}`);
@@ -390,12 +401,9 @@ export function listPrivateJsonFiles(directory: string): readonly string[] {
       files.push(path);
       continue;
     }
-    if (
-      name.endsWith(".json.lock") ||
-      /\.json\.lock\.reap-[a-f0-9]{32}$/u.test(name) ||
-      /\.json\.tmp-[a-f0-9]{24}$/u.test(name)
-    ) {
-      privateRegularStat(path, stat);
+    const lock = /\.json\.lock(?:\.reap-[a-f0-9]{32})*(?:\.tmp-[a-f0-9]{24})?$/u.test(name);
+    if (lock || /\.json\.tmp-[a-f0-9]{24}$/u.test(name)) {
+      privateRegularStat(path, stat, lock);
       continue;
     }
     throw new TypeError(`private state contains an unsupported entry: ${path}`);
