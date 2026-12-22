@@ -7,7 +7,7 @@
 // Staging, master and the nightly run always take the full suite, so a path this walk misses
 // surfaces within a day rather than never.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compare, documentationPath } from "./affected-tests.mjs";
@@ -68,7 +68,10 @@ export function selectUnitTests(root, changes) {
   }
   if (reasons.length > 0) return { scope: "full", reasons };
 
-  const tracked = git(root, "ls-files", "-z").split("\0").filter(Boolean);
+  // Files not added yet count too; files deleted from the worktree have nothing left to read.
+  const tracked = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    .split("\0")
+    .filter((file) => file && existsSync(join(root, file)));
   const dependents = dependentsOf(root, tracked);
   const files = new Set();
   for (const path of paths) {

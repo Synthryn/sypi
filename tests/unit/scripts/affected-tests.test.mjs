@@ -75,13 +75,13 @@ function fixture() {
   write(
     root,
     "vitest.base.ts",
-    'import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["packages/**/*.test.ts"] } });\n',
+    'import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["tests/**/*.test.ts"] } });\n',
   );
   write(root, "packages/runtime/src/leaf.ts", "export const leaf = 1;\n");
   write(
     root,
-    "packages/runtime/src/leaf.test.ts",
-    'import { expect, test } from "vitest";\nimport { leaf } from "./leaf.ts";\ntest("leaf", () => expect(leaf).toBe(1));\n',
+    "tests/unit/runtime/leaf.test.ts",
+    'import { expect, test } from "vitest";\nimport { leaf } from "../../../packages/runtime/src/leaf.ts";\ntest("leaf", () => expect(leaf).toBe(1));\n',
   );
   write(root, "packages/runtime/src/other.ts", "export const other = 1;\n");
   write(root, "docs/guide.md", "guide\n");
@@ -109,6 +109,14 @@ function plan(root, base = "HEAD") {
   return JSON.parse(result.stdout);
 }
 
+function check(root) {
+  return spawnSync(
+    process.execPath,
+    [join(root, "scripts", "check-changed.mjs"), "--base", "HEAD~1"],
+    { cwd: root, encoding: "utf8", timeout: 60_000 },
+  );
+}
+
 function commitAll(root) {
   git(root, "add", "-A");
   git(root, "commit", "-qm", "change");
@@ -121,8 +129,8 @@ void test("an isolated leaf change selects only its own test and stays narrow", 
     commitAll(f.root);
     const result = plan(f.root, "HEAD~1");
     assert.equal(result.broaderQualificationRequired, false, result.reasons.join("\n"));
-    assert.deepEqual(result.selectedTests, ["packages/runtime/src/leaf.test.ts"]);
-    assert.ok(result.commands.some((c) => c.kind === "selected-test"));
+    assert.deepEqual(result.selectedTests, ["tests/unit/runtime/leaf.test.ts"]);
+    assert.ok(result.commands.some((c) => c.kind === "related-test"));
   } finally {
     f.cleanup();
   }
@@ -237,18 +245,36 @@ void test("a broad change runs its checks, then fails with one line naming the f
   const f = fixture();
   try {
     write(f.root, "apps/sypi/src/view.ts", "export const view = 1; // edit\n");
+    write(f.root, ".forgejo/workflows/ci.yml", "name: CI\n");
     commitAll(f.root);
-    const result = spawnSync(
-      process.execPath,
-      [join(f.root, "scripts", "check-changed.mjs"), "--base", "HEAD~1"],
-      { cwd: f.root, encoding: "utf8", timeout: 60_000 },
-    );
+    const result = check(f.root);
     assert.equal(result.status, 2, result.stderr);
     assert.match(result.stdout, /1 passed/u);
     assert.match(result.stderr, /^check:fast: .*needs the full suite.*$/mu);
     assert.equal(result.stderr.trim().split("\n").length, 1, result.stderr);
   } finally {
     f.cleanup();
+  }
+});
+
+void test("a covered change passes although the CI plan stays broad", () => {
+  for (const [source, text] of [
+    ["apps/sypi/src/view.ts", "export const view = 1; // edit\n"],
+    ["packages/runtime/src/leaf.ts", "export const leaf = 1; // edit\n"],
+  ]) {
+    const f = fixture();
+    try {
+      write(f.root, "packages/runtime/src/coupled.ts", 'import "node:fs";\n');
+      commitAll(f.root);
+      write(f.root, source, text);
+      commitAll(f.root);
+      assert.equal(plan(f.root, "HEAD~1").broaderQualificationRequired, true, source);
+      const result = check(f.root);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /1 passed/u);
+    } finally {
+      f.cleanup();
+    }
   }
 });
 

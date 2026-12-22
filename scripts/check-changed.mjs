@@ -11,7 +11,7 @@ import {
   wideningReason,
   runBounded,
   runSelectedSupervisor,
-  selectTests,
+  scanCoupling,
   sourceFiles,
 } from "./affected-tests.mjs";
 import { selectUnitTests } from "./unit-selection.mjs";
@@ -31,6 +31,10 @@ const TEST_ROOTS = [
   "tests/platform/",
   "bench/",
 ];
+const RELATED = /^(?:apps|plugins|tests\/unit\/sypi)\//u;
+// A plugin's own code is judged by its tests; its manifest and other files stay broad.
+const PLUGIN_CODE = /^plugins\/[^/]+\/(?=(?:src|test)\/)/u;
+const helper = (path) => path.startsWith("tests/helpers/");
 function inClient(path) {
   return path.startsWith("tests/unit/sypi/");
 }
@@ -95,58 +99,76 @@ function planFor(paths) {
     );
   let broad = reasons.length > 0;
   let selected = tests.filter((path) => existing.includes(path));
-  if (sources.length && !broad) {
+  const related = existing.filter((path) => RELATED.test(path));
+  // Why a passing `check:fast` would still not cover this change; the CI plan above is stricter.
+  const uncovered = paths.flatMap((path) => {
+    if (documentationPath(path)) return [];
+    if (missing.includes(path)) return [`deleted or renamed: ${path}`];
+    const why = wideningReason(path.replace(PLUGIN_CODE, ""));
+    if (why) return [`${why}: ${path}`];
+    if (tests.includes(path) || sources.includes(path) || RELATED.test(path)) return [];
+    return [`no related tests for: ${path}`];
+  });
+  const select = (targets) => {
     try {
-      const result = selectTests(
+      const result = selectUnitTests(
         ROOT,
-        ["vitest.config.ts", "vitest.base.ts"],
-        paths,
-        sourceFiles(ROOT, [
-          "packages",
-          "bench",
-          "tests/unit/protocol",
-          "tests/unit/runtime",
-          "tests/unit/client",
-          "tests/unit/bench",
-          "tests/consumer",
-          "tests/platform",
-          "tests/helpers",
-        ]),
+        targets.map((path) => ({ status: "M", path })),
       );
-      broad = result.broaderQualificationRequired;
-      reasons.push(...result.reasons);
-      selected = [...new Set([...selected, ...result.files])].toSorted(compare);
+      if (result.scope !== "affected") return { files: [], reasons: result.reasons };
+      return {
+        files: result.files,
+        reasons: result.files.length ? [] : [`No related tests selected: ${targets[0]}`],
+      };
+    } catch (error) {
+      return { files: [], reasons: [`Related-test resolution unavailable: ${error.message}`] };
+    }
+  };
+  if (sources.length) {
+    const found = select(sources);
+    // Client journeys run for a package change only when nothing else reaches it.
+    const outside = found.files.filter((path) => !inClient(path));
+    const files = outside.length ? outside : found.files;
+    uncovered.push(...found.reasons);
+    selected = [...new Set([...selected, ...files])].toSorted(compare);
+    if (!broad) {
+      reasons.push(...found.reasons);
+      try {
+        reasons.push(
+          ...scanCoupling(ROOT, [
+            ...paths,
+            ...sourceFiles(ROOT, [
+              "packages",
+              "bench",
+              "tests/unit/protocol",
+              "tests/unit/runtime",
+              "tests/unit/client",
+              "tests/unit/bench",
+              "tests/consumer",
+              "tests/platform",
+              "tests/helpers",
+            ]).filter((path) => !paths.includes(path)),
+          ]),
+        );
+      } catch (error) {
+        reasons.push(`Related-test resolution unavailable: ${error.message}`);
+      }
       if (
         selected.some(
           (path) => !path.endsWith(".test.ts") || !TEST_ROOTS.some((root) => path.startsWith(root)),
         )
-      ) {
-        broad = true;
+      )
         reasons.push("Resolver selected an unsupported test root or extension.");
-      }
-      if (!selected.length) {
-        broad = true;
+      if (!selected.length)
         reasons.push("No related tests selected; behavior qualification is unavailable.");
-      }
-    } catch (error) {
-      broad = true;
-      reasons.push(`Related-test resolution unavailable: ${error.message}`);
+      broad = reasons.length > 0;
     }
   }
-  const related = existing.filter((path) => /^(?:apps|plugins|tests\/unit\/sypi)\//u.test(path));
-  let relatedFiles = [];
   if (related.length) {
-    try {
-      const result = selectUnitTests(
-        ROOT,
-        related.map((path) => ({ status: "M", path })),
-      );
-      if (result.scope === "affected")
-        relatedFiles = result.files.filter((path) => !selected.includes(path));
-      else reasons.push(...result.reasons);
-    } catch (error) {
-      reasons.push(`Related-test resolution unavailable: ${error.message}`);
-    }
+    const found = select(related);
+    reasons.push(...found.reasons);
+    uncovered.push(...found.reasons);
+    selected = [...new Set([...selected, ...found.files])].toSorted(compare);
   }
   const lint = existing.filter(
     (path) =>
@@ -206,23 +228,10 @@ function planFor(paths) {
           "typecheck",
         ),
       );
-  for (const path of selected) {
-    const args = [
-      join(ROOT, "scripts/test.mjs"),
-      "--files",
-      path,
-      "--process-scope",
-      "group",
-      "--deadline-ms",
-      "120000",
-    ];
-    if (process.env.SYPI_TEST_EXTERNAL_INPUTS)
-      args.push("--external-inputs", process.env.SYPI_TEST_EXTERNAL_INPUTS);
-    commands.push(command(args, "selected-test"));
-  }
   for (const [config, cwd, files] of [
-    ["vitest.base.ts", ".", relatedFiles.filter((path) => !inClient(path))],
-    ["apps/sypi/vitest.config.ts", "apps/sypi", relatedFiles.filter(inClient)],
+    ["vitest.base.ts", ".", selected.filter((path) => !inClient(path) && !helper(path))],
+    ["vitest.config.ts", ".", selected.filter(helper)],
+    ["apps/sypi/vitest.config.ts", "apps/sypi", selected.filter(inClient)],
   ])
     if (files.length)
       commands.push({
@@ -238,20 +247,21 @@ function planFor(paths) {
         ),
         cwd: join(ROOT, cwd),
       });
-  return {
+  const plan = {
     preparationDurationMs: Date.now() - preparationStarted,
     paths,
-    selectedTests: [...selected, ...relatedFiles].toSorted(compare),
+    selectedTests: selected,
     commands,
     reasons,
     broaderQualificationRequired: broad,
     integrationCommand: "pnpm run check",
     outcome: "not-run",
   };
+  return { plan, uncovered: [...new Set(uncovered)] };
 }
 try {
   const option = options(process.argv.slice(2));
-  const plan = planFor(changes(option));
+  const { plan, uncovered } = planFor(changes(option));
   if (option.plan) console.log(JSON.stringify(plan, null, 2));
   else {
     const started = Date.now();
@@ -263,24 +273,16 @@ try {
         runSelectedSupervisor(command.command, command.args, command.cwd, remaining);
         continue;
       }
-      if (command.kind === "selected-test") {
-        if (remaining < 120000)
-          throw new Error(
-            "Not enough time left for a selected test's deadline; broader qualification required.",
-          );
-        runSelectedSupervisor(command.command, command.args, command.cwd);
-        continue;
-      }
       const output = runBounded(command.command, command.args, {
         cwd: command.cwd,
         timeout: Math.min(120000, remaining),
       });
       if (output) process.stdout.write(output);
     }
-    if (plan.broaderQualificationRequired) {
-      const more = plan.reasons.length > 1 ? ` (+${plan.reasons.length - 1} more, see --plan)` : "";
+    if (uncovered.length) {
+      const more = uncovered.length > 1 ? ` (+${uncovered.length - 1} more)` : "";
       throw new Error(
-        `the checks above passed, but this change needs the full suite: run pnpm run check and pnpm run test:unit. ${plan.reasons[0].split("\n")[0]}${more}`,
+        `the checks above passed, but this change needs the full suite: run pnpm run check and pnpm run test:unit. ${uncovered[0].split("\n")[0]}${more}`,
       );
     }
     console.log(

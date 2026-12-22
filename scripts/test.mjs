@@ -108,6 +108,11 @@ function resolveSelection(files) {
     const realPath = realpathSync(path);
     if (!isWithin(ROOT, realPath)) fail(`selected file resolves outside the repository: ${input}`);
     const pathFromRoot = relative(ROOT, realPath).split(sep).join("/");
+    if (pathFromRoot.startsWith("tests/unit/sypi/")) {
+      fail(
+        `client tests run with: node_modules/.bin/vitest run -c apps/sypi/vitest.config.ts ${pathFromRoot}`,
+      );
+    }
     if (!pathFromRoot.endsWith(".test.ts")) {
       fail(`only Vitest .test.ts files are supported: ${pathFromRoot}`);
     }
@@ -829,8 +834,12 @@ async function main() {
             }),
         ),
       ];
+      const plugins = selected.filter((entry) => isPluginTest(entry.pathFromRoot));
+      const remedy = plugins.length
+        ? `plugin tests with installed dependencies run with: node_modules/.bin/vitest run -c vitest.base.ts ${plugins.map((entry) => entry.pathFromRoot).join(" ")}`
+        : "supply the closure with --external-inputs <file>";
       fail(
-        `input guard refused ${refused.length} external input(s), so these results are not evidence even where the code under test caught the refusal: ${refused.slice(0, 20).join("; ")}; supply the closure with --external-inputs <file> (check-changed passes SYPI_TEST_EXTERNAL_INPUTS)`,
+        `input guard refused ${refused.length} external input(s), so these results are not evidence even where the code under test caught the refusal: ${refused.slice(0, 20).join("; ")}; ${remedy}`,
       );
     }
     let validationError;

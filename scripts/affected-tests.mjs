@@ -1,16 +1,7 @@
 import { createRequire } from "node:module";
-import {
-  readFileSync,
-  realpathSync,
-  existsSync,
-  lstatSync,
-  mkdtempSync,
-  rmSync,
-  readdirSync,
-} from "node:fs";
+import { readFileSync, realpathSync, existsSync, lstatSync, readdirSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const compare = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
@@ -113,66 +104,16 @@ export function wideningReason(path) {
   return WIDENING.find(([pattern]) => pattern.test(path))?.[1];
 }
 
-export async function relatedTests(request) {
+// Loading that no static walk can follow: a test reaching such a file may be missed by selection.
+export async function couplingReasons(request) {
   const root = realpathSync(request.root);
   const require = createRequire(resolve(root, "package.json"));
   const vitestNode = require.resolve("vitest/node");
-  const { createVitest, parseAst } = await import(pathToFileURL(vitestNode).href);
+  const { parseAst } = await import(pathToFileURL(vitestNode).href);
   // vite is vitest's dependency, not the root's, so a strict install only exposes it from there.
   const Vite = await import(pathToFileURL(createRequire(vitestNode).resolve("vite")).href);
-  const selected = new Set();
-  const reachable = new Set(
-    [...request.changed, ...(request.scanFiles ?? [])].map((file) => safePath(root, file)),
-  );
   const problems = [];
-  for (const config of request.configs) {
-    safePath(root, config);
-    const projectRoot = dirname(resolve(root, config));
-    const previousCwd = process.cwd();
-    process.chdir(projectRoot);
-    let ctx;
-    try {
-      ctx = await createVitest(
-        "test",
-        {
-          root: projectRoot,
-          config: resolve(root, config),
-          related: request.changed.map((p) => resolve(root, safePath(root, p))),
-          configLoader: "native",
-          watch: false,
-          run: true,
-          cache: false,
-          maxWorkers: 1,
-          fileParallelism: false,
-        },
-        { cacheDir: request.cacheDir },
-      );
-      const specs = await ctx.getRelevantTestSpecifications();
-      for (const spec of specs) {
-        selected.add(safePath(root, spec.moduleId));
-        const graph = spec.project.vite.environments.ssr.moduleGraph;
-        const queue = [...(graph.getModulesByFile(spec.moduleId) ?? [])];
-        const seen = new Set();
-        for (let index = 0; index < queue.length; index++) {
-          const module = queue[index];
-          if (seen.has(module)) continue;
-          seen.add(module);
-          if (module.file && !module.file.includes("/node_modules/"))
-            reachable.add(safePath(root, module.file));
-          for (const imported of module.importedModules) queue.push(imported);
-          if (seen.size > 5000)
-            throw new Error("affected graph exceeds supported bounded selection");
-        }
-      }
-    } finally {
-      try {
-        if (ctx) await ctx.close();
-      } finally {
-        process.chdir(previousCwd);
-      }
-    }
-  }
-  for (const file of [...reachable].toSorted(compare)) {
+  for (const file of request.files.toSorted(compare)) {
     const safe = safePath(root, file);
     if (!/\.(?:ts|tsx|js|mjs|cjs)$/u.test(safe)) {
       problems.push(`unsupported reachable input: ${safe}`);
@@ -236,18 +177,13 @@ export async function relatedTests(request) {
     };
     visit(ast);
   }
-  return {
-    files: [...selected].toSorted(compare),
-    reachableFiles: [...reachable].toSorted(compare),
-    broaderQualificationRequired: problems.length > 0,
-    reasons: [...new Set(problems)].toSorted(compare),
-  };
+  return [...new Set(problems)].toSorted(compare);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "--select") {
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "--scan") {
   try {
     const request = JSON.parse(readFileSync(0, "utf8"));
-    console.log("AFFECTED_SELECTION=" + JSON.stringify(await relatedTests(request)));
+    console.log("COUPLING=" + JSON.stringify(await couplingReasons(request)));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 2;
@@ -278,7 +214,7 @@ export function runBounded(command, args, options = {}) {
   return result.stdout;
 }
 
-// The existing selected-test runner owns its deadline and detached children; never kill its cleanup owner.
+// Vitest streams its own output.
 export function runSelectedSupervisor(command, args, cwd, timeout) {
   const result = spawnSync(command, args, {
     cwd,
@@ -293,20 +229,15 @@ export function runSelectedSupervisor(command, args, cwd, timeout) {
     );
 }
 
-export function selectTests(root, configs, changed, scanFiles) {
-  const cacheDir = mkdtempSync(join(tmpdir(), "affected-selection-"));
-  try {
-    const output = runBounded(process.execPath, [fileURLToPath(import.meta.url), "--select"], {
-      cwd: root,
-      timeout: 30000,
-      input: JSON.stringify({ root, configs, changed, scanFiles, cacheDir }),
-    });
-    const receipt = output.split("\n").find((entry) => entry.startsWith("AFFECTED_SELECTION="));
-    if (!receipt) throw new Error("resolver returned no selection receipt");
-    return JSON.parse(receipt.slice("AFFECTED_SELECTION=".length));
-  } finally {
-    rmSync(cacheDir, { recursive: true, force: true });
-  }
+export function scanCoupling(root, files) {
+  const output = runBounded(process.execPath, [fileURLToPath(import.meta.url), "--scan"], {
+    cwd: root,
+    timeout: 30000,
+    input: JSON.stringify({ root, files }),
+  });
+  const receipt = output.split("\n").find((entry) => entry.startsWith("COUPLING="));
+  if (!receipt) throw new Error("coupling scan returned no receipt");
+  return JSON.parse(receipt.slice("COUPLING=".length));
 }
 
 export function sourceFiles(root, directories) {

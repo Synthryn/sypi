@@ -804,7 +804,7 @@ void test("fails the run when tested code catches an input guard refusal", async
     assert.notEqual(missing.code, 0, missing.stdout + missing.stderr);
     assert.match(
       missing.stderr,
-      /input guard refused 1 external input\(s\).*external input lacks reviewed prepared closure: [^;]*sypi-caught-input[^;]*index\.cjs.*--external-inputs <file>.*SYPI_TEST_EXTERNAL_INPUTS/u,
+      /input guard refused 1 external input\(s\).*external input lacks reviewed prepared closure: [^;]*sypi-caught-input[^;]*index\.cjs.*--external-inputs <file>/u,
     );
 
     const permitted = await runHelper([
