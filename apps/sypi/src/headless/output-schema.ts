@@ -11,16 +11,14 @@ export interface OutputSchema {
   readonly strict: boolean;
 }
 
-/** Keywords that change what is valid but are not checked here; a schema using one is refused, not half-applied. */
-const UNSUPPORTED = [
-  "$ref",
-  "not",
-  "if",
-  "patternProperties",
-  "dependentSchemas",
-  "contains",
-  "uniqueItems",
-];
+/** The keywords checked below, plus annotations; any other is refused, not half-applied. */
+const SUPPORTED = new Set(
+  (
+    "type enum const anyOf oneOf allOf minimum maximum exclusiveMinimum exclusiveMaximum " +
+    "minLength maxLength pattern items minItems maxItems properties required additionalProperties " +
+    "title description default examples deprecated readOnly writeOnly $schema $id $comment"
+  ).split(" "),
+);
 
 const isObject = (value: unknown): value is Record<string, Json> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -56,19 +54,21 @@ export function loadOutputSchema(value: string, directory: string): OutputSchema
   return { schema: parsed, strict: mode !== "lenient" };
 }
 
-function findUnsupported(node: unknown): string | undefined {
-  if (Array.isArray(node)) return node.map(findUnsupported).find((found) => found !== undefined);
-  if (!isObject(node)) return undefined;
-  for (const [key, child] of Object.entries(node)) {
-    // Under `properties` the keys are names the answer may have, not keywords.
-    if (key === "properties" && isObject(child)) {
-      const found = Object.values(child)
-        .map(findUnsupported)
-        .find((hit) => hit !== undefined);
-      if (found !== undefined) return found;
-    } else if (UNSUPPORTED.includes(key)) return key;
-    else {
-      const found = findUnsupported(child);
+/** The first thing in `schema` that `validate` would not apply. */
+function findUnsupported(schema: Record<string, unknown>): string | undefined {
+  for (const [key, value] of Object.entries(schema)) {
+    if (!SUPPORTED.has(key)) return key;
+    let parts: unknown[] = [];
+    if (key === "properties" && isObject(value)) parts = Object.values(value);
+    else if (key === "items") parts = [value];
+    else if (key === "additionalProperties" && value !== false) parts = [value];
+    else if ((key === "anyOf" || key === "oneOf" || key === "allOf") && Array.isArray(value))
+      parts = value;
+    for (const part of parts) {
+      if (part === true) continue;
+      // A `false` schema or a tuple-style `items` list would be skipped.
+      if (!isObject(part)) return `${key} with ${JSON.stringify(part)}`;
+      const found = findUnsupported(part);
       if (found !== undefined) return found;
     }
   }

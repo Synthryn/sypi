@@ -49,3 +49,42 @@ it("reads strict (default) or lenient after the file name, and refuses what it c
   expect(() => loadOutputSchema("ref.json", dir)).toThrow(UsageError);
   expect(() => loadOutputSchema("missing.json", dir)).toThrow(UsageError);
 });
+
+const load = (body: unknown) => {
+  writeFileSync(join(dir, "k.json"), JSON.stringify(body));
+  return () => loadOutputSchema("k.json", dir);
+};
+
+it("refuses by name every keyword it does not check, at any depth", () => {
+  for (const key of [
+    "multipleOf",
+    "prefixItems",
+    "minProperties",
+    "maxProperties",
+    "propertyNames",
+    "dependentRequired",
+    "format",
+    "minimun",
+  ]) {
+    const message = `the keyword ${key} is not supported`;
+    expect(load({ [key]: 1 })).toThrow(message);
+    expect(load({ properties: { a: { anyOf: [{ items: { [key]: 1 } }] } } })).toThrow(message);
+  }
+  expect(load({ items: [{ type: "string" }] })).toThrow("items");
+  expect(load({ properties: { a: false } })).toThrow("properties");
+});
+
+it("allows annotations, and reads no keywords out of names or values", () => {
+  const annotated = {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    $id: "urn:x",
+    $comment: "c",
+    title: "t",
+    description: "d",
+    examples: [{ multipleOf: 2 }],
+    default: { not: 1 },
+    additionalProperties: false,
+    properties: { multipleOf: { const: { format: 1 } }, b: { enum: [{ $ref: 1 }] } },
+  };
+  expect(load(annotated)).not.toThrow();
+});
