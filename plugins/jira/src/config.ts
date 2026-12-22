@@ -2,7 +2,7 @@ import { isPluginHostId, isRecord } from "@synthryn/sypi/sdk/host";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 /** A consented endpoint: the folder prefix (or exact URL) one method may reach. */
-interface Destination {
+export interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";

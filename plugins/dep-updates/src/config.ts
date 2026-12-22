@@ -11,7 +11,7 @@ const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
 export type Tone = (typeof TONES)[number];
 
 /** A consented endpoint: the folder prefix (or exact URL) a GET may reach. */
-interface Destination {
+export interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
   readonly method: string;

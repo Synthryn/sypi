@@ -1,7 +1,7 @@
 import { isPluginHostId, isRecord } from "@synthryn/sypi/sdk/host";
 
 /** A consented endpoint: the folder prefix (or exact URL) one method may reach. */
-interface Destination {
+export interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";

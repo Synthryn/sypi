@@ -2,7 +2,7 @@ import { isPluginHostId } from "@synthryn/sypi/sdk/host";
 import { SPACE_KEY } from "./models.ts";
 
 /** A consented endpoint: the folder prefix (or exact URL) one method may reach. */
-interface Destination {
+export interface Destination {
   readonly destinationId: string;
   readonly destinationRevision: string;
   readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
