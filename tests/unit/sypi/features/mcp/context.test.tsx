@@ -71,7 +71,7 @@ const browse = async (m: Mounted) => {
 };
 
 describe("MCP context selection", () => {
-  it("listing reads nothing; consent is asked for each read and its output is stored, not sent", async () => {
+  it("listing reads nothing, every read asks for consent and a denial reads nothing", async () => {
     const m = await mount();
     await browse(m);
     expect(m.view.frame()).toContain("Resource: Retained note");
@@ -87,31 +87,40 @@ describe("MCP context selection", () => {
     await press(m, /^Deny$/u);
     expect(m.source.reads()).toBe(0);
     expect(m.view.frame()).toContain("Context denied");
+    await press(m, /^Read selected resource$/u);
+    expect(m.view.frame()).toContain("Exact context consent");
+  });
 
+  it("an allowed read stores its output, not sends it, and opening it again does not ask the server", async () => {
+    const m = await mount();
+    await browse(m);
     await press(m, /^Read selected resource$/u);
     await press(m, /^Allow Once$/u);
     expect(m.source.reads()).toBe(1);
     expect(m.view.frame()).toContain("Untrusted stored output");
     expect(m.view.frame()).toContain("Native retained context");
 
-    // Closing and opening again reads the stored output; the server is not asked again.
     await press(m, /^Back to MCP preferences$/u);
     await press(m, /^Browse contexts$/u);
     await press(m, /^Read stored context output$/u);
     expect(m.view.frame()).toContain("Native retained context");
     expect(m.source.reads()).toBe(1);
+    // Nothing went to the model and nothing reached the composer.
+    expect(selectDraft(m.client.get(), "")).toBe("");
+  });
 
-    await press(m, /^Load contexts$/u);
+  it("a prompt is read with the typed arguments after consent, and its output is stored, not sent", async () => {
+    const m = await mount();
+    await browse(m);
     await press(m, /^Prompt: review$/u);
     await typeArguments(m, '{{"code":"review me"}');
     await press(m, /^Get selected prompt$/u);
     expect(m.view.frame()).toContain('{"code":"review me"}');
     await press(m, /^Allow Once$/u);
-    expect(m.source.reads()).toBe(2);
+    expect(m.source.reads()).toBe(1);
     expect(m.view.frame()).toContain("Native untrusted prompt context");
-    // Nothing went to the model and nothing reached the composer.
     expect(selectDraft(m.client.get(), "")).toBe("");
-  }, 20_000);
+  });
 
   it("a prompt's arguments must be a JSON object of strings and are shown in the consent", async () => {
     const m = await mount();

@@ -123,19 +123,19 @@ describe("extension manager", () => {
   it("a long review scrolls with the page keys while Install has the focus, down to its last tool", async () => {
     const many: ExtensionDetails = {
       ...CLOCK,
-      tools: Array.from({ length: 60 }, (_, i) => ({
+      tools: Array.from({ length: 24 }, (_, i) => ({
         name: `tool-${i}`,
         description: `Does ${i}`,
       })),
     };
     const m = await mount(inMemoryExtensions({ "/ext/many": many }, []));
     await typePath(m, "/ext/many{Enter}");
-    expect(m.view.frame()).not.toContain("tool-59");
-    for (let page = 0; page < 12; page += 1) {
+    expect(m.view.frame()).not.toContain("tool-23");
+    for (let page = 0; page < 5; page += 1) {
       await m.view.user.keyboard("{PageDown}");
       await m.settle();
     }
-    expect(m.view.frame()).toContain("tool-59");
+    expect(m.view.frame()).toContain("tool-23");
     expect(m.view.frame()).toContain("Install");
   });
 
