@@ -111,6 +111,21 @@ describe("withMentions", () => {
     expect(inner.sent[0]?.attachments).toEqual([{ path: "src/app.ts" }]);
   });
 
+  it("refuses a prompt with mentions when the files cannot be listed, and sends one without", async () => {
+    const inner = new Recorder();
+    const control = withMentions(inner, {
+      config: createStore(testConfig()),
+      workspace: "/w",
+      sources: { paths: () => Promise.reject(new Error("EMFILE")) },
+    });
+    await expect(control.send("explain @src/app.ts")).resolves.toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("EMFILE") as string,
+    });
+    await control.send("just text");
+    expect(inner.sent).toEqual([{ text: "just text", attachments: [] }]);
+  });
+
   it("passes explicit attachments through untouched", async () => {
     const { inner, control } = setup();
     await control.send("hi @src/app.ts", [{ path: "docs/x.md" }]);

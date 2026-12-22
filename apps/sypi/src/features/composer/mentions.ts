@@ -86,8 +86,15 @@ export function withMentions(
         const paths = await deps.sources.paths(deps.workspace, new AbortController().signal);
         const files = new Set(paths.filter((path) => !path.endsWith("/")));
         refs = parseMentions(text, filePrefix, (path) => files.has(path)).slice(0, maxMentions);
-      } catch {
-        // No listing, no attachments: the mentions go as the text the user typed.
+      } catch (error) {
+        // Refused, so the draft stays; a prompt that mentions nothing loses nothing and goes out.
+        if (parseMentions(text, filePrefix, () => true).length > 0) {
+          const why = error instanceof Error ? error.message : String(error);
+          return {
+            ok: false as const,
+            reason: `Not sent: the workspace files could not be listed, so nothing can be attached (${why}).`,
+          };
+        }
       }
     }
     if (deps.intake === undefined) return control.send(text, refs, images);
