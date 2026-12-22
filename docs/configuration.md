@@ -372,7 +372,8 @@ SyPi never updates itself. Two quiet toasts appear a few seconds after the app s
   your work, and a failed request is silent. The host must allow read access to that tag list
   without signing in; where it does not, the check finds nothing and stays quiet. When a newer version exists for your channel
   (`update.channel`: `stable` offers release tags, `beta` also offers pre-release tags) the toast
-  names it, the release page, and the command to run in your SyPi checkout to upgrade:
+  names it, the release page, and the command that upgrades your install: `brew upgrade sypi` for
+  Homebrew, `npm i -g @synthryn/sypi@latest` for npm, and in a source checkout
   `git pull && pnpm install --frozen-lockfile && pnpm run build`. Switch `update.check` off to
   make no request. Offline mode (`privacy.offline`) skips the check too.
 - **Release notes after an update** (`startup.changelog`, `once` by default). The first start

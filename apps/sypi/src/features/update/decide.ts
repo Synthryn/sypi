@@ -1,9 +1,33 @@
+import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
+
 /** Where releases are published; the update check asks this one server, and only for its tag list. */
 export const RELEASE_HOST = "git.jarodschupp.com";
 export const TAGS_URL = `https://${RELEASE_HOST}/api/v1/repos/Synthryn/sypi/tags?limit=50`;
 export const RELEASES_URL = `https://${RELEASE_HOST}/Synthryn/sypi/releases`;
-/** SyPi is built from a checkout (see the README), so an upgrade is a pull and a rebuild there. */
-export const UPGRADE_COMMAND = "git pull && pnpm install --frozen-lockfile && pnpm run build";
+export interface Upgrade {
+  readonly command: string;
+  /** A source checkout upgrades from inside itself; a package manager runs anywhere. */
+  readonly checkout: boolean;
+}
+
+/** How to upgrade the copy of SyPi that the file `path` belongs to, told from where it is installed. */
+export function upgradeCommand(
+  path: string = fileURLToPath(import.meta.url),
+  userHome: string = homedir(),
+): Upgrade {
+  if (path.includes("/Cellar/sypi/")) return { command: "brew upgrade sypi", checkout: false };
+  if (path.includes("/node_modules/@synthryn/sypi/")) {
+    // The curl installer's prefix is not npm's global one. shortcut: a custom SYPI_PREFIX is not
+    // recognised; have the installer record its prefix if that matters.
+    const prefix = path.startsWith(`${userHome}/.local/lib/`) ? " --prefix ~/.local" : "";
+    return { command: `npm i -g${prefix} @synthryn/sypi@latest`, checkout: false };
+  }
+  return {
+    command: "git pull && pnpm install --frozen-lockfile && pnpm run build",
+    checkout: true,
+  };
+}
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
 const parse = (tag: string): { core: number[]; pre: string[] } | undefined => {

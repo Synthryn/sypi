@@ -5,13 +5,13 @@ import type { Feature } from "../feature.ts";
 import { showToast } from "../toasts/hub.ts";
 import {
   TAGS_URL,
-  UPGRADE_COMMAND,
   changelogStep,
   checkDue,
   compareVersions,
   newestTag,
   releaseUrl,
   tagNames,
+  upgradeCommand,
 } from "./decide.ts";
 import { version } from "../../../../../packages/runtime/src/package-version.ts";
 
@@ -76,10 +76,11 @@ export function updateFeature(deps: {
           if (!response.ok) return;
           const newest = newestTag(tagNames(await response.json()), channel);
           if (newest === undefined || compareVersions(newest, installed) !== 1) return;
+          const { command, checkout } = upgradeCommand();
           showToast(app, {
             tone: "info",
             title: "A new version is available",
-            text: `${newest} (you have ${installed}). In your SyPi checkout run: ${UPGRADE_COMMAND}\n${releaseUrl(newest)}`,
+            text: `${newest} (you have ${installed}). ${checkout ? "In your SyPi checkout run" : "Run"}: ${command}\n${releaseUrl(newest)}`,
             durationMs: 0,
           });
         } catch {

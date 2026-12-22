@@ -1,12 +1,13 @@
 import { spawn } from "node:child_process";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import {
   TAGS_URL,
-  UPGRADE_COMMAND,
   compareVersions,
   newestTag,
   releaseUrl,
   tagNames,
+  upgradeCommand,
 } from "../features/update/decide.ts";
 import { processIo, type Io } from "./shared-io.ts";
 import { version } from "../../../../packages/runtime/src/package-version.ts";
@@ -16,13 +17,13 @@ const CHECKOUT = fileURLToPath(new URL("../../../../", import.meta.url));
 export interface UpdateDeps {
   readonly fetch?: typeof fetch;
   readonly installed?: string;
-  /** Runs the upgrade command in the checkout; returns its exit code. */
+  /** Runs the upgrade command; returns its exit code. */
   readonly upgrade?: () => Promise<number>;
 }
 
-const upgradeInCheckout = (): Promise<number> =>
+const runUpgrade = (command: string, cwd: string): Promise<number> =>
   new Promise((done) => {
-    const child = spawn(UPGRADE_COMMAND, { cwd: CHECKOUT, shell: true, stdio: "inherit" });
+    const child = spawn(command, { cwd, shell: true, stdio: "inherit" });
     child.on("close", (code) => done(code ?? 1));
     child.on("error", () => done(1));
   });
@@ -59,9 +60,11 @@ export async function run(
     return 0;
   }
   io.out(`${newest} is available (you have ${installed}). ${releaseUrl(newest)}\n`);
-  io.out(`Upgrade command, run in ${CHECKOUT}:\n  ${UPGRADE_COMMAND}\n`);
+  const { command, checkout } = upgradeCommand();
+  io.out(`Upgrade command${checkout ? `, run in ${CHECKOUT}` : ""}:\n  ${command}\n`);
   if (check || !io.interactive) return 0;
   const answer = await io.ask("Run it now? [y/N] ");
   if (!/^y(es)?$/iu.test(answer.trim())) return 0;
-  return (deps.upgrade ?? upgradeInCheckout)();
+  // A package manager replaces the folder this runs from, so it starts somewhere else.
+  return deps.upgrade ? deps.upgrade() : runUpgrade(command, checkout ? CHECKOUT : homedir());
 }

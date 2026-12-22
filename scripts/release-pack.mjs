@@ -46,6 +46,7 @@ export function publishedManifest(root, sytuiSpec, commit) {
   return {
     name: root.name,
     version: root.version,
+    license: root.license,
     description: "SyPi: a coding agent for your terminal",
     type: root.type,
     homepage: "https://synthryn.com/sypi/docs/",
