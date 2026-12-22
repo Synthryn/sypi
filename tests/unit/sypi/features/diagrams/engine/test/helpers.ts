@@ -5,7 +5,9 @@ import {
   readFileSync,
   realpathSync,
   writeFileSync,
+  rmSync,
 } from "node:fs";
+import { afterAll } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
@@ -28,8 +30,16 @@ export const paletteOf = (id: string): Palette => palette(themeOf(id));
 export const optionsOf = (values: Record<string, unknown> = {}): Options =>
   testConfig({ diagrams: values }).diagrams;
 
-export const scratch = (name: string) =>
-  realpathSync(mkdtempSync(join(realpathSync(tmpdir()), `sypi-diagrams-${name}-`)));
+const scratchFolders: string[] = [];
+afterAll(() => {
+  for (const folder of scratchFolders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+
+export const scratch = (name: string) => {
+  const folder = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), `sypi-diagrams-${name}-`)));
+  scratchFolders.push(folder);
+  return folder;
+};
 
 export interface Decoded {
   readonly width: number;

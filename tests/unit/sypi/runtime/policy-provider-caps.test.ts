@@ -8,10 +8,14 @@ import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
 import { runtimePolicy } from "../../../../apps/sypi/src/runtime/policy.ts";
 
 let root = "";
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+const temporaryRoots: string[] = [];
+afterEach(() => {
+  for (const made of temporaryRoots.splice(0)) rmSync(made, { recursive: true, force: true });
+});
 
 function policyOf(toml: string) {
   root = mkdtempSync(join(tmpdir(), "sypi-caps-"));
+  temporaryRoots.push(root);
   const home = join(root, "home");
   mkdirSync(join(home, "config"), { recursive: true });
   mkdirSync(join(root, "work"));

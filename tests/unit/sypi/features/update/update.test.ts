@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,11 @@ const NOW = 10 * 24 * 3600 * 1000;
 
 // The check starts from a timer; faking it lets "nothing happened" be asserted after it has run.
 beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
-afterEach(() => vi.useRealTimers());
+const homes: string[] = [];
+afterEach(() => {
+  vi.useRealTimers();
+  for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+});
 
 function setup(options: {
   readonly installed: string;
@@ -23,10 +27,9 @@ function setup(options: {
   readonly changelog?: "off" | "once";
   readonly seed?: Record<string, unknown>;
 }) {
-  const settings = new Settings({
-    registry: SETTINGS,
-    home: mkdtempSync(join(tmpdir(), "sypi-update-")),
-  });
+  const home = mkdtempSync(join(tmpdir(), "sypi-update-"));
+  homes.push(home);
+  const settings = new Settings({ registry: SETTINGS, home });
   for (const [id, value] of Object.entries(options.seed ?? {}))
     expect(settings.set(SETTINGS.get(id) as never, value as never, "global").ok).toBe(true);
   const app = createStore({}) as never;

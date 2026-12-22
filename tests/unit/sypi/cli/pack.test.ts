@@ -1,12 +1,18 @@
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, afterAll } from "vitest";
 import { runUnpack } from "../../../../apps/sypi/src/cli/pack.ts";
 import type { Io } from "../../../../apps/sypi/src/cli/shared-io.ts";
 import type { PackControl } from "../../../../apps/sypi/src/runtime/pack-control.ts";
 
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 const work = realpathSync(mkdtempSync(join(tmpdir(), "sypi-cli-pack-")));
+temporaryRoots.push(work);
 
 function harness(answer: string, cwd = process.cwd()) {
   const calls: string[] = [];

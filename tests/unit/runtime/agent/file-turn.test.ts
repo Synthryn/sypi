@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import {
   parseControlFrame,
   type ControlObject,
@@ -340,7 +341,7 @@ it("admitted Responses turns execute approved file calls without replay", async 
           outcome: null,
         },
       );
-      const input = body["input"];
+      const input = withoutRequestContext(body["input"]);
       expect(Array.isArray(input)).toBe(true);
       if (!Array.isArray(input)) throw new Error("Responses request omitted its input");
       const expected = initialRequest ? initialInput : continuationInput;
@@ -1363,7 +1364,7 @@ it("admitted Responses loops preserve tool pairs across multiple rounds", async 
         authorization: new Headers(init?.headers).get("authorization"),
       });
       expect(body["model"]).toBe("synthetic-loop-model");
-      const actualInput = body["input"];
+      const actualInput = withoutRequestContext(body["input"]);
       expect(Array.isArray(actualInput)).toBe(true);
       if (!Array.isArray(actualInput)) throw new Error("Responses request omitted its input");
       expect(actualInput.map(parseResponsesToolOutput)).toEqual(
@@ -1911,7 +1912,7 @@ it("admitted file loops search authorized bounded ranges", async () => {
           "har",
         ]);
         expect(tools.every((tool) => tool["strict"] === true)).toBe(true);
-        const input = body["input"];
+        const input = withoutRequestContext(body["input"]);
         expect(Array.isArray(input)).toBe(true);
         if (!Array.isArray(input)) throw new Error("Responses request omitted its input");
         const expected = mainRequests === 1 ? expectedInput.slice(0, 1) : expectedInput;
@@ -2577,7 +2578,7 @@ it("foreground file loops queue captured profiles per session", async () => {
         maxModelRequests: 3,
         fetcher: async (_url, init) => {
           nextFetches++;
-          expect(requestBody(init)["input"]).toEqual([
+          expect(withoutRequestContext(requestBody(init)["input"])).toEqual([
             { role: "user", content: "start a stoppable reply" },
             ...(stoppedText.length > 0 ? [{ role: "assistant", content: stoppedText }] : []),
             { role: "user", content: "continue from the received reply" },
@@ -2840,7 +2841,7 @@ it("xAI Responses file work preserves admitted authority and native call pairing
     expect(
       firstTools.every((tool) => isControlObject(tool) && !Object.hasOwn(tool, "strict")),
     ).toBe(true);
-    const secondInput = requests[1]?.body["input"];
+    const secondInput = withoutRequestContext(requests[1]?.body["input"]);
     if (!Array.isArray(secondInput)) throw new Error("xAI continuation omitted its input");
     const readResult = {
       status: "completed",
@@ -3041,7 +3042,7 @@ it("Meta Responses replays encrypted tool history without widening file authorit
         [false, ["reasoning.encrypted_content"], { effort: "high" }],
       ],
     );
-    const secondInput = requests[1]?.body["input"];
+    const secondInput = withoutRequestContext(requests[1]?.body["input"]);
     if (!Array.isArray(secondInput)) throw new Error("Meta continuation omitted its input");
     expect(secondInput.map(parseResponsesToolOutput)).toEqual([
       { role: "user", content: "read and attempt an edit" },

@@ -1,16 +1,21 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import { requestChatCompletions } from "../../../../packages/runtime/src/providers/_dialects/chat-completions.ts";
 import { setup } from "./host-accounts-fixtures.ts";
 import {
   ProviderAccounts,
   providerCatalogue,
 } from "../../../../packages/runtime/src/service/provider-accounts.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 const KEY = "custom-key-0123456789abcdefghij";
 const REMOTE = "https://llm.example.com";
@@ -130,6 +135,7 @@ describe("custom endpoint", () => {
     await once(origin.listen(0, "127.0.0.1"), "listening");
     const { port } = origin.address() as AddressInfo;
     const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-custom-endpoint-"));
+    temporaryRoots.push(root);
     mkdirSync(join(root, "state"), { mode: 0o700 });
     mkdirSync(join(root, "workspace"), { mode: 0o700 });
     try {

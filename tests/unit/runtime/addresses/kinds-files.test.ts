@@ -7,10 +7,11 @@ import {
   realpathSync,
   symlinkSync,
   writeFileSync,
+  rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import { JobManager } from "../../../../packages/runtime/src/commands/jobs.ts";
 import { createAddressRuntime } from "../../../../packages/runtime/src/addresses/index.ts";
 import { createArtifactStore } from "../../../../packages/runtime/src/addresses/kinds-runtime.ts";
@@ -18,7 +19,13 @@ import { AgentInbox } from "../../../../packages/runtime/src/addresses/kinds-ses
 import { createSkillFiles } from "../../../../packages/runtime/src/addresses/skill-files.ts";
 import type { AddressRun } from "../../../../packages/runtime/src/addresses/types.ts";
 
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 const state = mkdtempSync(join(tmpdir(), "kinds-files-"));
+temporaryRoots.push(state);
 const artifacts = join(state, "out");
 mkdirSync(artifacts, { mode: 0o700 });
 chmodSync(artifacts, 0o700);
@@ -80,6 +87,7 @@ const until = async (met: () => boolean): Promise<void> => {
 
 describe("@skills files", () => {
   const skill = mkdtempSync(join(tmpdir(), "skill-"));
+  temporaryRoots.push(skill);
   mkdirSync(join(skill, "notes"));
   writeFileSync(join(skill, "SKILL.md"), "Review.");
   writeFileSync(join(skill, "notes", "extra.txt"), "one\ntwo\nthree\n");
@@ -345,6 +353,7 @@ describe("@jobs streams and stdin", () => {
 
 describe("@git tags, commits and staged diffs", () => {
   const repo = mkdtempSync(join(tmpdir(), "repo-files-"));
+  temporaryRoots.push(repo);
   const git = (...args: string[]) =>
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
       cwd: repo,

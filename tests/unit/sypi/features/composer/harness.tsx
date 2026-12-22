@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ThemeProvider } from "sytui";
-import { expect } from "vitest";
+import { expect, afterAll } from "vitest";
 import { render } from "sytui/testing";
 import { registerDefaultActions } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import {
@@ -40,6 +40,11 @@ import {
   type ComposerSources,
 } from "../../../../../apps/sypi/src/features/composer/index.ts";
 import { localSources } from "../../../../../apps/sypi/src/features/composer/sources.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 const never = (): never => {
   throw new Error("no theme");
@@ -173,6 +178,7 @@ export async function until(mounted: Mounted, text: string): Promise<void> {
 
 export function workspaceWithGit(): string {
   const root = mkdtempSync(join(tmpdir(), "sypi-composer-"));
+  temporaryRoots.push(root);
   mkdirSync(join(root, "src"));
   mkdirSync(join(root, "docs"));
   for (const file of ["src/main.ts", "src/model.ts", "src/debug.log", "docs/readme.md"]) {

@@ -1,12 +1,17 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, afterAll } from "vitest";
 import {
   CredentialStore,
   type CredentialBinding,
 } from "../../../../../packages/runtime/src/providers/_shared/credentials.ts";
 import { ProviderAuth } from "../../../../../packages/runtime/src/providers/_shared/provider-auth.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 interface Call {
   url: string;
@@ -25,6 +30,7 @@ afterEach(() => {
 
 function setup(respond: (call: Call, index: number) => Response) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-browser-login-"));
+  temporaryRoots.push(root);
   mkdirSync(join(root, "state"), { mode: 0o700 });
   mkdirSync(join(root, "workspace"), { mode: 0o700 });
   const calls: Call[] = [];

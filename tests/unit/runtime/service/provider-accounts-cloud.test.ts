@@ -1,12 +1,17 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import { requestBedrockConverse } from "../../../../packages/runtime/src/providers/amazon-bedrock/converse.ts";
 import { CloudCredentials } from "../../../../packages/runtime/src/providers/_shared/cloud-auth.ts";
 import { requestGenerateContent } from "../../../../packages/runtime/src/providers/_dialects/generate-content.ts";
 import { requestResponses } from "../../../../packages/runtime/src/providers/_dialects/responses.ts";
 import { ProviderAccounts } from "../../../../packages/runtime/src/service/provider-accounts.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 interface Seen {
   url: string;
@@ -19,6 +24,7 @@ function setup(
   readFile: (path: string) => string | undefined = () => undefined,
 ) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-cloud-"));
+  temporaryRoots.push(root);
   const state = join(root, "state");
   const workspace = join(root, "workspace");
   mkdirSync(state, { mode: 0o700 });

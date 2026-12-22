@@ -54,14 +54,18 @@ export function notification(
   method: string,
   matches: (notice: Extract<RpcEnvelope, { readonly kind: "notification" }>) => boolean = () =>
     true,
-  timeoutMs = 4_000,
+  /** Only for a test that asserts on the deadline itself: the test timeout bounds an ordinary wait. */
+  timeoutMs?: number,
 ): Promise<Extract<RpcEnvelope, { readonly kind: "notification" }>> {
   return new Promise((resolve, reject) => {
     let unsubscribe: (() => void) | undefined;
-    const timer = setTimeout(() => {
-      unsubscribe?.();
-      reject(new Error(`timed out waiting for ${method}`));
-    }, timeoutMs);
+    const timer =
+      timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            unsubscribe?.();
+            reject(new Error(`timed out waiting for ${method}`));
+          }, timeoutMs);
     unsubscribe = client.onFrame((frame) => {
       const parsed = parseRpcEnvelope(frame);
       if (parsed.kind !== "notification" || parsed.method !== method || !matches(parsed)) return;

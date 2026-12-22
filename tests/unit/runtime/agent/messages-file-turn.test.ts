@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import type {
   ControlObject,
   ControlValue,
@@ -117,9 +118,11 @@ function submissionStatus(response: Uint8Array | undefined): string {
   return status;
 }
 
+/** The parsed request body, with the trailing per-request context dropped from its history. */
 function requestBody(init: RequestInit | undefined): Record<string, unknown> {
   if (typeof init?.body !== "string") throw new Error("provider request body was not serialized");
-  return JSON.parse(init.body) as Record<string, unknown>;
+  const body = JSON.parse(init.body) as Record<string, unknown>;
+  return { ...body, messages: withoutRequestContext(body["messages"]) };
 }
 
 function revision(text: string): string {

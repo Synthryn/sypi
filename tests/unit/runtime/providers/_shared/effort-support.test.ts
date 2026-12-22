@@ -1,7 +1,7 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   openEffortSupport,
   rememberingEffort,
@@ -38,7 +38,15 @@ const unnamed = JSON.stringify({
   error: { message: "Unsupported value: xhigh for reasoning_effort" },
 });
 
-const file = () => join(mkdtempSync(join(tmpdir(), "effort-support-")), "state", "e.json");
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+const file = () => {
+  const root = mkdtempSync(join(tmpdir(), "effort-support-"));
+  temporaryRoots.push(root);
+  return join(root, "state", "e.json");
+};
 const replying = (...replies: Response[]) => {
   const bodies: string[] = [];
   const send: typeof fetch = (_input, init) => {

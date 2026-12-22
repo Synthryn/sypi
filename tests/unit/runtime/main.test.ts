@@ -112,14 +112,15 @@ async function exitWithin(cli: CliProcess, milliseconds: number): Promise<CliExi
   }
 }
 
+/** Selected Skills ride in the trailing request context, not the byte-stable system prompt. */
 function skillPrompt(body: ControlObject): string {
   const messages = body["messages"];
   if (!Array.isArray(messages)) throw new Error("local provider request omitted messages");
-  const system = messages.map(object).find((message) => message["role"] === "system");
-  if (!system || typeof system["content"] !== "string") {
+  const context = object(messages.at(-1))["content"];
+  if (typeof context !== "string" || !context.startsWith("[Context for this request")) {
     throw new Error("local provider request omitted selected instructions");
   }
-  return system["content"];
+  return context;
 }
 
 function terminalNotification(client: PrivateLocalConnection) {
@@ -382,8 +383,9 @@ it("private runtime CLI Skill selection replaces shared defaults and supports no
     const selectedPrompt = skillPrompt(selected);
     expect(selectedPrompt).toContain(selectedBodies.reader);
     expect(selectedPrompt).toContain(selectedBodies.helper);
-    expect(selectedPrompt).not.toContain(selectedBodies.unused);
-    expect(selectedPrompt).not.toContain("private metadata");
+    const selectedMessages = JSON.stringify(selected["messages"]);
+    expect(selectedMessages).not.toContain(selectedBodies.unused);
+    expect(selectedMessages).not.toContain("private metadata");
 
     const unconfiguredDefault = await run(defaultState, []);
     const unconfiguredMessages = JSON.stringify(unconfiguredDefault["messages"] ?? null);
@@ -399,8 +401,9 @@ it("private runtime CLI Skill selection replaces shared defaults and supports no
     const explicitReplacement = await run(overrideState, [], ["--skill", "reader"]);
     const replacementPrompt = skillPrompt(explicitReplacement);
     expect(replacementPrompt).toContain(selectedBodies.reader);
-    expect(replacementPrompt).not.toContain(selectedBodies.helper);
-    expect(replacementPrompt).not.toContain(selectedBodies.unused);
+    const replacementMessages = JSON.stringify(explicitReplacement["messages"]);
+    expect(replacementMessages).not.toContain(selectedBodies.helper);
+    expect(replacementMessages).not.toContain(selectedBodies.unused);
 
     const explicitNone = await run(noSkillsState, [], ["--no-skills"]);
     const explicitNoneMessages = JSON.stringify(explicitNone["messages"] ?? null);

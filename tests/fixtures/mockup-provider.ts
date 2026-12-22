@@ -528,6 +528,11 @@ export function installMockupShim(): void {
   setCommandEnvironmentPass(["PATH"]);
 }
 
+/** Deletes what `installMockupShim` wrote; a lint still waiting on it ends with its runtime. */
+export function removeMockupShim(): void {
+  rmSync(SHIM_DIRECTORY, { recursive: true, force: true });
+}
+
 let skew = 0;
 let skewed = false;
 

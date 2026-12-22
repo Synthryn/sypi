@@ -1,12 +1,17 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import {
   CredentialStore,
   type CredentialBinding,
 } from "../../../../../packages/runtime/src/providers/_shared/credentials.ts";
 import { ProviderAuth } from "../../../../../packages/runtime/src/providers/_shared/provider-auth.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 const GITHUB_TOKEN = `gho_${"a1B2c3D4e5".repeat(4)}`;
 
@@ -18,6 +23,7 @@ interface Call {
 
 function setup(respond: (call: Call, index: number) => Response) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-device-"));
+  temporaryRoots.push(root);
   mkdirSync(join(root, "state"), { mode: 0o700 });
   mkdirSync(join(root, "workspace"), { mode: 0o700 });
   const calls: Call[] = [];

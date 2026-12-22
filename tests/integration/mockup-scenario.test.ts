@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it, vi, afterAll } from "vitest";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../packages/protocol/src/session-catalog.ts";
@@ -9,6 +9,7 @@ import { startPrivateRuntimeApplication } from "../../packages/runtime/src/servi
 import {
   createMockupProviderFixture,
   installMockupShim,
+  removeMockupShim,
   finishMockupRefactor,
   MOCKUP_TITLES,
   mockupAges,
@@ -18,9 +19,16 @@ import {
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import { createMockupState, QUEUED_PROMPT } from "../fixtures/mockup-state.ts";
 
-/** `--fixture-provider --fixture-provider-scenario mockup`: the mockup's sessions arrive through the runtime's own pack import. */
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+  removeMockupShim();
+});
+
+/** `mockup-runtime.ts`: the mockup's sessions arrive through the runtime's own pack import. */
 it("seeds the mockup's sessions into the runtime's catalogue, newest first", async () => {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-mockup-scenario-")));
+  temporaryRoots.push(root);
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
@@ -150,6 +158,7 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
 /** The state the mockup's status line and queue card show comes from the runtime's own paths (see `createMockupState`). */
 it("restarts into a suspended queued message, two running jobs and a profile named default", async () => {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-mockup-state-")));
+  temporaryRoots.push(root);
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });

@@ -80,6 +80,7 @@ describe("native provider registry", () => {
       "meta-responses",
       "sakana",
       "gitlab-duo-openai",
+      "muse-code",
     ]);
     expect(MESSAGES_PROVIDERS.map((p) => p.id)).toEqual([
       "messages",

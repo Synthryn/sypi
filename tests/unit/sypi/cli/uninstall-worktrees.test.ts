@@ -1,10 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import { run } from "../../../../apps/sypi/src/cli/uninstall.ts";
 import { harness } from "./support.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync(
@@ -20,6 +25,7 @@ const git = (cwd: string, ...args: string[]): string =>
 /** A repository with worktrees the way the runtime makes them: `sypi-owner` holds the pid of the session. */
 function scene(owner: (name: string) => string | undefined) {
   const root = mkdtempSync(join(tmpdir(), "sypi-uninstall-wt-"));
+  temporaryRoots.push(root);
   const repo = join(root, "repo");
   const base = join(root, "worktrees");
   const home = join(root, "home");

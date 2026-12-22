@@ -33,6 +33,12 @@ const base = resolve(".cache");
 mkdirSync(base, { recursive: true });
 const fresh = () => realpathSync(mkdtempSync(join(base, "sandbox-")));
 const available = systemHost.platform === "darwin" || systemHost.tool("bwrap") !== undefined;
+// A checkout under a temp folder would make every folder here writable to the sandbox: leave out
+// the temp folders that hold the checkout, so "outside the workspace" stays outside.
+const outsideTemp: SandboxHost = {
+  ...systemHost,
+  exists: (path) => existsSync(path) && !base.startsWith(`${realpathSync(path)}/`),
+};
 
 async function run(root: string, executable: string, argv: string[]) {
   return runOwnedCommand({
@@ -52,7 +58,7 @@ it.runIf(available)("workspace mode writes inside the workspace and nowhere else
   const workspace = fresh();
   const sibling = fresh();
   try {
-    setSandbox("workspace");
+    setSandbox("workspace", outsideTemp);
     expect((await write(workspace, join(workspace, "in.txt"))).exitCode).toBe(0);
     expect(existsSync(join(workspace, "in.txt"))).toBe(true);
     expect((await write(workspace, join(sibling, "out.txt"))).exitCode).not.toBe(0);
@@ -425,7 +431,7 @@ it.runIf(available)(
     const workspace = fresh();
     const temp = mkdtempSync(join(tmpdir(), "sandbox-ro-"));
     try {
-      setSandbox("readonly");
+      setSandbox("readonly", outsideTemp);
       expect((await write(workspace, join(workspace, "in.txt"))).exitCode).not.toBe(0);
       expect(existsSync(join(workspace, "in.txt"))).toBe(false);
       expect((await write(workspace, join(temp, "out.txt"))).exitCode).toBe(0);

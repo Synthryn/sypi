@@ -1,5 +1,6 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
 import { notification, object } from "../../../helpers/service-provider-rpc.ts";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -237,7 +238,7 @@ it("private Meta profile keeps stateless tool replay and terminal receipts", asy
       [false, ["reasoning.encrypted_content"], { effort: "high" }, 2048, "24h"],
       [false, ["reasoning.encrypted_content"], { effort: "high" }, 2048, "24h"],
     ]);
-    const secondInput = requests[1]?.body["input"];
+    const secondInput = withoutRequestContext(requests[1]?.body["input"]);
     if (!Array.isArray(secondInput)) throw new Error("private Meta continuation omitted its input");
     expect(secondInput.map(object).map((entry) => entry["type"])).toEqual([
       undefined,

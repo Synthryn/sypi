@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import type {
   ControlObject,
   ControlValue,
@@ -286,7 +287,7 @@ function assertNativePairs(
   staleResult: ControlObject,
 ): void {
   if (provider === "responses") {
-    const input = array(body["input"]);
+    const input = array(withoutRequestContext(body["input"]));
     expect(input.slice(1, 3)).toEqual(nativeCalls);
     const outputs = input.slice(3).map(object);
     expect(outputs.map((entry) => entry["call_id"])).toEqual([readCallId, editCallId]);
@@ -295,7 +296,7 @@ function assertNativePairs(
     return;
   }
   if (provider === "messages") {
-    const messages = array(body["messages"]);
+    const messages = array(withoutRequestContext(body["messages"]));
     expect(object(messages[1])?.["content"]).toEqual(nativeCalls);
     const results = array(object(messages[2])?.["content"]).map(object);
     expect(results.map((entry) => entry["tool_use_id"])).toEqual([readCallId, editCallId]);
@@ -303,7 +304,7 @@ function assertNativePairs(
     expect(serialized(results[1]?.["content"])).toEqual(staleResult);
     return;
   }
-  const contents = array(body["contents"]);
+  const contents = array(withoutRequestContext(body["contents"]));
   const assistantParts = array(object(contents[1])?.["parts"]);
   expect(assistantParts).toEqual(nativeCalls);
   const responses = array(object(contents[2])?.["parts"]).map((part) =>

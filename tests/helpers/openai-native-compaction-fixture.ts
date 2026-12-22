@@ -144,6 +144,8 @@ export async function setup(options: {
           summaryPrompt: customPrompt,
           compaction: "auto",
           method: "summary",
+          // The default keeps the newest 20k tokens whole, more than these histories hold.
+          keepRecentTokens: 0,
           ...settings,
         },
       },

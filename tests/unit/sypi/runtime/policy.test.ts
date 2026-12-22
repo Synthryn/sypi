@@ -39,10 +39,14 @@ const fixedCatalog = (entries: readonly SettingCatalogEntry[]): CatalogSource =>
 });
 
 let root = "";
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+const temporaryRoots: string[] = [];
+afterEach(() => {
+  for (const made of temporaryRoots.splice(0)) rmSync(made, { recursive: true, force: true });
+});
 
 function open(globalToml = "") {
   root = mkdtempSync(join(tmpdir(), "sypi-policy-"));
+  temporaryRoots.push(root);
   const home = join(root, "home");
   const workspace = join(root, "work");
   mkdirSync(join(home, "config"), { recursive: true });
@@ -163,7 +167,7 @@ it("sends the transport budgets in the runtime's own units, and leaves its tool 
   const { policy } = open();
   expect(policy()).toMatchObject({
     providerRetry: { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30_000 },
-    providerStall: { firstEventMs: 0, idleMs: 0 },
+    providerStall: { firstEventMs: 0, idleMs: 120_000 },
     providerMaxInFlight: 2,
     providerResponsesWebsockets: false,
     providerMuseCodeStore: false,

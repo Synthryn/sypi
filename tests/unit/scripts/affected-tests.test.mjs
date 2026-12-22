@@ -50,7 +50,23 @@ function fixture() {
   git(root, "init", "-q");
   symlinkSync(NODE_MODULES, join(root, "node_modules"));
   write(root, ".gitignore", "node_modules\n");
-  write(root, "package.json", '{"type":"module","private":true}\n');
+  write(root, "package.json", '{ "type": "module", "private": true }\n');
+  const tsconfig = '{ "compilerOptions": { "noEmit": true, "allowImportingTsExtensions": true },';
+  write(root, "tsconfig.json", `${tsconfig} "files": ["packages/runtime/src/leaf.ts"] }\n`);
+  write(root, "apps/sypi/tsconfig.json", `${tsconfig} "files": ["src/view.ts"] }\n`);
+  write(
+    root,
+    "apps/sypi/vitest.config.ts",
+    'import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { root: "../..", include: ["tests/unit/sypi/**/*.test.ts"] } });\n',
+  );
+  write(root, "apps/sypi/src/view.ts", "export const view = 1;\n");
+  write(
+    root,
+    "tests/unit/sypi/view.test.ts",
+    'import { expect, test } from "vitest";\nimport { view } from "../../../apps/sypi/src/view.ts";\n\ntest("view", () => expect(view).toBe(1));\n',
+  );
+  write(root, "plugins/demo/src/main.ts", "export const main = 1;\n");
+  write(root, "plugins/demo/test/main.test.ts", 'import { main } from "../src/main.ts";\n');
   write(
     root,
     "vitest.config.ts",
@@ -73,6 +89,7 @@ function fixture() {
   mkdirSync(join(root, "scripts"));
   copyFileSync(join(SCRIPTS, "check-changed.mjs"), join(root, "scripts", "check-changed.mjs"));
   copyFileSync(join(SCRIPTS, "affected-tests.mjs"), join(root, "scripts", "affected-tests.mjs"));
+  copyFileSync(join(SCRIPTS, "unit-selection.mjs"), join(root, "scripts", "unit-selection.mjs"));
   git(root, "add", "-A");
   git(root, "commit", "-qm", "base");
   return { root, cleanup: () => rmSync(root, { recursive: true, force: true }) };
@@ -193,23 +210,43 @@ void test("documentation-only changes need no behavioral test and a missing reso
   }
 });
 
-void test("a non-plan run refuses a broad classification without running commands", () => {
+void test("app and plugin changes select their related tests and still need the full suite", () => {
+  for (const [source, related] of [
+    ["apps/sypi/src/view.ts", "tests/unit/sypi/view.test.ts"],
+    ["plugins/demo/src/main.ts", "plugins/demo/test/main.test.ts"],
+  ]) {
+    const f = fixture();
+    try {
+      write(f.root, source, "export const view = 1,\n  main = 1;\n");
+      commitAll(f.root);
+      const result = plan(f.root, "HEAD~1");
+      assert.equal(result.broaderQualificationRequired, true, source);
+      assert.deepEqual(result.selectedTests, [related]);
+      for (const kind of ["lint", "format", "typecheck", "related-test"])
+        assert.ok(
+          result.commands.some((c) => c.kind === kind),
+          `${source} ${kind}`,
+        );
+    } finally {
+      f.cleanup();
+    }
+  }
+});
+
+void test("a broad change runs its checks, then fails with one line naming the full suite", () => {
   const f = fixture();
   try {
-    write(f.root, "package.json", '{"type":"module","private":true,"x":2}\n');
+    write(f.root, "apps/sypi/src/view.ts", "export const view = 1; // edit\n");
     commitAll(f.root);
     const result = spawnSync(
       process.execPath,
       [join(f.root, "scripts", "check-changed.mjs"), "--base", "HEAD~1"],
-      {
-        cwd: f.root,
-        encoding: "utf8",
-        timeout: 60_000,
-      },
+      { cwd: f.root, encoding: "utf8", timeout: 60_000 },
     );
-    assert.equal(result.status, 2);
-    assert.equal(result.stdout, "");
-    assert.match(result.stderr, /broaderQualificationRequired":true/u);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stdout, /1 passed/u);
+    assert.match(result.stderr, /^check:fast: .*needs the full suite.*$/mu);
+    assert.equal(result.stderr.trim().split("\n").length, 1, result.stderr);
   } finally {
     f.cleanup();
   }
@@ -268,6 +305,10 @@ void test("NUL-delimited git records keep rename endpoints and reject truncation
 void test("bounded commands throw on a failing status and on timeout", () => {
   assert.equal(runBounded(process.execPath, ["-e", "process.stdout.write('ok')"]), "ok");
   assert.throws(() => runBounded(process.execPath, ["-e", "process.exit(3)"]), /status=3/u);
+  assert.throws(
+    () => runBounded(process.execPath, ["-e", "console.log('diagnostic'); process.exit(1)"]),
+    /diagnostic/u,
+  );
   assert.throws(
     () => runBounded(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { timeout: 300 }),
     /signal=SIGKILL|ETIMEDOUT/u,

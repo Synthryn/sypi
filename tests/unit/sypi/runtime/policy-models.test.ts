@@ -10,10 +10,14 @@ import { Settings } from "../../../../apps/sypi/src/config/settings.ts";
 import { runtimePolicy } from "../../../../apps/sypi/src/runtime/policy.ts";
 
 let root = "";
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+const temporaryRoots: string[] = [];
+afterEach(() => {
+  for (const made of temporaryRoots.splice(0)) rmSync(made, { recursive: true, force: true });
+});
 
 function open(globalToml = "") {
   root = mkdtempSync(join(tmpdir(), "sypi-policy-models-"));
+  temporaryRoots.push(root);
   const home = join(root, "home");
   const workspace = join(root, "work");
   mkdirSync(join(home, "config"), { recursive: true });

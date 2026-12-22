@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import {
   extensionFor,
   linksIn,
@@ -9,6 +9,11 @@ import {
   plainText,
   proseOf,
 } from "../../../../../apps/sypi/src/features/context-menu/text.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 describe("plainText", () => {
   it("drops markdown markers but keeps the words, link text and code", () => {
@@ -39,6 +44,7 @@ describe("linksIn", () => {
 
 describe("pathsIn", () => {
   const workspace = mkdtempSync(join(tmpdir(), "sypi-paths-"));
+  temporaryRoots.push(workspace);
   mkdirSync(join(workspace, "src"));
   writeFileSync(join(workspace, "src", "app.ts"), "x");
   writeFileSync(join(workspace, "package.json"), "{}");

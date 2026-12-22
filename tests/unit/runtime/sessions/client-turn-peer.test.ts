@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
@@ -651,7 +652,7 @@ it("client turn progress precedes completion without leaking credentials", async
       { candidateCount: 1, maxOutputTokens: 64 },
     ]);
     expect(JSON.stringify(generated.requestBodies)).not.toContain("synthetic-generate-content-key");
-    const readContinuation = generated.requestBodies[1]?.["contents"] as
+    const readContinuation = withoutRequestContext(generated.requestBodies[1]?.["contents"]) as
       | Record<string, unknown>[]
       | undefined;
     expect(readContinuation).toHaveLength(3);
@@ -670,7 +671,7 @@ it("client turn progress precedes completion without leaking credentials", async
         },
       },
     ]);
-    const editContinuation = generated.requestBodies[2]?.["contents"] as
+    const editContinuation = withoutRequestContext(generated.requestBodies[2]?.["contents"]) as
       | Record<string, unknown>[]
       | undefined;
     expect(editContinuation).toHaveLength(5);

@@ -12,11 +12,12 @@ import {
   statSync,
   symlinkSync,
   writeFileSync,
+  rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSync } from "tar";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import {
   BUNDLED_RUNTIME_CATALOG,
   installedRuntimeVersions,
@@ -34,8 +35,15 @@ import { RuntimeProvisioner } from "../../../../packages/runtime/src/provisionin
 
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 function workdir(): string {
-  return mkdtempSync(join(realpathSync(tmpdir()), "sypi-provision-"));
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-provision-"));
+  temporaryRoots.push(root);
+  return root;
 }
 
 /** Build a .tgz from files (path → content; `->target` content makes a symlink). */

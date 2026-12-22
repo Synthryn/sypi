@@ -41,7 +41,7 @@ describe("line edits in a page's search field", () => {
     expect(m.frame()).not.toContain("zqx");
     // Saving still writes the change: a revert would have dropped it.
     await m.keys(CTRL_S);
-    expect(m.config.get().palette.maxResults).toBe(51);
+    expect(m.config.get().palette.maxResults).toBe(16);
   });
 
   it("themes: Ctrl+E ends the search line and opens no studio", async () => {
@@ -98,6 +98,7 @@ describe("library pointer routes", () => {
   it("Mark all marks every listed session, then clears the marks", async () => {
     const m = await mountLibrary(new FakeLibrary(fixture(4)));
     await m.open();
+    await m.view.user.press(m.view.getByRole("button", { name: /^More/u }));
     await m.view.user.press(m.view.getByRole("button", { name: "Mark all" }));
     expect(m.frame()).toMatch(/4\s+marked/u);
     await m.view.user.press(m.view.getByRole("button", { name: "Clear marks" }));

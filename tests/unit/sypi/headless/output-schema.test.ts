@@ -1,11 +1,17 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, afterAll } from "vitest";
 import { UsageError } from "../../../../apps/sypi/src/cli/usage.ts";
 import { checkAnswer, loadOutputSchema } from "../../../../apps/sypi/src/headless/output-schema.ts";
 
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 const dir = mkdtempSync(join(tmpdir(), "sypi-schema-"));
+temporaryRoots.push(dir);
 const schema = {
   type: "object",
   required: ["name", "count"],

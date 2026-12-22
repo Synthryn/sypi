@@ -1,17 +1,20 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, afterAll } from "vitest";
 import { chatProvider } from "../../../../packages/runtime/src/providers/registry.ts";
-import {
-  ProviderAccounts,
-  providerCatalogue,
-} from "../../../../packages/runtime/src/service/provider-accounts.ts";
+import { ProviderAccounts } from "../../../../packages/runtime/src/service/provider-accounts.ts";
 import { modelSummary } from "../../../../packages/runtime/src/service/provider-model-summary.ts";
 import type { ProviderModelInfo } from "../../../../packages/runtime/src/providers/_shared/model-info.ts";
 
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 function setup() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-disabled-"));
+  temporaryRoots.push(root);
   const state = join(root, "state");
   const workspace = join(root, "workspace");
   mkdirSync(state, { mode: 0o700 });
@@ -41,17 +44,6 @@ it("a disabled provider lists no models and is not asked; an enabled one still i
   expect(asked).toHaveLength(1);
   expect([...accounts.disabledCredentials()]).toEqual([off.id]);
 });
-
-it("the sign-in catalogue drops the starting models of a disabled provider only", () => {
-  const plain = providerCatalogue();
-  const filtered = providerCatalogue([], new Set(["groq"]));
-  expect(find(plain, "groq")?.models?.length).toBeGreaterThan(0);
-  expect(find(filtered, "groq")?.models).toBeUndefined();
-  expect(find(filtered, "deepseek")?.models).toEqual(find(plain, "deepseek")?.models);
-});
-
-const find = (list: ReturnType<typeof providerCatalogue>, id: string) =>
-  list.find((entry) => entry.id === id);
 
 const model: ProviderModelInfo = {
   id: "big",

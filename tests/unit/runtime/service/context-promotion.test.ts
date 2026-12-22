@@ -172,7 +172,13 @@ async function start(options: Options = {}) {
   await peer.loadDraft(profileId);
   // Compaction is asked about by default; auto makes the refusal's own compaction visible.
   await peer.setContextSettings(profileId, {
-    updates: { compaction: "auto", warningThreshold: 100, method: "truncate" },
+    // Keeping nothing recent: the default holds 20k tokens whole, more than these histories.
+    updates: {
+      compaction: "auto",
+      warningThreshold: 100,
+      method: "truncate",
+      keepRecentTokens: 0,
+    },
   });
   cleanup = async () => {
     await client.close();

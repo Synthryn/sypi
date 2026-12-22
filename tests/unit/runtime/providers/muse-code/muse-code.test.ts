@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import {
   CredentialStore,
   type CredentialBinding,
@@ -12,6 +12,11 @@ import {
   museCodeResponse,
 } from "../../../../../packages/runtime/src/providers/muse-code/index.ts";
 import { RESPONSES_PROVIDERS } from "../../../../../packages/runtime/src/providers/registry.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 const ACCOUNT_TOKEN = "account-token-secret-123";
 const jwt = (exp: number) => `h.${Buffer.from(JSON.stringify({ exp })).toString("base64url")}.s`;
@@ -24,6 +29,7 @@ interface Call {
 
 function setup(respond: (call: Call) => Response) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-muse-"));
+  temporaryRoots.push(root);
   mkdirSync(join(root, "state"), { mode: 0o700 });
   mkdirSync(join(root, "workspace"), { mode: 0o700 });
   const calls: Call[] = [];

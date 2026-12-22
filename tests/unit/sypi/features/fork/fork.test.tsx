@@ -157,12 +157,14 @@ describe("picking the message to fork from", () => {
     expect(frame).toContain("Fork from a message");
     const order = [
       "all tests pass",
-      "now test it and report",
+      // The role column leaves the message narrow, so this one wraps.
+      "now test it and",
       "done building it",
       "build the thing",
     ];
     const at = order.map((text) => frame.indexOf(text));
     expect(at).not.toContain(-1);
+    expect(frame).toContain("report");
     expect(at).toEqual(at.toSorted((a, b) => a - b));
     expect(frame).not.toContain("Provider request failed");
   });

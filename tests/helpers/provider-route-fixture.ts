@@ -1,7 +1,13 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ProviderAccounts } from "../../packages/runtime/src/service/provider-accounts.ts";
+import { afterAll } from "vitest";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 export interface SeenRequest {
   url: string;
@@ -16,6 +22,7 @@ export function routeFixture(
   respond: (seen: SeenRequest, index: number) => Response | Promise<Response>,
 ) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-route-"));
+  temporaryRoots.push(root);
   const state = join(root, "state");
   const workspace = join(root, "workspace");
   mkdirSync(state, { mode: 0o700 });

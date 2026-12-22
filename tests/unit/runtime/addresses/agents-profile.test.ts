@@ -1,14 +1,20 @@
-import { chmodSync, mkdirSync, mkdtempSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import { JobManager } from "../../../../packages/runtime/src/commands/jobs.ts";
 import { AgentInbox } from "../../../../packages/runtime/src/addresses/kinds-session.ts";
 import type { AddressRun } from "../../../../packages/runtime/src/addresses/types.ts";
 import type { RuntimeContext } from "../../../../packages/runtime/src/service/application/context.ts";
 import { installAddresses } from "../../../../packages/runtime/src/service/application/addresses.ts";
 
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 const state = mkdtempSync(join(tmpdir(), "agents-profile-"));
+temporaryRoots.push(state);
 chmodSync(state, 0o700);
 mkdirSync(join(state, "work"), { mode: 0o700 });
 

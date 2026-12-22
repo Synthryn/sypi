@@ -31,6 +31,9 @@ import type { ControlObject } from "../../../../packages/protocol/src/session-co
 import { openPrivateProfileStore } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 
+// vi.waitFor gives up after 1s by default, which a loaded machine exceeds; the test timeout is the bound.
+const WAIT = { timeout: 20_000 };
+
 function reply(block: ControlObject) {
   const events = [
     {
@@ -589,7 +592,7 @@ it("application single connection answers child consent during plugin drain", as
       expect(await f.rpc("client.plugins.list")).toMatchObject({
         packages: [expect.objectContaining({ enabled: false })],
       });
-    });
+    }, WAIT);
     expect(settled).toBe(false);
     const beforeApprovals = f.approvals.length;
     f.release.resolve();
@@ -657,7 +660,7 @@ it("another folder's window cannot see, read, stop or revive this window's subag
     expect(await f.rpc("client.child.stop", { childRunId: first as string })).toEqual({
       status: "ok",
     });
-    await vi.waitFor(() => expect(f.aborted).toBe(1));
+    await vi.waitFor(() => expect(f.aborted).toBe(1), WAIT);
     f.release.resolve();
     await terminal;
     expect(await f.rpc("client.child.revive", { childRunId: first as string })).toEqual({

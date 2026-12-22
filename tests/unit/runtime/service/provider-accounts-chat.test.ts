@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import { chatProviderIdFor } from "../../../../packages/runtime/src/context/request-provider-ids.ts";
 import { requestChatCompletions } from "../../../../packages/runtime/src/providers/_dialects/chat-completions.ts";
 import { captureChatCompletionsOptions } from "../../../../packages/runtime/src/providers/_dialects/chat-completions-options.ts";
@@ -12,6 +12,11 @@ import {
   providerCatalogue,
 } from "../../../../packages/runtime/src/service/provider-accounts.ts";
 
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 interface Seen {
   url: string;
   headers: Headers;
@@ -20,6 +25,7 @@ interface Seen {
 
 function setup(respond: (seen: Seen) => Response, env: NodeJS.ProcessEnv = {}) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-chat-accounts-"));
+  temporaryRoots.push(root);
   const state = join(root, "state");
   const workspace = join(root, "workspace");
   mkdirSync(state, { mode: 0o700 });

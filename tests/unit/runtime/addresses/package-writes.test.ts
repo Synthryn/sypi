@@ -1,7 +1,7 @@
-import { chmodSync, mkdirSync, mkdtempSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import { JobManager } from "../../../../packages/runtime/src/commands/jobs.ts";
 import { createAddressRuntime } from "../../../../packages/runtime/src/addresses/index.ts";
 import { createArtifactStore } from "../../../../packages/runtime/src/addresses/kinds-runtime.ts";
@@ -10,7 +10,13 @@ import { AddressError, type AddressRun } from "../../../../packages/runtime/src/
 import { pluginAddresses } from "../../../../packages/runtime/src/service/application/addresses.ts";
 import type { RuntimeContext } from "../../../../packages/runtime/src/service/application/context.ts";
 
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 const state = mkdtempSync(join(tmpdir(), "package-writes-"));
+temporaryRoots.push(state);
 const artifacts = join(state, "out");
 mkdirSync(artifacts, { mode: 0o700 });
 chmodSync(artifacts, 0o700);

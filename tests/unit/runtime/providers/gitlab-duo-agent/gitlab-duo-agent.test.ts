@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, afterAll } from "vitest";
 import {
   createGitlabDuoAgentTransport,
   type AgentSocket,
@@ -15,6 +15,11 @@ import type {
   HostRequest,
 } from "../../../../../packages/runtime/src/providers/_shared/host-transport.ts";
 import { ProviderAuth } from "../../../../../packages/runtime/src/providers/_shared/provider-auth.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 const PLACEHOLDER = "https://gitlab-duo-agent.invalid/v1/chat/completions";
 const binding: CredentialBinding = {
@@ -314,6 +319,7 @@ describe("GitLab Duo Agent sign-in", () => {
 
   it("authorizes with the editor application, takes the pasted vscode URL and refreshes with the redirect", async () => {
     const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-duo-agent-"));
+    temporaryRoots.push(root);
     mkdirSync(join(root, "state"), { mode: 0o700 });
     mkdirSync(join(root, "workspace"), { mode: 0o700 });
     const bodies: { url: string; form: URLSearchParams }[] = [];

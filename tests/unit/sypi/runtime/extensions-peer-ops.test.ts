@@ -1,10 +1,15 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSync } from "tar";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
 import { peerExtensions } from "../../../../apps/sypi/src/runtime/extensions-peer.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 const MANIFEST = {
   identity: { origin: "local:clock", id: "clock", version: "1.0.0" },
@@ -101,6 +106,7 @@ describe("extensions over the runtime's plugin installer", () => {
 /** A real, tiny package archive on disk: the review reads and hashes it. */
 const archive = (): string => {
   const dir = mkdtempSync(join(tmpdir(), "sypi-collision-"));
+  temporaryRoots.push(dir);
   mkdirSync(join(dir, "pkg"));
   writeFileSync(join(dir, "pkg", "plugin-manifest.json"), "{}");
   createSync({ gzip: true, cwd: join(dir, "pkg"), file: join(dir, "clock.tgz") }, [

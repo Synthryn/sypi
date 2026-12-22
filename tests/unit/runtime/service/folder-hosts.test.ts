@@ -1,7 +1,7 @@
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { afterAll, expect, it } from "vitest";
 import type { RuntimeContext } from "../../../../packages/runtime/src/service/application/context.ts";
 import type { FolderOwners } from "../../../../packages/runtime/src/service/application/folder-owners.ts";
 import {
@@ -9,7 +9,15 @@ import {
   releaseIdleFolders,
 } from "../../../../packages/runtime/src/service/application/folder-hosts.ts";
 
-const folder = () => realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-hosts-")));
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+const folder = () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-hosts-")));
+  temporaryRoots.push(root);
+  return root;
+};
 const a = folder();
 const b = folder();
 type McpRuntime = RuntimeContext["folderMcp"] extends Map<string, infer T> ? T : never;

@@ -1,5 +1,6 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
 import { notification, object, result } from "../../../helpers/service-provider-rpc.ts";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -314,7 +315,7 @@ it("an xAI turn keeps its starting selection, records receipts and never replays
     expect(tools.every((tool) => object(tool)["type"] === "function")).toBe(true);
     expect(tools.every((tool) => !Object.hasOwn(object(tool), "strict"))).toBe(true);
 
-    const secondInput = requests[1]?.body["input"];
+    const secondInput = withoutRequestContext(requests[1]?.body["input"]);
     if (!Array.isArray(secondInput)) throw new Error("private xAI continuation omitted its input");
     const submission = "xai-private-sequence";
     const receiptScope = scopeFor(terminal, submission);

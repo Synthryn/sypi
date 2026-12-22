@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { createSync } from "tar";
 import { expect } from "vitest";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import { makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts";
 import { pluginToolFixture, toolSelector } from "../../../helpers/plugin-tools.ts";
 import { notification } from "../../../helpers/service-provider-rpc.ts";
@@ -82,7 +83,7 @@ const read = (path: string): ControlObject => ({
 });
 /** True when the latest message is the plain user text `text`, not a tool result. */
 const asks = (body: ControlObject, text: string) => {
-  const last = JSON.stringify((body["messages"] as unknown[]).at(-1));
+  const last = JSON.stringify((withoutRequestContext(body["messages"]) as unknown[]).at(-1));
   return last.includes(text) && !last.includes("tool_result");
 };
 

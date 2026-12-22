@@ -34,14 +34,16 @@ const occurrence = {
 };
 
 let root: string | undefined;
+const temporaryRoots: string[] = [];
 const journals: PrivateJournal[] = [];
 afterEach(async () => {
   for (const journal of journals.splice(0)) await journal.close();
-  if (root) rmSync(root, { recursive: true, force: true });
+  for (const made of temporaryRoots.splice(0)) rmSync(made, { recursive: true, force: true });
 });
 
 async function setup(approve: boolean, byPerson = false) {
   root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-write-consent-"));
+  temporaryRoots.push(root);
   const workspace = join(root, "workspace");
   mkdirSync(workspace);
   writeFileSync(join(workspace, "AGENTS.md"), "old guidance\n");

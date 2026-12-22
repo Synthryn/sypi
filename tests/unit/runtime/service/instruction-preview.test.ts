@@ -19,9 +19,6 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 
-// The request adds the built-in base before, and the environment line inside, what the preview shows.
-const withoutEnvironment = (text: unknown): string =>
-  String(text).replace(/\n\nEnvironment: [^\n]*/u, "");
 function object(value: unknown): ControlObject {
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new Error("expected object");
@@ -52,7 +49,7 @@ it("instruction preview uses actual permitted sources without admitting work", a
   const skillFile = join(workspaceDirectory, "allowed/reader/SKILL.md");
   writeFileSync(skillFile, skill("Read carefully."));
   let requests = 0;
-  let sentInstructions: unknown;
+  let sentRequest: ControlObject | undefined;
   let editAdmittedProfile: (() => Promise<unknown>) | undefined;
   let application: PrivateRuntimeApplication | undefined;
   const clients: PrivateLocalConnection[] = [];
@@ -73,7 +70,7 @@ it("instruction preview uses actual permitted sources without admitting work", a
         fetcher: async (_url, init) => {
           requests++;
           if (typeof init?.body !== "string") throw new Error("provider request body is not text");
-          sentInstructions = object(JSON.parse(init.body))["instructions"];
+          sentRequest = object(JSON.parse(init.body));
           await editAdmittedProfile?.();
           return new Response(
             'event: response.completed\ndata: {"type":"response.completed","response":{"id":"preview-response","status":"completed","output":[{"id":"m","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Done."}]}]}}\n\n',
@@ -219,10 +216,21 @@ it("instruction preview uses actual permitted sources without admitting work", a
     ).toMatchObject({ status: "admitted" });
     await terminal;
     expect(requests).toBe(1);
-    // The preview is the profile-controlled part; the built-in base precedes it in the request.
-    expect(withoutEnvironment(sentInstructions).endsWith(ready["instructions"] as string)).toBe(
-      true,
+    // The request carries the preview in two places: the system prompt (after the built-in base)
+    // and, for the skills picked for this turn, the trailing context message after the environment.
+    const sentInput = sentRequest?.["input"];
+    if (!Array.isArray(sentInput)) throw new Error("preview request omitted its input");
+    const turnContext = object(sentInput.at(-1))["content"] as string;
+    const turnGuidance = turnContext.replace(
+      /^\[Context for this request[^\]]*\]\nEnvironment: [^\n]*/u,
+      "",
     );
+    expect(turnGuidance).toContain("Read carefully.");
+    expect(
+      `${sentRequest?.["instructions"] as string}${turnGuidance}`.endsWith(
+        ready["instructions"] as string,
+      ),
+    ).toBe(true);
     expect(result(await preview())["instructions"]).toContain("Later draft.");
     await rpc(user, "client.profile.instructions.set", { profileId, text: "Profile guidance." });
     await rpc(user, "client.file.grant.revoke", { grantId: "files" });
@@ -351,9 +359,7 @@ it("unsaved instruction drafts apply to that client's next admission only", asyn
     expect(sent).toHaveLength(2);
     expect(sent[0]).toContain("Saved guidance.");
     expect(sent[0]).not.toContain("Unsaved guidance.");
-    expect(withoutEnvironment(sent[1]).endsWith(editorPreview["instructions"] as string)).toBe(
-      true,
-    );
+    expect((sent[1] as string).endsWith(editorPreview["instructions"] as string)).toBe(true);
     expect(sent[1]).toContain("Unsaved guidance.");
   } finally {
     for (const client of clients) await client.close();

@@ -43,8 +43,9 @@ const entry = (key: string, efforts: string[]) => ({
   efforts,
 });
 
-const tags = (...names: string[]) =>
-  vi.fn<typeof fetch>(() => Promise.resolve(Response.json(names.map((name) => ({ name })))));
+/** The npm registry's dist-tags answer. */
+const tags = (latest: string) =>
+  vi.fn<typeof fetch>(() => Promise.resolve(Response.json({ latest })));
 
 describe("sypi --models", () => {
   const source = {
@@ -71,22 +72,20 @@ describe("sypi --update", () => {
   it("runs the upgrade only after a yes", async () => {
     const upgrade = vi.fn<() => Promise<number>>(() => Promise.resolve(0));
     const no = harness({ interactive: true, answers: ["n"] });
-    await runUpdate([], no, { fetch: tags("v9.0.0"), installed: "1.0.0", upgrade });
+    await runUpdate([], no, { fetch: tags("9.0.0"), installed: "1.0.0", upgrade });
     expect(upgrade).not.toHaveBeenCalled();
     const yes = harness({ interactive: true, answers: ["y"] });
-    expect(await runUpdate([], yes, { fetch: tags("v9.0.0"), installed: "1.0.0", upgrade })).toBe(
-      0,
-    );
+    expect(await runUpdate([], yes, { fetch: tags("9.0.0"), installed: "1.0.0", upgrade })).toBe(0);
     expect(upgrade).toHaveBeenCalledTimes(1);
   });
 
   it("--check and a pipe never offer it, and a current install says so", async () => {
     const upgrade = vi.fn<() => Promise<number>>(() => Promise.resolve(0));
     const io = harness({ interactive: true });
-    await runUpdate(["--check"], io, { fetch: tags("v9.0.0"), installed: "1.0.0", upgrade });
+    await runUpdate(["--check"], io, { fetch: tags("9.0.0"), installed: "1.0.0", upgrade });
     expect(io.asked).toEqual([]);
     const same = harness();
-    await runUpdate([], same, { fetch: tags("v1.0.0"), installed: "1.0.0", upgrade });
+    await runUpdate([], same, { fetch: tags("1.0.0"), installed: "1.0.0", upgrade });
     expect(same.text()).toContain("up to date");
     expect(upgrade).not.toHaveBeenCalled();
   });

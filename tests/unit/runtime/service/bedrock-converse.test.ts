@@ -4,6 +4,7 @@ import {
   object,
   result,
 } from "../../../helpers/service-provider-rpc.ts";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import {
   mkdirSync,
   mkdtempSync,
@@ -460,7 +461,7 @@ it("configured bedrock turn binds explicit bearer destination", async () => {
       ),
     ).toBe(true);
     expect(JSON.stringify(requests.map(({ body }) => body))).not.toContain(privateText);
-    const continuation = requests[1]?.body["messages"];
+    const continuation = withoutRequestContext(requests[1]?.body["messages"]);
     if (!Array.isArray(continuation))
       throw new Error("Bedrock service omitted continuation history");
     expect(continuation).toHaveLength(3);

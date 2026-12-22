@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import type { CommandToolCall } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
 import { JobManager } from "../../../../packages/runtime/src/commands/jobs.ts";
 import { prepareCommandAddresses } from "../../../../packages/runtime/src/addresses/command.ts";
@@ -24,7 +24,13 @@ import {
 import { AgentInbox } from "../../../../packages/runtime/src/addresses/kinds-session.ts";
 import type { AddressRun } from "../../../../packages/runtime/src/addresses/types.ts";
 
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 const temporary = mkdtempSync(join(tmpdir(), "out-scratch-"));
+temporaryRoots.push(temporary);
 const base = join(temporary, "out");
 mkdirSync(base, { mode: 0o700 });
 chmodSync(base, 0o700);

@@ -1,6 +1,13 @@
 import { version } from "../../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
@@ -15,6 +22,12 @@ import { connectIn } from "./folder-mcp.fixture.ts";
 const artifactPath = fileURLToPath(
   new URL(`../../../../.cache/catalog/sypi-goal-${version()}.tgz`, import.meta.url),
 );
+if (!existsSync(artifactPath))
+  throw new Error(
+    `missing ${artifactPath}\n` +
+      "Install each plugin's dependencies (pnpm --dir plugins/<id> install --ignore-workspace --ignore-scripts --lockfile=false) " +
+      "after `pnpm run build`, then run `node scripts/catalog.mjs`.",
+  );
 const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
 const impact = async (window: Window) =>
   (await window.rpc("client.plugins.review", { artifactPath, sha256 }))[

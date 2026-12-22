@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
 import { expect, it } from "vitest";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   encodeRpcRequest,
@@ -658,7 +659,10 @@ it("Bedrock follow-up after a stop with no text keeps user and assistant turns a
       },
     });
     expect(followup).toMatchObject({ status: "completed", text: "Continued." });
-    const messages = bodies[0]?.["messages"] as { role: string; content: unknown[] }[];
+    const messages = withoutRequestContext(bodies[0]?.["messages"]) as {
+      role: string;
+      content: unknown[];
+    }[];
     expect(messages).toHaveLength(1);
     expect(messages[0]?.role).toBe("user");
     expect(messages[0]?.content).toHaveLength(2);

@@ -1,8 +1,14 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Io } from "../../../../apps/sypi/src/cli/shared-io.ts";
 import type { ModelsSource } from "../../../../apps/sypi/src/runtime/models.ts";
+import { afterAll } from "vitest";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 export interface Harness extends Io {
   readonly home: string;
@@ -23,6 +29,7 @@ export function harness(
   } = {},
 ): Harness {
   const root = mkdtempSync(join(tmpdir(), "sypi-cli-"));
+  temporaryRoots.push(root);
   const home = join(root, "home");
   const workspace = join(root, "work");
   mkdirSync(home);

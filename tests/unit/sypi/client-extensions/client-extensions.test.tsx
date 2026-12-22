@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -28,7 +28,9 @@ const surfaces = {
 const OPEN = pageActionId("fixture", "hello");
 
 const unmounts: (() => Promise<void>)[] = [];
+const homes: string[] = [];
 afterEach(async () => {
+  for (const home of homes.splice(0)) await rm(home, { recursive: true, force: true });
   for (const undo of unmounts.splice(0)) await undo();
 });
 
@@ -137,6 +139,8 @@ describe("client page contribution", () => {
 describe("the stats package", () => {
   it("imports its client code the first time its page opens, not when it is enabled", async () => {
     const imported = vi.fn<() => void>();
+    const home = await mkdtemp(join(tmpdir(), "sypi-stats-"));
+    homes.push(home);
     const feature = moduleFeature(
       async () => {
         imported();
@@ -150,7 +154,7 @@ describe("the stats package", () => {
           terminals: [],
         },
         id: "stats",
-        home: await mkdtemp(join(tmpdir(), "sypi-stats-")),
+        home,
         control: {},
       },
     );

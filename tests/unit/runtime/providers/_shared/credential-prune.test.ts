@@ -1,13 +1,18 @@
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import { pruneCredentials } from "../../../../../packages/runtime/src/providers/_shared/credential-prune.ts";
 import { CredentialStore } from "../../../../../packages/runtime/src/providers/_shared/credentials.ts";
 import {
   resolveSecretStorage,
   type SecretBackend,
 } from "../../../../../packages/runtime/src/providers/_shared/secret-backends.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 // Fake `security` / `secret-tool` that keep {secret, label} per account in $FAKE_VAULT and print
 // the real tools' listing formats: `security dump-keychain` attribute blocks (with another
@@ -86,6 +91,7 @@ const LONG = { type: "api-key" as const, apiKey: "k" + "AbCdEf0123".repeat(600) 
 
 function machine(tool: "security" | "secret-tool") {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-prune-"));
+  temporaryRoots.push(root);
   const bin = join(root, "bin");
   const vault = join(root, "vault");
   const workspace = join(root, "workspace");

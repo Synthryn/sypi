@@ -19,6 +19,7 @@ import type {
   PrivateRuntimeProvider,
 } from "../../../../packages/runtime/src/service/application/types.ts";
 import { reply } from "../../../helpers/messages-reply.ts";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
 
 // A run works in the folder of the window that sent it, though the runtime started in another.
@@ -79,7 +80,8 @@ function model(body: string, results: string[]): Response {
     messages: { content: unknown }[];
     tools?: { name: string }[];
   };
-  const last = JSON.stringify(request.messages.at(-1)?.content ?? "");
+  const turns = withoutRequestContext(request.messages) as typeof request.messages;
+  const last = JSON.stringify(turns.at(-1)?.content ?? "");
   // The runtime cannot tell what else a reply that repeats the key gave away, so it holds the session.
   if (last.includes("echo:key")) return reply({ type: "text", text: `key ${API_KEY}` });
   if (last.includes("tool_result") || last.includes("attach:")) {

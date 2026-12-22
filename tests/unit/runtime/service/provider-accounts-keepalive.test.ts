@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, afterAll } from "vitest";
 import {
   CACHE_KEEPALIVE_BETA,
   CACHE_TOUCH_ENDPOINT,
@@ -10,6 +10,11 @@ import {
   keepaliveScope,
 } from "../../../../packages/runtime/src/providers/anthropic/cache-keepalive.ts";
 import { ProviderAccounts } from "../../../../packages/runtime/src/service/provider-accounts.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 const MESSAGES = "https://api.anthropic.com/v1/messages";
 const LONG = JSON.stringify({
@@ -35,6 +40,7 @@ function setup(
   respond: (seen: Seen, index: number) => Response | Promise<Response>,
 ) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-keepalive-accounts-"));
+  temporaryRoots.push(root);
   mkdirSync(join(root, "state"), { mode: 0o700 });
   mkdirSync(join(root, "workspace"), { mode: 0o700 });
   const seen: Seen[] = [];

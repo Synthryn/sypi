@@ -1,7 +1,7 @@
-import { chmodSync, mkdirSync, mkdtempSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import { JobManager } from "../../../../packages/runtime/src/commands/jobs.ts";
 import { createAddressRuntime } from "../../../../packages/runtime/src/addresses/index.ts";
 import type { AddressRuntime } from "../../../../packages/runtime/src/addresses/runtime.ts";
@@ -15,6 +15,11 @@ import {
 } from "../../../../packages/runtime/src/addresses/kinds-session.ts";
 import { mailboxesFor } from "../../../../packages/runtime/src/context/request-context.ts";
 import { AddressError, type AddressRun } from "../../../../packages/runtime/src/addresses/types.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 type Lifecycle = ChildAgent["lifecycle"];
 const agent = (
@@ -33,6 +38,7 @@ const agent = (
   }) as unknown as ChildAgent;
 
 const state = mkdtempSync(join(tmpdir(), "agent-messaging-"));
+temporaryRoots.push(state);
 const artifacts = join(state, "out");
 mkdirSync(artifacts, { mode: 0o700 });
 chmodSync(artifacts, 0o700);

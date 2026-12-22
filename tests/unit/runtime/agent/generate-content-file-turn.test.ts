@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import type {
   ControlObject,
   ControlValue,
@@ -494,7 +495,7 @@ it("admitted GenerateContent loops preserve native tool pairs", async () => {
       { candidateCount: 1, maxOutputTokens: 64 },
       { candidateCount: 1, maxOutputTokens: 64 },
     ]);
-    expect(requestBodies[0]?.["contents"]).toEqual([
+    expect(withoutRequestContext(requestBodies[0]?.["contents"])).toEqual([
       { role: "user", parts: [{ text: "read and update the managed file" }] },
     ]);
     const secondContents = requestBodies[1]?.["contents"] as ControlValue[] | undefined;
@@ -1629,7 +1630,11 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
       ).toEqual(firstIntentExpected ? ["read", "edit"] : []);
       const persistedBody =
         firstProviderIntent === undefined ? undefined : record(record(firstProviderIntent)["body"]);
-      expect(persistedBody).toEqual(
+      expect(
+        mode === "intent-barrier-disable" && persistedBody !== undefined
+          ? { ...persistedBody, contents: withoutRequestContext(persistedBody["contents"]) }
+          : persistedBody,
+      ).toEqual(
         mode === "intent-barrier-disable"
           ? {
               contents: [{ role: "user", parts: [{ text: "Use the selected tool" }] }],

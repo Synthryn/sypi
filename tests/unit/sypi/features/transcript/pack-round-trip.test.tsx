@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -17,7 +17,9 @@ import { mountFeature } from "../testing.tsx";
 const PROVIDER = { providerId: "offline-provider", accountBindingId: "offline-account" };
 let mounted: Awaited<ReturnType<typeof mountFeature>> | undefined;
 
+const folders: string[] = [];
 afterEach(async () => {
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
   await mounted?.view.unmount();
   mounted = undefined;
 });
@@ -70,7 +72,9 @@ async function seed(f: RecordedServiceFixture, profileId: string): Promise<void>
 
 /** Packs the fixture's session and imports the pack; returns the copy's session id. */
 async function roundTrip(f: RecordedServiceFixture): Promise<string> {
-  const path = join(mkdtempSync(join(tmpdir(), "sypi-pack-")), "chat.sypi-pack");
+  const folder = mkdtempSync(join(tmpdir(), "sypi-pack-"));
+  folders.push(folder);
+  const path = join(folder, "chat.sypi-pack");
   await f.peer.packSession({
     sessionId: f.identity.sessionId,
     path,

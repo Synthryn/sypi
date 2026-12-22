@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import {
   CredentialStore,
   assertCredentialSecret,
@@ -19,6 +19,11 @@ import {
   HEADLESS_WARNING,
   resolveSecretStorage,
 } from "../../../../../packages/runtime/src/providers/_shared/secret-backends.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 // Fake `security` / `secret-tool` executables that keep their vault in $FAKE_VAULT and log
 // argv. The fake `security -i` reproduces the real tool's ~4095-byte command-line limit.
@@ -74,6 +79,7 @@ process.exit(2);
 
 function sandbox(tool: "security" | "secret-tool" | undefined) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-cred-"));
+  temporaryRoots.push(root);
   const state = join(root, "state");
   const workspace = join(root, "workspace");
   const bin = join(root, "bin");

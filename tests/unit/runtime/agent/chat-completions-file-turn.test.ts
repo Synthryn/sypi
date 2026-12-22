@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import {
   bindCompactionHost,
   type ContextReadback,
@@ -47,13 +48,12 @@ import type {
 } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
 import { runAdmittedChatCompletionsFileLoop } from "../../../../packages/runtime/src/agent/chat-completions-file-turn-loop.ts";
 
-/** The built-in base leads the request as a system message; these tests pin the rest of the history. */
+/** These tests pin the history between the built-in system base and the trailing request context. */
 const withoutBase = <T extends Record<string, unknown>>(body: T): T => {
-  const messages = body["messages"];
-  return Array.isArray(messages) &&
-    (messages[0] as { role?: string } | undefined)?.role === "system"
-    ? { ...body, messages: messages.slice(1) }
-    : body;
+  const messages = withoutRequestContext(body["messages"]);
+  if (!Array.isArray(messages)) return body;
+  const first = messages[0] as { role?: string } | undefined;
+  return { ...body, messages: first?.role === "system" ? messages.slice(1) : messages };
 };
 
 const identity = { runtimeId: "runtime-chat", historyId: "history-chat" };

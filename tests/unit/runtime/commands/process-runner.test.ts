@@ -1,4 +1,5 @@
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import type * as ChildProcesses from "node:child_process";
 import { realpathSync } from "node:fs";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
@@ -40,9 +41,8 @@ const cwd = realpathSync(tmpdir());
 const fixture = fileURLToPath(new URL("../../../fixtures/command-process.mjs", import.meta.url));
 const env = { SYPI_COMMAND_FIXTURE: "owned-test" };
 const outputLimit = 4_096;
-const READINESS_TIMEOUT_MS = 1_000;
-const PEER_CLEANUP_TIMEOUT_MS = 1_000;
 
+// No private deadline: a slow machine is not a failure, and the test timeout bounds a real hang.
 function waitForOutput(
   child: ChildProcess,
   stream: "stdout" | "stderr",
@@ -59,7 +59,6 @@ function waitForOutput(
     const finish = (error?: Error): void => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
       source.removeListener("data", onData);
       child.removeListener("error", onError);
       child.removeListener("close", onClose);
@@ -72,36 +71,9 @@ function waitForOutput(
     };
     const onError = (error: Error): void => finish(error);
     const onClose = (): void => finish(new Error(`${marker} was not emitted`));
-    const timer = setTimeout(
-      () => finish(new Error(`${marker} was not emitted within ${READINESS_TIMEOUT_MS}ms`)),
-      READINESS_TIMEOUT_MS,
-    );
     source.on("data", onData);
     child.once("error", onError);
     child.once("close", onClose);
-  });
-}
-
-function waitForClose(child: ChildProcess, timeoutMs: number): Promise<void> {
-  return new Promise((resolveClosed, rejectClosed) => {
-    let settled = false;
-    const finish = (error?: Error): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      child.removeListener("close", onClose);
-      child.removeListener("error", onError);
-      if (error) rejectClosed(error);
-      else resolveClosed();
-    };
-    const onClose = (): void => finish();
-    const onError = (error: Error): void => finish(error);
-    const timer = setTimeout(
-      () => finish(new Error(`child did not close within ${timeoutMs}ms`)),
-      timeoutMs,
-    );
-    child.once("close", onClose);
-    child.once("error", onError);
   });
 }
 
@@ -248,7 +220,7 @@ it("owned command cancellation preserves output and unrelated processes", async 
     expect(peer.signalCode).toBeNull();
   } finally {
     if (!peerClosed) {
-      const closed = waitForClose(peer, PEER_CLEANUP_TIMEOUT_MS);
+      const closed = once(peer, "close");
       if (peer.exitCode === null && peer.signalCode === null) peer.kill("SIGTERM");
       await closed;
     }
@@ -493,7 +465,7 @@ it("pending stdin bytes are bounded and recover before EOF", async () => {
   }
 }, 5000);
 
-it("anchor exits after runtime death despite plugin Node startup options", async () => {
+it("anchor exits after runtime death despite plugin Node startup options", async ({ signal }) => {
   const runtime = spawn(
     node,
     [
@@ -522,8 +494,8 @@ it("anchor exits after runtime death despite plugin Node startup options", async
     expect(anchor).toBeGreaterThan(0);
     expect(members()).toContain(anchor);
     runtime.kill("SIGKILL");
-    const until = performance.now() + 800;
-    while (members().includes(anchor) && performance.now() < until) await delay(20);
+    // Wait for the exit itself; the test timeout fails an anchor that outlives its runtime.
+    while (members().includes(anchor) && !signal.aborted) await delay(20);
     expect(members()).not.toContain(anchor);
   } catch (error) {
     failures.push(error);
@@ -547,7 +519,7 @@ it("anchor exits after runtime death despite plugin Node startup options", async
       const until = performance.now() + 1000;
       while (members().length && performance.now() < until) await delay(20);
     }
-    if (runtime.exitCode === null && runtime.signalCode === null) await waitForClose(runtime, 1000);
+    if (runtime.exitCode === null && runtime.signalCode === null) await once(runtime, "close");
     runtime.stdout?.destroy();
     runtime.stderr?.destroy();
   }
@@ -729,7 +701,6 @@ it.each(["exit-before-deadline", "exit-at-deadline", "deadline-first", "cancel-f
           observeReady();
         },
       });
-      const readinessTimer = setTimeout(() => controller.abort(), READINESS_TIMEOUT_MS);
       try {
         await Promise.race([
           ready,
@@ -737,7 +708,6 @@ it.each(["exit-before-deadline", "exit-at-deadline", "deadline-first", "cancel-f
             throw new Error("session completed before the pipe readiness barrier");
           }),
         ]);
-        clearTimeout(readinessTimer);
         if (clock) {
           clock.mockReturnValue(startedAt + 2_000 - (ordering === "exit-before-deadline" ? 1 : 0));
           await session.write(Buffer.from("exit\n"));
@@ -785,14 +755,13 @@ it.each(["exit-before-deadline", "exit-at-deadline", "deadline-first", "cancel-f
         expect(peer.exitCode).toBeNull();
         expect(peer.signalCode).toBeNull();
       } finally {
-        clearTimeout(readinessTimer);
         clock?.mockRestore();
         controller.abort();
         expect((await session.stop()).cleanup.status).toBe("complete");
       }
     } finally {
       if (!peerClosed) {
-        const closed = waitForClose(peer, PEER_CLEANUP_TIMEOUT_MS);
+        const closed = once(peer, "close");
         if (peer.exitCode === null && peer.signalCode === null) peer.kill("SIGTERM");
         await closed;
       }

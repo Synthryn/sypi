@@ -258,7 +258,8 @@ describe("guided Git host setup", () => {
       it("is disclosed, created with a URL prefix and listed in the settings", async () => {
         const m = await mountDirectory();
         await fill(m, form);
-        expect(m.view.frame().replace(/\s+/gu, "")).toContain(
+        // Without the card borders: the sentence wraps inside the sheet.
+        expect(m.view.frame().replace(/[\s\u2500-\u257F]+/gu, "")).toContain(
           "anythingunderhttps://api.example.invalid/repos/acme/app/",
         );
         await connect(m);

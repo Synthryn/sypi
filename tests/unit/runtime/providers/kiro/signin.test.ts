@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, afterAll } from "vitest";
 import { parseProviderAuthRequest } from "../../../../../packages/protocol/src/provider-auth-contract.ts";
 import {
   CredentialStore,
@@ -9,6 +9,11 @@ import {
 } from "../../../../../packages/runtime/src/providers/_shared/credentials.ts";
 import { ProviderAuth } from "../../../../../packages/runtime/src/providers/_shared/provider-auth.ts";
 import { decodeKiroLogin } from "../../../../../packages/runtime/src/providers/kiro/login.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 const NOW = 1_800_000_000_000;
 const ARN = "arn:aws:codewhisperer:us-east-1:123456789012:profile/AAAA";
@@ -20,6 +25,7 @@ afterEach(() => {
 
 function setup(respond: (url: string, body: Record<string, unknown>) => Response) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-kiro-signin-"));
+  temporaryRoots.push(root);
   mkdirSync(join(root, "state"), { mode: 0o700 });
   mkdirSync(join(root, "workspace"), { mode: 0o700 });
   const urls: string[] = [];

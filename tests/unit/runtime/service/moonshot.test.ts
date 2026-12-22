@@ -1,4 +1,5 @@
 import { notification, object, result } from "../../../helpers/service-provider-rpc.ts";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -228,7 +229,7 @@ it("private Moonshot profile preserves configured history and does not replay", 
         prompt_cache_options: { mode: "implicit", ttl: "1h" },
       },
     ]);
-    const secondMessages = requests[1]?.body["messages"];
+    const secondMessages = withoutRequestContext(requests[1]?.body["messages"]);
     if (!Array.isArray(secondMessages)) throw new Error("Moonshot follow-up omitted history");
     expect(secondMessages).toMatchObject([
       { role: "system" },

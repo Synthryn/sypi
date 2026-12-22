@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** One entry of GET /api/v1/models, in the shape OpenRouter documents. */
 export interface FakeModel {
@@ -274,6 +274,8 @@ globalThis.fetch = (input, init) => {
     },
     close: () =>
       new Promise<void>((done) => {
+        if (preloadPath !== undefined)
+          rmSync(dirname(preloadPath), { recursive: true, force: true });
         server.closeAllConnections();
         server.close(() => done());
       }),

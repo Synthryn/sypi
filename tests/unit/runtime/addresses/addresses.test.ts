@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, afterAll } from "vitest";
 import type { StoredAttachment } from "../../../../packages/runtime/src/sessions/stored-attachments.ts";
 import { JobManager } from "../../../../packages/runtime/src/commands/jobs.ts";
 import type { Journal } from "../../../../packages/runtime/src/storage/journal.ts";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import {
   readAddress,
   searchAddress,
@@ -19,6 +19,11 @@ import {
 } from "../../../../packages/runtime/src/addresses/kinds-session.ts";
 import type { PluginAddressPort } from "../../../../packages/runtime/src/addresses/runtime.ts";
 import { AddressError, type AddressRun } from "../../../../packages/runtime/src/addresses/types.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 const child = (runId: string, lifecycle: "running" | "terminal"): ChildAgent =>
   ({
@@ -58,6 +63,7 @@ const attachments: StoredAttachment[] = [
 ];
 
 const state = mkdtempSync(join(tmpdir(), "addr-"));
+temporaryRoots.push(state);
 const artifactsDirectory = join(state, "out");
 mkdirSync(artifactsDirectory, { mode: 0o700 });
 chmodSync(artifactsDirectory, 0o700);
@@ -69,6 +75,7 @@ const plugin: PluginAddressPort = {
   read: async (_run, kind, address) => `${kind} page ${address.path.join("/")}`,
 };
 const docs = mkdtempSync(join(tmpdir(), "docs-"));
+temporaryRoots.push(docs);
 writeFileSync(join(docs, "composer.md"), "one\ntwo\nthree\n");
 
 const transcript = Array.from({ length: 4 }, (_, i) => [
@@ -307,6 +314,7 @@ describe("meta address kinds over a synthetic store", () => {
 
   it("git needs a workspace-wide read grant", async () => {
     const repo = mkdtempSync(join(tmpdir(), "repo-"));
+    temporaryRoots.push(repo);
     const git = (...args: string[]) =>
       execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
     git("init", "-q");
@@ -324,6 +332,7 @@ describe("meta address kinds over a synthetic store", () => {
 
   it("never runs programs a repository's own config names", async () => {
     const root = mkdtempSync(join(tmpdir(), "repo-hard-"));
+    temporaryRoots.push(root);
     const repo = join(root, "repo");
     mkdirSync(repo);
     const marker = join(root, "marker");
@@ -465,6 +474,7 @@ describe("tool execution of addresses", () => {
 
   it("reads an @-prefixed real path unless its first segment is a kind", async () => {
     const root = mkdtempSync(join(tmpdir(), "atpath-"));
+    temporaryRoots.push(root);
     mkdirSync(join(root, "@types"));
     writeFileSync(join(root, "@types", "x.d.ts"), "declare const x: 1;\n");
     writeFileSync(join(root, "@out"), "a file named like a kind\n");

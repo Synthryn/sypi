@@ -154,8 +154,9 @@ it("private deepseek selection preserves ownership and non-replay", async () => 
     expect(requests[0]?.body).toMatchObject({
       model: selectedModel,
       thinking: { type: "disabled" },
-      reasoning_effort: "none",
     });
+    // Thinking off is said by `thinking` alone: the host documents no "none" effort.
+    expect(requests[0]?.body).not.toHaveProperty("reasoning_effort");
 
     const beforeReplay = object(result(await rpc(client, "client.runtime.open", {})));
     const beforeReplayFrame = beforeReplay["frame"];

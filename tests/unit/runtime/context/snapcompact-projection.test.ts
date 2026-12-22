@@ -32,6 +32,8 @@ const scope = (submissionId: string) => ({
 });
 const SOURCE = "EARLIER-FACT: the deploy key lives in vault/alpha";
 const frame = (renderFrames(SOURCE, 512, 1) as string[])[0] as string;
+// The default keeps 20,000 tokens of recent history verbatim, which here is all of it: nothing left to compact.
+const KEEP_NEWEST_ONLY = { keepRecentTokens: 0 };
 
 /** A session whose first turn is held as a snapcompact checkpoint; returns a request context for a model. */
 async function withCheckpoint(
@@ -119,7 +121,10 @@ async function withCheckpoint(
         profile: {
           profile: {
             profileId: "profile",
-            sections: { instructions: { values: { text: "" } }, context: { values: {} } },
+            sections: {
+              instructions: { values: { text: "" } },
+              context: { values: { ...KEEP_NEWEST_ONLY } },
+            },
           },
         },
       },
@@ -311,6 +316,7 @@ it("an insufficient reduction that needed no consent carries no plan", async () 
     let asked = 0;
     // Automatic compaction asks only for an estimated overflow; the provider's refusal is a known one.
     (ctx.admitted.admission.profile.profile.sections["context"] as { values: object }).values = {
+      ...KEEP_NEWEST_ONLY,
       compaction: "auto",
     };
     bindSmallWindow(ctx.journal, async () => (asked++, "once"));

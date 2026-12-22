@@ -151,7 +151,8 @@ describe("data-testid", () => {
     );
     expect(ids).not.toContain("approval-always");
     expect(duplicates(ids)).toEqual([]);
-    const roomy = await mountApprovals({ approvals: { inlineColumns: 60 } }, 16, 70);
+    // The answers sit inline only where their labels and keys fit the row.
+    const roomy = await mountApprovals({ approvals: { inlineColumns: 60 } }, 16, 160);
     cleanups.push(() => roomy.view.unmount());
     await roomy.ask("a2", COMMAND);
     const inline = await frameIds(() => roomy.ask("a2", COMMAND));

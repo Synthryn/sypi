@@ -6,17 +6,24 @@ import {
   readFileSync,
   realpathSync,
   writeFileSync,
+  rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, afterAll } from "vitest";
 import { CredentialStore } from "../../../../../packages/runtime/src/providers/_shared/credentials.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 afterEach(() => vi.unstubAllEnvs());
 
 /** An OS secret tool that records every run and refuses, so the store falls back to its file. */
 function refusingTool() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-lazy-"));
+  temporaryRoots.push(root);
   const bin = join(root, "bin");
   const state = join(root, "state");
   const workspace = join(root, "workspace");

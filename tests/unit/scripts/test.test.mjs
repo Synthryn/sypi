@@ -21,6 +21,9 @@ import test from "node:test";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const HELPER = join(ROOT, "scripts", "test.mjs");
+// The runner refuses any other Vitest than the one package.json pins.
+const PINNED_VITEST = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).devDependencies
+  .vitest;
 
 function runHelper(
   args,
@@ -100,7 +103,8 @@ function preparedExternalArgs() {
   const closure = process.env["SYPI_SUPERVISOR_TEST_EXTERNAL_INPUTS"];
   assert.ok(
     closure && existsSync(closure),
-    "SYPI_SUPERVISOR_TEST_EXTERNAL_INPUTS must name a reviewed external input closure",
+    "SYPI_SUPERVISOR_TEST_EXTERNAL_INPUTS must name a reviewed external input closure; " +
+      "write one with: node scripts/test-inputs.mjs <out.json> --plugins",
   );
   return ["--external-inputs", closure];
 }
@@ -112,7 +116,10 @@ void test("rejects malformed and oversized reports before qualification", async 
       rmSync(join(root, "node_modules"));
       await mkdir(join(root, "node_modules/vitest"), { recursive: true });
       const runner = join(root, "node_modules/vitest/vitest.mjs");
-      writeFileSync(join(root, "node_modules/vitest/package.json"), '{"version":"4.1.10"}');
+      writeFileSync(
+        join(root, "node_modules/vitest/package.json"),
+        JSON.stringify({ version: PINNED_VITEST }),
+      );
       writeFileSync(
         runner,
         `import {writeFileSync} from "node:fs";writeFileSync(process.env.SYPI_SELECTED_REPORT,${JSON.stringify(report)});`,
@@ -222,6 +229,8 @@ async function fixtureRepository() {
     ]) {
       await mkdir(join(root, path), { recursive: true });
     }
+    for (const id of ["memory", "notifications"])
+      writeFileSync(join(root, `plugins/${id}/sypi-plugin.json`), "{}");
     for (const path of [
       "scripts/test.mjs",
       "scripts/test.config.mjs",
@@ -435,7 +444,7 @@ void test("every approved test lane preserves exact selection", async () => {
       result.stdout.includes("workers=1 process-scope=group deadline=20000ms"),
       result.stdout,
     );
-    assert.ok(result.stdout.includes("runner=Vitest@4.1.10"), result.stdout);
+    assert.ok(result.stdout.includes(`runner=Vitest@${PINNED_VITEST}`), result.stdout);
     assert.match(
       result.stdout,
       /selected-test: passed files=.* cases=9 cleanup=.*process-group-only detached-escape=not-certified elapsed=\d+ms input=[a-f0-9]{64}/u,
@@ -447,7 +456,7 @@ void test("every approved test lane preserves exact selection", async () => {
       .split("\n")
       .find((line) => line.startsWith("selected-test: input-closure "));
     assert.match(receipt ?? "", /scope=group external=reviewed-prepared\/0 count=/u);
-    assert.ok(selections.length > 0, "selections were made");
+    assert.ok(selections.length > 0);
     for (const selected of selections) {
       assert.ok(
         result.stdout.includes(JSON.stringify({ name: selected.name, status: "passed" })),
@@ -535,11 +544,12 @@ void test("rejects missing, empty, glob, directory, and outside-root selections 
       assert.notEqual(result.code, 0, args.join(" "));
       assert.equal(result.timedOut, false, args.join(" "));
     }
-    const noScope = await runHelper(["--files", "tests/helpers/harness.test.ts"], {
-      processScope: false,
-    });
-    assert.notEqual(noScope.code, 0);
-    assert.match(noScope.stderr, /--process-scope group is required/u);
+    const otherScope = await runHelper(
+      ["--files", "tests/helpers/harness.test.ts", "--process-scope", "session"],
+      { processScope: false },
+    );
+    assert.notEqual(otherScope.code, 0);
+    assert.match(otherScope.stderr, /--process-scope supports only group/u);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

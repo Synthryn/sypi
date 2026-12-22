@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { keyBindings } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
-import { alive, folder, mount, PROBE, script } from "./harness.tsx";
+import { alive, folder, mount, PROBE, script, unwrapped } from "./harness.tsx";
 
 /** Settings that make the lazygit pane run `file`. */
 const lazygit = (file: string, extra: Record<string, unknown> = {}) => ({
@@ -44,13 +44,7 @@ describe("panes: lazygit", () => {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
       await vi.waitFor(() => expect(t.view.frame()).toContain("MARK-fakegit"));
-      // The terminal wraps a line wider than the pane, as a real one does: read the rows joined back up.
-      const printed = t.view
-        .frame()
-        .split("\n")
-        .map((row) => /│(.*)│\s*$/u.exec(row)?.[1] ?? "")
-        .join("");
-      expect(printed).toContain(`cwd=${t.workspace} args=`);
+      expect(unwrapped(t.view.frame())).toContain(`cwd=${t.workspace} args=`);
       expect(t.view.frame()).toContain("lazygit");
     } finally {
       await t.view.unmount();
@@ -255,7 +249,7 @@ describe("panes: nvim", () => {
     try {
       await t.actions.run("panes.nvim.open", "src/app.ts:42");
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).toContain("args=+42 src/app.ts"));
+      await vi.waitFor(() => expect(unwrapped(t.view.frame())).toContain("args=+42 src/app.ts"));
     } finally {
       await t.view.unmount();
     }
@@ -275,8 +269,8 @@ describe("panes: nvim", () => {
       await t.actions.run("panes.lazygit.open");
       await t.actions.run("panes.nvim.open", "src/app.ts");
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).toContain("args=src/app.ts"));
-      expect(t.view.frame()).toContain("app.ts");
+      await vi.waitFor(() => expect(unwrapped(t.view.frame())).toContain("args=src/app.ts"));
+      expect(unwrapped(t.view.frame())).toContain("app.ts");
       // A new pane keeps asking for focus for a moment; a click after that is not taken back.
       await vi.advanceTimersByTimeAsync(1000);
       await t.view.user.press(t.view.getByRole("button", { name: "lazygit" }));
@@ -310,11 +304,11 @@ describe("panes: nvim", () => {
       await t.settle();
       await t.view.user.press(t.view.getByRole("button", { name: "open in nvim" }));
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).toContain("args=lib/util.ts"));
+      await vi.waitFor(() => expect(unwrapped(t.view.frame())).toContain("args=lib/util.ts"));
       await t.actions.run("panes.close");
       await t.actions.run("panes.nvim.open");
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).toContain("args=lib/util.ts"));
+      await vi.waitFor(() => expect(unwrapped(t.view.frame())).toContain("args=lib/util.ts"));
     } finally {
       await t.view.unmount();
     }
@@ -332,7 +326,9 @@ describe("panes: nvim", () => {
     try {
       await t.actions.run("panes.nvim.open", "a/b.txt");
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).toContain("args=-R +set number a/b.txt"));
+      await vi.waitFor(() =>
+        expect(unwrapped(t.view.frame())).toContain("args=-R +set number a/b.txt"),
+      );
       expect(t.view.frame()).toContain("edit b.txt");
     } finally {
       await t.view.unmount();

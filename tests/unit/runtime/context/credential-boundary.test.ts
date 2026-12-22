@@ -10,6 +10,7 @@ import {
   type OpenJournal,
 } from "../../../../packages/runtime/src/storage/journal.ts";
 import { captureProviderRequestContext } from "../../../../packages/runtime/src/context/request-context.ts";
+import { decodeConversationCut } from "../../../../packages/runtime/src/storage/conversation.ts";
 import {
   appendAdmittedUserMessage,
   appendAssistantMessage,
@@ -479,5 +480,48 @@ it("preserves credential-first refusals and ordinary non-finite and capacity err
     expect(history.records.map(({ kind, content }) => ({ kind, content }))).toEqual([
       { kind: "user-message", content: { text: "Question." } },
     ]);
+  });
+});
+
+it("explains a stored request cut over its byte limit instead of failing raw", async () => {
+  await withJournal(async (journal) => {
+    const { admitted, conversationScope } = await admit(journal, "oversized-cut", "Question.");
+    const records = Array.from({ length: 5 }, (_, index) => ({
+      scope: conversationScope,
+      recordId: `record-${index}`,
+      kind: "user-message" as const,
+      effectId: null,
+      sequence: String(index + 1),
+      contentJson: JSON.stringify({ text: "a".repeat(900_000) }),
+      providerId: null,
+      accountBindingId: null,
+      opaqueJson: null,
+    }));
+    const oversized: OpenJournal = {
+      ...journal,
+      conversation: {
+        ...journal.conversation,
+        captureRequestCut: async (input) =>
+          decodeConversationCut({
+            scope: conversationScope,
+            requestId: input.requestId,
+            providerId: input.providerId,
+            accountBindingId: input.accountBindingId,
+            sequence: "5",
+            records,
+            recordSequences: records.map((record) => record.sequence),
+          }),
+      },
+    };
+    await expect(
+      captureProviderRequestContext({
+        journal: oversized,
+        admitted,
+        requestId: "oversized-cut-request",
+        provider: "responses",
+        accountBindingId,
+        apiKey,
+      }),
+    ).rejects.toThrow("exceeds the bounded compaction-preparation or request-cut limit");
   });
 });

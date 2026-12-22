@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copySink } from "../../../../../apps/sypi/src/features/tool-cards/copy.ts";
@@ -13,6 +13,12 @@ import { toolCards } from "../../../../../apps/sypi/src/features/tool-cards/inde
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
 import { createContextMenuFeature } from "../../../../../apps/sypi/src/features/context-menu/index.tsx";
 import type { PinStorage } from "../../../../../apps/sypi/src/features/context-menu/pins.ts";
+import { afterAll } from "vitest";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 /** What the stand-in actions of a test heard: `name -> arguments`. */
 export type Calls = Record<string, string[]>;
@@ -48,6 +54,7 @@ export async function unmountMenu(): Promise<void> {
 
 export function workspaceWith(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "sypi-menu-"));
+  temporaryRoots.push(root);
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(join(root, name, ".."), { recursive: true });
     writeFileSync(join(root, name), text);

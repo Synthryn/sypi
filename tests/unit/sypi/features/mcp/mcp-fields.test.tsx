@@ -18,10 +18,13 @@ let unmount: (() => Promise<void>) | undefined;
  * the card wraps still reads as one. The cards here are a single column, so rows never interleave.
  */
 function readingOf(frame: string): string {
-  return frame
-    .replace(/[\u2590\u258C\u2584\u2580\u{E0B4}\u{E0B6}]/gu, " ")
-    .replace(/\s+/gu, " ")
-    .trim();
+  return (
+    frame
+      // Card borders and button caps sit between the words of a wrapped sentence.
+      .replace(/[\u2500-\u259F\u{E0B4}\u{E0B6}]/gu, " ")
+      .replace(/\s+/gu, " ")
+      .trim()
+  );
 }
 afterEach(async () => {
   await unmount?.();

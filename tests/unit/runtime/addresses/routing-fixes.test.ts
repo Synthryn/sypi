@@ -7,10 +7,11 @@ import {
   readdirSync,
   readFileSync,
   writeFileSync,
+  rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import type { CommandToolCall } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
 import { JobManager } from "../../../../packages/runtime/src/commands/jobs.ts";
 import { prepareCommandAddresses } from "../../../../packages/runtime/src/addresses/command.ts";
@@ -24,7 +25,13 @@ import {
 import type { AddressKindSpec } from "../../../../packages/runtime/src/addresses/spec.ts";
 import { AddressError, type AddressRun } from "../../../../packages/runtime/src/addresses/types.ts";
 
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 const temporary = mkdtempSync(join(tmpdir(), "routing-fixes-"));
+temporaryRoots.push(temporary);
 const privateDirectory = (name: string): string => {
   const path = join(temporary, name);
   mkdirSync(path, { mode: 0o700 });

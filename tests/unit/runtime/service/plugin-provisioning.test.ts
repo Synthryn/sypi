@@ -1,17 +1,23 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSync } from "tar";
-import { expect, it } from "vitest";
+import { expect, it, afterAll } from "vitest";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 import { parseRuntimeCatalog } from "../../../../packages/runtime/src/provisioning/catalog.ts";
 import { RuntimeProvisioner } from "../../../../packages/runtime/src/provisioning/provision.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 const URL_RG = "https://tools.example.test/rg-14.1.1.tgz";
 
 function archive(content: string): Buffer {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), "sypi-rg-"));
+  temporaryRoots.push(dir);
   const source = join(dir, "src");
   mkdirSync(join(source, "rg-14.1.1"), { recursive: true });
   writeFileSync(join(source, "rg-14.1.1/rg"), content, { mode: 0o755 });
@@ -26,8 +32,10 @@ function setup(served: Buffer, pinned: Buffer = served) {
     calls.push(input instanceof Request ? input.url : String(input));
     return new Response(new Uint8Array(served));
   };
+  const home = mkdtempSync(join(tmpdir(), "sypi-prov-"));
+  temporaryRoots.push(home);
   const provisioner = new RuntimeProvisioner({
-    root: join(realpathSync(mkdtempSync(join(tmpdir(), "sypi-prov-"))), "runtimes"),
+    root: join(realpathSync(home), "runtimes"),
     fetcher,
   });
   const catalog = parseRuntimeCatalog([

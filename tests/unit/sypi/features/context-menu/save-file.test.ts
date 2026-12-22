@@ -1,11 +1,17 @@
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import { saveCode } from "../../../../../apps/sypi/src/features/context-menu/save-file.ts";
+
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 function workspace(): { readonly root: string; readonly outside: string } {
   const base = mkdtempSync(join(tmpdir(), "sypi-save-"));
+  temporaryRoots.push(base);
   const root = join(base, "ws");
   const outside = join(base, "elsewhere");
   mkdirSync(root);

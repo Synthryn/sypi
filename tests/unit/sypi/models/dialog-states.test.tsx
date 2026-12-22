@@ -5,12 +5,13 @@ import { mountModels, seededSource } from "../features/models/harness.tsx";
 function cardBounds(frame: string): { readonly top: number; readonly bottom: number } {
   const lines = frame.split("\n");
   return {
-    top: lines.findIndex((line) => line.includes("▄")),
-    bottom: lines.findLastIndex((line) => line.includes("▀")),
+    // The sheet's border is the outermost one: the search field's sits inside it.
+    top: lines.findIndex((line) => line.includes("╭")),
+    bottom: lines.findLastIndex((line) => line.includes("╰")),
   };
 }
 
-describe("Model Dialog loading, error, provider chips and fixed size", () => {
+describe("Model Dialog loading, error and fixed size", () => {
   it("shows Loading + Skeleton while pending, then keeps exact modal size when loaded and filtered", async () => {
     const base = seededSource();
     let resolveModels!: (value: ModelListing) => void;
@@ -44,24 +45,19 @@ describe("Model Dialog loading, error, provider chips and fixed size", () => {
     const loadedFrame = m.frame();
     expect(loadedFrame).toContain("Groq Large");
     expect(loadedFrame).toContain("Alpha One");
-    expect(m.view.getByRole("button", { name: "All", selected: true })).toBeTruthy();
     expect(cardBounds(loadedFrame)).toEqual(loadingBounds);
 
-    await m.view.user.press(m.view.getByRole("button", { name: "Alpha", selected: false }));
-    await m.settle();
+    await m.keys("alpha");
     const alphaFrame = m.frame();
     expect(alphaFrame).toContain("Alpha One");
     expect(alphaFrame).not.toContain("Groq Large");
     expect(alphaFrame).not.toContain("Groq Small");
-    expect(m.view.getByRole("button", { name: "Alpha", selected: true })).toBeTruthy();
     expect(cardBounds(alphaFrame)).toEqual(loadingBounds);
 
-    await m.view.user.press(m.view.getByRole("button", { name: "All", selected: false }));
-    await m.settle();
+    await m.keys("{Control>}u{/Control}");
     const restoredFrame = m.frame();
     expect(restoredFrame).toContain("Groq Large");
     expect(restoredFrame).toContain("Alpha One");
-    expect(m.view.getByRole("button", { name: "All", selected: true })).toBeTruthy();
     expect(cardBounds(restoredFrame)).toEqual(loadingBounds);
   });
 

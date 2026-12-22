@@ -281,8 +281,13 @@ describe("pattern grants", () => {
     });
     try {
       await t.ask("c1", COMMAND);
-      expect(t.view.queryByRole("button", { name: "More answers" })).toBeNull();
+      await openMore(t);
+      expect(
+        t.view.getByRole("menuitem", { name: /Deny and say what to do instead/u }),
+      ).not.toBeNull();
       expect(t.view.frame()).not.toContain("Trust program");
+      expect(t.view.frame()).not.toContain("Always allow these arguments");
+      await t.view.user.keyboard("{Escape}");
       await t.resolve("c1");
       await t.ask("c2", PATTERNS);
       await openMore(t);

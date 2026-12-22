@@ -6,10 +6,11 @@ import {
   mkdtempSync,
   readFileSync,
   writeFileSync,
+  rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, afterAll } from "vitest";
 import { generate } from "../../../../apps/sypi/src/cli/completions.ts";
 import {
   install,
@@ -18,7 +19,13 @@ import {
 } from "../../../../apps/sypi/src/cli/completions/install.ts";
 import { FLAGS, SHELLS } from "../../../../apps/sypi/src/cli/table.ts";
 
+const temporaryRoots: string[] = [];
+afterAll(() => {
+  for (const root of temporaryRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
 const dir = mkdtempSync(join(tmpdir(), "sypi-completions-"));
+temporaryRoots.push(dir);
 const available = (command: string): boolean =>
   spawnSync("which", [command], { encoding: "utf8" }).status === 0;
 
@@ -242,6 +249,7 @@ printf '%s\\n' '$(touch PWNED)' '\`touch PWNED\`' 'a$b' 'a b'
 
 const setup = (answer: string | undefined, over: Partial<InstallOptions> = {}) => {
   const home = mkdtempSync(join(tmpdir(), "sypi-install-"));
+  temporaryRoots.push(home);
   const env = { HOME: home };
   const lines: string[] = [];
   const questions: string[] = [];

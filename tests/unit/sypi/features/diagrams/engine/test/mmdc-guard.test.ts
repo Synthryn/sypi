@@ -181,7 +181,8 @@ function step() {
         sandboxProfile([dirname(dirname(node)), work], work),
       );
       try {
-        const out = execFileSync(run.program, run.args, { encoding: "utf8" });
+        // As the product starts mmdc: none of the caller's NODE_OPTIONS preloads, which the profile hides.
+        const out = execFileSync(run.program, run.args, { encoding: "utf8", env: {} });
         expect(JSON.parse(out.trim())).toEqual({
           home: "denied",
           firmlink: "denied",

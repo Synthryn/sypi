@@ -29,14 +29,16 @@ const occurrence = {
 };
 
 let root: string | undefined;
+const temporaryRoots: string[] = [];
 const journals: PrivateJournal[] = [];
 afterEach(async () => {
   for (const journal of journals.splice(0)) await journal.close();
-  if (root) rmSync(root, { recursive: true, force: true });
+  for (const made of temporaryRoots.splice(0)) rmSync(made, { recursive: true, force: true });
 });
 
 async function setup(approve: boolean) {
   root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-url-consent-"));
+  temporaryRoots.push(root);
   const journal = await openJournal(join(root, "journal.sqlite"));
   journals.push(journal);
   const grants = createGrantService({ store: journal.grants, workspaceId: root, notify() {} });

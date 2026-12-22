@@ -36,10 +36,11 @@ describe("the tier control of the model page", () => {
 
   it("shows the Anthropic tier, with Anthropic's own values, for an Anthropic model", async () => {
     const { m } = await open(source(CLAUDE.key));
-    await m.keys("tier{Enter}{Enter}{Enter}");
+    await m.keys("tier{Enter}{Enter}{Enter}{Enter}");
     expect(m.tiers).toEqual([
       ["models.tierAnthropic", "auto"],
       ["models.tierAnthropic", "standard_only"],
+      ["models.tierAnthropic", "fast"],
       ["models.tierAnthropic", "unset"],
     ]);
   });

@@ -227,8 +227,10 @@ describe("the landing's settings", () => {
   });
 
   it("follows the space under the composer", async () => {
-    const low = await landing({ hero: { belowShare: 10 } });
-    const high = await landing({ hero: { belowShare: 50 } });
+    // A docked sidebar or a short window keeps one hint line under the composer, whatever the share.
+    const size = { columns: 100, rows: 40 };
+    const low = await landing({ hero: { belowShare: 10 } }, size);
+    const high = await landing({ hero: { belowShare: 50 } }, size);
     expect(rowOf(high.shell.view.frame(), "COMPOSER")).toBeLessThan(
       rowOf(low.shell.view.frame(), "COMPOSER") - 8,
     );
@@ -318,9 +320,10 @@ describe("a small window", () => {
 });
 
 describe("the suggestions under the composer", () => {
+  // A window at or below `layout.condenseRows` draws no suggestions: the shortest that does.
   const SIZES = [
-    { columns: 80, rows: 24 },
-    { columns: 45, rows: 24 },
+    { columns: 80, rows: 25 },
+    { columns: 45, rows: 25 },
   ];
   it.each(SIZES)("keep a sign for what does not fit at $columns x $rows", async (size) => {
     const { shell } = await landing(
@@ -343,7 +346,8 @@ describe("the suggestions under the composer", () => {
   it("shows them all, with no More chip, when there is room", async () => {
     const { shell } = await landing(
       { hero: { belowShare: 40 }, emptyState: { suggestions: FOUR } },
-      { columns: 150, rows: 60 },
+      // Narrower than `layout.leftSidebarMinColumns`: a docked sidebar takes the dashboard away.
+      { columns: 100, rows: 60 },
       dashboard(),
     );
     const frame = shell.view.frame();
@@ -359,7 +363,7 @@ describe("the suggestions under the composer", () => {
         ui: { buttonSize: "regular" },
         emptyState: { suggestions: FOUR },
       },
-      { columns: 80, rows: 24 },
+      { columns: 80, rows: 25 },
       dashboard(),
     );
     await shell.view.user.press(shell.view.getByRole("button", { name: /More/u }));

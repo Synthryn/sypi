@@ -7,7 +7,7 @@ import { CHANGES_REVIEW_OPEN } from "../../../../../apps/sypi/src/features/chang
 import { cleanup, project } from "./fixture.ts";
 import { explorerFeature } from "../../../../../apps/sypi/src/features/explorer/index.tsx";
 import { lazyExplorer } from "../../../../../apps/sypi/src/features/explorer/lazy.ts";
-import { folder, mount as mountPanes, PROBE, script } from "../panes/harness.tsx";
+import { folder, mount as mountPanes, PROBE, script, unwrapped } from "../panes/harness.tsx";
 import { EXPLORER_OPEN, mentionOf } from "../../../../../apps/sypi/src/features/explorer/model.ts";
 
 let mounted: Awaited<ReturnType<typeof mountFeature>> | undefined;
@@ -192,7 +192,7 @@ describe("the file tree", () => {
       await t.view.user.press(t.view.getByRole("button", { name: "Open" }));
       await vi.waitFor(async () => {
         await t.settle();
-        expect(t.view.frame()).toContain("args=README.md");
+        expect(unwrapped(t.view.frame())).toContain("args=README.md");
       });
       expect(t.view.frame()).not.toContain("Attach");
     } finally {

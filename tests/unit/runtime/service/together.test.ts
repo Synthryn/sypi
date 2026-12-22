@@ -1,5 +1,6 @@
 import { confirmReadConsent } from "../../../fixtures/private-read-consent.ts";
 import { notification, object, result } from "../../../helpers/service-provider-rpc.ts";
+import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -273,7 +274,7 @@ it("a Together turn keeps its starting selection, refuses the ungranted edit and
     const tools = requests[0]?.body["tools"];
     if (!Array.isArray(tools)) throw new Error("private Together request omitted its tools");
     expect(object(object(tools[0])["function"])).not.toHaveProperty("strict");
-    const continuation = requests[1]?.body["messages"];
+    const continuation = withoutRequestContext(requests[1]?.body["messages"]);
     if (!Array.isArray(continuation)) throw new Error("Together continuation omitted history");
     expect(continuation).toHaveLength(5);
     expect(object(continuation[2])).toMatchObject({
