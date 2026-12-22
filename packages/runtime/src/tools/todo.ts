@@ -117,7 +117,8 @@ export function applyTodoOperation(
 ): TodoApplyResult {
   const phases = clone(current);
   const errors: string[] = [];
-  const targets = (): string[] => (args.task === undefined ? [...(args.items ?? [])] : [args.task]);
+  const targets = (): string[] =>
+    args.task === undefined ? [...new Set(args.items)] : [args.task];
 
   if (args.op === "init") {
     if (!args.phases?.length) errors.push("init needs phases with at least one item each");
@@ -264,6 +265,8 @@ export function todoSessionKey(identity: EventHistoryIdentity): string {
 export class TodoStore {
   readonly #directory: string;
   readonly #cache = new Map<string, readonly TodoPhase[]>();
+  /** Journals whose last line was not ended: the next snapshot must not join it. */
+  readonly #torn = new Set<string>();
 
   constructor(directory: string) {
     this.#directory = directory;
@@ -285,6 +288,7 @@ export class TodoStore {
       // No journal yet means an empty list; any other failure must not look like one.
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
+    if (journal && !journal.endsWith("\n")) this.#torn.add(sessionKey);
     for (const line of journal.split("\n")) {
       if (!line) continue;
       try {
@@ -303,9 +307,13 @@ export class TodoStore {
     if (!result.ok) return result;
     if (args.op === "view") return result;
     mkdirSync(this.#directory, { recursive: true, mode: 0o700 });
-    appendFileSync(this.#file(sessionKey), `${JSON.stringify(result.phases)}\n`, {
+    const lead = this.#torn.has(sessionKey) ? "\n" : "";
+    // A failed write may leave half a line, so the mark stays until the append returns.
+    this.#torn.add(sessionKey);
+    appendFileSync(this.#file(sessionKey), `${lead}${JSON.stringify(result.phases)}\n`, {
       mode: 0o600,
     });
+    this.#torn.delete(sessionKey);
     this.#cache.set(sessionKey, result.phases);
     return result;
   }

@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -108,6 +108,27 @@ it("a resumed session restores progress; view and refused ops are not journaled"
     expect(states(resumed.read("s"))).toEqual(["a1:done", "a2:in_progress"]);
     expect(resumed.apply("s", { op: "done", task: "a2" }).ok).toBe(true);
     expect(states(new TodoStore(directory).read("s"))).toEqual(["a1:done", "a2:done"]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("rm naming one task twice removes only that task", () => {
+  expect(states(applied(three(), { op: "rm", items: ["a1", "a1"] }))).toEqual([
+    "a2:in_progress",
+    "b1:pending",
+    "c1:pending",
+  ]);
+});
+
+it("keeps a write made after a torn last line", () => {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), "sypi-todo-")));
+  try {
+    new TodoStore(directory).apply("s", plan({ A: ["a1"] }));
+    const [name] = readdirSync(directory);
+    appendFileSync(join(directory, name as string), '[{"name":"A","ite');
+    new TodoStore(directory).apply("s", { op: "append", items: ["a2"] });
+    expect(states(new TodoStore(directory).read("s"))).toEqual(["a1:in_progress", "a2:pending"]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
