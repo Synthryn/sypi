@@ -7,12 +7,10 @@ export const record = (value: unknown): Json =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {};
 export const text = (value: unknown): string => (typeof value === "string" ? value : "");
 export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-/** The nodes of a Linear connection. */
 export const nodes = (value: unknown): unknown[] => list(record(value)["nodes"]);
 
-/** Linear's priority numbers, by the names tools and settings use. */
+/** Indexed by Linear's priority number. */
 export const PRIORITIES = ["none", "urgent", "high", "medium", "low"] as const;
-/** The Linear priority number of a name in `PRIORITIES`, -1 for any other word. */
 export const priorityIndex = (name: string): number =>
   PRIORITIES.findIndex((item) => item === name);
 const priorityName = (value: unknown): string =>

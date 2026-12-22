@@ -19,7 +19,7 @@ const HEADINGS = {
 } as const;
 
 /** Fills the marketplace list for the current tab and query; one request, nothing is installed. */
-export async function browse(effect: Effect, context: Context, config: Configuration) {
+async function browse(effect: Effect, context: Context, config: Configuration) {
   const query = context.market.query.trim();
   const mode = context.mode;
   const kind: Browse = mode === "market" ? "popular" : (mode as Browse);

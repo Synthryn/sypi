@@ -10,18 +10,14 @@ export interface Price {
 
 /** Package settings (Settings > Plugins tab > Package settings > Usage insights settings); every field is optional. */
 export interface Configuration {
-  /** Whether usage is recorded at all. */
   readonly enabled: boolean;
   /** Days of history kept; older days are dropped as new ones arrive. */
   readonly retainDays: number;
-  /** Whether days follow UTC instead of local time. */
   readonly utc: boolean;
   /** Colours of the chart pictures; the host does not tell a package its theme. */
   readonly theme: "dark" | "light";
   readonly imageWidth: number;
-  /** Models listed in the model mix and the filter. */
   readonly modelsShown: number;
-  /** Workspace-relative folder the exports are written to. */
   readonly exportFolder: string;
   /** Tokens (input and output) a day the status line's quota segment counts against; 0 shows no quota. */
   readonly dailyTokenLimit: number;

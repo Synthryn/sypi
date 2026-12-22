@@ -2,11 +2,9 @@ import type { RankSettings } from "./rank.ts";
 
 /** What the user sets under Settings → Package settings for `memory`; every field is optional. */
 export interface Settings extends RankSettings {
-  /** Inject the best-matching memories into each request. */
   readonly autoRecall: boolean;
   /** `project`: memories saved in one project are recalled only there; `profile`: everywhere. */
   readonly scope: "project" | "profile";
-  /** Most memories auto-recall injects. */
   readonly recallTopK: number;
   /** Estimated tokens (4 bytes each) the injected memories may take together. */
   readonly recallTokenBudget: number;
@@ -87,14 +85,9 @@ export const DEFAULTS: Settings = {
 const bad = (what: string): never => {
   throw new Error(`Invalid memory settings: ${what}`);
 };
-const range = (value: unknown, name: string, min: number, max: number, whole = false): number =>
-  typeof value === "number" &&
-  Number.isFinite(value) &&
-  (!whole || Number.isSafeInteger(value)) &&
-  value >= min &&
-  value <= max
-    ? value
-    : bad(`${name} must be ${whole ? "a whole number" : "a number"} from ${min} to ${max}`);
+type KeysOf<T> = {
+  [K in keyof Settings]: Settings[K] extends T ? K : never;
+}[keyof Settings];
 
 /** `null`/absent means all defaults; anything unknown or out of range is refused, never guessed. */
 export function settings(value: unknown): Settings {
@@ -104,79 +97,61 @@ export function settings(value: unknown): Settings {
   for (const key of Object.keys(input)) if (!(key in DEFAULTS)) bad(`unknown setting "${key}"`);
   const pick = <K extends keyof Settings>(key: K, read: (v: unknown) => Settings[K]) =>
     input[key] === undefined ? DEFAULTS[key] : read(input[key]);
+  const flag = (key: KeysOf<boolean>): boolean => {
+    const v = input[key];
+    if (v === undefined) return DEFAULTS[key];
+    return typeof v === "boolean" ? v : bad(`${key} must be true or false`);
+  };
+  const number = (key: KeysOf<number>, min: number, max: number, whole = false): number => {
+    const v = input[key];
+    if (v === undefined) return DEFAULTS[key];
+    return typeof v === "number" &&
+      Number.isFinite(v) &&
+      (!whole || Number.isSafeInteger(v)) &&
+      v >= min &&
+      v <= max
+      ? v
+      : bad(`${key} must be ${whole ? "a whole number" : "a number"} from ${min} to ${max}`);
+  };
   return {
-    autoRecall: pick("autoRecall", (v) =>
-      typeof v === "boolean" ? v : bad("autoRecall must be true or false"),
-    ),
+    autoRecall: flag("autoRecall"),
     scope: pick("scope", (v) =>
       v === "project" || v === "profile" ? v : bad('scope must be "project" or "profile"'),
     ),
-    recallTopK: pick("recallTopK", (v) => range(v, "recallTopK", 1, 8, true)),
-    recallTokenBudget: pick("recallTokenBudget", (v) =>
-      range(v, "recallTokenBudget", 50, 1800, true),
-    ),
-    recallContextMessages: pick("recallContextMessages", (v) =>
-      range(v, "recallContextMessages", 1, 10, true),
-    ),
-    recallQueryChars: pick("recallQueryChars", (v) =>
-      range(v, "recallQueryChars", 100, 4000, true),
-    ),
-    recallMinCoverage: pick("recallMinCoverage", (v) => range(v, "recallMinCoverage", 0, 1)),
-    recencyWeight: pick("recencyWeight", (v) => range(v, "recencyWeight", 0, 5)),
-    recencyHalfLifeDays: pick("recencyHalfLifeDays", (v) =>
-      range(v, "recencyHalfLifeDays", 1, 3650),
-    ),
-    pinBoost: pick("pinBoost", (v) => range(v, "pinBoost", 0, 5)),
-    autoLearn: pick("autoLearn", (v) =>
-      typeof v === "boolean" ? v : bad("autoLearn must be true or false"),
-    ),
-    reviewMined: pick("reviewMined", (v) =>
-      typeof v === "boolean" ? v : bad("reviewMined must be true or false"),
-    ),
-    autoRetain: pick("autoRetain", (v) =>
-      typeof v === "boolean" ? v : bad("autoRetain must be true or false"),
-    ),
-    autoRetainEvery: pick("autoRetainEvery", (v) => range(v, "autoRetainEvery", 1, 20, true)),
-    autoRetainMax: pick("autoRetainMax", (v) => range(v, "autoRetainMax", 1, 64, true)),
-    autoSummarize: pick("autoSummarize", (v) =>
-      typeof v === "boolean" ? v : bad("autoSummarize must be true or false"),
-    ),
-    autoSummarizeMax: pick("autoSummarizeMax", (v) => range(v, "autoSummarizeMax", 1, 8, true)),
-    projectSummary: pick("projectSummary", (v) =>
-      typeof v === "boolean" ? v : bad("projectSummary must be true or false"),
-    ),
-    projectSummaryBudget: pick("projectSummaryBudget", (v) =>
-      range(v, "projectSummaryBudget", 50, 1800, true),
-    ),
-    projectPlaybooks: pick("projectPlaybooks", (v) =>
-      typeof v === "boolean" ? v : bad("projectPlaybooks must be true or false"),
-    ),
+    recallTopK: number("recallTopK", 1, 8, true),
+    recallTokenBudget: number("recallTokenBudget", 50, 1800, true),
+    recallContextMessages: number("recallContextMessages", 1, 10, true),
+    recallQueryChars: number("recallQueryChars", 100, 4000, true),
+    recallMinCoverage: number("recallMinCoverage", 0, 1),
+    recencyWeight: number("recencyWeight", 0, 5),
+    recencyHalfLifeDays: number("recencyHalfLifeDays", 1, 3650),
+    pinBoost: number("pinBoost", 0, 5),
+    autoLearn: flag("autoLearn"),
+    reviewMined: flag("reviewMined"),
+    autoRetain: flag("autoRetain"),
+    autoRetainEvery: number("autoRetainEvery", 1, 20, true),
+    autoRetainMax: number("autoRetainMax", 1, 64, true),
+    autoSummarize: flag("autoSummarize"),
+    autoSummarizeMax: number("autoSummarizeMax", 1, 8, true),
+    projectSummary: flag("projectSummary"),
+    projectSummaryBudget: number("projectSummaryBudget", 50, 1800, true),
+    projectPlaybooks: flag("projectPlaybooks"),
     reflectRole: pick("reflectRole", (v) =>
       typeof v === "string" && /^[A-Za-z0-9._-]{1,64}$/u.test(v)
         ? v
         : bad("reflectRole must be a role id"),
     ),
-    reflectMaxMemories: pick("reflectMaxMemories", (v) =>
-      range(v, "reflectMaxMemories", 2, 24, true),
-    ),
-    semantic: pick("semantic", (v) =>
-      typeof v === "boolean" ? v : bad("semantic must be true or false"),
-    ),
+    reflectMaxMemories: number("reflectMaxMemories", 2, 24, true),
+    semantic: flag("semantic"),
     // A cleared text field in the settings form means the default.
     semanticUrl: pick("semanticUrl", (v) => {
       if (v === "") return DEFAULTS.semanticUrl;
-      try {
-        const url = typeof v === "string" ? new URL(v) : undefined;
-        if (
-          url &&
-          (url.protocol === "http:" || url.protocol === "https:") &&
-          (v as string).length <= 512
-        )
-          return v as string;
-      } catch {
-        // falls through to the refusal below
-      }
-      return bad("semanticUrl must be an http or https URL");
+      return typeof v === "string" &&
+        v.length <= 512 &&
+        URL.canParse(v) &&
+        /^https?:$/u.test(new URL(v).protocol)
+        ? v
+        : bad("semanticUrl must be an http or https URL");
     }),
     semanticModel: pick("semanticModel", (v) =>
       v === ""
@@ -185,12 +160,8 @@ export function settings(value: unknown): Settings {
           ? v.trim()
           : bad("semanticModel must name a model"),
     ),
-    semanticAllowRemote: pick("semanticAllowRemote", (v) =>
-      typeof v === "boolean" ? v : bad("semanticAllowRemote must be true or false"),
-    ),
-    semanticWeight: pick("semanticWeight", (v) => range(v, "semanticWeight", 0, 1)),
-    semanticMinSimilarity: pick("semanticMinSimilarity", (v) =>
-      range(v, "semanticMinSimilarity", 0, 1),
-    ),
+    semanticAllowRemote: flag("semanticAllowRemote"),
+    semanticWeight: number("semanticWeight", 0, 1),
+    semanticMinSimilarity: number("semanticMinSimilarity", 0, 1),
   };
 }

@@ -1,4 +1,6 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { app, cleanup, fixture } from "./helpers.ts";
 
@@ -203,14 +205,18 @@ describe("the overrides file", () => {
 
   it("does not read a file that links out of the workspace", async () => {
     const box = app(undefined, {});
-    mkdirSync(`${box.root}/.sypi`);
-    box.write({ "../outside.json": "{}" });
-    const { symlinkSync } = await import("node:fs");
-    symlinkSync(`${box.root}/../outside.json`, `${box.root}/${file}`);
-    await box.tool("mock.start");
-    await box.call("/v1/pets");
-    await box.command();
-    expect(JSON.stringify(box.panels.at(-1)?.children)).toContain("outside the workspace");
+    const outside = mkdtempSync(join(tmpdir(), "sypi-api-mock-outside-"));
+    try {
+      writeFileSync(join(outside, "api-mock.json"), "{}");
+      mkdirSync(`${box.root}/.sypi`);
+      symlinkSync(join(outside, "api-mock.json"), `${box.root}/${file}`);
+      await box.tool("mock.start");
+      await box.call("/v1/pets");
+      await box.command();
+      expect(JSON.stringify(box.panels.at(-1)?.children)).toContain("outside the workspace");
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });
 

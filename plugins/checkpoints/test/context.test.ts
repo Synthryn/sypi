@@ -39,17 +39,15 @@ it("collapses the exploration into the report once rewound, and keeps the notice
     status: "replaced",
     value: { instructions: [expect.stringContaining("find the bug")] },
   });
-  // Nothing to collapse until rewound.
   expect(await ask("message.before_request", messages(6))).toEqual({ status: "unchanged" });
 
   await runTool("context-rewind", { report: "it is in parse()" }, "s", context, noHandoff);
   expect(await ask("model.before_request", [])).toEqual({ status: "unchanged" });
-  // The next request still carries the exploration, then the rewind turn: the run ends there.
+  // The next request still carries the exploration and the rewind turn.
   expect(await ask("message.before_request", messages(7))).toEqual({
     status: "collapsed",
     value: [{ after: "2", before: "6", report: expect.stringContaining("it is in parse()") }],
   });
-  // And it keeps doing so on every later request.
   expect(await ask("message.before_request", messages(9))).toMatchObject({
     status: "collapsed",
     value: [{ after: "2", before: "6" }],

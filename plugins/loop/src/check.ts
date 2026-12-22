@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 
 export interface Verdict {
-  /** True only when the program ran and exited 0. */
   readonly passed: boolean;
   readonly reason: string;
 }
@@ -33,7 +32,6 @@ export const runCheck: Check = (argv, cwd, timeoutMs, signal) => {
   const { promise, resolve } = Promise.withResolvers<Verdict>();
   const [program = "", ...rest] = argv;
   const env = childEnv();
-  // The first verdict wins; resolving an already settled promise changes nothing.
   const done = (verdict: Verdict) => {
     clearTimeout(timer);
     resolve(verdict);

@@ -40,7 +40,6 @@ it("runs a check-in when its wake is due, not before, and records a quiet one wi
   expect(t.prompts[0]).toContain("reply with exactly HEARTBEAT_OK");
   expect(t.notices).toEqual([]);
   expect(t.texts()).toContain("Last: Quiet today 10:30");
-  // The next wake is one interval after this check-in.
   expect(t.wake()).toBe(NOW + 60 * MIN);
   expect(t.store.read().history).toHaveLength(1);
 });
@@ -166,7 +165,6 @@ it("finds the checklist by the setting, the panel's path, or the data folder", a
   await panel.run("now");
   expect(panel.prompts[0]).toContain("- my list");
   expect(panel.texts()).toContain(`Checklist: ${join(panel.workspace, "mine.md")}`);
-  // The panel's own field: type, then Save path.
   expect(await panel.run("path")).toBe("Using the checklist file from the settings.");
   const fallback = app(NOW, { checklist: null });
   mkdirSync(fallback.store.dir, { recursive: true });

@@ -32,7 +32,6 @@ const templates: Record<NotificationKind, readonly [string, string]> = {
   "session.detached": ["Session detached", "A client detached from the session."],
 };
 
-// Data projection only: validated identity and caller-supplied revocation are not authority.
 export function projectNotificationPolicy(
   sourceInput: NotificationSource,
   policyInput: NotificationPolicy,

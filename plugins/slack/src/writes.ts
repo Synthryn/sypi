@@ -36,7 +36,6 @@ export async function describePost(args: Args, api: Slack, config: Configuration
   if (thread !== undefined && !THREAD.test(thread))
     throw new SlackError("thread_ts is a Slack timestamp such as 1700000000.000100");
   const channel = await api.resolve(str(args, "channel") ?? "", config.channelTypes);
-  // The token and form separators come on top of the text; the host takes 16 KiB.
   if (
     encodedLength({ channel: channel.id, text, ...(thread ? { thread_ts: thread } : {}) }) >
     MAX_FORM

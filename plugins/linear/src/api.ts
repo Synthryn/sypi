@@ -63,6 +63,16 @@ export interface Page<T> {
 }
 type Variables = Record<string, unknown>;
 
+const page = <T>(connection: unknown, map: (value: unknown) => T, truncated: boolean): Page<T> => ({
+  items: nodes(connection).map(map),
+  more: record(record(connection)["pageInfo"])["hasNextPage"] === true,
+  truncated,
+});
+const issuePage = (connection: unknown, truncated: boolean): Page<Issue> => {
+  const found = page(connection, issue, truncated);
+  return { ...found, items: found.items.filter((entry) => entry.identifier !== "") };
+};
+
 /** The issue fields a list needs; descriptions and comments are left to a single-issue read. */
 const ISSUE =
   "id identifier title url priority updatedAt dueDate state { id name type } assignee { id name displayName email } labels(first: 8) { nodes { id name } } team { id key } project { name } cycle { number name }";
@@ -82,7 +92,6 @@ export class Linear {
     return found;
   }
 
-  /** Runs one GraphQL document; returns its `data` and whether the response was cut short. */
   async gql(
     query: string,
     variables: Variables = {},
@@ -133,17 +142,9 @@ export class Linear {
         filter: { assignee: { isMe: { eq: true } }, state: { type: { in: types } } },
       },
     );
-    const raw = record(data["issues"]);
-    return {
-      items: nodes(raw)
-        .map(issue)
-        .filter((entry) => entry.identifier !== ""),
-      more: record(raw["pageInfo"])["hasNextPage"] === true,
-      truncated,
-    };
+    return issuePage(data["issues"], truncated);
   }
 
-  /** The key's own user, for "me". */
   me(): Promise<Person> {
     return this.once("me", async () =>
       person(record((await this.gql("{ viewer { id name displayName email } }")).data)["viewer"]),
@@ -200,12 +201,7 @@ export class Linear {
       "query($id: String!, $filter: CycleFilter) { team(id: $id) { cycles(first: 20, filter: $filter) { nodes { id number name startsAt endsAt isActive } pageInfo { hasNextPage } } } }",
       { id: teamId, ...(filter ? { filter } : {}) },
     );
-    const raw = record(record(data["team"])["cycles"]);
-    return {
-      items: nodes(raw).map(cycle),
-      more: record(raw["pageInfo"])["hasNextPage"] === true,
-      truncated,
-    };
+    return page(record(data["team"])["cycles"], cycle, truncated);
   }
   async projects(teamId: string | undefined): Promise<Page<Project>> {
     const fields = "nodes { id name state targetDate } pageInfo { hasNextPage }";
@@ -215,43 +211,22 @@ export class Linear {
           { id: teamId },
         )
       : await this.gql(`{ projects(first: 50) { ${fields} } }`);
-    const raw = record(teamId ? record(data["team"])["projects"] : data["projects"]);
-    return {
-      items: nodes(raw).map(project),
-      more: record(raw["pageInfo"])["hasNextPage"] === true,
-      truncated,
-    };
+    return page(teamId ? record(data["team"])["projects"] : data["projects"], project, truncated);
   }
-  /** Issues matching a filter object (see Linear's IssueFilter), newest change first. */
   async issues(filter: Record<string, unknown>, first: number): Promise<Page<Issue>> {
     const { data, truncated } = await this.gql(
       `query($filter: IssueFilter, $first: Int) { issues(filter: $filter, first: $first, orderBy: updatedAt) { nodes { ${ISSUE} } pageInfo { hasNextPage } } }`,
       { filter, first },
     );
-    const raw = record(data["issues"]);
-    return {
-      items: nodes(raw)
-        .map(issue)
-        .filter((entry) => entry.identifier !== ""),
-      more: record(raw["pageInfo"])["hasNextPage"] === true,
-      truncated,
-    };
+    return issuePage(data["issues"], truncated);
   }
   async search(term: string, filter: Record<string, unknown>, first: number): Promise<Page<Issue>> {
     const { data, truncated } = await this.gql(
       `query($term: String!, $filter: IssueFilter, $first: Int) { searchIssues(term: $term, filter: $filter, first: $first) { nodes { ${ISSUE} } pageInfo { hasNextPage } } }`,
       { term, filter, first },
     );
-    const raw = record(data["searchIssues"]);
-    return {
-      items: nodes(raw)
-        .map(issue)
-        .filter((entry) => entry.identifier !== ""),
-      more: record(raw["pageInfo"])["hasNextPage"] === true,
-      truncated,
-    };
+    return issuePage(data["searchIssues"], truncated);
   }
-  /** One issue by identifier (ENG-123) with its description and newest comments. */
   async issue(
     identifier: string,
     commentsShown: number,
@@ -274,7 +249,6 @@ export class Linear {
     };
   }
 
-  /** The team a call means: a key or a name, case-insensitively. */
   async resolveTeam(ref: string): Promise<Team> {
     const all = await this.teams();
     const wanted = ref.trim().toLowerCase();
@@ -316,7 +290,6 @@ export class Linear {
       return found;
     });
   }
-  /** A person by `me`, name or email; Linear issues have a single assignee. */
   async resolveAssignee(teamId: string, ref: string): Promise<Person> {
     const wanted = ref.trim().toLowerCase();
     if (wanted === "me") return this.me();
@@ -344,7 +317,6 @@ export class Linear {
     return found;
   }
 
-  /** Sends a mutation to the already-approved endpoint; returns its payload (`success` is checked). */
   async mutate(query: string, variables: Variables, field: string) {
     const { data } = await this.gql(query, variables, true);
     const payload = record(data[field]);

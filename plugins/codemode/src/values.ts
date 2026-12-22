@@ -82,7 +82,6 @@ export class Closure {
 interface Binding {
   value: Value;
   mutable: boolean;
-  ready: boolean;
 }
 export class Scope {
   readonly vars = new Map<string, Binding>();
@@ -90,8 +89,8 @@ export class Scope {
   constructor(parent?: Scope) {
     this.parent = parent;
   }
-  declare(name: string, value: Value, mutable: boolean, ready = true): void {
-    this.vars.set(name, { value, mutable, ready });
+  declare(name: string, value: Value, mutable: boolean): void {
+    this.vars.set(name, { value, mutable });
   }
   lookup(name: string): Binding | undefined {
     return this.vars.get(name) ?? this.parent?.lookup(name);
@@ -221,7 +220,7 @@ export const toNum = (value: Value): number =>
       : Number(value);
 
 const MAX_STRING = 4_000_000;
-export const MAX_ITEMS = 1_000_000;
+const MAX_ITEMS = 1_000_000;
 export function checkString(text: string): string {
   if (text.length > MAX_STRING)
     throw new Fatal("limit", `A string grew past ${MAX_STRING} characters`);
@@ -231,4 +230,3 @@ export function checkItems(count: number): number {
   if (!(count <= MAX_ITEMS)) throw new Fatal("limit", `A list grew past ${MAX_ITEMS} items`);
   return count;
 }
-export const truthy = (value: Value): boolean => !!value;

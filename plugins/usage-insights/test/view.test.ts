@@ -74,7 +74,7 @@ it("/insights shows filters, a headline, four chart pictures that exist, cards a
   expect(text).toContain("5.3k in, 850 out");
   expect(text).toContain("Cache: 38% of input read");
   expect(text).toContain("1 ok, 1 failed, 0 refused");
-  expect(text).toContain("2 asked".replace("2", "1"));
+  expect(text).toContain("1 asked");
   expect(text).toContain("Answered in 5.0 s");
   expect(text).toContain("1 file touched, 9 lines written");
   expect(text).toContain("Speed: 2.0 s a request");

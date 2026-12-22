@@ -6,13 +6,12 @@ import { join } from "node:path";
 const NAME = /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u;
 export const isSkillName = (value: unknown): value is string =>
   typeof value === "string" &&
-  Array.from(value).length >= 1 &&
   Array.from(value).length <= 64 &&
   value === value.toLowerCase() &&
   NAME.test(value);
 
 export const MAX_FILES = 64;
-export const MAX_FILE_BYTES = 256 * 1024;
+const MAX_FILE_BYTES = 256 * 1024;
 const MAX_PACKAGE_BYTES = 1024 * 1024;
 const MAX_DEPTH = 3;
 const MAX_SKILLS = 200;

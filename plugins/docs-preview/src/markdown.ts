@@ -1,4 +1,4 @@
-import { refKey, scanInline, type Link, type Refs } from "./inline.ts";
+import { MARKS, refKey, scanInline, type Link, type Refs } from "./inline.ts";
 
 /** A link with the line of the document it stands on (from 1). */
 export interface Found extends Link {
@@ -71,13 +71,13 @@ const MAX_COLUMNS = 8;
 
 const slugOf = (plain: string) =>
   plain
-    .replace(/\uE000\d+\uE000/gu, "")
+    .replace(MARKS, "")
     .trim()
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\p{M}\s_-]/gu, "")
     .replace(/\s/gu, "-");
 
-export const plainOf = (value: Rich) => value.plain.replace(/\uE000\d+\uE000/gu, "");
+export const plainOf = (value: Rich) => value.plain.replace(MARKS, "");
 
 function rich(text: string, line: number, refs: Refs): Rich {
   const found = scanInline(text, refs);
@@ -351,7 +351,6 @@ export function parseDoc(source: string): Doc {
   return { blocks, headings, anchors, lines: total };
 }
 
-/** Every link of a block, in reading order. */
 export function linksOf(block: Block): readonly Found[] {
   switch (block.kind) {
     case "heading":

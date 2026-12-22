@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   cloneUrl,
@@ -9,10 +7,7 @@ import {
   parsePackage,
   searchPath,
 } from "../src/market.ts";
-
-/** Responses recorded from the live index (skills.sh) on 2026-11-29, trimmed to a few entries. */
-export const fixture = (name: string) =>
-  readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
+import { fixture } from "./harness.ts";
 
 describe("the public skills index format", () => {
   it("reads a search response", () => {

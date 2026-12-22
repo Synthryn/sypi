@@ -24,6 +24,11 @@ export interface Collected {
 const MAX_FILES = 200;
 const MAX_NEW_FILE = 200_000;
 
+const cutDiff = (diff: string, limit: number) =>
+  Buffer.byteLength(diff) > limit
+    ? `${Buffer.from(diff).subarray(0, limit).toString("utf8")}\n… (diff cut)\n`
+    : diff;
+
 /** The per-file chunks of a combined unified diff. */
 export function splitDiff(
   text: string,
@@ -46,12 +51,9 @@ export function splitDiff(
       skipped.push({ path, why: "no content change (mode or rename only)" });
       continue;
     }
-    const cut = Buffer.byteLength(chunk) > limit;
     files.push({
       path,
-      diff: cut
-        ? `${Buffer.from(chunk).subarray(0, limit).toString("utf8")}\n… (diff cut)\n`
-        : chunk,
+      diff: cutDiff(chunk, limit),
       deleted: after !== null && after[1] === undefined,
     });
   }
@@ -59,7 +61,7 @@ export function splitDiff(
 }
 
 /** A whole file as an all-added diff, for files git does not track or that were named for review. */
-export function wholeFile(workspace: string, path: string, limit: number): ChangedFile | string {
+function wholeFile(workspace: string, path: string, limit: number): ChangedFile | string {
   const full = resolve(workspace, path);
   const info = lstatSync(full, { throwIfNoEntry: false });
   if (!info?.isFile()) return "not a regular file";
@@ -69,17 +71,10 @@ export function wholeFile(workspace: string, path: string, limit: number): Chang
   const lines = content.toString("utf8").replace(/\n$/u, "").split("\n");
   const body = lines.map((line) => `+${line}`).join("\n");
   const diff = `diff --git a/${path} b/${path}\nnew file mode 100644\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1,${lines.length} @@\n${body}\n`;
-  return {
-    path,
-    diff:
-      Buffer.byteLength(diff) > limit
-        ? `${Buffer.from(diff).subarray(0, limit).toString("utf8")}\n… (diff cut)\n`
-        : diff,
-    deleted: false,
-  };
+  return { path, diff: cutDiff(diff, limit), deleted: false };
 }
 
-const lines = (out: string) => out.split("\n").filter((line) => line !== "");
+const nonEmptyLines = (out: string) => out.split("\n").filter((line) => line !== "");
 
 /** The workspace-relative path when `arg` names an existing file or folder inside it. */
 function insideWorkspace(workspace: string, arg: string): string | undefined {
@@ -188,12 +183,12 @@ export async function collect(
       "--exclude-standard",
       ...(path === undefined ? [] : ["--", path]),
     ]);
-    extra.push(...lines(others.stdout));
+    extra.push(...nonEmptyLines(others.stdout));
   }
   // A named file with no changes is reviewed whole.
   if (path !== undefined && files.length === 0 && skipped.length === 0) {
     const tracked = await run(workspace, ["ls-files", "--", path]);
-    extra.push(...lines(tracked.stdout));
+    extra.push(...nonEmptyLines(tracked.stdout));
   }
   for (const name of extra.slice(0, MAX_FILES)) {
     if (seen.has(name)) continue;

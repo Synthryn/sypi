@@ -47,7 +47,6 @@ export interface Span {
   readonly links?: readonly { readonly traceId: string; readonly spanId: string }[];
   /** Whether the work failed: the span's status is ERROR (no message is ever attached). */
   readonly error?: boolean;
-  /** Whether the work succeeded (status OK). */
   readonly ok?: boolean;
 }
 
@@ -71,7 +70,6 @@ export interface Resource {
 }
 export const resourceOf = (attrs: Attrs): Resource => ({ attributes: attributes(attrs) });
 
-/** A traces export of already-encoded spans. */
 export const tracesBody = (resource: Resource, spans: readonly string[]): string =>
   `{"resourceSpans":[{"resource":${JSON.stringify(resource)},"scopeSpans":[{"scope":{"name":"sypi"},"spans":[${spans.join(",")}]}]}]}`;
 
@@ -84,7 +82,6 @@ export interface Series {
   readonly value: number;
 }
 
-/** A metrics export of monotonic cumulative sums, one metric per name. */
 export function metricsBody(
   resource: Resource,
   startMs: number,

@@ -61,7 +61,7 @@ export interface Page<T> {
   readonly truncated: boolean;
 }
 const USER_ID = /^[UW][A-Z0-9]{6,}$/u;
-const SNOWFLAKE = /^[CGD][A-Z0-9]{8,}$/u;
+const CHANNEL_ID = /^[CGD][A-Z0-9]{8,}$/u;
 
 export class Slack {
   private readonly memo = new Map<string, Promise<unknown>>();
@@ -170,7 +170,7 @@ export class Slack {
   async resolve(ref: string, types: readonly string[]): Promise<Channel> {
     const wanted = ref.trim().replace(/^#/u, "");
     const mine = (await this.channels(types)).items;
-    if (SNOWFLAKE.test(wanted)) {
+    if (CHANNEL_ID.test(wanted)) {
       const known = mine.find((entry) => entry.id === wanted);
       if (known) return known;
       const info = await this.call("conversations.info", { channel: wanted }).then(
@@ -197,7 +197,7 @@ export class Slack {
 
   /** Display names of user ids; an id that cannot be looked up (no users:read scope) stays as it is. */
   async names(ids: readonly string[]): Promise<Map<string, string>> {
-    for (const id of new Set(ids).values()) {
+    for (const id of new Set(ids)) {
       // A bot or an app is named in the message itself; only user ids are looked up.
       if (!USER_ID.test(id) || this.users.has(id) || this.namesFailed || this.users.size >= 200)
         continue;

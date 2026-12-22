@@ -1,14 +1,8 @@
-/** Package settings: where the tours live and how the panel draws a step. */
 export interface Configuration {
-  /** The workspace folder holding the tour files. */
   readonly toursFolder: string;
-  /** Most code lines one step shows. */
   readonly excerptLines: number;
-  /** Lines shown above and below the highlighted range. */
   readonly contextLines: number;
-  /** Shows the row of progress dots. */
   readonly showDots: boolean;
-  /** Shows the progress bar where the client draws one. */
   readonly showProgress: boolean;
   readonly nextLabel: string;
   readonly backLabel: string;

@@ -50,36 +50,36 @@ it("choosing a container shows its details; Logs shows the end of its log", asyn
 });
 
 it("a change button shows the exact command and waits for Confirm; Cancel runs nothing", async () => {
-  const project1 = project();
-  const box = app(project1);
+  const engine = project();
+  const box = app(engine);
   await box.command();
   await box.press("select:aaaaaaaaaaaa");
   await box.press("stop:aaaaaaaaaaaa");
   expect(box.code()[0]).toMatch(/^docker stop web$/u);
-  expect(project1.changes()).toEqual([]);
+  expect(engine.changes()).toEqual([]);
   await box.press("cancel");
-  expect(project1.changes()).toEqual([]);
+  expect(engine.changes()).toEqual([]);
   expect(box.texts()).toContain("Cancelled.");
   await box.press("stop:aaaaaaaaaaaa");
   await box.press("confirm");
-  expect(project1.changes()).toEqual(["stop|web|"]);
+  expect(engine.changes()).toEqual(["stop|web|"]);
   expect(box.texts().join("\n")).toContain("stop web: done.");
 });
 
-it("confirmPanelActions off runs the press directly,", async () => {
-  const project1 = project();
-  const box = app(project1, { confirmPanelActions: false });
+it("confirmPanelActions off runs the press directly", async () => {
+  const engine = project();
+  const box = app(engine, { confirmPanelActions: false });
   await box.command();
   await box.press("select:cccccccccccc");
   await box.press("start:cccccccccccc");
-  expect(project1.changes()).toEqual(["start|old|"]);
+  expect(engine.changes()).toEqual(["start|old|"]);
   await box.press("rm:cccccccccccc");
-  expect(project1.changes()).toEqual(["start|old|", "rm|old|"]);
+  expect(engine.changes()).toEqual(["start|old|", "rm|old|"]);
 });
 
 it("the other tabs list images, volumes, networks and compose with Up, Restart and Down", async () => {
-  const project1 = project();
-  const box = app(project1);
+  const engine = project();
+  const box = app(engine);
   await box.command("images");
   expect(box.tableRows()).toEqual([["nginx:1.27", "sha256abc", "187MB", "2 weeks ago"]]);
   await box.press("tab:compose");
@@ -91,7 +91,7 @@ it("the other tabs list images, volumes, networks and compose with Up, Restart a
   expect(box.code()[0]).toBe("docker compose -f compose.yaml down");
   await box.press("tab:networks");
   expect(box.tableRows()[0]?.[0]).toBe("bridge");
-  expect(project1.changes().some((line) => line.includes("down"))).toBe(false);
+  expect(engine.changes().some((line) => line.includes("down"))).toBe(false);
 });
 
 it("a missing client shows why instead of an empty panel", async () => {
@@ -123,14 +123,14 @@ it("the status segment shows the running count, toned while a container is unhea
 });
 
 it("the status segment is polled no more often than statusPollSeconds and hidden when off", async () => {
-  const project1 = project();
-  const box = app(project1, { statusSegment: true, statusPollSeconds: 30 });
+  const engine = project();
+  const box = app(engine, { statusSegment: true, statusPollSeconds: 30 });
   await box.hook();
   await box.hook();
-  expect(project1.calls().filter((line) => line.startsWith("ps|"))).toHaveLength(1);
+  expect(engine.calls().filter((line) => line.startsWith("ps|"))).toHaveLength(1);
   box.advance(31_000);
   await box.hook();
-  expect(project1.calls().filter((line) => line.startsWith("ps|"))).toHaveLength(2);
+  expect(engine.calls().filter((line) => line.startsWith("ps|"))).toHaveLength(2);
   const off = app(project());
   await off.hook();
   expect(off.statuses).toEqual([]);

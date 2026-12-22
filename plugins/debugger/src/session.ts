@@ -105,7 +105,6 @@ function dial(child: ChildProcess, ms = 10000): Promise<Socket> {
 const str = (value: unknown, fallback = "") => (typeof value === "string" ? value : fallback);
 const num = (value: unknown, fallback = 0) => (typeof value === "number" ? value : fallback);
 
-/** One debugging session of a SyPi session: the breakpoints it keeps and the program it runs. */
 export class DebugSession {
   state: State = "idle";
   stop: Stop | undefined;
@@ -444,8 +443,7 @@ export class DebugSession {
 
   async syncExceptions() {
     if (!this.client || !this.live) return;
-    const filters =
-      this.exceptions === "all" ? ["all"] : this.exceptions === "uncaught" ? ["uncaught"] : [];
+    const filters = this.exceptions === "none" ? [] : [this.exceptions];
     const offered = (this.capabilities["exceptionBreakpointFilters"] ?? []) as { filter: string }[];
     await this.client.request("setExceptionBreakpoints", {
       filters: filters.filter((filter) => offered.some((entry) => entry.filter === filter)),
@@ -536,7 +534,10 @@ export class DebugSession {
     };
   }
 
-  /** Ends the run: the adapter detaches or stops the program, then goes away. Returns whether a run was live. `terminate` also takes down a program that was attached to. */
+  /**
+   * Ends the run: the adapter detaches or stops the program, then goes away. Returns whether a run
+   * was live. `terminate` also takes down a program that was attached to.
+   */
   async end(terminate = this.mode === "launch"): Promise<boolean> {
     const client = this.client;
     const was = this.live;

@@ -10,7 +10,7 @@ import {
   type Args,
   type Card,
 } from "./card.ts";
-import { locate, run, type Wanted } from "./cli.ts";
+import { locate, NOUN, run, type Wanted } from "./cli.ts";
 import { isAllowed, isRead, parse } from "./command.ts";
 import {
   ACCOUNT,
@@ -33,7 +33,6 @@ export interface Call {
 const TARGET_KEYS = ["provider", "account", "region"];
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9_.:@/-]{0,255}$/u;
 
-/** The providers whose clients are installed. */
 export const detected = (config: Configuration): Provider[] =>
   PROVIDERS.filter((provider) => locate(config, provider) !== undefined);
 
@@ -57,7 +56,6 @@ const wanted = (args: Args): Wanted => ({
   region: text(args, "region", REGION, "a region such as eu-west-1"),
 });
 
-const NOUN = { aws: "profile", gcloud: "project", az: "subscription" } as const;
 /** Where a result came from: the provider, the account as the client names it, the region. */
 export const via = (target: Target) => [
   { key: "provider", value: target.where.provider },
@@ -157,7 +155,6 @@ export async function items(call: Call, provider: Provider, kind: Kind, args: Ar
   return { target, shape, found: shape.items(JSON.parse(ran.stdout || "null")) };
 }
 
-/** cloud.list */
 export async function list(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, [...TARGET_KEYS, "kind", "limit"]);
   const provider = providerOf(call.config, args["provider"]);
@@ -173,7 +170,6 @@ export async function list(call: Call, input: unknown): Promise<Card> {
   );
 }
 
-/** cloud.describe */
 export async function describe(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, [...TARGET_KEYS, "kind", "name"]);
   const provider = providerOf(call.config, args["provider"]);
@@ -194,7 +190,6 @@ export async function describe(call: Call, input: unknown): Promise<Card> {
   );
 }
 
-/** cloud.logs */
 export async function logs(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, [...TARGET_KEYS, "service", "since", "tail"]);
   const { config } = call;

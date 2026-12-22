@@ -16,7 +16,6 @@ export interface Change {
   readonly attributes: readonly Attribute[];
 }
 export type Counts = Readonly<Record<Action, number>>;
-/** A plan read for a person: what changes, and how. */
 export interface Review {
   readonly changes: readonly Change[];
   readonly counts: Counts;
@@ -28,7 +27,6 @@ const UNKNOWN = "(known after apply)";
 const MASKED = "(hidden)";
 
 interface Cell {
-  /** What a person reads. */
   readonly shown: string;
   /** What decides whether two cells differ: sensitive values still count as changes. */
   readonly raw: string;
@@ -217,7 +215,7 @@ export function review(json: string, config: Configuration): Review {
       attributes,
     });
   }
-  return { changes, counts, outputs: outputs };
+  return { changes, counts, outputs };
 }
 
 export const total = (counts: Counts): number =>

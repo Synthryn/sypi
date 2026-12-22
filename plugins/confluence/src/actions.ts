@@ -7,7 +7,6 @@ import { searchPages } from "./tools.ts";
 
 const GONE = "That action is no longer available.";
 
-/** `/confluence new <title>`, or the panel's New page: a draft in the package's space, if it names one. */
 export function startCreate(session: Session, config: Configuration, title: string) {
   session.compose = {
     mode: "create",
@@ -19,7 +18,6 @@ export function startCreate(session: Session, config: Configuration, title: stri
   session.notice = "";
 }
 
-/** Text the client read from the selection or clipboard joins the draft's content. */
 export function addToDraft(session: Session, more: string) {
   const draft = session.compose;
   if (!draft) return;
@@ -31,7 +29,6 @@ export function addToDraft(session: Session, more: string) {
   draft.body = next;
 }
 
-/** A field the person typed in: the search words, the draft. */
 export function typed(session: Session, nodeId: string, text: string) {
   const draft = session.compose;
   if (nodeId === "q") session.query = fit(text, 400);
@@ -43,7 +40,6 @@ export function typed(session: Session, nodeId: string, text: string) {
   } else throw new ConfluenceError(GONE);
 }
 
-/** Lists pages for the words typed, in the narrowed space if there is one. */
 export async function runSearch(
   session: Session,
   api: Confluence,
@@ -57,7 +53,6 @@ export async function runSearch(
   session.notice = "";
 }
 
-/** A button that moves around the panel (search, spaces, open, page parts, drafts). */
 export async function navigate(
   open: (doc: PageDoc) => void,
   session: Session,

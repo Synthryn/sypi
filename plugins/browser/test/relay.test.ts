@@ -149,7 +149,7 @@ it("round-trips requests with a fake extension and a newer connection replaces t
   expect(seen.length).toBe(1);
 });
 
-it("frames: masked, fragmented, split across chunks, large, and refuses unmasked and oversized input", () => {
+it("reads masked, fragmented, split and large frames, and refuses unmasked or oversized input", () => {
   const text = "héllo ".repeat(30000);
   const reader = new FrameReader(true);
   const wire = encodeFrame(text, 1, true);
@@ -171,9 +171,7 @@ it("frames: masked, fragmented, split across chunks, large, and refuses unmasked
 
 it("grants a Chrome tab only for an allowlisted origin; others are refused without a prompt", async () => {
   const { relay, token, port } = await started();
-  const ext = fakeExtension(
-    (await connect(port, [PROTOCOL, token], { Origin: EXT })).socket as Socket,
-  );
+  fakeExtension((await connect(port, [PROTOCOL, token], { Origin: EXT })).socket as Socket);
   const link = new RelayLink(relay);
   const consumer = (allowed: string[]) =>
     new BrowserConsumer(
@@ -196,5 +194,4 @@ it("grants a Chrome tab only for an allowlisted origin; others are refused witho
     .invoke("o", "browser.tabs", { action: "attach", tab: "c7" })
     .catch(() => undefined);
   expect(link.mayAttach("c7")).toBe(true);
-  expect(ext).toBeDefined();
 });

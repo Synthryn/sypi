@@ -257,15 +257,7 @@ describe("choosing how to reach GitHub", () => {
     const h = harness({ settings: { ...TOKEN_SETTINGS, auth: "auto" } });
     await call(h, "github.pr.list", {});
     expect(h.sent).toEqual([]);
-    expect(
-      h
-        .ghCalls()
-        .some(
-          (entry) =>
-            entry.endpoint?.includes("/pulls?") ||
-            entry.endpoint?.startsWith("repos/acme/app/pulls?"),
-        ),
-    ).toBe(true);
+    expect(h.ghCalls().some((entry) => entry.endpoint?.includes("/pulls?"))).toBe(true);
   });
 
   it("falls back to the stored token's destinations when the CLI is signed out", async () => {

@@ -24,6 +24,8 @@ const u64 = (buffer: Buffer, at: number): number => {
 export const MAX_ENTRIES = 100000;
 const MAX_CENTRAL_DIRECTORY = 64 * 1024 * 1024;
 
+export const entryPath = (path: string): string => path.replace(/^\.?\//u, "");
+
 function readAt(fd: number, length: number, position: number): Buffer {
   const out = Buffer.alloc(length);
   let done = 0;
@@ -137,7 +139,6 @@ function zipEntries(file: string, size: number): ZipEntry[] {
 export interface Listing {
   readonly kind: ArchiveKind;
   readonly entries: readonly ArchiveEntry[];
-  /** True when listing stopped at the entry cap. */
   readonly capped: boolean;
 }
 
@@ -215,8 +216,7 @@ export async function readMember(
   offset = 0,
 ): Promise<Member> {
   const kind = detect(file);
-  const normalized = entry.replace(/^\.?\//u, "");
-  const same = (path: string) => path === entry || path.replace(/^\.?\//u, "") === normalized;
+  const same = (path: string) => entryPath(path) === entryPath(entry);
   if (kind === "zip") {
     const found = zipEntries(file, size).find((candidate) => same(candidate.path));
     if (!found) throw new NoEntry(`No entry ${entry} in the archive`);

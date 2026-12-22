@@ -52,8 +52,8 @@ export interface Proposal {
 const MAX_OLD = 16_384;
 const MAX_NEW = 24_576;
 const FILE_DIFF_CHARS = 1500;
-const MAX_SKIPPED = 20;
-const NAME = /\$\$\$([A-Z_][A-Z0-9_]*)?|\$([A-Z_][A-Z0-9_]*)/gu;
+export const MAX_SKIPPED = 20;
+export const NAME = /\$\$\$([A-Z_][A-Z0-9_]*)?|\$([A-Z_][A-Z0-9_]*)/gu;
 const bytes = (text: string) => Buffer.byteLength(text);
 export const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -71,11 +71,21 @@ export function readText(full: string, maxBytes: number): { text: string } | { r
 /** Metavariable names a pattern or replacement mentions; `$_` and a bare `$$$` bind nothing. */
 const namesOf = (text: string) => new Set([...text.matchAll(NAME)].map((m) => m[1] ?? m[2] ?? "_"));
 
+/** Throws when the replacement uses a metavariable the pattern does not capture by name. */
+export function assertBound(pattern: string, replacement: string): void {
+  const bound = namesOf(pattern);
+  for (const name of namesOf(replacement))
+    if (name === "_" || !bound.has(name))
+      throw new Error(
+        `Replacement uses $${name === "_" ? "_ or a bare $$$" : name}, which the pattern does not capture by name.`,
+      );
+}
+
 /**
  * The replacement with its metavariables filled in. An empty `$$$NAME` takes a neighbouring comma
  * with it so `f($A, $$$REST)` becomes `f(1)`; shortcut: only one comma per list item is dropped.
  */
-function fill(template: string, captures: Map<string, string>): string {
+export function fill(template: string, captures: Map<string, string>): string {
   return template.replace(
     /(,\s*)?\$\$\$([A-Z_][A-Z0-9_]*)?(,\s*)?|\$([A-Z_][A-Z0-9_]*)/gu,
     (_, lead = "", multi?: string, trail = "", single?: string) => {
@@ -87,7 +97,7 @@ function fill(template: string, captures: Map<string, string>): string {
 }
 
 /** `text` with `edits` applied; their offsets count from `origin` when `text` is a slice of the file. */
-const apply = (text: string, edits: readonly Edit[], origin = 0): string =>
+export const apply = (text: string, edits: readonly Edit[], origin = 0): string =>
   edits
     .toSorted((a, b) => b.start - a.start)
     .reduce(
@@ -154,12 +164,7 @@ export async function propose(
     };
   if (!input.pattern) throw new Error("Pattern required");
   if (input.replacement === undefined) throw new Error("Replacement required");
-  const bound = namesOf(input.pattern);
-  for (const name of namesOf(input.replacement))
-    if (name === "_" || !bound.has(name))
-      throw new Error(
-        `Replacement uses $${name === "_" ? "_ or a bare $$$" : name}, which the pattern does not capture by name.`,
-      );
+  assertBound(input.pattern, input.replacement);
   if (!hasTypescript()) return { ...base, language: family.name, message: TSC_MISSING };
   return withPattern(input.pattern, (pattern) =>
     rewriteFiles(workspace, input, family, pattern, limits, signal, base),

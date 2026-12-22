@@ -52,29 +52,19 @@ it("sums days into months per model and drops days past the retention", () => {
 });
 
 it("a new ledger over the same folder keeps the totals and the raises", () => {
-  const box = rig();
-  boxes.push(box);
-  box.ledger.record(
-    { sessionId: "s", model: "a", effectId: "e", at: DAY, day: dayKey(DAY, false) },
-    { input: 1, output: 1, cached: null, costUsd: 3 },
-    3,
-    31,
-  );
-  box.ledger.raise("s", 2, 10, DAY);
-  const directory = (box.ledger as unknown as { file: string }).file.replace(
-    /\/ledger\.json$/u,
-    "",
-  );
-  const again = new Ledger(directory);
-  expect(again.session("s")).toMatchObject({ usd: 3, raiseUsd: 2, raiseTokens: 10 });
-  expect(
-    again.record(
-      { sessionId: "s", model: "a", effectId: "e", at: DAY, day: "x" },
-      { input: 1, output: 1, cached: null, costUsd: 3 },
-      3,
-      31,
-    ),
-  ).toBe(false);
+  const directory = mkdtempSync(join(tmpdir(), "sypi-ledger-"));
+  try {
+    const scope = { sessionId: "s", model: "a", effectId: "e", at: DAY };
+    const usage = { input: 1, output: 1, cached: null, costUsd: 3 };
+    const ledger = new Ledger(directory);
+    ledger.record({ ...scope, day: dayKey(DAY, false) }, usage, 3, 31);
+    ledger.raise("s", 2, 10, DAY);
+    const again = new Ledger(directory);
+    expect(again.session("s")).toMatchObject({ usd: 3, raiseUsd: 2, raiseTokens: 10 });
+    expect(again.record({ ...scope, day: "x" }, usage, 3, 31)).toBe(false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 it("meters report percent, the highest threshold crossed and the level", () => {

@@ -24,11 +24,9 @@ export interface OpenPage {
 export interface OpenDatabase {
   readonly kind: "database";
   readonly doc: DatabaseDoc;
-  /** The filter fields as typed. */
   property: string;
   value: string;
 }
-/** A draft the person is writing: text appended to the open page, or a new page. */
 export interface Compose {
   readonly mode: "append" | "create";
   /** The page or database it goes to; for a new page, undefined means the package's `parent` setting. */

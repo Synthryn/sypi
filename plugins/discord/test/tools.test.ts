@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Discord, type HttpResponse } from "../src/api.ts";
 import { createHarness, ENDPOINT, SETTINGS, type Harness, type Route } from "./harness.ts";
 import {
@@ -12,12 +12,8 @@ import {
   THREAD_CHANNEL,
 } from "./fixtures.ts";
 
-let harness: Harness | undefined;
-const start = (settings: Record<string, unknown> = {}, routes: Record<string, Route> = {}) => {
-  harness = createHarness({ settings: { ...SETTINGS, ...settings }, routes });
-  return harness;
-};
-afterEach(() => (harness = undefined));
+const start = (settings: Record<string, unknown> = {}, routes: Record<string, Route> = {}) =>
+  createHarness({ settings: { ...SETTINGS, ...settings }, routes });
 interface Table {
   type: string;
   summary: string;
@@ -54,7 +50,6 @@ describe("discord_read_channel without a channel", () => {
   it("names the server of each channel when the bot is in several, and skips one it cannot list", async () => {
     const h = start({}, SECOND_GUILD);
     expect((await read(h, {})).rows.map((row) => row[0])).toContain("Side project");
-    harness = undefined;
     const partial = start(
       {},
       {
@@ -66,7 +61,6 @@ describe("discord_read_channel without a channel", () => {
       },
     );
     expect((await read(partial, {})).rows.map((row) => row[0])).not.toContain("Side project");
-    harness = undefined;
     const none = start(
       {},
       {
@@ -230,7 +224,6 @@ describe("discord_read_channel", () => {
       /No GET destination covers https:\/\/discord.test\/api\/v10\//u,
     );
     expect(h.sent).toEqual([]);
-    harness = undefined;
     await expect(read(start({ destinations: [] }), {})).rejects.toThrow(
       /Discord is not connected/u,
     );

@@ -7,24 +7,17 @@ export type Phase = "off" | "listening" | "thinking" | "speaking";
 export interface Tuning {
   /** RMS (0 to 32767) a frame must exceed to count as speech. */
   readonly level: number;
-  /** Quiet that ends a turn. */
   readonly pauseMs: number;
-  /** Whether speech while the reply is being read cuts it off. */
   readonly bargeIn: boolean;
 }
 
 export interface Ports {
   /** Text of one utterance (16 kHz mono PCM); "" when nothing was understood. */
   transcribe(pcm: Int16Array): Promise<string>;
-  /** Hands a finished turn to the session. */
   submit(text: string, turn: number): void;
-  /** Queues one sentence for speech. */
   say(sentence: string): void;
-  /** Cuts speech off at once and drops what is queued. */
   stopSpeech(): void;
-  /** The phase or mute switch changed. */
   changed(): void;
-  /** Speech-to-text failed. */
   failed(reason: string): void;
 }
 
@@ -68,7 +61,6 @@ export function sentences(text: string, max = 280): string[] {
 export class Conversation {
   phase: Phase = "listening";
   muted = false;
-  /** The text of the last turn handed to the session. */
   heard: string | undefined;
   /** The turn a reply is still wanted for; speech starting a turn replaces it. */
   turn = 0;
@@ -172,7 +164,6 @@ export class Conversation {
     if (this.phase === "thinking") this.set("listening");
   }
 
-  /** The speaker finished everything queued. */
   spoken(): void {
     if (this.phase === "speaking") this.set("listening");
   }

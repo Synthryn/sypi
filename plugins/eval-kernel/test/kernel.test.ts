@@ -1,21 +1,12 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { DEFAULTS } from "../src/config.ts";
 import { Kernel, type Language, type RunOptions } from "../src/kernel.ts";
 import { launchFor } from "../src/launch.ts";
+import { alive, PYTHON_PLOT, scratch } from "./helpers.ts";
 
-const cwd = realpathSync(mkdtempSync(join(tmpdir(), "sypi-eval-kernel-")));
+const cwd = scratch("kernel");
 afterAll(() => rmSync(cwd, { recursive: true, force: true }));
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 const launchOf = (language: Language) => {
   const launch = launchFor(language, DEFAULTS, cwd);
@@ -37,17 +28,6 @@ const options = (
   idleMs: 0,
   ...extra,
 });
-
-/** A tiny valid PNG, drawn by the cell itself so no imaging library is needed. */
-const PYTHON_PNG = `
-import zlib, struct
-def chunk(kind, data):
-    body = kind + data
-    return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
-raw = b"".join(b"\\x00" + b"\\xff\\x00\\x00" * 4 for _ in range(4))
-png = b"\\x89PNG\\r\\n\\x1a\\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
-display(png)
-`;
 
 describe.each([
   { language: "python" as const, skip: !hasPython },
@@ -100,9 +80,7 @@ describe.each([
       expect(broken.error).toMatch(/ZeroDivisionError|TypeError/u);
       expect(broken.error).not.toContain("drivers");
       // The kernel survives an error and keeps its variables.
-      expect((await cell(language === "python" ? "count" : "count")).displays).toEqual([
-        { kind: "text", text: "41" },
-      ]);
+      expect((await cell("count")).displays).toEqual([{ kind: "text", text: "41" }]);
     },
   );
 
@@ -192,7 +170,7 @@ describe("python results", () => {
   const kernel = new Kernel("python");
   afterAll(async () => void (await kernel.stop()));
   it.skipIf(!hasPython)("returns a PNG drawn by a cell as an image", async () => {
-    const result = await kernel.run(options("python", PYTHON_PNG));
+    const result = await kernel.run(options("python", PYTHON_PLOT));
     expect(result.ok).toBe(true);
     const image = result.displays[0];
     expect(image).toMatchObject({ kind: "image" });

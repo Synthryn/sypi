@@ -6,7 +6,6 @@ import {
   type NotificationIdentity,
 } from "../src/protocol.ts";
 
-// Captured lifetime facts, not permission or a runnable delivery capability.
 export type NotificationSubscription = {
   subscriptionId: string;
   identity: NotificationIdentity;
@@ -45,12 +44,8 @@ function finite(value: number): void {
 }
 
 /**
- * Conditional ephemeral state only; no effects, persistence or authority checks.
- * A trusted producer must bind each occurrence to an immutable sequence within its
- * captured subscription lifetime and supply truthful no-replay cutoffs. It must
- * also issue delivery IDs never reused within the runtime incarnation. This model
- * neither authenticates these premises nor detects relabelled opaque events or
- * historical ID reuse after eligible eviction. The actual producer remains absent.
+ * Ephemeral state only: no effects or authority checks. The caller must number occurrences in order
+ * within a subscription and never reuse a delivery id; neither is verified here.
  */
 export class NotificationDeliveryModel {
   private readonly lifetimes = new Map<string, Lifetime>();
@@ -63,7 +58,7 @@ export class NotificationDeliveryModel {
     for (const binding of subscriptions) {
       if (this.lifetimes.has(binding.subscriptionId))
         throw new RangeError("duplicate subscription");
-      // Use the shared codec to capture the common identity and identifier constraints.
+      // Validating a stand-in source applies the protocol's identity and identifier limits to the binding.
       const source = validateNotificationPayload("source", {
         eventId: binding.subscriptionId,
         revision: binding.packageGeneration,
@@ -101,7 +96,6 @@ export class NotificationDeliveryModel {
     }
   }
 
-  /** sequence and intent.deliveryId carry the trusted-producer premises above, not proof. */
   admit(
     subscriptionId: string,
     sequence: number,
@@ -196,7 +190,6 @@ export class NotificationDeliveryModel {
     return { outcome: "accepted", status: { ...entry.status } };
   }
 
-  /** Marks submission started; the caller still owns all live effect/authority gates. */
   begin(
     deliveryId: string,
     now: number,
@@ -298,7 +291,6 @@ export class NotificationDeliveryModel {
     }
   }
 
-  /** Supplied cutoff must share the immutable occurrence-order binding; it is not authenticated here. */
   noReplayBefore(subscriptionId: string, sequence: number): void {
     if (!Number.isSafeInteger(sequence) || sequence < 1) throw new RangeError("invalid cutoff");
     const lifetime = this.lifetimes.get(subscriptionId);
@@ -327,7 +319,4 @@ export class NotificationDeliveryModel {
     this.overflow = false;
     return value;
   }
-
-  // Attachment lifetimes have no ownership of shared adapter state.
-  detachAttachment(): void {}
 }

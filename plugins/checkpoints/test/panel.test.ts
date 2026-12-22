@@ -27,9 +27,7 @@ const panel = (box: Box, config = settings(), over: Record<string, unknown> = {}
 const flat = (nodes: readonly Node[]): Node[] =>
   nodes.flatMap((node) => [node, ...(node.kind === "group" ? flat(node.children) : [])]);
 const labels = (nodes: readonly Node[]) =>
-  flat(nodes).flatMap((node) =>
-    node.kind === "text" ? [] : [node.kind === "button" ? node.label : node.label],
-  );
+  flat(nodes).flatMap((node) => (node.kind === "text" ? [] : [node.label]));
 const texts = (nodes: readonly Node[]) =>
   flat(nodes).flatMap((node) => (node.kind === "text" ? [node.text] : []));
 

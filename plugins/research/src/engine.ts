@@ -146,17 +146,20 @@ export async function research(options: Options): Promise<Result> {
 
   try {
     emit();
-    const planned = await ask("planner", planTask(question, Math.min(options.breadth, room())));
-    const plan = planned?.ok ? parsePlan(planned.text, Math.min(options.breadth, room())) : [];
+    const wanted = Math.min(options.breadth, room());
+    const planned = await ask("planner", planTask(question, wanted));
+    const plan = planned?.ok ? parsePlan(planned.text, wanted) : [];
     phase = "researching";
     let batch = add(plan.length > 0 ? plan : [question], 1);
     for (let at = 1; batch.length > 0; at++) {
       emit();
       await round(batch);
       if (at >= options.depth || budget.signal.aborted || started >= children.total - 1) break;
-      const found = subs
-        .filter((sub) => sub.state === "done" && sub.finding)
-        .map((sub) => ({ question: sub.question, answer: sub.finding?.answer ?? "" }));
+      const found = subs.flatMap((sub) =>
+        sub.state === "done" && sub.finding
+          ? [{ question: sub.question, answer: sub.finding.answer }]
+          : [],
+      );
       if (found.length === 0) break;
       const more = Math.min(options.breadth, room());
       const followed = await ask("planner", followUpTask(question, found, more));

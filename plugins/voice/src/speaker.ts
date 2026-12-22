@@ -19,7 +19,6 @@ export interface Status {
   readonly queued: number;
   /** The text being spoken now, or the last one spoken. */
   readonly text: string | undefined;
-  /** Why the last utterance failed, if it did. */
   readonly error: string | undefined;
 }
 

@@ -27,7 +27,6 @@ export const TARGET_KEYS = ["context", "namespace"];
 const CONTEXT_HINT = "a context name";
 const SELECTOR = /^[A-Za-z0-9_.,=!()/ -]{1,300}$/u;
 
-/** The context/namespace a call names, resolved against the pins. */
 export function wanted(args: Args): Wanted {
   return {
     context: text(args, "context", /^.{1,253}$/u, CONTEXT_HINT),
@@ -35,7 +34,7 @@ export function wanted(args: Args): Wanted {
   };
 }
 
-const via = (target: Target) => [
+export const targetFacts = (target: Target) => [
   { key: "context", value: target.protected ? `${target.context} (protected)` : target.context },
   ...(target.namespace === undefined ? [] : [{ key: "namespace", value: target.namespace }]),
 ];
@@ -48,7 +47,8 @@ export interface Known {
 const member = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
 const textOrUndefined = (value: unknown) => (typeof value === "string" ? value : undefined);
-/** The kubeconfig's contexts and the current one (the pin when the settings name one). */
+
+/** `current` is the pinned context when the settings name one. */
 export async function readContexts(
   config: Configuration,
   signal: AbortSignal | undefined,
@@ -74,7 +74,6 @@ export async function readContexts(
   };
 }
 
-/** k8s.contexts: the kubeconfig's contexts, the current one and which are protected. */
 export async function contexts(call: Call, input: unknown): Promise<Card> {
   argumentsOf(input, []);
   const { config } = call;
@@ -102,7 +101,6 @@ export async function contexts(call: Call, input: unknown): Promise<Card> {
   );
 }
 
-/** One kind of object as a table, through `kubectl get -o json`. */
 export async function list(
   call: Call,
   kind: Kind,
@@ -124,12 +122,11 @@ export async function list(
   );
   const grid = table(kind, JSON.parse(ran.stdout || "{}"), call.now(), options.all && !wide);
   return tableCard(kind, kind.replace(/s$/u, ""), grid, call.config, options.limit, [
-    ...via(target),
+    ...targetFacts(target),
     ...(options.all && !wide ? [{ key: "namespaces", value: "all" }] : []),
   ]);
 }
 
-/** k8s.namespaces */
 export async function namespaces(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, ["context", "limit"]);
   const target = await resolve(call.config, wanted(args), call.signal);
@@ -141,7 +138,6 @@ export async function namespaces(call: Call, input: unknown): Promise<Card> {
   });
 }
 
-/** k8s.get */
 export async function get(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, [
     ...TARGET_KEYS,
@@ -166,7 +162,6 @@ export async function get(call: Call, input: unknown): Promise<Card> {
   });
 }
 
-/** k8s.describe */
 export async function describe(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, [...TARGET_KEYS, "kind", "name"]);
   const kind = required(
@@ -187,11 +182,10 @@ export async function describe(call: Call, input: unknown): Promise<Card> {
     `${kind}${name === undefined ? "" : `/${name}`}`,
     ran.stdout,
     call.config,
-    via(target),
+    targetFacts(target),
   );
 }
 
-/** k8s.logs */
 export async function logs(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, [
     ...TARGET_KEYS,
@@ -226,12 +220,14 @@ export async function logs(call: Call, input: unknown): Promise<Card> {
     `${lines} log line${lines === 1 ? "" : "s"} from ${pod}${previous ? " (previous container)" : ""}`,
     ran.stdout,
     call.config,
-    [...via(target), ...(container === undefined ? [] : [{ key: "container", value: container }])],
+    [
+      ...targetFacts(target),
+      ...(container === undefined ? [] : [{ key: "container", value: container }]),
+    ],
     true,
   );
 }
 
-/** k8s.top */
 export async function topCall(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, [...TARGET_KEYS, "kind", "selector", "allNamespaces", "limit"]);
   const kind = args["kind"] ?? "pods";
@@ -256,6 +252,6 @@ export async function topCall(call: Call, input: unknown): Promise<Card> {
     top(ran.stdout, kind === "nodes", all),
     call.config,
     whole(args, "limit", 1, MAX_ROWS) ?? call.config.rows,
-    via(target),
+    targetFacts(target),
   );
 }

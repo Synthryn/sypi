@@ -20,7 +20,6 @@ describe("normalizeUrl", () => {
       "https://example.com/a/b?b=1&id=2",
       "https://example.com:443/a/b/?id=2&b=1&fbclid=z",
     ];
-    // The explicit default port is not stripped by the URL parser for another scheme, but https:443 is.
     expect(new Set(same.map(normalizeUrl)).size).toBe(1);
   });
   it("shows a source without its tracking parameters or fragment", () => {

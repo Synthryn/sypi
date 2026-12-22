@@ -2,7 +2,6 @@ import {
   Closure,
   checkItems,
   checkString,
-  Fatal,
   Thrown,
   makeError,
   newObject,
@@ -23,7 +22,7 @@ export const table = (methods: Methods<never>): Record<string, NativeFn> => {
   for (const [name, impl] of Object.entries(methods)) out[name] = new NativeFn(name, impl as Impl);
   return out;
 };
-const typeError = (message: string) => new Thrown(makeError("TypeError", message));
+export const typeError = (message: string) => new Thrown(makeError("TypeError", message));
 const needFn = (fn: Value, what: string): Value => {
   if (!(fn instanceof NativeFn) && !(fn instanceof Closure))
     throw typeError(`${what} is not a function`);
@@ -249,4 +248,3 @@ export const ARRAY_STATICS = (): Record<string, Value> => {
   });
   return out;
 };
-export { typeError, Fatal };

@@ -1,18 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { matchesToolSchema } from "../../../packages/protocol/src/plugin-customization-contract.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };
-import { ADF_PAGE, PAGE, STORAGE } from "./fixtures.ts";
-import { createHarness, SETTINGS, type Route } from "./harness.ts";
+import { ADF_PAGE, PAGE } from "./fixtures.ts";
+import { createHarness, SETTINGS } from "./harness.ts";
 
 const tools = manifest.tools as unknown as { contributionId: string; outputSchema: never }[];
 const fits = (tool: string, out: unknown) =>
   matchesToolSchema(tools.find((t) => t.contributionId === tool)?.outputSchema as never, out);
 const link = (id: string) => `https://acme.atlassian.net/wiki/spaces/ENG/pages/${id}/Some+Title`;
-const error = (status: number, body: unknown): Route => ({
-  method: "GET",
-  match: "/wiki/",
-  reply: { status, body },
-});
 
 describe("confluence_search", () => {
   it("lists the latest pages when there are no words, with the ids the other tools take", async () => {
@@ -89,7 +84,6 @@ describe("confluence_search", () => {
       truncated: boolean;
     };
     expect(out.truncated).toBe(true);
-    // The second row was cut mid-way: it is dropped, never guessed.
     expect(out.rows.map((row) => row[0])).toEqual(["One"]);
     const more = createHarness();
     const found = (await more.invoke("confluence_search", { limit: 2 })) as { notes: string[] };
@@ -98,10 +92,13 @@ describe("confluence_search", () => {
 
   it("explains an unauthenticated answer in terms of the basic scheme", async () => {
     const h = createHarness({
-      routes: [error(401, { statusCode: 401, message: "Unauthorized" })].map((r) => ({
-        ...r,
-        match: "/wiki/rest",
-      })),
+      routes: [
+        {
+          method: "GET",
+          match: "/wiki/rest",
+          reply: { status: 401, body: { statusCode: 401, message: "Unauthorized" } },
+        },
+      ],
     });
     await expect(h.invoke("confluence_search", {})).rejects.toThrow(
       /HTTP 401: Unauthorized: Confluence refused the request as unauthenticated.*basic/u,
@@ -233,6 +230,5 @@ describe("confluence_read", () => {
     await h.invoke("confluence_read", { id: PAGE });
     expect(h.panel()).toContain("Release roadmap");
     expect(h.panelIds()).toContain("append");
-    expect(STORAGE.length).toBeGreaterThan(0);
   });
 });

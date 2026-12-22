@@ -99,7 +99,7 @@ it("the level buttons, the source buttons and the group toggle change what is dr
   expect(buttonLabel(box.latest(), "toggle:group")).toContain("group repeats");
 });
 
-it("glyphs, rows and the table follow the settings; a tool-less client still gets text", async () => {
+it("glyphs, rows and the table follow the settings; a client without tables still gets text", async () => {
   const box = app(project(), { sources });
   await box.command();
   expect(box.tableRows().map((row) => row[0])).toContain("● error");

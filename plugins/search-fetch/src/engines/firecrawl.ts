@@ -1,13 +1,11 @@
-import { hits, json, object, post, results, type Engine } from "./shared.ts";
-
-const TBS = { day: "qdr:d", week: "qdr:w", month: "qdr:m", year: "qdr:y" } as const;
+import { GOOGLE_TBS, hits, json, object, post, results, type Engine } from "./shared.ts";
 
 export const firecrawl: Engine = {
   id: "firecrawl",
   endpoint: "https://api.firecrawl.dev/v1/search",
   tolerantOfCut: false,
   request: (endpoint, query, limit, _params, recency) =>
-    post(endpoint, { query, limit, ...(recency ? { tbs: TBS[recency] } : {}) }),
+    post(endpoint, { query, limit, ...(recency ? { tbs: GOOGLE_TBS[recency] } : {}) }),
   parse(body, engine) {
     const reply = object(json(body));
     if (reply?.["success"] === false) throw new Error("Firecrawl reported that the search failed");

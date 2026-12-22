@@ -225,7 +225,7 @@ function clipBytes(text: string, max: number): string {
 }
 
 // Lone surrogates become U+FFFD, which the host would otherwise reject.
-const clean = (text: string) => Buffer.from(text).toString();
+export const clean = (text: string) => Buffer.from(text).toString();
 
 /** Makes the result acceptable to the host: well-formed strings, bounded text, and a bounded frame. */
 export function fit(out: Output): Output {

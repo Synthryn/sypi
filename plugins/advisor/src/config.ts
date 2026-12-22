@@ -128,7 +128,6 @@ export function settings(value: unknown): Settings {
   };
 }
 
-/** Compiled once per call; settings are already validated. */
 export const risky = (config: Settings, label: string): boolean =>
   config.riskyPatterns.some((source) => new RegExp(source, "iu").test(label));
 

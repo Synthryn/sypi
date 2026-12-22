@@ -42,10 +42,9 @@ export function parseHttpFile(source: string): ImportResult {
   const requests: Imported[] = [];
   const variables: Record<string, string> = {};
   const notes: string[] = [];
-  const blocks = source.replace(/\r\n?/gu, "\n").split(/^#{3,}.*$/mu);
-  const titles = [...source.replace(/\r\n?/gu, "\n").matchAll(/^#{3,}[ \t]*(.*)$/gmu)].map((m) =>
-    (m[1] ?? "").trim(),
-  );
+  const text = source.replace(/\r\n?/gu, "\n");
+  const blocks = text.split(/^#{3,}.*$/mu);
+  const titles = [...text.matchAll(/^#{3,}[ \t]*(.*)$/gmu)].map((m) => (m[1] ?? "").trim());
   blocks.forEach((block, at) => {
     const lines = block.split("\n");
     let name = at > 0 ? (titles[at - 1] ?? "") : "";
@@ -217,11 +216,7 @@ export function parseCurl(command: string): ImportResult {
     body = "";
   }
   const chosen = head ? "HEAD" : method || (body !== "" ? "POST" : "GET");
-  if (
-    body !== "" &&
-    headers["Content-Type"] === undefined &&
-    !Object.keys(headers).some((n) => n.toLowerCase() === "content-type")
-  )
+  if (body !== "" && !Object.keys(headers).some((n) => n.toLowerCase() === "content-type"))
     headers["Content-Type"] = /^\s*[{[]/u.test(body)
       ? "application/json"
       : "application/x-www-form-urlencoded";

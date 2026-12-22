@@ -1,7 +1,7 @@
 import { app, project } from "./helpers.ts";
 import { KEV_FEED, osvAnswer, PACKAGE_LOCK } from "./osv-data.ts";
 
-export { ADVISORIES, PACKAGE_LOCK } from "./osv-data.ts";
+export { PACKAGE_LOCK } from "./osv-data.ts";
 
 export const dest = (id: string, method: string, url: string) => ({
   destinationId: id,

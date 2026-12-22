@@ -92,24 +92,20 @@ const GLOBALS = new Set([
   "Atomics",
   "SharedArrayBuffer",
 ]);
-const BINARY = new Set(["instanceof"]);
 
-const refuse = (node: N, message: string, hint?: string): never => {
-  throw new Fatal("unsupported-syntax", message, {
-    line: lineOf(node),
-    column: columnOf(node),
-    ...(hint ? { hint } : {}),
-  });
-};
 let source = "";
 const position = (offset: number): { line: number; column: number } => {
   const before = source.slice(0, offset);
   return { line: before.split("\n").length, column: offset - before.lastIndexOf("\n") };
 };
-const lineOf = (node: N) => position(node.start).line;
-const columnOf = (node: N) => position(node.start).column;
+const refuse = (node: N, message: string, hint?: string): never => {
+  throw new Fatal("unsupported-syntax", message, {
+    ...position(node.start),
+    ...(hint ? { hint } : {}),
+  });
+};
 
-function check(node: N, parent: N | undefined): void {
+function check(node: N): void {
   if (!ALLOWED.has(node.type))
     refuse(
       node,
@@ -141,12 +137,8 @@ function check(node: N, parent: N | undefined): void {
         refuse(node, "`delete` is not supported", "build a new object without the key");
       break;
     case "BinaryExpression":
-      if (BINARY.has(node["operator"] as string))
-        refuse(
-          node,
-          `\`${node["operator"] as string}\` is not supported`,
-          "use `Array.isArray` or compare fields",
-        );
+      if (node["operator"] === "instanceof")
+        refuse(node, "`instanceof` is not supported", "use `Array.isArray` or compare fields");
       break;
     case "Literal":
       if (typeof node["value"] === "bigint") refuse(node, "BigInt is not supported");
@@ -169,17 +161,16 @@ function check(node: N, parent: N | undefined): void {
         refuse(node, "`new` needs a name such as Map, Set, Date, Error or Promise");
       break;
   }
-  void parent;
 }
 
 /** Walks every child node (arrays and single nodes) without knowing the shape of each type. */
-function walk(node: N, parent: N | undefined): void {
-  check(node, parent);
+function walk(node: N): void {
+  check(node);
   for (const [key, value] of Object.entries(node)) {
     if (key === "type" || key === "start" || key === "end" || key === "loc") continue;
     for (const child of Array.isArray(value) ? value : [value])
       if (child && typeof child === "object" && typeof (child as N).type === "string")
-        walk(child as N, node);
+        walk(child as N);
   }
 }
 
@@ -194,13 +185,13 @@ export function parseProgram(code: string): N[] {
       allowReturnOutsideFunction: true,
       allowAwaitOutsideFunction: true,
       locations: false,
-      // Deliberate: acorn's own node type is looser than the subset type `N` checked below.
+      // acorn's node type is looser than the subset type `N`, which `walk` checks below.
     }) as unknown as N;
   } catch (error) {
     const raised = error as { message: string; pos?: number };
     const at = position(raised.pos ?? 0);
     throw new Fatal("parse", raised.message.replace(/ \(\d+:\d+\)$/u, ""), at);
   }
-  walk(program, undefined);
+  walk(program);
   return program["body"] as N[];
 }

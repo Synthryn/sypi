@@ -131,10 +131,22 @@ it("limit caps the results and says when more matched; the default limit is a se
   );
 });
 
-it("rank is pure: an empty query or store ranks nothing", () => {
+it("an empty store or a query of only filler words ranks nothing", () => {
   const settings = { recencyWeight: 0.5, recencyHalfLifeDays: 30, pinBoost: 0.5 };
   expect(rank([], "anything", settings, new Set(), START)).toEqual([]);
-  expect(rank([], "the of", settings, new Set(), START)).toEqual([]);
+  const record = {
+    id: "a",
+    text: "anything of the kind",
+    source: { kind: "user" as const, label: "chat", reference: null },
+    writtenBy: {
+      runId: "run",
+      operationId: "operation",
+      occurrenceId: "occurrence",
+      packageDigest: "digest",
+      generation: "generation",
+    },
+  };
+  expect(rank([record], "the of", settings, new Set(), START)).toEqual([]);
 });
 
 it("project scope keeps a memory to the workspace it was saved in unless it is global; profile scope shows all", async () => {

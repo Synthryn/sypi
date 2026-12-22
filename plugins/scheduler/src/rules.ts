@@ -8,14 +8,14 @@ export type Rule =
   | { readonly kind: "cron"; readonly expr: string }
   | { readonly kind: "reset"; readonly at: number };
 
-export const FORMS =
+const FORMS =
   "in 20m · at 9am · tomorrow 14:30 · 2026-12-24 8:00 · every 2h · every weekday 9:00 · every mon,thu 17:30 · daily at 8 · at limit reset 3:40pm · 0 9 * * 1-5";
 
 const MINUTE = 60_000;
 const MIN_EVERY_MS = MINUTE;
 const MAX_AHEAD_MS = 366 * 24 * 60 * MINUTE;
 /** A reset time is when the provider said; the run waits this long so the new window has opened. */
-export const RESET_SETTLE_MS = MINUTE;
+const RESET_SETTLE_MS = MINUTE;
 
 const UNIT_MS: Readonly<Record<string, number>> = {
   s: 1000,
@@ -24,7 +24,7 @@ const UNIT_MS: Readonly<Record<string, number>> = {
   d: 24 * 60 * MINUTE,
   w: 7 * 24 * 60 * MINUTE,
 };
-/** One `20m`, `2 hours` or `1h` piece; the unit is the first letter (`min` and `mon...` never clash here). */
+/** One `20m`, `2 hours` or `1h` piece; the unit is its first letter. */
 const PIECE =
   /^\s*(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|[smhdw])(?![a-z])/iu;
 
@@ -46,8 +46,7 @@ const FULL_DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "frid
 /** A day's three-letter, full or plural name, to its number (Sunday is 0). */
 const dayNumber = (word: string): number => {
   const name = word.toLowerCase().replace(/s$/u, "");
-  const found = DAYS.findIndex((short, index) => name === short || name === FULL_DAYS[index]);
-  return found;
+  return DAYS.findIndex((short, index) => name === short || name === FULL_DAYS[index]);
 };
 const TIME = /(\d{1,2})(?::(\d{2}))?(?:\s*(am|pm))?\b/iu;
 
@@ -371,7 +370,7 @@ export function whenText(time: number, now: number): string {
   return `${MONTH_NAMES[date.getMonth()]} ${date.getDate()} ${hm}`;
 }
 
-/** `in 20 min`, `in 3 h`, `in 2 days`, or `overdue`. */
+/** `in 20 min`, `in 3 h`, `in 2 days`, or `due now`. */
 export function inText(time: number, now: number): string {
   const ms = time - now;
   if (ms <= 0) return "due now";

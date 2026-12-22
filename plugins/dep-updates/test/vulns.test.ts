@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { cvss3 } from "../src/cvss.ts";
 import { readLockfiles } from "../src/lockfiles.ts";
@@ -198,7 +199,6 @@ describe("vulns_check", () => {
     expect(fake.sent).toHaveLength(count);
     await box.call("vulns_check", { refresh: true });
     expect(fake.sent).toHaveLength(count * 2);
-    const { writeFileSync } = await import("node:fs");
     writeFileSync(`${root}/package-lock.json`, PACKAGE_LOCK.replace("4.17.20", "4.17.21"));
     await box.call("vulns_check", {});
     expect(fake.sent.length).toBeGreaterThan(count * 2);

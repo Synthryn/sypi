@@ -351,9 +351,9 @@ it("a very large spec still publishes: a tree of at most 32 options, tables unde
   expect(box.options("tree").length).toBeLessThanOrEqual(32);
   await box.pick("tree", "t0/o7");
   await box.press("try");
-  const children = box.latest();
-  expect(Buffer.byteLength(JSON.stringify(children))).toBeLessThan(60000);
-  const tables = flat(children).filter(
+  const view = box.latest();
+  expect(Buffer.byteLength(JSON.stringify(view))).toBeLessThan(60000);
+  const tables = flat(view).filter(
     (node): node is Extract<Node, { kind: "table" }> => node.kind === "table",
   );
   expect(tables.length).toBeGreaterThan(0);

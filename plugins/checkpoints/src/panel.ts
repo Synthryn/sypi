@@ -36,7 +36,6 @@ function state(file: FileChange): string {
   return "modified";
 }
 
-/** The change as diff lines plus its +/- counts, or why there is none to show. */
 function describe(store: Store, file: FileChange, lines: number): { body: string; stats: string } {
   const read = (id: string | null | undefined): string | undefined | null =>
     id === null ? "" : id === undefined ? undefined : (store.get(id)?.toString("utf8") ?? null);
@@ -86,7 +85,6 @@ export function turnCounts(store: Store, turn: Turn): { added: number; removed: 
   return { added, removed };
 }
 
-/** The "Files changed" card: one line per file with its state and counts, then the totals. */
 export function cardText(store: Store, turn: Turn, max = 8): string {
   const lines = turn.files.slice(0, max).map((file) => {
     const { stats } = describe(store, file, 0);

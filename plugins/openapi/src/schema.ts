@@ -1,4 +1,4 @@
-import { isObj, resolve, text, type Obj } from "./spec.ts";
+import { isObj, list, resolve, text, type Obj } from "./spec.ts";
 
 const refName = (ref: string): string => {
   const last = ref.split("/").at(-1) ?? ref;
@@ -8,7 +8,6 @@ const refName = (ref: string): string => {
     return last;
   }
 };
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const literals = (values: readonly unknown[]): string => {
   const shown = values.slice(0, 8).map((value) => JSON.stringify(value));
   return `${shown.join(" | ")}${values.length > 8 ? " | …" : ""}`;
@@ -98,7 +97,6 @@ function objectType(
   return `{\n${lines.join("\n")}\n${indent}}`;
 }
 
-/** One line: objects stay names or `object`. */
 export const briefType = (root: unknown, schema: unknown): string =>
   describeType(root, schema, 0).replaceAll(/\s+/gu, " ");
 
@@ -116,7 +114,6 @@ const SAMPLE: Readonly<Record<string, string>> = {
   password: "********",
 };
 
-/** A value for the schema: its own example or default when it has one, else one made from its types. */
 export function exampleOf(
   root: unknown,
   input: unknown,
@@ -171,7 +168,6 @@ export function exampleOf(
   return null;
 }
 
-/** A value as the text a form field or a curl command carries. */
 export function plain(value: unknown): string {
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.map(plain).join(",");
@@ -179,5 +175,5 @@ export function plain(value: unknown): string {
   return value === null || value === undefined ? "" : JSON.stringify(value);
 }
 
-export const json = (value: unknown, indent: number | undefined = 2): string =>
+export const json = (value: unknown, indent = 2): string =>
   JSON.stringify(value, null, indent) ?? "null";

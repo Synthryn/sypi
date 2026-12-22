@@ -120,7 +120,7 @@ describe("transfer rules", () => {
     expect((await run("upload", args, no)).refusal).toMatch(/did not allow/u);
     expect(no.asked).toHaveLength(1);
     expect(no.scp).toHaveLength(0);
-    // The old model flags no longer count for anything.
+    // A flag from the model cannot stand in for the user's answer.
     expect((await run("upload", { ...args, confirmOverwrite: true }, no)).refusal).toBeDefined();
     const yes = deps({ remote: ok("", 0), local: file, yes: true });
     expect((await run("upload", args, yes)).result).toBeDefined();

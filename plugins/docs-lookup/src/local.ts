@@ -120,11 +120,11 @@ function pythonInstalled(subject: Subject, workspace: string, env: Env): Install
 
 const cargoHome = (env: Env) => env.vars["CARGO_HOME"] ?? join(env.home, ".cargo");
 function cargoInstalled(subject: Subject, workspace: string, env: Env): Installed | undefined {
+  const escaped = subject.name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
   let version: string | undefined;
   for (const dir of chain(subject.dir, workspace)) {
     const lock = text(join(dir, "Cargo.lock"));
     if (lock === undefined) continue;
-    const escaped = subject.name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     version = new RegExp(
       `\\[\\[package\\]\\]\\s*\\nname = "${escaped}"\\s*\\nversion = "([^"]+)"`,
       "u",
@@ -144,12 +144,7 @@ function cargoInstalled(subject: Subject, workspace: string, env: Env): Installe
         ? exact
         : version === undefined
           ? names
-              .filter((name) =>
-                new RegExp(
-                  `^${subject.name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}-\\d`,
-                  "u",
-                ).test(name),
-              )
+              .filter((name) => new RegExp(`^${escaped}-\\d`, "u").test(name))
               .toSorted()
               .at(-1)
           : undefined;
@@ -178,7 +173,6 @@ function goInstalled(subject: Subject, workspace: string, env: Env): Installed |
   return { version: subject.range, dir: isDir(cached) ? cached : vendored };
 }
 
-/** The installed copy of a dependency: its exact version and where its files are. */
 export function installedOf(subject: Subject, workspace: string, env: Env): Installed | undefined {
   switch (subject.ecosystem) {
     case "npm":
@@ -271,7 +265,6 @@ function npmTypes(
   return undefined;
 }
 
-/** The documentation files of an installed dependency. */
 export function localDocs(
   subject: Subject,
   found: Installed,

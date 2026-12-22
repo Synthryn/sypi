@@ -8,6 +8,7 @@ import {
   LIST_SCRIPT,
   looksDenied,
   OSASCRIPT,
+  parseCombo,
   parseList,
   parseTree,
   PBCOPY,
@@ -49,10 +50,10 @@ export interface ReadInput {
 /** One reply is one host frame of at most 64 KiB, and the picture's base64 shares it. */
 const IMAGE_BYTES = 40_000;
 const MAX_TEXT = 16_000;
+const CANCELLED: Answer = { status: "cancelled", text: "Stopped: the person cancelled." };
 const int = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isSafeInteger(value) ? value : undefined;
 
-/** Everything the plugin does on the machine, behind an injected `run` so tests never touch the real desktop. */
 export class Computer {
   constructor(
     private readonly run: Run,
@@ -83,7 +84,6 @@ export class Computer {
     return out;
   }
 
-  /** The tool for looking: windows, screenshots, the accessibility tree, the clipboard. */
   async read(input: ReadInput, config: Configuration, signal?: AbortSignal): Promise<Answer> {
     const no = this.unsupported();
     if (no) return no;
@@ -108,7 +108,7 @@ export class Computer {
   }
 
   private answerFor(error: unknown, signal?: AbortSignal): Answer {
-    if (signal?.aborted) return { status: "cancelled", text: "Stopped: the person cancelled." };
+    if (signal?.aborted) return CANCELLED;
     if (error instanceof Refusal)
       return { status: "refused", text: error.message.slice(0, MAX_TEXT) };
     return {
@@ -144,7 +144,7 @@ export class Computer {
       config,
       signal,
     );
-    if (out.aborted) return { status: "cancelled", text: "Stopped: the person cancelled." };
+    if (out.aborted) return CANCELLED;
     if (out.code !== 0) {
       if (/NO_APP/u.test(out.stderr))
         throw new Refusal(`No running app named "${app ?? "(front)"}".`);
@@ -163,7 +163,7 @@ export class Computer {
 
   private async clipboard(config: Configuration, signal?: AbortSignal): Promise<Answer> {
     const out = await this.run([PBPASTE], { timeoutMs: config.timeoutSeconds * 1000, signal });
-    if (out.aborted) return { status: "cancelled", text: "Stopped: the person cancelled." };
+    if (out.aborted) return CANCELLED;
     if (out.code !== 0)
       throw new Error(`Reading the clipboard failed: ${out.stderr.trim().slice(0, 300)}`);
     const cut = out.stdout.length > config.clipboardChars;
@@ -189,7 +189,7 @@ export class Computer {
     try {
       const timeoutMs = config.timeoutSeconds * 1000;
       const taken = await this.run(captureArgv(target, raw, false), { timeoutMs, signal });
-      if (taken.aborted) return { status: "cancelled", text: "Stopped: the person cancelled." };
+      if (taken.aborted) return CANCELLED;
       const problem = permissionProblem(taken.stderr);
       if (taken.code !== 0 || problem)
         throw new Refusal(
@@ -241,7 +241,6 @@ export class Computer {
     return { kind: "display", display };
   }
 
-  /** Makes the JPEG at `to` under the reply limit, trying smaller sizes with the machine's sips. */
   private async shrink(from: string, to: string, config: Configuration, signal?: AbortSignal) {
     let side = config.imageMaxPixels;
     for (let quality = 70; ; quality -= 15, side = Math.round(side * 0.75)) {
@@ -269,12 +268,9 @@ export class Computer {
     }
   }
 
-  // ---- control ---------------------------------------------------------------------------------
-
   /**
-   * The tool for acting: a queue of actions run one after another. `status` is called before each action
-   * with its description (the visible indicator); the abort signal is the hard stop: it kills the running
-   * program and drops what is left in the queue.
+   * Runs the queued actions in order. `status` shows each one before it runs; aborting `signal` kills
+   * the running program and drops the rest of the queue.
    */
   async control(
     input: { readonly actions?: unknown },
@@ -284,7 +280,6 @@ export class Computer {
   ): Promise<Answer> {
     const no = this.unsupported();
     if (no) return no;
-    // The grant: input and clipboard writes need it, and a refused call changes nothing.
     if (!config.allowControl)
       return {
         status: "refused",
@@ -382,7 +377,7 @@ export class Computer {
           if (typeof keys !== "string" || keys.length > 60)
             throw bad("keys must be a combo such as cmd+c or return.");
           try {
-            inputScript({ type: "key", keys });
+            parseCombo(keys);
           } catch (error) {
             throw bad((error as Error).message);
           }

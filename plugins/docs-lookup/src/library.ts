@@ -69,7 +69,6 @@ export class Library {
     return scanDependencies(this.workspace, config.manifestDepth);
   }
 
-  /** A dependency with what is installed of it. */
   describe(dep: Dep): Target {
     const installed = installedOf(dep, this.workspace, this.env);
     return {
@@ -90,16 +89,16 @@ export class Library {
       (dep) => (ecosystem === undefined || dep.ecosystem === ecosystem) && sameName(dep, name),
     );
     if (declared) return this.describe(declared);
+    const undeclared = (candidate: Ecosystem): Dep => ({
+      name,
+      ecosystem: candidate,
+      range: "",
+      manifest: "",
+      dir: this.workspace,
+      scope: "",
+    });
     for (const candidate of ecosystem === undefined ? ECOSYSTEMS : [ecosystem]) {
-      const dep: Dep = {
-        name,
-        ecosystem: candidate,
-        range: "",
-        manifest: "",
-        dir: this.workspace,
-        scope: "",
-      };
-      const target = this.describe(dep);
+      const target = this.describe(undeclared(candidate));
       if (target.installed) return target;
     }
     const used = [
@@ -110,14 +109,7 @@ export class Library {
       throw new DocsError(
         `“${name}” is not in the workspace manifests or installed. Say which registry it is on: ecosystem npm, pypi, cargo or go.`,
       );
-    return this.describe({
-      name,
-      ecosystem: chosen,
-      range: "",
-      manifest: "",
-      dir: this.workspace,
-      scope: "",
-    });
+    return this.describe(undeclared(chosen));
   }
 
   async load(occurrenceId: string, config: Configuration, ask: Ask): Promise<Loaded> {

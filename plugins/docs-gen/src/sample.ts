@@ -10,7 +10,6 @@ export interface Sample {
   readonly text: string;
   /** The file is longer than the bytes read. */
   readonly truncated: boolean;
-  readonly size: number;
   /** SHA-256 of the whole file, as `workspace.write` expects it. */
   readonly digest: string;
   /** The bytes are not valid UTF-8, so writing the text back would change them. */
@@ -50,8 +49,17 @@ export function readSample(workspace: string, label: string, limit: number): Sam
     path: full,
     text,
     truncated,
-    size: info.size,
     digest: truncated ? "" : createHash("sha256").update(buffer).digest("hex"),
     lossy: !truncated && Buffer.byteLength(text) !== buffer.length,
   };
+}
+
+/** `readSample`, or undefined when nothing is at `label` yet. */
+export function readExisting(workspace: string, label: string, limit: number): Sample | undefined {
+  try {
+    return readSample(workspace, label, limit);
+  } catch (error) {
+    if (error instanceof DocsError && error.message.startsWith("Nothing at")) return undefined;
+    throw error;
+  }
 }

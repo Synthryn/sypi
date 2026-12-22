@@ -5,7 +5,6 @@ const isObject = (value: unknown): value is Schema =>
 const IDENT = /^[A-Za-z_$][\w$]*$/u;
 const key = (name: string) => (IDENT.test(name) ? name : JSON.stringify(name));
 
-/** `docs` adds each property's description as a comment; the inline catalog leaves them out. */
 const allowsNull = (schema: unknown): boolean =>
   isObject(schema) &&
   (schema["type"] === "null" || (Array.isArray(schema["type"]) && schema["type"].includes("null")));
@@ -22,6 +21,7 @@ export function withNullDefaults(schema: unknown, input: unknown): unknown {
   return filled;
 }
 
+/** `docs` adds each property's description as a comment; the inline catalog leaves them out. */
 export function typeText(schema: unknown, docs = false, depth = 0): string {
   if (!isObject(schema) || depth > 6) return "unknown";
   if (Array.isArray(schema["enum"]))

@@ -1,13 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createHarness, SETTINGS, type Harness, type Route } from "./harness.ts";
 import { ACME, DEV, GENERAL, PARENT, SECOND, THREAD_CHANNEL } from "./fixtures.ts";
 
-let harness: Harness | undefined;
-const start = (settings: Record<string, unknown> = {}, routes: Record<string, Route> = {}) => {
-  harness = createHarness({ settings: { ...SETTINGS, ...settings }, routes });
-  return harness;
-};
-afterEach(() => (harness = undefined));
+const start = (settings: Record<string, unknown> = {}, routes: Record<string, Route> = {}) =>
+  createHarness({ settings: { ...SETTINGS, ...settings }, routes });
 const buttons = (h: Harness) => h.nodes().filter((node) => node.kind === "button");
 const ids = (h: Harness) => h.panelIds();
 const MESSAGES = `GET /channels/${GENERAL.id}/messages`;

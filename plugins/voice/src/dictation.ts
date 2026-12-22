@@ -25,7 +25,6 @@ export interface DictationStatus {
   readonly text: string | undefined;
   /** Whether the transcript was not yet handed to the user. */
   readonly unseen: boolean;
-  /** Why the last attempt failed. */
   readonly error: string | undefined;
   /** What is recording and transcribing, for the panel. */
   readonly using: string | undefined;
@@ -178,7 +177,6 @@ export class Dictation {
     return this.status;
   }
 
-  /** The transcript, marked as handed over. */
   claim(): string | undefined {
     this.unseen = false;
     return this.text;

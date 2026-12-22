@@ -5,8 +5,8 @@ import { parseDoc, type Doc } from "./markdown.ts";
 
 const posix = (path: string) => path.split(sep).join("/");
 
-/** `*` matches inside a name, anything else is literal. */
-const matcher = (pattern: string) =>
+/** `*` matches anything, everything else is literal. */
+export const wildcard = (pattern: string) =>
   new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\?]/gu, "\\$&").replaceAll("*", ".*")}$`, "iu");
 
 export interface Listing {
@@ -17,7 +17,6 @@ export interface Listing {
 
 const rank = (path: string) => (/^readme[^/]*$/iu.test(path) ? 0 : 1);
 
-/** The workspace's Markdown files and their parsed forms; one reader per workspace. */
 export class Library {
   private listing: { at: number; key: string; value: Listing } | undefined;
   private readonly parsed = new Map<string, { stamp: string; doc: Doc }>();
@@ -59,7 +58,7 @@ export class Library {
       now - this.listing.at < config.scanSeconds * 1000
     )
       return this.listing.value;
-    const skip = config.ignore.map(matcher);
+    const skip = config.ignore.map(wildcard);
     const found: string[] = [];
     let capped = false;
     const walk = (path: string) => {

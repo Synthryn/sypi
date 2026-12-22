@@ -20,7 +20,6 @@ export interface Configuration {
   readonly exportMetrics: boolean;
   /** Whether a tool span and its counter name the kind of tool (`command`, `edit`, ...). */
   readonly includeToolNames: boolean;
-  /** Whether model spans and counters name the model. */
   readonly includeModelNames: boolean;
   /** Spans waiting for a collector; the oldest are dropped past it. */
   readonly queueSpans: number;
@@ -45,7 +44,7 @@ export const DEFAULTS = {
   timeoutSeconds: 10,
 } as const;
 
-const clamp = (value: unknown, min: number, max: number, fallback: number) =>
+const integer = (value: unknown, min: number, max: number, fallback: number) =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max
     ? value
     : fallback;
@@ -78,7 +77,7 @@ export function parseResource(value: unknown): Record<string, string> {
   return out;
 }
 
-function post(config: Record<string, unknown>): Destination | null {
+function postDestination(config: Record<string, unknown>): Destination | null {
   if (!Array.isArray(config["destinations"])) return null;
   for (const entry of config["destinations"] as Record<string, unknown>[]) {
     const { destinationId, destinationRevision, method, url } = entry ?? {};
@@ -99,17 +98,17 @@ function post(config: Record<string, unknown>): Destination | null {
 export function configuration(value: unknown): Configuration {
   const c = value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
   return {
-    destination: post(c),
+    destination: postDestination(c),
     enabled: flag(c["enabled"], DEFAULTS.enabled),
     serviceName: text(c["serviceName"], DEFAULTS.serviceName, 64),
     resource: parseResource(c["resourceAttributes"]),
     tracesPath: path(c["tracesPath"], DEFAULTS.tracesPath),
     metricsPath: path(c["metricsPath"], DEFAULTS.metricsPath),
-    samplingPercent: clamp(c["samplingPercent"], 0, 100, DEFAULTS.samplingPercent),
+    samplingPercent: integer(c["samplingPercent"], 0, 100, DEFAULTS.samplingPercent),
     exportMetrics: flag(c["exportMetrics"], DEFAULTS.exportMetrics),
     includeToolNames: flag(c["includeToolNames"], DEFAULTS.includeToolNames),
     includeModelNames: flag(c["includeModelNames"], DEFAULTS.includeModelNames),
-    queueSpans: clamp(c["queueSpans"], 16, 4096, DEFAULTS.queueSpans),
-    timeoutSeconds: clamp(c["timeoutSeconds"], 1, 20, DEFAULTS.timeoutSeconds),
+    queueSpans: integer(c["queueSpans"], 16, 4096, DEFAULTS.queueSpans),
+    timeoutSeconds: integer(c["timeoutSeconds"], 1, 20, DEFAULTS.timeoutSeconds),
   };
 }

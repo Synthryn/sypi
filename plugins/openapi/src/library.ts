@@ -48,7 +48,6 @@ export async function inside(
   return { path: real, rel: rel.split(sep).join("/") };
 }
 
-/** Finds, reads and remembers the specs of a workspace. */
 export class Library {
   private readonly files = new Map<string, { stamp: string; spec: Spec }>();
   private readonly remotes = new Map<string, { at: number; url: string; spec: Spec }>();
@@ -57,7 +56,6 @@ export class Library {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** Spec files by relative path: breadth first, bounded in depth and in folders visited. */
   private async scan(config: Configuration): Promise<string[]> {
     const names = new RegExp(config.discoverNames, "iu");
     const found: string[] = [];

@@ -60,7 +60,6 @@ const SNIPPET_CHARS = 500;
 const CAPTURE_CHARS = 100;
 export const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git"]);
 
-/** Tells the model how to reach the matches past the cap. */
 export const nextPage = (skip: number) =>
   `More matches: repeat the search with skip=${String(skip)}.`;
 
@@ -183,8 +182,7 @@ export class Matcher {
     if (isIdentifier(pattern) || isPrivateIdentifier(pattern) || isLiteralExpression(pattern))
       return pattern.text === (target as typeof pattern).text;
     if (isTemplateLiteralToken(pattern)) return pattern.text === (target as typeof pattern).text;
-    // Operators and declaration keywords that the tree stores as plain properties.
-    // Deliberate: `operator` is an internal property the public Node types do not declare.
+    // Operators are plain properties the public Node types do not declare.
     const [left, right] = [pattern, target] as unknown as { operator?: unknown; flags: number }[];
     if (left?.operator !== right?.operator) return false;
     if (isVariableDeclarationList(pattern)) {
@@ -267,29 +265,21 @@ export async function astSearch(
   const requested = input.language ?? "typescript";
   const family = FAMILIES[requested.toLowerCase()];
   const base = { language: requested, pattern: input.pattern ?? "" };
+  const nothing = { ...base, count: 0, files: 0, truncated: false, matches: [] };
   if (!family)
     return {
-      ...base,
-      count: 0,
-      files: 0,
-      truncated: false,
-      matches: [],
+      ...nothing,
       supported: SUPPORTED,
       message: `Unsupported language: ${requested}. Structural search supports ${[...SUPPORTED, ...GRAMMAR_NAMES].join(", ")}.`,
     };
   if (!limits.languages.includes(family.name))
     return {
-      ...base,
-      count: 0,
-      files: 0,
-      truncated: false,
-      matches: [],
+      ...nothing,
       supported: limits.languages,
       message: `${family.name} is not enabled for structural search: add it to the languages setting (enabled: ${limits.languages.join(", ")}).`,
     };
   if (!input.pattern) throw new Error("Pattern required");
-  if (!hasTypescript())
-    return { ...base, count: 0, files: 0, truncated: false, matches: [], message: TSC_MISSING };
+  if (!hasTypescript()) return { ...nothing, message: TSC_MISSING };
   return withPattern(input.pattern, (pattern) =>
     search(workspace, input, family, pattern, signal, limits, base),
   );

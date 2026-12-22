@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { create } from "tar";
 import { ADDRESS_USAGE, readAddress } from "../src/address.ts";
 import { readMember } from "../src/archive.ts";
@@ -330,8 +330,7 @@ describe("@reader-formats closes the file when a read stops early", () => {
         const member = await readMember(path, statSync(path).size, entry, 10);
         expect(member.more).toBe(true);
       }
-    await settle();
-    expect(openFiles()).toBeLessThanOrEqual(before);
+    await vi.waitFor(() => expect(openFiles()).toBeLessThanOrEqual(before));
   });
 });
 

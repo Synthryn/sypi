@@ -23,7 +23,10 @@ const PASSED = [
   "GH_CONFIG_DIR",
   "XDG_CONFIG_HOME",
 ];
-/** What `gh` runs with: a PATH that finds the usual install folders, HOME, and its own settings. */
+/**
+ * Plugin processes get no inherited environment: `gh` needs a PATH to be found, HOME to find its
+ * login, and any token or config variable the user did set.
+ */
 export function ghEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return {
     ...Object.fromEntries(PASSED.flatMap((name) => (source[name] ? [[name, source[name]]] : []))),
@@ -41,8 +44,6 @@ function execute(
   options: { limit: number; timeoutMs: number; signal?: AbortSignal | undefined },
 ): Promise<Ran> {
   const { promise, resolve, reject } = Promise.withResolvers<Ran>();
-  // Plugin processes get no inherited environment: `gh` needs a search path to be found and a home
-  // to find its login in; a token variable the user did set is passed on.
   const child = spawn(command, [...args], {
     stdio: ["pipe", "pipe", "pipe"],
     env: ghEnvironment(),

@@ -1,5 +1,3 @@
-/** What the macOS backend runs and how it reads the answers: built-in tools only (screencapture, osascript, pbcopy). */
-
 export const SCREENCAPTURE = "/usr/sbin/screencapture";
 export const OSASCRIPT = "/usr/bin/osascript";
 export const PBCOPY = "/usr/bin/pbcopy";
@@ -23,11 +21,9 @@ const WHAT: Record<Permission, string> = {
   automation: "Automation permission for System Events is missing",
 };
 
-/** The message for a missing permission; it names the System Settings pane to open. */
 export const permissionMessage = (permission: Permission): string =>
   `${WHAT[permission]}. Open ${PANES[permission]}, then quit and reopen that app and retry.`;
 
-/** Which permission a failed program's output says is missing, if any. */
 export function permissionProblem(output: string): Permission | undefined {
   if (/AX_DENIED|-25211|-1719|assistive access/iu.test(output)) return "accessibility";
   if (/-1743|not authorized to send apple events/iu.test(output)) return "automation";
@@ -71,7 +67,6 @@ const w=ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17,0))
 for(const e of w){if(e.kCGWindowLayer!==0)continue;const b=e.kCGWindowBounds||{};out.windows.push({id:e.kCGWindowNumber,app:e.kCGWindowOwnerName||"",pid:e.kCGWindowOwnerPID,title:e.kCGWindowName||"",x:b.X,y:b.Y,width:b.Width,height:b.Height});}
 JSON.stringify(out);`;
 
-/** Reads what `LIST_SCRIPT` printed: displays, and on-screen normal windows (front to back, bounded). */
 export function parseList(stdout: string): { displays: Display[]; windows: Window[] } {
   let raw: unknown;
   try {
@@ -110,7 +105,6 @@ export function parseList(stdout: string): { displays: Display[]; windows: Windo
 export const looksDenied = (windows: readonly Window[]): boolean =>
   windows.length >= 2 && windows.every((w) => w.title === "");
 
-/** The list as lines the model reads. */
 export function renderList(list: { displays: Display[]; windows: Window[] }): string {
   const lines = ["Displays (x,y is the top-left in points; the main display is 1):"];
   for (const d of list.displays)
@@ -129,7 +123,6 @@ export function renderList(list: { displays: Display[]; windows: Window[] }): st
   return lines.join("\n");
 }
 
-/** The screencapture arguments for one picture. */
 export type Target =
   | { readonly kind: "display"; readonly display: number }
   | { readonly kind: "window"; readonly windowId: number }
@@ -150,8 +143,6 @@ export function captureArgv(target: Target, file: string, cursor: boolean): stri
         : ["-R", `${target.x},${target.y},${target.width},${target.height}`];
   return [SCREENCAPTURE, "-x", ...(cursor ? ["-C"] : []), ...where, "-t", "png", file];
 }
-
-// ---- input -----------------------------------------------------------------------------------
 
 export type Action =
   | {
@@ -233,7 +224,6 @@ export interface Combo {
   readonly using: readonly string[];
 }
 
-/** `cmd+shift+4`, `ctrl+alt+left`, `return`: the key and its modifiers; throws on anything unknown. */
 export function parseCombo(spec: string): Combo {
   const parts = spec
     .toLowerCase()
@@ -255,7 +245,7 @@ export function parseCombo(spec: string): Combo {
 
 const lit = (value: unknown): string => JSON.stringify(value);
 
-/** The JXA that performs one pointer or keyboard action. Values are JSON literals, never spliced as code. */
+/** Values are spliced in as JSON literals, never as code. */
 export function inputScript(action: Action): string | undefined {
   switch (action.type) {
     case "click":
@@ -292,8 +282,6 @@ const se=Application("System Events");se.${typeof combo.key === "number" ? "keyC
   }
 }
 
-// ---- accessibility tree ----------------------------------------------------------------------
-
 export interface TreeNode {
   role?: string;
   name?: string;
@@ -307,7 +295,6 @@ export interface TreeNode {
   more?: boolean;
 }
 
-/** The JXA that reads the tree of the front app, or of `app` by name, within `depth` and `nodes`. */
 export function treeScript(app: string | undefined, depth: number, nodes: number): string {
   return `ObjC.import("ApplicationServices");
 if(!$.AXIsProcessTrusted())throw new Error("AX_DENIED");
@@ -328,7 +315,6 @@ root.children=[];for(const k of (get(()=>proc.uiElements())||[])){if(count>=N){r
 JSON.stringify(root);`;
 }
 
-/** Reads what `treeScript` printed. */
 export function parseTree(stdout: string): TreeNode {
   let raw: unknown;
   try {
@@ -346,10 +332,7 @@ export interface TreeLimits {
   readonly chars: number;
 }
 
-/**
- * The tree as indented lines, cut at `depth`, `nodes` and `chars`. The script bounds its own walk, but
- * what it printed is untrusted, so the same limits apply again here and say when they cut.
- */
+/** The script bounds its own walk, but its output is untrusted, so the limits apply again here. */
 export function renderTree(
   root: TreeNode,
   limits: TreeLimits,

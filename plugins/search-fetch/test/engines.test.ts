@@ -303,7 +303,7 @@ it("minIntervalMs spaces engine requests apart", async () => {
   expect(d - b).toBeGreaterThanOrEqual(280);
 });
 
-it("the new package settings are range-checked", () => {
+it("paging, result count, timeout and SearXNG settings are range-checked", () => {
   const e = { destinationId: "d", destinationRevision: "r", endpoint: "https://x.test/" };
   const fetch = { destinationId: "d", destinationRevision: "r" };
   expect(() => configuration({ fetch: { ...fetch, pageBytes: 100 } })).toThrow(/pageBytes/u);

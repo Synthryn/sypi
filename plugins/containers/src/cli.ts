@@ -64,7 +64,6 @@ const executable = (path: string) => {
   }
 };
 
-/** The client to use: the chosen one, or the first of docker, podman, nerdctl found. */
 export function findRuntime(config: Configuration): Runtime {
   const wanted =
     config.runtime === "auto" ? (["docker", "podman", "nerdctl"] as const) : [config.runtime];
@@ -85,7 +84,6 @@ const SELECT: Readonly<Record<Runtime["name"], string>> = {
   podman: "--connection",
   nerdctl: "--namespace",
 };
-/** The full argument list: program, the engine selection when one is set, then `args`. */
 export const argvOf = (
   runtime: Runtime,
   config: Configuration,
@@ -96,7 +94,6 @@ export const argvOf = (
   ...args,
 ];
 
-/** The command as a person would type it (program by its name; arguments quoted when needed). */
 export const display = (argv: readonly string[]): string =>
   argv
     .map((part, at) =>
@@ -113,7 +110,6 @@ export interface Outcome {
   readonly aborted: boolean;
 }
 
-/** Whether text is a single printable line (no control characters). */
 export const isSingleLine = (value: string): boolean =>
   Array.from({ length: value.length }, (_, at) => value.charCodeAt(at)).every(
     (code) => code >= 32 && code !== 127,
@@ -211,7 +207,6 @@ export function inside(workspace: string, given: string, what: string): string {
 
 const COMPOSE_NAMES = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"];
 
-/** The compose file a call uses: the one named, else the setting, else one at the workspace root. */
 export function composeFile(workspace: string, config: Configuration, given?: string): string {
   const named = given ?? (config.composeFile === "" ? undefined : config.composeFile);
   if (named !== undefined) return inside(workspace, named, "The compose file");

@@ -119,7 +119,6 @@ export const findProgram = (program: string, config: Configuration): string | un
     .map((dir) => join(dir, program))
     .find(executable);
 
-/** What a capture program is asked for. */
 interface Request {
   readonly mode: Mode;
   readonly file: string;
@@ -211,12 +210,11 @@ const ORDER = {
 const INSTALL =
   "Install one (macOS has screencapture built in; on Linux grim with slurp for Wayland, gnome-screenshot or ImageMagick's import for X11) or put its folder in `path` in the plugin settings.";
 
-export interface Chosen {
+interface Chosen {
   readonly backend: Backend;
   readonly tool: Record<string, string>;
 }
 
-/** The capture program that can take `mode`, or why none can. */
 export function choose(config: Configuration, mode: Mode, env: NodeJS.ProcessEnv): Chosen {
   const order =
     process.platform === "darwin"
@@ -225,7 +223,7 @@ export function choose(config: Configuration, mode: Mode, env: NodeJS.ProcessEnv
         ? ORDER.x11
         : ORDER.wayland;
   const wanted = config.backend === "auto" ? order : [config.backend];
-  const found: Chosen[] = [];
+  let unable: Backend | undefined;
   for (const name of wanted) {
     const backend = BACKENDS.find((item) => item.name === name);
     if (!backend) continue;
@@ -236,12 +234,13 @@ export function choose(config: Configuration, mode: Mode, env: NodeJS.ProcessEnv
       if (at !== undefined) tool[program] = at;
       return at === undefined;
     });
-    if (missing.length === 0 && backend.modes.includes(mode)) return { backend, tool };
-    if (missing.length === 0) found.push({ backend, tool });
+    if (missing.length > 0) continue;
+    if (backend.modes.includes(mode)) return { backend, tool };
+    unable ??= backend;
   }
-  if (found.length > 0)
+  if (unable)
     throw new Refusal(
-      `${found[0]?.backend.name} cannot capture a ${mode}. Choose ${found[0]?.backend.modes.join(" or ")}, or use another capture tool.`,
+      `${unable.name} cannot capture a ${mode}. Choose ${unable.modes.join(" or ")}, or use another capture tool.`,
     );
   throw new Refusal(
     config.backend === "auto"

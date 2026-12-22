@@ -289,7 +289,6 @@ export class Kernel {
     this.cells = 0;
   }
 
-  /** Splits what arrives on the control channel into messages. */
   private receive(chunk: string, child: ChildProcess): void {
     this.lines += chunk;
     if (this.lines.length > MAX_MESSAGE) {

@@ -2,6 +2,7 @@ import { DbError } from "./config.ts";
 import { parseCsv } from "./csv.ts";
 import {
   findTable,
+  pageOf,
   plain,
   type ColumnInfo,
   type Context,
@@ -70,23 +71,9 @@ export function postgres(context: Context): Engine {
       );
     return ran;
   }
-  function pageOf(text: string, truncated: boolean, window: Window): Page {
-    const [head = [], ...body] = parseCsv(text, NULL_MARK);
-    // A cut-off output ends inside a row: that one is not trusted.
-    const rows = truncated ? body.slice(0, -1) : body;
-    const enough = rows.length > window.offset + window.limit;
-    return {
-      columns: head.map((name) => name ?? ""),
-      rows: rows.slice(window.offset, window.offset + window.limit),
-      more: enough || truncated,
-      affected: undefined,
-      note:
-        truncated && !enough ? `Output stopped at maxOutputBytes (${config.maxOutputBytes}).` : "",
-    };
-  }
   async function read(sql: string, window: Window): Promise<Page> {
     const ran = await exec(["BEGIN READ ONLY", sql, "ROLLBACK"], true, window.signal);
-    return pageOf(ran.stdout, ran.truncated, window);
+    return pageOf(parseCsv(ran.stdout, NULL_MARK), ran.truncated, window, config.maxOutputBytes);
   }
   const lookup = async (sql: string, signal?: AbortSignal) =>
     plain((await read(sql, { offset: 0, limit: 5000, signal })).rows);
@@ -143,7 +130,14 @@ export function postgres(context: Context): Engine {
       )?.[1];
       const body = ran.stdout.replace(/^[A-Z][A-Z ]+(?: \d+)*$/gmu, "").trim();
       const page =
-        body === "" ? undefined : pageOf(body, ran.truncated, { offset: 0, limit: 200, signal });
+        body === ""
+          ? undefined
+          : pageOf(
+              parseCsv(body, NULL_MARK),
+              ran.truncated,
+              { offset: 0, limit: 200, signal },
+              config.maxOutputBytes,
+            );
       return {
         columns: page?.columns ?? [],
         rows: page?.rows ?? [],

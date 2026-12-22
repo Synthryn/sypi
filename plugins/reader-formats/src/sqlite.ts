@@ -7,13 +7,11 @@ export interface QueryRequest {
   readonly file: string;
   readonly sql: string;
   readonly limit: number;
-  /** Rows to skip before the `limit` rows returned. */
   readonly offset?: number;
 }
 export interface QueryResult {
   readonly columns: string[];
   readonly rows: string[][];
-  /** True when more rows existed than `limit`. */
   readonly more: boolean;
 }
 

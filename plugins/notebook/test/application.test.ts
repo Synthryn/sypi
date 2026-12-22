@@ -137,7 +137,6 @@ it("installs through review, reads under consent, edits only after approval and 
     expect(read).toMatchObject({ type: "notebook", count: 4, truncated: true, language: "python" });
     expect(read.cells.map((c) => c.index)).toEqual([0, 1]);
 
-    // An edit waits for the user; denied, the file is untouched and the approval named the call.
     const edit = {
       path: "nb.ipynb",
       action: "replace",

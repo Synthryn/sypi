@@ -1,13 +1,11 @@
 import type { Block } from "./api.ts";
 import { linkOf, list, record, text } from "./models.ts";
 
-/** A page's content as the panel draws it: Markdown text, code and tables kept apart. */
 export type Segment =
   | { kind: "text"; text: string }
   | { kind: "code"; language: string; text: string }
   | { kind: "table"; header: boolean; columns: string[]; rows: string[][] };
 
-/** One rich-text array as inline Markdown. */
 export function inline(rich: unknown): string {
   return list(rich)
     .map((entry) => {
@@ -42,7 +40,6 @@ const indented = (value: string, pad: string): string =>
     .map((line) => (line === "" ? line : `${pad}${line}`))
     .join("\n");
 
-/** Blocks as segments; the text between code blocks and tables is merged, lists keep their lines together. */
 export function render(blocks: readonly Block[]): Segment[] {
   const out: Segment[] = [];
   let tight = false;
@@ -193,7 +190,6 @@ export function render(blocks: readonly Block[]): Segment[] {
 }
 
 const cell = (value: string) => value.replaceAll("|", "\\|").replaceAll("\n", " ");
-/** The Markdown a model reads. */
 export function toMarkdown(segments: readonly Segment[]): string {
   return segments
     .map((segment) => {

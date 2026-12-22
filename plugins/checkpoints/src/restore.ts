@@ -19,7 +19,6 @@ export interface Outcome {
   readonly unavailable: readonly { readonly path: string; readonly why: string }[];
 }
 
-/** The file changes of a turn that can still be reverted. */
 export const revertible = (turn: Turn) => turn.files.filter((file) => file.undone === undefined);
 export const redoable = (turn: Turn) => turn.files.filter((file) => file.undone !== undefined);
 
@@ -40,7 +39,6 @@ export function lastUndone(turns: readonly Turn[]): Target[] {
   return best ? redoable(best).map((file): Target => ({ turn: best, file })) : [];
 }
 
-/** The newest turn with something still revertible. */
 export const lastRevertible = (turns: readonly Turn[]): Turn | undefined =>
   turns.findLast((turn) => revertible(turn).some((file) => file.after !== undefined));
 

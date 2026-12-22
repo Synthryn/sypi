@@ -21,8 +21,8 @@ export function jumpOf(current: string, target: string): Jump | "" {
     [1, "minor"],
     [2, "patch"],
   ] as const) {
-    const a = from[at] ?? 0;
-    const b = to[at] ?? 0;
+    const a = from[at];
+    const b = to[at];
     if (b > a) return jump;
     if (b < a) return "";
   }

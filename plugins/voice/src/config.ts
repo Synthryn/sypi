@@ -2,7 +2,6 @@ import { localEngineUrl } from "./local-url.ts";
 import { placeholders, words } from "./template.ts";
 import { WHISPER_IDS } from "./whisper-models.ts";
 
-/** What the user sets under Settings → Package settings for `voice`; every field is optional. */
 export type EngineKind = "say" | "espeak-ng" | "spd-say" | "piper" | "custom";
 export const ENGINE_KINDS: readonly EngineKind[] = [
   "say",
@@ -19,6 +18,7 @@ export type CodeBlocks = "summarize" | "skip" | "read";
 export type Interrupt = "replace" | "queue";
 export type SpeakMode = "off" | "yield" | "assistant";
 
+/** What the user sets under Settings → Package settings for `voice`; every field is optional. */
 export interface Settings {
   /** Which speech program to use; `auto` takes the first one found for this platform. */
   readonly engine: "auto" | EngineKind;
@@ -26,7 +26,6 @@ export interface Settings {
   readonly command: string | undefined;
   /** The engine's own voice name (`say -v ?` or `espeak-ng --voices` list them); unset uses its default. */
   readonly voice: string | undefined;
-  /** Speaking speed in words per minute. */
   readonly rate: number;
   /** Ask the model to finish each reply by calling voice.speak with a short spoken version. */
   readonly autoReplies: boolean;
@@ -148,7 +147,6 @@ export const DEFAULTS: Settings = {
   talkBargeIn: true,
 };
 
-/** A local server address; anything off this machine is refused, never used. */
 const localUrl = (value: unknown, name: string): string => {
   if (typeof value !== "string") return bad(`${name} must be a web address`);
   if (value === "") return value; // blank: use the local program instead

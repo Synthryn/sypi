@@ -56,23 +56,19 @@ export class RelayLink {
   socket(): CdpSocket {
     return new RelaySocket(this);
   }
-  /** @internal used by the socket */
   isOwned(tab: string): boolean {
     return this.owned.has(tab);
   }
-  /** @internal used by the socket */
   mayAttach(tab: string): boolean {
     return this.owned.has(tab) || this.granted.has(tab);
   }
-  /** @internal the origin the person approved for a tab. */
+  /** The origin the person approved for a tab. */
   grantedOrigin(tab: string): string {
     return this.granted.get(tab) ?? "";
   }
-  /** @internal used by the socket */
   own(tab: string): void {
     this.owned.add(tab);
   }
-  /** @internal used by the socket */
   forget(tab: string): void {
     this.owned.delete(tab);
     this.granted.delete(tab);

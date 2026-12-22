@@ -13,12 +13,10 @@ export class SpawnFailure extends Error {}
 const SYSTEM_PATH = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
 
 export const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
-/** A plain word stays readable; anything else is single-quoted. */
 export const word = (value: string) =>
   /^[A-Za-z0-9_./:=@%+,-]+$/u.test(value) ? value : quote(value);
 
 export interface Remote {
-  /** Command text the remote login shell receives. */
   text: string;
   /** What to show people instead of the wrapper (`sh -c ...`). */
   display: string;
@@ -85,7 +83,6 @@ export interface RunResult {
   signal: string | null;
   stdout: string;
   stderr: string;
-  /** Output beyond the caps was dropped. */
   truncated: boolean;
   stderrTruncated: boolean;
   timedOut: boolean;

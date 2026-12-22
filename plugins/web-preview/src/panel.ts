@@ -45,7 +45,6 @@ export interface PanelInput {
   };
   readonly notice: string;
   readonly shots: readonly Shot[];
-  /** Whether and how pictures can be taken, in words. */
   readonly captureNote: string;
   /** A message the person can send so the agent takes a picture itself; undefined when it cannot. */
   readonly askAgent: string | undefined;

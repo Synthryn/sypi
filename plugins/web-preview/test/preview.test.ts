@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Node } from "../src/panel.ts";
 import { app, cleanup, flat, jobIdOf, labels, scope, signal, texts, type Box } from "./helpers.ts";
 
@@ -339,7 +339,9 @@ describe("the server as a host job", () => {
     box.preview.stopFromHost("some-other-job");
     expect(box.preview.server.phase).toBe("ready");
     box.preview.stopFromHost(jobId);
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await vi.waitFor(() => expect(box.jobs.at(-1)).toMatchObject({ jobId, status: "cancelled" }), {
+      timeout: 5000,
+    });
     expect(box.preview.server.running).toBe(false);
     expect(
       box.jobs
@@ -347,7 +349,6 @@ describe("the server as a host job", () => {
         .map((job) => job.append)
         .join(""),
     ).toContain("starting dev server");
-    expect(box.jobs.at(-1)).toMatchObject({ jobId, status: "cancelled" });
   });
 
   it("is left out of the tray when hostJobs is off", async () => {
@@ -365,8 +366,9 @@ describe("the server as a host job", () => {
       -(box.preview.server as unknown as { child: { pid: number } }).child.pid,
       "SIGKILL",
     );
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(box.jobs.at(-1)).toMatchObject({ jobId, status: "failed" });
+    await vi.waitFor(() => expect(box.jobs.at(-1)).toMatchObject({ jobId, status: "failed" }), {
+      timeout: 5000,
+    });
     expect(box.preview.server.phase).toBe("failed");
   });
 });

@@ -62,7 +62,6 @@ it("measures changed lines against the base: a covered edit, a missed one and a 
 it("an untracked file the report lists counts in full", async () => {
   const box = project();
   repository(box, (b) => {
-    // util.ts is tracked; replace it by moving the report entry onto an untracked file.
     b.write(
       "src/util2.ts",
       "export const a = 1;\nexport const b = 2;\nexport const c = 3;\nexport const d = 4;\n",

@@ -1,4 +1,4 @@
-import { fill, type Configuration } from "./config.ts";
+import { ACTIONS, fill, type Configuration } from "./config.ts";
 import {
   badgesNode,
   codeNode,
@@ -11,7 +11,6 @@ import {
 import { diffText, type Review } from "./review.ts";
 import { PLAN_COLUMNS, planRows } from "./tools.ts";
 
-/** The last plan a session made: what the panel reviews. */
 export interface Planned {
   readonly review: Review;
   readonly digest: string;
@@ -31,7 +30,6 @@ export interface Pending {
   stage: 0 | 1;
 }
 
-/** The output of the last read-only action. */
 export interface Shown {
   readonly title: string;
   readonly columns: readonly string[];
@@ -39,7 +37,6 @@ export interface Shown {
   readonly text: string;
 }
 
-/** Everything the panel draws, gathered by the consumer. */
 export interface View {
   readonly notice: string;
   /** `terraform`, `tofu`, or "" when neither is installed. */
@@ -81,7 +78,7 @@ function badges(view: View, config: Configuration, drawn: Drawn): Node {
   ];
   if (view.protected) items.push({ label: "protected", tone: "danger" });
   if (view.planned)
-    for (const kind of ["create", "update", "delete", "replace"] as const) {
+    for (const kind of ACTIONS) {
       const count = view.planned.review.counts[kind];
       if (count > 0)
         items.push({
@@ -158,8 +155,7 @@ function planNodes(planned: Planned, view: View, config: Configuration, drawn: D
 /** The apply waiting for Confirm: the counts first, then (for destroys) the resources, one press at a time. */
 function pendingNodes(pending: Pending, config: Configuration, drawn: Drawn): Node {
   // The same words and counts as the chips, so a replacement is not counted twice.
-  const words = (["create", "update", "delete", "replace"] as const)
-    .filter((kind) => pending.counts[kind] > 0)
+  const words = ACTIONS.filter((kind) => pending.counts[kind] > 0)
     .map((kind) => `${pending.counts[kind]} ${config.actionLabels[kind]}`)
     .join(", ");
   const where = `${pending.dir} (${pending.workspace})`;

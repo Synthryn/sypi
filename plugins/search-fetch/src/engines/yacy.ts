@@ -1,6 +1,5 @@
 import { get, hits, object, results, withQuery, type Engine } from "./shared.ts";
 
-/** A YaCy peer's JSON search (`/yacysearch.json`); the user supplies the peer's address. */
 export const yacy: Engine = {
   id: "yacy",
   endpoint: undefined,

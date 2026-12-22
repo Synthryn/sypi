@@ -231,7 +231,7 @@ export class BrowserSession {
     );
     this.tabs.set(tab.id, tab);
     try {
-      // The person's tab keeps its own size and downloads policy of its own; only events and gating are set up.
+      // No viewport override: the person's tab keeps its own size.
       for (const [method, params] of [
         ["Page.enable", {}],
         ["Network.enable", {}],
@@ -517,7 +517,7 @@ export class BrowserSession {
   }
   /** Every document load, redirects and frames included, needs an approved destination. */
   private async decide(cdp: Cdp, tab: Tab, params: Params): Promise<void> {
-    const requestId = String((params as { requestId?: unknown }).requestId);
+    const requestId = String(params["requestId"]);
     let allow = false;
     try {
       const url = new URL(String((params["request"] as { url?: unknown } | undefined)?.url));

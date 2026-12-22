@@ -4,7 +4,6 @@ import { find, text, unreadable, webUrl, withQuery, type Engine, type Hit } from
 const marked = (el: El, id: string) => el.attrs["data-test-id"] === id;
 const own = (url: string) => /(?:^|\.)ecosia\.org$/u.test(new URL(url).hostname);
 
-/** Ecosia's server-rendered results: `article[data-test-id=organic-result]`, title heading inside the target link. */
 export const ecosia: Engine = {
   id: "ecosia",
   endpoint: "https://www.ecosia.org/search",

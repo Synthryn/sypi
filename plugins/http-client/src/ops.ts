@@ -1,6 +1,6 @@
-import { NAME } from "./config.ts";
+import { METHODS, NAME } from "./config.ts";
 import type { ImportResult } from "./imports.ts";
-import { StoreError, type Collection, type SavedRequest, type Store } from "./store.ts";
+import { StoreError, type SavedRequest, type Store } from "./store.ts";
 import { SECRET_NAME } from "./vars.ts";
 
 const VARIABLE = /^[A-Za-z][\w.-]{0,63}$/u;
@@ -106,7 +106,7 @@ export function importInto(
     throw new StoreError(
       `Nothing to import: ${notes[0] ?? "no request lines (GET https://…) found."}`,
     );
-  store.edit(collection, (found: Collection) => {
+  store.edit(collection, (found) => {
     for (const request of parsed.requests) {
       let name = requestName(request.name);
       if (found.requests[name] !== undefined && !overwrite) {
@@ -123,7 +123,7 @@ export function importInto(
         description: "",
       };
       names.push(name);
-      if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(request.method.toUpperCase()))
+      if (!METHODS.some((known) => known === request.method.toUpperCase()))
         notes.push(
           `${name}: ${request.method} was imported but cannot be sent: the network layer supports GET, POST, PUT, PATCH and DELETE.`,
         );

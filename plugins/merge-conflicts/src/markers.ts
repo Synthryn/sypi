@@ -1,4 +1,3 @@
-/** One conflict block of a file: the lines of each side, with the marker labels git wrote. */
 export interface Hunk {
   /** 1-based, in file order. */
   readonly number: number;

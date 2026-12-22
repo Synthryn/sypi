@@ -4,15 +4,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createSync } from "tar";
 import { expect, vi } from "vitest";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeApplication,
-} from "../../../packages/runtime/src/service/application.ts";
+import { startPrivateRuntimeApplication } from "../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeSnapshot } from "../../../packages/runtime/src/service/application/types.ts";
-import {
-  connectPrivateLocalService,
-  type PrivateLocalConnection,
-} from "../../../packages/client/src/local-connection.ts";
+import { connectPrivateLocalService } from "../../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
 import { createRemoteProfilePeer } from "../../../packages/client/src/remote-profile-peer.ts";
 import { privateRuntimeCommandApproval } from "../../../packages/client/src/remote-profile-peer/approval-wire.ts";
@@ -82,11 +76,8 @@ const bodyText = (init?: RequestInit): string => {
   return init.body;
 };
 
-interface Body {
-  tools: { name: string; description: string }[];
-}
 /** What the scripted main agent does with each request it receives (the whole serialized body). */
-export type Script = (raw: string, body: Body) => Response;
+export type Script = (raw: string) => Response;
 
 export interface Options {
   /** Package settings for shell-hooks; `undefined` leaves the defaults. */
@@ -136,17 +127,13 @@ export async function hooksApp(options: Options) {
     fetcher: async (_url: unknown, init?: RequestInit) => {
       const raw = bodyText(init);
       parentBodies.push(raw);
-      return options.parent(raw, JSON.parse(raw) as Body);
+      return options.parent(raw);
     },
   };
   const calls = vi.spyOn(ProcessPluginHost.prototype, "invoke");
-  const approvals: unknown[] = [];
-  let app: PrivateRuntimeApplication | undefined;
-  let connection: PrivateLocalConnection | undefined;
   let detach: (() => Promise<void>) | undefined;
-  let detachApproval: (() => void) | undefined;
   let serial = 0;
-  app = await startPrivateRuntimeApplication({
+  const app = await startPrivateRuntimeApplication({
     stateDirectory,
     workspaceDirectory: repo.root,
     commandPolicy: { grants: [] },
@@ -154,12 +141,11 @@ export async function hooksApp(options: Options) {
     grants: [{ id: "hooks-read", directory: ".", operations: ["read"] }],
     provider,
   });
-  connection = await connectPrivateLocalService({
+  const active = await connectPrivateLocalService({
     socketPath: app.socketPath,
     credentialPath: app.credentialPaths.user,
     clientInstanceId: "hooks-user",
   });
-  const active = connection;
   const rpc = async (method: string, params: ControlObject = {}) => {
     const response = parseRpcEnvelope(
       await active.sendFrame(encodeRpcRequest(method, `rpc-${++serial}`, params)),
@@ -174,8 +160,7 @@ export async function hooksApp(options: Options) {
   const guard = profilePeer.getProfileEditorState("profile")?.guard;
   if (!guard) throw new Error("Missing profile draft guard");
   await profilePeer.discardProfileEditor("profile", guard);
-  detachApproval = profilePeer.onPluginApproval((approval) => {
-    approvals.push(approval);
+  const detachApproval = profilePeer.onPluginApproval((approval) => {
     void profilePeer.decidePluginApproval(approval, "allow-once");
   });
   const peer = createPluginClient(active, portableContributionMode);
@@ -256,7 +241,6 @@ export async function hooksApp(options: Options) {
       tool?: string;
     }[];
   }
-  const snapshot = async () => JSON.stringify((await peer.contributionSnapshot(PANEL)).snapshot);
   /** Runs `/hooks <text>` and resolves with the panel as it stands afterwards. */
   async function command(text: string) {
     const current = await peer.contributionSnapshot(PANEL);
@@ -278,23 +262,21 @@ export async function hooksApp(options: Options) {
     const pending = calls.mock.results[before]?.value;
     if (!(pending instanceof Promise)) throw new Error("Missing process invocation");
     expect(await pending).toMatchObject({ status: "completed" });
-    return snapshot();
+    return JSON.stringify((await peer.contributionSnapshot(PANEL)).snapshot);
   }
   return {
     repo,
     parentBodies,
-    approvals,
     submit,
     command,
-    snapshot,
     transcript,
     async close() {
       calls.mockRestore();
-      detachApproval?.();
+      detachApproval();
       detachCommands();
       await detach?.();
-      await connection?.close();
-      await app?.close();
+      await active.close();
+      await app.close();
       makePluginFixtureWritable(root);
       rmSync(root, { recursive: true, force: true });
       repo.remove();

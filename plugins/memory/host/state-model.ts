@@ -19,7 +19,6 @@ import {
   type RetrieveAction,
   type Rev,
 } from "../src/protocol.ts";
-export type { ApprovedMemoryEnvelopePolicy } from "../src/protocol.ts";
 export type MutationEvidence = {
   occurrenceId: Id;
   actionDigest: string;
@@ -158,7 +157,7 @@ export function selectMemoryObservation(
   return page(selected);
 }
 
-// Fixture-friendly data transitions only: these observations neither issue nor verify authority.
+// A test-only model of request lifetimes: it neither issues nor verifies authority.
 export type MemoryReleaseEvidence = {
   authority: "current" | "foreign-scope" | "revoked" | "stale-generation" | "not-authorized";
   namespace: "current" | "unknown" | "unavailable";

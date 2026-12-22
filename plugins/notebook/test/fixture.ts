@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** A 1x1 PNG. */
 export const PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -70,7 +69,6 @@ export function sample(minor = 5) {
   };
 }
 
-/** Writes the notebook in the workspace and returns its text. */
 export function write(workspace: string, name: string, notebook: unknown = sample()): string {
   const text = `${JSON.stringify(notebook, null, 1)}\n`;
   mkdirSync(join(workspace, name, ".."), { recursive: true });

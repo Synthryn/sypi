@@ -1,5 +1,5 @@
 // A stand-in Chromium: prints a DevTools address and answers the few methods the plugin uses.
-// The first line of the generated launcher sets LOG, the file every command is appended to.
+// The generated launcher sets FAKE_ENGINE_LOG, the file every command is appended to.
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";

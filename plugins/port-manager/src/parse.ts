@@ -7,7 +7,6 @@ export interface Socket {
   readonly command: string;
 }
 
-/** What `ps` says about one process. */
 export interface Process {
   readonly user: string;
   /** Milliseconds since the epoch; undefined when ps printed a date this cannot read. */

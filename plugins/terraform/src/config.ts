@@ -5,7 +5,6 @@ export type Action = (typeof ACTIONS)[number];
 
 /** Package settings (Settings > Plugins tab > Package settings > Terraform settings); every field is optional. */
 export interface Configuration {
-  /** Whether the tools, the panel and the status segment work at all. */
   readonly enabled: boolean;
   /** `terraform`, `tofu`, or `auto` (the first of them found); an absolute path also works. */
   readonly binary: string;
@@ -19,7 +18,6 @@ export interface Configuration {
   readonly protectedWorkspaces: string;
   /** `call`: applying in a protected place needs `allowProtected: true`; `never`: refused; `allow`: no guard. */
   readonly protectedApply: ProtectedApply;
-  /** Seconds a plan may run. */
   readonly planTimeoutSeconds: number;
   /** Seconds a read-only call (validate, fmt, state) may run. */
   readonly readTimeoutSeconds: number;
@@ -33,7 +31,6 @@ export interface Configuration {
   readonly lockTimeoutSeconds: number;
   /** Bytes of command output kept; the end is kept. */
   readonly outputBytes: number;
-  /** Rows a result table holds. */
   readonly rows: number;
   /** Resources one page of a plan result lists (`tf.plan.summary` pages through the rest). */
   readonly pageRows: number;
@@ -45,17 +42,12 @@ export interface Configuration {
   readonly maskAttributes: string;
   /** Environment variables whose names start with one of these are handed to the program. */
   readonly passEnv: readonly string[];
-  /** Whether fmt also shows the diff of each unformatted file. */
   readonly fmtDiff: boolean;
-  /** Rows of the change table in the panel. */
   readonly panelRows: number;
-  /** Attribute lines of the chosen resource in the panel. */
   readonly panelAttributes: number;
-  /** Show the workspace in the status line. */
   readonly statusSegment: boolean;
   /** The status text; `{workspace}` and `{dir}` are replaced. */
   readonly statusFormat: string;
-  /** Draw the status segment in the danger colour in a protected place. */
   readonly statusTone: boolean;
   /** The text of a change chip; `{action}` (its label below) and `{count}` are replaced. */
   readonly chipFormat: string;
@@ -210,20 +202,18 @@ export function configuration(value: unknown): Configuration {
     }
     out["actionLabels"] = merged;
   }
-  const config = out;
-  if (/\s/u.test(config.binary) || config.binary === "")
+  if (/\s/u.test(out.binary) || out.binary === "")
     throw fail("binary must be a program name or path");
-  if (config.dir === "" || config.dir.startsWith("-") || config.dir.startsWith("/"))
+  if (out.dir === "" || out.dir.startsWith("-") || out.dir.startsWith("/"))
     throw fail("dir must be a folder relative to the workspace");
   for (const key of ["protectedDirs", "protectedWorkspaces", "maskAttributes"] as const)
-    if (!regular(config[key])) throw fail(`${key} must be a valid regular expression`);
-  return config;
+    if (!regular(out[key])) throw fail(`${key} must be a valid regular expression`);
+  return out;
 }
 
 /** Whether `text` matches a settings pattern; an empty pattern matches nothing. */
 export const matches = (pattern: string, text: string): boolean =>
   pattern !== "" && new RegExp(pattern, "iu").test(text);
 
-/** The text with each `{name}` replaced. */
 export const fill = (format: string, values: Readonly<Record<string, string>>): string =>
   format.replaceAll(/\{(\w+)\}/gu, (whole, name: string) => values[name] ?? whole);

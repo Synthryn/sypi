@@ -121,7 +121,6 @@ export function configHosts(configPath: string, home = ""): Host[] {
 const DESTINATION =
   /^(?:([A-Za-z0-9._-]+)@)?([A-Za-z0-9_][A-Za-z0-9._-]*|\[[0-9A-Fa-f:.]+\])(?::(\d{1,5}))?$/u;
 
-/** `[alias] [user@]host[:port]`; the alias defaults to the host name. */
 export function parseAdded(line: string): AddedHost {
   const tokens = line.trim().split(/\s+/u);
   const spec = tokens.length === 2 ? tokens[1] : tokens[0];
@@ -150,6 +149,6 @@ export function allHosts(state: State, home = ""): Host[] {
   return [...config, ...added];
 }
 
-export const isApproved = (state: State, host: Host) =>
-  state.approved[host.alias]?.target === `${host.source}|${host.target}`;
 export const approvalKey = (host: Host) => `${host.source}|${host.target}`;
+export const isApproved = (state: State, host: Host) =>
+  state.approved[host.alias]?.target === approvalKey(host);

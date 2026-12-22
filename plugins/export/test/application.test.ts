@@ -189,7 +189,6 @@ it("installs, previews and, only after approval, writes redacted Markdown and HT
       return JSON.stringify((await peer.contributionSnapshot("export-panel")).snapshot);
     };
 
-    // Markdown: previewed first, nothing on disk until Write file.
     const preview = await command("notes/chat.md");
     expect(preview).toContain("Ready to write notes/chat.md");
     expect(preview).toContain("You: Write a helper.");
@@ -200,12 +199,10 @@ it("installs, previews and, only after approval, writes redacted Markdown and HT
     expect(markdown).toContain("const answer: number = 42;");
     expect(markdown).not.toContain(SECRET);
 
-    // Discarding writes nothing.
     await command("notes/discarded.md");
     expect(await press("cancel")).toContain("discarded");
     expect(existsSync(join(workspaceDirectory, "notes/discarded.md"))).toBe(false);
 
-    // HTML: self-contained, escaped, adaptive, highlighted.
     await command("page.html");
     await press("write");
     const html = readFileSync(join(workspaceDirectory, "page.html"), "utf8");
@@ -215,7 +212,6 @@ it("installs, previews and, only after approval, writes redacted Markdown and HT
     expect(html).not.toMatch(/<script|src=|href="https?:|@import|url\(/u);
     expect(html).not.toContain(SECRET);
 
-    // The default lands under the workspace; outside paths and existing files are refused.
     expect(await command("--format md")).toContain("Ready to write sypi-exports/session-");
     await press("write");
     expect(await command("../escape.md")).toContain("must stay inside the workspace");

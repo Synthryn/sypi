@@ -2,7 +2,6 @@ import type { CodeBlocks } from "./config.ts";
 
 export interface Spoken {
   readonly text: string;
-  /** Whether `maxChars` cut the text short. */
   readonly truncated: boolean;
 }
 

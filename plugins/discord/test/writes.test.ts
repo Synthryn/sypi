@@ -1,13 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createHarness, ENDPOINT, SETTINGS, type Harness, type Route } from "./harness.ts";
 import { GENERAL, PARENT, POSTED, THREAD_CHANNEL } from "./fixtures.ts";
 
-let harness: Harness | undefined;
-const start = (settings: Record<string, unknown> = {}, routes: Record<string, Route> = {}) => {
-  harness = createHarness({ settings: { ...SETTINGS, ...settings }, routes });
-  return harness;
-};
-afterEach(() => (harness = undefined));
+const start = (settings: Record<string, unknown> = {}, routes: Record<string, Route> = {}) =>
+  createHarness({ settings: { ...SETTINGS, ...settings }, routes });
 interface Outcome {
   status: string;
   action: string;
@@ -198,7 +194,6 @@ describe("discord_post needs the user's word", () => {
       status: "failed",
       note: expect.stringContaining("may have been delivered"),
     });
-    harness = undefined;
     const refused = start({}, { [POST]: { failure: "refused" } });
     expect((await decide(refused, { channel: "general", text: "hi" }, "approve")).note).toContain(
       "Network refused",

@@ -157,7 +157,6 @@ it("reports a package the registries do not know", async () => {
 
 it("goes to the network only when local files are missing, or when asked to", async () => {
   const auto = await machine();
-  homeFiles(auto.t.home);
   await auto.t.call("docs.read", { package: "zod" });
   expect(auto.fake.seen).toEqual([]);
   await auto.t.call("docs.read", { package: "ms" });

@@ -60,7 +60,6 @@ function parts(facts: Facts, config: Configuration): Part[] {
 const render = (title: string, list: readonly Part[]) =>
   `# ${title}\n\n${list.map((p) => `## ${p.heading}\n\n${p.body}\n`).join("\n")}`;
 
-/** A file drafted from the scan alone. */
 export function scanned(facts: Facts, config: Configuration): string {
   const title = facts.name === "" ? "Project instructions" : `${facts.name}: instructions`;
   return render(title, parts(facts, config));

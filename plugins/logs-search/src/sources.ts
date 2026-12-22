@@ -4,7 +4,6 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { cliEnv, exec, need, Refusal, sinceOf } from "./cli.ts";
 import type { Configuration, Source } from "./config.ts";
 
-/** Lines read from one place: a file, or what a program printed. */
 export interface Chunk {
   /** What the person sees: the source name, with the file when a glob matched several. */
   readonly label: string;
@@ -23,7 +22,6 @@ export interface Reading {
   readonly config: Configuration;
   readonly workspace: string;
   readonly now: number;
-  /** The moment to look back to, when the call or the setting names one. */
   readonly sinceAt: number | undefined;
   readonly remainingMs?: number | undefined;
   readonly signal?: AbortSignal | undefined;
@@ -47,7 +45,8 @@ export async function filesOf(
   const root = realpathSync(workspace);
   const names = GLOB_CHARS.test(pattern)
     ? glob(pattern, {
-        cwd: base, // The runtime hands this a Dirent although the types say a path.
+        cwd: base,
+        // The runtime hands this a Dirent although the types say a path.
         exclude: (entry: unknown) =>
           skip.has(
             typeof entry === "string"
@@ -125,7 +124,6 @@ async function readFiles(source: Source, reading: Reading): Promise<Gathered> {
   return { chunks, truncated, notes };
 }
 
-/** The `log show`, `journalctl`, `docker logs` command a source reads with. */
 function readArgv(source: Source, config: Configuration, sinceAt: number, now: number): string[] {
   switch (source.kind) {
     case "macos":
@@ -164,7 +162,6 @@ function readArgv(source: Source, config: Configuration, sinceAt: number, now: n
   }
 }
 
-/** The command that follows a source as it grows. */
 export function followArgv(
   source: Source,
   config: Configuration,

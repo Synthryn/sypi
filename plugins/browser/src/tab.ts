@@ -70,21 +70,21 @@ export class Tab {
         this.console.add(String(entry["level"]), String(entry["text"]));
       }),
     );
-    const own = (handler: (params: Params) => void) => (params: Params, session?: string) => {
-      if (session !== sessionId) return;
-      this.lastActivity = Date.now();
-      handler(params);
-    };
+    const network = (handler: (params: Params) => void) =>
+      mine((params) => {
+        this.lastActivity = Date.now();
+        handler(params);
+      });
     cdp.on(
       "Network.requestWillBeSent",
-      own((p) => {
+      network((p) => {
         if (!LONG_LIVED.has(String(p["type"]))) this.inflight.add(String(p["requestId"]));
       }),
     );
     for (const method of ["Network.loadingFinished", "Network.loadingFailed"])
       cdp.on(
         method,
-        own((p) => void this.inflight.delete(String(p["requestId"]))),
+        network((p) => void this.inflight.delete(String(p["requestId"]))),
       );
   }
   send(method: string, params: Params = {}, timeoutMs?: number): Promise<Params> {

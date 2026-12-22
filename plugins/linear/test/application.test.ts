@@ -101,12 +101,11 @@ describe("request hooks", () => {
     expect(await unconnected.hook("message.before_request")).toEqual({ status: "unchanged" });
   });
 
-  it("show the status of the session that spoke when a message comes in", async () => {
+  it("do not republish an unchanged status when a message comes in", async () => {
     const h = start();
     await h.invoke("linear.link", { identifier: "ENG-1" });
     const before = h.statuses.length;
     await h.hook("message.before_request");
-    // Unchanged text is not published twice.
     expect(h.statuses).toHaveLength(before);
   });
 });

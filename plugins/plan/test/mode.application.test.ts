@@ -54,12 +54,10 @@ it("plan mode holds edits, takes the plan as a card, and an approved plan is pin
     expect(await app.submit("Plan the login change")).toMatchObject({
       params: { status: "completed" },
     });
-    // Research ran; the edit was refused before it could touch the file, and the agent was told why.
     expect(readFileSync(join(app.repo.root, ".env"), "utf8")).toBe("KEY=1\n");
     expect(app.bodies[0]).toContain("Plan mode is on");
     expect(app.bodies.some((body) => body.includes("Plan mode refused your edit .env"))).toBe(true);
     expect(app.bodies.at(-1)).toContain("three");
-    // The plan came back as a result card and waits as a panel with the three decisions.
     expect(app.bodies.at(-1)).toContain("Waiting for the user to approve, revise or cancel");
     const waiting = await app.panel();
     expect(waiting).toContain("Phase: review");
@@ -69,7 +67,6 @@ it("plan mode holds edits, takes the plan as a card, and an approved plan is pin
 
     expect(await app.press("approve")).toContain("Phase: approved");
     expect(await app.submit("Carry on")).toMatchObject({ params: { status: "completed" } });
-    // Approved: the edit that was held now runs.
     expect(readFileSync(join(app.repo.root, ".env"), "utf8")).toBe("KEY=2\n");
     const pinned = app.bodies.at(-1) ?? "";
     expect(pinned).toContain("The user approved this plan");
@@ -108,7 +105,6 @@ it("the agent cannot submit a plan while plan mode is off", async () => {
   try {
     write(app.repo.root, ".env", "KEY=1\n");
     await app.submit("Plan the login change");
-    // Not in plan mode: the edit is not held, and the submit is refused with the reason.
     expect(app.bodies.some((body) => body.includes("Plan mode refused"))).toBe(false);
     expect(app.bodies.at(-1)).toContain("Plan mode is off");
   } finally {

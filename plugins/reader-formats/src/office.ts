@@ -10,7 +10,6 @@ export interface Unit {
 export type OfficeKind = "docx" | "xlsx" | "pptx";
 export interface Document {
   readonly kind: OfficeKind;
-  /** How many units the document has; `read` returns the ones asked for. */
   readonly count: number;
   readonly unit: "page" | "slide" | "sheet";
   read(index: number): Promise<Unit>;
@@ -33,7 +32,7 @@ const codePoint = (value: number): string =>
   !(value >= 0xd800 && value <= 0xdfff)
     ? String.fromCodePoint(value)
     : "";
-export const decodeXml = (text: string): string =>
+const decodeXml = (text: string): string =>
   text.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/giu, (whole, hex, dec, name) =>
     hex ? codePoint(parseInt(hex, 16)) : dec ? codePoint(Number(dec)) : (ENTITIES[name] ?? whole),
   );
@@ -111,7 +110,7 @@ class Writer {
 }
 
 /** Plain text of a `word/document.xml`, split into pages at page breaks the file records. */
-export function wordPages(xml: string): string[] {
+function wordPages(xml: string): string[] {
   const pages: Writer[] = [new Writer()];
   const current = () => pages[pages.length - 1] as Writer;
   const pageBreak = () => {
@@ -165,8 +164,7 @@ export function wordPages(xml: string): string[] {
     .filter((text, _index, all) => text !== "" || all.length === 1);
 }
 
-/** Plain text of a `ppt/slides/slideN.xml`: one line per paragraph, table rows joined with " | ". */
-export function slideText(xml: string): string {
+function slideText(xml: string): string {
   const out = new Writer();
   let inText = false;
   let fallback = 0;
@@ -180,8 +178,7 @@ export function slideText(xml: string): string {
     if (fallback > 0) continue;
     if (close) {
       if (name === "a:t") inText = false;
-      else if (name === "a:p") out.endParagraph();
-      else if (name === "a:tc") out.endParagraph();
+      else if (name === "a:p" || name === "a:tc") out.endParagraph();
       else if (name === "a:tr") out.endRow();
     } else if (name === "a:t") inText = !selfClose;
     else if (name === "a:br") out.text("\n");
@@ -196,8 +193,7 @@ export function slideText(xml: string): string {
     .trim();
 }
 
-/** Shared strings of a workbook, in index order; phonetic runs are not part of the text. */
-export function sharedStrings(xml: string): string[] {
+function sharedStrings(xml: string): string[] {
   const strings: string[] = [];
   let current: string | undefined;
   let inText = false;
@@ -227,8 +223,7 @@ const columnIndex = (ref: string): number => {
   return index - 1;
 };
 
-/** Rows of a worksheet as tab-separated lines, stopping once `budget` characters are collected. */
-export function sheetText(xml: string, strings: readonly string[], budget: number): string {
+function sheetText(xml: string, strings: readonly string[], budget: number): string {
   const lines: string[] = [];
   let total = 0;
   const rowPattern = /<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/gu;
@@ -270,7 +265,6 @@ export function sheetText(xml: string, strings: readonly string[], budget: numbe
   return lines.join("\n");
 }
 
-/** Resolves `Target` of relationship `id` in a `.rels` part, relative to `base`. */
 function target(rels: string, id: string, base: string): string | undefined {
   for (const m of rels.matchAll(/<Relationship\b([^>]*?)\/?>/gu)) {
     const attrs = m[1] ?? "";
@@ -291,9 +285,8 @@ function target(rels: string, id: string, base: string): string | undefined {
 const natural = (a: string, b: string): number =>
   Number(/(\d+)\.xml$/u.exec(a)?.[1]) - Number(/(\d+)\.xml$/u.exec(b)?.[1]);
 
-/** Opens a docx, xlsx or pptx for reading by unit; nothing is extracted to disk. */
 export async function openDocument(file: string, size: number, budget: number): Promise<Document> {
-  const listing = await listArchive(file, size, {});
+  const listing = await listArchive(file, size);
   const paths = new Set(listing.entries.map((entry) => entry.path));
   const parts = (pattern: RegExp) => [...paths].filter((p) => pattern.test(p)).toSorted(natural);
   if (paths.has("word/document.xml")) {

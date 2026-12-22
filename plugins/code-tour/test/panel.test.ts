@@ -138,8 +138,8 @@ it("new <topic> offers a message for the agent; it is cut to fit a node id", asy
   );
   expect(ask).toMatchObject({ kind: "button", icon: "ask" });
   await t.open("new " + "x".repeat(600));
-  const long = t.buttons().length;
-  expect(long).toBeGreaterThan(0);
+  // The helper's host refuses a tree with an oversized node id, so a published button was cut to fit.
+  expect(t.buttons()).toContain("Ask the agent to draft it");
   await t.open("new");
   expect(t.texts()).toContain("Use /tour-code new <topic to walk through>.");
 });

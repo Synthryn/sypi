@@ -8,7 +8,6 @@ export const record = (value: unknown): Json =>
 export const text = (value: unknown): string => (typeof value === "string" ? value : "");
 export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-/** The day of an ISO timestamp, as lists show it. */
 export const day = (value: unknown): string => text(value).slice(0, 10);
 
 /** A page id from a bare number or a Confluence page link (`/pages/123/Title`, `viewpage.action?pageId=123`). */

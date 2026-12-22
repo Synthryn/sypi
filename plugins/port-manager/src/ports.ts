@@ -6,7 +6,6 @@ import type { System } from "./system.ts";
 /** A refusal before anything ran; it reaches the model as a result, not a failure. */
 export class Refusal extends Error {}
 
-/** A port somebody listens on, with what is known about the process that holds it. */
 export interface Listener {
   /** `proto:port:pid`: names the row between a render and a press. */
   readonly key: string;
@@ -51,7 +50,6 @@ const WILDCARD = ["*", "0.0.0.0", "::"];
 const under = (path: string, roots: readonly string[]) =>
   roots.some((root) => path === root || path.startsWith(`${root}/`));
 
-/** Lists listening ports of the machine, described and tied to the workspace. */
 export class Ports {
   private readonly roots: readonly string[];
 
@@ -92,8 +90,8 @@ export class Ports {
       ),
     );
     const sockets = ran.flatMap(({ code, stdout }) => {
-      // lsof exits 1 when nothing matches.
       if (code === null) throw new Refusal(`${name} could not be run.`);
+      // lsof exits 1 when nothing matches.
       if (code !== 0 && !(name === "lsof" && code === 1 && stdout === ""))
         throw new Refusal(`${name} failed (exit ${code}).`);
       return PARSERS[name](stdout);
@@ -165,7 +163,6 @@ export class Ports {
   }
 }
 
-/** Every word of `text` appears in the row's port, protocol, address, pid, process, user or command line. */
 export function matches(listener: Listener, text: string): boolean {
   const terms = text
     .toLowerCase()
@@ -186,7 +183,6 @@ export function matches(listener: Listener, text: string): boolean {
   return terms.every((term) => haystack.includes(term));
 }
 
-/** The rows to show: filtered, then the workspace's first (setting), then by port. */
 export function selection(
   snapshot: Snapshot,
   config: Configuration,
@@ -206,7 +202,6 @@ export function selection(
 
 const two = (value: number) => String(value).padStart(2, "0");
 
-/** When the process started: the local date and time, or how long ago. */
 export function startedText(
   started: number | undefined,
   now: number,
@@ -229,6 +224,5 @@ export function startedText(
   return `${days}d ${hours % 24}h`;
 }
 
-/** The address a browser reaches the port at (TCP only). */
 export const urlOf = (listener: Listener, config: Configuration): string | undefined =>
   listener.proto === "tcp" ? `${config.urlScheme}://${config.urlHost}:${listener.port}` : undefined;

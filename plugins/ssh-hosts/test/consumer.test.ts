@@ -22,7 +22,6 @@ const scope = {
   configRevision: "c",
 };
 
-/** The host's effect surface in memory: revisioned state plus the published panel. */
 function memoryHost() {
   let revision: string | null = null;
   let value: unknown = null;
@@ -102,7 +101,6 @@ describe("approval gate", () => {
         stderr: expect.stringMatching(/not approved.*Approve web/u),
       });
     expect(fake.calls()).toHaveLength(before);
-    // The refusal also puts the request in front of the user.
     expect(t.panelText()).toContain("web wants to run: ls .");
 
     await t.press("approve:web");
@@ -231,11 +229,10 @@ describe("tools", () => {
   it("lets a long command run for its requested time once the host grants a long deadline", () => {
     const long = settings({ maxTimeout: 600 });
     const args = { host: "web", command: "make deploy", timeoutSeconds: 600 };
-    // The host leaves two seconds to answer; a 10 s deadline (the old host default) cut this to 8 s.
+    // The host keeps two seconds of its deadline to answer.
     expect(plan("ssh.exec", args, long, 10_000).timeoutSeconds).toBe(8);
     expect(plan("ssh.exec", args, long, 60_000).timeoutSeconds).toBe(58);
     expect(plan("ssh.exec", args, long, 630_000).timeoutSeconds).toBe(600);
-    // The user's maxTimeout still wins over any deadline.
     expect(plan("ssh.exec", args, settings({ maxTimeout: 120 }), 630_000).timeoutSeconds).toBe(120);
   });
 });
@@ -347,10 +344,7 @@ describe("calls that fail before anything ran", () => {
 });
 
 describe("the SSH agent", () => {
-  interface Caller {
-    call(tool: string, input: object): Promise<unknown>;
-  }
-  const socketOf = async (t: Caller) => {
+  const socketOf = async (t: ReturnType<typeof setup>) => {
     await t.call("ssh.exec", { host: "web", command: "true" });
     return fake.sockets().at(-1);
   };
@@ -462,7 +456,6 @@ describe("@ssh-hosts address", () => {
     writeFileSync(join(folder, "a.txt"), "a");
     const names = `a.txt\nsub/`;
     expect(await address(t, `web${folder}/`)).toBe(names);
-    // A folder named without its trailing slash still lists; a missing path is an error text.
     expect(await address(t, `web${folder}`)).toBe(names);
     expect(await address(t, "web/no/such/folder/")).toMatch(/^Not read:/u);
   });

@@ -171,7 +171,6 @@ it("installs through review and approval, then reads archive, SQLite and JSON in
       summary: expect.stringContaining("array (2)"),
     });
 
-    // SQLite is denied until the user consents to that tool; denial never touches the database.
     expect(await tool("sqlite.query").invoke({ path: "app.db" })).toMatchObject({
       status: "cancelled",
     });
@@ -197,14 +196,12 @@ it("installs through review and approval, then reads archive, SQLite and JSON in
       reason: expect.stringContaining("Only SELECT"),
     });
 
-    // The address kind runs through the same consent, in the installed process, with the same limits.
     expect(await ok("address", { path: "app.db/t", query: "order=a DESC&limit=1" })).toMatchObject({
       text: "a | b\n3 | z\n[more rows; continue with ?offset=1]",
     });
     expect(await ok("address", { path: "a.zip/docs/readme.txt", query: "" })).toEqual({
       text: "zip body",
     });
-    // A reply larger than one host frame is cut with a notice and continues by offset; the frame is accepted.
     let rebuilt = "";
     let at = 0;
     for (;;) {
@@ -228,7 +225,6 @@ it("installs through review and approval, then reads archive, SQLite and JSON in
       reason: expect.stringContaining("inside the workspace"),
     });
 
-    // Paths outside the workspace are refused inside the installed process too.
     expect(await tool("json.query").invoke({ path: "../outside.json" })).toMatchObject({
       status: "failed",
       effects: "none",

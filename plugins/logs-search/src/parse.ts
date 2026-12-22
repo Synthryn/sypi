@@ -31,7 +31,7 @@ const WORDS: Readonly<Record<string, Level>> = {
   TRACE: "debug",
   VERBOSE: "debug",
 };
-const lower = (word: string): Level | undefined => WORDS[word.toUpperCase()];
+const levelOf = (word: string): Level | undefined => WORDS[word.toUpperCase()];
 /** macOS `log show --style compact` marks the line's type with one or two letters after the time. */
 const MACOS: Readonly<Record<string, Level>> = {
   E: "error",
@@ -41,11 +41,11 @@ const MACOS: Readonly<Record<string, Level>> = {
   Db: "debug",
 };
 
-const TIME = [
-  /\b(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:[.,](\d{1,9}))?(?:\s?(Z|[+-]\d{2}:?\d{2}))?/u,
-  /\b(\d{4})\/(\d{2})\/(\d{2}) (\d{2}:\d{2}:\d{2})/u,
-  /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) {1,2}(\d{1,2}) (\d{2}:\d{2}:\d{2})/u,
-];
+const ISO_TIME =
+  /\b(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:[.,](\d{1,9}))?(?:\s?(Z|[+-]\d{2}:?\d{2}))?/u;
+const SLASH_TIME = /\b(\d{4})\/(\d{2})\/(\d{2}) (\d{2}:\d{2}:\d{2})/u;
+const SYSLOG_TIME =
+  /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) {1,2}(\d{1,2}) (\d{2}:\d{2}:\d{2})/u;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** The first time in a line: its text, where it ends, and the moment it names. */
@@ -54,14 +54,14 @@ function timeOf(
   now: number,
 ): { text: string; end: number; at: number | undefined } | undefined {
   const head = line.slice(0, 120);
-  const iso = TIME[0]?.exec(head);
+  const iso = ISO_TIME.exec(head);
   if (iso) {
     const [text, date = "", clock = "", fraction = "", zone = ""] = iso;
     const offset = /^[+-]\d{4}$/u.test(zone) ? `${zone.slice(0, 3)}:${zone.slice(3)}` : zone;
     const at = Date.parse(`${date}T${clock}.${fraction.padEnd(3, "0").slice(0, 3)}${offset}`);
     return { text, end: iso.index + text.length, at: Number.isNaN(at) ? undefined : at };
   }
-  const slash = TIME[1]?.exec(head);
+  const slash = SLASH_TIME.exec(head);
   if (slash) {
     const at = Date.parse(`${slash[1]}-${slash[2]}-${slash[3]}T${slash[4]}`);
     return {
@@ -70,17 +70,15 @@ function timeOf(
       at: Number.isNaN(at) ? undefined : at,
     };
   }
-  const syslog = TIME[2]?.exec(head);
+  const syslog = SYSLOG_TIME.exec(head);
   if (syslog) {
-    const month = MONTHS.indexOf(syslog[1] ?? "") + 1;
+    const month = String(MONTHS.indexOf(syslog[1] ?? "") + 1).padStart(2, "0");
+    const day = (syslog[2] ?? "1").padStart(2, "0");
+    const inYear = (year: number) => Date.parse(`${year}-${month}-${day}T${syslog[3]}`);
     const year = new Date(now).getFullYear();
-    let at = Date.parse(
-      `${year}-${String(month).padStart(2, "0")}-${(syslog[2] ?? "1").padStart(2, "0")}T${syslog[3]}`,
-    );
-    if (at > now + 86_400_000)
-      at = Date.parse(
-        `${year - 1}-${String(month).padStart(2, "0")}-${(syslog[2] ?? "1").padStart(2, "0")}T${syslog[3]}`,
-      );
+    let at = inYear(year);
+    // Syslog omits the year: a date more than a day ahead is from last year.
+    if (at > now + 86_400_000) at = inYear(year - 1);
     return {
       text: syslog[0],
       end: syslog.index + syslog[0].length,
@@ -93,7 +91,6 @@ function timeOf(
 const text = (value: unknown): string =>
   typeof value === "string" ? value : typeof value === "number" ? String(value) : "";
 
-/** A JSON log line: the usual field names for time, level and message. */
 function jsonEntry(line: string, now: number): Entry | undefined {
   let value: unknown;
   try {
@@ -109,7 +106,7 @@ function jsonEntry(line: string, now: number): Entry | undefined {
   const label = text(pick("level", "severity", "lvl", "levelname", "log.level"));
   const numeric = typeof pick("level") === "number" ? Number(pick("level")) : undefined;
   const level =
-    lower(label) ??
+    levelOf(label) ??
     (numeric === undefined
       ? undefined
       : numeric >= 60
@@ -166,9 +163,9 @@ export function parseLine(raw: string, now: number, style: "plain" | "macos" = "
   if (macos) {
     level = MACOS[macos[1] ?? ""] ?? "";
     message = afterTime.slice(macos[0].length).trim();
-  } else if (keyed && lower(keyed[1] ?? "")) level = lower(keyed[1] ?? "") ?? "";
+  } else if (keyed && levelOf(keyed[1] ?? "")) level = levelOf(keyed[1] ?? "") ?? "";
   else if (word) {
-    level = lower(word[1] ?? "") ?? "";
+    level = levelOf(word[1] ?? "") ?? "";
     message = message
       .replace(word[0], "")
       .replace(/^[\s[\]():<>|-]+/u, "")

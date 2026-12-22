@@ -22,7 +22,6 @@ export interface Problem {
   readonly problem: string;
 }
 
-/** 16 kHz mono 16-bit PCM as a WAV file body. */
 export function wav(pcm: Int16Array): Buffer {
   const data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength);
   const head = Buffer.alloc(44);
@@ -85,7 +84,6 @@ export interface Mic {
   stop(): void;
 }
 
-/** Opens the microphone; frames go to `onFrame`, a failure or end to `onEnd`. */
 export function openMic(
   config: Settings,
   onFrame: (frame: Int16Array) => void,
@@ -208,7 +206,6 @@ export interface Voice {
   stop(): void;
   /** Called when the queue ran dry on its own. */
   onIdle: (() => void) | undefined;
-  /** What it speaks with, for the panel. */
   readonly label: string;
 }
 

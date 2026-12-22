@@ -27,7 +27,6 @@ export function autosaveDir(value: unknown): string {
   return dir;
 }
 
-/** The plan as a Markdown document: title, where it stands, objective, numbered steps with their files, risks. */
 export function planDocument(mode: Mode, plan: ModePlan): string {
   const lines = [`# ${plan.title}`, "", "Status: approved"];
   if (mode.objective) lines.push("", `Objective: ${mode.objective}`);

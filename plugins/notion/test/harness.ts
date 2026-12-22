@@ -5,7 +5,7 @@ import {
 import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { captureContributionDelivery } from "../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import { Consumer } from "../src/consumer.ts";
-import { Host, NOTION_VERSION, type Request } from "../src/host.ts";
+import { Host, type Request } from "../src/host.ts";
 import type { Drawn } from "../src/panel.ts";
 import {
   BLOCKS,
@@ -177,7 +177,6 @@ export interface HarnessOptions {
   /** Pause before the host executes a network request, so a test can interleave a press. */
   gate?: () => Promise<void>;
 }
-/** A host that serves canned Notion answers and records every effect the plugin asks for. */
 export function createHarness(options: HarnessOptions = {}) {
   const sent: Sent[] = [];
   const panels: { root: Node; required: string[]; bytes: number }[] = [];
@@ -326,6 +325,5 @@ export function createHarness(options: HarnessOptions = {}) {
     panelNodes: (kind: string) => find(latest(), kind),
     writes: () =>
       sent.filter((entry) => entry.method !== "GET" && !/search|query/u.test(entry.path)),
-    version: NOTION_VERSION,
   };
 }

@@ -29,6 +29,13 @@ export const RECENCY_DAYS: Readonly<Record<Recency, number>> = {
   month: 31,
   year: 366,
 };
+/** Google's freshness parameter, as its result APIs take it. */
+export const GOOGLE_TBS: Readonly<Record<Recency, string>> = {
+  day: "qdr:d",
+  week: "qdr:w",
+  month: "qdr:m",
+  year: "qdr:y",
+};
 
 export type Hit = {
   readonly title: string;
@@ -126,7 +133,6 @@ export const get = (url: string, accept = "application/json"): EngineRequest => 
 
 export const flag = (el: El, name: string) =>
   (el.attrs["class"] ?? "").split(/\s+/u).includes(name);
-/** Every element under `root` (in document order) that satisfies `match`. */
 export function find(root: El, match: (el: El) => boolean): El[] {
   const found: El[] = [];
   walk(root, (el) => {

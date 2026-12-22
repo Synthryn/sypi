@@ -52,8 +52,7 @@ const isRule = (value: unknown): value is Rule => {
   const rule = value as Record<string, unknown> | null;
   if (rule === null || typeof rule !== "object") return false;
   return (
-    (rule["kind"] === "once" && Number.isFinite(rule["at"])) ||
-    (rule["kind"] === "reset" && Number.isFinite(rule["at"])) ||
+    ((rule["kind"] === "once" || rule["kind"] === "reset") && Number.isFinite(rule["at"])) ||
     (rule["kind"] === "every" && Number.isFinite(rule["ms"])) ||
     (rule["kind"] === "cron" && typeof rule["expr"] === "string")
   );
@@ -154,7 +153,7 @@ function finishSetAside(file: string, held: string): string {
  * is never removed. A `<file>.held-*` left by a crash between that rename and the final name is
  * finished first.
  */
-export function setAside(file: string): string {
+function setAside(file: string): string {
   const prefix = `${basename(file)}.held-`;
   for (const name of readdirSync(dirname(file)))
     if (name.startsWith(prefix)) finishSetAside(file, join(dirname(file), name));

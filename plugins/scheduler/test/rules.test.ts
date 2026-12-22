@@ -41,8 +41,6 @@ it("reads a limit reset time as a one-time schedule a minute after the provider'
   expect(firstRun(parsed.rule, NOW)).toBe(at(2026, 12, 4, 15, 41));
   expect(nextRun(parsed.rule, NOW)).toBeNull();
   expect(() => when("at limit reset run: y")).toThrow("Say when the limit resets");
-  // the plain clock-time form is unchanged
-  expect(when("at 9am run: y").rule).toEqual({ kind: "once", at: at(2026, 12, 5, 9) });
 });
 
 it("reads repeating schedules as intervals or cron", () => {

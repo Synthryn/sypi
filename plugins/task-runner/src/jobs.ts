@@ -15,7 +15,6 @@ export interface ReadyProbe {
   readonly port: number | null;
 }
 
-/** Whether something accepts connections on a local port. */
 function listening(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = connect({ host: "127.0.0.1", port });
@@ -253,7 +252,6 @@ export class Jobs {
     for (const stream of [child.stdout, child.stderr])
       stream?.on("data", (chunk: Buffer) => this.onOutput?.(job, textOf(chunk)));
     let timedOut = false;
-    // A service has no timeout; a task named a service later has its timer cleared by `promote`.
     if (service === null)
       this.timers.set(
         job.id,
@@ -298,7 +296,6 @@ export class Jobs {
     }
   }
 
-  /** Kills what is left of a task's process group. */
   private kill(pid: number | undefined) {
     if (!pid) return;
     try {

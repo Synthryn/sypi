@@ -13,12 +13,10 @@ export interface Query {
   readonly limit: number;
 }
 
-/** One matching line with the lines around it. */
 export interface Hit {
   readonly label: string;
   readonly entry: Entry;
   readonly line: number;
-  /** The matching line itself. */
   readonly text: string;
   readonly before: readonly string[];
   readonly after: readonly string[];
@@ -43,7 +41,6 @@ export interface Found {
   readonly levels: Readonly<Record<string, number>>;
 }
 
-/** A line's text matches when it holds the query text (any case) or the regular expression. */
 export function matcher(
   text: string | undefined,
   regex: RegExp | undefined,
@@ -54,7 +51,6 @@ export function matcher(
   return () => true;
 }
 
-/** A level and time filter over parsed entries. */
 export function admits(
   entry: Entry,
   level: Level | "any",

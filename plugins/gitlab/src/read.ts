@@ -4,10 +4,8 @@ import type { ItemView, ListView, PipelineView, What } from "./session.ts";
 
 /** Files whose line counts a merge request card sums; a bigger change is reported as partial. */
 const FILES = 30;
-/** Jobs one pipeline card lists. */
 const JOBS = 30;
 
-/** A list of merge requests, issues or pipelines, newest first. */
 export async function loadList(
   api: Gitlab,
   project: string,
@@ -70,7 +68,6 @@ export async function loadItem(
   };
 }
 
-/** One pipeline with its jobs. */
 export async function loadPipeline(
   api: Gitlab,
   project: string,

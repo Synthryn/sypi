@@ -148,7 +148,7 @@ export function scanInline(text: string, refs: Refs, bare = true): Inline {
     } else target = refs.get(refKey(inner));
     if (target === undefined) return -1;
     const parsed = scanInline(inner, refs, false);
-    const label = parsed.plain.replace(/\uE000\d+\uE000/gu, "");
+    const label = parsed.plain.replace(MARKS, "");
     const index = links.length;
     links.push({ target: decodeEntities(target), label, image, at: from - (image ? 1 : 0) });
     const body = nest(parsed, from + 1);
@@ -157,6 +157,7 @@ export function scanInline(text: string, refs: Refs, bare = true): Inline {
   };
   for (let at = 0; at < text.length;) {
     const char = text[at] as string;
+    const url = char === "h" && bare ? bareUrl(text, at) : undefined;
     if (char === "\\" && /[!-/:-@[-`{-~]/u.test(text[at + 1] ?? "")) {
       plain += text[at + 1];
       at += 2;
@@ -184,8 +185,7 @@ export function scanInline(text: string, refs: Refs, bare = true): Inline {
       }
     } else if (char === "<") {
       at = angle(at);
-    } else if (char === "h" && bare && bareUrl(text, at) !== undefined) {
-      const url = bareUrl(text, at) as string;
+    } else if (url !== undefined) {
       plain += `${url}${add({ target: url, label: url, image: false, at })}`;
       at += url.length;
     } else if (char === "*" || (char === "~" && text[at + 1] === "~")) {
@@ -227,7 +227,7 @@ export function scanInline(text: string, refs: Refs, bare = true): Inline {
       }
     } else if (name === "a" && open >= 0) {
       const link = links[open] as Link;
-      link.label = plain.slice(openFrom).replace(/\uE000\d+\uE000/gu, "");
+      link.label = plain.slice(openFrom).replace(MARKS, "");
       plain += `${MARK}${open}${MARK}`;
       open = -1;
     } else if (name === "img") {

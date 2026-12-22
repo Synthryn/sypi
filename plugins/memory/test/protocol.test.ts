@@ -39,7 +39,7 @@ const snapshot = (records: MemoryRecord[]): MemorySnapshot => ({
     afterRevision: revision,
   },
 });
-it("SyPi memory enforces closed uncertainty refusals", () => {
+it("uncertainty refusals round-trip and reject extra fields", () => {
   for (const reason of ["publication-unknown", "evidence-unavailable"] as const) {
     const result: MemoryStateResult = {
       requestId: "\u0000".repeat(256),
@@ -71,7 +71,7 @@ it("SyPi memory enforces closed uncertainty refusals", () => {
     }).length,
   ).toBeGreaterThan(0);
 });
-it("SyPi memory admits only nontruncating round trip records and progressing byte pages", () => {
+it("only records that round-trip whole are admitted, and byte-limited pages still progress", () => {
   const fitting = record("a", "\u0000".repeat(7000));
   expect(() => assertMemoryRecordRoundTrip(fitting, revision, policy)).not.toThrow();
   const large = record("\u0000".repeat(256), "\u0000".repeat(8192));
@@ -119,7 +119,7 @@ it("SyPi memory admits only nontruncating round trip records and progressing byt
     ),
   ).toMatchObject({ value: { export: { records: [], nextAfterId: null } } });
 });
-it("SyPi memory maps schema and semantic cursor failures without inventing reasons", () => {
+it("a cursor that does not match the snapshot is a revision conflict, and ids sort by code point", () => {
   const state = snapshot([record("a"), record("b")]);
   for (const action of [
     { kind: "export", expectedRevision: null, afterId: "a", limit: 1 },

@@ -51,7 +51,7 @@ it("with several specs a search covers all and names each row's spec; spec narro
   );
 });
 
-it("operation gives parameters, body schema, responses, examples and curl by operationId or by METHOD /path", async () => {
+it("describe gives parameters, body schema, responses, examples and curl by operationId or by METHOD /path", async () => {
   const box = app(workspace({ "openapi.yaml": fixture("petstore.yaml") }));
   const byId = await box.call("openapi_describe", { id: "createPet" });
   expect(byId.summary).toBe("POST /pets (createPet)");
@@ -68,7 +68,7 @@ it("operation gives parameters, body schema, responses, examples and curl by ope
   expect(deprecated.summary).toBe("DELETE /pets/{petId} ⚠ deprecated");
 });
 
-it("operation refuses an unknown or ambiguous id and suggests the closest", async () => {
+it("describe refuses an unknown or ambiguous id and suggests the closest", async () => {
   const box = app(workspace({ "openapi.yaml": fixture("petstore.yaml") }));
   const unknown = await box.call("openapi_describe", { id: "getPet" });
   expect(unknown.status).toBe("refused");

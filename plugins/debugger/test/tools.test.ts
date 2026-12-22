@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { resolveAdapter } from "../src/adapters.ts";
@@ -90,9 +90,8 @@ it("refuses bad input before running anything", async () => {
   );
 });
 
-it("the wait and the context lines are settings: a long-running program is reported as running", async () => {
+it("a program still running when timeoutSeconds is up is reported as running", async () => {
   const dir = scratch("loop");
-  mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "spin.cjs"), "setInterval(() => {}, 50);\n");
   const c = { ...call(), workspace: dir };
   const started = Date.now();

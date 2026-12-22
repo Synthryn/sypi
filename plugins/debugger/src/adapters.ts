@@ -8,6 +8,7 @@ import type { Configuration } from "./config.ts";
 /** Plugin processes get no inherited environment, so PATH is usually absent. */
 export const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/snap/bin";
 export const ADAPTERS = ["node", "python", "lldb-dap", "gdb", "dlv", "rdbg"] as const;
+const PROBE_TIMEOUT_MS = 15000;
 /** A built-in adapter name or one defined in the workspace's `.sypi/dap.json`. */
 export type AdapterId = string;
 
@@ -22,7 +23,6 @@ export interface Target {
   readonly host: string;
   readonly port: number;
 }
-/** How to start one debug adapter and what to ask it. */
 export interface AdapterSpec {
   readonly id: AdapterId;
   readonly label: string;
@@ -123,7 +123,7 @@ const NATIVE: Readonly<Record<string, Native>> = {
     check(command, env) {
       const first = spawnSync(command, ["--version"], {
         env,
-        timeout: 15000,
+        timeout: PROBE_TIMEOUT_MS,
         encoding: "utf8",
       }).stdout?.split("\n")[0];
       const major = Number(Array.from(first?.matchAll(/(\d+)\.\d+/gu) ?? []).at(-1)?.[1]);
@@ -170,7 +170,11 @@ const NATIVE: Readonly<Record<string, Native>> = {
 /** Where Xcode keeps lldb-dap when it is not on the search path. */
 const xcrun = (name: string, env: Record<string, string>): string | undefined => {
   if (process.platform !== "darwin") return undefined;
-  const found = spawnSync("xcrun", ["-f", name], { env, timeout: 15000, encoding: "utf8" });
+  const found = spawnSync("xcrun", ["-f", name], {
+    env,
+    timeout: PROBE_TIMEOUT_MS,
+    encoding: "utf8",
+  });
   return found.status === 0 ? found.stdout.trim() || undefined : undefined;
 };
 
@@ -289,7 +293,7 @@ function python(config: Configuration, env: Record<string, string>): Resolved {
       problem:
         "No python3 found, and debugging Python needs it. Install Python 3 with debugpy (`python3 -m pip install debugpy`) or set python in the debugger package settings. SyPi never downloads a debugger.",
     };
-  const probe = spawnSync(command, ["-c", "import debugpy"], { env, timeout: 15000 });
+  const probe = spawnSync(command, ["-c", "import debugpy"], { env, timeout: PROBE_TIMEOUT_MS });
   if (probe.status !== 0)
     return {
       problem: `debugpy is not installed for ${command}. Install it with \`${command} -m pip install debugpy\` (SyPi never downloads a debugger), or point python at an interpreter that has it.`,
@@ -357,7 +361,6 @@ export function resolveAdapter(
   };
 }
 
-/** One line per adapter for the panel: ready, or what is missing. */
 export function availability(
   config: Configuration,
 ): { id: AdapterId; ready: boolean; note: string }[] {

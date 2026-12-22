@@ -15,7 +15,6 @@ import {
   toNum,
   toPlain,
   toStr,
-  truthy,
   type Ctx,
   type Value,
 } from "./values.ts";
@@ -31,9 +30,6 @@ const obj = (entries: Record<string, Value>): Record<string, Value> =>
 const num = (name: keyof Math) => (_c: Ctx, _s: Value, args: Value[]) =>
   (Math[name] as (...numbers: number[]) => number)(...args.map(toNum));
 
-const keysOf = dataKeys;
-const valueAt = dataAt;
-
 const display = (value: Value): string => {
   if (typeof value === "string") return value;
   try {
@@ -43,13 +39,11 @@ const display = (value: Value): string => {
   }
 };
 
-const errorType = (name: string) =>
-  fn(
-    name,
-    (_c, _s, [message]) => makeError(name, message === undefined ? "" : toStr(message)),
-    undefined,
-    (_c, _s, [message]) => makeError(name, message === undefined ? "" : toStr(message)),
-  );
+const errorType = (name: string) => {
+  const create: NativeFn["impl"] = (_c, _s, [message]) =>
+    makeError(name, message === undefined ? "" : toStr(message));
+  return fn(name, create, undefined, create);
+};
 
 const settle = (ctx: Ctx, items: Value): Promise<Value>[] => {
   if (!Array.isArray(items)) throw typeError("Promise combinator needs an array");
@@ -69,6 +63,8 @@ const makeDate = (args: Value[]) =>
       typeof a === "string" || typeof a === "number" || a instanceof Date ? a : toNum(a),
     ) as [number]),
   );
+const createRegExp: NativeFn["impl"] = (_c, _s, [p, f]) =>
+  new RegExp(p instanceof RegExp ? p.source : toStr(p), f === undefined ? undefined : toStr(f));
 const iterable = (v: Value): Value[] =>
   v === undefined
     ? []
@@ -183,13 +179,13 @@ export function buildGlobals(tools: Record<string, Value>): Map<string, Value> {
       "Object",
       (_c, _s, [v]) => v ?? newObject(),
       obj({
-        keys: fn("keys", (_c, _s, [v]) => keysOf(v)),
-        values: fn("values", (_c, _s, [v]) => keysOf(v).map((k) => valueAt(v, k))),
-        entries: fn("entries", (_c, _s, [v]) => keysOf(v).map((k) => [k, valueAt(v, k)])),
+        keys: fn("keys", (_c, _s, [v]) => dataKeys(v)),
+        values: fn("values", (_c, _s, [v]) => dataKeys(v).map((k) => dataAt(v, k))),
+        entries: fn("entries", (_c, _s, [v]) => dataKeys(v).map((k) => [k, dataAt(v, k)])),
         assign: fn("assign", (_c, _s, [target, ...sources]) => {
           if (!isPlainObject(target)) throw typeError("Object.assign needs a plain object target");
           for (const source of sources)
-            for (const k of keysOf(source)) target[dataKeyOf(k)] = valueAt(source, k);
+            for (const k of dataKeys(source)) target[dataKeyOf(k)] = dataAt(source, k);
           return target;
         }),
         fromEntries: fn("fromEntries", (_c, _s, [entries]) => {
@@ -197,7 +193,7 @@ export function buildGlobals(tools: Record<string, Value>): Map<string, Value> {
           for (const entry of entries as Value[][]) out[dataKeyOf(entry[0])] = entry[1];
           return out;
         }),
-        hasOwn: fn("hasOwn", (_c, _s, [v, key]) => keysOf(v).includes(toStr(key))),
+        hasOwn: fn("hasOwn", (_c, _s, [v, key]) => dataKeys(v).includes(toStr(key))),
         freeze: fn("freeze", (_c, _s, [v]) => v),
       }),
     ),
@@ -250,7 +246,7 @@ export function buildGlobals(tools: Record<string, Value>): Map<string, Value> {
   );
   set(
     "Boolean",
-    fn("Boolean", (_c, _s, [v]) => truthy(v)),
+    fn("Boolean", (_c, _s, [v]) => !!v),
   );
   set(
     "parseInt",
@@ -283,23 +279,7 @@ export function buildGlobals(tools: Record<string, Value>): Map<string, Value> {
       (_c, _s, args) => makeDate(args),
     ),
   );
-  set(
-    "RegExp",
-    fn(
-      "RegExp",
-      (_c, _s, [p, f]) =>
-        new RegExp(
-          p instanceof RegExp ? p.source : toStr(p),
-          f === undefined ? undefined : toStr(f),
-        ),
-      undefined,
-      (_c, _s, [p, f]) =>
-        new RegExp(
-          p instanceof RegExp ? p.source : toStr(p),
-          f === undefined ? undefined : toStr(f),
-        ),
-    ),
-  );
+  set("RegExp", fn("RegExp", createRegExp, undefined, createRegExp));
   set(
     "Map",
     fn(

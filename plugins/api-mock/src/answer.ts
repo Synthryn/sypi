@@ -65,11 +65,10 @@ export function answer(ask: Ask): Answer {
   const { route, spec, config, override } = ask;
   const replies = route.op?.replies ?? [];
   const wanted = ask.wanted ?? override?.status;
-  const picked =
+  const { reply, status } =
     wanted === undefined
       ? firstReply(replies)
       : { reply: replyFor(replies, wanted), status: wanted };
-  const { reply, status } = picked;
   const headers: Record<string, string> = { "x-mock-route": route.key };
   let type = "";
   let body = "";

@@ -1,11 +1,10 @@
-/** A page's content as the panel draws it: Markdown text, code and tables kept apart. */
 export type Segment =
   | { kind: "text"; text: string }
   | { kind: "code"; language: string; text: string }
   | { kind: "table"; header: boolean; columns: string[]; rows: string[][] };
 
 const cell = (value: string) => value.replaceAll("|", "\\|").replaceAll("\n", " ");
-/** The Markdown a model reads. */
+
 export function toMarkdown(segments: readonly Segment[]): string {
   return segments
     .map((segment) => {
@@ -38,17 +37,34 @@ export class Out {
   }
 }
 
-/** Markdown as a quote. */
+/** Pads short rows; the first row becomes the header only when every cell in it is a header cell. */
+export function tableSegment(
+  cells: readonly (readonly { head: boolean; text: string }[])[],
+): Segment | undefined {
+  if (cells.length === 0) return undefined;
+  const width = Math.max(...cells.map((row) => row.length));
+  const grid = cells.map((row) => [
+    ...row.map((c) => c.text),
+    ...Array<string>(width - row.length).fill(""),
+  ]);
+  const header = cells[0]?.length !== 0 && cells[0]?.every((c) => c.head) === true;
+  const first = header ? (grid.shift() ?? []) : [];
+  return {
+    kind: "table",
+    header,
+    columns: header ? first : Array<string>(width).fill(""),
+    rows: grid,
+  };
+}
+
 export const quote = (markdown: string): string =>
   markdown
     .split("\n")
     .map((line) => (line === "" ? ">" : `> ${line}`))
     .join("\n");
-/** A table cell: the blocks of a sub-collector on one line. */
 export const joinLines = (markdown: string): string =>
   markdown.replaceAll(/\s*\n+\s*/gu, " ").trim();
 
-/** The panel labels Confluence's info boxes carry. */
 export const PANELS: Readonly<Record<string, string>> = {
   info: "Info",
   note: "Note",

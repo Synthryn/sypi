@@ -216,10 +216,8 @@ describe("changes need the user's word", () => {
   it("the panel's own state buttons stage the same card and Post sends the move", async () => {
     const h = start();
     await h.command("ENG-1");
-    expect(h.panel()).toContain("Move to Done");
-    const names = h.panelNodes("button").map((node) => node.label);
-    const at = names.indexOf("Move to Done");
-    await h.press(`move:ENG-1:${at}`);
+    const move = h.panelNodes("button").find((node) => node.label === "Move to Done");
+    await h.press(move?.nodeId ?? "");
     expect(h.mutations()).toEqual([]);
     await h.press(button(h, "approve") ?? "");
     expect(sentInput(h)).toEqual({ id: "i-1", input: { stateId: "s-done" } });

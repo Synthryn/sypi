@@ -71,8 +71,8 @@ export function parseTap({ root, stdout }: ParseInput): Parsed {
     // With several files, one that matched no test shows up as a passing test named after the file.
     if (!failed && depth === 0 && /\.[cm]?[jt]sx?$/u.test(result[3] ?? "")) continue;
     const status: Status = failed ? "failed" : result[4] === "SKIP" ? "skipped" : "passed";
-    const at2 = /^(.*):(\d+):\d+$/u.exec(info["location"] ?? "");
-    const file = inWorkspace(root, at2?.[1] ?? "") ?? "";
+    const location = /^(.*):(\d+):\d+$/u.exec(info["location"] ?? "");
+    const file = inWorkspace(root, location?.[1] ?? "") ?? "";
     const name = result[3] ?? "";
     tests.push({
       id: name,
@@ -88,7 +88,7 @@ export function parseTap({ root, stdout }: ParseInput): Parsed {
             {
               expected: info["expected"],
               actual: info["actual"],
-              ...(file !== "" && at2 ? { file, line: Number(at2[2]) } : {}),
+              ...(file !== "" && location ? { file, line: Number(location[2]) } : {}),
             },
             info["stack"],
           )

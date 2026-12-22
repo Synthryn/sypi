@@ -105,12 +105,12 @@ describe("/notion", () => {
     expect(h.panel()).toContain("[info:Page]");
   });
 
-  it("puts Back and the other actions above the content of a top and a database", async () => {
+  it("puts Back and the other actions above the content of a page and a database", async () => {
     const h = createHarness();
     await h.command(link(PAGE));
-    const top = h.panelIds();
+    const onPage = h.panelIds();
     for (const id of ["close", "append", "create-here"])
-      expect(top.indexOf(id), id).toBeLessThan(top.indexOf("seg-0"));
+      expect(onPage.indexOf(id), id).toBeLessThan(onPage.indexOf("seg-0"));
     await h.press("close");
     await h.command(`db ${DB}`);
     const db = h.panelIds();
@@ -185,12 +185,10 @@ describe("long pages", () => {
     expect(h.panelIds()).not.toContain("prev");
     const total = Number(/Part 1 of (\d+)/u.exec(h.panel())?.[1]);
     expect(total).toBeGreaterThan(3);
-    const seen = new Set<string>();
     for (let part = 1; part < total; part++) {
       await h.press("next");
       expect(h.panel()).toContain(`Part ${part + 1} of ${total}`);
       expect(h.panelIds()).toContain("prev");
-      seen.add(h.panel());
     }
     expect(h.panelIds()).not.toContain("next");
     expect(h.panel()).toContain("tail");

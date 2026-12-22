@@ -1,7 +1,5 @@
-/** The goal's pure model: states, transitions, budget accounting, the continuation decision and its prompts. */
-
 export type Status = "active" | "paused" | "limited" | "blocked" | "complete";
-export const STATUSES: readonly Status[] = ["active", "paused", "limited", "blocked", "complete"];
+const STATUSES: readonly Status[] = ["active", "paused", "limited", "blocked", "complete"];
 
 export interface Goal {
   readonly id: string;
@@ -41,7 +39,7 @@ const oneLineHead = (text: string, max: number): string =>
   text.replace(/\s+/gu, " ").trim().slice(0, max);
 
 /** Adds the time since the last fold while the goal is active. */
-export function fold(goal: Goal, now: number): Goal {
+function fold(goal: Goal, now: number): Goal {
   if (goal.since === null) return goal;
   const gap = Math.max(0, Math.min(now - goal.since, MAX_GAP_MS));
   return { ...goal, elapsedMs: goal.elapsedMs + gap, since: now };

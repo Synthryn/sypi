@@ -133,7 +133,6 @@ function go(text: string, overview: string): Piece[] {
   return pieces;
 }
 
-/** The pieces of a source file's documentation, by language. */
 export function splitCode(language: string, text: string, overview: string): Piece[] {
   switch (language) {
     case "ts":

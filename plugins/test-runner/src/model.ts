@@ -5,7 +5,6 @@ import type { Framework } from "./config.ts";
 export type Status = "passed" | "failed" | "skipped";
 
 export interface Failure {
-  /** The first line of what went wrong. */
   readonly message: string;
   /** The rest of the message, without stack frames. */
   readonly details: string;
@@ -62,7 +61,6 @@ const ESC = String.fromCharCode(27);
 const ANSI = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]`, "gu");
 export const stripAnsi = (text: string): string => text.replace(ANSI, "");
 
-/** `s` cut to at most `bytes` UTF-8 bytes. */
 export function fit(s: string, bytes: number): string {
   const clean = s.replaceAll("\0", "");
   return Buffer.byteLength(clean) <= bytes

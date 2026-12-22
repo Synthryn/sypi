@@ -67,7 +67,6 @@ function runs(content: string, marks: Marks, link: string | undefined): Json[] {
 }
 const INLINE =
   /`([^`\n]+)`|\*\*(.+?)\*\*|~~(.+?)~~|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)|\*([^*\n]+)\*/gsu;
-/** Inline Markdown (code, bold, italic, strike, links) as Notion rich text. */
 export function richText(source: string, marks: Marks = {}, link?: string): Json[] {
   const out: Json[] = [];
   let at = 0;
@@ -86,7 +85,6 @@ export function richText(source: string, marks: Marks = {}, link?: string): Json
   return out;
 }
 
-/** Splits text at line ends into pieces of at most `PIECE` characters. */
 function pieces(value: string): string[] {
   const out: string[] = [];
   let current = "";
@@ -132,7 +130,6 @@ const cells = (row: string): string[] =>
     .split(/(?<!\\)\|/u)
     .map((cell) => cell.trim().replaceAll("\\|", "|"));
 
-/** Markdown as Notion blocks: headings, lists (nested, to-dos), quotes, code, dividers, tables, images, equations, paragraphs. */
 export function toBlocks(markdown: string): Json[] {
   const lines = markdown.replaceAll("\r\n", "\n").split("\n");
   const out: Json[] = [];
@@ -192,7 +189,7 @@ export function toBlocks(markdown: string): Json[] {
       for (const piece of pieces(body.join("\n")))
         out.push(
           block("code", {
-            rich_text: richText(piece, {}).map(plainRun),
+            rich_text: richText(piece).map(plainRun),
             language: language(fence[2] ?? ""),
           }),
         );
@@ -274,12 +271,10 @@ function adopt(parent: Json, child: Json) {
   kids.push(child);
 }
 
-/** A code block holds its text as written: marks are not read inside it. */
 const plainRun = (run: Json): Json => {
   const { annotations: _marks, ...rest } = run;
   return rest;
 };
-/** How many blocks a tree holds, itself included. */
 export function blockCount(blocks: readonly Json[]): number {
   let count = 0;
   const walk = (list: readonly Json[]) => {
@@ -293,7 +288,6 @@ export function blockCount(blocks: readonly Json[]): number {
   return count;
 }
 
-/** Blocks grouped into requests of at most 100 blocks and about 13 KB each. */
 export function batches(blocks: readonly Json[]): Json[][] {
   const out: Json[][] = [];
   let current: Json[] = [];

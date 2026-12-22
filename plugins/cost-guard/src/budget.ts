@@ -18,7 +18,6 @@ export interface Meter {
   readonly level: Level;
 }
 
-/** Every configured limit with how much of it is used for this session at `now`. */
 export function meters(
   config: Configuration,
   ledger: Ledger,
@@ -67,6 +66,5 @@ export function meters(
 export const blocking = (config: Configuration, all: readonly Meter[]): readonly Meter[] =>
   config.hardStop ? all.filter((meter) => meter.level === "stop") : [];
 
-/** The most used meter: what the status line shows. */
 export const tightest = (all: readonly Meter[]): Meter | undefined =>
   all.toSorted((a, b) => b.percent - a.percent)[0];

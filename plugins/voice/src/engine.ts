@@ -10,7 +10,6 @@ export const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin:/sna
 
 export interface Engine {
   readonly kind: EngineKind;
-  /** Absolute path of the program. */
   readonly path: string;
   /** Piper writes a WAV file; this program plays it. */
   readonly player?: { readonly path: string; readonly args: readonly string[] };
@@ -109,7 +108,6 @@ const PLAYERS: readonly (readonly [string, readonly string[]])[] = [
   ["play", ["-q"]],
 ];
 
-/** The first audio player for a WAV file on `search`, or undefined. */
 export function detectPlayer(
   search: string,
 ): { path: string; args: readonly string[] } | undefined {
@@ -152,16 +150,14 @@ function detectModelEngine(
           ? "Piper needs a voice model: set speechModel (a .onnx file) in the voice package settings. SyPi never downloads one."
           : `${model} is not a file (speechModel).`,
     };
-  for (const [name, args] of PLAYERS) {
-    const player = onPath(name, search);
-    if (player) return { kind, path, player: { path: player, args } };
-  }
+  const player = detectPlayer(search);
+  if (player) return { kind, path, player };
   return {
     problem: "Piper writes audio to a file; install a player (afplay, paplay, aplay or sox play).",
   };
 }
 
-const isFile = (path: string): boolean => {
+export const isFile = (path: string): boolean => {
   try {
     return statSync(path).isFile();
   } catch {
@@ -170,7 +166,7 @@ const isFile = (path: string): boolean => {
 };
 
 /** Words per minute as spd-say's relative -100..100 scale, where 0 is its normal speed (about 175). */
-const relative = (wpm: number): string =>
+const spdRate = (wpm: number): string =>
   String(Math.max(-100, Math.min(100, Math.round(((wpm - 175) / 175) * 100))));
 
 /** Arguments for one utterance; the text itself goes through stdin, except for spd-say which takes it last. */
@@ -192,7 +188,7 @@ export function argvFor(
       };
     case "spd-say":
       return {
-        argv: ["-w", "-r", relative(rate), ...(voice ? ["-y", voice] : []), "--", text],
+        argv: ["-w", "-r", spdRate(rate), ...(voice ? ["-y", voice] : []), "--", text],
         stdin: undefined,
       };
     default:
@@ -200,7 +196,6 @@ export function argvFor(
   }
 }
 
-/** One program to run for an utterance. */
 export interface Step {
   readonly path: string;
   readonly argv: readonly string[];

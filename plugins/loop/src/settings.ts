@@ -11,7 +11,6 @@ export interface Settings {
   readonly compactBetween: boolean;
   /** With an interval: wait twice as long after each run whose answer did not change, up to the cap. */
   readonly slowdown: boolean;
-  /** The longest wait, in minutes, the slowdown may reach. */
   readonly maxIntervalMinutes: number;
   readonly ratchetEnabled: boolean;
   readonly ratchetCommand: string;

@@ -139,7 +139,6 @@ it("notification model bounds aggregate admission without evicting another profi
 it("notification model replenishes beyond lifetime admission count under supplied no replay facts", () => {
   const binding = subscription();
   const model = new NotificationDeliveryModel([binding]);
-  // Synthetic truthful producer facts exercise replenishment, not producer authentication.
   for (let index = 0; index < 1100; index++) {
     const value = intent(index);
     expect(accept(model, index).outcome).toBe("accepted");
@@ -264,13 +263,11 @@ it("notification model fences disabled late completion without recalling submitt
   expect(model.status("delivery-1")?.status).toBe("unknown");
 });
 
-it("notification attachment detach preserves shared delivery and cancellation reply is not absence proof", () => {
+it("notification model does not treat a cancellation reply as proof the notice was never sent", () => {
   const model = new NotificationDeliveryModel([subscription()]);
   accept(model, 0);
   accept(model, 1);
-  model.detachAttachment();
   expect(model.begin("delivery-0", 1, true)).not.toBeNull();
-  model.detachAttachment();
   expect(
     model.complete(
       subscription().packageGeneration,

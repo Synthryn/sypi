@@ -57,7 +57,6 @@ function script(a: readonly string[], b: readonly string[]): Op[] {
 
 const split = (text: string) => (text === "" ? [] : text.replace(/\n$/u, "").split("\n"));
 
-/** A unified diff of two texts, at most `maxLines` lines long. */
 export function diffText(before: string, after: string, maxLines: number): Diff {
   const ops = script(split(before), split(after));
   const added = ops.filter((op) => op.t === "+").length;

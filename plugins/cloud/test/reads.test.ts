@@ -75,10 +75,10 @@ describe("listing", () => {
     ["az", "functions", ["func-1", "rg-dev", "westeurope", "Running", "functionapp"]],
     ["az", "buckets", ["stdev1", "rg-dev", "westeurope", "StorageV2", "Standard_LRS"]],
     ["az", "databases", ["sql-dev", "rg-dev", "westeurope", "12.0", "Ready"]],
-  ] as const)("%s %s as a table", async (provider, kind, start_) => {
+  ] as const)("%s %s as a table", async (provider, kind, cells) => {
     const h = start();
     const card = await h.call("cloud.list", { provider, kind });
-    expect(card.rows[0]?.slice(0, start_.length)).toEqual([...start_]);
+    expect(card.rows[0]?.slice(0, cells.length)).toEqual([...cells]);
     expect(card.columns.length).toBe(card.rows[0]?.length);
     expect(card.meta.find((entry) => entry.key === "provider")?.value).toBe(provider);
   });

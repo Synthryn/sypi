@@ -83,7 +83,7 @@ it("the panel's capture buttons take a picture and Discard deletes only plugin-m
   await shots.press("discard:notes.txt");
   await shots.press("discard:../../etc/passwd");
   expect(existsSync(join(box.data, "notes.txt"))).toBe(true);
-  expect(readdirSync(box.data)).toContain(kept === "" ? "" : kept);
+  expect(readdirSync(box.data)).toContain(kept);
 });
 
 it("only the newest keepLast pictures stay", async () => {

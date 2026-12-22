@@ -2,7 +2,7 @@ import { isSingleLine } from "./cli.ts";
 
 const RUNTIMES = ["auto", "docker", "podman", "nerdctl"] as const;
 export type RuntimeChoice = (typeof RUNTIMES)[number];
-export const TONES = ["info", "warning", "danger"] as const;
+const TONES = ["info", "warning", "danger"] as const;
 type UnhealthyTone = (typeof TONES)[number];
 
 /** Package settings (Settings > Plugins tab > Package settings > Containers settings); every field is optional. */

@@ -1,10 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import { captureContributionDelivery } from "../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import { SkillsConsumer, type Request } from "../src/consumer.ts";
+
+/** Responses recorded from the live index (skills.sh), trimmed to a few entries. */
+export const fixture = (name: string) =>
+  readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
 
 export const scope = {
   runtimeId: "rt",

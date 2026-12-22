@@ -80,6 +80,7 @@ export function parseCommand(line: string): ParsedCommand | undefined {
     words.push(token.word);
   }
   let i = 0;
+  // Repeats because wrappers nest, and `env` and `sudo` allow assignments among their options.
   for (;;) {
     const word = words[i];
     if (word === undefined) return undefined;
@@ -88,7 +89,6 @@ export function parseCommand(line: string): ParsedCommand | undefined {
       const valued = WRAPPER_VALUE_OPTIONS[word] as ReadonlySet<string>;
       i++;
       while (words[i]?.startsWith("-")) i += valued.has(words[i] as string) ? 2 : 1;
-      // `env` and `sudo` allow assignments among their options.
     } else break;
   }
   const program = base(words[i] ?? "");

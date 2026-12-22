@@ -13,7 +13,6 @@ export function records(text: string): Record<string, unknown>[] {
   return body.split("\n").flatMap((line) => (line.trim() === "" ? [] : objects(JSON.parse(line))));
 }
 
-/** A scalar as text; anything else is nothing. */
 export const show = (value: unknown): string =>
   typeof value === "string" || typeof value === "number" || typeof value === "boolean"
     ? String(value)

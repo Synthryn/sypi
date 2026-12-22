@@ -21,7 +21,7 @@ const megabytes = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 /**
  * What the `/diagnostics` panel says about the TypeScript compiler: nothing once it is there (a
  * `notice` such as "TypeScript 7.1.2 ready." is still shown once), otherwise why the tools are off
- * and the Download TypeScript button (plain words, no jargon).
+ * and the Download TypeScript button.
  */
 export function typescriptChildren(
   notice = "",

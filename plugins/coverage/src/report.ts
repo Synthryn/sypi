@@ -24,7 +24,6 @@ export interface Loaded {
 
 const isSummary = (path: string) => path.includes("summary");
 
-/** The coverage reports of a workspace: finds, reads (cached by modification time) and queries them. */
 export class Coverage {
   private readonly cache = new Map<string, { key: string; loaded: Loaded }>();
   private readonly paths: Resolver;
@@ -35,7 +34,6 @@ export class Coverage {
     this.paths = new Resolver(this.root);
   }
 
-  /** `path` inside the workspace as a relative path, or undefined. */
   inside(path: string): string | undefined {
     try {
       const rel = relative(
@@ -60,10 +58,10 @@ export class Coverage {
     }
     const found = config.reports.flatMap((path) => {
       const rel = this.inside(path);
+      if (rel === undefined) return [];
       try {
-        return rel === undefined || !statSync(resolve(this.root, rel)).isFile()
-          ? []
-          : [{ rel, at: statSync(resolve(this.root, rel)).mtimeMs }];
+        const stat = statSync(resolve(this.root, rel));
+        return stat.isFile() ? [{ rel, at: stat.mtimeMs }] : [];
       } catch {
         return [];
       }
@@ -114,7 +112,6 @@ export class Coverage {
     );
   }
 
-  /** The source lines of a report file, when it is a workspace file small enough to read. */
   source(config: Configuration, path: string): string[] | undefined {
     const rel = this.inside(path);
     if (rel === undefined) return undefined;
@@ -138,7 +135,6 @@ export const SORT_TITLES: Readonly<Record<Sort, string>> = {
 const ratio = (file: FileCoverage) =>
   file.line.total === 0 ? 2 : file.line.covered / file.line.total;
 
-/** Files in the order asked; ties fall back to the path so the order is stable. */
 export function sorted(files: readonly FileCoverage[], sort: Sort): FileCoverage[] {
   return files.toSorted((a, b) =>
     sort === "uncovered"
@@ -151,7 +147,6 @@ export function sorted(files: readonly FileCoverage[], sort: Sort): FileCoverage
 
 export const missedOf = (file: FileCoverage): number => file.line.total - file.line.covered;
 
-/** The uncovered ranges of a file, as runs and as text; empty when the report holds totals only. */
 export function uncovered(file: FileCoverage): {
   ranges: [number, number][];
   text: string;

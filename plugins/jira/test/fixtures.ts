@@ -52,7 +52,6 @@ const issue = (
     ...fields,
   },
 });
-/** The issues of the tests, for one flavor's people. */
 export const issues = (me: unknown, ana: unknown) => [
   issue(1, "Fix the header", STATUSES.doing, me, {
     priority: { name: "High" },
@@ -65,7 +64,6 @@ export const issues = (me: unknown, ana: unknown) => [
   issue(5, "Ship the footer", STATUSES.doing, me, { priority: { name: "Highest" } }),
 ];
 
-/** What the issue list holds for "my open issues": the unfinished ones of the first person. */
 export const open = (all: ReturnType<typeof issues>, me: unknown) =>
   all.filter(
     (entry) => entry.fields.assignee === me && entry.fields.status.statusCategory.key !== "done",

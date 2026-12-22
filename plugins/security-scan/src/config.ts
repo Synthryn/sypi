@@ -1,4 +1,4 @@
-/** Package settings (Settings > Plugins tab > Package settings > Security scan settings); every field is optional. */
+/** Package settings; every field is optional. */
 export type Severity = "critical" | "high" | "medium" | "low";
 export const SEVERITIES: readonly Severity[] = ["critical", "high", "medium", "low"];
 
@@ -8,7 +8,6 @@ export interface Configuration {
    * (`node_modules`, `*.min.js`); one with `/` matches from the scan root (`docs/**`, `src/gen/*.ts`).
    */
   readonly ignore: readonly string[];
-  /** Findings below this severity are not reported. */
   readonly minSeverity: Severity;
   readonly maxFindings: number;
   readonly maxFiles: number;

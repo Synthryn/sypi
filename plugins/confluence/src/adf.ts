@@ -1,4 +1,4 @@
-import { Out, PANELS, joinLines, quote, type Segment } from "./markdown.ts";
+import { Out, PANELS, joinLines, quote, tableSegment, type Segment } from "./markdown.ts";
 import { list, record, text, type Json } from "./models.ts";
 
 const unsupported = (type: string) => `[Unsupported Confluence node: ${type || "unknown"}]`;
@@ -32,7 +32,6 @@ function marked(node: Json, body: string): string {
   return `${/^\s*/u.exec(body)?.[0]}${out}${/\s*$/u.exec(body)?.[0]}`;
 }
 
-/** Inline nodes of a paragraph or heading as Markdown. */
 function inline(nodes: unknown): string {
   return list(nodes)
     .map((raw) => {
@@ -102,20 +101,7 @@ function table(node: Json): Segment | undefined {
       return { head: text(cell["type"]) === "tableHeader", text: joinLines(sub.markdown()) };
     }),
   );
-  if (rows.length === 0) return undefined;
-  const width = Math.max(...rows.map((row) => row.length));
-  const grid = rows.map((row) => [
-    ...row.map((c) => c.text),
-    ...Array<string>(width - row.length).fill(""),
-  ]);
-  const header = rows[0]?.length !== 0 && rows[0]?.every((c) => c.head) === true;
-  const first = header ? (grid.shift() ?? []) : [];
-  return {
-    kind: "table",
-    header,
-    columns: header ? first : Array<string>(width).fill(""),
-    rows: grid,
-  };
+  return tableSegment(rows);
 }
 
 function block(node: Json, out: Out) {
@@ -194,7 +180,6 @@ function block(node: Json, out: Out) {
   }
 }
 
-/** A page body in Atlassian document format (the JSON text) as segments. */
 export function fromAdf(source: string): Segment[] {
   let doc: unknown;
   try {

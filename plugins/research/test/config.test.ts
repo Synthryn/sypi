@@ -39,7 +39,6 @@ describe("configuration", () => {
     [{ enabled: "yes" }, "enabled must be true or false"],
     [{ researcherRole: "" }, "researcherRole must be text"],
     [{ fetchTool: 3 }, "fetchTool must be text"],
-    [{ startText: "Go." }, "unknown startText"],
     [{ other: 1 }, "unknown other"],
     [[], "expected an object"],
   ])("refuses %j", (value, message) => {

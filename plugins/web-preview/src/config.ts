@@ -7,9 +7,7 @@ export interface Viewport {
 
 /** Package settings (Settings > Plugins tab > Package settings > Web preview settings); every field is optional. */
 export interface Configuration {
-  /** Whether the panel, commands and tool work at all. */
   readonly enabled: boolean;
-  /** Whether the model may call `preview.screenshot`. */
   readonly modelTool: boolean;
   /** Whether `preview.screenshot` may start the dev server when it is not running. */
   readonly toolStartsServer: boolean;
@@ -19,17 +17,14 @@ export interface Configuration {
   readonly scripts: readonly string[];
   /** The server's port; 0 reads it from the command or the server's own output. */
   readonly port: number;
-  /** Seconds to wait for the server to listen. */
   readonly startSeconds: number;
   /** Log lines and error lines the panel shows. */
   readonly logLines: number;
   readonly errorLines: number;
-  /** Screenshot sizes; the panel has a button for each. */
   readonly viewports: readonly Viewport[];
   /** The viewport the tool uses when no width is given, and the height of an unlisted width. */
   readonly defaultViewport: string;
   readonly defaultHeight: number;
-  /** The page opened when no path is given. */
   readonly path: string;
   /** Seconds the page may run before the picture is taken. */
   readonly settleSeconds: number;
@@ -44,7 +39,6 @@ export interface Configuration {
   readonly keepShots: number;
   /** Largest picture the Attach button offers, in kilobytes. */
   readonly attachMaxKilobytes: number;
-  /** Draw the pictures in the panel. */
   readonly preview: boolean;
   /** Show the server in the host's Jobs tray with its output. */
   readonly hostJobs: boolean;
@@ -203,12 +197,12 @@ export function configuration(value: unknown): Configuration {
       throw fail("pathFolders must be up to 32 absolute folders");
     out["pathFolders"] = folders;
   }
-  const result = out;
-  if (!result.viewports.some((item) => item.name === result.defaultViewport))
-    throw fail(`defaultViewport ${result.defaultViewport} is not in viewports`);
-  return result;
+  if (!out.viewports.some((item) => item.name === out.defaultViewport))
+    throw fail(`defaultViewport ${out.defaultViewport} is not in viewports`);
+  return out;
 }
-/** A page on the server: one leading slash (never another host), no spaces, no `..`, bounded. */
+
+/** A page on this server: `//host` would leave it. */
 export function isPagePath(value: unknown): value is string {
   return (
     typeof value === "string" &&

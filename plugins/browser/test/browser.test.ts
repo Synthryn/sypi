@@ -14,7 +14,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createPluginRuntime } from "../../../packages/runtime/src/plugins/runtime.ts";
 import { PrivatePluginManagement } from "../../../packages/runtime/src/service/plugin-management.ts";
 import { createGrantService } from "../../../packages/runtime/src/service/grants.ts";
@@ -36,7 +36,6 @@ import { BrowserSession } from "../src/session.ts";
 
 const ORIGIN = "local:sypi-browser";
 const FIXTURE = fileURLToPath(new URL("./fixtures/fake-engine.mjs", import.meta.url));
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const tool = (tools: readonly SelectedPluginTool[], name: string) => {
   const found = tools.find((item) => item.plugin.key.contributionId === `browser.${name}`);
   if (!found) throw new Error(`browser.${name} missing`);
@@ -130,6 +129,7 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
   };
   let configured: unknown = {};
   let revision = "config-0";
+  let revisions = 0;
   const admittedProfile = () => {
     const profile = parseControlValue(
       Buffer.from(
@@ -219,7 +219,7 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
     const generation = management.list().generation;
     const select = (value: unknown): readonly SelectedPluginTool[] => {
       configured = value;
-      revision = `config-${seen.length}-${approvals.length}-${Math.random()}`;
+      revision = `config-${++revisions}`;
       const scope = {
         runtimeId: "runtime",
         profileId: "profile",
@@ -392,8 +392,7 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
       status: "completed",
       output: { closed: true },
     });
-    await pause(300);
-    expect(alive(launch?.pid ?? 0)).toBe(false);
+    await vi.waitFor(() => expect(alive(launch?.pid ?? 0)).toBe(false));
     expect(existsSync(profileDirectory)).toBe(false);
     expect(await tool(tools, "read").invoke({})).toMatchObject({ status: "failed" });
 
@@ -405,8 +404,7 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
     expect(
       management.list().packages.map((item) => item.binding.manifest.identity.id),
     ).not.toContain("browser");
-    await pause(500);
-    expect(alive(pid)).toBe(false);
+    await vi.waitFor(() => expect(alive(pid)).toBe(false));
     expect(select(settings(launcher))).toEqual([]);
   } finally {
     await runtime.close();

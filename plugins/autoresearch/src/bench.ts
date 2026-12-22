@@ -65,8 +65,7 @@ export const runBench: Bench = (argv, cwd, timeoutMs, signal) => {
     killTree();
     done("interrupted");
   };
-  if (signal.aborted) abort();
-  else signal.addEventListener("abort", abort, { once: true });
+  signal.addEventListener("abort", abort, { once: true });
   child.stdout.on("data", (bytes: Buffer) => {
     output = (output + bytes.toString("utf8")).slice(-KEEP);
   });

@@ -60,7 +60,6 @@ export class Links {
 export const clean = (value: string, max: number) =>
   value.replaceAll(/\s+/gu, " ").trim().slice(0, max);
 
-/** `{identifier}`, `{state}` and `{title}` filled into a template. */
 export function format(template: string, link: Link): string {
   return clean(
     template
@@ -74,14 +73,13 @@ export function format(template: string, link: Link): string {
 export const toneOf = (config: Pick<Configuration, "tones" | "stateTones">, type: string): Tone =>
   config.tones ? (config.stateTones[type] ?? "neutral") : "neutral";
 
-/** The one line the model is told about the linked issue each request. */
 export const promptLine = (link: Link): string =>
   clean(
     `The user linked this session to Jira issue ${link.identifier} “${link.title}” (state: ${link.state || "unknown"}). Use the jira tools to read or update it when asked.`,
     400,
   );
 
-/** A git branch name for the issue, the way Jira's own "create branch" names it: `eng-12-fix-the-header`. */
+/** As Jira's own "create branch" names it: `eng-12-fix-the-header`. */
 export const branchName = (link: Pick<Link, "identifier" | "title">): string => {
   const slug = link.title
     .toLowerCase()

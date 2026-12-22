@@ -52,8 +52,7 @@ process.stdin.on("data", (bytes) => {
                 },
               },
             ];
-      const body = JSON.stringify({ jsonrpc: "2.0", id: request.id, result });
-      process.stdout.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+      write({ id: request.id, result });
     }
   }
 });

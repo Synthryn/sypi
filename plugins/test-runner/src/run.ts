@@ -186,5 +186,4 @@ export async function execute(
   return { ...meta, parsed };
 }
 
-/** A private folder for one run's report file. */
 export const reportFolder = () => mkdtempSync(join(tmpdir(), "sypi-tests-"));

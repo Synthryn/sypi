@@ -3,7 +3,7 @@ import { checkManifest } from "../../manifest-contract.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 
 it("is a manifest the host accepts, whose page slash name and client module nothing else holds", () => {
-  expect(() => checkManifest(manifest as never)).not.toThrow(/./u);
+  expect(() => checkManifest(manifest as never)).not.toThrow();
 });
 
 const surfaces = manifest.clientSurfaces;

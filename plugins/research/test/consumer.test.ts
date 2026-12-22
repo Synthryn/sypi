@@ -128,12 +128,8 @@ describe("settings", () => {
     expect(researchers((await settle({ depth: 1, breadth: 1 })).run)).toBe(1);
     expect(researchers((await settle({ depth: 1, breadth: 8 })).run)).toBe(2);
   });
-  it("maxSources: keeps fewer sources and drops the citations to the rest", async () => {
-    const wide = (await settle({ maxSources: 3 })).result;
-    expect(wide.sources).toBe(2);
-    const narrow = (await settle({ maxSources: 3 }, { maxSources: 3 })).result;
-    expect(narrow.sources).toBe(2);
-    const run = app(({ task }) =>
+  it("maxSources: keeps fewer sources and drops the citations to the rest, from the settings or the call", async () => {
+    const fourSources = ({ task }: Child) =>
       task.startsWith(PLAN)
         ? plan("A?")
         : finding(
@@ -142,16 +138,20 @@ describe("settings", () => {
             "https://x.test/2",
             "https://x.test/3",
             "https://x.test/4",
-          ),
-    );
-    const capped = await run.call({ question: "Q?", maxSources: 3 });
-    expect(capped.sources).toBe(3);
-    expect(capped.text).toContain("three [3] four.");
+          );
+    for (const [config, input] of [
+      [{ maxSources: 3 }, {}],
+      [{}, { maxSources: 3 }],
+    ]) {
+      const capped = await app(fourSources, { config }).call({ question: "Q?", ...input });
+      expect(capped.sources).toBe(3);
+      expect(capped.text).toContain("three [3] four.");
+    }
   });
   it("writeSummary: false leaves out the summary child", async () => {
-    const off = (await settle({ writeSummary: false })).run;
-    expect(off.children.some((child) => child.task.startsWith(SUMMARY))).toBe(false);
-    expect((await settle({ writeSummary: false })).result.text).not.toContain("## Summary");
+    const off = await settle({ writeSummary: false });
+    expect(off.run.children.some((child) => child.task.startsWith(SUMMARY))).toBe(false);
+    expect(off.result.text).not.toContain("## Summary");
     expect((await settle({})).run.children.some((child) => child.task.startsWith(SUMMARY))).toBe(
       true,
     );
@@ -297,7 +297,7 @@ describe("settings", () => {
 });
 
 describe("/research", () => {
-  it("hands the question to research.report as a run of its own, with no hook and no armed state", async () => {
+  it("hands the question to research.report as a run of its own", async () => {
     const run = app(reply);
     expect(await run.command("Why is the sky blue?")).toEqual({ status: "started" });
     expect(handoffs(run)).toEqual([
@@ -309,7 +309,6 @@ describe("/research", () => {
       },
     ]);
     expect(run.texts().join("\n")).toContain("Research started");
-    expect(run.buttons()).not.toContain("disarm");
   });
   it("does not start a second research while one runs, and cancel stops the running one", async () => {
     const run = app(({ task }) => (task.startsWith(PLAN) ? never() : reply({ role: "", task })));

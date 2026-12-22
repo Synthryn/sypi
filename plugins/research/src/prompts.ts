@@ -1,7 +1,5 @@
 import { NO_WEB } from "./parse.ts";
 
-// The opening line of each task names it; the children are told exactly what JSON to answer with.
-
 export const PLAN = "Plan a research.";
 export const FOLLOW_UP = "Follow up a research.";
 export const RESEARCH = "Research this sub-question:";

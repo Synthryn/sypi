@@ -1,4 +1,3 @@
-/** What the plugin keeps per profile: added hosts, per-host approval, usage and limits. */
 export interface Settings {
   /** ssh executable; a bare name is looked up on a fixed system path. */
   sshPath: string;
@@ -208,42 +207,46 @@ export function parseState(value: unknown): State {
           port: typeof port === "number" && Number.isInteger(port) ? port : null,
         });
     }
-  state.approved = mapOf(input["approved"], (e) =>
-    num(e["at"]) !== undefined && typeof e["target"] === "string"
-      ? { at: e["at"] as number, target: e["target"].slice(0, 300) }
-      : undefined,
-  );
-  state.usage = mapOf(input["usage"], (e) =>
-    num(e["at"]) !== undefined
-      ? { at: e["at"] as number, exitCode: code(e["exitCode"]) }
-      : undefined,
-  );
-  state.reach = mapOf(input["reach"], (e) =>
-    num(e["at"]) !== undefined && num(e["ms"]) !== undefined && typeof e["ok"] === "boolean"
+  state.approved = mapOf(input["approved"], (e) => {
+    const at = num(e["at"]);
+    return at !== undefined && typeof e["target"] === "string"
+      ? { at, target: e["target"].slice(0, 300) }
+      : undefined;
+  });
+  state.usage = mapOf(input["usage"], (e) => {
+    const at = num(e["at"]);
+    return at !== undefined ? { at, exitCode: code(e["exitCode"]) } : undefined;
+  });
+  state.reach = mapOf(input["reach"], (e) => {
+    const at = num(e["at"]);
+    const ms = num(e["ms"]);
+    return at !== undefined && ms !== undefined && typeof e["ok"] === "boolean"
       ? {
-          at: e["at"] as number,
+          at,
           ok: e["ok"],
-          ms: e["ms"] as number,
+          ms,
           note: typeof e["note"] === "string" ? e["note"].slice(0, 200) : "",
         }
-      : undefined,
-  );
+      : undefined;
+  });
   if (Array.isArray(input["recent"]))
     for (const raw of input["recent"].slice(0, MAX_RECENT)) {
       const e = record(raw);
+      const at = num(e["at"]);
+      const durationMs = num(e["durationMs"]);
       if (
-        num(e["at"]) !== undefined &&
-        num(e["durationMs"]) !== undefined &&
+        at !== undefined &&
+        durationMs !== undefined &&
         typeof e["alias"] === "string" &&
         typeof e["tool"] === "string" &&
         typeof e["command"] === "string"
       )
         state.recent.push({
-          at: e["at"] as number,
+          at,
           alias: e["alias"],
           tool: e["tool"],
           command: e["command"].slice(0, 160),
-          durationMs: e["durationMs"] as number,
+          durationMs,
           exitCode: code(e["exitCode"]),
         });
     }

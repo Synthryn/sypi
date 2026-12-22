@@ -42,7 +42,6 @@ describe("ssh config", () => {
       ["staging", "deploy@web.example.com"],
       ["quoted", "quoted"],
     ]);
-    expect(hosts.length).toBeGreaterThan(0);
     expect(hosts.every((host) => host.destination === host.alias && host.source === "config")).toBe(
       true,
     );

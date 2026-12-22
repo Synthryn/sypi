@@ -141,6 +141,10 @@ it("validates settings", () => {
     completionProbe: true,
     accountPool: undefined,
     roleOverrides: {},
+    deliver: "each",
+    holdSeconds: 3,
+    forkHistory: false,
+    acpCommand: "",
   });
   expect(configuration({ autoParallel: true }).autoParallel).toBe(true);
   expect(() => configuration({ autoParallel: "yes" })).toThrow("autoParallel");

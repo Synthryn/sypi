@@ -185,13 +185,13 @@ export function configuration(value: unknown): Configuration {
   if (directory !== undefined) {
     if (typeof directory !== "string" || directory.length > 200 || !relative(directory))
       throw fail("directory must be a workspace-relative folder");
-    out["directory"] = directory.replace(/\/+$/u, "");
+    out.directory = directory.replace(/\/+$/u, "");
   }
   const variable = input["urlVariable"];
   if (variable !== undefined) {
     if (typeof variable !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/u.test(variable))
       throw fail("urlVariable must be an environment variable name");
-    out["urlVariable"] = variable;
+    out.urlVariable = variable;
   }
   return out;
 }

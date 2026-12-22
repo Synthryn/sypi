@@ -37,9 +37,9 @@ const only = (item: Record<string, unknown>, keys: readonly string[], what: stri
   for (const key of Object.keys(item))
     if (!keys.includes(key)) bad(`${what} has unknown “${key}”.`);
 };
-const line = (value: unknown, what: string, max: number, min = 1): string => {
-  if (typeof value !== "string" || value.trim().length < min || value.length > max)
-    return bad(`${what} must be ${min === 0 ? "at most" : "1 to"} ${max} characters.`);
+const oneLine = (value: unknown, what: string, max: number): string => {
+  if (typeof value !== "string" || value.trim() === "" || value.length > max)
+    return bad(`${what} must be 1 to ${max} characters.`);
   if (/[\r\n]/u.test(value) || value.includes("\0")) return bad(`${what} must be on one line.`);
   return value.trim();
 };
@@ -49,7 +49,7 @@ export function parseStep(value: unknown, at: number): Step {
   const what = `steps[${at}]`;
   const item = record(value, what);
   only(item, ["file", "line", "endLine", "title", "note"], what);
-  const file = line(item["file"], `${what}.file`, 400);
+  const file = oneLine(item["file"], `${what}.file`, 400);
   if (isAbsolute(file) || file.split(/[\\/]/u).includes(".."))
     bad(`${what}.file must be a path inside the workspace.`);
   const from = item["line"];
@@ -70,7 +70,7 @@ export function parseStep(value: unknown, at: number): Step {
     file,
     line: from as number,
     endLine: to as number,
-    title: line(item["title"], `${what}.title`, 120),
+    title: oneLine(item["title"], `${what}.title`, 120),
     note: note as string,
   };
 }
@@ -86,7 +86,7 @@ export function parseTour(value: unknown): Tour {
   if (typeof description !== "string" || description.length > 600)
     bad("description must be text of at most 600 characters.");
   return {
-    title: line(item["title"], "title", 120),
+    title: oneLine(item["title"], "title", 120),
     description: description as string,
     steps: (steps as unknown[]).map(parseStep),
   };

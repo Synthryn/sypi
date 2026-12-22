@@ -1,8 +1,5 @@
-/**
- * Jira text, both ways. Cloud (REST v3) speaks the Atlassian document format (JSON); Data Center
- * (REST v2) speaks wiki markup. Reading turns either into markdown; writing sends markdown's plain
- * paragraphs, headings, bullet lists and code blocks as a document (Cloud) or as it is (Data Center).
- */
+// Cloud (REST v3) speaks the Atlassian document format (JSON); Data Center (REST v2) speaks wiki
+// markup, so markdown is written to it unchanged.
 import { list, record, text } from "./models.ts";
 
 type Json = Record<string, unknown>;
@@ -107,7 +104,6 @@ function block(node: Json, indent: string): string {
   }
 }
 
-/** Markdown from a Cloud description or comment body (an Atlassian document). */
 export function adfToMarkdown(value: unknown): string {
   const root = record(value);
   return children(root, "\n\n")
@@ -115,19 +111,16 @@ export function adfToMarkdown(value: unknown): string {
     .trim();
 }
 
-/** Markdown from Data Center wiki markup: headings, emphasis, code, links, lists. */
 export function wikiToMarkdown(value: string): string {
   const fences: string[] = [];
-  let out = value
-    .replaceAll(/\{code(?::[^}]*)?\}([\s\S]*?)\{code\}/gu, (_all, body: string) => {
-      fences.push(`\`\`\`\n${body.trim()}\n\`\`\``);
-      return `\uE000${fences.length - 1}\uE000`;
-    })
-    .replaceAll(/\{noformat\}([\s\S]*?)\{noformat\}/gu, (_all, body: string) => {
-      fences.push(`\`\`\`\n${body.trim()}\n\`\`\``);
-      return `\uE000${fences.length - 1}\uE000`;
-    });
-  out = out
+  // Code is set aside so the markup rules below leave it alone.
+  const fence = (_all: string, body: string) => {
+    fences.push(`\`\`\`\n${body.trim()}\n\`\`\``);
+    return `\uE000${fences.length - 1}\uE000`;
+  };
+  const out = value
+    .replaceAll(/\{code(?::[^}]*)?\}([\s\S]*?)\{code\}/gu, fence)
+    .replaceAll(/\{noformat\}([\s\S]*?)\{noformat\}/gu, fence)
     .replaceAll(/\r\n?/gu, "\n")
     .replaceAll(/^(#+)\s+/gmu, (_all, marks: string) => `${"  ".repeat(marks.length - 1)}1. `)
     .replaceAll(/^h([1-6])\.\s+/gmu, (_all, level: string) => `${"#".repeat(Number(level))} `)
@@ -145,14 +138,12 @@ export function wikiToMarkdown(value: string): string {
     .trim();
 }
 
-/** Markdown from whatever the flavor sent for a description or comment body. */
 export function toMarkdown(value: unknown): string {
   if (typeof value === "string") return wikiToMarkdown(value);
   return adfToMarkdown(value);
 }
 
 const mark = (type: string, attrs?: Json) => ({ type, ...(attrs ? { attrs } : {}) });
-/** `**bold**`, `*italic*` and `` `code` `` of one line as document text nodes. */
 function inlineNodes(line: string): Json[] {
   const out: Json[] = [];
   const pattern = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:[^)\s]+)\)/gu;
@@ -181,7 +172,6 @@ const paragraph = (lines: string[]): Json => ({
   ]),
 });
 
-/** An Atlassian document for markdown text: paragraphs, headings, bullet and numbered lists, code blocks. */
 export function markdownToAdf(source: string): Json {
   const content: Json[] = [];
   const lines = source.replaceAll(/\r\n?/gu, "\n").split("\n");

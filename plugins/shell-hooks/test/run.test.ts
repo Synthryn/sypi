@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { bounded, environment, runCommand, verdictOf } from "../src/run.ts";
+
+afterEach(() => vi.unstubAllEnvs());
 
 const node = (script: string, timeoutMs = 5000, stdin = "") =>
   runCommand({
@@ -12,7 +14,7 @@ const node = (script: string, timeoutMs = 5000, stdin = "") =>
 
 describe("runCommand", () => {
   it("feeds stdin, reads stdout and the exit code, and gives the command a clean environment", async () => {
-    process.env["SYPI_TEST_SECRET"] = "leak";
+    vi.stubEnv("SYPI_TEST_SECRET", "leak");
     const result = await node(
       "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{console.log(s.length, process.env.SYPI_TEST_SECRET, process.env.SYPI_HOOK_ID);process.exit(3)})",
       5000,

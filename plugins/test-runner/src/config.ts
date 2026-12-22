@@ -1,7 +1,7 @@
-/** Package settings (Settings > Plugins tab > Package settings > Test runner settings); every field is optional. */
 export const FRAMEWORKS = ["vitest", "jest", "node", "pytest", "cargo", "go"] as const;
 export type Framework = (typeof FRAMEWORKS)[number];
 
+/** Package settings (Settings > Plugins tab > Package settings > Test runner settings); every field is optional. */
 export interface Settings {
   /** `auto` picks from the project's files; a name forces that framework. */
   readonly framework: "auto" | Framework;
@@ -28,11 +28,8 @@ export interface Settings {
   readonly progressSeconds: number;
   /** Tell the model about a run the user started (`/tests`, the panel buttons) on its next request. */
   readonly tellModel: boolean;
-  /** Failed tests drawn in the panel. */
   readonly panelFailures: number;
-  /** Earlier runs listed in the panel. */
   readonly panelHistory: number;
-  /** Lines of each failure drawn in the panel. */
   readonly panelDetailLines: number;
 }
 

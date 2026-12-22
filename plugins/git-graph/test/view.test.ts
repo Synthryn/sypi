@@ -1,7 +1,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
-import { ACTION } from "../src/declarations.ts";
 import {
   app,
   cleanup,
@@ -286,5 +285,4 @@ it("prunes old pictures to the keepImages setting", async () => {
   await press(a, "refresh");
   await press(a, "refresh");
   expect(readdirSync(join(data, "graph"))).toHaveLength(2);
-  expect(ACTION.id).toBe("graph-action");
 });

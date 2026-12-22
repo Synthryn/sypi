@@ -1,10 +1,3 @@
-/**
- * Declaration scanners for the languages the bundled TypeScript parser cannot read. Each one masks
- * comments and string literals (keeping every offset and line), then recognises declarations line by
- * line, tracking braces (or indentation for Python) to tell top-level items and members from code
- * inside bodies. They list signatures, not a full syntax tree: see the README for what that misses.
- */
-
 export interface Symbol {
   kind: string;
   name: string;
@@ -17,7 +10,6 @@ export interface Symbol {
   exported: boolean;
 }
 
-/** Languages read by the scanners here, with the extensions each one owns. */
 export const SCANNED: Record<string, readonly string[]> = {
   python: [".py", ".pyi"],
   go: [".go"],
@@ -265,7 +257,6 @@ function scanPython(lines: readonly string[], code: readonly string[]): Symbol[]
     const found = DEF.exec(row);
     if (found) {
       const isClass = /^\s*class\b/u.test(row);
-      // Only classes at the top level or inside classes are listed; their functions' bodies are not.
       if (stack.every(({ kind }) => kind === "class")) {
         let depth = 0;
         let end = at;
@@ -570,12 +561,8 @@ function scanC(lines: readonly string[], code: string[]): Symbol[] {
       if (place.container) return undefined;
       const row = code[at] as string;
       const record = /^\s*(typedef\s+)?(struct|union|enum)\s*(\w*)\s*(?:\{|$)/u.exec(row);
-      if (
-        record &&
-        (row.includes("{") || /^\s*(?:typedef\s+)?(?:struct|union|enum)\s+\w+\s*$/u.test(row))
-      ) {
+      if (record && row.includes("{")) {
         const anonymous = record[3] === "";
-        if (!row.includes("{")) return undefined;
         if (anonymous && record[1] === undefined) return undefined;
         return {
           kind: record[2] as string,
@@ -585,6 +572,8 @@ function scanC(lines: readonly string[], code: string[]): Symbol[] {
           closes: anonymous,
         };
       }
+      // A named type whose brace or declarator is on a later line is not listed.
+      if (/^\s*(?:typedef\s+)?(?:struct|union|enum)\s+\w+\s*$/u.test(row)) return undefined;
       const alias =
         /^\s*typedef\b[^;{]*?\(\s*\*\s*(\w+)\s*\)|^\s*typedef\b[^;{]*?\b(\w+)\s*(?:\[[^\]]*\]\s*)*;/u.exec(
           row,

@@ -44,8 +44,7 @@ export const DEFAULTS: Configuration = {
 };
 
 const fail = (why: string) => new Error(`Invalid subagents configuration: ${why}`);
-// The stored form of `accountPool` is a choice; "off" is the absent value.
-const KNOWN = new Set([...Object.keys(DEFAULTS), "accountPool"]);
+const KNOWN = new Set(Object.keys(DEFAULTS));
 
 export function configuration(value: unknown): Configuration {
   if (value === null || value === undefined) return DEFAULTS;

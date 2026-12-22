@@ -91,7 +91,7 @@ it("installs, stays closed until the user approves a host in /ssh, then the mode
             local: {
               hostSelections: {
                 loop: { kind: "core" },
-                tools: TOOLS.slice(0, Number(process.env["NTOOLS"] ?? 4)).map((contributionId) => ({
+                tools: TOOLS.map((contributionId) => ({
                   origin: "local:sypi-ssh-hosts",
                   packageId: "ssh-hosts",
                   contributionId,
@@ -178,7 +178,6 @@ it("installs, stays closed until the user approves a host in /ssh, then the mode
       state: "active",
     });
 
-    // The user answers every consent prompt the host raises for a tool call.
     const approver = createRemoteProfilePeer(connection);
     stopConsent = approver.onPluginApproval((approval) => {
       consents.push(JSON.stringify(approval));
@@ -246,7 +245,6 @@ it("installs, stays closed until the user approves a host in /ssh, then the mode
     };
     const lastResult = () => JSON.stringify(requests.at(-1)?.messages);
 
-    // The panel lists the ssh config host as not approved; point the plugin at the fake ssh.
     await command();
     await act("set", { kind: "input", text: `sshPath ${fake.path}` });
     await act("set", { kind: "input", text: `configPath ${configFile}` });
@@ -254,17 +252,14 @@ it("installs, stays closed until the user approves a host in /ssh, then the mode
     expect(listed).toContain("deploy@web.example.com");
     expect(listed).toContain("Not approved");
 
-    // The model asks; nothing runs and the model is told how to proceed.
     await turn("Run on web");
     expect(fake.calls()).toHaveLength(0);
     expect(lastResult()).toContain("is not approved");
     expect(consents.length).toBeGreaterThan(0);
-    // The request also reaches the panel, so the user sees what is waiting for approval.
     expect(JSON.stringify((await peer.contributionSnapshot("ssh-panel")).snapshot)).toContain(
       "web wants to run: echo hello; exit 2",
     );
 
-    // The user approves in /ssh; the same request now runs and returns structured output.
     await command();
     expect(await act("approve:web", { kind: "press" })).toContain("Revoke web");
     requests.length = 0;
@@ -274,7 +269,6 @@ it("installs, stays closed until the user approves a host in /ssh, then the mode
     expect(lastResult()).toContain("exitCode");
     expect(lastResult()).toContain("hello");
 
-    // The run shows up as a card in the panel.
     expect(await command()).toMatch(
       /web {2}·  ssh\.exec {2}·  echo hello; exit 2 {2}·  \d+ ms {2}·  exit 2/u,
     );

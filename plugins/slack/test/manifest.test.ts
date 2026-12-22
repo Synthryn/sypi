@@ -94,8 +94,8 @@ describe("what the host is told", () => {
     expect(manifest.tools.map((tool) => tool.contributionId).toSorted()).toEqual(
       Object.keys(inputs).toSorted(),
     );
+    expect(manifest.tools).not.toHaveLength(0);
     const h = createHarness();
-    expect(manifest.tools).toHaveLength(3);
     for (const tool of manifest.tools) {
       const [input, answer] = inputs[tool.contributionId] ?? [];
       // A short deadline settles the writing tool as expired without a user answer: still an answer.

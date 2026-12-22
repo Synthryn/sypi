@@ -49,7 +49,7 @@ export function cvss3(vector: string): number | undefined {
   return roundUp(Math.min(changed ? 1.08 * (impact + exploit) : impact + exploit, 10));
 }
 
-export const levelOf = (score: number): Level =>
+const levelOf = (score: number): Level =>
   score >= 9
     ? "critical"
     : score >= 7

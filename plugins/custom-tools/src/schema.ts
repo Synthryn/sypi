@@ -1,4 +1,3 @@
-/** A drop-in tool: one command and a flat schema of the arguments the model may give it. */
 export interface Property {
   readonly type: "string" | "integer" | "number" | "boolean";
   readonly description?: string;

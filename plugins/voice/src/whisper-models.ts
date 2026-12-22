@@ -5,7 +5,6 @@
  */
 export interface PinnedModel {
   readonly id: string;
-  /** The file name inside the model folder. */
   readonly file: string;
   readonly url: string;
   readonly sha256: string;

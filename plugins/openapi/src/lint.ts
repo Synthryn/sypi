@@ -23,7 +23,6 @@ interface Ref {
   readonly where: string;
 }
 
-/** Every `$ref` (and discriminator mapping target) in the document, with where it stands. */
 function refsIn(node: unknown, where: string, out: Ref[]): Ref[] {
   if (Array.isArray(node)) node.forEach((item, at) => refsIn(item, `${where}[${at}]`, out));
   else if (isObj(node)) {
@@ -51,7 +50,6 @@ function schemaTable(root: Obj): { prefix: string; table: Obj } | undefined {
   return undefined;
 }
 
-/** Schema names nothing reachable from the paths and other components refers to. */
 function unusedSchemas(root: Obj): string[] {
   const found = schemaTable(root);
   if (!found) return [];
@@ -72,7 +70,6 @@ function unusedSchemas(root: Obj): string[] {
   return Object.keys(table).filter((name) => !wanted.has(name));
 }
 
-/** Problems in the document itself; `ignore` names rules the person turned off. */
 export function lint(spec: Spec, ignore: readonly string[] = []): Issue[] {
   const issues: Issue[] = [];
   const add = (severity: Severity, code: string, where: string, message: string) => {

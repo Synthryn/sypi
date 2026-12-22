@@ -112,7 +112,6 @@ it("updates a README: keeps hand-written sections, refreshes generated ones, app
   expect(draft.after).toContain("- `npm run build` — `tsc`");
   expect(draft.after).not.toContain("stale");
   expect(draft.after.indexOf("## License")).toBeLessThan(draft.after.indexOf("## Usage"));
-  // A second run changes nothing.
   const again = draftReadme(
     folder({ "package.json": PKG, "README.md": draft.after, "src/a.ts": "" }),
     "README.md",

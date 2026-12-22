@@ -52,9 +52,9 @@ it("with voice replies off nothing is added to requests, and the tool is still o
   const app = await voiceApp({
     command: engine.path,
     settings: { replyInstruction: INSTRUCTION },
-    parent: (raw, body) => {
+    parent: (_, body) => {
       speakTool(body);
-      return reply({ type: "text", text: `Understood ${raw.length > 0}` });
+      return reply({ type: "text", text: "Understood" });
     },
   });
   try {

@@ -4,13 +4,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { configuration } from "../src/config.ts";
 import { launch, commandEnv } from "../src/exec.ts";
 import { Scanner, type Scan } from "../src/scan.ts";
-import { cleanup, fakeNpm, NPM_AUDIT, project } from "./helpers.ts";
+import { cleanup, fakeNpm, project } from "./helpers.ts";
 
 afterEach(cleanup);
 const PACKAGE = JSON.stringify({ name: "app" });
 
-const fakeManager = (name: string) =>
-  `#!/bin/sh\necho "${name} $@" >> "$0.calls"\ncase "$1" in outdated) echo '{}' ;; *) echo '{}' ;; esac\n`;
+const EMPTY_MANAGER = "#!/bin/sh\necho '{}'\n";
 const scanner = (root: string) => new Scanner(root);
 const settings = (bin: string, more: Record<string, unknown> = {}) =>
   configuration({ path: [bin], ...more });
@@ -35,10 +34,10 @@ describe("node", () => {
     expect([...(node?.advisories.keys() ?? [])].toSorted()).toEqual(["lodash", "minimist"]);
   });
 
-  it("picks pnpm from the lockfile and yarn from the setting, running the matching commands", async () => {
+  it("picks pnpm from the lockfile and yarn from the setting", async () => {
     const { root, bin } = project(
       { "package.json": PACKAGE, "pnpm-lock.yaml": "" },
-      { pnpm: fakeManager("pnpm"), yarn: fakeManager("yarn"), npm: fakeManager("npm") },
+      { pnpm: EMPTY_MANAGER, yarn: EMPTY_MANAGER, npm: EMPTY_MANAGER },
     );
     expect((await scanner(root).scan(settings(bin))).ecosystems[0]?.manager).toBe("pnpm");
     expect(
@@ -198,11 +197,10 @@ describe("launch", () => {
     expect((await handle.done).stopped).toBe(true);
   });
 
-  it("the audit output of a project is only read, never required: no audit tool, no advisories", async () => {
+  it("an unreadable audit answer means no advisories, not a failed scan", async () => {
     const { root, bin } = project({ "package.json": PACKAGE }, { npm: fakeNpm("{}", "not json") });
     const node = (await scanner(root).scan(settings(bin))).ecosystems[0];
     expect(node?.status).toBe("ok");
     expect(node?.advisories.size).toBe(0);
-    expect(NPM_AUDIT).toContain("lodash");
   });
 });

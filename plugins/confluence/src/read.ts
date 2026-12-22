@@ -19,7 +19,6 @@ export interface PageDoc {
   readonly partial: boolean;
 }
 
-/** Opens what a link or id names as a page with its body as Markdown. */
 export async function loadPage(api: Confluence, ref: string): Promise<PageDoc> {
   const id = pageId(ref);
   if (!id) throw new ConfluenceError(`“${ref}” is not a Confluence page link or id.`);

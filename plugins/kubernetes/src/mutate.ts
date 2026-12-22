@@ -3,6 +3,7 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { extname, isAbsolute, relative, resolve as resolvePath } from "node:path";
 import {
   argumentsOf,
+  MAX_ROWS,
   NAME,
   NAME_HINT,
   required,
@@ -13,7 +14,7 @@ import {
 } from "./card.ts";
 import { KubeError } from "./config.ts";
 import { guard, kubectl, resolve, scope, type Target } from "./kubectl.ts";
-import { TARGET_KEYS, wanted, type Call } from "./tools.ts";
+import { TARGET_KEYS, targetFacts, wanted, type Call } from "./tools.ts";
 
 const GUARD_KEYS = [...TARGET_KEYS, "allowProtected"];
 const MAX_MANIFEST = 1_048_576;
@@ -25,14 +26,9 @@ async function mutationTarget(call: Call, args: Record<string, unknown>): Promis
   return target;
 }
 
-const facts = (target: Target) => [
-  { key: "context", value: target.protected ? `${target.context} (protected)` : target.context },
-  ...(target.namespace === undefined ? [] : [{ key: "namespace", value: target.namespace }]),
-];
 const done = (call: Call, summary: string, output: string, target: Target): Card =>
-  textCard("change", summary, output.trim(), call.config, facts(target));
+  textCard("change", summary, output.trim(), call.config, targetFacts(target));
 
-/** k8s.rollout: restart, status (read only) or undo. */
 export async function rollout(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, [...GUARD_KEYS, "action", "kind", "name", "toRevision"]);
   const action = args["action"];
@@ -69,7 +65,6 @@ export async function rollout(call: Call, input: unknown): Promise<Card> {
   return done(call, `rollout ${action} ${kind}/${name}`, ran.stdout || ran.stderr, target);
 }
 
-/** k8s.scale */
 export async function scale(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, [...GUARD_KEYS, "kind", "name", "replicas"]);
   const kind = args["kind"] ?? "deployment";
@@ -91,7 +86,7 @@ export async function scale(call: Call, input: unknown): Promise<Card> {
   return done(call, `scaled ${kind}/${name} to ${replicas}`, ran.stdout || ran.stderr, target);
 }
 
-/** k8s.delete_pod: the controller starts a replacement; a bare pod is gone for good. */
+/** The controller starts a replacement; a bare pod is gone for good. */
 export async function deletePod(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, [...GUARD_KEYS, "name"]);
   const name = required(args, "name", NAME, "a pod name");
@@ -141,7 +136,7 @@ const tidyDiff = (raw: string): string =>
     .replaceAll(/^diff .*\/(?:LIVE|MERGED)-.*\n/gmu, "")
     .replaceAll(/^(---|\+\+\+) \S*\/(?:LIVE|MERGED)-[^/\s]+\/(\S+).*$/gmu, "$1 $2");
 
-/** What applying the manifest would change, computed by the server (a dry run; nothing changes). */
+/** A server-side dry run; nothing changes. */
 export async function diffOf(
   call: Call,
   input: unknown,
@@ -163,12 +158,11 @@ export async function diffOf(
     changed ? `${path}: +${added} −${removed}` : `${path}: no changes`,
     text,
     call.config,
-    [...facts(target), { key: "digest", value: manifest.digest }],
+    [...targetFacts(target), { key: "digest", value: manifest.digest }],
   );
   return { card, changed };
 }
 
-/** k8s.diff: the diff, then what to do with it. */
 export async function diff(call: Call, input: unknown): Promise<Card> {
   const { card, changed } = await diffOf(call, input);
   const advice = changed
@@ -177,7 +171,6 @@ export async function diff(call: Call, input: unknown): Promise<Card> {
   return { ...card, text: `${card.text}${card.text === "" ? "" : "\n"}${advice}` };
 }
 
-/** k8s.apply: applies a manifest whose diff was shown (the digest names the diff's manifest and target). */
 export async function apply(call: Call, input: unknown): Promise<Card> {
   const args = argumentsOf(input, [...GUARD_KEYS, "path", "digest"]);
   const path = required(args, "path", PATH, "a workspace file path");
@@ -204,7 +197,7 @@ export async function apply(call: Call, input: unknown): Promise<Card> {
     "object",
     { columns: ["Object", "Result"], rows },
     call.config,
-    200,
-    facts(target),
+    MAX_ROWS,
+    targetFacts(target),
   );
 }

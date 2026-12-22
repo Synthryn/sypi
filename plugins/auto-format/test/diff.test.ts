@@ -22,6 +22,10 @@ function apply(before: string, diff: string): string {
   return [...out, ...lines.slice(at)].join("\n");
 }
 
+/** 3000 lines that differ from another prefix's in all but the middle one. */
+const rewrite = (prefix: string) =>
+  `${Array.from({ length: 3000 }, (_, n) => (n === 1500 ? "same" : `${prefix}${n}`)).join("\n")}\n`;
+
 describe("unifiedDiff", () => {
   it("shows only the changed lines with context, as a git-style patch", () => {
     const before = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", ""].join("\n");
@@ -68,9 +72,8 @@ describe("unifiedDiff", () => {
   });
 
   it("falls back to one replaced block for a huge rewrite instead of building a giant table", () => {
-    const before = Array.from({ length: 3000 }, (_, n) => `a${n}`).join("\n") + "\n";
-    const after = Array.from({ length: 3000 }, (_, n) => `b${n}`).join("\n") + "\n";
-    const change = unifiedDiff("big.txt", before, after);
+    const change = unifiedDiff("big.txt", rewrite("a"), rewrite("b"));
+    // Line matching would keep the shared line and count 2999.
     expect(change).toMatchObject({ added: 3000, removed: 3000 });
   });
 });

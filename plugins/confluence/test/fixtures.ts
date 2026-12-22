@@ -1,8 +1,6 @@
 /**
- * Answers shaped like Confluence Cloud's REST APIs as Atlassian documents them: v2 (`/wiki/api/v2`) objects
- * with `id`, `spaceId`, `version` and a `body` per representation, `results` + `_links.next` lists; v1
- * (`/wiki/rest/api/search`) results with `content`, `excerpt` and `resultGlobalContainer`. `serve` is the
- * whole server: the unit harness and the fake server of the end-to-end scenario both answer through it.
+ * A fake Confluence Cloud (REST v2 and v1 search), shared by the unit harness and
+ * scripts/qualify/fake-confluence.mjs through `createServer`.
  */
 export const SITE = "https://acme.atlassian.net";
 export const ENG = "100001";
@@ -36,7 +34,6 @@ export const STORAGE = [
   "<blockquote><p>Quoted line</p></blockquote><hr />",
 ].join("");
 
-/** The same sort of page in Atlassian document format, as a page of the new editor sends it. */
 export const ADF = JSON.stringify({
   type: "doc",
   version: 1,

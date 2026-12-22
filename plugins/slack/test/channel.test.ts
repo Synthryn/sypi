@@ -263,7 +263,7 @@ describe("messages in", () => {
     expect(r.delivered).toEqual(["[via Slack from U1]\nonce", "[via Slack from U1]\nlast"]);
   });
 
-  it("delivers nothing and says so when no member is listed", async () => {
+  it("delivers nothing when no member is listed", async () => {
     const r = await startRig({ settings: {} });
     // Attaching decides synchronously whether to wake the package; with no listed sender it does not.
     r.hub.attach(instance);

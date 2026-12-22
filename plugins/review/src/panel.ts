@@ -83,7 +83,8 @@ function findingNode(entry: Entry, limit: number): Node {
 }
 
 function build(view: View, limit: number, shown: number): Node[] {
-  const live = view.entries.filter((entry) => entry.state !== "dismissed").slice(0, shown);
+  const kept = view.entries.filter((entry) => entry.state !== "dismissed");
+  const live = kept.slice(0, shown);
   const groups = SEVERITIES.flatMap((severity): Node[] => {
     const mine = live.filter((entry) => entry.finding.severity === severity);
     return mine.length === 0
@@ -97,7 +98,7 @@ function build(view: View, limit: number, shown: number): Node[] {
           },
         ];
   });
-  const hidden = view.entries.filter((entry) => entry.state !== "dismissed").length - live.length;
+  const hidden = kept.length - live.length;
   return [
     text("status", view.status),
     text("summary", `${view.source}: ${summary(view.entries)}`),

@@ -4,7 +4,7 @@ import { captureEnv, exec, findProgram } from "./capture.ts";
 import type { Configuration } from "./config.ts";
 import { attachNameOf, dimensions, kilobytes, modelNameOf, sizeOf } from "./files.ts";
 
-/** The picture Attach puts on a message. */
+/** A picture small enough to send: the capture itself or a smaller copy. */
 export interface Attachable {
   readonly path: string;
   readonly width: number;
@@ -23,6 +23,15 @@ type Resizer = (
   side: number,
   quality: number,
 ) => string[];
+const imagemagick: Resizer = (program, from, to, side, quality) => [
+  program,
+  from,
+  "-resize",
+  `${side}x${side}>`,
+  "-quality",
+  String(quality),
+  to,
+];
 const RESIZERS: readonly (readonly [string, Resizer])[] = [
   [
     "sips",
@@ -41,30 +50,8 @@ const RESIZERS: readonly (readonly [string, Resizer])[] = [
       to,
     ],
   ],
-  [
-    "magick",
-    (program, from, to, side, quality) => [
-      program,
-      from,
-      "-resize",
-      `${side}x${side}>`,
-      "-quality",
-      String(quality),
-      to,
-    ],
-  ],
-  [
-    "convert",
-    (program, from, to, side, quality) => [
-      program,
-      from,
-      "-resize",
-      `${side}x${side}>`,
-      "-quality",
-      String(quality),
-      to,
-    ],
-  ],
+  ["magick", imagemagick],
+  ["convert", imagemagick],
 ];
 
 /** A copy of the picture at `file` no bigger than `limit`: the file itself when it fits, else a smaller JPEG at `out`. */

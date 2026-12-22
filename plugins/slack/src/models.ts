@@ -43,10 +43,9 @@ export function channel(value: unknown): Channel {
 export function message(value: unknown): Message {
   const raw = record(value);
   const user = text(raw["user"]) || text(raw["username"]) || text(raw["bot_id"]);
-  const found = record(raw["channel"]);
   return {
     ts: text(raw["ts"]),
-    channel: typeof raw["channel"] === "object" ? channel(found) : undefined,
+    channel: typeof raw["channel"] === "object" ? channel(raw["channel"]) : undefined,
     user,
     text: text(raw["text"]),
     replies: count(raw["reply_count"]),

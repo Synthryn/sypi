@@ -65,7 +65,6 @@ interface Body {
 /** What the scripted agent does with each request it receives (the whole serialized body). */
 export type Script = (raw: string, body: Body) => Response;
 
-/** The submit tool's name as the provider shows it. */
 export const submitTool = (body: Body): string => {
   const tool = body.tools.find((entry) => entry.description.includes("Hand the user your plan"));
   if (!tool) throw new Error("the plan submit tool was not offered to the model");
@@ -73,7 +72,6 @@ export const submitTool = (body: Body): string => {
 };
 export const toolResults = (raw: string): number => raw.split('"type":"tool_result"').length - 1;
 
-/** A real runtime with the packed plan package installed, its submit tool selected and a scripted agent. */
 export async function planApp(agent: Script) {
   const repo = makeRepo();
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-plan-mode-")));
@@ -187,7 +185,6 @@ export async function planApp(agent: Script) {
   ).toMatchObject([{ state: "active" }]);
   await attach();
 
-  /** Sends a user message and resolves with the terminal notice of that turn. */
   async function submit(text: string) {
     const opened = await rpc("client.runtime.open");
     const sequenceId = `submit-${++serial}`;
@@ -203,7 +200,6 @@ export async function planApp(agent: Script) {
     });
     return terminal;
   }
-  /** The text lines of the newest plan-mode panel. */
   async function panel(): Promise<string> {
     const { snapshot } = await peer.contributionSnapshot(PANEL);
     const views = snapshot.deliveries.flatMap(({ delivery }) =>
@@ -213,7 +209,6 @@ export async function planApp(agent: Script) {
     );
     return views.at(-1) ?? "";
   }
-  /** Runs `/plan <text>` and resolves once the package has answered. */
   async function command(text: string) {
     const current = await peer.contributionSnapshot(PANEL);
     const record = current.snapshot.records.find(
@@ -236,7 +231,6 @@ export async function planApp(agent: Script) {
     expect(await pending).toMatchObject({ status: "completed" });
     return panel();
   }
-  /** Presses a control of the newest plan-mode panel and resolves with the panel as it then stands. */
   async function press(nodeId: string, value: ControlObject = { kind: "press" }) {
     const current = await peer.contributionSnapshot(PANEL);
     const binding = current.viewBindings

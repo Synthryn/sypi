@@ -76,16 +76,14 @@ describe("excerpt", () => {
   const lines = LINES.split("\n").slice(0, 40);
   it("marks the range and adds context", () => {
     const out = excerpt(lines, s(10, 11), 16, 2);
-    expect(out.text.split("\n")).toEqual(
-      [
-        "   8 │ line 8",
-        "   9 │ line 9",
-        "▌ 10 │ line 10",
-        "▌ 11 │ line 11",
-        "  12 │ line 12",
-        "  13 │ line 13",
-      ].map((row) => row),
-    );
+    expect(out.text.split("\n")).toEqual([
+      "   8 │ line 8",
+      "   9 │ line 9",
+      "▌ 10 │ line 10",
+      "▌ 11 │ line 11",
+      "  12 │ line 12",
+      "  13 │ line 13",
+    ]);
     expect(out.hidden).toBe(0);
   });
   it("stays inside the file and inside the line budget, saying what it cut", () => {

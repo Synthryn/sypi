@@ -30,7 +30,6 @@ const NAMED: Readonly<Record<string, string>> = {
   times: "×",
   euro: "€",
 };
-/** Entities decoded; one that is unknown stays as written. */
 export const decode = (value: string): string =>
   value.replaceAll(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/giu, (whole, name: string) => {
     if (name.startsWith("#")) {
@@ -74,12 +73,9 @@ export function parse(source: string): Node[] {
 }
 
 export const isEl = (node: Node | undefined): node is El => typeof node === "object";
-/** Child elements named `name`. */
 export const kids = (el: El, name: string): El[] =>
   el.children.filter((child): child is El => isEl(child) && child.name === name);
-/** All text below a node, markup dropped. */
 export const textOf = (node: Node): string =>
   isEl(node) ? node.children.map(textOf).join("") : node;
-/** The value of a macro's `<ac:parameter ac:name="...">`. */
 export const param = (macro: El, name: string): string =>
   textOf(kids(macro, "ac:parameter").find((entry) => entry.attrs["ac:name"] === name) ?? "");

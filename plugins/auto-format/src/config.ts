@@ -1,9 +1,9 @@
-/** Package settings (Settings > Plugins tab > Package settings > Auto-format settings); every field is optional. */
 export type FileEvent = "edit" | "write";
 const FILE_EVENTS: readonly FileEvent[] = ["edit", "write"];
 export type ReportMode = "diff" | "summary" | "off";
 const REPORT_MODES: readonly ReportMode[] = ["diff", "summary", "off"];
 
+/** Package settings (Settings > Plugins tab > Package settings > Auto-format settings); every field is optional. */
 export interface Settings {
   /** Master switch for the automatic run. `/format` and the tool still work when it is off. */
   readonly enabled: boolean;

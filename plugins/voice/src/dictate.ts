@@ -5,7 +5,6 @@ import type { Speaker } from "./speaker.ts";
 import { overSsh } from "./ssh.ts";
 import { chosenModel, detectRecorder, detectTranscriber } from "./stt.ts";
 
-/** What the panel's dictation section shows. */
 export interface DictationView {
   readonly phase: Phase;
   readonly ready: boolean;

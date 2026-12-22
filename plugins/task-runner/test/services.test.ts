@@ -67,7 +67,6 @@ describe("services", () => {
       status: "running",
     });
 
-    // Session two lists it and reads its output by name.
     const listed = await two.call("tasks.services", {});
     expect(listed["rows"]).toEqual([
       ["dev", "daemon", job, expect.stringMatching(/^running/), "another session"],
@@ -104,7 +103,6 @@ describe("services", () => {
     const plainChild = await plain.pid();
     const kept = await one.daemon();
     await one.call("tasks.service", { action: "name", job: kept.job, name: "keeper" });
-    // Another session cannot read the plain task.
     expect(await box.as("two").call("tasks.output", { job: plain.job })).toMatchObject({
       refused: true,
     });

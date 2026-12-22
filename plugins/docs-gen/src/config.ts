@@ -1,4 +1,4 @@
-export const LANGUAGES = ["typescript", "javascript", "python", "go", "rust"] as const;
+const LANGUAGES = ["typescript", "javascript", "python", "go", "rust"] as const;
 export type Language = (typeof LANGUAGES)[number];
 
 /** The doc comment styles each language offers; the first is the default. */

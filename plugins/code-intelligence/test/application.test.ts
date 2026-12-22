@@ -86,7 +86,6 @@ it("installed language tools require separate consent, propose managed edits, an
   const text =
     "export const answer: number = 42;\nexport const result = answer + 1;\nconst broken: string = answer;\n";
   writeFileSync(join(workspace, "main.ts"), text);
-  writeFileSync(join(workspace, "tsconfig.json"), JSON.stringify({ include: ["*.ts"] }));
   writeFileSync(
     join(workspace, "tsconfig.json"),
     JSON.stringify({ compilerOptions: { strict: true }, include: ["*.ts"] }),

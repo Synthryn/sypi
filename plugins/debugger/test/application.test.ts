@@ -228,14 +228,11 @@ it("debugs a program through the runtime: consent, breakpoint, stack, variables,
     };
     const lastResult = () => JSON.stringify(requests.at(-1)?.messages);
 
-    // Before anything runs the panel explains the adapters and shows no program.
     expect(await command()).toContain("Nothing is being debugged");
 
-    // A breakpoint can be set before the program exists.
     await turn("Break at add");
     expect(lastResult()).toContain("waiting for launch");
 
-    // Launching asks every time, shows what will run, and a refusal runs nothing.
     consents.length = 0;
     denied.add("app.js");
     await turn("Launch");
@@ -248,7 +245,6 @@ it("debugs a program through the runtime: consent, breakpoint, stack, variables,
     expect(lastResult()).toContain("Stopped (breakpoint) in add");
     expect(lastResult()).toContain("> 2 |   const sum = a + b;");
 
-    // The panel follows the call: stopped, with the stack and the breakpoint.
     const stopped = await panel();
     expect(stopped).toContain("Stopped (breakpoint) in add");
     expect(stopped).toContain("Step over");
@@ -263,13 +259,11 @@ it("debugs a program through the runtime: consent, breakpoint, stack, variables,
     await turn("Step");
     expect(lastResult()).toContain("Stepped over.");
 
-    // The Continue button runs the program to its end.
     await command();
     const ended = await press("ctl:continue");
     expect(ended).toContain("The program ended with exit code 3");
     expect(ended).toContain("total 3 hi");
 
-    // A program stopped at entry dies with the runtime.
     await turn("Launch loop");
     await turn("Evaluate pid");
     const pid = Number(/process\.pid = (\d+)/u.exec(lastResult())?.[1]);

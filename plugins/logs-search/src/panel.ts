@@ -2,7 +2,6 @@ import { LEVELS, type Configuration, type LevelChoice } from "./config.ts";
 import { badgesNode, codeNode, tableNode, type Drawn, type Node, type Tone } from "./nodes.ts";
 import type { Level } from "./parse.ts";
 
-/** One line of the panel's table: a distinct message with its count, or a single match. */
 export interface Row {
   readonly level: Level | "";
   readonly count: number;
@@ -14,7 +13,6 @@ export interface Row {
   readonly context: string;
 }
 
-/** Everything the panel draws, gathered by the consumer. */
 export interface View {
   readonly notice: string;
   readonly sources: readonly string[];
@@ -60,9 +58,9 @@ const TONES: Readonly<Record<string, Tone>> = {
 };
 
 export const glyphOf = (level: Level | "", config: Configuration): string =>
-  level === "" ? "" : config[`${level}Glyph` as "fatalGlyph"];
+  level === "" ? "" : config[`${level}Glyph`];
 
-/** The composer text the ask button inserts: the template filled, the message cut to fit the node id. */
+/** The composer text the ask button inserts, with the message cut so the node id fits. */
 export function question(row: Row, config: Configuration): string {
   const fill = (message: string) =>
     config.askTemplate

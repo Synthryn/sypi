@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Configuration } from "./config.ts";
 import { sampleProblem, sizeProblem, type Draft } from "./draft.ts";
 import { DocsError } from "./host.ts";
-import { readSample } from "./sample.ts";
+import { readExisting } from "./sample.ts";
 import { ignored } from "./walk.ts";
 
 /** What the repository says about itself; every field is empty when it says nothing. */
@@ -21,9 +21,8 @@ export interface Facts {
 const read = (workspace: string, path: string): string | undefined => {
   try {
     const full = join(workspace, path);
-    return statSync(full).isFile() && statSync(full).size < 1_048_576
-      ? readFileSync(full, "utf8")
-      : undefined;
+    const info = statSync(full);
+    return info.isFile() && info.size < 1_048_576 ? readFileSync(full, "utf8") : undefined;
   } catch {
     return undefined;
   }
@@ -189,7 +188,7 @@ function structureOf(workspace: string, config: Configuration, omit = "", rows =
   return lines.join("\n");
 }
 
-export const SECTIONS = ["install", "usage", "scripts", "structure"] as const;
+const SECTIONS = ["install", "usage", "scripts", "structure"] as const;
 type Section = (typeof SECTIONS)[number];
 const HEADINGS: Record<Section, { title: string; match: RegExp }> = {
   install: { title: "Install", match: /^(install|installation|getting started|setup)$/iu },
@@ -272,12 +271,7 @@ export function draftReadme(
 ): { draft: Draft; notes: string[] } {
   const label = target === "" ? "README.md" : target;
   if (!/\.(md|markdown)$/iu.test(label)) throw new DocsError(`${label} is not a Markdown file.`);
-  let sample;
-  try {
-    sample = readSample(workspace, label, config.sampleBytes);
-  } catch (error) {
-    if (!(error instanceof DocsError) || !error.message.startsWith("Nothing at")) throw error;
-  }
+  const sample = readExisting(workspace, label, config.sampleBytes);
   const facts = gatherFacts(workspace);
   const { text, notes } = mergeReadme(sample?.text, facts, structureOf(workspace, config, label));
   const before = sample?.text ?? "";

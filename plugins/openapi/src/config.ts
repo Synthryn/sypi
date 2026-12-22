@@ -2,11 +2,11 @@ import { destination, type Destination } from "./destinations.ts";
 import { RULES } from "./lint.ts";
 import type { Tone } from "./nodes.ts";
 
-export const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
-export const START = ["first", "all", "none"] as const;
+const TONES = ["neutral", "info", "success", "warning", "danger"] as const;
+const START = ["first", "all", "none"] as const;
 type StartOpen = (typeof START)[number];
 
-/** A spec fetched from a URL: the destination (Plugins, Network destinations) the person approved for it. */
+/** A spec fetched from a URL, through a network destination the person approved. */
 export interface Remote {
   readonly name: string;
   readonly url: string;
@@ -14,18 +14,15 @@ export interface Remote {
   readonly destinationRevision: string;
 }
 
-/** Package settings (Settings > Plugins tab > Package settings > API specs settings); every field is optional. */
 export interface Configuration {
   readonly enabled: boolean;
   /** Spec files (relative to the workspace) always listed, found or not by the scan. */
   readonly specs: readonly string[];
-  /** Whether the workspace is scanned for spec files. */
   readonly discover: boolean;
   /** Regular expression (case-insensitive) a file name must match to be looked at by the scan. */
   readonly discoverNames: string;
   readonly discoverDepth: number;
   readonly excludeFolders: readonly string[];
-  /** Largest spec file read, in bytes. */
   readonly maxSpecBytes: number;
   readonly remotes: readonly Remote[];
   readonly remoteCacheMinutes: number;
@@ -38,7 +35,6 @@ export interface Configuration {
   /** Put placeholders for the spec's credentials ($TOKEN...) in the curl command. */
   readonly curlAuth: boolean;
   readonly curlMultiline: boolean;
-  /** Lint rules that are not reported. */
   readonly lintIgnore: readonly string[];
   readonly untagged: string;
   readonly searchLimit: number;
@@ -272,11 +268,8 @@ export function configuration(value: unknown): Configuration {
       throw fail("destinations is a list of up to 32");
     out["destinations"] = listed.map(destination);
   }
-  const config = out;
-  if (!regular(config.discoverNames))
-    throw fail("discoverNames must be a valid regular expression");
-  if (!folder(config.cacheDir)) throw fail("cacheDir must be a folder relative to the workspace");
-  if (!/^https?:\/\//u.test(config.server))
-    throw fail("server must start with http:// or https://");
-  return config;
+  if (!regular(out.discoverNames)) throw fail("discoverNames must be a valid regular expression");
+  if (!folder(out.cacheDir)) throw fail("cacheDir must be a folder relative to the workspace");
+  if (!/^https?:\/\//u.test(out.server)) throw fail("server must start with http:// or https://");
+  return out;
 }

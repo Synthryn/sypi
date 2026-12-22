@@ -132,7 +132,7 @@ async function execStmt(it: Interp, node: N, scope: Scope): Promise<Completion> 
         const step = loopStep(await execStmt(it, node["body"] as N, pass));
         if (step === "stop") break;
         if (step) return step;
-        if (Array.isArray(subject)) items = items.length === subject.length ? items : [...subject];
+        if (Array.isArray(subject) && items.length !== subject.length) items = [...subject];
       }
       return undefined;
     }

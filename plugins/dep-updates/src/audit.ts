@@ -1,20 +1,14 @@
-import { json, type Advisory } from "./parse.ts";
+import { json, record, text, type Advisory } from "./parse.ts";
 
 /** Advisories by package name. */
 export type Advisories = ReadonlyMap<string, readonly Advisory[]>;
 
-export const SEVERITIES = ["critical", "high", "moderate", "low", "info"] as const;
+const SEVERITIES = ["critical", "high", "moderate", "low", "info"] as const;
 /** Lower is worse. */
 export const severityRank = (severity: string): number => {
   const at = SEVERITIES.indexOf(severity.toLowerCase() as (typeof SEVERITIES)[number]);
   return at < 0 ? SEVERITIES.length : at;
 };
-
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
-const record = (value: unknown): Record<string, unknown> =>
-  value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 
 function add(found: Map<string, Advisory[]>, name: string, advisory: Advisory) {
   const list = found.get(name) ?? [];
@@ -65,17 +59,17 @@ export function parsePnpmAudit(output: string): Advisories | undefined {
 /** `yarn audit --json` (classic): one `auditAdvisory` line per advisory. */
 export function parseYarnAudit(output: string): Advisories | undefined {
   const found = new Map<string, Advisory[]>();
-  let any = false;
+  let readable = false;
   for (const line of output.split("\n")) {
     const parsed = json(line.trim());
     if (parsed === undefined) continue;
-    any = true;
+    readable = true;
     const row = record(parsed);
     if (row["type"] !== "auditAdvisory") continue;
     const info = record(record(row["data"])["advisory"]);
     add(found, text(info["module_name"]), advisory(info));
   }
-  return any || output.trim() === "" ? found : undefined;
+  return readable || output.trim() === "" ? found : undefined;
 }
 
 /** `cargo audit --json`: `{ vulnerabilities: { list: [{ advisory: { id, title, url }, package: { name } }] } }`. */

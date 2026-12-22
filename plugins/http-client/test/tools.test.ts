@@ -1,5 +1,3 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { api, app, cleanup, folder, json, settings } from "./helpers.ts";
 
@@ -277,7 +275,6 @@ it("imports from a curl command, pasted .http text and a workspace file; credent
   ).toContain("one");
   expect(t.store.collection("files").requests["one"]).toMatchObject({ method: "GET", headers: {} });
   expect((await t.call("http.import", { path: "../escape.http" }))["status"]).toBe("failed");
-  writeFileSync(join(root, "link.http"), "x");
   expect((await t.call("http.import", { path: "notes.txt" }))["summary"]).toContain(
     "Only .http and .rest",
   );

@@ -151,7 +151,7 @@ export type GrammarConsent = (grammar: Grammar) => Promise<boolean>;
 
 const MAX_ABOVE = 1024;
 
-/** Plain `fetch` that refuses an answer other than 200 and stops reading once it passes `maxBytes`. */
+/** Plain `fetch` that refuses a non-2xx answer and stops reading once it passes `maxBytes`. */
 export const defaultFetch: Fetcher = async (url, signal, maxBytes = Infinity) => {
   const response = await fetch(url, { redirect: "follow", ...(signal ? { signal } : {}) });
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);

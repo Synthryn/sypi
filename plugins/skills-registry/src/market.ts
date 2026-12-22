@@ -1,6 +1,5 @@
 /**
- * The public skills index (the one `npx skills` queries). Verified against the CLI's source
- * (skills@1.9.1, dist/cli.mjs `searchSkillsAPI`) and the live service:
+ * The public skills index (the one `npx skills` queries):
  *   GET <api>search?q=<2+ chars>[&owner=<github owner>]
  *       -> {"skills":[{"id":"owner/repo/skillId","source":"owner/repo","skillId":"…","name":"…","installs":n}]}
  *   GET <api>skills/all-time/<page> | trending/<page>   (the lists skills.sh shows)

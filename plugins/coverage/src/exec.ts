@@ -86,7 +86,7 @@ export interface Outcome {
   readonly timedOut: boolean;
 }
 
-/** Runs `argv` without a shell and returns what it printed (each stream capped at `maxBytes`). */
+/** Runs `argv` without a shell; stdout stops growing at `maxBytes`, stderr keeps its last 2000 characters. */
 export function exec(
   argv: readonly string[],
   options: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number; maxBytes: number },

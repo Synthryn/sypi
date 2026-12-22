@@ -7,7 +7,6 @@ export type State = "applied" | "pending" | "failed" | "unknown";
 export interface Entry {
   /** What status outputs name it by. */
   readonly id: string;
-  /** Shown to the person. */
   readonly name: string;
   /** Workspace-relative files: the ones the panel shows. */
   readonly files: readonly string[];
@@ -24,7 +23,6 @@ export function head(root: string, rel: string, bytes = 8192): string {
   }
 }
 
-/** The names in a folder, sorted; each says whether it is a folder. */
 export function list(root: string, rel: string): { name: string; dir: boolean }[] {
   try {
     return readdirSync(join(root, rel), { withFileTypes: true })

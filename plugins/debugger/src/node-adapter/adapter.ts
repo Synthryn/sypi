@@ -17,6 +17,7 @@ const START_TIMEOUT_MS = 10000;
 // Lines the inspector itself prints on the debuggee's stderr.
 const NOISE =
   /^(Debugger listening on |For help, see: |Debugger attached\.|Waiting for the debugger to disconnect)/u;
+
 /** A Debug Adapter Protocol server for Node.js that drives the V8 inspector. */
 export class NodeAdapter {
   private seq = 0;

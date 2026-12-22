@@ -22,7 +22,7 @@ const claim = {
   mutation: false,
 };
 const current = { authority: "current", namespace: "current" } as const;
-it("SyPi memory distinguishes transport duplicates from exact effect occurrences", () => {
+it("tells a repeated request from a changed one and bounds what it retains", () => {
   const model = new MemoryLifetimeModel();
   expect(model.claim(claim)).toEqual({ status: "claimed" });
   expect(model.claim(claim)).toMatchObject({ reason: "duplicate-pending" });
@@ -123,7 +123,7 @@ it("SyPi memory distinguishes transport duplicates from exact effect occurrences
     reason: "duplicate-pending",
   });
 });
-it("SyPi memory holds observational release during unresolved namespace evidence", () => {
+it("releases nothing while the namespace is unknown or unavailable", () => {
   const model = new MemoryLifetimeModel();
   expect(() => validateMemorySnapshot({ ...empty, records: {} }, policy)).toThrowError(
     expect.objectContaining({ code: "malformed" }),

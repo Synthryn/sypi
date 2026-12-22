@@ -232,11 +232,8 @@ export function groupPatch(
     const hunks = units.filter((unit) => unit.path === path && mine.has(unit.id));
     const first = hunks[0];
     if (!first) continue;
-    if (first.whole) {
-      out.push(...first.header);
-      continue;
-    }
     out.push(...first.header);
+    if (first.whole) continue;
     let inPatch = 0;
     for (const unit of hunks.toSorted((a, b) => a.index - b.index)) {
       const before = units
@@ -262,7 +259,6 @@ export function groupPatch(
   return `${out.join("\n")}\n`;
 }
 
-/** Moves a group up or down. */
 export function move(groups: Group[], at: number, by: -1 | 1): void {
   const to = at + by;
   const [group] = groups.splice(at, 1);

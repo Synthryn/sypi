@@ -152,7 +152,7 @@ export function configuration(value: unknown): Configuration {
   if (typeof value !== "object" || Array.isArray(value)) throw fail("expected an object");
   const input = value as Record<string, unknown>;
   for (const key of Object.keys(input)) if (!KNOWN.includes(key)) throw fail(`unknown ${key}`);
-  const out = { ...DEFAULTS };
+  const config = { ...DEFAULTS };
   for (const [key, [min, max]] of Object.entries(RANGES) as [
     NumberKey,
     readonly [number, number],
@@ -161,20 +161,20 @@ export function configuration(value: unknown): Configuration {
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
       throw fail(`${key} must be a whole number from ${min} to ${max}`);
-    out[key] = given;
+    config[key] = given;
   }
   for (const key of TEXTS) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "string" || given.includes("\0") || given.length > 1024)
       throw fail(`${key} must be text of at most 1024 characters`);
-    out[key] = given;
+    config[key] = given;
   }
   for (const key of BOOLEANS) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
-    out[key] = given;
+    config[key] = given;
   }
   for (const key of LISTS) {
     const given = input[key];
@@ -185,21 +185,20 @@ export function configuration(value: unknown): Configuration {
       given.some((item) => typeof item !== "string")
     )
       throw fail(`${key} must be a list of up to 64 texts`);
-    out[key] = given;
+    config[key] = given;
   }
   const provider = input["provider"];
   if (provider !== undefined) {
     const chosen = ["auto" as const, ...PROVIDERS].find((name) => name === provider);
     if (chosen === undefined) throw fail(`provider is one of auto, ${PROVIDERS.join(", ")}`);
-    out["provider"] = chosen;
+    config["provider"] = chosen;
   }
   const policy = input["productionMutations"];
   if (policy !== undefined) {
     const chosen = MUTATIONS.find((name) => name === policy);
     if (chosen === undefined) throw fail(`productionMutations is one of ${MUTATIONS.join(", ")}`);
-    out["productionMutations"] = chosen;
+    config["productionMutations"] = chosen;
   }
-  const config = out;
   for (const program of [config.aws, config.gcloud, config.az])
     if (/\s/u.test(program) || program === "")
       throw fail("a client must be a program name or path");

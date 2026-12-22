@@ -40,7 +40,7 @@ const third = (verb: string) =>
       : `${verb}s`;
 
 /** A first-draft summary from the name alone: a person or a model improves it before it is applied. */
-export function summaryOf(sym: Sym): string {
+function summaryOf(sym: Sym): string {
   const [first = "", ...rest] = words(sym.name);
   const tail = rest.join(" ");
   if (sym.kind === "function" || sym.kind === "method") {

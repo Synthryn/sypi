@@ -45,7 +45,9 @@ const entries = (path: string) => {
   }
 };
 
-function packageJson(text: string): Omit<Dep, "manifest" | "dir" | "ecosystem">[] {
+type Declared = Omit<Dep, "manifest" | "dir" | "ecosystem">;
+
+function packageJson(text: string): Declared[] {
   let parsed: Record<string, unknown>;
   try {
     const raw: unknown = JSON.parse(text);
@@ -54,7 +56,7 @@ function packageJson(text: string): Omit<Dep, "manifest" | "dir" | "ecosystem">[
   } catch {
     return [];
   }
-  const out: Omit<Dep, "manifest" | "dir" | "ecosystem">[] = [];
+  const out: Declared[] = [];
   for (const [field, scope] of [
     ["dependencies", "runtime"],
     ["devDependencies", "dev"],
@@ -75,9 +77,9 @@ function requirement(line: string, scope: string) {
   return found ? [{ name: found[1] as string, range: (found[2] as string).trim(), scope }] : [];
 }
 
-function pyproject(text: string): Omit<Dep, "manifest" | "dir" | "ecosystem">[] {
+function pyproject(text: string): Declared[] {
   const tables = parseTables(text);
-  const out: Omit<Dep, "manifest" | "dir" | "ecosystem">[] = [];
+  const out: Declared[] = [];
   for (const [table, keys] of tables) {
     if (table === "project")
       out.push(
@@ -102,8 +104,8 @@ function pyproject(text: string): Omit<Dep, "manifest" | "dir" | "ecosystem">[] 
   return out;
 }
 
-function cargoToml(text: string): Omit<Dep, "manifest" | "dir" | "ecosystem">[] {
-  const out: Omit<Dep, "manifest" | "dir" | "ecosystem">[] = [];
+function cargoToml(text: string): Declared[] {
+  const out: Declared[] = [];
   const scopes: Record<string, string> = {
     dependencies: "runtime",
     "dev-dependencies": "dev",
@@ -138,8 +140,8 @@ function cargoToml(text: string): Omit<Dep, "manifest" | "dir" | "ecosystem">[] 
   return out;
 }
 
-function goMod(text: string): Omit<Dep, "manifest" | "dir" | "ecosystem">[] {
-  const out: Omit<Dep, "manifest" | "dir" | "ecosystem">[] = [];
+function goMod(text: string): Declared[] {
+  const out: Declared[] = [];
   let block = false;
   for (const raw of text.split(/\r?\n/u)) {
     const line = raw.replace(/\/\/.*$/u, "").trim();
@@ -163,12 +165,7 @@ function goMod(text: string): Omit<Dep, "manifest" | "dir" | "ecosystem">[] {
 export function scanDependencies(workspace: string, depth: number): Dep[] {
   const out: Dep[] = [];
   const seen = new Set<string>();
-  const add = (
-    dir: string,
-    file: string,
-    ecosystem: Ecosystem,
-    found: Omit<Dep, "manifest" | "dir" | "ecosystem">[],
-  ) => {
+  const add = (dir: string, file: string, ecosystem: Ecosystem, found: Declared[]) => {
     for (const dep of found) {
       const key = `${ecosystem}:${dep.name}`;
       if (seen.has(key)) continue;

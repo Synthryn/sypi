@@ -15,7 +15,6 @@ export interface Task {
   readonly description: string;
 }
 
-/** The command line the task runs with these arguments. */
 export const argvOf = (item: Task, args: readonly string[]): string[] => [
   ...item.base,
   ...(args.length > 0 ? [...item.separator, ...args] : []),

@@ -34,7 +34,6 @@ export function interactionsOf(nodes: readonly Node[]): Interaction[] {
   return [...kinds];
 }
 
-/** What the panel shows of the package that is open. */
 export interface Open {
   readonly title: string;
   readonly badges: { label: string; tone: Tone }[];

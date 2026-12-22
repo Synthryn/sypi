@@ -177,8 +177,7 @@ function build(notes: Note[], cut: boolean): Index {
     const found: Link[] = [];
     for (const raw of note.rawLinks) {
       if (raw.target === "") continue;
-      if (!raw.markdown && hasOtherExtension(raw.target)) continue;
-      if (raw.markdown && hasOtherExtension(raw.target)) continue;
+      if (hasOtherExtension(raw.target)) continue;
       const key = stem(raw.target).toLowerCase();
       let to: Note | undefined;
       if (raw.markdown)
@@ -307,7 +306,7 @@ export class Vault {
       stack.push(...here.folders.toReversed());
       for (const path of here.notes) {
         if (names.length >= limit) break;
-        names.push(path.replace(/\.md$/iu, ""));
+        names.push(stem(path));
       }
     }
     return names;

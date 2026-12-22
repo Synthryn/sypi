@@ -1,6 +1,7 @@
 import { kevSetup, vulnSetup, type Configuration } from "./config.ts";
 import { severityOf, type Level } from "./cvss.ts";
 import type { Pkg } from "./lockfiles.ts";
+import { record } from "./parse.ts";
 import { destinationFor, type Effect } from "./registry.ts";
 
 /** Queries per `querybatch` call (OSV allows 1000; a small batch keeps each answer under a response cap). */
@@ -23,10 +24,6 @@ export interface Detail {
   readonly fixed: readonly string[];
 }
 
-const record = (value: unknown): Record<string, unknown> =>
-  value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 

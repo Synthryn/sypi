@@ -71,7 +71,6 @@ export class Cache {
     this.evict(caps);
   }
 
-  /** Files by recency, newest first, with sizes. */
   private files() {
     try {
       return readdirSync(this.dir)

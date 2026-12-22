@@ -25,7 +25,6 @@ export const text = (value: unknown, name: string): string => {
   return value;
 };
 
-/** What the program shows while it is stopped: frames, scopes, variables, evaluation. */
 export class Inspector {
   frames: readonly CallFrame[] = [];
   paused = false;

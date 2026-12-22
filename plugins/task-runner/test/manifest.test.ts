@@ -44,7 +44,6 @@ it.each(
   fields.filter((field) => field.kind === "choice").map((field) => [field.id, field] as const),
 )("choice setting %s offers exactly the values the configuration accepts", (id, field) => {
   const choices = field.choices as string[];
-  // A choice offers at least two values, or it is not a choice.
   expect(choices.length).toBeGreaterThanOrEqual(2);
   for (const choice of choices) expect(configuration({ [id]: choice })).toBeDefined();
   expect(() => configuration({ [id]: "no-such-choice" })).toThrow(id);

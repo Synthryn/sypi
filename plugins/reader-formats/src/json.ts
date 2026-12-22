@@ -79,6 +79,18 @@ function walk(values: unknown[], step: Step): unknown[] {
   });
 }
 
+function applyFunction(name: string, value: unknown): unknown {
+  if (name === "type") return typeOf(value);
+  if (Array.isArray(value))
+    return name === "length" ? value.length : value.map((_, index) => index);
+  if (typeof value === "object" && value !== null) {
+    const keys = Object.keys(value);
+    return name === "length" ? keys.length : keys;
+  }
+  if (name === "length" && typeof value === "string") return value.length;
+  throw new Error(`${name} is not defined for ${typeOf(value)}`);
+}
+
 /** Evaluates `query` on `data` and pretty-prints characters `offset..offset+max` of the result. */
 export function queryJson(data: unknown, query: string, offset: number, max: number): Slice {
   const { steps, pipe } = parse(query);
@@ -86,25 +98,8 @@ export function queryJson(data: unknown, query: string, offset: number, max: num
   for (const step of steps) values = walk(values, step);
   const fanOut = steps.some((s) => s.kind === "all");
   if (values.length === 0) throw new Error("The query matched nothing");
-  let result: unknown = fanOut ? values : values[0];
-  if (pipe === "length")
-    result =
-      typeof result === "string" || Array.isArray(result)
-        ? result.length
-        : typeof result === "object" && result !== null
-          ? Object.keys(result).length
-          : (() => {
-              throw new Error(`length is not defined for ${typeOf(result)}`);
-            })();
-  else if (pipe === "keys")
-    result = Array.isArray(result)
-      ? result.map((_, index) => index)
-      : typeof result === "object" && result !== null
-        ? Object.keys(result)
-        : (() => {
-            throw new Error(`keys is not defined for ${typeOf(result)}`);
-          })();
-  else if (pipe === "type") result = typeOf(result);
+  const selected: unknown = fanOut ? values : values[0];
+  const result = pipe === undefined ? selected : applyFunction(pipe, selected);
   const pretty = JSON.stringify(result, null, 2) ?? "null";
   const length = Array.isArray(result) ? ` (${result.length})` : "";
   return {
@@ -119,23 +114,16 @@ export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch (error) {
+    const invalid = () =>
+      new Unsupported(`Invalid JSON: ${error instanceof Error ? error.message : String(error)}`, {
+        cause: error,
+      });
     const lines = text.split(/\r?\n/u).filter((line) => line.trim() !== "");
-    if (lines.length < 2)
-      throw new Unsupported(
-        `Invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
-        {
-          cause: error,
-        },
-      );
+    if (lines.length < 2) throw invalid();
     try {
       return lines.map((line) => JSON.parse(line) as unknown);
     } catch {
-      throw new Unsupported(
-        `Invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
-        {
-          cause: error,
-        },
-      );
+      throw invalid();
     }
   }
 }

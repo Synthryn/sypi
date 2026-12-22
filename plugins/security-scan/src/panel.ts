@@ -20,7 +20,7 @@ const finding = (f: Finding, id: string): Node => ({
   ],
 });
 
-/** The /security panel: the headline, the recheck line of the previous scan (every status, `unchecked` too) when it was rechecked, one group per severity holding each finding, and a rescan button. */
+/** The /security panel; `validation` is the recheck line of the previous scan. */
 export function panelChildren(report: Report, notice: string, validation = ""): Node[] {
   const shown = report.findings.slice(0, MAX_PANEL);
   const groups: Node[] = SEVERITIES.flatMap((severity): Node[] => {

@@ -198,7 +198,7 @@ describe("Markdown to blocks", () => {
   });
 });
 
-const fix = (runs: unknown) =>
+const asReturned = (runs: unknown) =>
   (runs as { text: { content: string }; annotations?: unknown }[]).map((run) => ({
     ...run,
     plain_text: run.text.content,
@@ -212,7 +212,7 @@ function wire(item: Record<string, unknown>): Block {
   const body = { ...(item[type] as Record<string, unknown>) };
   const kids = body["children"] as Record<string, unknown>[] | undefined;
   delete body["children"];
-  if (body["rich_text"]) body["rich_text"] = fix(body["rich_text"]);
+  if (body["rich_text"]) body["rich_text"] = asReturned(body["rich_text"]);
   return {
     ...item,
     [type]: body,

@@ -1,4 +1,4 @@
-// Pure fixtures shared by the plugin's tests and the headless qualification's fake OSV server.
+// Also read by scripts/qualify/fake-osv.mjs.
 
 export const PACKAGE_LOCK = JSON.stringify({
   lockfileVersion: 3,
@@ -56,8 +56,7 @@ export const KEV_FEED = JSON.stringify({
   vulnerabilities: [{ cveID: "CVE-2021-44906" }, { cveID: "CVE-2000-0001" }],
 });
 
-/** A fake OSV: querybatch pages minimist over two calls; `vulns/{id}` answers from ADVISORIES. */
-export const json = (body: unknown, statusCode = 200) => ({
+const json = (body: unknown, statusCode = 200) => ({
   statusCode,
   body: JSON.stringify(body),
 });

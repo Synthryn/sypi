@@ -122,27 +122,25 @@ export function configuration(value: unknown): Configuration {
   if (policy !== undefined) {
     const chosen = MUTATIONS.find((name) => name === policy);
     if (chosen === undefined) throw fail(`protectedMutations is one of ${MUTATIONS.join(", ")}`);
-    out["protectedMutations"] = chosen;
+    out.protectedMutations = chosen;
   }
-  const config = out;
-  if (/\s/u.test(config.kubectl)) throw fail("kubectl must be a program name or path");
-  if (config.context !== "" && !CONTEXT.test(config.context))
+  if (/\s/u.test(out.kubectl)) throw fail("kubectl must be a program name or path");
+  if (out.context !== "" && !CONTEXT.test(out.context))
     throw fail("context must be a context name");
-  if (config.namespace !== "" && !NAMESPACE.test(config.namespace))
+  if (out.namespace !== "" && !NAMESPACE.test(out.namespace))
     throw fail("namespace must be a namespace name");
   try {
-    isProtected(config, "");
+    isProtected(out, "");
   } catch {
     throw fail("protectedContexts must be a valid regular expression");
   }
-  return config;
+  return out;
 }
 
-/** Whether `context` is one the settings protect. */
 export const isProtected = (config: Configuration, context: string): boolean =>
   config.protectedContexts !== "" && new RegExp(config.protectedContexts, "iu").test(context);
 
-/** A refusal or failure with a message for the model; `effects` says whether a change may have landed. */
+/** `effects` says whether a change may have landed. */
 export class KubeError extends Error {
   constructor(
     message: string,

@@ -61,7 +61,7 @@ export function parseOverrides(text: string): Record<string, RoleOverride> {
   return out;
 }
 
-/** The `serviceTier` a spawn asks for is the role's alone and needs no model; the rest is `modelChoice`. */
+/** Service tier and compaction come from the role override alone and need no model. */
 export function spawnChoice(
   task: { readonly model?: string; readonly effort?: string },
   role: { readonly modelReference: string; readonly effort: string | null },

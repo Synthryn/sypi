@@ -70,7 +70,7 @@ describe("the manifest", () => {
     expect(Object.keys(manifest.toolTitles).toSorted((a, b) => a.localeCompare(b))).toEqual(
       ids.toSorted((a, b) => a.localeCompare(b)),
     );
-    expect(tools.length).toBeGreaterThan(0);
+    expect(tools).not.toHaveLength(0);
     for (const tool of tools)
       expect(tool.consent.readOnly === true, tool.contributionId).toBe(
         !WRITES.includes(tool.contributionId),
@@ -100,10 +100,7 @@ describe("tool results fit the declared schemas", () => {
     it(`${id}: the call and its result, with the settled outcome`, async () => {
       const tool = tools.find((entry) => entry.contributionId === id) as Tool;
       expect(matchesToolSchema(tool.inputSchema, input)).toBe(true);
-      const h = harness({
-        git: BRANCH,
-        settings: id === "github.pr.create" ? undefined : undefined,
-      });
+      const h = harness({ git: BRANCH });
       const call = h.invoke(id, input);
       await vi.waitFor(() => expect(h.panelIds()).toContain("approve-w1"));
       await h.press("approve-w1");

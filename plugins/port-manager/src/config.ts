@@ -1,6 +1,5 @@
 type ToolChoice = "auto" | "lsof" | "ss" | "netstat";
 
-/** Package settings (Settings > Plugins tab > Package settings > Port manager settings); every field is optional. */
 export interface Configuration {
   readonly enabled: boolean;
   /** The command that lists the ports; auto takes ss, netstat, then lsof on Linux and lsof elsewhere. */
@@ -8,7 +7,6 @@ export interface Configuration {
   /** Absolute folders searched for the command before the usual system folders. */
   readonly path: readonly string[];
   readonly showUdp: boolean;
-  /** List only the ports of processes started from the workspace. */
   readonly onlyWorkspace: boolean;
   readonly workspaceFirst: boolean;
   /** A process whose command line names a workspace path counts as started from it, as well as one running in it. */

@@ -96,7 +96,6 @@ export interface Wanted {
   readonly namespace?: string | undefined;
 }
 
-/** The context kubectl would use now (its current one); undefined when none is set. */
 async function currentContext(
   config: Configuration,
   signal?: AbortSignal,
@@ -110,7 +109,6 @@ async function currentContext(
   return ran.code === 0 && name !== "" ? name : undefined;
 }
 
-/** The pinned value, or the call's; a call may not name one other than the pin. */
 const pick = (pinned: string, asked: string | undefined, what: string) => {
   if (asked !== undefined && pinned !== "" && asked !== pinned)
     throw new KubeError(
@@ -140,7 +138,6 @@ export async function resolve(
   return { context, namespace, protected: isProtected(config, context) };
 }
 
-/** `--context`/`--namespace` for a namespaced call (`all` lists every namespace instead). */
 export const scope = (target: Target, all = false): string[] => [
   `--context=${target.context}`,
   ...(all
@@ -150,7 +147,6 @@ export const scope = (target: Target, all = false): string[] => [
       : [`--namespace=${target.namespace}`]),
 ];
 
-/** Refuses a mutation on a protected context unless the settings and the call allow it. */
 export function guard(config: Configuration, target: Target, allowProtected: unknown): void {
   if (!target.protected || config.protectedMutations === "allow") return;
   if (config.protectedMutations === "never")

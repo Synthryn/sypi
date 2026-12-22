@@ -41,7 +41,6 @@ export function words(command: string): string[] {
 
 export interface Spec {
   readonly argv: readonly string[];
-  /** The command as the panel shows it. */
   readonly label: string;
   /** A port the command itself names (`--port 4000`, `PORT=4000`), before the server says its own. */
   readonly portHint: number | undefined;

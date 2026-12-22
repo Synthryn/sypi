@@ -20,10 +20,6 @@ type State =
 
 const fresh = (): State => ({ kind: "header", pending: Buffer.alloc(0) });
 
-const finish = async (body: Extract<State, { kind: "body" }>) => {
-  await body.file?.close();
-};
-
 const text = (block: Buffer, from: number, length: number): string => {
   const raw = block.subarray(from, from + length);
   const end = raw.indexOf(0);
@@ -115,7 +111,7 @@ export async function extractTscLib(archive: string, target: string): Promise<vo
               }
               state = await begin(block);
               if (state.kind === "body" && state.left === 0 && state.pad === 0) {
-                await finish(state);
+                await state.file?.close();
                 state = fresh();
               }
               continue;
@@ -129,7 +125,7 @@ export async function extractTscLib(archive: string, target: string): Promise<vo
             state.pad -= pad;
             pos += pad;
             if (state.pad === 0) {
-              await finish(state);
+              await state.file?.close();
               state = fresh();
             }
           }

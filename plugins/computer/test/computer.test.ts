@@ -32,7 +32,6 @@ const cfg = (over: Partial<Configuration> = {}): Configuration => ({
   ...over,
 });
 
-/** A recording executor: nothing here touches the real desktop. */
 function fake(reply: (argv: readonly string[]) => Outcome = () => ok("ok")) {
   const calls: (readonly string[])[] = [];
   const exec: Run = async (argv) => {
@@ -57,7 +56,6 @@ describe("approval grant", () => {
     const done = await new Computer(on.exec, dir(), "darwin").control(
       { actions: [click, { type: "clipboard_write", text: "x" }] },
       cfg({ allowControl: true }),
-      undefined,
     );
     expect(done.status).toBe("done");
     expect(on.calls).toHaveLength(2);
@@ -78,7 +76,7 @@ describe("approval grant", () => {
     expect(f.calls.map((c) => c[0])).toEqual(["/usr/bin/pbpaste"]);
   });
 
-  it("is unsupported off macOS, said cleanly", async () => {
+  it("is refused off macOS with a plain message", async () => {
     const f = fake();
     const answer = await new Computer(f.exec, dir(), "linux").control(
       { actions: [click] },

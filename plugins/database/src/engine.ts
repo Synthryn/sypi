@@ -55,6 +55,25 @@ export interface Context {
   readonly secret?: string;
 }
 
+/** A page cut out of the client's parsed output, whose first row holds the column names. */
+export function pageOf(
+  [head = [], ...body]: (string | null)[][],
+  truncated: boolean,
+  window: Window,
+  maxBytes: number,
+): Page {
+  // A cut-off output ends inside a row: that one is not trusted.
+  const rows = truncated ? body.slice(0, -1) : body;
+  const enough = rows.length > window.offset + window.limit;
+  return {
+    columns: head.map((name) => name ?? ""),
+    rows: rows.slice(window.offset, window.offset + window.limit),
+    more: enough || truncated,
+    affected: undefined,
+    note: truncated && !enough ? `Output stopped at maxOutputBytes (${maxBytes}).` : "",
+  };
+}
+
 /** The table a name asks for, matched exactly first and then ignoring case. */
 export function findTable(tables: readonly TableInfo[], name: string): TableInfo | undefined {
   const lower = name.toLowerCase();

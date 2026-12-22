@@ -40,7 +40,7 @@ const FILE: Readonly<Record<ModelKind, RegExp>> = {
   whisper: /^ggml-[\w.-]+\.bin$/u,
   piper: /\.onnx$/u,
 };
-// Smaller first-pick order for dictation: good accuracy for the time it takes.
+// Dictation picks the first of these: good accuracy for the time it takes.
 const PREFERRED = ["base", "small", "tiny", "medium", "large"];
 const DEPTH = 3;
 const LIMIT = 100;

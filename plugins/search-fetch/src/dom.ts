@@ -61,9 +61,9 @@ export function decode(value: string): string {
   if (!value.includes("&")) return value;
   return value.replace(
     /&(?:#(\d{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z]{2,8}));/gu,
-    (all, d, h, n) => {
-      if (n) return Object.hasOwn(NAMED, n as string) ? (NAMED[n as string] ?? all) : all;
-      const code = d ? Number(d) : Number.parseInt(h as string, 16);
+    (all: string, d?: string, h?: string, n?: string) => {
+      if (n) return Object.hasOwn(NAMED, n) ? (NAMED[n] ?? all) : all;
+      const code = d ? Number(d) : Number.parseInt(h ?? "", 16);
       return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)
         ? String.fromCodePoint(code)
         : all;

@@ -174,7 +174,6 @@ export class Checkpoints {
     this.prune(sessionId, config);
   }
 
-  /** Applies the retention settings: age, turn count, then total snapshot bytes, oldest first. */
   prune(sessionId: string, config: Configuration, now = Date.now()) {
     const index = this.store.load(sessionId);
     const before = index.turns.length;

@@ -36,8 +36,7 @@ export const PRESETS: Record<string, Preset> = {
   html: { language: "html", command: "vscode-html-language-server", args: ["--stdio"] },
 };
 
-/** The language a file is read as, by extension. */
-export const LANGUAGE_BY_EXTENSION: Record<string, string> = {
+const LANGUAGE_BY_EXTENSION: Record<string, string> = {
   ".ts": "typescript",
   ".tsx": "typescript",
   ".mts": "typescript",
@@ -115,7 +114,6 @@ export const installed = (language: string, directories: readonly string[]): boo
     (preset) => preset.language === language && find(preset, directories) !== undefined,
   );
 
-/** The languages that have a preset. */
 export const presetLanguages = (): string[] => [
   ...new Set(Object.values(PRESETS).map((preset) => preset.language)),
 ];

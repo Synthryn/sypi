@@ -30,12 +30,10 @@ export interface Stats {
   /** Failures since the last success. */
   streak: number;
   lastAtMs: number | null;
-  /** What the last attempt answered, or why it failed. */
   lastDetail: string;
   lastOk: boolean | null;
 }
 
-/** The bounded queue of finished spans and what became of them. */
 export class Exporter {
   private readonly queue: string[] = [];
   private pendingRuns = 0;
@@ -62,14 +60,15 @@ export class Exporter {
     return this.queue.length;
   }
 
-  /** Whether the next flush would be skipped because the collector failed a moment ago. */
   get waiting(): boolean {
     return this.now() < this.retryAt;
   }
 
-  /** Adds a finished run's spans; past the bound the oldest spans are dropped and counted. */
   enqueue(spans: readonly Span[], limit: number): void {
-    if (spans.length === 0) return void (this.stats.unsampledRuns += 1);
+    if (spans.length === 0) {
+      this.stats.unsampledRuns += 1;
+      return;
+    }
     this.pendingRuns += 1;
     for (const span of spans) this.queue.push(encodeSpan(span));
     const over = this.queue.length - limit;

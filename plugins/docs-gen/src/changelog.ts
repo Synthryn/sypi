@@ -2,7 +2,7 @@ import type { Configuration } from "./config.ts";
 import { sampleProblem, sizeProblem, type Draft } from "./draft.ts";
 import { DocsError } from "./host.ts";
 import { stagedChanges, type Change } from "./git.ts";
-import { readSample } from "./sample.ts";
+import { readExisting } from "./sample.ts";
 import { join } from "node:path";
 
 type Category = "Added" | "Changed" | "Removed";
@@ -42,11 +42,10 @@ export function entryOf(changes: readonly Change[]): Map<Category, string[]> {
         );
     else {
       const folders = new Map<string, number>();
-      for (const change of group)
-        folders.set(
-          directory(change.path) || ".",
-          (folders.get(directory(change.path) || ".") ?? 0) + 1,
-        );
+      for (const change of group) {
+        const folder = directory(change.path) || ".";
+        folders.set(folder, (folders.get(folder) ?? 0) + 1);
+      }
       for (const [folder, count] of folders)
         push(cat, `${verb[cat]} ${count} file${count === 1 ? "" : "s"} in \`${folder}\`.`);
     }
@@ -122,12 +121,7 @@ export async function draftChangelog(
     throw new DocsError("The workspace is not a git repository (or git is not installed).");
   if (changes.length === 0)
     throw new DocsError("Nothing is staged: stage the changes with git add, then draft the entry.");
-  let sample;
-  try {
-    sample = readSample(workspace, label, config.sampleBytes);
-  } catch (error) {
-    if (!(error instanceof DocsError) || !error.message.startsWith("Nothing at")) throw error;
-  }
+  const sample = readExisting(workspace, label, config.sampleBytes);
   const entry = entryOf(changes);
   const after = mergeChangelog(sample?.text, entry);
   const lines = [...entry.values()].reduce((sum, list) => sum + list.length, 0);

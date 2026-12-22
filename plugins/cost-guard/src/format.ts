@@ -1,7 +1,6 @@
 import type { Meter, Period } from "./budget.ts";
 import type { Configuration } from "./config.ts";
 
-/** Dollars in the display currency. */
 export function money(config: Configuration, usd: number): string {
   const number = (usd * config.currencyRate).toFixed(config.currencyDecimals);
   return config.symbolAfter
@@ -58,7 +57,6 @@ export function segment(config: Configuration, meter: Meter | undefined, todayUs
   });
 }
 
-/** One warning or stop sentence for a meter. */
 export function sentence(config: Configuration, meter: Meter): string {
   const what = meter.kind === "money" ? "spend" : "token";
   const shown = `${amount(config, meter, meter.used)} of ${amount(config, meter, meter.limit)}`;

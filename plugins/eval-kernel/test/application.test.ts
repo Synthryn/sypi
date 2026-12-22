@@ -130,7 +130,7 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
       },
     );
     const review = await peer.reviewPlugin(artifact, digest);
-    // Cells reach tools, agents and models (86128a3d7) and register jobs, so review shows each grant.
+    // Cells reach tools, agents and models and register jobs, so review shows each grant.
     expect(review.binding.manifest.requestedCapabilities).toEqual([
       "presentation.publish",
       "job.register",
@@ -147,7 +147,6 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
       state: "active",
     });
 
-    // The user answers every consent prompt the host raises for a tool call.
     const approver = createRemoteProfilePeer(connection);
     stopConsent = approver.onPluginApproval((approval) => {
       consents.push({ operation: approval.operation });
@@ -217,10 +216,8 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
     };
     const lastResult = () => JSON.stringify(requests.at(-1)?.messages);
 
-    // The panel shows both kernels off before any cell has run.
     expect(await command()).toContain("not running");
 
-    // A denied call runs nothing: no kernel starts.
     denied.add("rows = [");
     await turn("Run table");
     expect(consents).toHaveLength(1);
@@ -228,7 +225,6 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
     expect(lastResult()).not.toContain('\\"ok\\":true');
     denied.clear();
 
-    // The approval carries the language and the whole code, and the cell returns a table.
     consents.length = 0;
     await turn("Run table");
     expect(consents).toHaveLength(1);
@@ -237,7 +233,6 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
     expect(lastResult()).toContain("ada");
     expect(lastResult()).toContain("score");
 
-    // The panel follows the call, and a later cell sees the variable from the first.
     const running = await panel();
     expect(running).toContain("idle");
     expect(running).toMatch(/pid (\d+)/u);
@@ -247,7 +242,6 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
     expect(lastResult()).toContain("2");
     expect(await panel()).toContain("2 cells");
 
-    // A picture is saved in the workspace and its path returned for the inline image.
     await turn("Run plot");
     const saved = readdirSync(join(workspaceDirectory, ".sypi", "eval"));
     expect(saved).toHaveLength(1);
@@ -259,7 +253,6 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
     ).toBe("PNG");
     expect(lastResult()).toContain(`.sypi/eval/${name}`);
 
-    // Reset from the panel stops the kernel; the next cell starts empty.
     await command();
     expect(await press("reset:python")).toContain("not running");
     await vi.waitFor(() => expect(alive(kernelPid)).toBe(false));
@@ -268,12 +261,10 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
     kernelPid = await newestPid();
     expect(alive(kernelPid)).toBe(true);
 
-    // The model can reset too.
     await turn("Reset");
     expect(lastResult()).toContain("Reset Python");
     await vi.waitFor(() => expect(alive(kernelPid)).toBe(false));
 
-    // A kernel running when the runtime closes does not outlive it.
     await turn("Run table");
     kernelPid = await newestPid();
     expect(alive(kernelPid)).toBe(true);

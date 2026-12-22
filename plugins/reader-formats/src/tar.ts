@@ -78,16 +78,13 @@ class Queue {
   }
 }
 
-function field(header: Buffer, from: number, length: number): string {
-  const slice = header.subarray(from, from + length);
-  const end = slice.indexOf(0);
-  return slice.subarray(0, end < 0 ? slice.length : end).toString("utf8");
-}
-
 function cstring(body: Buffer): string {
   const end = body.indexOf(0);
   return body.subarray(0, end < 0 ? body.length : end).toString("utf8");
 }
+
+const field = (header: Buffer, from: number, length: number): string =>
+  cstring(header.subarray(from, from + length));
 
 function number(header: Buffer, from: number, length: number): number {
   const first = header[from] ?? 0;
@@ -109,12 +106,11 @@ export function validChecksum(header: Buffer): boolean {
 function pax(body: Buffer): Map<string, string> {
   const out = new Map<string, string>();
   let at = 0;
-  const text = body;
-  while (at < text.length) {
-    const space = text.indexOf(32, at);
-    const length = Number(text.subarray(at, space).toString("latin1"));
+  while (at < body.length) {
+    const space = body.indexOf(32, at);
+    const length = Number(body.subarray(at, space).toString("latin1"));
     if (space < 0 || !Number.isInteger(length) || length < 1) break;
-    const record = text.subarray(space + 1, at + length - 1).toString("utf8");
+    const record = body.subarray(space + 1, at + length - 1).toString("utf8");
     const eq = record.indexOf("=");
     if (eq > 0) out.set(record.slice(0, eq), record.slice(eq + 1));
     at += length;
@@ -233,7 +229,8 @@ async function scanChunks(
         block.subarray(257, 262).toString("latin1") === "ustar" ? field(block, 345, 155) : "";
       if (prefix) path = `${prefix}/${path}`;
       let link = field(block, 157, 100);
-      if (!["x", "L", "K", "g"].includes(type)) {
+      metaKind = ["x", "L", "K", "g"].includes(type) ? (type as "x" | "L" | "K" | "g") : undefined;
+      if (!metaKind) {
         size = Number(paxPath?.get("size") ?? size);
         if (!Number.isSafeInteger(size) || size < 0)
           throw new Unsupported("Damaged tar: bad entry size");
@@ -242,7 +239,6 @@ async function scanChunks(
         longPath = longLink = undefined;
         paxPath = undefined;
       }
-      metaKind = ["x", "L", "K", "g"].includes(type) ? (type as "x" | "L" | "K" | "g") : undefined;
       if (metaKind && size > MAX_META_BYTES)
         throw new Unsupported("Unsupported tar: a long-name or pax header is over 1 MiB");
       const entry: TarEntry = {

@@ -16,8 +16,8 @@ import { fenced, refusal } from "./writes.ts";
 
 /** The channel id this package declares in its manifest. */
 export const CHANNEL = "discord";
-export const APPROVE = "sypi_approve";
-export const DENY = "sypi_deny";
+const APPROVE = "sypi_approve";
+const DENY = "sypi_deny";
 /** Gateway intents: guild messages (1 << 9) and direct messages (1 << 12). A mention or a DM carries its text without the privileged content intent. */
 export const INTENTS = 512 + 4096;
 /** Longest message text, in UTF-8 bytes, the host's frame takes. */
@@ -48,12 +48,8 @@ const button = (label: string, style: number, id: string) => ({
 });
 
 /**
- * Discord over its Gateway. The host holds the WebSocket (this package opens no connection of its own):
- * it asks for a link with `wake`, this class names the address, and every Gateway frame arrives through
- * `receive`. The Gateway is spoken here: identify with the bot token, a heartbeat at the interval the
- * Gateway names (a duty of a live link, stopped when the link ends), and resume of the session after a
- * drop. Who may talk to the bot, and who may answer approvals, is decided by the host from the package
- * settings, not here.
+ * Discord's Gateway protocol. The host holds the WebSocket: it asks for a link with `wake` and passes
+ * every frame to `receive`. Who may talk to the bot or answer approvals is the host's decision.
  */
 export class DiscordChannel {
   private readonly seen: string[] = [];

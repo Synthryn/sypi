@@ -46,9 +46,6 @@ function resultText(content: unknown): string {
     })
     .join("");
 }
-function gate() {
-  return Promise.withResolvers<void>();
-}
 function response(block: ControlObject): Response {
   const events = [
     {
@@ -126,11 +123,11 @@ async function fixture(mode: "resume" | "provider" | "projection") {
       id,
     ).toEqual([]);
   await confirmReadConsent(stateDirectory, workspaceDirectory, "profile");
-  const entered = gate(),
-    released = gate(),
-    projected = gate(),
-    retrieve = gate(),
-    invoked = gate();
+  const entered = Promise.withResolvers<void>(),
+    released = Promise.withResolvers<void>(),
+    projected = Promise.withResolvers<void>(),
+    retrieve = Promise.withResolvers<void>(),
+    invoked = Promise.withResolvers<void>();
   const requests: ControlObject[] = [];
   let aborted = 0,
     original: ControlObject | undefined,
@@ -433,7 +430,6 @@ it("active Stop reaches a running result hook process and prevents the next prov
 
 it("manual Resume restores frozen reducer policy and original reader across edits and a profile switch", async () => {
   const f = await fixture("resume");
-  let checkpoint = "queue admission";
   try {
     await f.submit("first");
     await f.entered.promise;
@@ -443,10 +439,8 @@ it("manual Resume restores frozen reducer policy and original reader across edit
       "runtime.session.terminal",
       (notice) => object(notice.params)["submissionId"] === "first",
     );
-    checkpoint = "Stop";
     await f.stop();
     await stopped;
-    checkpoint = "edit saved settings";
     const peer = createRemoteProfilePeer(f.client);
     await peer.openProfileEditor("profile");
     const guard = peer.getProfileEditorState("profile")?.guard;
@@ -465,9 +459,7 @@ it("manual Resume restores frozen reducer policy and original reader across edit
     const updated = peer.getProfileEditorState("profile")?.guard;
     if (!updated) throw new Error("Updated guard unavailable");
     await peer.saveProfileEditor("profile", updated);
-    checkpoint = "reopen runtime";
     await f.reopen();
-    checkpoint = "read restored queue";
     const queue = await f.rpc("client.queue.snapshot");
     const row = (queue["rows"] as ControlObject[]).find(
       (candidate) => object(candidate["scope"])["submissionId"] === "resume",
@@ -483,17 +475,13 @@ it("manual Resume restores frozen reducer policy and original reader across edit
           candidate["state"] === "completed",
       ),
     );
-    checkpoint = "explicit Resume";
     await f.rpc("client.queue.resume", { scope: row["scope"], expectedVersion: row["version"] });
-    checkpoint = "receive frozen projection";
     await f.projected.promise;
     expect(f.projection).toMatchObject({ fallback: false });
     expect(Buffer.byteLength(f.projection?.["text"] as string)).toBeLessThanOrEqual(256);
     expect(f.projection?.["text"]).toContain("ERROR: retained critical diagnostic");
-    checkpoint = "switch displayed profile";
     await f.rpc("client.profile.select", { profileId: "other" });
     f.retrieve.resolve();
-    checkpoint = "complete original retrieval";
     await completed;
     expect(f.original).toMatchObject({
       status: "available",
@@ -503,11 +491,6 @@ it("manual Resume restores frozen reducer policy and original reader across edit
     expect(Buffer.from(f.original?.["base64"] as string, "base64")).toHaveLength(8192);
     expect(f.requests).toHaveLength(4);
     expect(f.aborted).toBe(1);
-  } catch (error) {
-    throw new Error(
-      `Resume checkpoint ${checkpoint}; model requests=${f.requests.length}: ${String(error)}`,
-      { cause: error },
-    );
   } finally {
     await f.close();
   }

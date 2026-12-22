@@ -158,7 +158,7 @@ function connection(value: unknown): Connection {
       /^[A-Za-z0-9_./:-]{1,255}$/u,
       "must be a host name, address or socket folder",
     ),
-    port: port,
+    port,
     database: text(input, "database", /^[A-Za-z0-9_$.-]{1,128}$/u, "must be a plain database name"),
     user: text(input, "user", /^[A-Za-z0-9_.@$-]{1,128}$/u, "must be a plain user name"),
     passwordFile,
@@ -196,7 +196,7 @@ export function configuration(value: unknown): Configuration {
   if (nullText !== undefined) {
     if (typeof nullText !== "string" || nullText.length > 16)
       throw fail("nullText must be short text");
-    out["nullText"] = nullText;
+    out.nullText = nullText;
   }
   for (const key of ["psql", "mysql"] as const) {
     const given = input[key];
@@ -214,14 +214,14 @@ export function configuration(value: unknown): Configuration {
     const connections = list.map(connection);
     const ids = new Set(connections.map((entry) => entry.id));
     if (ids.size !== connections.length) throw fail("connection ids must be unique");
-    out["connections"] = connections;
+    out.connections = connections;
   }
   const chosen = input["defaultConnection"];
   if (chosen !== undefined) {
     if (typeof chosen !== "string") throw fail("defaultConnection must be a connection id");
     if (chosen !== "" && !out.connections.some((entry) => entry.id === chosen))
       throw fail(`defaultConnection ${chosen} is not one of the connections`);
-    out["defaultConnection"] = chosen;
+    out.defaultConnection = chosen;
   }
   return out;
 }

@@ -1,12 +1,8 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createHarness, ENDPOINT, SETTINGS, type Harness, type Route } from "./harness.ts";
 
-let harness: Harness | undefined;
-const start = (settings: Record<string, unknown> = {}, routes: Record<string, Route> = {}) => {
-  harness = createHarness({ settings: { ...SETTINGS, ...settings }, routes });
-  return harness;
-};
-afterEach(() => (harness = undefined));
+const start = (settings: Record<string, unknown> = {}, routes: Record<string, Route> = {}) =>
+  createHarness({ settings: { ...SETTINGS, ...settings }, routes });
 interface Outcome {
   status: string;
   action: string;
@@ -49,7 +45,6 @@ describe("slack_post needs the user's word", () => {
       `#general (C01GENERAL) · new message · POST ${ENDPOINT}/chat.postMessage`,
     );
     expect(h.panel()).toContain("Deploy is *done* :tada:\nSee <https://example.org>");
-    // The same icons as Notion's approval card.
     expect(h.nodes().find((node) => node.nodeId === button(h, "approve"))).toMatchObject({
       icon: "success",
     });
@@ -184,7 +179,6 @@ describe("slack_post needs the user's word", () => {
       status: "failed",
       note: expect.stringContaining("may have been delivered"),
     });
-    harness = undefined;
     const refused = start({}, { "chat.postMessage": { failure: "refused" } });
     expect((await decide(refused, { channel: "general", text: "hi" }, "approve")).note).toContain(
       "Network refused",

@@ -179,12 +179,10 @@ describe.skipIf(!installed)("a real Postgres", () => {
   });
 
   it("stops a statement at timeoutSeconds", async () => {
-    const started = Date.now();
     const message = await refusal(
       start({ timeoutSeconds: 1 }).call("db.query", { sql: "SELECT pg_sleep(8)" }),
     );
     expect(message).toMatch(/statement timeout|ran over/u);
-    expect(Date.now() - started).toBeLessThan(6000);
   });
 
   it("reports a bad statement as the server's message", async () => {

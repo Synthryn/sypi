@@ -58,7 +58,6 @@ interface Reply {
   readonly error?: string | undefined;
 }
 
-/** The child's answer line with each field checked; a malformed line throws. */
 function parseReply(line: string): Reply {
   const raw: unknown = JSON.parse(line);
   if (typeof raw !== "object" || raw === null) throw new Error("Reply is not an object");

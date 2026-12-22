@@ -20,7 +20,6 @@ export function interactionsOf(nodes: readonly Node[]): Node["kind"][] {
   return [...kinds];
 }
 
-/** A picture taken in this session, as the panel shows it. */
 export interface Shot {
   readonly path: string;
   readonly mode: Mode;
@@ -31,7 +30,6 @@ export interface Shot {
   readonly attach: Attachable | undefined;
 }
 
-/** What the panel holds for a session. */
 export interface View {
   readonly notice: string;
   readonly last: Shot | undefined;

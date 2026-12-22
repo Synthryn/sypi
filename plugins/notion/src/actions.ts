@@ -6,7 +6,6 @@ import type { Session } from "./session.ts";
 
 const GONE = "That action is no longer available.";
 
-/** `/notion new <title>`, or the panel's New page: a draft under the `parent` setting. */
 export function startCreate(session: Session, config: Configuration, title: string) {
   if (!config.parent)
     throw new NotionError(
@@ -28,7 +27,6 @@ export function addToDraft(session: Session, more: string) {
   draft.body = next;
 }
 
-/** A field the person typed in: the search words, the draft, the database filter. */
 export function typed(session: Session, nodeId: string, text: string) {
   const draft = session.compose;
   const opened = session.opened;
@@ -42,7 +40,6 @@ export function typed(session: Session, nodeId: string, text: string) {
   else throw new NotionError(GONE);
 }
 
-/** A button that moves around the panel (search, open, page parts, drafts, the database filter). */
 export async function navigate(
   open: (doc: Doc) => void,
   session: Session,

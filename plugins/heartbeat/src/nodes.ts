@@ -3,7 +3,7 @@ export type Node =
   | { kind: "button"; nodeId: string; label: string; icon?: string }
   | { kind: "input"; nodeId: string; label: string; value: string; maxBytes: number }
   | { kind: "group"; nodeId: string; label: string; children: Node[] };
-export type NodeKind = Node["kind"];
+type NodeKind = Node["kind"];
 
 export const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
 export const button = (nodeId: string, label: string, icon: string): Node => ({

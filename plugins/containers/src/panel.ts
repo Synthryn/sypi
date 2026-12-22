@@ -6,7 +6,6 @@ import type { Kind } from "./plans.ts";
 
 export const TABS: readonly Kind[] = ["containers", "compose", "images", "volumes", "networks"];
 
-/** Everything the panel draws, gathered by the consumer. */
 export interface View {
   readonly runtime: string;
   readonly notice: string;

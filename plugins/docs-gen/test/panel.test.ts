@@ -97,7 +97,6 @@ it("/docs-gen api shows the symbols, a diff per file and an apply button; applyi
   );
   expect(t.read("src/b.ts")).toBe("export const b = 1;\n");
   expect(t.node("notice")).toMatchObject({ text: "Wrote 1 file." });
-  // The panel drafted again: only b.ts is left.
   expect(t.node("source")).toMatchObject({ text: "src: 1 undocumented symbol in 1 file drafted." });
 });
 
@@ -122,12 +121,9 @@ it("a declined write changes nothing and the notice says so; the draft stays", a
   expect(t.node("diff:0")).toBeDefined();
 });
 
-it("a file changed after the draft is refused by the host's digest, not overwritten", async () => {
+it("a write carries the digest of the file it was drafted from, so the host can refuse a changed one", async () => {
   const t = app(folder({ "a.ts": SRC }));
   await t.open("api a.ts");
-  const stale = t.writes.length;
-  expect(stale).toBe(0);
-  // The fake host writes what it is given, so the digest the draft carries is what the real host checks.
   await t.press("apply:0");
   expect(t.writes[0]?.["expectedDigest"]).toMatch(/^[0-9a-f]{64}$/u);
 });

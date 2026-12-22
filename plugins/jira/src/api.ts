@@ -55,7 +55,7 @@ export interface Page<T> {
 
 /** The fields a list needs; the description and comments are left to a single-issue read. */
 const LIST_FIELDS = "summary,status,assignee,priority,issuetype,labels,project,updated,duedate";
-const KEY = /^[A-Za-z][A-Za-z0-9_]{1,31}-[1-9][0-9]{0,8}$/u;
+export const KEY = /^[A-Za-z][A-Za-z0-9_]{1,31}-[1-9][0-9]{0,8}$/u;
 
 export class Jira {
   private readonly memo = new Map<string, Promise<unknown>>();
@@ -65,7 +65,6 @@ export class Jira {
     private readonly http: Transport,
   ) {}
 
-  /** `/rest/api/3` on Cloud, `/rest/api/2` on Data Center. */
   url(path: string, query: Record<string, string | number> = {}): string {
     const out = new URL(`${this.site}/rest/api/${this.cloud ? 3 : 2}${path}`);
     for (const [name, value] of Object.entries(query)) out.searchParams.set(name, String(value));
@@ -127,12 +126,10 @@ export class Jira {
     return { value: parsed.value, truncated: response.truncated || !parsed.complete };
   }
 
-  /** The signed-in user. */
   me(): Promise<Person> {
     return this.once("me", async () => person((await this.json(this.url("/myself"))).value));
   }
 
-  /** Issues matching a JQL query, in the few fields a list shows. */
   async search(jql: string, max: number): Promise<Page<Issue>> {
     // Cloud retired /search (it answers 410): /search/jql pages by token and has no total.
     const { value, truncated } = await this.json(
@@ -150,7 +147,6 @@ export class Jira {
     return { items: found.filter((entry) => entry.key !== ""), more, truncated };
   }
 
-  /** One issue by key with its description and newest comments. */
   async issue(
     key: string,
     commentsShown: number,
@@ -179,7 +175,6 @@ export class Jira {
     };
   }
 
-  /** The moves open to an issue from its current status. */
   transitions(key: string): Promise<Transition[]> {
     return this.once(`transitions:${key}`, async () =>
       list(
@@ -221,5 +216,3 @@ export class Jira {
     return record(body);
   }
 }
-
-export { KEY };

@@ -177,15 +177,16 @@ it("does not fire a paused schedule, and resuming one that is overdue waits for 
   expect(await t.run("resume 1")).toBe("Resumed #1: next tomorrow 09:00.");
 });
 
+const nodeCount = (t: ReturnType<typeof app>) =>
+  t.texts().length + t.buttons().length + (t.panels.at(-1)?.children.length ?? 0);
+
 it("limits how many schedules there are and how long a prompt is", async () => {
   const t = app(folder(), NOW);
   for (let n = 1; n <= 12; n++) await t.run(`in ${n}h remind me to ${n}`);
   expect(await t.run("in 13h remind me to 13")).toContain("12 schedules is the most");
   expect(await t.run(`in 1h run: ${"x".repeat(1501)}`)).toContain("under 1500");
-  expect(flatCount(t)).toBeLessThan(128);
+  expect(nodeCount(t)).toBeLessThan(128);
 });
-const flatCount = (t: ReturnType<typeof app>) =>
-  t.texts().length + t.buttons().length + (t.panels.at(-1)?.children.length ?? 0);
 
 it("adds from the panel's field and acts on its buttons", async () => {
   const t = app(folder(), NOW);

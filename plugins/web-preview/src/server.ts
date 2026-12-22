@@ -32,7 +32,6 @@ const GRACE_MS = 2000;
 const URL_PORT = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{2,5})/u;
 const ERROR_LINE = /\b(?:error|err!|failed|exception|eaddrinuse|cannot find|not found)\b/iu;
 
-/** Whether something accepts connections on this local port. */
 export function listening(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = connect({ host: "localhost", port });

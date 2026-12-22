@@ -7,7 +7,6 @@ interface Op {
   readonly line: string;
 }
 
-/** Common-subsequence alignment of two line lists. */
 function align(a: readonly string[], b: readonly string[]): Op[] {
   if (a.length > ALIGN || b.length > ALIGN)
     return [
@@ -68,7 +67,6 @@ export function unified(
       at++;
       continue;
     }
-    // One hunk: the run of kept ops, headed by where it starts in each file.
     let end = at;
     while (end < ops.length && keep[end]) end++;
     const run = ops.slice(at, end);

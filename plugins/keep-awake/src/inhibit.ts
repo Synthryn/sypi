@@ -27,7 +27,6 @@ export function inhibitorArgv(platform: string, pid: number): readonly string[] 
   return undefined;
 }
 
-/** Runs `argv` directly (no shell, no inherited streams). */
 export const start: Start = (argv, failed) => {
   const [program = "", ...rest] = argv;
   const child = spawn(program, rest, { stdio: "ignore", shell: false });

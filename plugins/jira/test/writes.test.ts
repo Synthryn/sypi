@@ -157,7 +157,7 @@ describe("changes need the user's word", () => {
   });
 
   it("creates an issue: fields in the shape of the version, the document for the description on Cloud", async () => {
-    const h = start("cloud", undefined);
+    const h = start("cloud");
     const call = h.invoke("jira_create", {
       project: "eng",
       summary: "Fix footer links",
@@ -314,15 +314,8 @@ describe("changes need the user's word", () => {
   it("the panel's own move buttons stage the same card and Post sends the move", async () => {
     const h = start();
     await h.command("ENG-1");
-    const names = h.panelNodes("button").map((node) => node.label);
-    const at = names.indexOf("Move to Done");
-    expect(at).toBeGreaterThan(-1);
-    await h.press(
-      `move:ENG-1:${h
-        .panelNodes("button")
-        .filter((n) => n.nodeId.startsWith("move:"))
-        .findIndex((n) => n.label === "Move to Done")}`,
-    );
+    const move = h.panelNodes("button").find((node) => node.label === "Move to Done");
+    await h.press(move?.nodeId ?? "");
     expect(h.mutations()).toEqual([]);
     await h.press(button(h, "approve") ?? "");
     expect(h.mutations()[0]?.body).toEqual({ transition: { id: "31" } });

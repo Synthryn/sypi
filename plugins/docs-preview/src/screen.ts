@@ -10,7 +10,6 @@ export interface Entry {
   block: number;
 }
 
-/** What one session's panel shows. */
 export interface Session {
   mode: "index" | "doc" | "check";
   /** Documents opened in this panel, and which one is shown: Back and Forward move along it. */
@@ -43,7 +42,6 @@ export const newSession = (config: Configuration): Session => ({
   links: [],
 });
 
-/** Shows `path` from block `block`, as a new step in the history. */
 export function openDoc(session: Session, config: Configuration, path: string, block: number) {
   const here = session.stack[session.at];
   if (here) here.block = session.block;
@@ -56,7 +54,6 @@ export function openDoc(session: Session, config: Configuration, path: string, b
   session.mode = "doc";
 }
 
-/** Moves along the history to the step `to`, back to the block it was left at. */
 export function goTo(session: Session, to: number) {
   const here = session.stack[session.at];
   if (here) here.block = session.block;
@@ -66,7 +63,6 @@ export function goTo(session: Session, to: number) {
   session.mode = "doc";
 }
 
-/** What the panel draws for the session: the document, the list of docs, or the link check. */
 export function screen(
   library: Library,
   drawn: Drawn,

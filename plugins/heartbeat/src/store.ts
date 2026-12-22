@@ -136,7 +136,7 @@ function finishSetAside(file: string, held: string): string {
  * is never removed. A `<file>.held-*` left by a crash between that rename and the final name is
  * finished first.
  */
-export function setAside(file: string): string {
+function setAside(file: string): string {
   const prefix = `${basename(file)}.held-`;
   for (const name of readdirSync(dirname(file)))
     if (name.startsWith(prefix)) finishSetAside(file, join(dirname(file), name));

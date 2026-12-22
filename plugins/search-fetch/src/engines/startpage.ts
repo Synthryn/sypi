@@ -13,7 +13,6 @@ import {
 const WITH_DATE = { day: "d", week: "w", month: "m", year: "y" } as const;
 const own = (url: string) => /(?:^|\.)startpage\.com$/u.test(new URL(url).hostname);
 
-/** Startpage's server-rendered results: `div.result` blocks inside `div.w-gl`, with direct links. */
 export const startpage: Engine = {
   id: "startpage",
   endpoint: "https://www.startpage.com/sp/search",

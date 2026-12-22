@@ -36,7 +36,7 @@ function segments(name: string): string[] {
 
 /**
  * A small TOML reader for finding tables and their keys: values stay as written (multi-line arrays
- * and strings are joined), nothing is evaluated. Enough to list tasks; not a validator.
+ * and strings are joined), nothing is evaluated. Not a validator.
  */
 export function parseTables(text: string): Tables {
   const tables = new Map<string, Map<string, string>>();
@@ -123,12 +123,6 @@ export function plain(value: string | undefined): string {
   if (value === undefined) return "";
   const single = /^(["'])(.*)\1$/su.exec(value);
   return single ? (single[2] as string) : value;
-}
-
-/** The first string inside a value: `"a"` or `["a", "b"]` give a and `{ help = "x" }` gives x. */
-export function firstString(value: string | undefined): string {
-  const match = /(["'])((?:\\.|(?!\1).)*)\1/su.exec(value ?? "");
-  return match ? (match[2] as string) : "";
 }
 
 /** Every string inside a value: the items of an array of strings. */

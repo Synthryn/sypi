@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { MemoryRecord } from "../src/protocol.ts";
 
-/** What semantic recall needs from the package settings. */
 export interface EmbedSettings {
   readonly semanticUrl: string;
   readonly semanticModel: string;
@@ -70,12 +69,12 @@ async function embed(
     if (
       !Array.isArray(embedding) ||
       !embedding.length ||
-      !embedding.every((n) => typeof n === "number" && Number.isFinite(n))
+      !embedding.every((n): n is number => typeof n === "number" && Number.isFinite(n))
     )
       throw new Error(`${url.origin} returned an invalid embedding`);
-    const norm = Math.hypot(...(embedding as number[]));
+    const norm = Math.hypot(...embedding);
     if (!norm) throw new Error(`${url.origin} returned an empty embedding`);
-    return Float32Array.from(embedding as number[], (n) => n / norm);
+    return Float32Array.from(embedding, (n) => n / norm);
   });
 }
 

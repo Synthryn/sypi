@@ -58,7 +58,6 @@ const executable = (path: string) => {
   }
 };
 
-/** The full path of a program found in the settings' folders, `PATH` or the usual folders. */
 export function findProgram(name: string, config: Configuration): string | undefined {
   for (const dir of searchPath(config)) {
     const program = join(dir, name);

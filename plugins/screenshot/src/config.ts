@@ -140,7 +140,7 @@ const TEXTS = {
 const ENVIRONMENT_NAMES = ["DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY"] as const;
 
 /** Whether text is a single printable line (no control characters). */
-export const isSingleLine = (value: string): boolean =>
+const isSingleLine = (value: string): boolean =>
   Array.from({ length: value.length }, (_, at) => value.charCodeAt(at)).every(
     (code) => code >= 32 && code !== 127,
   );

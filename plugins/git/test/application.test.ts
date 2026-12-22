@@ -219,7 +219,6 @@ it("installs, lets the model read the repo, stages a checklist, previews and com
     ).toMatchObject([{ state: "active" }]);
     await attach();
 
-    // The model reads the repository through a consented tool call.
     const opened = await rpc("client.runtime.open");
     const sequenceId = "inspect";
     const terminal = notification(
@@ -334,7 +333,6 @@ it("installs, lets the model read the repo, stages a checklist, previews and com
     ]);
     expect(existsSync(join(repo.root, "b.txt"))).toBe(true);
 
-    // Clean tree and discard.
     expect(await command()).toContain("Nothing to commit");
     write(repo.root, "a.txt", "changed again\n");
     sh(repo.root, "add", "a.txt");

@@ -20,7 +20,7 @@ export const ignored = (name: string, config: Configuration) =>
   name.startsWith(".") || config.ignore.some((pattern) => matches(name, pattern));
 
 /**
- * The regular files under `root` (workspace-relative, `/`-separated), sorted by name, folders first-visited in order.
+ * The regular files under `root` (workspace-relative, `/`-separated), depth first in name order.
  * Links are not followed. Stops at `limit` files and says so.
  */
 export function walk(

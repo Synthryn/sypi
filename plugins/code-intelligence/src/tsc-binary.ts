@@ -48,7 +48,6 @@ export function tscExecutable(): string | undefined {
   }
 }
 
-/** The per-user folder set at activation. */
 export const typescriptFolder = (): string | undefined => downloadFolder;
 
 /** The version of the copy in the download folder (written when it was installed); undefined when none is there. */

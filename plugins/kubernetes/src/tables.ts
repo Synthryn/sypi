@@ -1,6 +1,5 @@
 export const KINDS = ["pods", "deployments", "services", "events", "nodes", "namespaces"] as const;
 export type Kind = (typeof KINDS)[number];
-/** Kinds that live outside any namespace. */
 export const CLUSTER_WIDE: readonly Kind[] = ["nodes", "namespaces"];
 type Json = Record<string, unknown>;
 const obj = (value: unknown): Json =>
@@ -39,6 +38,11 @@ function podStatus(item: Json): string {
   }
   return str(status["reason"]) || str(status["phase"]);
 }
+
+const lastSeen = (item: Json): string =>
+  str(item["lastTimestamp"]) ||
+  str(item["eventTime"]) ||
+  str(obj(item["metadata"])["creationTimestamp"]);
 
 const ports = (spec: Json): string =>
   list(spec["ports"])
@@ -106,11 +110,7 @@ const DEFINITIONS: Record<Kind, { columns: string[]; row: Row }> = {
     row: (item, age) => {
       const about = obj(item["involvedObject"]);
       return [
-        age(
-          str(item["lastTimestamp"]) ||
-            str(item["eventTime"]) ||
-            str(obj(item["metadata"])["creationTimestamp"]),
-        ),
+        age(lastSeen(item)),
         str(item["type"]),
         str(item["reason"]),
         `${str(about["kind"]).toLowerCase()}/${str(about["name"])}`,
@@ -151,12 +151,7 @@ const DEFINITIONS: Record<Kind, { columns: string[]; row: Row }> = {
 export function table(kind: Kind, json: unknown, now: number, all: boolean): Table {
   const root = obj(json);
   const items = Array.isArray(root["items"]) ? root["items"].map(obj) : [root];
-  const when = (item: Json) =>
-    Date.parse(
-      str(item["lastTimestamp"]) ||
-        str(item["eventTime"]) ||
-        str(obj(item["metadata"])["creationTimestamp"]),
-    ) || 0;
+  const when = (item: Json) => Date.parse(lastSeen(item)) || 0;
   const sorted = kind === "events" ? items.toSorted((a, b) => when(b) - when(a)) : items;
   const definition = DEFINITIONS[kind];
   const age = (since: string) => ago(since, now);

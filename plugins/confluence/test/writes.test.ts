@@ -117,7 +117,10 @@ describe("confluence_write append", () => {
     const { done, approved } = settled(h, input);
     await approved;
     await h.press("approve-w1");
-    expect(await done).toMatchObject({ status: "failed" });
+    expect(await done).toMatchObject({
+      status: "failed",
+      note: expect.stringContaining("Not confirmed: HTTP 502"),
+    });
   });
 
   it("refuses, before any card, a page the host could only cut: it would lose the end", async () => {

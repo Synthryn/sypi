@@ -1,4 +1,3 @@
-/** Markdown as Confluence storage format (XHTML with `ac:` macros): the other direction of `storage.ts`. */
 const escape = (value: string): string =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const attr = (value: string): string => escape(value).replaceAll('"', "&quot;");
@@ -19,7 +18,6 @@ const ALIASES: Readonly<Record<string, string>> = {
 const INLINE =
   /`([^`\n]+)`|\*\*(.+?)\*\*|~~(.+?)~~|!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+|page:[^)\n]+)\)|\*([^*\n]+)\*/gsu;
 
-/** Inline Markdown (code, bold, italic, strike, links, images, `page:` links) as storage markup. */
 export function inline(source: string): string {
   let out = "";
   let at = 0;
@@ -75,20 +73,20 @@ const taskId = (value: string): number => {
 const flat = (list: readonly Entry[]): Entry[] =>
   list.flatMap((entry) => [entry, ...flat(entry.kids)]);
 
+const kindOf = (entry: Entry) =>
+  entry.todo === undefined ? (entry.ordered ? "ol" : "ul") : "task";
+
 function renderList(entries: readonly Entry[]): string {
   let out = "";
   for (let from = 0; from < entries.length;) {
     const first = entries[from];
     if (!first) break;
-    const kind = first.todo === undefined ? (first.ordered ? "ol" : "ul") : "task";
-    const same = (entry: Entry) =>
-      (entry.todo === undefined ? (entry.ordered ? "ol" : "ul") : "task") === kind;
+    const kind = kindOf(first);
     let to = from;
-    while (entries[to] && same(entries[to] as Entry)) to++;
+    while (entries[to] && kindOf(entries[to] as Entry) === kind) to++;
     const group = entries.slice(from, to);
     from = to;
     if (kind === "task") {
-      // Storage tasks do not nest: sub-items follow as tasks of their own.
       out += `<ac:task-list>${flat(group)
         .map(
           (entry) =>
@@ -101,7 +99,6 @@ function renderList(entries: readonly Entry[]): string {
   return out;
 }
 
-/** Markdown as storage format: headings, lists (nested, to-dos), quotes, code, rules, tables, images, paragraphs. */
 export function toStorage(markdown: string): string {
   const lines = markdown.replaceAll("\r\n", "\n").split("\n");
   const out: string[] = [];

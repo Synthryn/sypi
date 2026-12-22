@@ -9,12 +9,10 @@ const NOT_PROSE = /```[\s\S]*?```|`[^`\n]*`|\S*(?:https?:\/\/|www\.|[/\\@#$_.]\w
 /** A plain lowercase or Capitalised word; CamelCase, ACRONYMS and words with digits are left alone. */
 const WORD = /(?<![\p{L}\p{N}'])\p{Lu}?\p{Ll}{2,29}(?![\p{L}\p{N}'])/gu;
 
-/** The distinct plain words of a message, at most 300, in order of appearance. */
 export function proseWords(text: string): string[] {
   return [...new Set(text.replace(NOT_PROSE, " ").match(WORD) ?? [])].slice(0, MAX_WORDS);
 }
 
-/** The line for the status segment: the first typos with their best correction. */
 export function typoLine(typos: ReadonlyMap<string, string>): string {
   if (typos.size === 0) return "";
   const shown = [...typos].slice(0, 3).map(([typo, fix]) => (fix ? `${typo} → ${fix}` : typo));
@@ -22,10 +20,7 @@ export function typoLine(typos: ReadonlyMap<string, string>): string {
   return `Typo: ${shown.join(", ")}${more}`;
 }
 
-/**
- * Words the person spelt correctly (most used, then most recent, first) and the corrections of words
- * they misspelt. Held in memory for this run of the package only; bounded.
- */
+/** Correctly spelt words and corrections of misspelt ones, bounded and held in memory only. */
 export class Vocabulary {
   private readonly known = new Map<string, { count: number; seen: number }>();
   private readonly fixes = new Set<string>();

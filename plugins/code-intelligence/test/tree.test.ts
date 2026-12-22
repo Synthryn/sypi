@@ -63,7 +63,7 @@ describe("pinned grammars", () => {
       expect(createHash("sha256").update(data).digest("hex")).toBe(grammar.sha256);
     }
   });
-  it("covers every requested language", () => {
+  it("pins a grammar for every language", () => {
     expect(GRAMMARS.map((g) => g.name).toSorted()).toEqual([
       "bash",
       "c",

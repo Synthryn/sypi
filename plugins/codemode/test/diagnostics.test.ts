@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ok, run, value, TOOLS } from "./helpers.ts";
-import { runProgram } from "../src/execute.ts";
+import { ok, run, value } from "./helpers.ts";
 
 const denyEcho = (name: string) =>
   name === "echo"
@@ -170,20 +169,5 @@ describe("limits", () => {
       { deadline: Date.now() + 80 },
     );
     expect(outcome.diagnostics[0]?.kind).toBe("limit");
-  });
-
-  it("has the declared tools only", () => {
-    expect(TOOLS.map((tool) => tool.name)).toEqual(["echo", "files__list", "fail"]);
-    return expect(
-      runProgram({
-        code: "return 1",
-        tools: [],
-        deadline: Date.now() + 1000,
-        cancelled: () => false,
-        maxToolCalls: 1,
-        maxOutputBytes: 100,
-        callTool: async () => ok(1),
-      }),
-    ).resolves.toMatchObject({ ok: true });
   });
 });

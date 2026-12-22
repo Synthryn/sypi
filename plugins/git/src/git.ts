@@ -267,10 +267,9 @@ export async function runTool(
   input: Record<string, unknown>,
 ): Promise<ToolOutput> {
   const target = tool === "git.ref" ? refTarget(input) : { cwd, args: toolArguments(tool, input) };
-  const { args } = target;
-  const ran = await git(target.cwd, args);
+  const ran = await git(target.cwd, target.args);
   let text = ran.stdout;
-  if (tool === "git.branch" && text.trim() === "" && args.includes("--show-current")) {
+  if (tool === "git.branch" && text.trim() === "" && target.args.includes("--show-current")) {
     const head = await run(cwd, ["rev-parse", "--short", "HEAD"]);
     text = head.code === 0 ? `(detached at ${head.stdout.trim()})\n` : "(no commits yet)\n";
   }

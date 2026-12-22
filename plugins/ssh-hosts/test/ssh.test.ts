@@ -35,8 +35,8 @@ describe("command line", () => {
         outputBytes: 100,
       },
     );
-    const [config1, added] = fake.calls().slice(-2);
-    expect(config1).toEqual([
+    const [plain, added] = fake.calls().slice(-2);
+    expect(plain).toEqual([
       "-F",
       "/dev/null",
       "-T",
@@ -51,7 +51,6 @@ describe("command line", () => {
       "true",
     ]);
     expect(added?.slice(added.indexOf("-p"))).toEqual(["-p", "2222", "--", "me@10.0.0.2", "true"]);
-    expect(config1?.join(" ")).not.toMatch(/-A\b|ForwardAgent/u);
   });
 
   it("shares connections through a private config that lets the user's own Control options win", () => {

@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { posix } from "node:path";
 import type { Configuration } from "./config.ts";
-import type { Library } from "./library.ts";
+import { wildcard, type Library } from "./library.ts";
 import { linksOf, type Found } from "./markdown.ts";
 
 export type Problem = "file" | "anchor" | "case" | "image" | "outside" | "empty" | "external";
@@ -73,7 +73,6 @@ export function existence(
   return differs ? { differs: here } : "yes";
 }
 
-/** What is wrong with a local target (a file, a picture or an anchor in a document), or undefined. */
 export function inspect(
   library: Library,
   config: Configuration,
@@ -123,8 +122,6 @@ export interface Report {
 export type Fetch = (url: string) => Promise<{ status: number } | { failed: string }>;
 
 const NOT_A_VERDICT = new Set([401, 403, 405, 406, 429, 999]);
-const wildcard = (pattern: string) =>
-  new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\?]/gu, "\\$&").replaceAll("*", ".*")}$`, "iu");
 
 /** Checks every link of the given documents: local paths and anchors always, external addresses only when `fetch` is given. */
 export async function checkLinks(

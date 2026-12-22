@@ -16,12 +16,10 @@ import {
 } from "./nodes.ts";
 import { SORT_TITLES, missedOf, snippet, sorted, uncovered, type Loaded } from "./report.ts";
 
-/** Everything the panel draws, gathered by the consumer. */
 export interface View {
   readonly notice: string;
   readonly loaded: Loaded | undefined;
   readonly sort: Sort;
-  /** The chosen file with its source (when readable). */
   readonly selected: { file: FileCoverage; source: readonly string[] | undefined } | undefined;
   /** The diff coverage, or why there is none; undefined when diff coverage is off. */
   readonly diff: DiffCoverage | string | undefined;
@@ -54,6 +52,9 @@ export const glyphOf = (stats: Stats, config: Configuration): string => {
         ? config.badGlyph
         : "";
 };
+
+const scored = (stats: Stats, config: Configuration): string =>
+  `${glyphOf(stats, config)} ${percent(stats)}%`.trim();
 
 const fill = (template: string, values: Record<string, string | number>): string =>
   Object.entries(values).reduce(
@@ -99,7 +100,7 @@ function detail(view: View, config: Configuration, drawn: Drawn): Node | undefin
   const { file, source } = view.selected;
   const where = uncovered(file);
   const facts = [
-    `${glyphOf(file.line, config)} ${percent(file.line)}% · ${file.line.covered} of ${file.line.total} lines ran`.trim(),
+    `${scored(file.line, config)} · ${file.line.covered} of ${file.line.total} lines ran`,
     ...(where.known
       ? [where.ranges.length === 0 ? "Every measured line ran." : `Did not run: ${where.text}`]
       : [
@@ -165,7 +166,7 @@ function diffNodes(view: View, config: Configuration, drawn: Drawn): Node[] {
         rows.map((file) => [
           file.path,
           `${file.stats.covered}/${file.stats.total}`,
-          `${glyphOf(file.stats, config)} ${percent(file.stats)}%`.trim(),
+          scored(file.stats, config),
           rangeText(file.ranges),
         ]),
         drawn,
@@ -222,7 +223,7 @@ function build(view: View, config: Configuration, drawn: Drawn, files: number): 
     badgesNode(
       "summary",
       [
-        { label: `${glyphOf(line, config)} ${percent(line)}%`.trim(), tone: toneOf(line, config) },
+        { label: scored(line, config), tone: toneOf(line, config) },
         { label: loaded.path, tone: "info" },
         { label: loaded.report.format, tone: "neutral" },
         { label: `${loaded.report.files.length} files`, tone: "neutral" },
@@ -262,7 +263,7 @@ function build(view: View, config: Configuration, drawn: Drawn, files: number): 
       shown.map((file) => [
         file.path,
         `${file.line.covered}/${file.line.total}`,
-        `${glyphOf(file.line, config)} ${percent(file.line)}%`.trim(),
+        scored(file.line, config),
         hasLines(file) || file.line.total > 0 ? String(missedOf(file)) : "",
       ]),
       drawn,
@@ -311,7 +312,7 @@ function build(view: View, config: Configuration, drawn: Drawn, files: number): 
 export function panelChildren(view: View, config: Configuration, drawn: Drawn): Node[] {
   let files = config.panelFiles;
   let nodes = build(view, config, drawn, files);
-  while (Buffer.byteLength(JSON.stringify(nodes)) > BUDGET && files > 1) {
+  while (bytes(JSON.stringify(nodes)) > BUDGET && files > 1) {
     files = Math.floor(files / 2);
     nodes = build(view, config, drawn, files);
   }

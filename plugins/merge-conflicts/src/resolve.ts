@@ -10,7 +10,6 @@ export const MAX_FILE = 1_048_576;
 
 export const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
 
-/** A file of the workspace, read for a resolution; refused when it is not plain UTF-8 text. */
 export interface Loaded {
   readonly path: string;
   readonly text: string;
@@ -81,7 +80,7 @@ export function plan(file: Loaded, picks: readonly Resolution[], allowMarkers: b
   const { lines, hunks, crlf } = parsed(file);
   if (hunks.length === 0) throw new Error(`${file.path}: no conflict markers; nothing to resolve.`);
   if (picks.length === 0) throw new Error("Name at least one conflict to resolve.");
-  const chosen = new Map<number, string[]>();
+  const chosen = new Map<number, readonly string[]>();
   for (const { hunk, choice, text } of picks) {
     const found = hunks[hunk - 1];
     if (!found)
@@ -90,7 +89,7 @@ export function plan(file: Loaded, picks: readonly Resolution[], allowMarkers: b
     if (!CHOICES.includes(choice)) throw new Error(`Unknown choice ${choice}.`);
     if ((choice === "text") !== (text !== undefined))
       throw new Error(`Conflict ${hunk}: give text exactly when the choice is "text".`);
-    chosen.set(found.from, [...pick(found, choice, text, crlf)]);
+    chosen.set(found.from, pick(found, choice, text, crlf));
   }
   const ends = new Map(hunks.map((entry) => [entry.from, entry.to]));
   const first = Math.min(...chosen.keys());
@@ -130,7 +129,7 @@ export function plan(file: Loaded, picks: readonly Resolution[], allowMarkers: b
     throw new Error(
       `${file.path}: the result is over ${MAX_NEW} characters; resolve fewer conflicts at once.`,
     );
-  if (file.text.indexOf(span.oldText) !== file.text.lastIndexOf(span.oldText))
+  if (!once())
     throw new Error(
       `${file.path}: those lines repeat in the file; resolve a conflict with its neighbours.`,
     );

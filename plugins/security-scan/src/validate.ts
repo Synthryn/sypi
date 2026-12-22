@@ -4,7 +4,7 @@ import type { Configuration } from "./config.ts";
 import { scanText, type Finding } from "./scan.ts";
 import type { FindingStatus, ScanStore, StoredFinding, StoredScan } from "./store.ts";
 
-export const STATUSES: readonly FindingStatus[] = [
+const STATUSES: readonly FindingStatus[] = [
   "still-present",
   "moved",
   "fixed",
@@ -21,7 +21,6 @@ function current(base: string, path: string, config: Configuration): Current {
   const full = resolve(base, path);
   if (full !== base && !full.startsWith(base + sep)) return undefined;
   try {
-    // A symlink, a non-file or an oversize file is never scanned: it is unchecked, not fixed.
     const stat = lstatSync(full);
     if (!stat.isFile() || stat.size > config.maxFileBytes) return UNCHECKED;
     if (!realpathSync(full).startsWith(base + sep)) return UNCHECKED;

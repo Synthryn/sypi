@@ -8,7 +8,7 @@ import { createHarness, failure, SETTINGS, type Route } from "./harness.ts";
 const tools = manifest.tools as unknown as { contributionId: string; outputSchema: never }[];
 type H = ReturnType<typeof createHarness>;
 const approval = (h: H) => vi.waitFor(() => expect(h.panelIds()).toContain("approve-w1"));
-const settled = (h: H, id: string, input: unknown) => {
+const propose = (h: H, id: string, input: unknown) => {
   const done = h.invoke(id, input) as Promise<Record<string, unknown>>;
   return { done, approved: approval(h) };
 };
@@ -18,7 +18,7 @@ describe("notion_append", () => {
 
   it("sends nothing until Post, shows what will be added, then PATCHes exactly that", async () => {
     const h = createHarness();
-    const { done, approved } = settled(h, "notion_append", input);
+    const { done, approved } = propose(h, "notion_append", input);
     await approved;
     expect(h.writes()).toEqual([]);
     expect(h.panel()).toContain("Approve: Append to page");
@@ -71,7 +71,7 @@ describe("notion_append", () => {
       ],
     });
     await h.command(PAGE);
-    const { done, approved } = settled(h, "notion_append", input);
+    const { done, approved } = propose(h, "notion_append", input);
     await approved;
     broken = true;
     await h.press("approve-w1");
@@ -83,7 +83,7 @@ describe("notion_append", () => {
 
   it("sends nothing when discarded", async () => {
     const h = createHarness();
-    const { done, approved } = settled(h, "notion_append", input);
+    const { done, approved } = propose(h, "notion_append", input);
     await approved;
     await h.press("discard-w1");
     expect(await done).toMatchObject({ status: "discarded" });
@@ -103,7 +103,7 @@ describe("notion_append", () => {
   it("splits a long text over several requests, each within 16 KiB and 100 blocks", async () => {
     const h = createHarness();
     const markdown = Array.from({ length: 250 }, (_, at) => `Paragraph ${at}`).join("\n\n");
-    const { done, approved } = settled(h, "notion_append", { id: PAGE, markdown });
+    const { done, approved } = propose(h, "notion_append", { id: PAGE, markdown });
     await approved;
     await h.press("approve-w1");
     expect(await done).toMatchObject({ status: "posted" });
@@ -124,7 +124,7 @@ describe("notion_append", () => {
     ];
     const h = createHarness({ routes });
     const markdown = Array.from({ length: 150 }, (_, at) => `P ${at}`).join("\n\n");
-    const { done, approved } = settled(h, "notion_append", { id: PAGE, markdown });
+    const { done, approved } = propose(h, "notion_append", { id: PAGE, markdown });
     await approved;
     await h.press("approve-w1");
     const out = await done;
@@ -160,7 +160,7 @@ describe("notion_append", () => {
 describe("notion_create", () => {
   it("creates a page under a page: title, parent and content in one POST", async () => {
     const h = createHarness();
-    const { done, approved } = settled(h, "notion_create", {
+    const { done, approved } = propose(h, "notion_create", {
       parent: PAGE,
       title: "Plan",
       markdown: "# Plan\n\n- [ ] start",
@@ -188,7 +188,7 @@ describe("notion_create", () => {
 
   it("creates a row in a database under the title property's own name", async () => {
     const h = createHarness();
-    const { done, approved } = settled(h, "notion_create", {
+    const { done, approved } = propose(h, "notion_create", {
       parent: DB,
       parentType: "database",
       title: "New task",
@@ -205,7 +205,7 @@ describe("notion_create", () => {
 
   it("finds out whether the parent is a database when no type is given", async () => {
     const h = createHarness();
-    const { done, approved } = settled(h, "notion_create", { parent: DB, title: "T" });
+    const { done, approved } = propose(h, "notion_create", { parent: DB, title: "T" });
     await approved;
     await h.press("approve-w1");
     await done;
@@ -219,7 +219,7 @@ describe("notion_create", () => {
         parent: `https://www.notion.so/Roadmap-${PAGE.replaceAll("-", "")}`,
       },
     });
-    const { done, approved } = settled(h, "notion_create", { title: "Via setting" });
+    const { done, approved } = propose(h, "notion_create", { title: "Via setting" });
     await approved;
     await h.press("approve-w1");
     await done;
@@ -235,7 +235,7 @@ describe("notion_create", () => {
   it("puts the first 100 blocks in the page and appends the rest to it", async () => {
     const h = createHarness();
     const markdown = Array.from({ length: 130 }, (_, at) => `P ${at}`).join("\n\n");
-    const { done, approved } = settled(h, "notion_create", {
+    const { done, approved } = propose(h, "notion_create", {
       parent: PAGE,
       title: "Long",
       markdown,

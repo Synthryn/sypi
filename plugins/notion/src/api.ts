@@ -24,7 +24,6 @@ export class NotionError extends Error {
   constructor(
     message: string,
     readonly effects: "none" | "unknown" = "none",
-    /** Notion's error code (`object_not_found`, `validation_error`, ...), when it gave one. */
     readonly code = "",
   ) {
     super(message);
@@ -47,12 +46,10 @@ export interface Hit {
 }
 export interface Found<T> {
   readonly items: T[];
-  /** Notion says there are more than were fetched. */
   readonly more: boolean;
   /** True when the host cut the response at its size cap, so some rows are missing. */
   readonly truncated: boolean;
 }
-/** A block as Notion sends it, with its fetched children. */
 export interface Block extends Json {
   children?: Block[];
 }
@@ -70,7 +67,6 @@ const BLOCK_PAGE = 25;
 export class Notion {
   constructor(private readonly http: Transport) {}
 
-  /** Runs one request; returns the parsed body and whether the response was cut short. */
   async call(
     method: HttpRequest["method"],
     path: string,
@@ -131,7 +127,7 @@ export class Notion {
     };
   }
 
-  /** Pages and databases the integration can see, newest edit first; an empty query lists the latest. */
+  /** An empty query lists the latest edits. */
   async search(
     query: string,
     kind: "page" | "database" | undefined,
@@ -196,7 +192,6 @@ export class Notion {
     return { blocks, partial };
   }
 
-  /** Rows of a database, newest edit first, narrowed by a Notion filter object. */
   async query(id: string, filter: Json | undefined, limit: number): Promise<Found<Json>> {
     const { data, truncated } = await this.call("POST", `/v1/databases/${id}/query`, {
       ...(filter ? { filter } : {}),
@@ -210,7 +205,6 @@ export class Notion {
     };
   }
 
-  /** Adds blocks to the end of a page or block. */
   async append(id: string, children: readonly Json[]): Promise<Json> {
     return (await this.call("PATCH", `/v1/blocks/${id}/children`, { children }, true)).data;
   }
@@ -232,7 +226,7 @@ export class Notion {
     };
   }
 
-  /** The page or database an id names: a page first, a database when Notion says it is not a page. */
+  /** Tries `first`, then the other kind when Notion says the id is not that. */
   async resolve(
     ref: string,
     first: "page" | "database" = "page",

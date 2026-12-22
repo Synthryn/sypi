@@ -22,8 +22,9 @@ export interface View {
 }
 
 const text = (nodeId: string, body: string): Node => ({ kind: "text", nodeId, text: body });
-const pad = (value: string, width: number) =>
-  value.padEnd(width).slice(0, Math.max(width, value.length));
+
+const label = (meter: Meter) =>
+  `${PERIOD[meter.period]}${meter.kind === "tokens" ? " tokens" : ""}`.padEnd(18);
 
 function limits(view: View): Node {
   const { config, meters } = view;
@@ -32,8 +33,6 @@ function limits(view: View): Node {
       "limits",
       "No limits set. Set sessionLimit, dailyLimit or monthlyLimit (or the token limits) in the package settings.",
     );
-  const label = (meter: Meter) =>
-    pad(`${PERIOD[meter.period]}${meter.kind === "tokens" ? " tokens" : ""}`, 18);
   const lines = meters.map(
     (meter) =>
       `${glyph(config, meter.level)} ${label(meter)} ${bar(config, meter.used / meter.limit)} ${String(Math.round(meter.percent)).padStart(3)}%  ${amount(config, meter, meter.used)} / ${amount(config, meter, meter.limit)}`,
@@ -53,7 +52,7 @@ function spend(view: View, period: Period, at: number): Node {
   const width = Math.min(32, Math.max(5, ...shown.map(([model]) => model.length)));
   const lines = shown.map(([model, totals]) => {
     const fraction = priced ? totals.usd / top : (totals.input + totals.output) / topTokens;
-    return `${pad(model, width)} ${bar(config, fraction)} ${money(config, totals.usd).padStart(9)}  ${tokens(totals.input + totals.output)} tok  ${totals.n} req${totals.unpriced > 0 ? `  (${totals.unpriced} unpriced)` : ""}`;
+    return `${model.padEnd(width)} ${bar(config, fraction)} ${money(config, totals.usd).padStart(9)}  ${tokens(totals.input + totals.output)} tok  ${totals.n} req${totals.unpriced > 0 ? `  (${totals.unpriced} unpriced)` : ""}`;
   });
   const hidden = ranked.length - shown.length;
   const head = `${money(config, period.total.usd)} · ${tokens(period.total.input + period.total.output)} tok · ${period.total.n} requests`;

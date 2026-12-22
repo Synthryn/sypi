@@ -8,7 +8,6 @@ import { prepare } from "./text.ts";
 export const CHANNEL = "voice";
 export const SENDER = "voice";
 
-/** What the panel shows of the conversation. */
 export interface TalkView {
   readonly phase: Phase;
   readonly muted: boolean;
@@ -19,7 +18,6 @@ export interface TalkView {
 export interface TalkPorts {
   /** Sends one turn into the session as the voice channel's sender. */
   inbound(conversation: string, text: string): void;
-  /** The phase, mute switch or a line changed. */
   changed(): void;
 }
 
@@ -107,7 +105,6 @@ export class Talk {
     return `Listening (${voice.label}). Speak when you like; speak over a reply to interrupt it.`;
   }
 
-  /** Ends the conversation: microphone off, speech cut. */
   stop(): string {
     if (!this.conversation) return "No conversation to stop.";
     this.end();

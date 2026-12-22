@@ -156,7 +156,7 @@ function validateMemoryRecord(value: unknown): asserts value is MemoryRecord {
 function limit(value: unknown) {
   if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 32) fail();
 }
-function action(value: unknown) {
+export function validateMemoryAction(value: unknown): asserts value is MemoryAction {
   if (!value || typeof value !== "object") fail();
   const kind = (value as { kind?: unknown }).kind;
   switch (kind) {
@@ -193,9 +193,6 @@ function action(value: unknown) {
     default:
       fail("unsupported-schema");
   }
-}
-export function validateMemoryAction(value: unknown): asserts value is MemoryAction {
-  action(value);
 }
 function bounds(value: unknown, depth = 1): void {
   if (depth > 16) fail("limit-exceeded");

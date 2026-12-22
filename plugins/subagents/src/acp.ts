@@ -1,12 +1,6 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
-/**
- * The ACP delegate backend: runs one Agent Client Protocol agent (Codex or Claude Code through its
- * ACP adapter) as a child process for one task. Opt-in through the `acpCommand` setting.
- * The agent gets no file or terminal access through this client and every permission request
- * is cancelled, so it works only with what its own sandbox allows.
- */
 export interface AcpResult {
   readonly text: string;
   readonly stopReason: string;

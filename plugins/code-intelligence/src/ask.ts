@@ -12,7 +12,6 @@ export interface AskHost {
   ask(prompt: string, maxOutputTokens: number, ms: number): Promise<string>;
 }
 
-/** The result card: a table of places, best first. */
 export type AskResult = {
   type: "ask";
   summary: string;
@@ -185,7 +184,6 @@ export async function workspaceAsk(
   const files = [...walk(workspace, { files: MAX_FILES })]
     .map((full) => ({ full, path: relative(workspace, full).split("\\").join("/") }))
     .filter((file) => !isIgnored(file.path));
-  // Stage (a): names.
   const found = new Map<string, Candidate[]>();
   const pathScore = new Map<string, number>();
   for (const { path } of files) {
@@ -196,7 +194,7 @@ export async function workspaceAsk(
       found.set(path, [{ path, line: 1, endLine: 1, stage: "path", text: path, score: hits * 3 }]);
     }
   }
-  // Stages (b) and (c): file text, files named by the question first, then source, then the rest.
+  // Read the files the question names first, then source, then the rest.
   const order = files.toSorted(
     (a, b) =>
       (pathScore.get(b.path) ?? 0) - (pathScore.get(a.path) ?? 0) ||
@@ -274,7 +272,6 @@ export async function workspaceAsk(
     );
   const candidates = all.slice(0, limits.askMaxCandidates);
 
-  // Rank: the fast model judges, the order of the scores stands in when it cannot.
   let ranked: { candidate: Candidate; why: string }[] = candidates
     .slice(0, MAX_ANSWERS)
     .map((candidate) => ({ candidate, why: `${candidate.stage} match` }));

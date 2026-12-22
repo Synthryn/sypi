@@ -1,8 +1,8 @@
 import { closeSync, openSync, readSync } from "node:fs";
-import { detect, listArchive, NoEntry, readMember } from "./archive.ts";
+import { detect, entryPath, listArchive, NoEntry, readMember } from "./archive.ts";
 import { locate, NotFile, Unsupported, type Located } from "./paths.ts";
 import { LIST_TABLES, querySqlite, type QueryResult } from "./sqlite.ts";
-import type { Context } from "./tools.ts";
+import { clean, type Context } from "./tools.ts";
 
 const MB = 1024 * 1024;
 /**
@@ -11,7 +11,6 @@ const MB = 1024 * 1024;
  */
 const MAX_RAW_BYTES = 16384;
 const MAX_ESCAPED_BYTES = 60_000;
-/** Room kept for a cut notice. */
 const NOTICE_BYTES = 256;
 const BODY_RAW_BYTES = MAX_RAW_BYTES - NOTICE_BYTES;
 const BODY_ESCAPED_BYTES = MAX_ESCAPED_BYTES - NOTICE_BYTES;
@@ -19,8 +18,6 @@ const MAX_ROWS = 1000;
 
 export const ADDRESS_USAGE =
   "@reader-formats/<file in the workspace>: a SQLite file lists its tables; /<table>?limit=&offset=&where=&order= pages one; ?q=SELECT ... runs one read-only statement. A zip, tar or tar.gz (also .jar, .docx, .xlsx, .epub) lists its entries; /<folder>/ lists a folder and /<entry> reads one text entry. A reply is cut at about 16 KB: a cut names the ?offset= that continues (entry index for a listing, byte for an entry).";
-
-const clean = (text: string): string => Buffer.from(text).toString();
 
 const escapedBytes = (text: string): number => Buffer.byteLength(JSON.stringify(text)) - 2;
 /** The longest prefix of `text` within both byte limits, cut between characters. */
@@ -48,7 +45,6 @@ const clip = (text: string): string => {
     ? text
     : `${fitText(fits, BODY_RAW_BYTES, BODY_ESCAPED_BYTES)}\n[reply cut at about ${MAX_RAW_BYTES} bytes; narrow the request]`;
 };
-const normal = (path: string): string => path.replace(/^\.?\//u, "");
 const sized = (bytes: number): string =>
   bytes < 1024 ? `${bytes} B` : `${Math.ceil(bytes / 1024)} KiB`;
 
@@ -165,7 +161,7 @@ async function archiveText(
   const options = { signal: ctx.signal };
   const listed = async (prefix: string, absent?: Error): Promise<string> => {
     const { entries, capped } = await listArchive(file.abs, file.size, options);
-    const found = entries.filter((entry) => normal(entry.path).startsWith(prefix));
+    const found = entries.filter((entry) => entryPath(entry.path).startsWith(prefix));
     if (found.length === 0) throw absent ?? new Error(`nothing in the archive under "${prefix}"`);
     if (offset >= found.length) return `[${found.length} entries; none at offset ${offset}]`;
     const lines: string[] = [];
@@ -185,13 +181,13 @@ async function archiveText(
     return lines.join("\n");
   };
   if (inner === "") return listed("");
-  if (inner.endsWith("/")) return listed(normal(inner));
+  if (inner.endsWith("/")) return listed(entryPath(inner));
   let member;
   try {
     member = await readMember(file.abs, file.size, inner, BODY_RAW_BYTES, options, offset);
   } catch (error) {
     // A name that is no entry, or names a folder, lists what is under it.
-    if (error instanceof NoEntry) return listed(`${normal(inner)}/`, error);
+    if (error instanceof NoEntry) return listed(`${entryPath(inner)}/`, error);
     throw error;
   }
   if (member.head.subarray(0, 8000).includes(0)) throw new Error(`${inner} is binary`);
@@ -213,7 +209,6 @@ async function archiveText(
   return `${body}\n[entry cut at byte ${next} of ${member.size}; continue with ?offset=${next}]`;
 }
 
-/** `@reader-formats/<file>[/<table or entry>]?query`: what is inside a SQLite database or an archive of the workspace. */
 export async function readAddress(
   ctx: Context,
   request: { readonly path: string; readonly query: string },

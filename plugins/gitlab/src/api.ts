@@ -13,7 +13,6 @@ import {
   type FileDiff,
   type Item,
   type Job,
-  type Json,
   type Pipeline,
 } from "./models.ts";
 
@@ -60,7 +59,6 @@ export interface Found<T> {
   /** True when the host cut the response at its size cap, so some rows are missing. */
   readonly truncated: boolean;
 }
-/** The words an issue or merge request's own routes use. */
 const ROUTE = { merge_request: "merge_requests", issue: "issues" } as const;
 
 export class Gitlab {
@@ -138,7 +136,6 @@ export class Gitlab {
     return { items: all.slice(0, limit), more: all.length > limit, truncated };
   }
 
-  /** Merge requests or issues, newest change first. */
   items(
     project: string,
     kind: Item["kind"],
@@ -200,7 +197,7 @@ export class Gitlab {
     const { data } = await this.call("GET", `${this.root(project)}/pipelines/${id}`);
     const found = pipeline(data);
     if (!found) throw new GitlabError(`No pipeline ${id}.`);
-    const raw: Json = record(data);
+    const raw = record(data);
     return {
       found,
       duration: Number(raw["duration"]) || 0,
@@ -211,7 +208,6 @@ export class Gitlab {
     return this.rows(project, `/pipelines/${id}/jobs`, limit, job);
   }
 
-  /** Adds a comment to a merge request or an issue; returns the new note's id. */
   async comment(project: string, kind: Item["kind"], iid: number, body: string): Promise<number> {
     const { data } = await this.call(
       "POST",
@@ -222,7 +218,6 @@ export class Gitlab {
     const id = record(data)["id"];
     return typeof id === "number" ? id : 0;
   }
-  /** The branch the project merges into by default. */
   async defaultBranch(project: string): Promise<string> {
     const { data } = await this.call("GET", this.root(project));
     return text(record(data)["default_branch"]);
@@ -240,7 +235,6 @@ export class Gitlab {
       throw error;
     }
   }
-  /** Opens a merge request; returns its number and address. */
   async createMergeRequest(
     project: string,
     payload: Record<string, string>,
@@ -252,7 +246,6 @@ export class Gitlab {
       url: text(made["web_url"]),
     };
   }
-  /** Runs a failed job again. */
   async retry(project: string, jobId: number): Promise<Job | undefined> {
     const { data } = await this.call(
       "POST",

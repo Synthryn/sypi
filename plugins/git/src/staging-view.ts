@@ -123,7 +123,6 @@ function hunkNodes(s: Staging, hunk: Hunk, at: number): Node[] {
   return nodes;
 }
 
-/** The staging screen: files, the side and view, one page of hunks, the discard prompt and the commit box. */
 export function stagingNodes(s: Staging, message: string): Node[] {
   const entry = s.entries[s.at];
   const diff = s.diff;

@@ -48,7 +48,6 @@ export interface Changes {
   readonly deleted: string[];
 }
 
-/** What differs between two snapshots, by path. */
 export function diff(before: Snapshot, after: Snapshot): Changes {
   const changes: Changes = { modified: [], added: [], deleted: [] };
   for (const [path, entry] of after) {

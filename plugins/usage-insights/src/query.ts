@@ -62,7 +62,6 @@ const SPAN_DAYS = { day: 1, week: 7, month: 30 } as const;
 const CHART_MIN = 7;
 const CHART_MAX = 90;
 
-/** The `count` days ending at `now`, oldest first. */
 export function daysBack(now: number, count: number, utc: boolean): string[] {
   const noon = new Date(now);
   if (utc) noon.setUTCHours(12, 0, 0, 0);
@@ -95,7 +94,6 @@ const addTool = (into: Tool, from: Tool) => {
   into.slowest = Math.max(into.slowest, from.slowest);
 };
 
-/** The day `delta` days from a `YYYY-MM-DD` key. */
 const shift = (day: string, delta: number) =>
   dayKey(Date.parse(`${day}T12:00:00Z`) + delta * DAY_MS, true);
 
@@ -130,7 +128,6 @@ function streaks(store: Store, today: string) {
 const rank = <T>(map: Map<string, T>, weight: (item: T) => number) =>
   [...map].toSorted((a, b) => weight(b[1]) - weight(a[1]) || a[0].localeCompare(b[0]));
 
-/** The days a filter's period covers, ending today. */
 export function coveredDays(store: Store, span: Span, now: number, utc: boolean): Set<string> {
   return new Set(span === "all" ? Object.keys(store.days) : daysBack(now, SPAN_DAYS[span], utc));
 }

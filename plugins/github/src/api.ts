@@ -91,16 +91,9 @@ export class Github {
     }
     return { body: response.body, truncated: response.truncated };
   }
-  private async get(path: string, query: Query, accept: string, limit?: number) {
+  private async get(path: string, query: Query, accept: string) {
     return this.checked(
-      await this.http({
-        method: "GET",
-        path,
-        query: clean(query),
-        accept,
-        body: "",
-        ...(limit === undefined ? {} : { limit }),
-      }),
+      await this.http({ method: "GET", path, query: clean(query), accept, body: "" }),
     );
   }
   private async json(path: string, query: Query = {}, accept = JSON_TYPE) {
@@ -189,11 +182,12 @@ export class Github {
     return { checks, truncated: runs.truncated || statuses.truncated };
   }
   async diff(repository: Repository, number: number) {
-    return this.get(
+    const { body, truncated } = await this.get(
       this.repoPath(repository, `/pulls/${number}`),
       {},
       "application/vnd.github.diff",
-    ).then(({ body, truncated }) => ({ diff: body, truncated }));
+    );
+    return { diff: body, truncated };
   }
   reviewComments(repository: Repository, number: number, { limit, page }: Page) {
     return this.list(

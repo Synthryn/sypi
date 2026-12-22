@@ -25,7 +25,7 @@ function noisy(el: El): boolean {
       el.tag !== "html" &&
       el.tag !== "article" &&
       el.tag !== "main" &&
-      (el.attrs["class"] ?? "").length < 200 &&
+      (attrs["class"] ?? "").length < 200 &&
       NOISE_CLASS.test(`${attrs["class"] ?? ""} ${attrs["id"] ?? ""}`))
   );
 }
@@ -47,7 +47,6 @@ function linkLength(el: El): number {
   return total;
 }
 
-/** The element most likely to hold the page's own content. */
 function mainContent(body: El): El {
   const all: El[] = [];
   walk(body, (el) => all.push(el));
@@ -94,7 +93,7 @@ function href(el: El, context: Context): string {
   const raw = (el.attrs["href"] ?? "").trim();
   if (!raw || raw.startsWith("#") || /^(?:javascript|data|mailto):/iu.test(raw)) return "";
   try {
-    return (context.base ? new URL(raw, context.base) : new URL(raw)).href;
+    return new URL(raw, context.base).href;
   } catch {
     return "";
   }
@@ -131,7 +130,7 @@ function table(el: El, context: Context): string {
   const width = Math.max(...rows.map((row) => row.length));
   const line = (row: readonly string[]) =>
     `| ${Array.from({ length: width }, (_, i) => row[i] ?? "").join(" | ")} |`;
-  return `\n\n${[line(head), line(Array(width).fill("---") as string[]), ...rest.map(line)].join("\n")}\n\n`;
+  return `\n\n${[line(head), line(Array<string>(width).fill("---")), ...rest.map(line)].join("\n")}\n\n`;
 }
 
 function list(el: El, context: Context): string {
@@ -240,7 +239,6 @@ export function htmlToMarkdown(html: string, baseUrl?: string): Article {
   let markdown = clean(render(content, context));
   const firstHeading = /^# (.+)$/mu.exec(markdown)?.[1];
   const pageTitle = og || title || firstHeading || "";
-  // The title leads the document unless the content already starts with it.
   if (pageTitle && !markdown.startsWith(`# ${pageTitle}`) && !/^#{1,2} /u.test(markdown))
     markdown = `# ${pageTitle}\n\n${markdown}`;
   return { title: pageTitle, markdown: markdown.trim() };

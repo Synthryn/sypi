@@ -1,14 +1,10 @@
-/**
- * Compact readers for Notion's JSON. The host may cut a response at its size cap, so every field is
- * optional on the wire and falls back to "" (or an empty list) here.
- */
+/** The host may cut a response at its cap, so every field may be missing and reads as empty. */
 export type Json = Record<string, unknown>;
 export const record = (value: unknown): Json =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {};
 export const text = (value: unknown): string => (typeof value === "string" ? value : "");
 export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-/** The plain text of a rich-text array. */
 export const plain = (rich: unknown): string =>
   list(rich)
     .map((item) => text(record(item)["plain_text"]))
@@ -23,7 +19,6 @@ export function idOf(input: string): string | undefined {
   const hex = found.replaceAll("-", "").toLowerCase();
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
-/** The link Notion opens for an id. */
 export const linkOf = (id: string): string => `https://www.notion.so/${id.replaceAll("-", "")}`;
 
 /** A page's title: the value of its one `title` property. */
@@ -51,7 +46,6 @@ const scalar = (value: unknown): string =>
     ? String(value)
     : "";
 
-/** What a property shows as one line of text. */
 export function propertyText(property: unknown): string {
   const prop = record(property);
   const type = text(prop["type"]);
@@ -64,8 +58,12 @@ export function propertyText(property: unknown): string {
       return typeof value === "number" ? String(value) : "";
     case "select":
     case "status":
+    case "created_by":
+    case "last_edited_by":
       return text(record(value)["name"]);
     case "multi_select":
+    case "people":
+    case "files":
       return names(value);
     case "date":
       return when(value);
@@ -77,12 +75,6 @@ export function propertyText(property: unknown): string {
     case "created_time":
     case "last_edited_time":
       return text(value);
-    case "people":
-    case "files":
-      return names(value);
-    case "created_by":
-    case "last_edited_by":
-      return text(record(value)["name"]);
     case "relation":
       return list(value).length === 0 ? "" : `${list(value).length} linked`;
     case "unique_id": {
@@ -108,5 +100,4 @@ export function propertyText(property: unknown): string {
   }
 }
 
-/** The day of an ISO timestamp, as lists show it. */
 export const day = (value: unknown): string => text(value).slice(0, 10);

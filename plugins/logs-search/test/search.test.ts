@@ -69,10 +69,10 @@ it("group off lists each match in time order with its context", async () => {
     "2026-11-28T10:30:00Z",
   ]);
   expect(result.groups).toBe(0);
-  expect(result.text).toContain("| at connect".replace("| at", "|     at"));
+  expect(result.text).toContain("|     at connect");
 });
 
-it("a stack of messages that differ only in numbers, ids and quoted values is one group", async () => {
+it("messages that differ only in numbers, ids and quoted values are one group", async () => {
   const lines = [
     'ERROR job 1 failed for "a"',
     'ERROR job 22 failed for "bb"',

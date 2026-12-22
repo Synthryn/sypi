@@ -232,9 +232,7 @@ it("runs a program whose nested calls are approved like direct ones, hides its o
     });
     expect(commandApprovals.length).toBeGreaterThan(0);
     expect(existsSync(join(workspaceDirectory, "made.txt"))).toBe(false);
-    expect(
-      consents.some((operation) => operation.includes("tool.invoke") || operation.length > 0),
-    ).toBe(true);
+    expect(consents.length).toBeGreaterThan(0);
 
     // A program cannot call the tool that runs it.
     await turn("Run recursion");

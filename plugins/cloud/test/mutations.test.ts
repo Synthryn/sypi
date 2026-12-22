@@ -63,11 +63,11 @@ describe("cloud.run", () => {
   });
 
   it("reports a failed change as possibly landed unless the client refused it", async () => {
-    const timeout = start(
+    const dropped = start(
       { allowCommands: ["aws ec2 start-instances"] },
       { aws: [{ when: "ec2 start-instances", code: 1, err: "connection reset" }] },
     );
-    const unknown = await timeout
+    const unknown = await dropped
       .call("cloud.run", { command: START })
       .catch((error: unknown) => error);
     expect(unknown).toBeInstanceOf(CloudError);

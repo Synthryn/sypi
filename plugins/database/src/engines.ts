@@ -3,7 +3,6 @@ import { mysql } from "./mysql.ts";
 import { postgres } from "./postgres.ts";
 import { sqlite } from "./sqlite.ts";
 
-/** The engine for a connection's kind. */
 export function open(context: Context): Engine {
   switch (context.connection.kind) {
     case "sqlite":

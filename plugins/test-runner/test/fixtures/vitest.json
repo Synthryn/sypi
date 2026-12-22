@@ -46,7 +46,7 @@
           "title": "multiplies wrongly",
           "duration": 4.316500000000019,
           "failureMessages": [
-            "AssertionError: expected { a: 1, b: [ 1, 2 ] } to deeply equal { a: 1, b: [ 1, 3 ] }\n    at /work/math.test.ts:4:64\n    at file:///Users/dev/.omp/wt/te5c56ab7a/m/node_modules/.pnpm/@vitest+runner@4.1.10/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///Users/dev/.omp/wt/te5c56ab7a/m/node_modules/.pnpm/@vitest+runner@4.1.10/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26"
+            "AssertionError: expected { a: 1, b: [ 1, 2 ] } to deeply equal { a: 1, b: [ 1, 3 ] }\n    at /work/math.test.ts:4:64\n    at file:///work/node_modules/.pnpm/@vitest+runner@4.1.10/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///work/node_modules/.pnpm/@vitest+runner@4.1.10/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26"
           ],
           "meta": {},
           "tags": []
@@ -67,7 +67,7 @@
           "title": "compares strings",
           "duration": 26.44995799999998,
           "failureMessages": [
-            "AssertionError: expected 'hello' to be 'help' // Object.is equality\n    at /work/math.test.ts:7:52\n    at file:///Users/dev/.omp/wt/te5c56ab7a/m/node_modules/.pnpm/@vitest+runner@4.1.10/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///Users/dev/.omp/wt/te5c56ab7a/m/node_modules/.pnpm/@vitest+runner@4.1.10/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26"
+            "AssertionError: expected 'hello' to be 'help' // Object.is equality\n    at /work/math.test.ts:7:52\n    at file:///work/node_modules/.pnpm/@vitest+runner@4.1.10/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///work/node_modules/.pnpm/@vitest+runner@4.1.10/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26"
           ],
           "meta": {},
           "tags": []

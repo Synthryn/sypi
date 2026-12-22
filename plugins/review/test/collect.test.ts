@@ -5,7 +5,7 @@ import { batches, collect, splitDiff, type ChangedFile } from "../src/collect.ts
 import { DEFAULTS } from "../src/config.ts";
 import { BASE, makeRepo } from "./repo.ts";
 
-let repo = makeRepo(BASE);
+let repo: ReturnType<typeof makeRepo>;
 beforeEach(() => {
   repo = makeRepo(BASE);
 });

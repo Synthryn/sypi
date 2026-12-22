@@ -58,7 +58,7 @@ export function splitMarkdown(text: string, overview: string): { title: string; 
   return out.map((piece) => ({ title: piece.title, text: piece.lines.join("\n").trim() }));
 }
 
-/** Every section of the docs, ids made unique. Sections with no text (a heading only) are kept when they have no child with text. */
+/** Every section of the docs, ids made unique. */
 export function sectionsOf(docs: readonly Doc[]): Section[] {
   const seen = new Map<string, number>();
   const out: Section[] = [];

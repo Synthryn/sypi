@@ -1,7 +1,7 @@
 import type { Sample } from "./sample.ts";
 
 /** The longest text `workspace.write` takes as a whole file. */
-export const WRITE_LIMIT = 24 * 1024;
+const WRITE_LIMIT = 24 * 1024;
 
 /** One file a command proposes to write; nothing is written until the person approves it. */
 export interface Draft {

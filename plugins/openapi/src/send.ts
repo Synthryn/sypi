@@ -25,7 +25,6 @@ export interface Staged {
   readonly dropped: readonly string[];
 }
 
-/** What came back. */
 export interface Reply {
   readonly key: string;
   readonly status: number;
@@ -39,7 +38,7 @@ export interface Reply {
   readonly bytes: number;
 }
 
-/** The request the form built, checked against the connected destinations; nothing is sent. */
+/** Checks the built request against the connected destinations; nothing is sent. */
 export function stage(built: Built, key: string, config: Configuration): Staged {
   if (!METHODS.includes(built.method))
     throw new Refusal(`${built.method} cannot be sent: only ${METHODS.join(", ")}.`);
@@ -78,18 +77,12 @@ export function stage(built: Built, key: string, config: Configuration): Staged 
   };
 }
 
-/** The request line and the headers, as they go. */
 export const requestHead = (staged: Staged): string =>
   [
     `${staged.method} ${staged.url}`,
     ...Object.entries(staged.headers).map(([name, value]) => `${name}: ${value}`),
   ].join("\n");
 
-/** The whole request: the head, a blank line, the body. */
-export const preview = (staged: Staged): string =>
-  staged.body === "" ? requestHead(staged) : `${requestHead(staged)}\n\n${staged.body}`;
-
-/** A JSON body is shown indented; anything else as it came. */
 function readable(body: string): string {
   try {
     return body.length <= KEPT_BYTES ? JSON.stringify(JSON.parse(body), null, 2) : body;

@@ -48,10 +48,12 @@ export const digest = (path: string): string | null => {
 };
 
 /** The fixed environment a formatter gets: not the runtime's, so credentials are not inherited. */
-export function formatterEnv(search = process.env["PATH"]): NodeJS.ProcessEnv {
+export function formatterEnv(): NodeJS.ProcessEnv {
   const tmp = process.env["TMPDIR"];
   return {
-    PATH: [dirname(process.execPath), search, DEFAULT_PATH].filter(Boolean).join(delimiter),
+    PATH: [dirname(process.execPath), process.env["PATH"], DEFAULT_PATH]
+      .filter(Boolean)
+      .join(delimiter),
     HOME: homedir(),
     LANG: "C.UTF-8",
     TERM: "dumb",
@@ -152,8 +154,8 @@ async function formatOne(
 
 /**
  * Formats `files` (absolute paths) with the formatter each one maps to, a few at a time, all within
- * `deadlineMs` (each run also within the `timeoutSeconds` setting). Files the settings ignore never run; the first `maxFiles` are formatted and the rest
- * reported as skipped.
+ * `deadlineMs` (each run also within the `timeoutSeconds` setting). Files the settings ignore never
+ * run; the first `maxFiles` are formatted and the rest reported as skipped.
  */
 export async function formatFiles(
   root: string,

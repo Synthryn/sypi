@@ -140,7 +140,7 @@ it("auto-learn keeps 32 lessons by evicting the oldest, paired with under-cap ke
   expect(after).toContain("note-keep");
 });
 
-it("auto-learn off makes no background call, and on it never alters requests or continues the run", async () => {
+it("auto-learn off makes no background call, and on it never alters requests", async () => {
   const off = fakeHost({ config: { autoRetain: false }, background: "A lesson." });
   await turn(off, "run-a");
   expect(off.background).toHaveLength(0);
@@ -152,7 +152,6 @@ it("auto-learn off makes no background call, and on it never alters requests or 
   });
   for (let i = 0; i < 3; i++) expect(await host.hook(request())).toEqual({ status: "unchanged" });
   expect(host.background).toHaveLength(0);
-  expect("settle" in host).toBe(false);
 });
 
 it("auto-retain saves one short note per finished turn when on, nothing when off", async () => {

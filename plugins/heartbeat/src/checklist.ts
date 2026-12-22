@@ -14,7 +14,7 @@ export interface Checklist {
 }
 
 /** The places a setting names: `~/` is the home folder, a relative path is tried in the workspace and then the data folder. */
-export function candidates(setting: string, workspace: string, dataDir: string): string[] {
+function candidates(setting: string, workspace: string, dataDir: string): string[] {
   if (setting.startsWith("~/")) return [join(homedir(), setting.slice(2))];
   return isAbsolute(setting) ? [setting] : [join(workspace, setting), join(dataDir, setting)];
 }

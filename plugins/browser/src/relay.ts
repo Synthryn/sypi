@@ -17,8 +17,6 @@ const PAIRING_FILE = "relay-pairing.json";
 
 type Json = Record<string, unknown>;
 
-/* ---- pairing: the token is shown once; only its SHA-256 is kept ---- */
-
 export const hashToken = (token: string): string =>
   createHash("sha256").update(token).digest("hex");
 export function checkToken(token: string, hash: string): boolean {
@@ -65,18 +63,11 @@ export const filePin = (dir: string): ExtensionPin => ({
   },
 });
 export function pairedHash(dir: string): string | undefined {
-  try {
-    const hash: unknown = (JSON.parse(readFileSync(join(dir, PAIRING_FILE), "utf8")) as Json)[
-      "hash"
-    ];
-    return typeof hash === "string" && /^[0-9a-f]{64}$/u.test(hash) ? hash : undefined;
-  } catch {
-    return undefined;
-  }
+  const hash = pairingJson(dir)["hash"];
+  return typeof hash === "string" && /^[0-9a-f]{64}$/u.test(hash) ? hash : undefined;
 }
 
-/* ---- WebSocket framing (RFC 6455: text, ping/pong, close, fragmentation) ---- */
-
+/** WebSocket framing as RFC 6455 defines it. */
 export interface Frame {
   opcode: number;
   payload: Buffer;
@@ -163,8 +154,6 @@ export class FrameReader {
     }
   }
 }
-
-/* ---- the relay server ---- */
 
 const LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
 /** Only a Host that names this machine and this port: a rebinding page reaches us under its own name. */

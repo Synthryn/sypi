@@ -1,13 +1,11 @@
 import type { Configuration } from "./config.ts";
 import { exampleOf, plain } from "./schema.ts";
-import type { Content, Operation, Param, Spec } from "./spec.ts";
+import { isObj, type Content, type Operation, type Param, type Spec } from "./spec.ts";
 
-/** What the person has typed into the try-it form. */
 export interface Draft {
   /** Parameter values by `<in>:<name>`. */
   readonly values: Readonly<Record<string, string>>;
   readonly body: string;
-  /** The body's media type. */
   readonly type: string;
   readonly server: string;
 }
@@ -32,7 +30,6 @@ export const fieldsOf = (op: Operation, limit: number): Field[] =>
     .slice(0, limit)
     .map((param) => ({ key: `${param.in}:${param.name}`, param }));
 
-/** The server addresses a request can go to, absolute. */
 export function serversFor(op: Operation, spec: Spec, config: Configuration): string[] {
   const named = op.servers.length > 0 ? op.servers : spec.servers;
   const base = spec.origin === "" ? config.server : spec.origin;
@@ -46,18 +43,11 @@ export function serversFor(op: Operation, spec: Spec, config: Configuration): st
   return absolute.length > 0 ? [...new Set(absolute)] : [config.server.replace(/\/+$/u, "")];
 }
 
-const asObject = (value: unknown): Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-const hasDefault = (schema: unknown) => {
-  const found = asObject(schema);
-  return (
-    Object.hasOwn(found, "default") ||
-    Object.hasOwn(found, "example") ||
-    Array.isArray(found["enum"])
-  );
-};
+const hasDefault = (schema: unknown) =>
+  isObj(schema) &&
+  (Object.hasOwn(schema, "default") ||
+    Object.hasOwn(schema, "example") ||
+    Array.isArray(schema["enum"]));
 
 /** What a parameter starts as: its example or default, else a made-up value for the ones that must be given. */
 function initialValue(spec: Spec, param: Param): string {
@@ -69,7 +59,6 @@ function initialValue(spec: Spec, param: Param): string {
 
 const isJson = (type: string) => /(^|[/+])json($|[;+])/iu.test(type);
 
-/** The body the spec describes as text: its example for the media type, or one made from its schema. */
 function exampleBody(spec: Spec, content: Content | undefined): string {
   if (content === undefined) return "";
   const value =

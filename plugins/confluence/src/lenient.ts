@@ -1,7 +1,6 @@
 /**
- * Parses JSON that may have been cut off by the host's response cap. A complete document parses
- * normally. Otherwise containers are returned with everything that was fully read; a scalar or
- * key that was cut mid-way is dropped, never guessed.
+ * Parses JSON the host's response cap may have cut off: containers keep everything that was fully
+ * read, and a scalar or key cut mid-way is dropped, never guessed.
  */
 export function parseLenient(text: string): { value: unknown; complete: boolean } {
   try {

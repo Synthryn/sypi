@@ -126,8 +126,7 @@ const TEXTS = {
 } as const satisfies Partial<Record<keyof Configuration, number>>;
 const LISTS = ["reports", "command", "path", "passEnv"] as const;
 
-/** Whether text is a single printable line (no control characters). */
-export const isSingleLine = (value: string): boolean =>
+const isSingleLine = (value: string): boolean =>
   Array.from({ length: value.length }, (_, at) => value.charCodeAt(at)).every(
     (code) => code >= 32 && code !== 127,
   );
@@ -135,7 +134,7 @@ export const isSingleLine = (value: string): boolean =>
 const fail = (why: string) => new Error(`Invalid coverage configuration: ${why}`);
 
 function listOf(key: (typeof LISTS)[number], given: unknown): string[] {
-  const max = key === "command" ? 32 : key === "passEnv" ? 50 : 32;
+  const max = key === "passEnv" ? 50 : 32;
   if (
     !Array.isArray(given) ||
     given.length > max ||

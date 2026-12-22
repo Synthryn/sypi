@@ -29,7 +29,6 @@ export const duckduckgo: Engine = {
       if (el.tag !== "a" || !flag(el, "result__a")) return;
       const url = unwrap(el.attrs["href"] ?? "");
       if (!url) return;
-      // The excerpt is the snippet link inside the same result block.
       let block: El | undefined = el.parent;
       while (block && !flag(block, "result")) block = block.parent;
       let snippet = "";

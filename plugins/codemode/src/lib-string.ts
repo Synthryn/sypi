@@ -1,7 +1,6 @@
 import { table, typeError } from "./lib-array.ts";
-import { checkItems, checkString, toNum, toStr, type Ctx, type Value } from "./values.ts";
+import { checkItems, checkString, toNum, toStr as str, type Ctx, type Value } from "./values.ts";
 
-const str = (value: Value): string => toStr(value);
 const pos = (value: Value, fallback: number): number =>
   value === undefined ? fallback : Math.trunc(toNum(value)) || 0;
 const regex = (value: Value, flags = ""): RegExp | undefined =>
@@ -59,10 +58,9 @@ async function replace(
   let out = "",
     last = 0;
   for (const { match, index } of matches) {
-    const withGroups = match as RegExpMatchArray;
     const piece =
       typeof replacement === "string"
-        ? expand(replacement, withGroups, index, text)
+        ? expand(replacement, match, index, text)
         : str(await ctx.call(replacement, undefined, [...match, index, text]));
     out = checkString(out + text.slice(last, index) + piece);
     last = index + (match[0] ?? "").length;
@@ -70,11 +68,7 @@ async function replace(
   return checkString(out + text.slice(last));
 }
 
-const matched = (m: RegExpMatchArray | null): Value => {
-  if (!m) return null;
-  const out: Value[] = [...m];
-  return out;
-};
+const matched = (m: RegExpMatchArray | null): Value => (m ? [...m] : null);
 
 export const STRING = table({
   at: (_c, s, [i]) => {

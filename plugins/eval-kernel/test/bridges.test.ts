@@ -1,14 +1,25 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { realpathSync, rmSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { createBridge, noSpend, type EffectResult } from "../src/bridges.ts";
 import { DEFAULTS } from "../src/config.ts";
-import { Kernel } from "../src/kernel.ts";
+import { Kernel, type Language } from "../src/kernel.ts";
 import { launchFor } from "../src/launch.ts";
+import { scratch } from "./helpers.ts";
 
-const cwd = realpathSync(mkdtempSync(join(tmpdir(), "sypi-eval-bridge-")));
+const cwd = scratch("bridge");
 afterAll(() => rmSync(cwd, { recursive: true, force: true }));
+const cellOptions = (language: Language) => {
+  const launch = launchFor(language, DEFAULTS, cwd);
+  if ("problem" in launch) throw new Error(launch.problem);
+  return {
+    timeoutMs: 15000,
+    maxOutputBytes: 4000,
+    maxRows: 50,
+    maxColumns: 20,
+    launch,
+    idleMs: 0,
+  };
+};
 const on = { ...DEFAULTS, bridges: true };
 const signal = new AbortController().signal;
 
@@ -71,28 +82,19 @@ describe("bridge grants", () => {
   });
 
   it("surfaces a nested call the host denied", async () => {
-    const bridge = createBridge(on, host(["a"]).run, "r", noSpend());
-    const refusing = host(["a"]);
-    const denies = createBridge(
+    const granted = host(["a"]);
+    const bridge = createBridge(
       on,
-      async (effect, abort) => {
-        const done = await refusing.run(effect, abort);
-        return effect.kind === "tool.nested"
-          ? {
-              status: "completed",
-              value: { status: "denied", text: "no grant" },
-            }
-          : done;
-      },
+      async (effect, abort) =>
+        effect.kind === "tool.nested"
+          ? { status: "completed", value: { status: "denied", text: "no grant" } }
+          : granted.run(effect, abort),
       "r",
       noSpend(),
     );
-    await expect(denies.handle("tool", { name: "a", arguments: {} }, signal)).rejects.toThrow(
+    await expect(bridge.handle("tool", { name: "a", arguments: {} }, signal)).rejects.toThrow(
       /denied/,
     );
-    await expect(bridge.handle("tool", { name: "a", arguments: {} }, signal)).resolves.toEqual({
-      n: 1,
-    });
   });
 
   it("refuses a model call the host refuses, and counts one it allows", async () => {
@@ -159,17 +161,8 @@ describe("bridge grants", () => {
 
 describe("bridges inside a Python cell", () => {
   it("calls tools and models from the cell and raises when a bridge is closed", async () => {
-    const launch = launchFor("python", DEFAULTS, cwd);
-    if ("problem" in launch) throw new Error(launch.problem);
+    const base = cellOptions("python");
     const kernel = new Kernel("python");
-    const base = {
-      timeoutMs: 15000,
-      maxOutputBytes: 4000,
-      maxRows: 50,
-      maxColumns: 20,
-      launch,
-      idleMs: 0,
-    };
     try {
       const bridge = createBridge(on, host(["read"]).run, "r", noSpend());
       const open = await kernel.run({
@@ -189,17 +182,8 @@ describe("bridges inside a Python cell", () => {
 
 describe("bridges inside a JavaScript cell", () => {
   it("reaches the host from the cell and reports a closed bridge as an error", async () => {
-    const launch = launchFor("javascript", DEFAULTS, cwd);
-    if ("problem" in launch) throw new Error(launch.problem);
+    const base = cellOptions("javascript");
     const kernel = new Kernel("javascript");
-    const base = {
-      timeoutMs: 15000,
-      maxOutputBytes: 4000,
-      maxRows: 50,
-      maxColumns: 20,
-      launch,
-      idleMs: 0,
-    };
     try {
       const bridge = createBridge(on, host(["read"]).run, "r", noSpend());
       const open = await kernel.run({
@@ -287,18 +271,8 @@ describe("cell helpers sh, read, write, output and wait", () => {
 
   for (const language of ["python", "javascript"] as const) {
     it(`sends the tool bridge's arguments and is refused without bridgeTools (${language})`, async () => {
-      const launch = launchFor(language, DEFAULTS, cwd);
-      if ("problem" in launch) throw new Error(launch.problem);
+      const base = { ...cellOptions(language), code: sources[language] };
       const kernel = new Kernel(language);
-      const base = {
-        timeoutMs: 15000,
-        maxOutputBytes: 4000,
-        maxRows: 50,
-        maxColumns: 20,
-        launch,
-        idleMs: 0,
-        code: sources[language],
-      };
       try {
         const seen = recorder();
         const open = await kernel.run({

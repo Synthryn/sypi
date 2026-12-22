@@ -50,7 +50,7 @@ export interface Index {
   };
 }
 
-export const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const SAFE = /[^A-Za-z0-9._-]/gu;
 const isIndex = (value: unknown): value is Index =>
   typeof value === "object" &&
@@ -99,10 +99,6 @@ export class Store {
       renameSync(`${file}.tmp`, file);
     }
     return id;
-  }
-
-  has(id: string | null | undefined): boolean {
-    return typeof id === "string" && existsSync(join(this.directory, "blobs", id));
   }
 
   /** The bytes of a blob, undefined when it was never kept or is gone. */

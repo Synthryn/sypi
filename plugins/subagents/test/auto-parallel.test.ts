@@ -59,7 +59,6 @@ const input = {
 
 it("with autoParallel off, items are refused and nothing fans out", () => {
   expect(() => parseTasks(input)).toThrow(/autoParallel setting, which is off/u);
-  // The control: the same request as one task is untouched.
   expect(parseTasks({ role: "general", task: "all of it" })).toHaveLength(1);
 });
 
@@ -105,7 +104,6 @@ it("more groups than the host's active plus queued limit is refused before any h
   );
   expect(text).toContain("need more helpers than the host allows");
   expect(starts).toHaveLength(0);
-  // Control: within the limit the same call starts them.
   await delegate(
     hostWith({ active: 1, queued: 2 }, starts),
     "occ",

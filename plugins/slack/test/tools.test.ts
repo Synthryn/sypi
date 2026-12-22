@@ -1,14 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Slack, type HttpResponse } from "../src/api.ts";
 import { createHarness, ENDPOINT, SETTINGS, TOKEN, type Harness, type Route } from "./harness.ts";
 import { HISTORY, MEMBER_CHANNELS, OTHER } from "./fixtures.ts";
 
-let harness: Harness | undefined;
-const start = (settings: Record<string, unknown> = {}, routes: Record<string, Route> = {}) => {
-  harness = createHarness({ settings: { ...SETTINGS, ...settings }, routes });
-  return harness;
-};
-afterEach(() => (harness = undefined));
+const start = (settings: Record<string, unknown> = {}, routes: Record<string, Route> = {}) =>
+  createHarness({ settings: { ...SETTINGS, ...settings }, routes });
 interface Table {
   type: string;
   summary: string;
@@ -141,7 +137,6 @@ describe("slack_read_channel", () => {
     await expect(h.invoke("slack_read_channel", { channel: "general" })).rejects.toThrow(
       /not_in_channel \(the app is not in that channel: invite it with \/invite/u,
     );
-    harness = undefined;
     const scoped = start(
       {},
       {
@@ -158,7 +153,6 @@ describe("slack_read_channel", () => {
     await expect(scoped.invoke("slack_read_channel", { channel: "general" })).rejects.toThrow(
       /the token lacks the channels:history scope/u,
     );
-    harness = undefined;
     const revoked = start(
       {},
       { "users.conversations": { body: { ok: false, error: "invalid_auth" } } },
@@ -220,11 +214,11 @@ describe("the token", () => {
     const h = start();
     await table(h, "slack_read_channel", { channel: "general" });
     expect(h.secretReads()).toBe(1);
-    harness = createHarness({ token: null });
-    await expect(harness.invoke("slack_read_channel", { channel: "general" })).rejects.toThrow(
+    const bare = createHarness({ token: null });
+    await expect(bare.invoke("slack_read_channel", { channel: "general" })).rejects.toThrow(
       /Settings → Plugins → Package secrets → Slack token/u,
     );
-    expect(harness.sent).toEqual([]);
+    expect(bare.sent).toEqual([]);
   });
 
   it("is refused when no POST destination covers the endpoint, before anything is sent", async () => {
@@ -242,7 +236,6 @@ describe("the token", () => {
       /No POST destination covers https:\/\/slack.test\/api\//u,
     );
     expect(h.sent).toEqual([]);
-    harness = undefined;
     const unconnected = start({ destinations: [] });
     await expect(unconnected.invoke("slack_search", { query: "x" })).rejects.toThrow(
       /Slack is not connected/u,

@@ -3,13 +3,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createHarness,
+  fixture,
   GET_DESTINATION,
   gitRepository,
   skillFile,
   type FakeIndex,
   type IndexAnswer,
 } from "./harness.ts";
-import { fixture } from "./market.test.ts";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {

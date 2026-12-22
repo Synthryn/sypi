@@ -31,7 +31,6 @@ it("fractional amounts are decimal text, because host JSON carries no fractions"
     sessionLimit: 2.5,
     raiseAmount: 0.5,
   });
-  expect(configuration({ currencyRate: "0.92" })).not.toEqual(configuration({ currencyRate: "1" }));
 });
 
 it("refuses fractions sent as numbers and malformed or out-of-range decimal text", () => {

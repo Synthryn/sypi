@@ -118,7 +118,7 @@ export function configuration(value: unknown): Configuration {
     "examples",
   ];
   for (const key of Object.keys(input)) if (!known.includes(key)) throw fail(`unknown ${key}`);
-  const out = { ...DEFAULTS };
+  const config = { ...DEFAULTS };
   for (const [key, [min, max]] of Object.entries(RANGES) as [
     NumberKey,
     readonly [number, number],
@@ -127,34 +127,33 @@ export function configuration(value: unknown): Configuration {
     if (given === undefined) continue;
     if (typeof given !== "number" || !Number.isSafeInteger(given) || given < min || given > max)
       throw fail(`${key} must be a whole number from ${min} to ${max}`);
-    out[key] = given;
+    config[key] = given;
   }
   for (const key of FLAGS) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "boolean") throw fail(`${key} must be true or false`);
-    out[key] = given;
+    config[key] = given;
   }
   for (const key of TEXTS) {
     const given = input[key];
     if (given === undefined) continue;
     if (typeof given !== "string" || given.length > 1024 || !isSingleLine(given))
       throw fail(`${key} must be one line of at most 1024 characters`);
-    out[key] = given.trim();
+    config[key] = given.trim();
   }
   const excluded = input["excludeFolders"];
   if (excluded !== undefined) {
     if (!Array.isArray(excluded) || excluded.length > 64 || !excluded.every(relativePath))
       throw fail("excludeFolders is a list of up to 64 folder names");
-    out["excludeFolders"] = excluded;
+    config["excludeFolders"] = excluded;
   }
   const from = input["examples"];
   if (from !== undefined) {
     const chosen = EXAMPLES.find((name) => name === from);
     if (chosen === undefined) throw fail(`examples is one of ${EXAMPLES.join(", ")}`);
-    out["examples"] = chosen;
+    config["examples"] = chosen;
   }
-  const config = out;
   try {
     RegExp(config.discoverNames, "iu");
   } catch {

@@ -147,46 +147,33 @@ export function limitsOf(value: unknown): Limits {
     if (typeof item !== "boolean") throw new Error(`${key} must be on or off`);
     limits[key] = item;
   }
-  const languages = given["outlineLanguages"];
-  if (languages !== undefined) {
-    if (typeof languages !== "string")
-      throw new Error("outlineLanguages must be a comma-separated list");
-    limits.outlineLanguages = languages
-      .split(",")
-      .map((name) => name.trim().toLowerCase())
-      .filter(Boolean);
-    const unknown = limits.outlineLanguages.find((name) => !OUTLINE_LANGUAGES.includes(name));
-    if (unknown !== undefined)
-      throw new Error(
-        `outlineLanguages: unknown language "${unknown}"; use ${OUTLINE_LANGUAGES.join(", ")}`,
-      );
-  }
-  const structural = given["languages"];
-  if (structural !== undefined) {
-    if (typeof structural !== "string") throw new Error("languages must be a comma-separated list");
-    limits.languages = structural
-      .split(",")
-      .map((name) => name.trim().toLowerCase())
-      .filter(Boolean);
-    const unknown = limits.languages.find((name) => !STRUCTURAL_LANGUAGES.includes(name));
-    if (unknown !== undefined)
-      throw new Error(
-        `languages: unknown language "${unknown}"; use ${STRUCTURAL_LANGUAGES.join(", ")}`,
-      );
-  }
-  const presets = given["serverPresets"];
-  if (presets !== undefined) {
-    if (typeof presets !== "string")
-      throw new Error("serverPresets must be a comma-separated list");
-    limits.serverPresets = presets
+  const commaList = (key: string): string[] | undefined => {
+    const item = given[key];
+    if (item === undefined) return undefined;
+    if (typeof item !== "string") throw new Error(`${key} must be a comma-separated list`);
+    return item
       .split(",")
       .map((name) => name.trim())
       .filter(Boolean);
-    const unknown = limits.serverPresets.find((name) => !(name in PRESETS));
+  };
+  const languageList = (key: string, known: readonly string[]): string[] | undefined => {
+    const names = commaList(key)?.map((name) => name.toLowerCase());
+    const unknown = names?.find((name) => !known.includes(name));
+    if (unknown !== undefined)
+      throw new Error(`${key}: unknown language "${unknown}"; use ${known.join(", ")}`);
+    return names;
+  };
+  limits.outlineLanguages =
+    languageList("outlineLanguages", OUTLINE_LANGUAGES) ?? limits.outlineLanguages;
+  limits.languages = languageList("languages", STRUCTURAL_LANGUAGES) ?? limits.languages;
+  const presets = commaList("serverPresets");
+  if (presets !== undefined) {
+    const unknown = presets.find((name) => !(name in PRESETS));
     if (unknown !== undefined)
       throw new Error(
         `serverPresets: unknown preset "${unknown}"; use ${Object.keys(PRESETS).join(", ")}`,
       );
+    limits.serverPresets = presets;
   }
   return limits;
 }

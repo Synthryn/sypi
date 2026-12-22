@@ -20,12 +20,11 @@ function listed(rows: readonly string[], max = MAX_LISTED): string[] {
   const all = unique(rows);
   return all.length <= max ? all : [...all.slice(0, max), `… and ${all.length - max} more`];
 }
-const found = (text: string, pattern: RegExp): boolean => pattern.test(text);
 
 type Detector = (text: string, rows: string[]) => Shape | undefined;
 
 const jsTests: Detector = (text, rows) => {
-  if (!found(text, /^\s*(?:Test Files|Test Suites:|Tests:?)\s+.*(?:passed|failed|total)/mu))
+  if (!/^\s*(?:Test Files|Test Suites:|Tests:?)\s+.*(?:passed|failed|total)/mu.test(text))
     return undefined;
   return {
     name: "test run",
@@ -37,14 +36,14 @@ const jsTests: Detector = (text, rows) => {
   };
 };
 const pytest: Detector = (text, rows) => {
-  if (!found(text, /^=+ .*\b(?:passed|failed|errors?|skipped)\b.* in [\d.]+s/mu)) return undefined;
+  if (!/^=+ .*\b(?:passed|failed|errors?|skipped)\b.* in [\d.]+s/mu.test(text)) return undefined;
   return {
     name: "pytest",
     lines: [...match(rows, /^=+ .*\bin [\d.]+s/u), ...listed(match(rows, /^(?:FAILED|ERROR) /u))],
   };
 };
 const cargoTests: Detector = (text, rows) => {
-  if (!found(text, /^test result: /mu)) return undefined;
+  if (!/^test result: /mu.test(text)) return undefined;
   return {
     name: "cargo test",
     lines: [
@@ -55,7 +54,7 @@ const cargoTests: Detector = (text, rows) => {
   };
 };
 const goTests: Detector = (text, rows) => {
-  if (!found(text, /^(?:ok|FAIL|---\s+FAIL)[\s:]/mu) || !found(text, /^(?:ok|FAIL)\s+\S+\s/mu))
+  if (!/^(?:ok|FAIL|---\s+FAIL)[\s:]/mu.test(text) || !/^(?:ok|FAIL)\s+\S+\s/mu.test(text))
     return undefined;
   const ok = rows.filter((row) => /^ok\s+\S+/u.test(row)).length;
   return {
@@ -68,7 +67,7 @@ const goTests: Detector = (text, rows) => {
 };
 const compiler: Detector = (text, rows) => {
   const errors = rows.filter((row) => /\berror TS\d+:|^error(?:\[E\d+\])?:|: error:/u.test(row));
-  const finished = found(text, /^\s+Finished\s/mu);
+  const finished = /^\s+Finished\s/mu.test(text);
   if (errors.length === 0 && !finished) return undefined;
   const warnings = rows.filter((row) => /^warning(?:\[\w+\])?:|\bwarning TS\d+:/u.test(row)).length;
   const compiled = rows.filter((row) => /^\s+Compiling\s/u.test(row)).length;
@@ -85,9 +84,8 @@ const compiler: Detector = (text, rows) => {
 };
 const install: Detector = (text, rows) => {
   if (
-    !found(
+    !/^(?:added|removed|changed|up to date)\b.*\bpackages?\b|^Packages: [+-]\d|^Done in |^Successfully installed |^success Saved lockfile|\d+ packages? installed|^Lockfile is up to date/mu.test(
       text,
-      /^(?:added|removed|changed|up to date)\b.*\bpackages?\b|^Packages: [+-]\d|^Done in |^Successfully installed |^success Saved lockfile|\d+ packages? installed|^Lockfile is up to date/mu,
     )
   )
     return undefined;
@@ -106,8 +104,8 @@ const install: Detector = (text, rows) => {
 };
 const gitStatus: Detector = (text, rows) => {
   if (
-    !found(text, /^(?:On branch |HEAD detached)/mu) ||
-    !found(text, /^(?:Changes |Untracked files|nothing to commit)/mu)
+    !/^(?:On branch |HEAD detached)/mu.test(text) ||
+    !/^(?:Changes |Untracked files|nothing to commit)/mu.test(text)
   )
     return undefined;
   const sections: Record<string, string[]> = {};
@@ -132,7 +130,7 @@ const gitStatus: Detector = (text, rows) => {
   };
 };
 const gitDiff: Detector = (text, rows) => {
-  if (!found(text, /^diff --git /mu)) return undefined;
+  if (!/^diff --git /mu.test(text)) return undefined;
   const files: { path: string; added: number; removed: number }[] = [];
   for (const row of rows) {
     const header = /^diff --git a\/(.*) b\/.*$/u.exec(row);

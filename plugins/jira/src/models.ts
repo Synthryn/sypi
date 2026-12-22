@@ -55,7 +55,7 @@ export const person = (value: unknown): Person => {
     email: text(raw["emailAddress"]),
   };
 };
-export const status = (value: unknown): Status => {
+const status = (value: unknown): Status => {
   const raw = record(value);
   return {
     name: text(raw["name"]),

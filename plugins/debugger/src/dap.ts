@@ -13,7 +13,6 @@ interface Frame {
   readonly body?: Body;
 }
 
-/** A Debug Adapter Protocol client: requests with answers, events, and a clean end. */
 export class DapClient {
   private seq = 0;
   private readonly waiting = new Map<

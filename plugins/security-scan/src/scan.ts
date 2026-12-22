@@ -26,7 +26,7 @@ export interface Finding {
 export interface Scanned {
   readonly findings: readonly Finding[];
   readonly files: number;
-  /** Files read before the file or finding limit stopped the scan. */
+  /** The file limit stopped the scan. */
   readonly truncated: boolean;
   /** Files read, by lower-case extension ("" for none). */
   readonly extensions: Readonly<Record<string, number>>;
@@ -45,7 +45,7 @@ const MAX_LINE = 4000;
 
 export const rank = (severity: Severity) => SEVERITIES.indexOf(severity);
 
-export function entropy(text: string): number {
+function entropy(text: string): number {
   const counts = new Map<string, number>();
   for (const char of text) counts.set(char, (counts.get(char) ?? 0) + 1);
   let bits = 0;
@@ -116,7 +116,7 @@ function scanLine(
     }));
 }
 
-/** Findings in one file's text; exported for the tests. */
+/** Findings in one file's text. */
 export function scanText(path: string, text: string, config: Configuration): Finding[] {
   const extension = extensionOf(path);
   const out: Finding[] = [];

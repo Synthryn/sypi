@@ -186,6 +186,15 @@ export function createHarness(options: HarnessOptions = {}) {
     options.drawn ?? { badges: true, code: true, table: true },
   );
   const latest = () => panels.at(-1)?.root ?? { kind: "text", nodeId: "x", text: "" };
+  const action = (nodeId: string, value: unknown) =>
+    consumer.action({
+      instanceId: "i",
+      invocationId: "inv",
+      occurrenceId: "occ-action",
+      scope,
+      nodeId,
+      value,
+    } as never);
   return {
     consumer,
     sent,
@@ -196,33 +205,8 @@ export function createHarness(options: HarnessOptions = {}) {
       consumer.invoke("occ", scope, "confluence", {
         arguments: text === undefined ? null : { text },
       }),
-    action: (nodeId: string, value: unknown) =>
-      consumer.action({
-        instanceId: "i",
-        invocationId: "inv",
-        occurrenceId: "occ-action",
-        scope,
-        nodeId,
-        value,
-      } as never),
-    press: (nodeId: string) =>
-      consumer.action({
-        instanceId: "i",
-        invocationId: "inv",
-        occurrenceId: "occ-action",
-        scope,
-        nodeId,
-        value: { kind: "press" },
-      } as never),
-    type: (nodeId: string, typed: string) =>
-      consumer.action({
-        instanceId: "i",
-        invocationId: "inv",
-        occurrenceId: "occ-action",
-        scope,
-        nodeId,
-        value: { kind: "input", text: typed },
-      } as never),
+    press: (nodeId: string) => action(nodeId, { kind: "press" }),
+    type: (nodeId: string, typed: string) => action(nodeId, { kind: "input", text: typed }),
     /** The text of the latest panel, one line per node, runs of spaces collapsed. */
     panel: () => flatten(latest()).join("\n").replaceAll(/ {2,}/gu, " "),
     panelIds: () => ids(latest()),

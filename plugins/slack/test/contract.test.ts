@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import manifest from "../sypi-plugin.json" with { type: "json" };
-import { createHarness, SETTINGS } from "./harness.ts";
+import { createHarness, SETTINGS, type Route } from "./harness.ts";
 import { misfits } from "./schema.ts";
 
 const tool = (id: string) => {
@@ -8,7 +8,7 @@ const tool = (id: string) => {
   if (!found) throw new Error(`no tool ${id}`);
   return found as unknown as { inputSchema: never; outputSchema: never };
 };
-const start = (routes: Record<string, never> = {}) => createHarness({ settings: SETTINGS, routes });
+const start = (routes: Record<string, Route> = {}) => createHarness({ settings: SETTINGS, routes });
 
 describe("the host checks a tool's input and output against the manifest's schemas", () => {
   it("every read result fits the output schema, even when the texts are long", async () => {
@@ -23,7 +23,7 @@ describe("the host checks a tool's input and output against the manifest's schem
             ts: `1763632200.${String(at).padStart(6, "0")}`,
           })),
         },
-      } as never,
+      },
     });
     const read = await h.invoke("slack_read_channel", { channel: "general", limit: 50 });
     expect(misfits(tool("slack_read_channel").outputSchema, read)).toEqual([]);

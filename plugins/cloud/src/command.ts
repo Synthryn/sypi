@@ -171,11 +171,9 @@ export const READS: readonly string[] = [
   "az monitor log-analytics query",
 ];
 
-/** Whether the command only reads and is not on the blocked list. */
 export const isRead = (config: Configuration, command: Command): boolean =>
   !some(config.blockedReads, command) &&
   (some(READS, command) || some(config.readCommands, command));
 
-/** Whether the settings allow `cloud.run` to execute the command. */
 export const isAllowed = (config: Configuration, command: Command): boolean =>
   some(config.allowCommands, command);

@@ -9,7 +9,6 @@ import type { Configuration } from "./config.ts";
 export class Refusal extends Error {}
 
 export interface Program {
-  /** `terraform` or `tofu`. */
   readonly name: string;
   readonly file: string;
 }
@@ -38,7 +37,6 @@ const executable = (path: string) => {
   }
 };
 
-/** The program to run: the one the settings name, or the first of terraform and tofu found. */
 export function findProgram(config: Configuration): Program {
   if (isAbsolute(config.binary)) {
     if (executable(config.binary)) return { name: basename(config.binary), file: config.binary };
@@ -96,7 +94,6 @@ export interface Outcome {
   readonly aborted: boolean;
 }
 
-/** Signals the program and whatever it started, as one group. */
 export function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   try {
     if (child.pid !== undefined && process.platform !== "win32") process.kill(-child.pid, signal);

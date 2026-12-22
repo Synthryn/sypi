@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
 /**
@@ -98,7 +98,7 @@ export async function unmerged(cwd: string): Promise<Unmerged[]> {
 export type Operation = "merge" | "rebase" | "cherry-pick" | "revert" | "none";
 export async function operation(cwd: string): Promise<Operation> {
   const dir = (await git(cwd, ["rev-parse", "--absolute-git-dir"])).trim();
-  const has = (name: string) => existsSync(isAbsolute(name) ? name : join(dir, name));
+  const has = (name: string) => existsSync(join(dir, name));
   if (has("rebase-merge") || has("rebase-apply")) return "rebase";
   if (has("MERGE_HEAD")) return "merge";
   if (has("CHERRY_PICK_HEAD")) return "cherry-pick";
@@ -106,5 +106,4 @@ export async function operation(cwd: string): Promise<Operation> {
   return "none";
 }
 
-/** Stages `path`, which tells git the conflict in it is resolved. */
 export const markResolved = (cwd: string, path: string) => git(cwd, ["add", "--", path]);

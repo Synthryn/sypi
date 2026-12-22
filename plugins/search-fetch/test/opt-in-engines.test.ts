@@ -57,13 +57,13 @@ const search = (c: WebConsumer, args: Record<string, unknown> = {}) =>
   c.invoke("o", "web.search", { query: "rust", ...args }) as Promise<Record<string, unknown>>;
 const paths = () => web.seen.map((entry) => entry.line.split(" ")[1]);
 
-it("T1: only the configured engine is contacted, also when it fails", async () => {
+it("only the configured engine is contacted, also when it fails", async () => {
   const c = use(configured({ duckduckgo: "/empty-ddg/html/" }));
   await expect(search(c)).rejects.toThrow(/duckduckgo: No results/u);
   expect(paths()).toEqual(["/empty-ddg/html/"]);
 });
 
-it("T1: a failing first engine hands over only to the next configured one", async () => {
+it("a failing first engine hands over only to the next configured one", async () => {
   const c = use(
     configured({ tavily: "/missing", duckduckgo: "/ddg/html/" }, ["tavily", "duckduckgo"]),
   );
@@ -74,7 +74,7 @@ it("T1: a failing first engine hands over only to the next configured one", asyn
   expect(paths()).toEqual(["/missing", "/ddg/html/"]);
 });
 
-it("T2: with no search configuration nothing is sent and no engine is chosen", async () => {
+it("with no search configuration nothing is sent and no engine is chosen", async () => {
   const c = use(
     configuration({
       fetch: { destinationId: "pages", destinationRevision: "r1" },
@@ -84,7 +84,7 @@ it("T2: with no search configuration nothing is sent and no engine is chosen", a
   expect(web.seen).toEqual([]);
 });
 
-it("T3: the model naming an engine the profile did not configure is refused with no request", async () => {
+it("the model naming an engine the profile did not configure is refused with no request", async () => {
   const c = use(configured({ tavily: PATHS.tavily, duckduckgo: PATHS.duckduckgo }));
   const unconfigured = [
     "jina",
@@ -103,7 +103,7 @@ it("T3: the model naming an engine the profile did not configure is refused with
   expect(web.seen).toEqual([]);
 });
 
-it("T4: each new engine returns title, url, snippet and its own id, dropping non-web links", async () => {
+it("each opt-in engine returns title, url, snippet and its own id, dropping non-web links", async () => {
   const expected: Record<string, { title: string; url: string; snippet: string }[]> = {
     jina: [
       {
@@ -170,16 +170,9 @@ it("T4: each new engine returns title, url, snippet and its own id, dropping non
       },
     ],
   };
-  for (const id of [
-    "jina",
-    "perplexity",
-    "firecrawl",
-    "parallel",
-    "hackernews",
-    "startpage",
-    "ecosia",
-  ]) {
-    const results = expected[id] ?? [];
+  const engines = Object.entries(expected);
+  expect(engines).toHaveLength(7);
+  for (const [id, results] of engines) {
     const c = use(configured({ [id]: PATHS[id as keyof typeof PATHS] }));
     const found = await search(c);
     expect(found, id).toMatchObject({ engine: id });
@@ -187,7 +180,7 @@ it("T4: each new engine returns title, url, snippet and its own id, dropping non
   }
 });
 
-it("each new engine sends the shape its service documents, and only the host adds the key", async () => {
+it("each opt-in engine sends the shape its service documents, and only the host adds the key", async () => {
   const c = use(
     configured(
       {
@@ -237,7 +230,7 @@ for (const [id, changed, what] of [
   ["ecosia", "/ecosia-changed/search", "page"],
   ["ecosia", "/ecosia-inner/search", "result layout"],
 ] as const) {
-  it(`T5: a changed ${id} ${what} is a named error, never an empty success, and only the next configured engine is tried`, async () => {
+  it(`a changed ${id} ${what} is a named error, never an empty success, and only the next configured engine is tried`, async () => {
     const c = use(configured({ [id]: changed, duckduckgo: PATHS.duckduckgo }, [id, "duckduckgo"]));
     const found = await search(c);
     expect(found).toMatchObject({
@@ -258,16 +251,9 @@ for (const [id, changed, what] of [
   });
 }
 
-it("marginalia, yacy and serper return their results with their own id, dropping non-web links", async () => {
-  const c = use(
-    configured({
-      marginalia: "/marginalia/search",
-      yacy: "/yacy/yacysearch.json",
-      serper: "/serper/search",
-    }),
-  );
-  const found = (engine: string) => search(c, { engine });
-  expect((await found("yacy"))["results"]).toEqual([
+it("yacy returns its results with its own id, dropping non-web links", async () => {
+  const c = use(configured({ yacy: "/yacy/yacysearch.json" }));
+  expect((await search(c, { engine: "yacy" }))["results"]).toEqual([
     {
       title: "Peer hit",
       url: "https://yacy.example/p",

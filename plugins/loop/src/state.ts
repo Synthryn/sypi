@@ -17,7 +17,7 @@ export interface Paused {
 /** Paused loops by session, kept in one JSON file so a restart does not lose them. */
 export class Store {
   private readonly file: string;
-  constructor(readonly dir: string) {
+  constructor(dir: string) {
     mkdirSync(dir, { recursive: true });
     this.file = join(dir, "paused.json");
   }

@@ -17,6 +17,7 @@ export interface RunOptions {
 
 const USUAL = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/snap/bin"];
 const MAX_BYTES = 4_000_000;
+export const NOUN = { aws: "profile", gcloud: "project", az: "subscription" } as const;
 
 /** What a call is pointed at: the account (AWS profile, GCP project, Azure subscription) and region, pins applied. */
 export interface Where {
@@ -54,7 +55,7 @@ const pick = (pinned: string, asked: string | undefined, what: string) => {
 
 export function pinTo(config: Configuration, provider: Provider, wanted: Wanted): Where {
   const pin = pins(config, provider);
-  const noun = { aws: "profile", gcloud: "project", az: "subscription" }[provider];
+  const noun = NOUN[provider];
   const account = pick(pin.account, wanted.account, noun);
   if (account !== undefined && !ACCOUNT.test(account))
     throw new CloudError(`${account} is not a valid ${noun}.`);

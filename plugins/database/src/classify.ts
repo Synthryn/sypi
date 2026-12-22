@@ -1,11 +1,5 @@
 import { DbError, type Kind } from "./config.ts";
 
-/**
- * What a statement is, from its text alone: one statement, and what its first word says it does.
- * Strings, quoted names and comments are blanked first, so words inside them never count.
- * This is the first of two guards for db.query; the second is the database's own read-only mode,
- * which is what actually stops a write (see the engines).
- */
 interface Statement {
   readonly sql: string;
   /** Code with strings, quoted names and comments blanked, lower case. */
@@ -56,7 +50,8 @@ const SIDE_EFFECTS =
 
 const blank = (length: number) => " ".repeat(length);
 
-/** Blanks strings, quoted names and comments; throws on text that cannot be one plain statement. */
+// First of two guards for db.query; the database's read-only mode is what actually stops a write.
+// Strings, quoted names and comments are blanked so words inside them never count.
 function scan(sql: string, kind: Kind): string {
   let out = "";
   let at = 0;
@@ -141,7 +136,6 @@ function scan(sql: string, kind: Kind): string {
   return out.toLowerCase();
 }
 
-/** Parses `sql` as exactly one statement (a trailing `;` is fine). */
 export function single(sql: string, kind: Kind): Statement {
   if (sql.includes("\0")) throw new DbError("The statement contains a NUL character.");
   const code = scan(sql, kind);
@@ -160,7 +154,6 @@ export function single(sql: string, kind: Kind): Statement {
   return { sql: (semicolon >= 0 ? sql.slice(0, semicolon) : sql).trim(), code: body, keyword };
 }
 
-/** Why `statement` is not a plain read, or undefined when it is one. */
 export function notRead(statement: Statement, kind: Kind): string | undefined {
   let { keyword, code } = statement;
   if (!READS.has(keyword)) return `${keyword.toUpperCase()} is not a read statement`;
@@ -191,7 +184,6 @@ export function notRead(statement: Statement, kind: Kind): string | undefined {
   return undefined;
 }
 
-/** The statement for db.query: one read statement, or a refusal that tells the model what to do. */
 export function readStatement(sql: string, kind: Kind): Statement {
   const statement = single(sql, kind);
   const why = notRead(statement, kind);

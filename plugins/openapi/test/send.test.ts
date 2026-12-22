@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { configuration } from "../src/config.ts";
 import { covering } from "../src/destinations.ts";
 import type { Built } from "../src/request.ts";
-import { preview, stage } from "../src/send.ts";
+import { requestHead, stage } from "../src/send.ts";
 
 const config = configuration({
   destinations: [
@@ -26,7 +26,7 @@ it("the longest destination prefix of the same method covers a request", () => {
   expect(covering(config.destinations, "POST", "https://b.test/v1/x")).toBeUndefined();
 });
 
-it("a staged request shows what is sent: no credential headers, a User-Agent, the body after a blank line", () => {
+it("a staged request shows what is sent: no credential headers, a User-Agent", () => {
   const staged = stage(
     {
       ...built,
@@ -44,16 +44,15 @@ it("a staged request shows what is sent: no credential headers, a User-Agent, th
     "X-Trace": "2",
     "User-Agent": "sypi-openapi",
   });
-  expect(preview(staged)).toBe(
+  expect(requestHead(staged)).toBe(
     [
       "POST https://a.test/v1/pets?limit=2",
       "Accept: application/json, */*;q=0.5",
       "X-Trace: 2",
       "User-Agent: sypi-openapi",
-      "",
-      '{"a":1}',
     ].join("\n"),
   );
+  expect(staged.body).toBe('{"a":1}');
 });
 
 it("refuses what cannot or should not be sent, saying why", () => {

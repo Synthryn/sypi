@@ -21,7 +21,12 @@ import {
 } from "./grammars.ts";
 import type { Limits } from "./limits.ts";
 import {
+  apply,
+  assertBound,
   digest,
+  fill,
+  MAX_SKIPPED,
+  NAME,
   readText,
   type FileProposal,
   type Proposal,
@@ -46,7 +51,7 @@ function loadRuntime() {
   runtime ??= (async () => {
     let module: typeof TreeSitter;
     try {
-      // Deliberate: the runtime is an optional package-local dependency, so it cannot be a static import.
+      // The runtime is an optional package-local dependency, so it cannot be a static import.
       module = await import("web-tree-sitter");
     } catch {
       throw new Error(
@@ -108,7 +113,7 @@ function errorsIn(root: Node): ErrorRange[] {
 
 /**
  * Whether `text` is valid `language`; when it is not, where the parser found trouble (offsets in
- * UTF-16 units, lines one-based). Item 9's repair step uses it before and after an edit.
+ * UTF-16 units, lines one-based).
  */
 export async function parses(
   language: string,
@@ -128,7 +133,6 @@ export async function parses(
 }
 
 // Metavariables are rewritten to plain identifiers before parsing: `$` is not valid in most grammars.
-const NAME = /\$\$\$([A-Z_][A-Z0-9_]*)?|\$([A-Z_][A-Z0-9_]*)/gu;
 const PLACEHOLDER = /^__MV_([SM])_([A-Z0-9_]+)__$/u;
 const placeholders = (pattern: string) =>
   pattern.replace(NAME, (_, multi?: string, single?: string) =>
@@ -174,15 +178,15 @@ class TreeMatcher {
     );
   }
 
-  node(pattern: Node, target: Node, targetSource = this.source): boolean {
+  node(pattern: Node, target: Node): boolean {
     const meta = this.meta(pattern);
     if (meta) return this.bind(meta.name, target.text);
     if (pattern.type !== target.type || pattern.isNamed !== target.isNamed) return false;
     if (pattern.childCount === 0) return pattern.text === target.text;
-    return this.list(this.kids(pattern), 0, this.kids(target), 0, targetSource);
+    return this.list(this.kids(pattern), 0, this.kids(target), 0);
   }
 
-  private list(patterns: Node[], i: number, targets: Node[], j: number, source: string): boolean {
+  private list(patterns: Node[], i: number, targets: Node[], j: number): boolean {
     if (i === patterns.length) return j === targets.length;
     const pattern = patterns[i] as Node;
     const meta = this.meta(pattern);
@@ -192,9 +196,11 @@ class TreeMatcher {
         const text =
           end === j
             ? ""
-            : source.slice((targets[j] as Node).startIndex, (targets[end - 1] as Node).endIndex);
-        if (this.bind(meta.name, text) && this.list(patterns, i + 1, targets, end, source))
-          return true;
+            : this.source.slice(
+                (targets[j] as Node).startIndex,
+                (targets[end - 1] as Node).endIndex,
+              );
+        if (this.bind(meta.name, text) && this.list(patterns, i + 1, targets, end)) return true;
         this.captures = saved;
       }
       return false;
@@ -202,8 +208,7 @@ class TreeMatcher {
     const target = targets[j];
     if (!target) return false;
     const saved = new Map(this.captures);
-    if (this.node(pattern, target, source) && this.list(patterns, i + 1, targets, j + 1, source))
-      return true;
+    if (this.node(pattern, target) && this.list(patterns, i + 1, targets, j + 1)) return true;
     this.captures = saved;
     return false;
   }
@@ -243,13 +248,12 @@ function matches(
   root: Node,
   pattern: Node,
   matcher: TreeMatcher,
-  source: string,
   outermost: boolean,
 ): { node: Node; captures: Map<string, string> }[] {
   const found: { node: Node; captures: Map<string, string> }[] = [];
   const visit = (node: Node): void => {
     matcher.captures = new Map();
-    if (matcher.node(pattern, node, source)) {
+    if (matcher.node(pattern, node)) {
       found.push({ node, captures: matcher.captures });
       if (outermost) return;
     }
@@ -316,7 +320,7 @@ export async function treeSearch(
       const tree = await parse(grammar, store, text, signal);
       try {
         const matcher = new TreeMatcher(text, grammar.name);
-        for (const { node, captures } of matches(tree.rootNode, pattern, matcher, text, false)) {
+        for (const { node, captures } of matches(tree.rootNode, pattern, matcher, false)) {
           if (seen++ < skip) continue;
           const lines = node.text.split("\n");
           let snippet = lines.slice(0, limits.snippetLines).join("\n");
@@ -359,29 +363,7 @@ export async function treeSearch(
   }
 }
 
-const SINGLE_NAMES = /\$\$\$([A-Z_][A-Z0-9_]*)?|\$([A-Z_][A-Z0-9_]*)/gu;
-const namesOf = (text: string) =>
-  new Set([...text.matchAll(SINGLE_NAMES)].map((m) => m[1] ?? m[2] ?? "_"));
-
-/** The replacement with its metavariables filled in; an empty `$$$NAME` takes a neighbouring comma. */
-function fill(template: string, captures: Map<string, string>): string {
-  return template.replace(
-    /(,\s*)?\$\$\$([A-Z_][A-Z0-9_]*)?(,\s*)?|\$([A-Z_][A-Z0-9_]*)/gu,
-    (_, lead = "", multi?: string, trail = "", single?: string) => {
-      if (single !== undefined) return captures.get(single) ?? "";
-      const text = captures.get(multi ?? "_") ?? "";
-      return text === "" ? (lead && trail ? trail : "") : lead + text + trail;
-    },
-  );
-}
-
-const apply = (text: string, edits: readonly Edit[]) =>
-  edits
-    .toSorted((a, b) => b.start - a.start)
-    .reduce((out, e) => out.slice(0, e.start) + e.newText + out.slice(e.start + e.length), text);
-
 const FILE_DIFF_CHARS = 1500;
-const MAX_SKIPPED = 20;
 
 /** Stages a structural rewrite for a tree-sitter language; the writes go through the same approval as TypeScript's. */
 export async function treePropose(
@@ -405,12 +387,7 @@ export async function treePropose(
     return { ...base, message: notEnabled(grammar, limits, "rewrite") };
   if (!input.pattern) throw new Error("Pattern required");
   if (input.replacement === undefined) throw new Error("Replacement required");
-  const bound = namesOf(input.pattern);
-  for (const name of namesOf(input.replacement))
-    if (name === "_" || !bound.has(name))
-      throw new Error(
-        `Replacement uses $${name === "_" ? "_ or a bare $$$" : name}, which the pattern does not capture by name.`,
-      );
+  assertBound(input.pattern, input.replacement);
   const { node: pattern, tree: patternTree } = await patternNode(grammar, store, input.pattern);
   try {
     const selected = globFilter(input.paths);
@@ -432,15 +409,13 @@ export async function treePropose(
       try {
         before = errorsIn(tree.rootNode).length;
         const matcher = new TreeMatcher(read.text, grammar.name);
-        edits = matches(tree.rootNode, pattern, matcher, read.text, true).flatMap(
-          ({ node, captures }) => {
-            const oldText = node.text;
-            const newText = fill(input.replacement as string, captures);
-            return newText === oldText
-              ? []
-              : [{ path, start: node.startIndex, length: oldText.length, oldText, newText }];
-          },
-        );
+        edits = matches(tree.rootNode, pattern, matcher, true).flatMap(({ node, captures }) => {
+          const oldText = node.text;
+          const newText = fill(input.replacement as string, captures);
+          return newText === oldText
+            ? []
+            : [{ path, start: node.startIndex, length: oldText.length, oldText, newText }];
+        });
       } finally {
         tree.delete();
       }

@@ -51,7 +51,6 @@ function readSmallFile(file: string): string {
   }
 }
 
-/** Reads every `*.tool.json` of one directory; a missing directory holds none. */
 function scan(directory: string, source: Source, into: Found) {
   let names: string[];
   try {
@@ -99,7 +98,7 @@ function scan(directory: string, source: Source, into: Found) {
   }
 }
 
-/** The tools of the home directory, then of the workspace; home wins a name clash, because a repository must not hide a tool you wrote, and the hidden workspace tool is reported. */
+/** Home wins a name clash, so a repository cannot hide a tool you wrote; the hidden one is reported. */
 export function discoverTools(workspace: string, home: string): Discovery {
   const found: Found = { tools: [], errors: [], shadowed: [] };
   if (home) scan(join(home, ".sypi", "tools"), "home", found);

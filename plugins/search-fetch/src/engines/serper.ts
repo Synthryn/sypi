@@ -1,11 +1,4 @@
-import { hits, post, results, type Engine } from "./shared.ts";
-
-const TBS = {
-  day: "qdr:d",
-  week: "qdr:w",
-  month: "qdr:m",
-  year: "qdr:y",
-} as const;
+import { GOOGLE_TBS, hits, object, post, results, type Engine } from "./shared.ts";
 
 /** Google results through Serper; the stored key is sent as `X-API-Key` (credential scheme of the same name). */
 export const serper: Engine = {
@@ -16,13 +9,12 @@ export const serper: Engine = {
     post(endpoint, {
       q: query,
       num: limit,
-      ...(recency ? { tbs: TBS[recency] } : {}),
+      ...(recency ? { tbs: GOOGLE_TBS[recency] } : {}),
     }),
   parse: (body, engine) =>
     hits(
       results(body, ["organic"]).map((item) => {
-        const entry =
-          item && typeof item === "object" ? (item as Record<string, unknown>) : undefined;
+        const entry = object(item);
         return entry && { ...entry, url: entry["link"] };
       }),
       engine,

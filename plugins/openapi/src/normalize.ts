@@ -1,5 +1,6 @@
 import {
   isObj,
+  list,
   parseDocument,
   Refusal,
   resolve,
@@ -17,11 +18,9 @@ import {
 const METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
 const PLACES = ["path", "query", "header", "cookie"];
 
-const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const strings = (value: unknown): string[] =>
   list(value).filter((item): item is string => typeof item === "string");
 
-/** The document's own example for a media type, `undefined` when it gives none. */
 function exampleIn(media: Obj): unknown {
   if (Object.hasOwn(media, "example")) return media["example"];
   const named = isObj(media["examples"]) ? Object.values(media["examples"])[0] : undefined;
@@ -58,7 +57,6 @@ function paramsOf(root: unknown, value: unknown, swagger: boolean): Param[] {
     });
 }
 
-/** The server addresses with their variables filled by their defaults. */
 function serversOf(value: unknown): string[] {
   return list(value).flatMap((server) => {
     if (!isObj(server) || typeof server["url"] !== "string") return [];
@@ -98,9 +96,7 @@ function schemesOf(root: Obj, swagger: boolean): Record<string, Scheme> {
     const key = text(def["name"]);
     if (type === "http" && scheme === "bearer")
       out[name] = { kind: "bearer", name: "", label: "token in the Authorization header" };
-    else if (type === "http" && scheme === "basic")
-      out[name] = { kind: "basic", name: "", label: "username and password (HTTP basic)" };
-    else if (type === "basic")
+    else if ((type === "http" && scheme === "basic") || type === "basic")
       out[name] = { kind: "basic", name: "", label: "username and password (HTTP basic)" };
     else if (type === "apiKey" && where === "header")
       out[name] = { kind: "header", name: key, label: `API key in header ${key}` };
@@ -209,8 +205,7 @@ function operation(
   };
 }
 
-/** A parsed document as a spec; a document that is neither OpenAPI 3 nor Swagger 2 is refused. */
-export function normalize(
+function normalize(
   value: unknown,
   info: { name: string; path: string; origin: string; untagged: string },
 ): Spec {
@@ -252,7 +247,6 @@ export function normalize(
   };
 }
 
-/** Reads a spec from its text; JSON when it starts like JSON. */
 export function readSpec(
   source: string,
   info: { name: string; path: string; origin: string; untagged: string },

@@ -11,7 +11,7 @@ const MAX_TEXT_BYTES = 8192;
 /** Longest escaped summary shown whole in an approval; a longer one is answered on the screen. */
 const MAX_SUMMARY = 2800;
 const MAX_SEEN = 256;
-/** What fits the host's 16 KiB form with the token and, for an approval, its blocks. */
+/** What fits the host's 16 KiB form with the token. */
 const MAX_REPLY = 3000;
 
 /** The host's channel notifications, as the package receives them. */
@@ -63,7 +63,6 @@ export const cutBytes = (value: string, bytes: number): string => {
   let used = 0;
   let out = "";
   for (const unit of value) {
-    // A lone surrogate is not text; it becomes U+FFFD, as a well-formed string would carry it.
     const point = /[\ud800-\udfff]/u.test(unit) ? "\ufffd" : unit;
     used += Buffer.byteLength(point);
     if (used > bytes) break;
@@ -97,7 +96,6 @@ export class SlackChannel {
     this.toHost = toHost;
   }
 
-  /** A Web API client for the occurrence the host issued. */
   private async api(occurrenceId: string) {
     const config = await this.host.channelSettings(occurrenceId);
     return new Slack(

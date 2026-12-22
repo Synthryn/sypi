@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { expect } from "vitest";
 import { COMMAND_ALIASES } from "../apps/sypi/src/actions/aliases.ts";
 import { defaultMeta } from "../apps/sypi/src/actions/defaults.ts";
@@ -12,7 +11,11 @@ import { validatePluginManifestGraph } from "../packages/runtime/src/plugins/man
 
 interface Manifest {
   readonly identity: { readonly id: string };
-  readonly commands: readonly { readonly name: string; readonly aliases?: readonly string[] }[];
+  readonly commands: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly aliases?: readonly string[];
+  }[];
   readonly tools: readonly { readonly contributionId: string }[];
   readonly hooks?: readonly {
     readonly event: string;
@@ -41,7 +44,7 @@ function claimed(own: string): Set<string> {
     ...defaultMeta(defaultConfig("/tmp/home").keys).flatMap((action) => action.slash ?? []),
     ...Object.values(COMMAND_ALIASES).flat(),
   ]);
-  const plugins = join(dirname(fileURLToPath(import.meta.url)));
+  const plugins = import.meta.dirname;
   for (const id of readdirSync(plugins).filter((name) => name !== own)) {
     try {
       const other = JSON.parse(readFileSync(join(plugins, id, "sypi-plugin.json"), "utf8")) as {
@@ -64,10 +67,7 @@ function claimed(own: string): Set<string> {
  * slash names that no other command already holds (the host drops a shadowed command silently).
  */
 export function checkManifest(manifest: Manifest, declarations?: readonly Declared[]): void {
-  const graph = validatePluginManifestGraph(
-    [manifest as never],
-    [(manifest as never as { identity: never }).identity],
-  );
+  const graph = validatePluginManifestGraph([manifest as never], [manifest.identity as never]);
   expect(graph).toMatchObject({ status: "disclosed" });
   if (declarations) checkDeclarations(manifest, declarations);
   const taken = claimed(manifest.identity.id);
@@ -118,9 +118,7 @@ function checkDeclarations(manifest: Manifest, declarations: readonly Declared[]
     ).toBe(true);
   const sent = (kind: string) =>
     declarations.filter((item) => item.kind === kind).map((item) => item.contributionId);
-  expect(sent("command")).toEqual(
-    (manifest.commands ?? []).map((command) => (command as never as { id: string }).id),
-  );
+  expect(sent("command")).toEqual((manifest.commands ?? []).map((command) => command.id));
   expect(declarations.filter((item) => item.kind === "command").map((item) => item.name)).toEqual(
     (manifest.commands ?? []).map((command) => command.name),
   );

@@ -1,4 +1,12 @@
-import { Out, PANELS, joinLines, placeholder, quote, type Segment } from "./markdown.ts";
+import {
+  Out,
+  PANELS,
+  joinLines,
+  placeholder,
+  quote,
+  tableSegment,
+  type Segment,
+} from "./markdown.ts";
 import { isEl, kids, param, parse, textOf, type El, type Node } from "./xml.ts";
 
 const HEADING = /^h([1-6])$/u;
@@ -12,7 +20,6 @@ const INLINE_MACROS = ["status", "jira", "anchor", "emoji"];
 
 const squash = (value: string) => value.replaceAll(/\s+/gu, " ");
 
-/** Inline content as Markdown: marks, links, mentions, emoticons and inline macros. */
 function inline(nodes: readonly Node[]): string {
   let out = "";
   for (const node of nodes) {
@@ -109,7 +116,6 @@ function inline(nodes: readonly Node[]): string {
   return out;
 }
 
-/** Text of a list item without its nested lists; `nested` are those lists. */
 function item(el: El): { head: string; nested: El[] } {
   const nested = el.children.filter(
     (child): child is El => isEl(child) && LISTS.includes(child.name),
@@ -146,7 +152,6 @@ function table(el: El): Segment | undefined {
     ...el.children,
     ...el.children.flatMap((child) => (isEl(child) ? kids(child, "tr") : [])),
   ].filter((child): child is El => isEl(child) && child.name === "tr");
-  if (rows.length === 0) return undefined;
   const cells = rows.map((row) =>
     row.children
       .filter((child): child is El => isEl(child) && (child.name === "td" || child.name === "th"))
@@ -156,19 +161,7 @@ function table(el: El): Segment | undefined {
         return { head: c.name === "th", text: joinLines(out.markdown()) };
       }),
   );
-  const width = Math.max(...cells.map((row) => row.length));
-  const grid = cells.map((row) => [
-    ...row.map((c) => c.text),
-    ...Array<string>(width - row.length).fill(""),
-  ]);
-  const header = cells[0]?.length !== 0 && cells[0]?.every((c) => c.head) === true;
-  const first = header ? (grid.shift() ?? []) : [];
-  return {
-    kind: "table",
-    header,
-    columns: header ? first : Array<string>(width).fill(""),
-    rows: grid,
-  };
+  return tableSegment(cells);
 }
 
 function macro(el: El, out: Out) {
@@ -242,7 +235,6 @@ function blocks(nodes: readonly Node[], out: Out) {
   flush();
 }
 
-/** A page body in storage format as segments (and so Markdown). */
 export function fromStorage(source: string): Segment[] {
   const out = new Out();
   blocks(parse(source), out);

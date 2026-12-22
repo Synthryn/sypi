@@ -10,7 +10,6 @@ export interface JobReport {
 }
 export type Notify = (report: JobReport) => void;
 
-/** How a job ended. */
 export interface Finish {
   readonly status: "exited" | "failed" | "cancelled" | "timed_out";
   readonly code: number | null;

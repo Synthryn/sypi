@@ -1,7 +1,6 @@
-import { statSync } from "node:fs";
 import { basename, delimiter } from "node:path";
 import type { Settings } from "./config.ts";
-import { DEFAULT_PATH, onPath, runnable } from "./engine.ts";
+import { DEFAULT_PATH, isFile, onPath, runnable } from "./engine.ts";
 import { discoverModels, expandHome } from "./models.ts";
 import { fill, words } from "./template.ts";
 
@@ -49,7 +48,6 @@ const PROGRAMS: Readonly<Record<"whisper-cpp" | "faster-whisper", readonly strin
   "faster-whisper": ["whisper-ctranslate2"],
 };
 
-/** The model file to hand the transcriber: the setting, else the best one found. */
 export function chosenModel(
   config: Pick<Settings, "dictationModel" | "modelFolder">,
 ): string | undefined {
@@ -98,14 +96,6 @@ export function detectTranscriber(
         : `${tool} was not found. ${TRANSCRIBER_HINT}`,
   };
 }
-
-const isFile = (path: string): boolean => {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-};
 
 export interface RecordPlan {
   readonly argv: readonly string[];
@@ -210,8 +200,7 @@ export function transcribePlan(
 ): string[] {
   const { audio, model, language, folder } = options;
   const lang = language === "auto" ? undefined : language;
-  if (tool.kind === "custom")
-    return fill(tool.words, { audio, model, language: language === "auto" ? "auto" : language });
+  if (tool.kind === "custom") return fill(tool.words, { audio, model, language });
   if (tool.kind === "whisper-cpp")
     return ["-m", model ?? "", "-f", audio, "-l", lang?.split(/[_-]/u)[0] ?? "auto", "-nt", "-np"];
   return [

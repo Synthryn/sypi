@@ -22,8 +22,7 @@ export interface Progress {
  * Fetches one pinned compiler into `folder`, leaving `<folder>/lib/tsc`, the `lib.*.d.ts` files and
  * a `version` file. The bytes go to a temporary file and are unpacked only once their size and SHA-256
  * match the pin; the unpacked files are staged in a temporary folder and renamed into place, so a
- * failure at any step leaves no partial download and no half-written compiler. Loaded only when the
- * person presses the button.
+ * failure at any step leaves no partial download and no half-written compiler.
  */
 export async function downloadTypescript(
   pin: TscPin,

@@ -22,9 +22,8 @@ export function parseRequest(
   let path: string | undefined;
   for (let i = 0; i < words.length; i++) {
     const word = words[i] ?? "";
-    const value =
-      word === "--format" ? words[++i] : word.startsWith("--format=") ? word.slice(9) : undefined;
     if (word === "--format" || word.startsWith("--format=")) {
+      const value = word === "--format" ? words[++i] : word.slice(9);
       if (value !== "html" && value !== "md") throw new Error("--format must be html or md");
       format = value;
     } else if (word.startsWith("--")) throw new Error(`Unknown option ${word}`);

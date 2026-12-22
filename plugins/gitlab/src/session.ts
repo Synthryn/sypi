@@ -4,7 +4,6 @@ import type { Staged } from "./writes.ts";
 
 export type What = "merge_request" | "issue" | "pipeline";
 
-/** A list: merge requests, issues or pipelines, as one row each. */
 export interface ListView {
   readonly kind: "list";
   readonly what: What;
@@ -18,7 +17,6 @@ export interface ListView {
   /** The host cut the response at its size cap, so some rows are missing. */
   readonly truncated: boolean;
 }
-/** One merge request or issue, with the files it changes (merge requests) and its latest comments. */
 export interface ItemView {
   readonly kind: "item";
   readonly item: Item;

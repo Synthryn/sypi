@@ -63,11 +63,8 @@ const bodyText = (init?: RequestInit): string => {
   return init.body;
 };
 
-interface Body {
-  tools: { name: string; description: string }[];
-}
-/** What the scripted main agent does with each request it receives (the whole serialized body). */
-export type Script = (raw: string, body: Body) => Response;
+/** What the scripted main agent answers to each serialized request body. */
+export type Script = (raw: string) => Response;
 
 export interface Options {
   /** Package settings for stream-rules; `undefined` leaves the defaults. */
@@ -117,11 +114,10 @@ export async function rulesApp(options: Options) {
     fetcher: async (_url: unknown, init?: RequestInit) => {
       const raw = bodyText(init);
       parentBodies.push(raw);
-      return options.parent(raw, JSON.parse(raw) as Body);
+      return options.parent(raw);
     },
   };
   const calls = vi.spyOn(ProcessPluginHost.prototype, "invoke");
-  const approvals: unknown[] = [];
   let app: PrivateRuntimeApplication | undefined;
   let connection: PrivateLocalConnection | undefined;
   let detach: (() => Promise<void>) | undefined;
@@ -153,7 +149,6 @@ export async function rulesApp(options: Options) {
   if (!guard) throw new Error("Missing profile draft guard");
   await profilePeer.discardProfileEditor("profile", guard);
   detachApproval = profilePeer.onPluginApproval((approval) => {
-    approvals.push(approval);
     void profilePeer.decidePluginApproval(approval, "allow-once");
   });
   const peer = createPluginClient(active, portableContributionMode);
@@ -225,10 +220,8 @@ export async function rulesApp(options: Options) {
   return {
     repo,
     parentBodies,
-    approvals,
     submit,
     command,
-    snapshot,
     async close() {
       calls.mockRestore();
       detachApproval?.();

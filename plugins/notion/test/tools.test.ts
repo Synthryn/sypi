@@ -74,7 +74,6 @@ describe("notion_search", () => {
       "Notion-Version": "2022-06-28",
       "Content-Type": "application/json",
     });
-    expect(h.version).toBe("2022-06-28");
   });
 
   it("lists the latest edits for an empty query and finds databases too", async () => {
@@ -400,7 +399,7 @@ describe("requests and failures", () => {
     await expect(junk.invoke("notion_search", {})).rejects.toThrow(/not JSON/u);
   });
 
-  it("holds every tool's declared schema to what the manifest says: reads are read-only", () => {
+  it("declares search and read read-only, append and create not", () => {
     const readOnly = tools.map((tool) => [
       tool.contributionId,
       (tool as unknown as { consent: { readOnly?: boolean } }).consent.readOnly === true,

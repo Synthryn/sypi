@@ -22,12 +22,11 @@ export interface Hooks {
   /** Epoch milliseconds after which the run stops with a limit diagnostic. */
   readonly deadline: number;
   readonly cancelled: () => boolean;
-  /** Tool names the program may call, each with the schema check for its input. */
   readonly tools: readonly string[];
   readonly callTool: (name: string, args: Plain) => Promise<Value>;
   readonly search: Ctx["search"];
-  readonly maxLogLines?: number;
 }
+const MAX_LOG_LINES = 50;
 const MAX_CALL_DEPTH = 150;
 const YIELD_EVERY = 2048;
 
@@ -73,7 +72,7 @@ export class Interp implements Ctx {
     if (value instanceof PromiseValue) this.seen.add(value);
   }
   log(line: string): void {
-    if (this.logs.length < (this.hooks.maxLogLines ?? 50)) this.logs.push(line.slice(0, 500));
+    if (this.logs.length < MAX_LOG_LINES) this.logs.push(line.slice(0, 500));
   }
   search(query: string, limit: number, offset: number): Value {
     return this.hooks.search(query, limit, offset);

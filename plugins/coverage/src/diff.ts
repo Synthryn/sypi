@@ -7,7 +7,6 @@ export type Changes = Map<string, Set<number> | "all">;
 
 const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/u;
 
-/** The added lines of a `git diff --unified=0` output. */
 export function parseDiff(text: string): Changes {
   const changes: Changes = new Map();
   let file: Set<number> | undefined;
@@ -102,7 +101,6 @@ export interface DiffCoverage {
   readonly unmeasured: readonly string[];
 }
 
-/** What part of the changed lines the report says ran. */
 export function diffCoverage(done: Changed, files: readonly FileCoverage[]): DiffCoverage {
   const byPath = new Map(files.map((file) => [file.path, file]));
   const total = zero();

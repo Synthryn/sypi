@@ -145,7 +145,6 @@ export class Discord {
     }
   }
 
-  /** The servers the bot is in. */
   guilds(): Promise<Guild[]> {
     return this.once("guilds", async () => {
       const { data } = await this.call("GET", "/users/@me/guilds?limit=200");

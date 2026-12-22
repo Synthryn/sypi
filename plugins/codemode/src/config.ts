@@ -6,7 +6,7 @@ export interface Settings {
   readonly concurrency: number;
   readonly catalogSize: number;
 }
-export const RANGES = {
+const RANGES = {
   timeoutSeconds: { min: 1, max: 300, default: 60 },
   maxToolCalls: { min: 1, max: 128, default: 32 },
   maxOutputBytes: { min: 500, max: 12000, default: 6000 },

@@ -1,8 +1,4 @@
-/**
- * Answers shaped like Notion's REST API (version 2022-06-28) as its reference documents it: every object
- * has `object` and `id`, lists are `{results, has_more, next_cursor}`, rich text carries `plain_text`,
- * `annotations` and `href`, a block holds its payload under its own type name.
- */
+/** Answers shaped like Notion's REST API (version 2022-06-28) as its reference documents it. */
 export const PAGE = "a1b2c3d4-0000-4000-8000-000000000001";
 export const SUB = "a1b2c3d4-0000-4000-8000-000000000002";
 export const DB = "a1b2c3d4-0000-4000-8000-0000000000d1";
@@ -55,7 +51,6 @@ export const page = (id: string, name: string, extra: Record<string, unknown> = 
   ...extra,
 });
 
-/** The kinds of block a page can hold, nested the way Notion nests them. */
 export const NESTED: Record<string, unknown[]> = {
   "b-bullet": [
     block(
