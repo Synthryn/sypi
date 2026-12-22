@@ -293,6 +293,7 @@ describe("load and battery segments", () => {
   });
 
   it("hide the battery and start no timer where there is none", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const timers = watchMinuteTimers();
     const fake = machine({ battery: null });
     const t = await mount(fake, { statusline: { left: "battery", right: "" } });
@@ -303,6 +304,7 @@ describe("load and battery segments", () => {
   });
 
   it("read nothing and keep no timer while neither is on the bar", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const timers = watchMinuteTimers();
     const fake = machine({ battery: { percent: 50, charging: true } });
     const t = await mount(fake, { statusline: { left: "runtime", right: "run" } });

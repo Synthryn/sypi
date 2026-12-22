@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { keyBindings } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
@@ -205,12 +206,18 @@ describe("panes: exit", () => {
 
   it("keeps a failed pane with its exit state, gives focus back and restarts on request", async () => {
     const bin = folder();
-    const t = await mount(
-      lazygit(script(bin, "fakegit", 'sleep 1; echo "run-$$"; exit 3'), { onExit: "keep" }),
+    // The program ends only when the test says so, so the restarted one is still running when checked.
+    const program = script(
+      bin,
+      "fakegit",
+      'until [ -e "$0.go" ]; do sleep 0.02; done; rm "$0.go"; echo "run-$$"; exit 3',
     );
+    const exit = (): void => writeFileSync(`${program}.go`, "");
+    const t = await mount(lazygit(program, { onExit: "keep" }));
     try {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
+      exit();
       await vi.waitFor(() => expect(t.view.frame()).toContain("lazygit exited with 3."), {
         timeout: 5000,
       });
@@ -221,6 +228,7 @@ describe("panes: exit", () => {
       await t.actions.run("panes.restart");
       await t.settle();
       expect(t.view.frame()).not.toContain("exited with 3.");
+      exit();
       await vi.waitFor(() => expect(t.view.frame()).toContain("exited with 3."), { timeout: 5000 });
     } finally {
       await t.view.unmount();

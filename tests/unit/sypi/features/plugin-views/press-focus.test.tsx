@@ -26,7 +26,7 @@ const input = (nodeId: string, label: string): PublicClientNode => ({
 async function mount() {
   const fake = fakeViews();
   let revision = 1;
-  let published = 0;
+  const held: (() => void)[] = [];
   const view = (): PublicClientNode => ({
     kind: "group",
     nodeId: "root",
@@ -42,7 +42,6 @@ async function mount() {
     ],
   });
   const publish = (): void => {
-    published += 1;
     revision += 1;
     fake.set({
       deliveries: [
@@ -66,22 +65,28 @@ async function mount() {
   const send = fake.views.action.bind(fake.views);
   (fake.views as { action: typeof send }).action = async (request) => {
     const sent = await send(request);
-    setTimeout(publish, 20);
+    held.push(publish);
     return sent;
   };
   await m.settle();
-  return { m, fake, published: () => published };
+  /** The package's answer to the oldest send still waiting for one. */
+  const answer = async (): Promise<void> => {
+    await vi.waitFor(() => expect(held).not.toEqual([]));
+    held.shift()?.();
+    await m.settle();
+  };
+  return { m, fake, answer };
 }
 
 describe("the keyboard after a press that also sent a typed field", () => {
   it("stays on the pressed button, not the panel's first field", async () => {
-    const { m, fake, published } = await mount();
+    const { m, fake, answer } = await mount();
     await m.view.user.keyboard("{Tab}{Tab}");
     await m.view.user.keyboard("urgent");
     await m.view.user.press(m.view.getByRole("button", { name: /^Send it$/u }));
     // The field and the button are both answered with a new view.
-    await vi.waitFor(() => expect(published()).toBe(2));
-    await m.settle();
+    await answer();
+    await answer();
     await m.view.user.keyboard("{Enter}");
     await m.settle();
     expect(fake.actions.map((a) => a.nodeId)).toEqual(["arg", "send", "send"]);

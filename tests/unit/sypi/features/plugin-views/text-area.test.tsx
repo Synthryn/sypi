@@ -229,13 +229,14 @@ describe("a form of a one-line and a multi-line field", () => {
     });
     release(m);
     unmount = () => m.view.unmount();
+    const held: (() => void)[] = [];
     const send = fake.views.action.bind(fake.views);
     (fake.views as { action: typeof send }).action = async (request) => {
       const sent = await send(request);
       if (request.value.kind === "input") {
         if (request.nodeId === "name" || request.nodeId === "notes")
           values[request.nodeId] = request.value.text;
-        setTimeout(publish, 20);
+        held.push(publish);
       }
       return sent;
     };
@@ -243,8 +244,15 @@ describe("a form of a one-line and a multi-line field", () => {
     await m.view.user.press(m.view.getByText("Name"));
     await m.view.user.keyboard("ld-pad{Tab}{Tab}");
     await m.view.user.keyboard("line one");
-    await m.settle();
     await m.view.user.press(m.view.getByRole("button", { name: /Save/u }));
+    // Save sends the name, waits for its new view, sends the notes, waits again, then presses.
+    const answer = async (): Promise<void> => {
+      await vi.waitFor(() => expect(held).not.toEqual([]));
+      held.shift()?.();
+      await m.settle();
+    };
+    await answer();
+    await answer();
     await vi.waitFor(() => expect(fake.actions).toHaveLength(3));
     await m.settle();
     expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([

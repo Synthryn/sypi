@@ -355,6 +355,8 @@ describe("saved prompts", () => {
     const m = await mountPrompts();
     symlinkSync(join(m.global, "review.md"), join(m.project, "linked.md"));
     writeFileSync(join(m.project, "huge.md"), "x".repeat(70_000));
+    writeFileSync(join(m.project, "plain.md"), "plain\n");
+    await m.loaded("prompts.use.plain");
     await m.actions.run(PROMPTS_OPEN);
     expect(m.actions.get("prompts.use.linked")).toBeUndefined();
     expect(m.actions.get("prompts.use.huge")).toBeUndefined();
@@ -363,6 +365,8 @@ describe("saved prompts", () => {
   it("leaves a name that a built-in command uses to the built-in", async () => {
     const m = await mountPrompts();
     writeFileSync(join(m.global, "prompts.md"), "shadow\n");
+    writeFileSync(join(m.global, "after.md"), "after\n");
+    await m.loaded("prompts.use.after");
     await m.actions.run(PROMPTS_OPEN, "hello");
     expect(m.actions.get("prompts.use.prompts")).toBeUndefined();
   });

@@ -29,7 +29,8 @@ const rowOf = (frame: string, text: string): number =>
 
 /** A 5 s welcome, started: this terminal never answers the graphics probe, so the intro waits out its 2.5 s grace first. */
 async function playing(): Promise<Mounted> {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  // Only the test moves the clock: the art stays where this leaves it, however slow the machine is.
+  vi.useFakeTimers();
   const m = await mountOnboarding(freshRoot("[onboarding]\nintroMs = 5000\n", true));
   await vi.advanceTimersByTimeAsync(2600);
   await m.settle();
@@ -37,17 +38,20 @@ async function playing(): Promise<Mounted> {
 }
 
 describe("onboarding welcome", () => {
-  it("a key while the art is still moving ends it and acts at once", async () => {
-    const forward = await playing();
-    await forward.keys("{Enter}");
-    expect(forward.frame()).toContain("Choose a starter");
-    const arrow = await playing();
-    await arrow.keys("{ArrowRight}");
-    expect(arrow.frame()).toContain("Choose a starter");
-    const escape = await playing();
-    await escape.keys("{Escape}");
-    expect(escape.frame()).toContain("TRANSCRIPT");
-    expect(escape.frame()).not.toContain("Welcome");
+  it.each(["{Enter}", "{ArrowRight}"])(
+    "%s while the art is still moving ends it and acts at once",
+    async (key) => {
+      const m = await playing();
+      await m.keys(key);
+      expect(m.frame()).toContain("Choose a starter");
+    },
+  );
+
+  it("Escape while the art is still moving leaves at once", async () => {
+    const m = await playing();
+    await m.keys("{Escape}");
+    expect(m.frame()).toContain("TRANSCRIPT");
+    expect(m.frame()).not.toContain("Welcome");
   });
 
   it("nothing moves while the art plays: the title and words sit on the rows the finished welcome uses", async () => {

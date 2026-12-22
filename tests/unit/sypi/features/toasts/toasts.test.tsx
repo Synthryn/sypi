@@ -17,7 +17,12 @@ async function mountWith(
 ) {
   mounted = await mountFeature(toastsFeature, ["probe", "toasts"], {
     // Transitions would move a button between finding it and pressing it.
-    settings: { ...settings, progress: { reduceMotion: true } },
+    // A toast must not time out in the middle of a test that is not about its timing.
+    settings: {
+      ...settings,
+      toasts: { durationMs: 120_000, ...settings["toasts"] },
+      progress: { reduceMotion: true },
+    },
     columns: 100,
     rows: 20,
     ...(probe === undefined ? {} : { before: ({ slots }) => probe(slots) }),
@@ -47,6 +52,7 @@ const job = (status: JobEntity["status"], exitCode: number | null) => ({
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   await mounted?.view.unmount();
   mounted = undefined;
 });
@@ -61,7 +67,7 @@ function where(frame: string, text: string): [number, number] {
 describe("toasts on a phone", () => {
   it("keeps the dismiss button on the toast's row, at its right edge", async () => {
     mounted = await mountFeature(toastsFeature, ["toasts"], {
-      settings: { progress: { reduceMotion: true } },
+      settings: { toasts: { durationMs: 120_000 }, progress: { reduceMotion: true } },
       columns: 40,
       rows: 20,
     });
@@ -122,29 +128,22 @@ describe("toasts", () => {
 
   it("goes away after the duration, but a failure stays until dismissed", async () => {
     const t = await mount({ toasts: { durationMs: 1500 } });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     showToast(t.app, { text: "brief toast" });
     showToast(t.app, { tone: "danger", text: "failed toast" });
     await t.settle();
     expect(t.view.frame()).toContain("brief toast");
-    await vi.waitFor(
-      async () => {
-        await t.settle();
-        expect(t.view.frame()).not.toContain("brief toast");
-      },
-      { timeout: 10_000 },
-    );
+    await vi.advanceTimersByTimeAsync(1500);
+    await t.settle();
+    expect(t.view.frame()).not.toContain("brief toast");
     expect(t.view.frame()).toContain("failed toast");
     t.config.set((c) => ({ ...c, toasts: { ...c.toasts, stickyErrors: false } }));
     showToast(t.app, { tone: "danger", text: "second failure" });
     await t.settle();
     expect(t.view.frame()).toContain("second failure");
-    await vi.waitFor(
-      async () => {
-        await t.settle();
-        expect(t.view.frame()).not.toContain("second failure");
-      },
-      { timeout: 10_000 },
-    );
+    await vi.advanceTimersByTimeAsync(1500);
+    await t.settle();
+    expect(t.view.frame()).not.toContain("second failure");
   });
 
   it("runs its action when clicked, then closes", async () => {
@@ -240,7 +239,11 @@ describe("toasts", () => {
 describe("toast countdown bar", () => {
   const bar = "\u2581";
   async function shown(settings: Record<string, Record<string, unknown>>) {
-    mounted = await mountFeature(toastsFeature, ["toasts"], { settings, columns: 100, rows: 20 });
+    mounted = await mountFeature(toastsFeature, ["toasts"], {
+      settings: { ...settings, toasts: { durationMs: 120_000, ...settings["toasts"] } },
+      columns: 100,
+      rows: 20,
+    });
     showToast(mounted.app, { text: "timed toast" });
     await mounted.settle();
     return mounted.view.frame();

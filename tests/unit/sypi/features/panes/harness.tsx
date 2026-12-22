@@ -80,9 +80,10 @@ export const alive = (pid: number): boolean => {
 export const PROBE = [
   'echo "MARK-$(basename "$0") cwd=$(pwd) args=$*"',
   '(trap "" HUP; exec sleep 300) & echo "GC=$!"',
+  // The trap is set before the first size is printed, so no resize after it goes unseen.
+  `trap 'echo "SIZE=$(stty size)"' WINCH`,
   'echo "SIZE=$(stty size)"',
   // A resize prints the new size again; `read -t` lets the trap run while waiting for input.
-  `trap 'echo "SIZE=$(stty size)"' WINCH`,
   'while true; do if read -t 1 line; then echo "GOT=$line"; fi; done',
 ].join("\n");
 

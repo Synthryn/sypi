@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { samplePng } from "../../../../../apps/sypi/src/testing/fixture/png.ts";
 import { mountFeature } from "../testing.tsx";
@@ -191,15 +191,15 @@ async function captionRow(settings: Record<string, Record<string, unknown>>): Pr
     );
     // The picture is read from disk and then shrunk to the measured panel: wait until its caption stops moving.
     let last = -1;
-    for (let stable = 0, attempt = 0; attempt < 40; attempt++) {
+    return await vi.waitFor(async () => {
       await m.settle();
       const at = rowsOf(m.view.frame()).findIndex((line) => line.includes("wide.png"));
-      stable = at >= 0 && at === last ? stable + 1 : 0;
-      if (stable >= 3) return at;
+      const before = last;
       last = at;
-      await new Promise((done) => setTimeout(done, 25));
-    }
-    throw new Error("the picture never appeared");
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(at).toBe(before);
+      return at;
+    });
   } finally {
     await unmount?.();
     unmount = undefined;

@@ -78,35 +78,44 @@ const GATED: Readonly<Record<string, string>> = {
   "models.cacheWarmingMaxIdleMinutes": "models.cacheWarming",
 };
 
+/** Settings per test: each costs two file writes and a reload, and there are thousands. */
+const SLICE = 100;
+const SLICES = Array.from(
+  { length: Math.ceil(SETTINGS.definitions.length / SLICE) },
+  (_, at) => at * SLICE,
+);
+
 describe("config hot reload", () => {
-  it("shows every hot setting in the live config and holds back every restart-only one", () => {
-    const home = mkdtempSync(join(tmpdir(), "sypi-hot-"));
-    mkdirSync(join(home, "config"));
-    const settings = new Settings({ registry: SETTINGS, home });
-    const base = JSON.stringify(configFrom(settings, home));
-    const unreflected: string[] = [];
-    const leaked: string[] = [];
-    const refused: string[] = [];
-    for (const d of SETTINGS.definitions) {
-      const value = another(d);
-      if (value === undefined) continue;
-      const gate = GATED[d.id];
-      if (gate !== undefined) settings.set(definition(gate), true, "global");
-      const before = gate === undefined ? base : JSON.stringify(configFrom(settings, home));
-      const written = settings.set(d, value, d.scopes.includes("global") ? "global" : "live");
-      if (!written.ok) refused.push(written.message);
-      const changed = JSON.stringify(configFrom(settings, home)) !== before;
-      if (d.hot && !changed) unreflected.push(d.id);
-      if (!d.hot && changed) leaked.push(d.id);
-      settings.reset(d, d.scopes.includes("global") ? "global" : "live");
-      if (gate !== undefined) settings.reset(definition(gate), "global");
-    }
-    rmSync(home, { recursive: true });
-    expect(refused).toEqual([]);
-    expect(unreflected).toEqual([]);
-    expect(leaked).toEqual([]);
-    // Two file writes and a reload per registered setting, so the bound grows with the registry.
-  }, 90_000);
+  it.each(SLICES)(
+    "shows the hot settings from %i in the live config and holds back the rest",
+    (from) => {
+      const home = mkdtempSync(join(tmpdir(), "sypi-hot-"));
+      mkdirSync(join(home, "config"));
+      const settings = new Settings({ registry: SETTINGS, home });
+      const base = JSON.stringify(configFrom(settings, home));
+      const unreflected: string[] = [];
+      const leaked: string[] = [];
+      const refused: string[] = [];
+      for (const d of SETTINGS.definitions.slice(from, from + SLICE)) {
+        const value = another(d);
+        if (value === undefined) continue;
+        const gate = GATED[d.id];
+        if (gate !== undefined) settings.set(definition(gate), true, "global");
+        const before = gate === undefined ? base : JSON.stringify(configFrom(settings, home));
+        const written = settings.set(d, value, d.scopes.includes("global") ? "global" : "live");
+        if (!written.ok) refused.push(written.message);
+        const changed = JSON.stringify(configFrom(settings, home)) !== before;
+        if (d.hot && !changed) unreflected.push(d.id);
+        if (!d.hot && changed) leaked.push(d.id);
+        settings.reset(d, d.scopes.includes("global") ? "global" : "live");
+        if (gate !== undefined) settings.reset(definition(gate), "global");
+      }
+      rmSync(home, { recursive: true });
+      expect(refused).toEqual([]);
+      expect(unreflected).toEqual([]);
+      expect(leaked).toEqual([]);
+    },
+  );
 
   it("has no two tabs that differ only in spelling", () => {
     const spellings = tabsOf(SETTINGS.definitions).map((tab) =>

@@ -18,10 +18,9 @@ describe("tool card motion", () => {
   ];
 
   it("turns the marker and grows the body, and lands open", async () => {
-    // The animation clock runs fifty times slower, so a loaded machine still sees it half way.
-    const real = performance.now.bind(performance);
-    let jump = 0;
-    const clock = vi.spyOn(performance, "now").mockImplementation(() => real() / 50 + jump);
+    // The animation clock moves only when the test moves it, so the half-way frame stays put.
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     try {
       const m = await mount(read, {
         progress: { cardMotion: true },
@@ -32,7 +31,7 @@ describe("tool card motion", () => {
         await m.settle();
         expect(rowWith(m.view.frame(), "read")).toContain("\u25e2");
       });
-      jump = 10_000;
+      now = 10_000;
       await vi.waitFor(async () => {
         await m.settle();
         expect(rowWith(m.view.frame(), "read")).toContain("\u25be");

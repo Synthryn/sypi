@@ -29,7 +29,8 @@ import { inMemoryTransfer } from "../../../../../apps/sypi/src/runtime/profile-t
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
-  for (const undo of cleanups.splice(0)) await undo();
+  // Newest first: the app closes before its root is removed.
+  for (const undo of cleanups.splice(0).toReversed()) await undo();
 });
 
 /** A package that asks for one capability, so a review has something to list. */

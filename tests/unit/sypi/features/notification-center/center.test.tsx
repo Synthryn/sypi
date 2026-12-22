@@ -20,7 +20,12 @@ let mounted: Mounted | undefined;
 async function mount(settings: Record<string, Record<string, unknown>> = {}) {
   mounted = await mountFeature(stack, ["statusline", "toasts", "palette"], {
     // Transitions would move a button between finding it and pressing it.
-    settings: { ...settings, progress: { reduceMotion: true } },
+    // A toast must not time out in the middle of a test that is not about its timing.
+    settings: {
+      ...settings,
+      toasts: { durationMs: 120_000, ...settings["toasts"] },
+      progress: { reduceMotion: true },
+    },
     rows: 50,
     columns: 120,
   });

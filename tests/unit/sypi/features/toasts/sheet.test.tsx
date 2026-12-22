@@ -29,7 +29,7 @@ function SheetProbe(): ReactElement {
 
 async function mount(): Promise<Mounted> {
   mounted = await mountFeature(toastsFeature, ["probe", "toasts"], {
-    settings: { progress: { reduceMotion: true } },
+    settings: { toasts: { durationMs: 120_000 }, progress: { reduceMotion: true } },
     // A phone-width window: the sheet fills the screen under the toast layer.
     columns: 44,
     rows: 24,

@@ -87,7 +87,8 @@ describe("the settings page on a narrow window", () => {
         .split("\n")
         .some((l) => l.replace(/^[\s▐]+/u, "").startsWith(last.slice(0, 12))),
     ).toBe(false);
-    await m.keys("{Tab}".repeat(tabsOf(SETTINGS.definitions).length - 1));
+    // Back from the first tab wraps to the last: one press, not one per tab.
+    await m.keys("{Shift>}{Tab}{/Shift}");
     expect(
       m
         .frame()

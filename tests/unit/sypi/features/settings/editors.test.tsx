@@ -228,10 +228,13 @@ describe("themes and appearance editor", () => {
     await m.keys(ALT("t"));
     const drawn: string[] = [];
     const stop = m.app.subscribe(() => drawn.push(m.app.get().themeId));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await m.keys(DOWN(5));
     // None of the themes the cursor passed over was drawn; the one it rests on is, once.
     expect(drawn).toEqual([]);
-    await rested(m, () => expect(drawn).not.toEqual([]));
+    await vi.advanceTimersByTimeAsync(1000);
+    await m.settle();
+    vi.useRealTimers();
     stop();
     const listed = [
       ...themes.filter((t) => t.scheme === "dark"),
