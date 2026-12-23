@@ -237,7 +237,7 @@ it("a private Moonshot profile preserves configured history across turns", async
 });
 
 it("a replayed Moonshot submission changes nothing and calls no provider", async () => {
-  const { stateDirectory, client, requests, open, submit } = await startMoonshot();
+  const { stateDirectory, client, requests, submit } = await startMoonshot();
   await submit("moonshot-private-sequence-one", firstMessage);
 
   const beforeReplay = object(result(await rpc(client, "client.runtime.open", {})));

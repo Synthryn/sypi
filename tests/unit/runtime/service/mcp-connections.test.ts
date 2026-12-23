@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { expect, it } from "vitest";
 import { eventually } from "../../../helpers/eventually.ts";
 import {
   connectPrivateLocalService,
@@ -661,20 +661,9 @@ it("a connected stdio MCP server outlives the command time limit and still stops
         argv: [fixture, "2025-11-25", join(workspaceDirectory, "starts.txt"), "ignore-eof"],
       },
     });
-    // A millisecond of the runtime's time per poll: the start reaches the time limit only after this
-    // test's own limit would, however slow the machine.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    onTestFinished(() => void vi.useRealTimers());
-    let connected = false;
-    const connecting = peer.connectMcpServer(id, "long-lived").then(() => (connected = true));
-    void connecting.catch(() => (connected = true));
-    await eventually(async () => {
-      await vi.advanceTimersByTimeAsync(1);
-      expect(connected).toBe(true);
-    });
-    await connecting;
+    await peer.connectMcpServer(id, "long-lived");
     // Longer than the time limit, which a connected server is not held to.
-    await vi.advanceTimersByTimeAsync(1500);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
     expect(await peer.listMcpConnections(id)).toMatchObject([
       { status: "connected", commandOutcome: "running", tools: 1 },
     ]);

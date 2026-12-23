@@ -157,7 +157,6 @@ async function seedReceipts({
         return { directory: name, file, bytes };
       });
     });
-  const receipts = receiptBytes();
   return receiptBytes;
 }
 

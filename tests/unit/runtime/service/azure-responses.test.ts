@@ -330,7 +330,7 @@ it("an azure file turn uses the configured target and keeps the call history", a
 it.each(bindings.slice(1))(
   "a follow-up after switching to $modelReference is refused without a request",
   async (changedBinding) => {
-    const { requests, client, open, select, turn } = await startAzure(permittedRead);
+    const { requests, client, select, turn } = await startAzure(permittedRead);
     await readPermittedFile(turn);
     await select(changedBinding);
     const staleSubmissionId = `azure-stale-${changedBinding.modelReference}`;
