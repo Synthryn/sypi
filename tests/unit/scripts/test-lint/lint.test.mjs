@@ -403,3 +403,63 @@ void test("default discovery respects Git ignores and skips dot directories", (t
   assert.match(result.stdout, /tracked\.test\.ts:1 test-quality\(constant-assertion\)/);
   assert.match(result.stdout, /untracked\.native-test\.mjs:1 test-quality\(constant-assertion\)/);
 });
+
+// Each line is one case; lines ending in "// hit" must be reported, all others must not.
+const timingCases = {
+  "no-real-sleep": `import { setTimeout as delay, scheduler } from "node:timers/promises";
+await new Promise((done) => setTimeout(done, 10)); // hit
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms)); // hit
+await new Promise((done) => setTimeout(() => done("late"), 5)); // hit
+await delay(20); // hit
+await scheduler.wait(20); // hit
+await new Promise((done) => setTimeout(done, 0));
+await new Promise((done) => setImmediate(done));
+await new Promise((done, fail) => { setTimeout(fail, 10); emitter.once("end", done); });
+await delay(0);
+// test-lint-allow no-real-sleep: the child process only signals by deadline.
+await delay(20);`,
+  "no-timeout-override": `import { it, test, describe, beforeAll, vi } from "vitest";
+it("a", async () => {}, 5000); // hit
+test("b", { timeout: 5000 }, async () => {}); // hit
+describe("c", () => {}, SLOW); // hit
+beforeAll(async () => {}, 90_000); // hit
+it.each(table)("d %s", run, 5000); // hit
+const live = enabled ? it : it.skip;
+live("e", () => {}, 5000); // hit
+vi.setConfig({ testTimeout: 5000 }); // hit
+it("f", function () { this.timeout(5000); }); // hit
+it("g", async () => spawnSync("x", [], { timeout: 5000 }));
+it.each([1, 2])("h %s", () => {});
+fit(text, 600);
+// test-lint-allow no-timeout-override: compiles a real release binary.
+it("i", async () => {}, 5000);`,
+  "no-wall-clock-assertion": `const started = performance.now();
+const elapsed = performance.now() - started;
+expect(elapsed).toBeLessThan(500); // hit
+assert.ok(Date.now() - started < 500); // hit
+const waits = []; waits.push(Date.now() - started);
+expect(Math.max(...waits)).toBeLessThan(500); // hit
+expect(process.hrtime(started)[0]).toBe(0); // hit
+expect(record.at).toBeGreaterThanOrEqual(Date.now() - 1000);
+expect(record.deadline).toBeGreaterThan(performance.now());
+expect(waits.length).toBe(1);`,
+};
+for (const [rule, code] of Object.entries(timingCases)) {
+  void test(`${rule} reports the fragile lines only`, (t) => {
+    const temporary = mkdtempSync(join(tmpdir(), "sypi-test-lint-"));
+    t.after(() => rmSync(temporary, { recursive: true, force: true }));
+    const file = join(temporary, "timing.test.mjs");
+    writeFileSync(file, code);
+    const expected = code
+      .split("\n")
+      .flatMap((line, at) => (line.endsWith("// hit") ? [at + 1] : []));
+    const reported = () =>
+      [...run([file]).stdout.matchAll(new RegExp(`:(\\d+) test-quality\\(${rule}\\)`, "g"))]
+        .map((match) => Number(match[1]))
+        .toSorted((a, b) => a - b);
+    assert.deepEqual(reported(), expected);
+    if (rule === "no-timeout-override") return;
+    writeFileSync(file, `${code}\nvi.useFakeTimers();`);
+    assert.deepEqual(reported(), []);
+  });
+}

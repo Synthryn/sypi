@@ -9,6 +9,9 @@
     "test-quality/vacuous-universal": [
       "error",
       { "assertionFunctionNames": [], "nonEmptyAssertionFunctionNames": [] }
-    ]
+    ],
+    "test-quality/no-real-sleep": "error",
+    "test-quality/no-timeout-override": "error",
+    "test-quality/no-wall-clock-assertion": "error"
   }
 }

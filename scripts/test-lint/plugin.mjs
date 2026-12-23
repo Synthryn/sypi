@@ -137,17 +137,16 @@ function setup(context) {
   }
   const text = (node) => (node ? source.getText(node) : "");
   const same = (a, b) => a && b && a.type === b.type && text(a) === text(b);
-  const report = (node, ruleId, message) => {
+  const report = (node, ruleId, message, owner) => {
     // Only an adjacent comment with a non-empty reason suppresses this occurrence.
     const comments = source.getAllComments();
-    const allowed = comments.some(
-      (comment) =>
-        comment.loc.end.line >= node.loc.start.line - 1 &&
-        comment.loc.end.line <= node.loc.start.line &&
-        comment.range[1] <= node.range[0] &&
-        source.getText().slice(0, comment.range[0]).split("\n").at(-1).trim() === "" &&
-        new RegExp(`^\\s*test-lint-allow ${ruleId}:\\s*\\S.*$`).test(comment.value),
-    );
+    const adjacent = (target) => (comment) =>
+      comment.loc.end.line >= target.loc.start.line - 1 &&
+      comment.loc.end.line <= target.loc.start.line &&
+      comment.range[1] <= target.range[0] &&
+      source.getText().slice(0, comment.range[0]).split("\n").at(-1).trim() === "" &&
+      new RegExp(`^\\s*test-lint-allow ${ruleId}:\\s*\\S.*$`).test(comment.value);
+    const allowed = [node, owner].some((target) => target && comments.some(adjacent(target)));
     if (!allowed) context.report({ node, message });
   };
   return { source, options, asserts, same, report, filename: context.filename };
@@ -503,11 +502,237 @@ const universal = rule("vacuous-universal", ({ source, options, asserts, same, r
   };
 });
 
+const zero = (node) => !node || (node.type === "Literal" && node.value === 0);
+// oxlint's walk order gives no file-wide answer up front, so look once per file.
+function usesFakeTimers(source) {
+  let found = false;
+  walk(source.ast, (node) => {
+    if (found) return false;
+    if (
+      node.type === "CallExpression" &&
+      /^(?:(?:vi|jest)\.useFakeTimers|(?:\w+\.)?mock\.timers\.enable)$/.test(
+        name(node.callee) ?? "",
+      )
+    )
+      found = true;
+  });
+  return found;
+}
+
+const realSleep = rule("no-real-sleep", ({ source, report }) => {
+  if (usesFakeTimers(source)) return {};
+  const waits = new Set();
+  for (const statement of source.ast.body) {
+    if (
+      statement.type !== "ImportDeclaration" ||
+      !/^(?:node:)?timers\/promises$/.test(statement.source.value)
+    )
+      continue;
+    for (const specifier of statement.specifiers) {
+      const local = specifier.local.name;
+      const imported = specifier.type === "ImportSpecifier" ? specifier.imported.name : undefined;
+      if (imported === "setTimeout") waits.add(local);
+      else if (imported === "scheduler") waits.add(`${local}.wait`);
+      else if (!imported) waits.add(`${local}.setTimeout`).add(`${local}.scheduler.wait`);
+    }
+  }
+  const message = "Real timer used as a wait; await the event or state, or use a fake clock.";
+  function promisified(callee) {
+    const init = initializer(source, callee);
+    return (
+      init?.type === "CallExpression" &&
+      /(?:^|\.)promisify$/.test(name(init.callee) ?? "") &&
+      name(init.arguments[0]) === "setTimeout"
+    );
+  }
+  return {
+    CallExpression(node) {
+      const callee = name(node.callee);
+      if (
+        (waits.has(callee) || callee === "scheduler.wait" || promisified(node.callee)) &&
+        !zero(node.arguments[0])
+      )
+        report(node, "no-real-sleep", message);
+    },
+    NewExpression(node) {
+      const executor = node.arguments[0];
+      const resolver = executor?.params?.[0]?.name;
+      if (name(node.callee) !== "Promise" || !resolver) return;
+      let sleeps = false;
+      walk(executor.body, (part) => {
+        if (
+          part.type !== "CallExpression" ||
+          !["setTimeout", "globalThis.setTimeout"].includes(name(part.callee)) ||
+          zero(part.arguments[1])
+        )
+          return;
+        walk(part.arguments[0], (used) => {
+          if (used.type === "Identifier" && used.name === resolver) sleeps = true;
+        });
+      });
+      if (sleeps) report(node, "no-real-sleep", message);
+    },
+  };
+});
+
+const registrars = /^(?:it|test|describe|suite|before|after|(?:before|after)(?:Each|All))$/;
+const timeoutOverride = rule("no-timeout-override", ({ source, report }) => {
+  // `it.each(table)`, `test.skipIf(x)` and `const live = x ? it : it.skip` all register tests.
+  function registers(node, seen = new Set()) {
+    if (!node || seen.has(node)) return false;
+    seen.add(node);
+    if (node.type === "ConditionalExpression")
+      return registers(node.consequent, seen) || registers(node.alternate, seen);
+    if (node.type === "LogicalExpression") return registers(node.right, seen);
+    if (node.type === "CallExpression") return registers(node.callee, seen);
+    if (node.type === "TaggedTemplateExpression") return registers(node.tag, seen);
+    if (node.type === "MemberExpression")
+      return (
+        (["t", "context", "ctx"].includes(node.object.name) &&
+          registrars.test(node.property.name)) ||
+        registers(node.object, seen)
+      );
+    if (node.type !== "Identifier") return false;
+    const init = initializer(source, node);
+    return init ? registers(init, seen) : registrars.test(node.name);
+  }
+  function numeric(node) {
+    node = unwrap(node);
+    if (node?.type === "Identifier") return numeric(initializer(source, node));
+    if (node?.type === "BinaryExpression") return numeric(node.left) && numeric(node.right);
+    return node?.type === "Literal" && typeof node.value === "number";
+  }
+  function limit(node) {
+    node = unwrap(node);
+    if (node?.type === "Identifier") node = unwrap(initializer(source, node));
+    return (
+      node?.type === "ObjectExpression" &&
+      node.properties.find((part) => part.type === "Property" && part.key.name === "timeout")
+    );
+  }
+  const message = "Per-test time limit; split the test or fix what it waits on.";
+  return {
+    CallExpression(node) {
+      const callee = name(node.callee);
+      const { object, property: method } = node.callee;
+      if (object?.type === "ThisExpression" && method.name === "timeout" && node.arguments.length)
+        return report(node, "no-timeout-override", message);
+      if (callee === "vi.setConfig") {
+        walk(node.arguments[0], (part) => {
+          if (part.type === "Property" && /^(?:test|hook)Timeout$/.test(part.key.name))
+            report(part, "no-timeout-override", message, node);
+        });
+        return;
+      }
+      if (!registers(node.callee)) return;
+      let body = false;
+      for (const [index, argument] of node.arguments.entries()) {
+        const property = limit(argument);
+        if (property) report(property, "no-timeout-override", message, node);
+        // Anything but options after the callback is vitest's numeric time limit.
+        else if (index > 0 && (numeric(argument) || (body && argument.type !== "ObjectExpression")))
+          report(argument, "no-timeout-override", message, node);
+        if (functions.has(argument.type)) body = true;
+      }
+    },
+  };
+});
+
+const clocks = new Set(["Date.now", "performance.now", "process.hrtime", "process.hrtime.bigint"]);
+// A constant subtracted from the clock is a timestamp bound, not a measured duration.
+const offset = (node) =>
+  node.type === "Literal" ||
+  (node.type === "Identifier" && /^[A-Z0-9_]+$/.test(node.name)) ||
+  (node.type === "BinaryExpression" && offset(node.left) && offset(node.right));
+const wallClock = rule("no-wall-clock-assertion", ({ source, asserts, report }) => {
+  // A fake clock makes measured durations deterministic.
+  if (usesFakeTimers(source)) return {};
+  function variable(node) {
+    let scope = source.getScope(node);
+    while (scope) {
+      const found = scope.set.get(node.name);
+      if (found) return found;
+      scope = scope.upper;
+    }
+    return undefined;
+  }
+  // Every value a local receives: initializer, assignments and pushed elements.
+  function writes(node) {
+    return (variable(node)?.references ?? []).flatMap((reference) => {
+      if (reference.writeExpr) return [reference.writeExpr];
+      const member = reference.identifier.parent;
+      return member?.type === "MemberExpression" &&
+        member.property.name === "push" &&
+        member.parent?.type === "CallExpression"
+        ? member.parent.arguments
+        : [];
+    });
+  }
+  // "stamp" is a clock reading; "elapsed" is a duration measured from one.
+  function measure(node, seen = new Set()) {
+    node = unwrap(node);
+    if (!node || seen.has(node)) return undefined;
+    seen.add(node);
+    const any = (...parts) => {
+      const kinds = parts.map((part) => measure(part, seen));
+      return kinds.includes("elapsed") ? "elapsed" : kinds.find(Boolean);
+    };
+    switch (node.type) {
+      case "Identifier":
+        return any(...writes(node));
+      case "CallExpression": {
+        const callee = name(node.callee) ?? "";
+        if (clocks.has(callee))
+          return callee === "process.hrtime" && node.arguments.length ? "elapsed" : "stamp";
+        return /^(?:Math\.\w+|Number|BigInt)$/.test(callee) ? any(...node.arguments) : undefined;
+      }
+      case "BinaryExpression": {
+        const left = measure(node.left, seen);
+        const right = measure(node.right, seen);
+        if (
+          node.operator === "-" &&
+          ((left === "stamp" && !offset(node.right)) || (right === "stamp" && !offset(node.left)))
+        )
+          return "elapsed";
+        return left === "elapsed" || right === "elapsed" ? "elapsed" : (left ?? right);
+      }
+      case "LogicalExpression":
+        return any(node.left, node.right);
+      case "ConditionalExpression":
+        return any(node.consequent, node.alternate);
+      case "UnaryExpression":
+      case "SpreadElement":
+      case "AwaitExpression":
+        return any(node.argument);
+      case "ArrayExpression":
+        return any(...node.elements);
+      case "MemberExpression":
+        return node.property.name === "length" ? undefined : any(node.object);
+      default:
+        return undefined;
+    }
+  }
+  return {
+    CallExpression(node) {
+      const a = assertion(node, asserts);
+      if (a && [a.actual, a.expected].some((part) => measure(part) === "elapsed"))
+        report(
+          node,
+          "no-wall-clock-assertion",
+          "Assertion depends on elapsed real time; assert ordering or inject the clock.",
+        );
+    },
+  };
+});
+
 export default {
   meta: { name: "test-quality" },
   rules: {
     "constant-assertion": constant,
     "source-spelling": spelling,
     "vacuous-universal": universal,
+    "no-real-sleep": realSleep,
+    "no-timeout-override": timeoutOverride,
+    "no-wall-clock-assertion": wallClock,
   },
 };
