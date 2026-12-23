@@ -89,7 +89,7 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Page open, read, screenshot and HAR capture through a locally installed Chromium-family browser; never downloads one",
-      "source": "https://github.com/Synthryn/sypi/tree/98d5e2b7dceb78d34b313f0642816589ada3fe02/plugins/browser",
+      "source": "https://github.com/Synthryn/sypi/tree/243b44117fc7d0f581d96a40ddfaa042b8eee6ed/plugins/browser",
       "manifestSha256": "sha256:dacba3e214d723627a4d5292ecfd47a678f867f34ab306a8e2651c9eb381c28b",
       "artifactSha256": "sha256:e0e9e97ebdc83036d076629b3faac2c4f09831423cf1d63a17949477b0702fff"
     },
