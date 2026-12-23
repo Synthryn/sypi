@@ -1,5 +1,5 @@
 import { render } from "@synthryn/sytui/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
 import { App } from "../../../../apps/sypi/src/app.tsx";
@@ -20,6 +20,13 @@ import { columnOf } from "./testing.tsx";
 
 const catalog = buildCatalog(builtinThemes());
 const cleanups: (() => Promise<void> | void)[] = [];
+// Once per test, never per mount: replacing the clock drops the client's shared frame timer
+// (state/frame.ts) while it still counts as armed, and nothing draws again.
+beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"],
+  });
+});
 afterEach(async () => {
   for (const step of cleanups.splice(0).toReversed()) await step();
   // A frame still queued on the fake clock would stall every later draw.
@@ -32,9 +39,6 @@ async function mountLive(
   size: { columns: number; rows: number },
   settings: Record<string, Record<string, unknown>> = {},
 ) {
-  vi.useFakeTimers({
-    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"],
-  });
   const config = testConfig(settings);
   const configStore = createStore(config);
   const client = createClientStore();
