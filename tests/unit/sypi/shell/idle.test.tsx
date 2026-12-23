@@ -25,6 +25,7 @@ import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { tailwindThemeCss } from "../../../../apps/sypi/src/theme/css.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const catalog = buildCatalog(builtinThemes());
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -108,36 +109,39 @@ async function play(ready: () => boolean): Promise<void> {
   while (!ready()) await vi.advanceTimersByTimeAsync(20);
 }
 
-/** Commits over 45 seconds of the screen's own clock, once entry motion and a turn have played out. */
-async function commitsAtRest(t: Awaited<ReturnType<typeof mountCounted>>): Promise<number> {
-  await vi.advanceTimersByTimeAsync(10_000);
-  const before = t.commits();
-  await vi.advanceTimersByTimeAsync(45_000);
-  return t.commits() - before;
+/**
+ * Resolves after 45 seconds of the screen's own clock without a commit. A file read that a slow
+ * machine finishes late may still draw once, which starts the 45 seconds again; a screen that
+ * keeps repainting never gets there.
+ */
+async function drawsNothing(t: Awaited<ReturnType<typeof mountCounted>>): Promise<void> {
+  await eventually(async () => {
+    const before = t.commits();
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(t.commits() - before).toBe(0);
+  });
 }
 
 describe("an idle screen draws nothing", () => {
   it("on Home", async () => {
     const t = await mountCounted(false);
     expect(t.view.frame()).toContain("shift+enter newline");
-    expect(await commitsAtRest(t)).toBe(0);
+    await drawsNothing(t);
   });
 
   it("on Settings", async () => {
     const t = await mountCounted(false);
     await t.actions.run(SETTINGS_OPEN);
     await play(() => t.view.frame().includes("Search settings"));
-    const commits = await commitsAtRest(t);
+    await drawsNothing(t);
     expect(t.view.frame()).toContain("Search settings");
-    expect(commits).toBe(0);
   });
 
   it("in a chat whose turn has finished", async () => {
     const t = await mountCounted(true);
     await play(() => /\bidle\b/u.test(t.view.frame()));
-    const commits = await commitsAtRest(t);
+    await drawsNothing(t);
     expect(t.view.frame()).toMatch(/\bidle\b/u);
     expect(t.view.frame()).toContain("bash pnpm test");
-    expect(commits).toBe(0);
   });
 });

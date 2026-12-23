@@ -138,7 +138,7 @@ it("a snippet is cut after masking, so no part of a secret straddles its end", a
   expect(found.hits.map((hit) => hit.text)).toContainEqual(
     expect.stringContaining("the key is [redacted"),
   );
-  for (const hit of found.hits) expect(hit.text).not.toMatch(/sk-live|0123456789/);
+  expect(found.hits.map((hit) => hit.text).join("\n")).not.toMatch(/sk-live|0123456789/);
 });
 
 it("says so when the hit cap stopped the scan, and not when every hit fit", async () => {
