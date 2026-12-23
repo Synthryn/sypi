@@ -211,6 +211,7 @@ it("copying a profile in a second window starts the copy's writer without waitin
         return true;
       });
       const quiesce = vi.spyOn(PluginGenerationRegistry.prototype, "quiesceWriters");
+      const joins = vi.spyOn(PluginGenerationRegistry.prototype, "join");
       try {
         const peer = createRemoteProfilePeer(first);
         if (!peer.reviewPlugin || !peer.approvePlugin) throw new Error("plugin management missing");
@@ -220,6 +221,7 @@ it("copying a profile in a second window starts the copy's writer without waitin
         await eventually(() => expect(hosts).toHaveLength(1));
         const [running] = hosts;
         quiesce.mockClear();
+        joins.mockClear();
         const other = createRemoteProfilePeer(second);
         await other.openWorkspace();
         const copied = await other.saveDraftAsCopy(original, "Copy");
@@ -228,12 +230,16 @@ it("copying a profile in a second window starts the copy's writer without waitin
         // Hosts follow the selected session in the background: the copy's writer starts beside
         // the first window's, which keeps running.
         await eventually(() => expect(hosts).toHaveLength(2));
+        // A started host is not yet a joined one: a failed join still stops it and reports.
+        await eventually(() => expect(joins).toHaveReturned());
         expect(running?.stopped).toBe(false);
         expect(quiesce).not.toHaveBeenCalled();
         expect(written.filter((line) => line.includes("plugin reconciliation failed"))).toEqual([]);
       } finally {
         stderr.mockRestore();
         start.mockRestore();
+        quiesce.mockRestore();
+        joins.mockRestore();
         await first.close();
         await second.close();
         await app.close();

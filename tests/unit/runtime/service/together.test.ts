@@ -78,7 +78,6 @@ async function terminalFor(
     client,
     "runtime.session.terminal",
     (candidate) => object(candidate.params)["submissionId"] === submissionId,
-    8_000,
   );
   return object(notice.params);
 }

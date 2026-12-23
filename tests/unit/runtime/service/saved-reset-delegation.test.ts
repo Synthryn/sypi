@@ -21,7 +21,7 @@ it("a package delegation cannot spend a saved reset, on submit or when cancelled
   await run.submit("warm-up");
   await eventually(() => expect(run.scope()).toBeDefined());
   const busy = run.submit("busy");
-  await eventually(() => expect(run.ctx.activeTurns.size).toBe(1));
+  await eventually(() => expect([...run.ctx.activeTurns.keys()]).toEqual(["busy"]));
   const scope = run.scope() as ControlObject;
   let delegate!: (...args: unknown[]) => Promise<{ completed: boolean }>;
   vi.spyOn(run.dispatcher, "invoke").mockImplementation(((...args: unknown[]) => {

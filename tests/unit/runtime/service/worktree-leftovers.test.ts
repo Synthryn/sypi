@@ -34,6 +34,7 @@ test("a restarted runtime sweeps a crashed child's worktrees and offers the unse
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory, { mode: 0o700 });
   git(workspaceDirectory, "init", "-q");
+  git(workspaceDirectory, "config", "core.autocrlf", "false");
   writeFileSync(join(workspaceDirectory, "a.txt"), "one\n");
   git(workspaceDirectory, "add", "-A");
   git(workspaceDirectory, "commit", "-qm", "init");
@@ -97,6 +98,7 @@ async function withAbandonedCopy() {
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory, { mode: 0o700 });
   git(workspaceDirectory, "init", "-q");
+  git(workspaceDirectory, "config", "core.autocrlf", "false");
   writeFileSync(join(workspaceDirectory, "a.txt"), "one\n");
   git(workspaceDirectory, "add", "-A");
   git(workspaceDirectory, "commit", "-qm", "init");
@@ -160,6 +162,7 @@ test("a crashed child's worktree of another folder is offered once a window open
   for (const folder of [workspaceDirectory, other]) {
     mkdirSync(folder, { mode: 0o700 });
     git(folder, "init", "-q");
+    git(folder, "config", "core.autocrlf", "false");
     writeFileSync(join(folder, "a.txt"), "one\n");
     git(folder, "add", "-A");
     git(folder, "commit", "-qm", "init");

@@ -102,7 +102,8 @@ it("package command callbacks cannot spend a saved reset, even when they cancel 
   await eventually(() =>
     expect(
       [...run.ctx.queue.values()].some(
-        ({ receipt }) => !["busy", "queued-by-person"].includes(receipt.scope.submissionId),
+        ({ receipt }) =>
+          !["warm-up", "busy", "queued-by-person"].includes(receipt.scope.submissionId),
       ),
     ).toBe(true),
   );
