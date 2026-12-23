@@ -15,8 +15,9 @@ export default defineConfig({
     ],
     // A runtime socket under the default macOS TMPDIR overflows the socket path limit.
     globalSetup: ["scripts/short-temp.mjs"],
-    testTimeout: 5000,
-    hookTimeout: 10000,
+    // Only a stuck test should reach these limits, however slow the machine.
+    testTimeout: 60000,
+    hookTimeout: 60000,
     env: { SYPI_CREDENTIAL_STORE: "file" },
     reporters: process.env.GITHUB_ACTIONS ? ["dot", "github-actions"] : ["dot"],
     silent: "passed-only",

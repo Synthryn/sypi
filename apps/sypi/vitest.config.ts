@@ -20,7 +20,8 @@ export default defineConfig({
       // A React development warning fails the test that caused it.
       "tests/unit/sypi/testing/fail-on-console.ts",
     ],
-    // UI journeys mount the whole app and take 5-20 s under load; the repository default is 5 s.
-    testTimeout: 15000,
+    // Only a stuck test should reach these limits, however slow the machine.
+    testTimeout: 60000,
+    hookTimeout: 60000,
   },
 });

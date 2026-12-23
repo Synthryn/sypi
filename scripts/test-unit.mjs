@@ -233,8 +233,6 @@ for (const lane of lanes) {
       // node:test files share the `.test.` name; they run through their own lanes.
       "--exclude",
       "**/*.mjs",
-      "--hookTimeout",
-      "30000",
       "--maxWorkers",
       lane.workers,
       ...lane.selection,

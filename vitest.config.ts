@@ -7,8 +7,8 @@ export default defineConfig({
     exclude: ["**/node_modules/**", "**/.pnpm-store/**"],
     globals: false,
     environment: "node",
-    testTimeout: 5000,
-    hookTimeout: 10000,
+    testTimeout: 60000,
+    hookTimeout: 60000,
     env: { SYPI_CREDENTIAL_STORE: "file" },
   },
 });
