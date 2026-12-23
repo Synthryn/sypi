@@ -38,6 +38,7 @@ describe("modal sheet", () => {
     const t = await mountKit(sheet, settings, { columns: 45, rows: 30 });
     try {
       const { rows, right } = extent(t.view.frame(), ["Pick one", "Body", "Done"]);
+      expect(rows).toHaveLength(3);
       expect(rows.every((row) => row >= 0)).toBe(true);
       expect(rows[0]).toBeLessThanOrEqual(2);
       expect(rows[2]).toBeGreaterThanOrEqual(30 - 4);

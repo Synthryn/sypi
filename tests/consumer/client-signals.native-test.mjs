@@ -54,7 +54,7 @@ const alive = (pid) => {
 /** Waits for `check` to hold; a process that is not our child, and its files, raise no event. */
 async function until(check) {
   while (!check()) {
-    // oxlint-disable-next-line test-quality/no-real-sleep -- polls process and file state that nothing reports, with no private deadline
+    // test-lint-allow no-real-sleep: polls process and file state that nothing reports, with no private deadline
     await sleep(50);
   }
 }
@@ -97,6 +97,9 @@ function fixture(t) {
         "--workspace",
         workspace,
         "--fixture-provider",
+        // Reports the runtime's model on the terminal, in any terminal, once the client has attached.
+        "--set",
+        "environment.programStatus=on",
       ],
       { env, cwd: workspace, stdio: ["ignore", "pipe", "inherit"] },
     );
@@ -106,15 +109,8 @@ function fixture(t) {
     await until(() => output.includes("\n"));
     const pid = Number(output.slice(0, output.indexOf("\n")));
     owned.add(pid);
-    // The launcher removes its starting record once the runtime reported ready; a runtime abandoned
-    // before then leaves at once, which would prove nothing about the idle exit.
-    const starting = join(stateDirectory, "runtime-starting.pid");
-    // Waits for the client to draw and a runtime to be ready.
-    await until(
-      () => runtimesOf(stateDirectory).length > 0 && !existsSync(starting) && output.length > 4096,
-    );
-    // oxlint-disable-next-line test-quality/no-real-sleep -- nothing outside the client reports that it finished attaching to the runtime
-    await sleep(1_000);
+    // The client draws before it attaches; only an attached one knows the runtime's model.
+    await until(() => output.includes(":model=private-fixture-model"));
     return { pid, output: () => output };
   };
   return { stateDirectory, launch };
@@ -127,10 +123,7 @@ void describe("client closing signals", { concurrency: true }, () => {
     const [runtime] = runtimesOf(stateDirectory);
     const drawn = client.output().length;
     process.kill(client.pid, "SIGHUP");
-    // oxlint-disable-next-line test-quality/no-real-sleep -- the gap between a terminal's SIGHUP and the SIGTERM after it is the input under test
-    await sleep(50);
-    if (alive(client.pid)) process.kill(client.pid, "SIGTERM");
-    // Hangs here if the client outlives SIGHUP and SIGTERM.
+    // Hangs here if the client outlives SIGHUP.
     await until(() => !alive(client.pid));
     assert.ok(
       client.output().slice(drawn).includes("\u001b[?1049l"),
@@ -149,7 +142,7 @@ void describe("client closing signals", { concurrency: true }, () => {
     process.kill(first.pid, "SIGTERM");
     // Hangs here if the client outlives SIGTERM.
     await until(() => !alive(first.pid));
-    // oxlint-disable-next-line test-quality/no-real-sleep -- the real runtime's idle-exit window has to pass to show it stayed
+    // test-lint-allow no-real-sleep: the real runtime's idle-exit window has to pass to show it stayed
     await sleep(RUNTIME_IDLE_EXIT_MS + 5_000);
     assert.ok(alive(runtimes[0]), "the runtime left while a client was attached");
     assert.ok(alive(second.pid), "the other client closed");

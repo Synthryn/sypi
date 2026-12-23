@@ -236,7 +236,6 @@ it("model and plugin principals and extra parameters are refused admission metad
     const result = await rpc(await connect(principal), { submissionId: "known" });
     expect(result.kind === "response" && "error" in result && result.error.code).toBe(-32001);
   }
-  // test-lint-allow vacuous-universal: iterates a fixed literal list of invalid parameters.
   for (const params of [
     {},
     { submissionId: "" },

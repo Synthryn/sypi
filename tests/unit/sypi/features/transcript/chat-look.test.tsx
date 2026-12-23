@@ -61,7 +61,9 @@ const apply = async (m: Mounted, values: Values) => {
 
 describe("chat settings are in the registry", () => {
   it("lists each one under Chat, Tool cards, Composer or Layout with a default that parses", () => {
-    for (const id of Object.keys(chatConfig((d) => d.default))) {
+    const ids = Object.keys(chatConfig((d) => d.default));
+    expect(ids.length).toBeGreaterThan(0);
+    for (const id of ids) {
       const definition = SETTINGS.get(`chat.${id}`);
       expect(definition?.ui.tab, id).toBe(id.startsWith("tool") ? "Tool cards" : "Chat");
       expect(definition?.parse(definition.default)).toEqual({ value: definition?.default });

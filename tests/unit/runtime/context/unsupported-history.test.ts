@@ -538,7 +538,6 @@ it("plain native assistant history crosses configured provider bindings without 
       readonly assistant: ControlValue;
     }[];
 
-    // test-lint-allow vacuous-universal: successCases is a fixed literal table.
     for (const [index, scenario] of successCases.entries()) {
       const sessionId = `plaintext-history-${index}`;
       const prior = await admit(runtime, scenario.source, sessionId, `${sessionId}-seed`, {
@@ -650,7 +649,6 @@ it("plain native assistant history crosses configured provider bindings without 
       readonly opaque: ControlValue;
     }[];
 
-    // test-lint-allow vacuous-universal: refusedCases is a fixed literal table.
     for (const [index, scenario] of refusedCases.entries()) {
       const sessionId = `refused-plaintext-history-${index}`;
       const prior = await admit(runtime, scenario.source, sessionId, `${sessionId}-seed`, {
@@ -718,7 +716,6 @@ it("generate-content and chat-completions text history crosses bindings, and opa
       readonly assistant: ControlValue;
     }[];
 
-    // test-lint-allow vacuous-universal: acceptedCases is a fixed literal table.
     for (const [index, scenario] of acceptedCases.entries()) {
       const sessionId = `native-plaintext-history-${index}`;
       const prior = await admit(runtime, scenario.source, sessionId, `${sessionId}-seed`, {
@@ -847,7 +844,6 @@ it("generate-content and chat-completions text history crosses bindings, and opa
       },
     ];
 
-    // test-lint-allow vacuous-universal: refusedCases is a fixed literal table.
     for (const [index, scenario] of refusedCases.entries()) {
       const sessionId = `refused-native-plaintext-history-${index}`;
       const prior = await admit(runtime, scenario.source, sessionId, `${sessionId}-seed`, {

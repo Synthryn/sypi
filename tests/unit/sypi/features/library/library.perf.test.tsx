@@ -14,6 +14,6 @@ it("opens and moves through 300 sessions in under 100 ms a step", async () => {
     steps.push(performance.now() - before);
   }
   expect(m.rows().some((row) => row.includes("Session 270"))).toBe(true);
-  // oxlint-disable-next-line test-quality/no-wall-clock-assertion -- latency benchmark: .perf files run only by hand, never in CI
+  // test-lint-allow no-wall-clock-assertion: latency benchmark: .perf files run only by hand, never in CI
   expect(Math.max(...steps)).toBeLessThan(100);
 });

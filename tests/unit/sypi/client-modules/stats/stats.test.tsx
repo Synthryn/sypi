@@ -103,8 +103,9 @@ describe("stats page", () => {
     expect(frame).toContain("Tokens");
     // The figures sit two to a row.
     expect(frame.split("\n").find((text) => text.includes("Requests"))).toContain("Input");
-    for (const text of frame.split("\n"))
-      expect(graphemes(text.trimEnd()).length).toBeLessThanOrEqual(40);
+    const lines = frame.split("\n");
+    expect(lines.length).toBeGreaterThan(1);
+    for (const text of lines) expect(graphemes(text.trimEnd()).length).toBeLessThanOrEqual(40);
   });
 
   it("totals the chosen range and the keys switch between ranges", async () => {

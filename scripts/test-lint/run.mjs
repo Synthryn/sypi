@@ -3,7 +3,7 @@ import { dirname, resolve, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const suffix = /\.(?:test|native-test)\.(?:ts|mjs)$/;
+const suffix = /\.(?:test|native-test)\.(?:tsx?|mjs)$/;
 const ignored = new Set(["node_modules", ".git", ".cache", ".worktrees", "dist", "fixtures"]);
 function discover(directory) {
   const result = spawnSync("git", ["ls-files", "-co", "--exclude-standard", "-z"], {
@@ -27,7 +27,7 @@ try {
   // Warning policy belongs to this separate lane, never to a caller's required lint flags.
   const paths = args.filter((arg) => arg !== "--deny-warnings");
   if (paths.some((path) => path.startsWith("-") || !suffix.test(path)))
-    throw new Error("Expected literal *.test.ts/mjs or *.native-test.ts/mjs paths");
+    throw new Error("Expected literal *.test.ts/tsx/mjs or *.native-test.ts/tsx/mjs paths");
   const files = paths.length ? [...new Set(paths.map((path) => resolve(path)))] : discover(root);
   if (!files.length) throw new Error("No test files selected");
   const result = spawnSync(

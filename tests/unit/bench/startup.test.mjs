@@ -123,7 +123,7 @@ async function settleBefore(operation, deadline) {
   try {
     return await Promise.race([
       settled,
-      // oxlint-disable-next-line test-quality/no-real-sleep -- a hung benchmark child gives no event, so only a deadline ends the sample
+      // test-lint-allow no-real-sleep: a hung benchmark child gives no event, so only a deadline ends the sample
       new Promise((resolve) => {
         timer = setTimeout(() => resolve({ status: "timeout" }), Number(remaining / 1_000_000n));
       }),
@@ -239,7 +239,7 @@ async function waitForGroupExit(pid, ms) {
   while (true) {
     const status = groupState(pid);
     if (status !== "present" || now() >= deadline) return { status, at: now() };
-    // oxlint-disable-next-line test-quality/no-real-sleep -- a benchmarked process group emits no exit event; the caller's measured deadline bounds the poll
+    // test-lint-allow no-real-sleep: a benchmarked process group emits no exit event; the caller's measured deadline bounds the poll
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }

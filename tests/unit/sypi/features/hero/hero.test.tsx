@@ -172,6 +172,8 @@ describe("the landing in the shell", () => {
       arts.push(art(frame));
     }
     expect(rows[0]).toBeGreaterThanOrEqual(start);
+    expect(rows).toHaveLength(10);
+    expect(widths).toHaveLength(10);
     expect(rows.every((row, at) => at === 0 || row >= (rows[at - 1] ?? 0))).toBe(true);
     expect(rows.at(-1)).toBeGreaterThan(34);
     expect(widths.every((column, at) => at === 0 || column <= (widths[at - 1] ?? 0))).toBe(true);

@@ -124,6 +124,7 @@ describe("guided HTTP API setup", () => {
         true,
       ]),
     );
+    expect(rows).toHaveLength(5);
     expect(rows.every((row) => row.credentialReference === "http-shop")).toBe(true);
     expect(m.editor.saved("main")?.packages[0]).toMatchObject({
       origin: "local:any-client",
@@ -151,6 +152,7 @@ describe("guided HTTP API setup", () => {
     await press(m, /Connect$/u);
     const rows = await listed(m);
     expect(rows.map((row) => row.id).toSorted()[0]).toBe("http-127-0-0-1-delete");
+    expect(rows).toHaveLength(5);
     expect(rows.every((row) => row.credentialReference === null && row.loopbackDevelopment)).toBe(
       true,
     );
@@ -164,6 +166,7 @@ describe("guided HTTP API setup", () => {
     await press(m, /Connect$/u);
     const rows = await listed(m);
     expect(rows.map((row) => row.id)).toContain("http-slack-get");
+    expect(rows).toHaveLength(5);
     expect(rows.every((row) => row.url === "https://slack.com/api/")).toBe(true);
   });
 

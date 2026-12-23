@@ -810,7 +810,6 @@ it("captured tool descriptions preserve native schemas and authority", async () 
       accessorDescription,
       ...credentialDescriptions,
     ];
-    // test-lint-allow vacuous-universal: invalidDescriptions is a fixed literal list.
     for (const descriptions of invalidDescriptions) {
       let error: unknown;
       try {

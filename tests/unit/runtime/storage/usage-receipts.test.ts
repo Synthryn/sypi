@@ -175,7 +175,6 @@ it("provider usage receipts preserve known outcomes across restart and storage g
     });
     let store = openUsageReceiptStore({ stateDirectory, workspaceDirectory });
     const observations: UsageObservation[] = [];
-    // test-lint-allow vacuous-universal: iterates a fixed three-outcome literal.
     for (const [index, outcome] of (["completed", "failed", "cancelled"] as const).entries()) {
       const effectId = `native-request-${index + 1}`;
       await journal.recordIntent(scope, effectId, { request: index + 1 });
@@ -345,7 +344,6 @@ it("reported spend survives receipt storage without turning missing or invalid c
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory, { mode: 0o700 });
   try {
-    // test-lint-allow vacuous-universal: iterates a fixed literal list of cost values.
     for (const [index, cost] of [0.00012, 0, undefined, null, -1, "0.5", Infinity].entries()) {
       const observation: UsageObservation = {
         scope: {

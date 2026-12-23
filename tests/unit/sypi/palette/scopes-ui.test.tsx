@@ -58,7 +58,9 @@ describe("Command Palette @scope filter chips", () => {
       const frame = m.view.frame();
       const footer = frame.split("\n").filter((line) => line.includes("Narrow with"));
       expect(footer, `one footer line at ${size.columns}x${size.rows}`).toHaveLength(1);
-      for (const line of frame.split("\n")) {
+      const lines = frame.split("\n");
+      expect(lines.length).toBeGreaterThan(1);
+      for (const line of lines) {
         expect(line.length).toBeLessThanOrEqual(size.columns);
       }
       await m.view.unmount();

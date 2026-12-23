@@ -22,7 +22,6 @@ it("private sidebar patches reject unsupported or ambiguous layouts before mutat
     profileId: "layout",
     clear: ["sidebar"],
   });
-  // test-lint-allow vacuous-universal: iterates a fixed literal list of invalid sidebars.
   for (const sidebar of [
     { version: 2, modules: [] },
     { version: 1, modules: [module, module] },
@@ -100,7 +99,6 @@ it("validates independent rail preferences and approval module contents at the p
     profileId: "layout",
     updates: { sidebar },
   });
-  // test-lint-allow vacuous-universal: iterates a fixed literal list of invalid rails.
   for (const invalid of [
     { left: rails.left },
     { ...rails, extra: rails.left },

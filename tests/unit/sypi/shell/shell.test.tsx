@@ -110,6 +110,7 @@ describe("Shell compositions", () => {
       const order = ["SyPi", "TRANSCRIPT", "TODOS", "INTENT", "composer-mount", "STATUS"].map(
         (text) => lineOf(frame, text),
       );
+      expect(order).toHaveLength(6);
       expect(order.every((line) => line >= 0)).toBe(true);
       expect(order).toEqual(order.toSorted((a, b) => a - b));
       expect(frame).toContain("LEFTBAR");
@@ -223,6 +224,7 @@ describe("Shell compositions", () => {
       const order = ["SyPi", "TRANSCRIPT", "TODOS", "INTENT", "composer-mount", "STATUS"].map(
         (text) => lineOf(frame, text),
       );
+      expect(order).toHaveLength(6);
       expect(order.every((line) => line >= 0)).toBe(true);
       expect(order).toEqual(order.toSorted((a, b) => a - b));
     } finally {

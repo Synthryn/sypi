@@ -179,7 +179,7 @@ async function sample(index, root, temporary, fixture) {
   let timeout;
   const reaped = await Promise.race([
     close,
-    // oxlint-disable-next-line test-quality/no-real-sleep -- a hung benchmark child gives no event, so only a deadline ends the sample
+    // test-lint-allow no-real-sleep: a hung benchmark child gives no event, so only a deadline ends the sample
     new Promise((resolveDeadline) => {
       timeout = setTimeout(() => resolveDeadline(false), 53_000);
     }),

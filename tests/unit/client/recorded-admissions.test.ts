@@ -26,7 +26,6 @@ it("remote peer validates recorded admission pages and continuation identity", a
       params: { sessionId: "saved", cursor: "current" },
     },
   ]);
-  // test-lint-allow vacuous-universal: iterates a fixed literal list of invalid pages.
   for (const invalid of [
     ...["runtimeId", "historyId", "sessionId"].map((key) => ({
       ...page,

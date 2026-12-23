@@ -906,7 +906,6 @@ it.each([false, true])(
           "session.detached",
           "session.closed",
         ]);
-        // test-lint-allow vacuous-universal: lifecycle event names equal the fixed list asserted above.
         for (const captured of lifecycle) {
           expect(captured.origin).toEqual(opening.origin);
           expect(captured.event.context).toEqual(opening.event.context);

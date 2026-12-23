@@ -1,4 +1,4 @@
-import { setImmediate, setTimeout as pause } from "node:timers/promises";
+import { setImmediate } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CALC, GREEN, GROUPED, harness, makeWorkspace, SLOW, type Workspace } from "./helpers.ts";
 
@@ -13,12 +13,12 @@ afterEach(() => {
 
 /** The product's deadlines and progress ticks pass only when a test advances them. */
 const fakeTime = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-/** Lets the run go on until `done`, one progress tick of fake time per real poll. */
+/** Lets the run go on until `done`, one progress tick of fake time per turn of the event loop. */
 const tickUntil = async (done: () => boolean, stepMs = 1000) => {
   while (!done()) {
     await vi.advanceTimersByTimeAsync(stepMs);
-    // node:timers/promises stays real, so the child process gets time to report.
-    await pause(10);
+    // setImmediate stays real, so the output the child has reported by now is read.
+    await setImmediate();
   }
 };
 const statuses = (app: ReturnType<typeof harness>) =>
@@ -29,7 +29,7 @@ const twoPassed = async (app: ReturnType<typeof harness>) => {
   for (;;) {
     await app.command("");
     if (app.panelText().includes("2 passed")) return;
-    await pause(10);
+    await setImmediate();
   }
 };
 

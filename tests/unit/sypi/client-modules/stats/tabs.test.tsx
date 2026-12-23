@@ -160,6 +160,7 @@ describe("stats tabs", () => {
         fits(frame, columns);
         for (const label of labels) expect(frame).toContain(label);
         expect(frame).toContain(heading);
+        expect(texts.length).toBeGreaterThan(0);
         for (const text of texts) expect(frame).toContain(text);
       }
     }

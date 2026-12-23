@@ -42,7 +42,6 @@ it("validates history response identity, cursor, bounds and correlation", async 
     method: "client.session.history.page",
     params: { ...identity, profileId: "profile", cursor: "current", limit: 2 },
   });
-  // test-lint-allow vacuous-universal: iterates a fixed literal list of invalid pages.
   for (const invalid of [
     ...["runtimeId", "historyId", "sessionId"].map((key) => ({
       ...page,
@@ -147,7 +146,6 @@ it("passes a tool entry's name, arguments, refusal, exit code and duration throu
     { ...refused, refused: false },
     { ...refused, kind: "assistant" },
   ];
-  // test-lint-allow vacuous-universal: iterates a fixed literal list of invalid entries.
   for (const entry of misplaced) {
     response.result = { ...workspace, transcript: [entry] };
     await expect(peer.openWorkspace()).rejects.toThrow("invalid transcript");

@@ -42,7 +42,6 @@ describe("parseAttachmentRefs", () => {
       [{ path: "a.ts", extra: true }],
       Array.from({ length: 17 }, () => ({ path: "a.ts" })),
     ];
-    // test-lint-allow vacuous-universal: iterates a fixed literal list of invalid values.
     for (const value of bad) expect(parseAttachmentRefs(value)).toBeUndefined();
   });
 });

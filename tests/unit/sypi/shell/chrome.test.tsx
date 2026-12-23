@@ -81,7 +81,9 @@ describe("shell header, sidebars, right rail and banner", () => {
     expect(t.view.queryByRole("button", { name: "Menu" })).not.toBeNull();
     expect(frame).not.toContain("Commands");
     expect(frame).not.toContain("ctrl+k");
-    for (const line of frame.split("\n")) {
+    const lines = frame.split("\n");
+    expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines) {
       expect(line.length).toBeLessThanOrEqual(50);
     }
   });

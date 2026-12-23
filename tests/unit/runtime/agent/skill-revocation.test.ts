@@ -463,7 +463,6 @@ it("native dispatch refuses revoked Skill authority after persisted intent", asy
         resultSequence: null,
       },
     ] as const;
-    // test-lint-allow vacuous-universal: blockedScenarios is a fixed literal list.
     for (const scenario of blockedScenarios) {
       const refused = await exercise(scenario.provider, scenario.mode);
       expect(refused.preBarrierRequests).toHaveLength(1);

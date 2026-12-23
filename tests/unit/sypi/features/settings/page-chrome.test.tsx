@@ -27,8 +27,9 @@ describe("settings sidebar categories", () => {
     const frame = m.frame();
     expect(frame).toContain("Appearance");
     expect(frame).toContain("Behaviour");
-    for (const group of categorizeTabs(tabsOf(SETTINGS.definitions)))
-      expect(frame).toContain(group.category);
+    const groups = categorizeTabs(tabsOf(SETTINGS.definitions));
+    expect(groups.length).toBeGreaterThan(0);
+    for (const group of groups) expect(frame).toContain(group.category);
   });
 });
 

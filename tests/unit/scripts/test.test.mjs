@@ -381,14 +381,10 @@ async function selfReleasingChild() {
     program: `require("node:net").connect(${address.port}, "127.0.0.1").on("error", () => process.exit(1)).resume();`,
     async cleanup(expectedChild) {
       if (expectedChild) {
-        const controller = new AbortController();
-        // oxlint-disable-next-line test-quality/no-real-sleep -- hang guard for cleanup: a descendant that never connected emits no event
-        const giveUp = delay(60_000, undefined, { signal: controller.signal }).catch(() => {});
         // Ending the socket releases the descendant, so a slow one must have connected first.
-        await Promise.race([connected, giveUp]);
-        socket?.end();
-        await Promise.race([closed, giveUp]);
-        controller.abort();
+        await connected;
+        socket.end();
+        await closed;
       }
       const naturallyClosed = exitObserved;
       socket?.destroy();
@@ -1281,7 +1277,6 @@ void test("ordinary root setup isolates state and removes only its owned root", 
   try {
     await mkdir(suppliedRoot);
     writeFileSync(join(suppliedRoot, "preserved"), "caller state");
-    // test-lint-allow vacuous-universal: iterates a fixed three-entry literal.
     for (const [index, supplied] of [suppliedRoot, "", " "].entries()) {
       const receipt = join(dir, `owned-root-${index}.txt`);
       writeFileSync(
@@ -1437,7 +1432,7 @@ function signalOwnedGroup(groupId) {
 /** Waits for a process group to empty; nothing reports that, so it is asked again. */
 async function waitForProcessGroupExit(groupId) {
   while (isAlive(-groupId)) {
-    // oxlint-disable-next-line test-quality/no-real-sleep -- a grandchild's process group emits no exit event
+    // test-lint-allow no-real-sleep: a grandchild's process group emits no exit event
     await delay(25);
   }
 }

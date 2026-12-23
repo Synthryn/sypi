@@ -51,7 +51,9 @@ describe("catalog hint in the model picker", () => {
     await phone.actions.run("model.pick");
     await phone.settle();
     expect(phone.frame()).toContain("Turn on catalogs");
-    for (const line of phone.frame().split("\n")) expect(line.length).toBeLessThanOrEqual(40);
+    const lines = phone.frame().split("\n");
+    expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(40);
   });
 
   it("is absent once a catalog is on", async () => {

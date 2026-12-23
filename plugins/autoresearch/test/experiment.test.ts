@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import {
   appendFileSync,
   existsSync,
@@ -12,9 +13,9 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { afterEach, expect, it, vi } from "vitest";
 import { applyReply } from "../src/agent.ts";
@@ -381,35 +382,36 @@ it("refuses to run git once the worktree's .git file is redirected, leaving the 
 
 it("kills the whole process tree of a timed-out benchmark", async () => {
   const t = fixture();
-  const pidFile = join(t.root, "pid");
+  // The grandchild holds a connection to the test: it opens once the grandchild runs and the
+  // kernel closes it when the grandchild dies.
+  const server = createServer();
+  const connected = once(server, "connection") as Promise<[Socket]>;
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  const hold = `require("node:net").connect(${port}, "127.0.0.1"); setInterval(() => {}, 1000);`;
   writeFileSync(
     join(t.repo, "tree.mjs"),
-    `import {spawn} from "node:child_process"; import {writeFileSync} from "node:fs";
-const c = spawn("sleep", ["60"], {stdio: "ignore"}); writeFileSync(${JSON.stringify(pidFile)}, String(c.pid)); setInterval(() => {}, 1000);`,
+    `import {spawn} from "node:child_process";
+spawn(process.execPath, ["-e", ${JSON.stringify(hold)}], {stdio: "ignore"}); setInterval(() => {}, 1000);`,
   );
   // The limit runs out only after the grandchild exists, however slowly node started.
-  const written = () => (existsSync(pidFile) ? readFileSync(pidFile, "utf8") : "");
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   let pending: ReturnType<Bench>;
+  let closed: Promise<unknown>;
   try {
     pending = runBench(["node", "tree.mjs"], t.repo, 1500, new AbortController().signal);
-    while (!written()) await delay(20);
+    const [socket] = await connected;
+    closed = once(socket, "close");
+    // A killed peer may reset rather than close; "close" still follows.
+    socket.on("error", () => {}).resume();
     await vi.advanceTimersByTimeAsync(1500);
   } finally {
     vi.useRealTimers();
   }
   expect((await pending).failure).toMatch(/timed out/);
-  const pid = Number(written());
-  const alive = () => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  while (alive()) await delay(20);
-  expect(alive()).toBe(false);
+  await closed;
+  server.close();
 });
 
 it("an interrupted benchmark that never started kills nothing else", async () => {

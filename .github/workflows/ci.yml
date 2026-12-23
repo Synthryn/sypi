@@ -190,11 +190,12 @@ jobs:
       - run: pnpm run check
       - name: lint test quality (blocking)
         run: timeout --signal=TERM 120s pnpm run lint:tests
+      # --test-timeout is only a hang guard: on this Node it caps each whole test file, not just a test.
       - name: verify test-quality checker
-        run: timeout --signal=TERM 60s node --test --test-concurrency=1 tests/unit/scripts/test-lint/lint.test.mjs
+        run: timeout --signal=TERM 60s node --test --test-concurrency=1 --test-timeout=300000 tests/unit/scripts/test-lint/lint.test.mjs
       - name: verify fixed branch tier routing
         run: >-
-          timeout --signal=TERM 240s node --test --test-concurrency=1
+          timeout --signal=TERM 240s node --test --test-concurrency=1 --test-timeout=300000
           tests/unit/scripts/ci-tier.test.mjs
           tests/unit/scripts/install-git-hooks.test.mjs
           tests/unit/scripts/affected-tests.test.mjs
@@ -205,7 +206,7 @@ jobs:
       - name: verify MCP revision transports
         run: |
           set -o pipefail
-          timeout --signal=TERM 120s node --experimental-strip-types --test --test-reporter=tap --test-concurrency=1 \
+          timeout --signal=TERM 120s node --experimental-strip-types --test --test-reporter=tap --test-concurrency=1 --test-timeout=300000 \
             tests/integration/mcp-revisions.test.mjs |
             node scripts/ci-test-summary.mjs 22 tests/integration/mcp-revisions.test.mjs
 
@@ -666,7 +667,7 @@ jobs:
         env:
           SYPI_SUPERVISOR_TEST_EXTERNAL_INPUTS: ${{ runner.temp }}/sypi-vitest-inputs.json
         run: >-
-          timeout --signal=TERM 120s node --test --test-concurrency=1
+          timeout --signal=TERM 120s node --test --test-concurrency=1 --test-timeout=300000
           --test-name-pattern='^(runs only the literal selected file and case; lifecycle code stays out|selected runner supplies a canonical short private temp root and removes it on success and failure|generated inputs require frozen prepared provenance|refuses group signaling after owner exit; permits live-owner timeout cleanup|root setup cleans lazy harness consumers|selected runner preserves supervisor state and cleans harness roots on success and failure)$'
           tests/unit/scripts/test.test.mjs
       # Forward-reopen stays local-only: this job has no independently prepared,
@@ -680,4 +681,4 @@ jobs:
           test -f "$npm_execpath"
           export npm_execpath
           timeout --signal=TERM --kill-after=10s 180s \
-            node --test --test-concurrency=1 tests/consumer/build-package.test.mjs
+            node --test --test-concurrency=1 --test-timeout=300000 tests/consumer/build-package.test.mjs

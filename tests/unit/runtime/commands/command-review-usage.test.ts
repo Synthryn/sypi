@@ -156,7 +156,6 @@ it("all three native reviewer adapters retain reported counts for allow, deny an
   const f = await fixture();
   try {
     let dispatches = 0;
-    // test-lint-allow vacuous-universal: iterates a fixed literal list of three providers.
     for (const [index, provider] of (
       ["anthropic-messages", "openai-responses", "google-generate-content"] as const
     ).entries()) {

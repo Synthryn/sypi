@@ -34,14 +34,14 @@ it("builds, opens and steps through 10,000 events within the budget", async () =
   const { entities } = mounted.client.get();
   const built = performance.now();
   expect(timelineOf(entities, "s1")).toHaveLength(10_000);
-  // oxlint-disable-next-line test-quality/no-wall-clock-assertion -- latency benchmark: .perf files run only by hand, never in CI
+  // test-lint-allow no-wall-clock-assertion: latency benchmark: .perf files run only by hand, never in CI
   expect(performance.now() - built).toBeLessThan(150);
 
   const started = performance.now();
   await mounted.open();
   const opened = performance.now() - started;
   expect(mounted.flat()).toContain("10000 of 10000");
-  // oxlint-disable-next-line test-quality/no-wall-clock-assertion -- latency benchmark: .perf files run only by hand, never in CI
+  // test-lint-allow no-wall-clock-assertion: latency benchmark: .perf files run only by hand, never in CI
   expect(opened).toBeLessThan(400);
 
   const steps: number[] = [];
@@ -53,14 +53,13 @@ it("builds, opens and steps through 10,000 events within the budget", async () =
   }
   expect(mounted.flat()).toContain("21 of 10000");
   // The first steps pay for warming up; a typical step is a few dozen milliseconds.
-  // oxlint-disable-next-line test-quality/no-wall-clock-assertion -- latency benchmark: .perf files run only by hand, never in CI
   expect(steps.toSorted((a, b) => a - b)[10]).toBeLessThan(80);
-  // oxlint-disable-next-line test-quality/no-wall-clock-assertion -- latency benchmark: .perf files run only by hand, never in CI
+  // test-lint-allow no-wall-clock-assertion: latency benchmark: .perf files run only by hand, never in CI
   expect(Math.max(...steps)).toBeLessThan(250);
 
   const jump = performance.now();
   await mounted.keys("{End}");
   expect(mounted.flat()).toContain("10000 of 10000");
-  // oxlint-disable-next-line test-quality/no-wall-clock-assertion -- latency benchmark: .perf files run only by hand, never in CI
+  // test-lint-allow no-wall-clock-assertion: latency benchmark: .perf files run only by hand, never in CI
   expect(performance.now() - jump).toBeLessThan(200);
 });

@@ -69,12 +69,12 @@ void test("blocks real AST findings and ignores a parent warning policy flag", (
 });
 
 void test("preserves near misses, established observations, and justified contracts", (t) => {
-  for (const suffix of [".test.mjs", ".native-test.ts", ".native-test.mjs"]) {
+  for (const suffix of [".test.mjs", ".test.tsx", ".native-test.ts", ".native-test.mjs"]) {
     const result = run([fixture(t, "negative", suffix)]);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /1 files, 0 findings/);
   }
-  for (const suffix of [".test.mjs", ".native-test.ts", ".native-test.mjs"]) {
+  for (const suffix of [".test.mjs", ".test.tsx", ".native-test.ts", ".native-test.mjs"]) {
     const result = run([fixture(t, "positive", suffix)]);
     assert.equal(result.status, 1, result.stderr);
     assert.match(result.stdout, /1 files, 15 findings/);
@@ -410,8 +410,9 @@ const timingCases = {
 await new Promise((done) => setTimeout(done, 10)); // hit
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms)); // hit
 await new Promise((done) => setTimeout(() => done("late"), 5)); // hit
-await delay(20); // hit
-await scheduler.wait(20); // hit
+await delay(20); // hit always
+await scheduler.wait(20); // hit always
+const pause = promisify(setTimeout); await pause(20); // hit always
 await new Promise((done) => setTimeout(done, 0));
 await new Promise((done) => setImmediate(done));
 await new Promise((done, fail) => { setTimeout(fail, 10); emitter.once("end", done); });
@@ -450,16 +451,15 @@ for (const [rule, code] of Object.entries(timingCases)) {
     t.after(() => rmSync(temporary, { recursive: true, force: true }));
     const file = join(temporary, "timing.test.mjs");
     writeFileSync(file, code);
-    const expected = code
-      .split("\n")
-      .flatMap((line, at) => (line.endsWith("// hit") ? [at + 1] : []));
+    const marked = (mark) =>
+      code.split("\n").flatMap((line, at) => (mark.test(line) ? [at + 1] : []));
     const reported = () =>
       [...run([file]).stdout.matchAll(new RegExp(`:(\\d+) test-quality\\(${rule}\\)`, "g"))]
         .map((match) => Number(match[1]))
         .toSorted((a, b) => a - b);
-    assert.deepEqual(reported(), expected);
+    assert.deepEqual(reported(), marked(/\/\/ hit( always)?$/));
     if (rule === "no-timeout-override") return;
     writeFileSync(file, `${code}\nvi.useFakeTimers();`);
-    assert.deepEqual(reported(), []);
+    assert.deepEqual(reported(), marked(/\/\/ hit always$/));
   });
 }

@@ -606,7 +606,6 @@ describe("command approval modes preserve hard gates and independent review", ()
         secret: "opaque-token-value",
       },
     ];
-    // test-lint-allow vacuous-universal: sensitiveForms is a fixed literal list.
     for (const [index, candidate] of sensitiveForms.entries()) {
       const result = await rejected.boundary.execute({
         callId: "curl-secret-" + index,

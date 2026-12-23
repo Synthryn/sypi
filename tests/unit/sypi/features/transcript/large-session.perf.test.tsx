@@ -45,7 +45,6 @@ it("appending to a 10,000-message session at the tail stays fast and keeps follo
   console.log(`transcript 10k append: mean ${mean.toFixed(1)} ms, worst ${worst.toFixed(1)} ms`);
   expect(t.view.frame()).toContain("appended 29");
   expect(t.view.frame()).not.toContain("Jump to live");
-  // oxlint-disable-next-line test-quality/no-wall-clock-assertion -- latency benchmark: .perf files run only by hand, never in CI
   expect(mean).toBeLessThan(100);
 });
 
@@ -73,9 +72,8 @@ it("a 10,000-message session mounts and scrolls within frame budget", async () =
   console.log(
     `transcript 10k: mount+first frame ${mountMs.toFixed(0)} ms, scroll mean ${mean.toFixed(1)} ms`,
   );
-  // oxlint-disable-next-line test-quality/no-wall-clock-assertion -- latency benchmark: .perf files run only by hand, never in CI
+  // test-lint-allow no-wall-clock-assertion: latency benchmark: .perf files run only by hand, never in CI
   expect(mountMs).toBeLessThan(5000);
-  // oxlint-disable-next-line test-quality/no-wall-clock-assertion -- latency benchmark: .perf files run only by hand, never in CI
   expect(mean).toBeLessThan(100);
 });
 
@@ -121,6 +119,6 @@ it("a single assistant turn of 10,000 messages mounts within budget and follows 
   // oxlint-disable-next-line no-console -- the measured frame time is the deliverable
   console.log(`transcript one 10k-message turn: mount+first frame ${mountMs.toFixed(0)} ms`);
   expect(t.view.frame()).toContain("step number 9999");
-  // oxlint-disable-next-line test-quality/no-wall-clock-assertion -- latency benchmark: .perf files run only by hand, never in CI
+  // test-lint-allow no-wall-clock-assertion: latency benchmark: .perf files run only by hand, never in CI
   expect(mountMs).toBeLessThan(5000);
 });

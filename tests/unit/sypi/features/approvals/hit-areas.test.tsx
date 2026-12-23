@@ -41,7 +41,9 @@ describe("approval dock hit areas", () => {
           ["Allow once", "once"],
           ["Deny", "deny"],
         ] as const) {
-          for (const cell of paintedCells(frame, label)) {
+          const cells = paintedCells(frame, label);
+          expect(cells.length).toBeGreaterThan(0);
+          for (const cell of cells) {
             const before = t.control.answers.length;
             await t.view.user.pointer(cell);
             expect(

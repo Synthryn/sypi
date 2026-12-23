@@ -141,6 +141,7 @@ describe.each([45, 100])("settings the shipped plugins declare, at %i columns", 
       }
       expect(save().row).not.toBeNull();
       const words = seen.replace(/\s+/gu, " ");
+      expect(fields.length).toBeGreaterThan(0);
       for (const field of fields) expect(words).toContain(field.label.split(" ")[0]);
     },
   );

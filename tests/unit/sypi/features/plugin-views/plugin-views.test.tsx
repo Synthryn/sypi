@@ -129,6 +129,7 @@ describe("portable plugin views", () => {
     });
     const m = await mount(fake);
     const lines = m.view.frame().split("\n");
+    expect(options).toHaveLength(4);
     for (const { label } of options) expect(lines.some((l) => l.includes(label))).toBe(true);
     expect(lines.find((l) => l.includes("Draft"))).toMatch(/✓|✔/u);
     expect(lines.find((l) => l.includes("Ready"))).not.toMatch(/✓|✔/u);

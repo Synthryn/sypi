@@ -122,7 +122,6 @@ it("notification model keeps exact duplicates and refuses mismatches retained ID
 it("notification model bounds aggregate admission without evicting another profile", () => {
   const bindings = Array.from({ length: 5 }, (_, index) => subscription(`profile-${index}`));
   const model = new NotificationDeliveryModel(bindings);
-  // test-lint-allow vacuous-universal: bindings is Array.from({ length: 5 }).
   for (const [profile, binding] of bindings.entries()) {
     if (profile === 4) break;
     for (let i = 0; i < 16; i++)

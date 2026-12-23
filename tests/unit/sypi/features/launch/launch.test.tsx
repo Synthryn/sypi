@@ -136,6 +136,7 @@ describe("the intro's timeline", () => {
 
   it("grows the mark in steps, never shrinking before the exit", () => {
     const rows = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7].map((p) => look(p, 6).markRows);
+    expect(rows).toHaveLength(7);
     expect(rows.every((value, i) => i === 0 || value >= (rows[i - 1] ?? 0) - 1)).toBe(true);
   });
 });

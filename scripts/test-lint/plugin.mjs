@@ -10,7 +10,7 @@ const equality = new Set([
   "deepStrictEqual",
 ]);
 const functions = new Set(["ArrowFunctionExpression", "FunctionExpression", "FunctionDeclaration"]);
-const testSuffix = /\.(?:native-test|test)\.(?:ts|mjs)$/;
+const testSuffix = /\.(?:native-test|test)\.(?:tsx?|mjs)$/;
 
 function name(node) {
   if (node?.type === "Identifier") return node.name;
@@ -520,7 +520,8 @@ function usesFakeTimers(source) {
 }
 
 const realSleep = rule("no-real-sleep", ({ source, report }) => {
-  if (usesFakeTimers(source)) return {};
+  // Fake clocks replace the global setTimeout only, never node:timers/promises.
+  const faked = usesFakeTimers(source);
   const waits = new Set();
   for (const statement of source.ast.body) {
     if (
@@ -557,7 +558,7 @@ const realSleep = rule("no-real-sleep", ({ source, report }) => {
     NewExpression(node) {
       const executor = node.arguments[0];
       const resolver = executor?.params?.[0]?.name;
-      if (name(node.callee) !== "Promise" || !resolver) return;
+      if (faked || name(node.callee) !== "Promise" || !resolver) return;
       let sleeps = false;
       walk(executor.body, (part) => {
         if (

@@ -89,7 +89,14 @@ if (process.argv[2] === "--node") {
   }
   const result = spawnSync(
     process.execPath,
-    ["--experimental-strip-types", "--test", "--test-concurrency=1", ...files],
+    [
+      "--experimental-strip-types",
+      "--test",
+      "--test-concurrency=1",
+      // A hang guard only: on this Node it caps each whole test file, not just a test.
+      "--test-timeout=300000",
+      ...files,
+    ],
     { cwd: root, stdio: "inherit", env: { ...process.env, ...tmpEnv } },
   );
   process.exit(result.status ?? 1);

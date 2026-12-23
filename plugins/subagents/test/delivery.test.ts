@@ -56,7 +56,7 @@ afterEach(() => {
 
 let count = 0;
 /** A host whose children finish `delay` ms after they start; `starts` records every child.start. */
-function fakeHost(delay = 5, history = "User: hi\nAssistant: hello") {
+function fakeHost(delay = 0, history = "User: hi\nAssistant: hello") {
   const starts: Record<string, unknown>[] = [];
   const reads: Record<string, unknown>[] = [];
   const ends = new Map<string, number>();
@@ -72,7 +72,7 @@ function fakeHost(delay = 5, history = "User: hi\nAssistant: hello") {
           starts.push(call);
           const id = `child-${++count}`;
           const first = ends.size === 0;
-          ends.set(id, Date.now() + (first ? delay : 5));
+          ends.set(id, Date.now() + (first ? delay : 0));
           return snap(id, "running", null);
         }
         case "child.status":
@@ -158,7 +158,7 @@ it("a zero hold window does not wait for a sibling helper still running", async 
     () => false,
     { holdSeconds: 0 },
   );
-  await vi.advanceTimersByTimeAsync(5);
+  await vi.advanceTimersByTimeAsync(0);
   expect(await held).not.toContain("Sibling helpers");
 });
 

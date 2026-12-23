@@ -91,7 +91,9 @@ describe("approving a setting change the agent proposed", () => {
         "30",
       ])
         expect(frame).toContain(text);
-      for (const label of Object.values(SETTING_CHANGE_CHOICES)) expect(frame).toContain(label);
+      const choices = Object.values(SETTING_CHANGE_CHOICES);
+      expect(choices.length).toBeGreaterThan(0);
+      for (const label of choices) expect(frame).toContain(label);
       expect(t.settings.get(timeout())).toBe(0);
       expect(t.answers).toEqual([]);
     } finally {

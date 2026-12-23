@@ -408,7 +408,6 @@ it("closed stdio does not shorten owned-group termination grace", async () => {
     expect((await session.exited).code).toBe(0);
     const result = await session.completed;
     expect(result.cleanup.status).toBe("complete");
-    // oxlint-disable-next-line test-quality/no-wall-clock-assertion -- lower bound on the real grace, on the clock the runner uses; load only widens it
     expect(sent.get("SIGKILL")).toBeGreaterThanOrEqual((sent.get("SIGTERM") ?? Infinity) + 300);
   } finally {
     await session.stop();
