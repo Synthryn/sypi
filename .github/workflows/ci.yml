@@ -265,6 +265,14 @@ jobs:
             node scripts/unit-selection.mjs --full "$EVENT_NAME to $REF runs the full suite" \
               --output "$RUNNER_TEMP/unit-selection.json" --github-output "$GITHUB_OUTPUT"
           fi
+      # sandbox.test.ts skips without bubblewrap; ubuntu-24.04 blocks unprivileged user namespaces
+      # through AppArmor. The probe fails the job instead of letting the tests skip.
+      - name: allow the command sandbox
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes bubblewrap
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc --unshare-net true
       # Every Vitest file under tests and plugins (the client under its own config), with the lease-heavy
       # update suites in their own one-worker lane; see scripts/test-unit.mjs.
       # A fixed pool: load-based sizing would read the host-wide load (this
