@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   PluginEffectLedger,
   type EffectOccurrenceInput,
@@ -9,6 +9,14 @@ import {
   type SessionControlPorts,
 } from "../../../../packages/runtime/src/plugins/session-control.ts";
 import type { PluginHostEffectSpec } from "../../../../packages/protocol/src/plugin-host-contract.ts";
+
+// The ledger's deadline timer is real while its clock is fixed: fake it so a stall cannot expire.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const identity = { runtimeId: "runtime", historyId: "history", sessionId: "s1" };
 

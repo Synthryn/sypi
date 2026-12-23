@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { PluginHostEffectSpec } from "../../../../packages/protocol/src/plugin-host-contract.ts";
 import {
   EffectRefusal,
@@ -212,6 +212,8 @@ const input = (requested: string[]): EffectOccurrenceInput =>
   }) as unknown as EffectOccurrenceInput;
 
 it("admits nested calls only to a package that declared and was granted the capability", async () => {
+  // The clock stands still, so a stall cannot spend the effect budgets.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   const backend = new NestedToolBackend();
   const release = exposeToolSurface("run-1", surface());
   backend.bindCall("op-1", "p", undefined);
@@ -249,6 +251,7 @@ it("admits nested calls only to a package that declared and was granted the capa
       }),
     ).toThrow(new EffectRefusal("not-authorized"));
   } finally {
+    vi.useRealTimers();
     release();
   }
 });

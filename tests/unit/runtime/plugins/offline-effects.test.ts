@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import {
   PluginEffectLedger,
   type EffectOccurrenceInput,
@@ -41,6 +41,9 @@ const request: PluginHostEffectSpec = {
 };
 
 it("offline mode refuses a plugin's network request before it is approved, and online mode lets it through", async () => {
+  // The ledger clock is fixed, so its deadline timer must be too.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
   const sent: PluginHostEffectSpec[] = [];
   const asked: PluginHostEffectSpec[] = [];
   const ledger = new PluginEffectLedger(

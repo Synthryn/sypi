@@ -47,7 +47,8 @@ it("a hook that did not opt in never sees tool results and the input keeps its o
   const out = await transformRequestMessages(admitted, "r", messages, undefined, [
     { id: "7.0", text: "KEY123" },
   ]);
-  expect(JSON.stringify(seen)).not.toContain("KEY123 ");
+  // The result's piece id would be in the input if results were passed under any key.
+  expect(JSON.stringify(seen)).not.toContain('"7.0"');
   expect(seen[0] && "results" in seen[0]).toBe(false);
   expect(out.messages).toEqual(messages);
 });

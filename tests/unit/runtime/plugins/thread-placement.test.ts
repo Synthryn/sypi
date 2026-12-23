@@ -174,9 +174,10 @@ it("a busy loop is killed while the runtime keeps running", async () => {
   await line(/spinning:(1)/);
   let ticks = 0;
   const timer = setInterval(() => ticks++, 10);
-  const result = await session.stop();
+  // Counted while the plugin spins: a runtime blocked by it would never tick.
+  await until(() => ticks > 3);
   clearInterval(timer);
-  expect(ticks).toBeGreaterThan(3);
+  const result = await session.stop();
   expect(result.cleanup).toMatchObject({ status: "complete", signalSent: "SIGKILL" });
 });
 
@@ -384,6 +385,8 @@ it("a plugin exiting by itself lets its children handle SIGTERM before they are 
     `${spawnTrapping(onSigterm)} process.stdin.on("end", () => process.exit(0)).resume();`,
   );
   await line(/(ready)/);
+  // The child exits once its handler ran; with the clock held, the grace cannot end first.
+  holdClock();
   session.closeInput();
   expect((await session.completed).cleanup.status).toBe("complete");
   expect(existsSync(marker)).toBe(true);
