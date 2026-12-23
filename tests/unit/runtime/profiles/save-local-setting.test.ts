@@ -64,4 +64,5 @@ it("a setting the profile cannot hold is refused and saves nothing", () => {
   expect(profiles.saveLocalSetting("p", "hostUnattended", { mode: "anything" }).status).toBe(
     "invalid",
   );
+  expect(profiles.listKnownSavedProfiles()[0]?.sections.pluginConfiguration).toBeUndefined();
 });

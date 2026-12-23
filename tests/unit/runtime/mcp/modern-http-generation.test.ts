@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
@@ -94,6 +94,14 @@ function message(init: RequestInit) {
 function listed(tools: readonly ControlValue[], nextCursor?: string): ControlObject {
   return { resultType: "complete", tools, ...(nextCursor === undefined ? {} : { nextCursor }) };
 }
+
+// The transport's 1 s lifetime is a real deadline that a loaded machine can outlast.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 it("captures discovery and paginated schemas, excludes only invalid headers, and projects factory headers", async () => {
   const calls: string[] = [];

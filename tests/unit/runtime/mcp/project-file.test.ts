@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, relative } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { readMcpProjectFile } from "../../../../packages/runtime/src/mcp/project-file.ts";
 
@@ -39,8 +39,9 @@ it("shows a bare command name as the absolute program it resolves to, and reject
     missing: { command: "no-such-tool" },
     relative: { command: "./tool" },
   });
-  // A relative entry on the PATH is never searched.
-  const read = readMcpProjectFile(root, {}, none, `relative-dir:${bin}`);
+  // A relative entry on the PATH is never searched, even when it holds the program and comes first.
+  const shadow = relative(process.cwd(), workspace({}).bin);
+  const read = readMcpProjectFile(root, {}, none, [shadow, bin].join(delimiter));
   const by = (id: string) => read.entries.find((entry) => entry.candidate.id === id)?.candidate;
   expect(by("bare")).toMatchObject({ state: "pending", resolvedCommand: join(bin, "tool") });
   expect(by("missing")).toMatchObject({

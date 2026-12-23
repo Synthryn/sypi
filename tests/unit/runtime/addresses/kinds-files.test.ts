@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, afterAll } from "vitest";
+import { describe, expect, it, afterAll, onTestFinished } from "vitest";
 import { JobManager } from "../../../../packages/runtime/src/commands/jobs.ts";
 import { createAddressRuntime } from "../../../../packages/runtime/src/addresses/index.ts";
 import { createArtifactStore } from "../../../../packages/runtime/src/addresses/kinds-runtime.ts";
@@ -190,12 +190,7 @@ describe("@jobs streams and stdin", () => {
       },
     });
     if (started === undefined) throw new Error("job did not start");
-    await jobs.wait({
-      sessionKey: "key-1",
-      jobIds: [started.jobId],
-      timeoutMs: 10_000,
-      until: "all",
-    });
+    await until(() => jobs.get("key-1", started.jobId)?.status !== "running");
     const run = makeRun();
     const out = await runtime.read(run, `@jobs/${started.jobId}/streams/stdout`);
     const err = await runtime.read(run, `@jobs/${started.jobId}/streams/stderr`);
@@ -283,12 +278,13 @@ describe("@jobs streams and stdin", () => {
       interactive: true,
       command: {
         executable: realpathSync("/bin/sh"),
-        argv: ["-c", "cat; sleep 5"],
+        argv: ["-c", "cat; sleep 600"],
         cwd: state,
         env: {},
       },
     });
     if (job === undefined) throw new Error("job did not start");
+    onTestFinished(() => void jobs.cancel("key-1", job.jobId));
     const run = makeRun({ writes: true });
     await until(() => jobs.acceptsInput("key-1", job.jobId));
     const eof = { path: `${job.jobId}/eof` };
@@ -302,7 +298,6 @@ describe("@jobs streams and stdin", () => {
     expect(await runtime.complete(run, "jobs", `${job.jobId}/`)).not.toContainEqual(
       expect.objectContaining(eof),
     );
-    jobs.cancel("key-1", job.jobId);
   });
 
   it("does not list eof for a package job that cannot close input", async () => {

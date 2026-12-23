@@ -124,11 +124,13 @@ describe("@out as a scratch folder", () => {
   });
 
   it("searches a glob across folders and a container with every file", async () => {
-    await runtime.write(run, "@out/docs/a.md", "needle a", "create");
-    await runtime.write(run, "@out/docs/deep/b.md", "needle b", "create");
-    await runtime.write(run, "@out/c.md", "needle c", "create");
+    const own = makeRun({ sessionKey: "glob" });
+    await runtime.write(own, "@out/notes/day1/log.md", "one", "create");
+    await runtime.write(own, "@out/docs/a.md", "needle a", "create");
+    await runtime.write(own, "@out/docs/deep/b.md", "needle b", "create");
+    await runtime.write(own, "@out/c.md", "needle c", "create");
     const names = async (token: string) =>
-      (await runtime.entries(run, token))?.entries.map((entry) => entry.address).sort();
+      (await runtime.entries(own, token))?.entries.map((entry) => entry.address).sort();
     expect(await names("@out/**/*.md")).toEqual([
       "@out/c.md",
       "@out/docs/a.md",
@@ -187,11 +189,13 @@ describe("@out stays inside the session's folder", () => {
   });
 
   it("is invisible to another session", async () => {
+    const own = makeRun({ sessionKey: "owner" });
+    await runtime.write(own, "@out/safe/ok.txt", "fine", "create");
     const other = makeRun({ sessionKey: "someone-else" });
     await expect(runtime.read(other, "@out/safe/ok.txt")).rejects.toThrow(/nothing saved/u);
     expect(await runtime.read(other, "@out")).not.toContain("safe");
     await runtime.write(other, "@out/safe/ok.txt", "theirs", "create");
-    expect(await runtime.read(run, "@out/safe/ok.txt")).toBe("fine");
+    expect(await runtime.read(own, "@out/safe/ok.txt")).toBe("fine");
   });
 });
 

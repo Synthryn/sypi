@@ -203,6 +203,7 @@ describe("@settings write", () => {
   const writing = makeRun({ writes: true, settingsWrites: true });
 
   it("puts the exact key and value to the person and reports what they chose", async () => {
+    asked.length = 0;
     verdict = { outcome: "session" };
     expect(await router.write(writing, "@settings/ask.timeoutSeconds", " 30 ", "create")).toContain(
       "until SyPi restarts",
