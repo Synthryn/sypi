@@ -40,18 +40,6 @@ function reply(id: string, text: string): Response {
   );
 }
 
-async function bounded<T>(promise: Promise<T>, name: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  // IPC needs a platform-clock watchdog; fake timers cannot drive socket delivery.
-  try {
-    const timeout = Promise.withResolvers<never>();
-    timer = setTimeout(() => timeout.reject(new Error(`${name} did not complete`)), 5_000);
-    return await Promise.race([promise, timeout.promise]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 it("keeps old work on its recorded profile and admits the next selection while it runs", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-continuity-"));
   const stateDirectory = join(temporary, "state");
@@ -137,7 +125,7 @@ it("keeps old work on its recorded profile and admits the next selection while i
       }),
     );
     void pending.catch(() => undefined);
-    await bounded(started.promise, "original provider request");
+    await started.promise;
     const savedSource = await peer.loadDraft(sourceId);
     await peer.selectProviderBinding(sourceId, "credential-b", "model-b");
     await peer.setAppearanceTheme(sourceId, "light");
@@ -195,11 +183,11 @@ it("keeps old work on its recorded profile and admits the next selection while i
     await peer.selectProviderBinding(copyId, "credential-a", "model-a");
     assert.equal(await peer.discardDraft(copyId), true);
     held.resolve();
-    expect(parseRpcEnvelope(await bounded(pending, "original submission"))).toMatchObject({
+    expect(parseRpcEnvelope(await pending)).toMatchObject({
       kind: "response",
       result: { status: "admitted" },
     });
-    expect(await bounded(terminal.promise, "original terminal")).toMatchObject({
+    expect(await terminal.promise).toMatchObject({
       submissionId: "original-a",
       status: "completed",
       text: "Answer a.",
@@ -215,7 +203,7 @@ it("keeps old work on its recorded profile and admits the next selection while i
     ]);
     // Admission must retain copy B even though the UI now selects source A.
     expect(queued).toMatchObject({ kind: "response", result: { status: "admitted" } });
-    expect(await bounded(queuedTerminal.promise, "queued terminal")).toMatchObject({
+    expect(await queuedTerminal.promise).toMatchObject({
       submissionId: "queued-b",
       status: "completed",
       text: "Answer b.",

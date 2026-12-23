@@ -1,5 +1,6 @@
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { caller, fixture, gate } from "./child-work.fixture.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const chosen = { credentialReference: "chosen-account", modelReference: "chosen-model" };
 const alternate = { credentialReference: "alt-account", modelReference: "alt-model" };
@@ -68,7 +69,7 @@ test("a retarget to a binding the child already ran on is refused and leaves no 
   try {
     const first = await f.children.start(f.start("one"), caller, () => {});
     const run = first.child.execution.runId;
-    await vi.waitFor(() => expect(tried).toEqual(["role-model"]));
+    await eventually(() => expect(tried).toEqual(["role-model"]));
     expect(f.children.retargetable(run)?.current.modelReference).toBe("role-model");
     expect(() =>
       f.children.retarget(

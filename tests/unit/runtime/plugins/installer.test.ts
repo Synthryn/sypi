@@ -182,7 +182,7 @@ it("immutable staging reuses identical bytes and rejects duplicate paths beside 
     expect(lstatSync(join(directory, "plugin-manifest.json")).mode & 0o222).toBe(0);
     expect(lstatSync(directory).mode & 0o7777).toBe(0o500);
     expect(lstatSync(join(directory, "worker")).mode & 0o7777).toBe(0o500);
-    expect(spawnSync(join(directory, "worker"), [], { timeout: 2000 }).status).toBe(0);
+    expect(spawnSync(join(directory, "worker"), []).status).toBe(0);
     chmodSync(join(directory, "worker"), 0o400);
     expect(() => stageLocalArtifact(valid)).toThrow("immutable staged package differs");
     chmodSync(join(directory, "worker"), 0o500);

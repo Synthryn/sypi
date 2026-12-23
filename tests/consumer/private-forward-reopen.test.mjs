@@ -211,7 +211,6 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
     ]) {
       execFileSync("tar", ["-xzf", archive, "-C", prefix], {
         stdio: "pipe",
-        timeout: 30_000,
       });
       assert.ok(existsSync(join(prefix, "package/package.json")));
       assert.ok(existsSync(join(prefix, "package/dist/packages/runtime/src/main.js")));

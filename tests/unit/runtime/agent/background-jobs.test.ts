@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import type { ActivityEvent } from "../../../../packages/protocol/src/event-contract.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
@@ -28,6 +28,7 @@ import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts
 import { todoSessionKey, TodoStore } from "../../../../packages/runtime/src/tools/todo.ts";
 import { JobManager, type JobLimits } from "../../../../packages/runtime/src/commands/jobs.ts";
 import { configureRunTools, RunTools } from "../../../../packages/runtime/src/agent/run-tools.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const node = realpathSync(process.execPath);
 const identity = { runtimeId: "runtime-jobs", historyId: "history-jobs", sessionId: "s1" };
@@ -577,9 +578,7 @@ it("moves a foreground command still running after the threshold to the backgrou
       });
       expect(tools.jobs.list(sessionKey)[0]?.status).toBe("running");
       writeFileSync(join(workspace, "release"), "");
-      await vi.waitFor(() => expect(tools.jobs.list(sessionKey)[0]?.status).toBe("exited"), {
-        timeout: 10_000,
-      });
+      await eventually(() => expect(tools.jobs.list(sessionKey)[0]?.status).toBe("exited"));
       const [job] = tools.jobs.list(sessionKey);
       expect(job?.exitCode).toBe(0);
       expect(job?.tail).toContain("part-one");

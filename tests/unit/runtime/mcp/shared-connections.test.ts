@@ -10,6 +10,7 @@ import {
   McpSettingsStore,
   resolveEffectiveMcpSettings,
 } from "../../../../packages/runtime/src/mcp/settings.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const fixture = fileURLToPath(new URL("../../../fixtures/mcp-revisions.mjs", import.meta.url));
 
@@ -127,7 +128,7 @@ it("revocation stops the profile's stdio process even while another client holds
     await connect(second, "a");
     await connect(first, "b");
     first.stopStdio("a");
-    await vi.waitFor(() => expect(f.stopped).toEqual([expect.stringMatching(/^a:/)]));
+    await eventually(() => expect(f.stopped).toEqual([expect.stringMatching(/^a:/)]));
     expect(first.status("a")[0]?.status).toBe("disconnected");
     expect(first.status("b")[0]?.status).toBe("connected");
     // Each holder's next message starts it again, once between them.
@@ -184,7 +185,7 @@ it("the last release stops the process after the idle window, and a reopen befor
     await third.disconnect("a", "server");
     vi.advanceTimersByTime(60_000);
     vi.useRealTimers();
-    await vi.waitFor(() => expect(f.stopped).toHaveLength(1), { timeout: 3000 });
+    await eventually(() => expect(f.stopped).toHaveLength(1));
     await connect(third, "a");
     expect(f.launches).toHaveLength(2);
   } finally {

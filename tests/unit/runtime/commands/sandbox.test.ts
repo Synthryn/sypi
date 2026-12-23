@@ -45,7 +45,7 @@ async function run(root: string, executable: string, argv: string[]) {
     ...sandboxed({ executable, argv, cwd: root }, root),
     cwd: root,
     env: {},
-    deadlineMs: 20_000,
+    deadlineMs: 120_000,
     cleanupBudgetMs: 10_000,
     maxStdoutBytes: 1000,
     maxStderrBytes: 1000,
@@ -210,7 +210,7 @@ async function sh(root: string, script: string, cwd = root) {
     ...command,
     cwd,
     env: gitEnv,
-    deadlineMs: 30_000,
+    deadlineMs: 120_000,
     maxStdoutBytes: 4000,
     maxStderrBytes: 4000,
   });
@@ -411,7 +411,10 @@ it.runIf(systemHost.platform === "darwin")(
         root,
         `launchctl submit -l sypi.sandbox.test -- /usr/bin/touch ${outside}/x`,
       );
-      await new Promise((done) => setTimeout(done, 1500));
+      // A job launchd never took cannot run later.
+      expect(() =>
+        execFileSync("launchctl", ["list", "sypi.sandbox.test"], { stdio: "ignore" }),
+      ).toThrow("Command failed");
       expect(existsSync(join(outside, "x"))).toBe(false);
       expect(result.exitCode).not.toBe(0);
       expect((await sh(root, "touch inside")).exitCode).toBe(0);

@@ -68,22 +68,17 @@ function regularFileBytes(roots) {
   return files;
 }
 
-function runDamagedApplication(script, args, { cwd, env }) {
+function runDamagedApplication(script, args, { cwd, env, testEnded }) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [script, ...args], {
       cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],
+      // The test's own limit ends a client that never exits.
+      signal: testEnded,
     });
     let stdout = "";
     let stderr = "";
-    let timedOut = false;
-    let killTimer;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGTERM");
-      killTimer = setTimeout(() => child.kill("SIGKILL"), 1_000);
-    }, 15_000);
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
@@ -92,24 +87,12 @@ function runDamagedApplication(script, args, { cwd, env }) {
     child.stderr.on("data", (chunk) => {
       stderr += chunk;
     });
-    child.once("error", (error) => {
-      clearTimeout(timer);
-      clearTimeout(killTimer);
-      reject(error);
-    });
-    child.once("close", (code, signal) => {
-      clearTimeout(timer);
-      clearTimeout(killTimer);
-      if (timedOut) {
-        reject(new Error(`damaged application exceeded 15000 ms; signal=${signal}`));
-      } else {
-        resolve({ code, signal, stdout, stderr });
-      }
-    });
+    child.once("error", reject);
+    child.once("close", (code, signal) => resolve({ code, signal, stdout, stderr }));
   });
 }
 
-void test(CASE_NAME, { timeout: 120_000 }, async () => {
+void test(CASE_NAME, { timeout: 120_000 }, async (t) => {
   assert.equal(process.version, "v22.23.2", "run with the prepared Node 22.23.2 executable");
   const archive = requiredArchive();
   const temporary = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-missing-native-")));
@@ -149,7 +132,6 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
     for (const prefix of [intactPrefix, damagedPrefix]) {
       execFileSync("tar", ["-xzf", archive, "-C", prefix], {
         stdio: "pipe",
-        timeout: 30_000,
       });
       assert.ok(existsSync(join(prefix, "package/dist/apps/sypi/src/main.js")));
     }
@@ -278,6 +260,7 @@ void test(CASE_NAME, { timeout: 120_000 }, async () => {
           TMPDIR: tempDirectory,
           XDG_CONFIG_HOME: join(homeDirectory, ".config"),
         },
+        testEnded: t.signal,
       },
     );
     assert.notEqual(attempt.code, 0, "the client must refuse startup without its native asset");

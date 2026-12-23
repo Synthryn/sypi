@@ -74,7 +74,6 @@ it("pins DNS for successive HTTPS requests while retaining Host and verified TLS
         await fetch(endpoint, {
           method: "POST",
           body: "second",
-          signal: AbortSignal.timeout(60_000),
         })
       ).text(),
     ).toBe("pinned");

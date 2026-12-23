@@ -142,7 +142,8 @@ class Wire implements CurrentMcpTransport {
     else this.#queue.push(frame);
   }
   sentWhere(predicate: (message: RpcEnvelope) => boolean, from = 0): Promise<RpcEnvelope> {
-    const { promise, resolve } = Promise.withResolvers<RpcEnvelope>();
+    let resolve!: (message: RpcEnvelope) => void;
+    const promise = new Promise<RpcEnvelope>((done) => (resolve = done));
     const look = () => {
       const found = this.sent.slice(from).find(predicate);
       if (!found) return;
@@ -244,9 +245,10 @@ it("the time a person takes to answer is not the server's delay, but plain silen
       createMcpClientHandlers("p", server, services({ roots: "on" }, []).value),
       60,
     );
-    const refused = expect(silent.catalogue.refresh()).rejects.toThrow("timed out");
-    await vi.advanceTimersByTimeAsync(60);
-    await refused;
+    await Promise.all([
+      expect(silent.catalogue.refresh()).rejects.toThrow("timed out"),
+      vi.advanceTimersByTimeAsync(60),
+    ]);
   } finally {
     vi.useRealTimers();
     vi.restoreAllMocks();

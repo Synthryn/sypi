@@ -18,6 +18,7 @@ import { createArtifactStore } from "../../../../packages/runtime/src/addresses/
 import { AgentInbox } from "../../../../packages/runtime/src/addresses/kinds-session.ts";
 import { createSkillFiles } from "../../../../packages/runtime/src/addresses/skill-files.ts";
 import type { AddressRun } from "../../../../packages/runtime/src/addresses/types.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const temporaryRoots: string[] = [];
 afterAll(() => {
@@ -81,9 +82,7 @@ const makeRun = (overrides: Partial<AddressRun> = {}): AddressRun => ({
 });
 
 // Real child processes feed these jobs, so there is no clock to fake: poll the condition itself.
-const until = async (met: () => boolean): Promise<void> => {
-  while (!met()) await new Promise((accept) => setTimeout(accept, 10));
-};
+const until = (met: () => boolean) => eventually(() => expect(met()).toBe(true));
 
 describe("@skills files", () => {
   const skill = mkdtempSync(join(tmpdir(), "skill-"));

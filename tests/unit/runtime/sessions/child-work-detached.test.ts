@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import type { ChildExecutionOutcome } from "../../../../packages/runtime/src/sessions/child-work.ts";
 import { aborted, caller, fixture, gate, laterTurn, response } from "./child-work.fixture.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const done: ChildExecutionOutcome = { outcome: "completed", text: "done", retirement: "quiescent" };
 const interrupted: ChildExecutionOutcome = {
@@ -111,7 +112,7 @@ test("detached workers are off by default and capped by subagents.maxDetached", 
     });
   } finally {
     release.resolve();
-    await vi.waitFor(() => expect(delivered).toBe(1));
+    await eventually(() => expect(delivered).toBe(1));
     await one.close();
   }
 });
@@ -155,7 +156,7 @@ test("a message reaches a running worker, from the turn that started it or a lat
     );
   } finally {
     release.resolve();
-    await vi.waitFor(() => expect(delivered).toBe(1));
+    await eventually(() => expect(delivered).toBe(1));
     await f.close();
   }
 });
@@ -273,7 +274,7 @@ test("an awaited revive ends with its caller's turn and is not delivered again; 
     expect(delivered).toEqual([]);
     const next = await laterTurn(f);
     // The awaited child runs in its own family, so wait until it is revivable again.
-    await vi.waitFor(() =>
+    await eventually(() =>
       f.children.revive(
         {
           kind: "child.revive",
@@ -285,7 +286,7 @@ test("an awaited revive ends with its caller's turn and is not delivered again; 
         () => {},
       ),
     );
-    await vi.waitFor(() => expect(delivered).toHaveLength(1));
+    await eventually(() => expect(delivered).toHaveLength(1));
   } finally {
     await f.close();
   }
@@ -304,7 +305,7 @@ test("closing stops awaited and detached children at once and records them inter
   try {
     const worker = await f.children.start(detached(f), caller, () => {});
     const awaited = await f.children.start(f.start("awaited"), caller, () => {});
-    await vi.waitFor(() => expect(running).toBe(2));
+    await eventually(() => expect(running).toBe(2));
     // A budget far past the test timeout: returning at all shows quitting did not wait it out.
     await f.children.stopAll(3_600_000);
     const stored = await f.journal.children.read(f.parent.execution.runId);
@@ -335,7 +336,7 @@ test("children that ignore their stop share one budget and are recovered as unkn
     const workers = [];
     for (const key of ["a", "b", "c"])
       workers.push(await f.children.start(detached(f, key), caller, () => {}));
-    await vi.waitFor(() => expect(running).toBe(3));
+    await eventually(() => expect(running).toBe(3));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const stopped = vi.fn<() => void>();
     const closing = f.children.stopAll(300).then(stopped);

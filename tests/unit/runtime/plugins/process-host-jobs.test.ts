@@ -7,6 +7,7 @@ import { expect, it } from "vitest";
 import type { PluginHostScope } from "../../../../packages/protocol/src/plugin-host-contract.ts";
 import { PluginHostReservationModel } from "../../../../packages/runtime/src/plugins/host-reservations.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const fixture = fileURLToPath(
   new URL("../../../fixtures/protocol-peer/live-peer.mjs", import.meta.url),
@@ -65,7 +66,7 @@ it("a package's job reports reach the host between calls, a stop reaches the pac
       output: "password [redacted]",
     });
     host.notifyJobStop("t1");
-    await expect.poll(() => reports.length).toBe(2);
+    await eventually(() => expect(reports.length).toBe(2));
     expect(reports).toEqual([
       ["instance-0", "t1", { append: "output\n" }],
       ["instance-0", "t1", { status: "cancelled", append: "stopped\n" }],

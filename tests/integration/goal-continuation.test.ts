@@ -295,7 +295,6 @@ async function harness(script: Script, tokensPerRequest: number | undefined, sta
       client,
       "runtime.session.terminal",
       (notice) => object(notice.params)["submissionId"] === submissionId,
-      30_000,
     );
     const admitted = await rpc("client.session.submit", {
       sequenceId: submissionId,
@@ -371,7 +370,7 @@ it("a goal with a budget runs past the per-message limit and stops when the budg
 /** The execution of the turn in flight, from the progress the runtime streams while it runs. */
 async function stopWhenHeld(run: Awaited<ReturnType<typeof harness>>, at: number) {
   const hold = run.holdRequest(at);
-  const progress = notification(run.client, "runtime.session.progress", () => true, 30_000);
+  const progress = notification(run.client, "runtime.session.progress");
   const sent = await run.send("Begin the goal.");
   await hold.seen;
   const { identity, execution } = object((await progress).params);
@@ -427,7 +426,7 @@ it("the agent's goal-complete call ends the goal and the turn", async () => {
     10_000,
   );
   await run.goal("Tidy the notes --budget 900k");
-  const pending = notification(run.client, "runtime.plugin.approval.pending", () => true, 30_000);
+  const pending = notification(run.client, "runtime.plugin.approval.pending");
   const sent = await run.send("Begin the goal.");
   const approval = parsePluginApproval((await pending).params);
   await run.peer.decidePluginApproval(approval, "allow-once");

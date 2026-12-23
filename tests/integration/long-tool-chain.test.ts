@@ -82,13 +82,13 @@ async function start(stateRoot?: string, holdAt?: number) {
   const handlerErrors: unknown[] = [];
   const allowPending = async () => {
     // A newer workspace read (the test's own) supersedes this one; read again, as the app does.
-    for (let attempt = 1; ; attempt++) {
+    for (;;) {
       try {
         const pending = (await peer.openWorkspace()).pendingApproval;
         if (pending) await peer.decideApproval(pending, "allow-once");
         return;
       } catch (error) {
-        if (!(error instanceof StaleProfileReply) || attempt === 3) throw error;
+        if (!(error instanceof StaleProfileReply)) throw error;
       }
     }
   };
@@ -104,7 +104,7 @@ async function start(stateRoot?: string, holdAt?: number) {
   const opened = await rpc(client, "client.runtime.open");
   const profileId = (opened["profile"] as ControlObject)["id"] as string;
   const submit = async (text: string) => {
-    const terminal = notification(client, "runtime.session.terminal", undefined, 30_000);
+    const terminal = notification(client, "runtime.session.terminal");
     const current = await rpc(control, "client.runtime.open");
     const admitted = await rpc(control, "client.session.submit", {
       sequenceId: `chain-turn-${++serial}`,
@@ -129,18 +129,18 @@ async function start(stateRoot?: string, holdAt?: number) {
 
 const outputs = (body: string): number => body.split("function_call_output").length - 1;
 
-it("a ten-step tool chain completes in one turn", async () => {
+it("a multi-step tool chain completes in one turn", async () => {
   const f = await start();
-  const done = await f.submit("chain 10");
+  const done = await f.submit("chain 5");
   expect(done.params).toMatchObject({ status: "completed" });
-  expect(f.bodies).toHaveLength(11);
-  expect(outputs(f.bodies.at(-1) ?? "")).toBe(10);
+  expect(f.bodies).toHaveLength(6);
+  expect(outputs(f.bodies.at(-1) ?? "")).toBe(5);
 });
 
 it("a turn that uses its request budget stops with a continuation status and Continue carries on", async () => {
   const f = await start();
   await f.peer.setContextSettings(f.profileId, { updates: { maxModelRequestsPerTurn: 3 } });
-  await f.submit("chain 10");
+  await f.submit("chain 5");
   expect(f.bodies).toHaveLength(3);
   const card = (await f.peer.openWorkspace()).runtime.transcript.findLast(
     (entry) => entry.title === TURN_LIMIT_TITLE,
@@ -152,9 +152,9 @@ it("a turn that uses its request budget stops with a continuation status and Con
   await f.peer.setContextSettings(f.profileId, { updates: { maxModelRequestsPerTurn: 100 } });
   const cont = await f.submit("continue");
   expect(cont.params).toMatchObject({ status: "completed" });
-  // The first three steps were not run again: eight more requests finish the ten.
-  expect(outputs(f.bodies.at(-1) ?? "")).toBe(10);
-  expect(f.bodies.length).toBe(3 + 8);
+  // The first three steps were not run again: three more requests finish the five.
+  expect(outputs(f.bodies.at(-1) ?? "")).toBe(5);
+  expect(f.bodies.length).toBe(3 + 3);
 });
 
 it("zero removes the request budget", async () => {

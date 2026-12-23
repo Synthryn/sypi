@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi, afterAll } from "vitest";
+import { expect, it, afterAll } from "vitest";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../packages/protocol/src/session-catalog.ts";
@@ -19,6 +19,7 @@ import {
 } from "../fixtures/mockup-provider.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
 import { createMockupState, QUEUED_PROMPT } from "../fixtures/mockup-state.ts";
+import { eventually } from "../helpers/eventually.ts";
 
 const temporaryRoots: string[] = [];
 afterAll(() => {
@@ -232,7 +233,7 @@ it("restarts into a suspended queued message, two running jobs and a profile nam
       if (event.kind === "job.updated" && event.status === "exited") ended.add(event.jobId ?? "");
     });
     await scheduleMockupLive(0);
-    await vi.waitFor(() => expect(ended.size).toBe(3), { timeout: 10_000 });
+    await eventually(() => expect(ended.size).toBe(3));
   } finally {
     await client.close();
     await app.close();

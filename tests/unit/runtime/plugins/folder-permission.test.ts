@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import {
   createFolderPermission,
   type FolderPermissionRequest,
@@ -13,6 +13,7 @@ import {
   selector,
 } from "../../../../packages/runtime/src/plugins/runtime-authority.ts";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const manifest = parseManifest(
   JSON.parse(
@@ -135,7 +136,7 @@ it("a question closed unanswered stores nothing and the next look asks again, on
     // Closed without an answer, as when its window closes.
     asked[0]?.settle(undefined);
     // The plugin stays held back, and the next look asks again.
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(folders.awaits(v1, b, "profile")).toBe(true);
       expect(asked).toHaveLength(2);
     });
@@ -153,7 +154,7 @@ it("a refusal is tied to the plugin version: another version kept to A asks B af
     folders.awaits(v1, b, "profile");
     expect(asked).toHaveLength(1);
     asked[0]?.settle("deny");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(folders.status(v1, b, "profile")).toEqual({ folder: a, refused: true }),
     );
     expect(folders.awaits(v1, b, "profile")).toBe(true);
@@ -172,7 +173,7 @@ it("an allow whose every-folder grant is revoked later lets the plugin start wit
     await keep(v1);
     folders.awaits(v1, b, "profile");
     asked[0]?.settle("allow");
-    await vi.waitFor(async () => expect(await grantsInB()).not.toEqual([]));
+    await eventually(async () => expect(await grantsInB()).not.toEqual([]));
     await revokeInB();
     expect(await grantsInB()).toEqual([]);
     // Nothing holds it back: it starts and its calls are refused as any revoked plugin's are.

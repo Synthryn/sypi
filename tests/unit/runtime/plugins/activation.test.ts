@@ -196,7 +196,7 @@ it("ready graph commits once and recovery preserves its selected generation", as
     const selected = await activateLocalGraph(reopened, f.input());
     // Crash after commit, before acknowledge.
     writeFileSync(f.artifactPath, "source no longer usable");
-    const dead = spawnSync(process.execPath, ["--eval", ""], { timeout: 2000 });
+    const dead = spawnSync(process.execPath, ["--eval", ""]);
     expect(dead.status).toBe(0);
     const receipts = join(f.options.stateDirectory, "plugin-install-receipts");
     const receiptFile = readdirSync(receipts).find((name) => name.endsWith(".json"));

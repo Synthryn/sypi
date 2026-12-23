@@ -28,7 +28,8 @@ it("stops a command that goes silent", async () => {
   // The idle timer runs on the fake clock, so starting Node takes none of the silent second.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
-    const { promise: output, resolve: wrote } = Promise.withResolvers<void>();
+    let wrote!: () => void;
+    const output = new Promise<void>((resolve) => (wrote = resolve));
     const silent = runOwnedCommand({
       ...base,
       argv: ["-e", "console.log('hi'); setInterval(() => {}, 1000)"],
@@ -63,10 +64,9 @@ it("does not stop a command that keeps writing", async () => {
     });
     // Five gaps just short of the limit: far longer than it in all, never longer in one.
     for (let line = 0; line < 5; line++) {
-      const output = Promise.withResolvers<void>();
-      wrote = output.resolve;
+      const output = new Promise<void>((resolve) => (wrote = resolve));
       send("go\n");
-      await output.promise;
+      await output;
       vi.advanceTimersByTime(999);
     }
     vi.useRealTimers();

@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { ProviderModelInfo } from "../../../../../packages/runtime/src/providers/_shared/model-info.ts";
 import {
   createModelCatalogs,
@@ -11,6 +11,7 @@ import {
 } from "../../../../../packages/runtime/src/providers/_catalogs/index.ts";
 import type { CatalogBucket } from "../../../../../packages/runtime/src/providers/_catalogs/entry.ts";
 import { findModel } from "../../../../../packages/runtime/src/providers/_catalogs/match.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const fixture = (name: string) =>
   readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), "utf8");
@@ -316,7 +317,7 @@ describe("cache", () => {
       // A resolve starts a refresh unless one is running or the last failed within five minutes,
       // so moving the clock past that and seeing the count rise proves the last one ended.
       const settle = async (calls: number) =>
-        vi.waitFor(async () => {
+        eventually(async () => {
           clock.t += 6 * MINUTE;
           await c.resolve(request);
           expect(rec.calls.length).toBeGreaterThan(calls);
@@ -351,7 +352,7 @@ describe("cache", () => {
     await c.resolve(request);
     clock.t = 25 * HOUR;
     await c.resolve(request);
-    await vi.waitFor(() => expect(rec.calls).toHaveLength(6));
+    await eventually(() => expect(rec.calls).toHaveLength(6));
     // Exactly one fresh and one revalidating request per catalog, each carrying only these headers.
     const seen = rec.calls
       .map((call) => ({

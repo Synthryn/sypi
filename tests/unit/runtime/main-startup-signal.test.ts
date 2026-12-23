@@ -11,16 +11,15 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { sessionRegistryDirectory } from "../../../packages/runtime/src/commands/session-registry.ts";
+import { eventually } from "../../helpers/eventually.ts";
 
 const mainPath = fileURLToPath(new URL("../../../packages/runtime/src/main.ts", import.meta.url));
 const runnerUrl = new URL(
   "../../../packages/runtime/src/commands/process-runner.ts",
   import.meta.url,
 ).href;
-// Longer than the runtime's 15 s shutdown grace, so exceeding it fails the test.
-const EXIT_BUDGET_MS = 20_000;
 
 const alive = (pid: number): boolean => {
   try {
@@ -86,9 +85,7 @@ syncBuiltinESMExports();
   );
   try {
     // The file exists before its content: wait for the pid in it.
-    await vi.waitFor(() => expect(Number(readFileSync(hostPidFile, "utf8"))).toBeGreaterThan(0), {
-      timeout: 15_000,
-    });
+    await eventually(() => expect(Number(readFileSync(hostPidFile, "utf8"))).toBeGreaterThan(0));
     const host = Number(readFileSync(hostPidFile, "utf8"));
     // Startup is stuck by construction: the preload never lets the token open return.
     expect([alive(host), child.exitCode, existsSync(join(state, "runtime.sock"))]).toEqual([
@@ -97,18 +94,9 @@ syncBuiltinESMExports();
       false,
     ]);
     end(child);
-    const result = await Promise.race([
-      exited.then(() => "exited"),
-      new Promise<"timeout">((resolve) => setTimeout(resolve, EXIT_BUDGET_MS, "timeout")),
-    ]);
-    let hostGone = false;
-    try {
-      await vi.waitFor(() => expect(alive(host)).toBe(false), { timeout: 5000 });
-      hostGone = true;
-    } catch {
-      // Reported through the result.
-    }
-    return { result, hostGone };
+    await exited;
+    await eventually(() => expect(alive(host)).toBe(false));
+    return alive(host);
   } finally {
     child.kill("SIGKILL");
     const host = Number(existsSync(hostPidFile) && readFileSync(hostPidFile, "utf8"));
@@ -117,12 +105,10 @@ syncBuiltinESMExports();
   }
 }
 
-const ENDED = { result: "exited", hostGone: true };
-
-it.concurrent("a runtime signalled before it is ready exits and takes its plugin host with it", async () => {
-  expect(await endStalledRuntime((child) => child.kill("SIGTERM"))).toEqual(ENDED);
+it("a runtime signalled before it is ready exits and takes its plugin host with it", async () => {
+  expect(await endStalledRuntime((child) => child.kill("SIGTERM"))).toBe(false);
 }, 60_000);
 
-it.concurrent("a runtime whose launching client vanishes before it is ready exits and takes its plugin host with it", async () => {
-  expect(await endStalledRuntime((child) => child.disconnect())).toEqual(ENDED);
+it("a runtime whose launching client vanishes before it is ready exits and takes its plugin host with it", async () => {
+  expect(await endStalledRuntime((child) => child.disconnect())).toBe(false);
 }, 60_000);

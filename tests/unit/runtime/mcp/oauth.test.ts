@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { McpCredentials } from "../../../../packages/runtime/src/mcp/credentials.ts";
 import { McpOAuth } from "../../../../packages/runtime/src/mcp/oauth.ts";
 import { startFakeOAuth, type FakeOAuthOptions } from "./oauth-fixture.ts";
@@ -10,6 +10,7 @@ import {
   parseMcpServerSetting,
   type McpServerSetting,
 } from "../../../../packages/runtime/src/mcp/settings.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 type Remote = McpServerSetting & {
   readonly transport: Extract<McpServerSetting["transport"], { readonly kind: "remote" }>;
@@ -60,7 +61,7 @@ async function approve(url: string): Promise<string> {
 }
 
 async function signedIn(h: Harness): Promise<void> {
-  const challenge = await h.service.begin("p", h.server, AbortSignal.timeout(10_000));
+  const challenge = await h.service.begin("p", h.server, new AbortController().signal);
   const callback = await approve(challenge.url);
   await h.service.complete("p", h.server, callback);
 }
@@ -68,12 +69,12 @@ async function signedIn(h: Harness): Promise<void> {
 const bearer = (h: Harness): string | undefined =>
   h.credentials.read("p", h.server)?.authentication.headers["authorization"];
 
-const until = (check: () => boolean) => vi.waitFor(() => expect(check()).toBe(true));
+const until = (check: () => boolean) => eventually(() => expect(check()).toBe(true));
 
 describe("MCP OAuth", () => {
   it("discovers from the 401 challenge, registers, and finishes through the loopback redirect", async () => {
     const h = await setup();
-    const challenge = await h.service.begin("p", h.server, AbortSignal.timeout(10_000));
+    const challenge = await h.service.begin("p", h.server, new AbortController().signal);
     const url = new URL(challenge.url);
     expect(challenge.authorizationOrigin).toBe(h.fake.origin);
     expect(challenge.callbackListening).toBe(true);
@@ -114,7 +115,7 @@ describe("MCP OAuth", () => {
 
   it("finishes from a pasted redirect address or code, and refuses a foreign state", async () => {
     const h = await setup();
-    const challenge = await h.service.begin("p", h.server, AbortSignal.timeout(10_000));
+    const challenge = await h.service.begin("p", h.server, new AbortController().signal);
     const callback = new URL(await approve(challenge.url));
     const forged = new URL(callback.href);
     forged.searchParams.set("state", "someone-else");
@@ -127,7 +128,7 @@ describe("MCP OAuth", () => {
     expect(h.service.status("p", h.server).pending).toBeUndefined();
     // A second attempt starts over: the code was single use.
     await expect(h.service.complete("p", h.server, callback.href)).rejects.toThrow("expired");
-    const again = await h.service.begin("p", h.server, AbortSignal.timeout(10_000));
+    const again = await h.service.begin("p", h.server, new AbortController().signal);
     const code = new URL(await approve(again.url)).searchParams.get("code") ?? "";
     await h.service.complete("p", h.server, code);
     expect(bearer(h)).toBeDefined();
@@ -138,7 +139,7 @@ describe("MCP OAuth", () => {
     await signedIn(h);
     const verifier = h.fake.tokenRequests[0]?.get("code_verifier") ?? "";
     const challenge = new URL(
-      (await h.service.begin("p", h.server, AbortSignal.timeout(10_000))).url,
+      (await h.service.begin("p", h.server, new AbortController().signal)).url,
     ).searchParams.get("code_challenge");
     expect(challenge).not.toBe(createHash("sha256").update(verifier).digest("base64url"));
     expect(verifier.length).toBeGreaterThanOrEqual(43);
@@ -148,18 +149,18 @@ describe("MCP OAuth", () => {
     const h = await setup({ expiresIn: 120 });
     await signedIn(h);
     const first = bearer(h);
-    await h.service.ensureFresh("p", h.server, AbortSignal.timeout(10_000));
+    await h.service.ensureFresh("p", h.server, new AbortController().signal);
     expect(bearer(h)).toBe(first);
     expect(h.fake.tokenRequests).toHaveLength(1);
     h.advance(90_000);
-    await h.service.ensureFresh("p", h.server, AbortSignal.timeout(10_000));
+    await h.service.ensureFresh("p", h.server, new AbortController().signal);
     expect(bearer(h)).not.toBe(first);
     const refresh = h.fake.tokenRequests[1];
     expect(refresh?.get("grant_type")).toBe("refresh_token");
     expect(refresh?.get("resource")).toBe(h.fake.mcpUrl);
     expect(h.service.status("p", h.server).state).toBe("signed-in");
     h.advance(90_000);
-    await h.service.ensureFresh("p", h.server, AbortSignal.timeout(10_000));
+    await h.service.ensureFresh("p", h.server, new AbortController().signal);
     expect(h.fake.tokenRequests).toHaveLength(3);
   });
 
@@ -168,7 +169,7 @@ describe("MCP OAuth", () => {
     await signedIn(h);
     h.fake.setRefreshing("reject");
     h.advance(200_000);
-    await h.service.ensureFresh("p", h.server, AbortSignal.timeout(10_000));
+    await h.service.ensureFresh("p", h.server, new AbortController().signal);
     expect(h.service.status("p", h.server)).toMatchObject({
       state: "expired",
       account: "ada@example.com",
@@ -182,7 +183,7 @@ describe("MCP OAuth", () => {
     const h = await setup();
     await signedIn(h);
     const access = bearer(h)?.replace("Bearer ", "");
-    await h.service.signOut("p", h.server, AbortSignal.timeout(10_000));
+    await h.service.signOut("p", h.server, new AbortController().signal);
     expect(h.fake.revocations.map((form) => form.get("token_type_hint"))).toEqual([
       "refresh_token",
       "access_token",
@@ -194,7 +195,7 @@ describe("MCP OAuth", () => {
 
   it("uses a configured client id and scopes when the server cannot register clients", async () => {
     const h = await setup({ registration: false }, { clientId: "preset", scopes: ["mail.read"] });
-    const challenge = await h.service.begin("p", h.server, AbortSignal.timeout(10_000));
+    const challenge = await h.service.begin("p", h.server, new AbortController().signal);
     const url = new URL(challenge.url);
     expect(url.searchParams.get("client_id")).toBe("preset");
     expect(url.searchParams.get("scope")).toBe("mail.read");
@@ -203,7 +204,7 @@ describe("MCP OAuth", () => {
 
   it("says what is missing when there is no client registration and no configured id", async () => {
     const h = await setup({ registration: false });
-    await expect(h.service.begin("p", h.server, AbortSignal.timeout(10_000))).rejects.toThrow(
+    await expect(h.service.begin("p", h.server, new AbortController().signal)).rejects.toThrow(
       "no dynamic client registration",
     );
     expect(h.service.status("p", h.server).pending).toBeUndefined();
@@ -211,7 +212,7 @@ describe("MCP OAuth", () => {
 
   it("refuses an authorization server that does not offer S256", async () => {
     const h = await setup({ pkce: ["plain"] });
-    await expect(h.service.begin("p", h.server, AbortSignal.timeout(10_000))).rejects.toThrow(
+    await expect(h.service.begin("p", h.server, new AbortController().signal)).rejects.toThrow(
       "PKCE",
     );
   });

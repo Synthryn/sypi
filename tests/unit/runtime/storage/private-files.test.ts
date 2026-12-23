@@ -174,8 +174,6 @@ it("private JSON refuses FIFO state without blocking regular reads", () => {
     const fifo = join(path, "fifo.json");
     writeFileSync(regular, '{"revision":1}\n', { mode: 0o600 });
     const fixture = spawnSync("/usr/bin/mkfifo", ["-m", "600", fifo], {
-      timeout: 2000,
-      killSignal: "SIGKILL",
       maxBuffer: 16 * 1024,
       encoding: "utf8",
     });
@@ -202,7 +200,7 @@ assert.deepEqual(readPrivateJson(regular, 1024), { revision: 1 });
 process.stdout.write("private FIFO refused\\n");
 `,
       ],
-      { timeout: 2000, killSignal: "SIGKILL", maxBuffer: 16 * 1024, encoding: "utf8" },
+      { maxBuffer: 16 * 1024, encoding: "utf8" },
     );
     expect(reader.error).toBeUndefined();
     expect(reader.signal).toBeNull();
@@ -218,7 +216,7 @@ it("reconciles a dead publisher lock without replaying publication and refuses l
   const file = join(path, "published.json");
   const lock = `${file}.lock`;
   try {
-    const child = spawnSync(process.execPath, ["--eval", ""], { timeout: 2000 });
+    const child = spawnSync(process.execPath, ["--eval", ""]);
     expect(child.status).toBe(0);
     expect(() => process.kill(child.pid, 0)).toThrow(/ESRCH/u);
     writePrivateJsonAtomic(file, { committed: true }, 1024);
@@ -324,7 +322,7 @@ it("a file swapped after listing is refused when read, never followed", () => {
 });
 
 const deadPid = (): number => {
-  const child = spawnSync(process.execPath, ["--eval", ""], { timeout: 2000 });
+  const child = spawnSync(process.execPath, ["--eval", ""]);
   expect(child.status).toBe(0);
   return child.pid;
 };

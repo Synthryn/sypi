@@ -375,7 +375,7 @@ it("TLS verification cannot be disabled by the environment and accepts a configu
           "-addext",
           "subjectAltName=DNS:pinned-destination.test",
         ],
-        { stdio: "ignore", timeout: 10000 },
+        { stdio: "ignore" },
       );
       return { key: readFileSync(key), cert: readFileSync(cert) };
     },

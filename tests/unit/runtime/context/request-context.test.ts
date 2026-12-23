@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { configureRecover } from "../../../../packages/runtime/src/agent/recover.ts";
 import {
   connectPrivateLocalService,
@@ -518,10 +518,16 @@ function singleRoundReceipt(format: Format, submissionId: string) {
   };
 }
 
-it.each(["responses", "messages", "generate-content"] as const)(
-  "%s instructions and prior conversation reach admitted provider requests",
-  async (format) => {
-    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-request-context-"));
+describe.each(["responses", "messages", "generate-content"] as const)("%s", (format) => {
+  let temporary: string;
+  let first: Awaited<ReturnType<typeof askFirstQuestion>>;
+  // The first question and its restart are what both scenarios start from, not what they check.
+  beforeEach(async () => {
+    temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-request-context-"));
+    first = await askFirstQuestion(format, temporary);
+  });
+
+  it("instructions and prior conversation reach admitted provider requests", async () => {
     const expectedInputs = {
       responses: [
         { role: "user", content: "first question" },
@@ -592,7 +598,7 @@ it.each(["responses", "messages", "generate-content"] as const)(
     } satisfies Record<Format, readonly ControlValue[]>;
 
     try {
-      const { options, requests, identity, profileId } = await askFirstQuestion(format, temporary);
+      const { options, requests, identity, profileId } = first;
       let reopenedApplication: PrivateRuntimeApplication | undefined;
       let reopenedClient: PrivateLocalConnection | undefined;
       try {
@@ -719,15 +725,11 @@ it.each(["responses", "messages", "generate-content"] as const)(
     } finally {
       rmSync(temporary, { recursive: true, force: true });
     }
-  },
-);
+  });
 
-it.each(["responses", "messages", "generate-content"] as const)(
-  "%s history is refused to a changed account and continues with the original one",
-  async (format) => {
-    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-request-binding-"));
+  it("history is refused to a changed account and continues with the original one", async () => {
     try {
-      const { options, requests, identity } = await askFirstQuestion(format, temporary);
+      const { options, requests, identity } = first;
       let mismatchApplication: PrivateRuntimeApplication | undefined;
       let mismatchClient: PrivateLocalConnection | undefined;
       let recoveryApplication: PrivateRuntimeApplication | undefined;
@@ -822,22 +824,27 @@ it.each(["responses", "messages", "generate-content"] as const)(
     } finally {
       rmSync(temporary, { recursive: true, force: true });
     }
-  },
-);
+  });
+});
 
-it("legacy context refuses continuation without recording effects", async () => {
-  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-legacy-context-"));
-  try {
-    const legacyStateDirectory = join(temporary, "legacy", "state");
-    const legacyWorkspaceDirectory = join(temporary, "legacy", "workspace");
+describe("legacy context", () => {
+  let temporary: string;
+  let legacyStateDirectory: string;
+  let legacyWorkspaceDirectory: string;
+  let legacyRequests: CapturedRequest[];
+  let legacyProvider: PrivateRuntimeProvider;
+  let legacyIdentity: EventHistoryIdentity;
+  // Saving the old session is what the scenario starts from.
+  beforeEach(async () => {
+    temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-legacy-context-"));
+    legacyStateDirectory = join(temporary, "legacy", "state");
+    legacyWorkspaceDirectory = join(temporary, "legacy", "workspace");
     mkdirSync(legacyStateDirectory, { recursive: true, mode: 0o700 });
     mkdirSync(legacyWorkspaceDirectory, { recursive: true, mode: 0o700 });
-    const legacyRequests: CapturedRequest[] = [];
-    const legacyProvider = providerFor("responses", "legacy-account", legacyRequests);
+    legacyRequests = [];
+    legacyProvider = providerFor("responses", "legacy-account", legacyRequests);
     let legacyApplication: PrivateRuntimeApplication | undefined;
     let legacyClient: PrivateLocalConnection | undefined;
-    let legacyReopenedApplication: PrivateRuntimeApplication | undefined;
-    let legacyReopenedClient: PrivateLocalConnection | undefined;
     try {
       legacyApplication = await startPrivateRuntimeApplication({
         stateDirectory: legacyStateDirectory,
@@ -846,12 +853,12 @@ it("legacy context refuses continuation without recording effects", async () => 
       });
       legacyClient = await connect(legacyApplication);
       const beforeLegacySubmission = object(await rpc(legacyClient, "client.runtime.open", {}));
-      const legacyProfileId = object(beforeLegacySubmission["profile"])["id"];
-      if (typeof legacyProfileId !== "string") throw new Error("legacy profile id was missing");
+      const profileId = object(beforeLegacySubmission["profile"])["id"];
+      if (typeof profileId !== "string") throw new Error("legacy profile id was missing");
       // A session saved before sessions had homes carries its profile's id as its own.
-      const legacyIdentity = {
+      legacyIdentity = {
         ...historyIdentity(beforeLegacySubmission),
-        sessionId: legacyProfileId,
+        sessionId: profileId,
       };
       await close(legacyClient, legacyApplication);
       legacyClient = undefined;
@@ -866,7 +873,7 @@ it("legacy context refuses continuation without recording effects", async () => 
             clientId: "private-user",
             submissionId: "legacy-display-only",
           },
-          payload: { profileId: legacyProfileId, message: { text: "old user message" } },
+          payload: { profileId: profileId, message: { text: "old user message" } },
         });
       } finally {
         await journal.close();
@@ -876,19 +883,27 @@ it("legacy context refuses continuation without recording effects", async () => 
         stateDirectory: legacyStateDirectory,
         workspaceDirectory: legacyWorkspaceDirectory,
       });
-      expect(
-        views.saveSessionView({
-          identity: legacyIdentity,
-          clientId: "private-user",
-          submissionId: "legacy-display-only",
-          profileId: legacyProfileId,
-          sequence: legacySubmission.sequence,
-          status: "completed",
-          text: "old display-only answer",
-          journal: legacySubmission.submission,
-        }),
-      ).toBe("saved");
+      const view = views.saveSessionView({
+        identity: legacyIdentity,
+        clientId: "private-user",
+        submissionId: "legacy-display-only",
+        profileId: profileId,
+        sequence: legacySubmission.sequence,
+        status: "completed",
+        text: "old display-only answer",
+        journal: legacySubmission.submission,
+      });
+      if (view !== "saved") throw new Error(`legacy view was not saved: ${view}`);
+    } finally {
+      await close(legacyClient, legacyApplication);
+    }
+  });
+  afterEach(() => rmSync(temporary, { recursive: true, force: true }));
 
+  it("refuses continuation without recording effects", async () => {
+    let legacyReopenedApplication: PrivateRuntimeApplication | undefined;
+    let legacyReopenedClient: PrivateLocalConnection | undefined;
+    try {
       legacyReopenedApplication = await startPrivateRuntimeApplication({
         stateDirectory: legacyStateDirectory,
         workspaceDirectory: legacyWorkspaceDirectory,
@@ -930,23 +945,27 @@ it("legacy context refuses continuation without recording effects", async () => 
         await reopenedJournal.close();
       }
     } finally {
-      await close(legacyClient, legacyApplication);
       await close(legacyReopenedClient, legacyReopenedApplication);
     }
-  } finally {
-    rmSync(temporary, { recursive: true, force: true });
-  }
+  });
 });
 
-it("oversized saved context refuses continuation without truncation", async () => {
-  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-capacity-context-"));
-  try {
-    const capacityStateDirectory = join(temporary, "capacity", "state");
-    const capacityWorkspaceDirectory = join(temporary, "capacity", "workspace");
+describe("oversized saved context", () => {
+  let temporary: string;
+  let capacityStateDirectory: string;
+  let capacityWorkspaceDirectory: string;
+  let capacityRequests: CapturedRequest[];
+  let capacityProvider: PrivateRuntimeProvider;
+  let capacityIdentity: EventHistoryIdentity;
+  // Storing the oversized history is what the scenario starts from.
+  beforeEach(async () => {
+    temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-capacity-context-"));
+    capacityStateDirectory = join(temporary, "capacity", "state");
+    capacityWorkspaceDirectory = join(temporary, "capacity", "workspace");
     mkdirSync(capacityStateDirectory, { recursive: true, mode: 0o700 });
     mkdirSync(capacityWorkspaceDirectory, { recursive: true, mode: 0o700 });
-    const capacityRequests: CapturedRequest[] = [];
-    const capacityProvider: PrivateRuntimeProvider = {
+    capacityRequests = [];
+    capacityProvider = {
       label: "Synthetic capacity Responses",
       credentialReference: "credential-capacity",
       modelReference: "model-capacity",
@@ -969,8 +988,6 @@ it("oversized saved context refuses continuation without truncation", async () =
     };
     let capacityApplication: PrivateRuntimeApplication | undefined;
     let capacityClient: PrivateLocalConnection | undefined;
-    let capacityReopenedApplication: PrivateRuntimeApplication | undefined;
-    let capacityReopenedClient: PrivateLocalConnection | undefined;
     try {
       capacityApplication = await startPrivateRuntimeApplication({
         stateDirectory: capacityStateDirectory,
@@ -979,17 +996,22 @@ it("oversized saved context refuses continuation without truncation", async () =
       });
       capacityClient = await connect(capacityApplication);
       const capacitySession = object(await rpc(capacityClient, "client.runtime.open", {}));
-      const capacityIdentity = historyIdentity(capacitySession);
+      capacityIdentity = historyIdentity(capacitySession);
       await rpc(capacityClient, "client.session.submit", {
         sequenceId: "capacity-seed",
         payload: { text: "store the original opaque provider context" },
         selectionRevision: capacitySession["selectionRevision"],
       });
-      expect(capacityRequests).toHaveLength(1);
+    } finally {
       await close(capacityClient, capacityApplication);
-      capacityClient = undefined;
-      capacityApplication = undefined;
+    }
+  });
+  afterEach(() => rmSync(temporary, { recursive: true, force: true }));
 
+  it("refuses continuation without truncation", async () => {
+    let capacityReopenedApplication: PrivateRuntimeApplication | undefined;
+    let capacityReopenedClient: PrivateLocalConnection | undefined;
+    try {
       capacityReopenedApplication = await startPrivateRuntimeApplication({
         stateDirectory: capacityStateDirectory,
         workspaceDirectory: capacityWorkspaceDirectory,
@@ -1033,209 +1055,211 @@ it("oversized saved context refuses continuation without truncation", async () =
         await capacityJournal.close();
       }
     } finally {
-      await close(capacityClient, capacityApplication);
       await close(capacityReopenedClient, capacityReopenedApplication);
     }
-  } finally {
-    rmSync(temporary, { recursive: true, force: true });
-  }
+  });
 });
 
-it.each([
+describe.each([
   ["near-limit-allowed", false],
   ["near-limit-refused", true],
-] as const)(
-  "bounds provider and journal intent frames before recording effects: %s",
-  async (name, refuseFollowup) => {
-    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-request-capacity-"));
-    const accountId = "capacity-boundary-account";
-    const model = "capacity-boundary-model";
-    const apiKey = "capacity-boundary-key";
+] as const)("request capacity: %s", (name, refuseFollowup) => {
+  const accountId = "capacity-boundary-account";
+  const model = "capacity-boundary-model";
+  const apiKey = "capacity-boundary-key";
 
-    interface NearLimitBoundary {
-      readonly allowedBody: ControlObject;
-      readonly allowedProviderBytes: number;
-      readonly allowedIntentBytes: number;
-      readonly refusedProviderBytes: number;
-      readonly refusedIntentBytes: number;
-      readonly allowedPayloadLength: number;
-      readonly refusedPayloadLength: number;
-    }
+  interface NearLimitBoundary {
+    readonly allowedBody: ControlObject;
+    readonly allowedProviderBytes: number;
+    readonly allowedIntentBytes: number;
+    readonly refusedProviderBytes: number;
+    readonly refusedIntentBytes: number;
+    readonly allowedPayloadLength: number;
+    readonly refusedPayloadLength: number;
+  }
 
-    const createCapacityProvider = (
-      requests: CapturedRequest[],
-      onRequest: (body: ControlObject, count: number) => Response,
-    ): PrivateRuntimeProvider => ({
-      label: "Synthetic request-capacity Responses",
-      credentialReference: "credential-capacity-boundary",
-      modelReference: "model-capacity-boundary",
-      selection: { accountId, apiKey, model },
-      fetcher: async (input, init) => {
-        if (typeof init?.body !== "string") throw new Error("provider body was not serialized");
-        const body = object(JSON.parse(init.body) as unknown);
-        requests.push({
-          url: input instanceof URL ? input.href : typeof input === "string" ? input : input.url,
-          body,
-        });
-        return onRequest(body, requests.length);
-      },
-    });
-    const makeNearLimitProvider = (
-      requests: CapturedRequest[],
-      boundary: { value?: NearLimitBoundary },
-    ) =>
-      createCapacityProvider(requests, (firstBody, count) => {
-        if (count === 1) {
-          const responseId = "capacity-seed-response";
-          const bodyForPayload = (payload: string): ControlObject => ({
-            ...firstBody,
-            input: [
-              { role: "user", content: "capacity seed" },
-              {
-                id: `${responseId}-opaque`,
-                type: "provider_opaque_input",
-                payload,
-              },
-              { role: "user", content: "capacity probe" },
-              // The first request ended with the per-request context message; later ones end with it too.
-              ...(Array.isArray(firstBody["input"]) ? firstBody["input"].slice(1) : []),
-            ],
-          });
-          const intentForBody = (body: ControlObject): ControlObject => ({
-            kind: "responses-file-turn",
-            phase: "loop-round",
-            accountId,
-            model,
-            body: Object.fromEntries(
-              Object.entries(body).filter(([key]) => key !== "model" && key !== "stream"),
-            ),
-          });
-          const baseBody = bodyForPayload("");
-          const baseIntent = intentForBody(baseBody);
-          const intentOverhead = frameByteLength(baseIntent) - frameByteLength(baseBody);
-          if (intentOverhead <= 16) {
-            throw new Error("provider intent fixture did not exceed provider-frame overhead");
-          }
-          const margin = 16;
-          const allowedPayloadLength =
-            MAX_CONTROL_FRAME_BYTES - frameByteLength(baseIntent) - margin;
-          if (allowedPayloadLength <= 0)
-            throw new Error("near-limit fixture had no payload capacity");
-          const refusedPayloadLength = allowedPayloadLength + margin + 1;
-          const allowedBody = bodyForPayload("x".repeat(allowedPayloadLength));
-          const refusedBody = bodyForPayload("x".repeat(refusedPayloadLength));
-          const allowedIntent = intentForBody(allowedBody);
-          const refusedIntent = intentForBody(refusedBody);
-          const sizes = {
-            allowedBody: frameByteLength(allowedBody),
-            allowedIntent: frameByteLength(allowedIntent),
-            refusedBody: frameByteLength(refusedBody),
-            refusedIntent: frameByteLength(refusedIntent),
-          };
-          if (
-            sizes.allowedBody > MAX_CONTROL_FRAME_BYTES ||
-            sizes.allowedIntent > MAX_CONTROL_FRAME_BYTES ||
-            sizes.refusedBody > MAX_CONTROL_FRAME_BYTES ||
-            sizes.refusedIntent <= MAX_CONTROL_FRAME_BYTES
-          ) {
-            throw new Error("capacity fixture did not isolate journal-intent envelope overhead");
-          }
-          boundary.value = {
-            allowedBody,
-            allowedProviderBytes: sizes.allowedBody,
-            allowedIntentBytes: sizes.allowedIntent,
-            refusedProviderBytes: sizes.refusedBody,
-            refusedIntentBytes: sizes.refusedIntent,
-            allowedPayloadLength,
-            refusedPayloadLength,
-          };
-          return response(
-            responsesOpaqueReply(
-              responseId,
-              "x".repeat(refuseFollowup ? refusedPayloadLength : allowedPayloadLength),
-            ),
-          );
-        }
-        return response(responsesReply("capacity-probe-response", "bounded request accepted"));
+  const createCapacityProvider = (
+    requests: CapturedRequest[],
+    onRequest: (body: ControlObject, count: number) => Response,
+  ): PrivateRuntimeProvider => ({
+    label: "Synthetic request-capacity Responses",
+    credentialReference: "credential-capacity-boundary",
+    modelReference: "model-capacity-boundary",
+    selection: { accountId, apiKey, model },
+    fetcher: async (input, init) => {
+      if (typeof init?.body !== "string") throw new Error("provider body was not serialized");
+      const body = object(JSON.parse(init.body) as unknown);
+      requests.push({
+        url: input instanceof URL ? input.href : typeof input === "string" ? input : input.url,
+        body,
       });
-
-    try {
-      const location = {
-        stateDirectory: join(temporary, "state"),
-        workspaceDirectory: join(temporary, "workspace"),
-      };
-      mkdirSync(location.stateDirectory, { mode: 0o700 });
-      mkdirSync(location.workspaceDirectory, { mode: 0o700 });
-      const requests: CapturedRequest[] = [];
-      const boundary: { value?: NearLimitBoundary } = {};
-      const provider = makeNearLimitProvider(requests, boundary);
-      let application: PrivateRuntimeApplication | undefined;
-      let client: PrivateLocalConnection | undefined;
-      let identity: EventHistoryIdentity | undefined;
-      try {
-        application = await startPrivateRuntimeApplication({
-          ...location,
-          provider,
+      return onRequest(body, requests.length);
+    },
+  });
+  const makeNearLimitProvider = (
+    requests: CapturedRequest[],
+    boundary: { value?: NearLimitBoundary },
+  ) =>
+    createCapacityProvider(requests, (firstBody, count) => {
+      if (count === 1) {
+        const responseId = "capacity-seed-response";
+        const bodyForPayload = (payload: string): ControlObject => ({
+          ...firstBody,
+          input: [
+            { role: "user", content: "capacity seed" },
+            {
+              id: `${responseId}-opaque`,
+              type: "provider_opaque_input",
+              payload,
+            },
+            { role: "user", content: "capacity probe" },
+            // The first request ended with the per-request context message; later ones end with it too.
+            ...(Array.isArray(firstBody["input"]) ? firstBody["input"].slice(1) : []),
+          ],
         });
-        client = await connect(application);
-        const seedSession = object(await rpc(client, "client.runtime.open", {}));
-        identity = historyIdentity(seedSession);
-        await rpc(client, "client.session.submit", {
-          sequenceId: `${name}-seed`,
-          payload: { text: "capacity seed" },
-          selectionRevision: seedSession["selectionRevision"],
+        const intentForBody = (body: ControlObject): ControlObject => ({
+          kind: "responses-file-turn",
+          phase: "loop-round",
+          accountId,
+          model,
+          body: Object.fromEntries(
+            Object.entries(body).filter(([key]) => key !== "model" && key !== "stream"),
+          ),
         });
-        expect(requests).toHaveLength(1);
-        const probeSession = object(await rpc(client, "client.runtime.open", {}));
-        await rpc(client, "client.session.submit", {
-          sequenceId: `${name}-probe`,
-          payload: { text: "capacity probe" },
-          selectionRevision: probeSession["selectionRevision"],
-        });
-        const snapshot = object(await rpc(client, "client.runtime.open", {}));
-        const transcript = snapshot["transcript"];
-        if (!Array.isArray(transcript)) throw new Error("capacity transcript was missing");
-        const lastMessage = object(transcript.at(-1))["content"];
-        expect(requests).toHaveLength(refuseFollowup ? 1 : 2);
-        const actualBody = requests[1]?.body;
-        expect(actualBody).toEqual(refuseFollowup ? undefined : boundary.value?.allowedBody);
-        expect(actualBody === undefined ? undefined : frameByteLength(actualBody)).toBe(
-          refuseFollowup ? undefined : boundary.value?.allowedProviderBytes,
+        const baseBody = bodyForPayload("");
+        const baseIntent = intentForBody(baseBody);
+        const intentOverhead = frameByteLength(baseIntent) - frameByteLength(baseBody);
+        if (intentOverhead <= 16) {
+          throw new Error("provider intent fixture did not exceed provider-frame overhead");
+        }
+        const margin = 16;
+        const allowedPayloadLength = MAX_CONTROL_FRAME_BYTES - frameByteLength(baseIntent) - margin;
+        if (allowedPayloadLength <= 0)
+          throw new Error("near-limit fixture had no payload capacity");
+        const refusedPayloadLength = allowedPayloadLength + margin + 1;
+        const allowedBody = bodyForPayload("x".repeat(allowedPayloadLength));
+        const refusedBody = bodyForPayload("x".repeat(refusedPayloadLength));
+        const allowedIntent = intentForBody(allowedBody);
+        const refusedIntent = intentForBody(refusedBody);
+        const sizes = {
+          allowedBody: frameByteLength(allowedBody),
+          allowedIntent: frameByteLength(allowedIntent),
+          refusedBody: frameByteLength(refusedBody),
+          refusedIntent: frameByteLength(refusedIntent),
+        };
+        if (
+          sizes.allowedBody > MAX_CONTROL_FRAME_BYTES ||
+          sizes.allowedIntent > MAX_CONTROL_FRAME_BYTES ||
+          sizes.refusedBody > MAX_CONTROL_FRAME_BYTES ||
+          sizes.refusedIntent <= MAX_CONTROL_FRAME_BYTES
+        ) {
+          throw new Error("capacity fixture did not isolate journal-intent envelope overhead");
+        }
+        boundary.value = {
+          allowedBody,
+          allowedProviderBytes: sizes.allowedBody,
+          allowedIntentBytes: sizes.allowedIntent,
+          refusedProviderBytes: sizes.refusedBody,
+          refusedIntentBytes: sizes.refusedIntent,
+          allowedPayloadLength,
+          refusedPayloadLength,
+        };
+        return response(
+          responsesOpaqueReply(
+            responseId,
+            "x".repeat(refuseFollowup ? refusedPayloadLength : allowedPayloadLength),
+          ),
         );
-        expect(lastMessage).toContain(
-          refuseFollowup ? "start a new session" : "bounded request accepted",
-        );
-      } finally {
-        await close(client, application);
       }
-      if (!identity || !boundary.value) throw new Error("capacity run omitted its actual fixtures");
-      const seedReceipt = await readJournalSubmission(
-        location.stateDirectory,
-        identity,
-        `${name}-seed`,
-      );
-      expect(seedReceipt?.effects).toMatchObject([
-        { effectId: "__sypi_file_loop_provider_round_1__", outcome: "completed" },
-      ]);
-      const probeReceipt = await readJournalSubmission(
-        location.stateDirectory,
-        identity,
-        `${name}-probe`,
-      );
-      expect(probeReceipt?.effects.map(({ effectId, outcome }) => ({ effectId, outcome }))).toEqual(
-        refuseFollowup
-          ? []
-          : [{ effectId: "__sypi_file_loop_provider_round_1__", outcome: "completed" }],
-      );
-      expect(boundary.value.allowedIntentBytes).toBeLessThanOrEqual(MAX_CONTROL_FRAME_BYTES);
-      expect(boundary.value.refusedProviderBytes).toBeLessThanOrEqual(MAX_CONTROL_FRAME_BYTES);
-      expect(boundary.value.refusedIntentBytes).toBe(MAX_CONTROL_FRAME_BYTES + 1);
-      expect(boundary.value.allowedPayloadLength).toBeGreaterThan(0);
-      expect(boundary.value.refusedPayloadLength).toBeGreaterThan(
-        boundary.value.allowedPayloadLength,
-      );
-    } finally {
-      rmSync(temporary, { recursive: true, force: true });
-    }
-  },
-);
+      return response(responsesReply("capacity-probe-response", "bounded request accepted"));
+    });
+
+  let temporary: string;
+  let location: { stateDirectory: string; workspaceDirectory: string };
+  let requests: CapturedRequest[];
+  let boundary: { value?: NearLimitBoundary };
+  let application: PrivateRuntimeApplication | undefined;
+  let client: PrivateLocalConnection | undefined;
+  let identity: EventHistoryIdentity;
+  // The seed turn stores the near-limit history the probe then has to carry.
+  beforeEach(async () => {
+    temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-request-capacity-"));
+    location = {
+      stateDirectory: join(temporary, "state"),
+      workspaceDirectory: join(temporary, "workspace"),
+    };
+    mkdirSync(location.stateDirectory, { mode: 0o700 });
+    mkdirSync(location.workspaceDirectory, { mode: 0o700 });
+    requests = [];
+    boundary = {};
+    application = await startPrivateRuntimeApplication({
+      ...location,
+      provider: makeNearLimitProvider(requests, boundary),
+    });
+    client = await connect(application);
+    const seedSession = object(await rpc(client, "client.runtime.open", {}));
+    identity = historyIdentity(seedSession);
+    await rpc(client, "client.session.submit", {
+      sequenceId: `${name}-seed`,
+      payload: { text: "capacity seed" },
+      selectionRevision: seedSession["selectionRevision"],
+    });
+  });
+  afterEach(async () => {
+    await close(client, application);
+    rmSync(temporary, { recursive: true, force: true });
+  });
+
+  it("bounds provider and journal intent frames before recording effects", async () => {
+    if (!client) throw new Error("capacity client was not connected");
+    expect(requests).toHaveLength(1);
+    const probeSession = object(await rpc(client, "client.runtime.open", {}));
+    await rpc(client, "client.session.submit", {
+      sequenceId: `${name}-probe`,
+      payload: { text: "capacity probe" },
+      selectionRevision: probeSession["selectionRevision"],
+    });
+    const snapshot = object(await rpc(client, "client.runtime.open", {}));
+    const transcript = snapshot["transcript"];
+    if (!Array.isArray(transcript)) throw new Error("capacity transcript was missing");
+    const lastMessage = object(transcript.at(-1))["content"];
+    expect(requests).toHaveLength(refuseFollowup ? 1 : 2);
+    const actualBody = requests[1]?.body;
+    expect(actualBody).toEqual(refuseFollowup ? undefined : boundary.value?.allowedBody);
+    expect(actualBody === undefined ? undefined : frameByteLength(actualBody)).toBe(
+      refuseFollowup ? undefined : boundary.value?.allowedProviderBytes,
+    );
+    expect(lastMessage).toContain(
+      refuseFollowup ? "start a new session" : "bounded request accepted",
+    );
+    await close(client, application);
+    client = undefined;
+    application = undefined;
+    if (!boundary.value) throw new Error("capacity run omitted its actual fixtures");
+    const seedReceipt = await readJournalSubmission(
+      location.stateDirectory,
+      identity,
+      `${name}-seed`,
+    );
+    expect(seedReceipt?.effects).toMatchObject([
+      { effectId: "__sypi_file_loop_provider_round_1__", outcome: "completed" },
+    ]);
+    const probeReceipt = await readJournalSubmission(
+      location.stateDirectory,
+      identity,
+      `${name}-probe`,
+    );
+    expect(probeReceipt?.effects.map(({ effectId, outcome }) => ({ effectId, outcome }))).toEqual(
+      refuseFollowup
+        ? []
+        : [{ effectId: "__sypi_file_loop_provider_round_1__", outcome: "completed" }],
+    );
+    expect(boundary.value.allowedIntentBytes).toBeLessThanOrEqual(MAX_CONTROL_FRAME_BYTES);
+    expect(boundary.value.refusedProviderBytes).toBeLessThanOrEqual(MAX_CONTROL_FRAME_BYTES);
+    expect(boundary.value.refusedIntentBytes).toBe(MAX_CONTROL_FRAME_BYTES + 1);
+    expect(boundary.value.allowedPayloadLength).toBeGreaterThan(0);
+    expect(boundary.value.refusedPayloadLength).toBeGreaterThan(
+      boundary.value.allowedPayloadLength,
+    );
+  });
+});

@@ -29,7 +29,6 @@ void test(
     try {
       const compiled = spawnSync("rustc", ["--edition=2021", fixture, "-o", executable], {
         encoding: "utf8",
-        timeout: 10000,
         maxBuffer: 1024 * 1024,
       });
       assert.ifError(
@@ -40,7 +39,6 @@ void test(
       assert.equal(compiled.status, 0, compiled.stderr);
       const checked = spawnSync(executable, [corpus], {
         encoding: "utf8",
-        timeout: 2000,
         maxBuffer: 1024 * 1024,
       });
       assert.ifError(checked.error);

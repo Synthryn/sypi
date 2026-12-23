@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
-import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { PrivateNetworkDestinations } from "../../../packages/runtime/src/plugins/backends/destinations.ts";
 import { NetworkRequestBackend } from "../../../packages/runtime/src/plugins/backends/network.ts";
 import { createSafeFetcher } from "../../../packages/runtime/src/plugins/index/safe-fetch.ts";
@@ -25,6 +25,7 @@ import {
   EffectRefusal,
   type EffectBackendContext,
 } from "../../../packages/runtime/src/plugins/effects.ts";
+import { eventually } from "../../helpers/eventually.ts";
 
 const PROXY_VARS = [
   "HTTP_PROXY",
@@ -76,7 +77,7 @@ beforeAll(async () => {
       "-addext",
       "subjectAltName=DNS:provider.test",
     ],
-    { stdio: "ignore", timeout: 10000 },
+    { stdio: "ignore" },
   );
   const pem = readFileSync(cert, "utf8");
   setDefaultCACertificates([...defaults, pem]);
@@ -426,10 +427,10 @@ it("rejects with the abort reason before, during CONNECT and during the body", a
   stallConnect = true;
   const connecting = new AbortController();
   const pending = fetch("https://provider.test:1/", { signal: connecting.signal });
-  await vi.waitFor(() => expect(seen).toHaveLength(1));
+  await eventually(() => expect(seen).toHaveLength(1));
   connecting.abort(reason);
   await expect(pending).rejects.toBe(reason);
-  await vi.waitFor(() => expect(stalledClosed).toBe(true));
+  await eventually(() => expect(stalledClosed).toBe(true));
   stallConnect = false;
 
   onForward = (_request, response) => {

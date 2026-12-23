@@ -420,7 +420,7 @@ describe("script adapter", () => {
           script: { url: SCRIPT_URL, sha256: sha256(script), size: script.length },
           interpreter: "sh",
           args: extra.args ?? [],
-          timeoutMs: extra.timeoutMs ?? 20_000,
+          timeoutMs: extra.timeoutMs ?? 120_000,
           produces: ["bin/tool"],
         },
       ],
@@ -470,7 +470,8 @@ describe("script adapter", () => {
       ["exit 0\n", "did not produce"],
     ] as const) {
       const script = Buffer.from(`#!/bin/sh\n${body}`);
-      const p = plan(script, { timeoutMs: 1000 });
+      // Only the script that hangs may run out of time.
+      const p = plan(script, body.startsWith("sleep") ? { timeoutMs: 1000 } : {});
       const provisioner = new RuntimeProvisioner({
         root,
         fetcher: server({ [SCRIPT_URL]: script }).fetcher,

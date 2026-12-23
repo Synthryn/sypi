@@ -11,6 +11,7 @@ import {
 import { PluginHostReservationModel } from "../../../../packages/runtime/src/plugins/host-reservations.ts";
 import type { PluginHostScope } from "../../../../packages/protocol/src/plugin-host-contract.ts";
 import { PluginEffectLedger } from "../../../../packages/runtime/src/plugins/effects.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const node = realpathSync(process.execPath);
 const fixture = fileURLToPath(
@@ -266,9 +267,7 @@ it("a settled host stops polling at the busy rate and a new call is checked prom
     await host.invoke("settle", scope, handler, "one");
     const spy = vi.spyOn(globalThis, "setTimeout");
     try {
-      await vi.waitFor(() => expect(spy.mock.calls.map(([, ms]) => ms)).toContain(1000), {
-        timeout: 5000,
-      });
+      await eventually(() => expect(spy.mock.calls.map(([, ms]) => ms)).toContain(1000));
       expect(spy.mock.calls.filter(([, ms]) => ms === 50)).toHaveLength(0);
       spy.mockClear();
       await host.invoke("again", scope, handler, "two");

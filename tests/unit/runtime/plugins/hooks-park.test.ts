@@ -4,6 +4,7 @@ import {
   PluginEventPublisher,
   type ObserverConnection,
 } from "../../../../packages/runtime/src/plugins/hooks.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const scope = {
   runtimeId: "runtime",
@@ -73,7 +74,7 @@ it("a stopping worker renewing a kept subscription leaves it parked, so the next
       context: { kind: "operation", scope },
     },
   });
-  await vi.waitFor(() => expect(running.wake).toHaveBeenCalledTimes(1));
+  await eventually(() => expect(running.wake).toHaveBeenCalledTimes(1));
   expect(stopping.seen).toEqual([]);
   expect(running.seen).toEqual([]);
 });

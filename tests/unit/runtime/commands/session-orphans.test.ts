@@ -10,11 +10,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import {
   reapStaleSessions,
   sessionRegistryDirectory,
 } from "../../../../packages/runtime/src/commands/session-registry.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const alive = (pid: number): boolean => {
   try {
@@ -54,11 +55,11 @@ setInterval(() => {}, 1000);
   );
   try {
     // The file exists before its content: wait for the pid in it.
-    await vi.waitFor(() => expect(read(pidFile)).toBeGreaterThan(0), { timeout: 10_000 });
+    await eventually(() => expect(read(pidFile)).toBeGreaterThan(0));
     const plugin = read(pidFile);
     expect(alive(plugin)).toBe(true);
     runtime.kill("SIGKILL");
-    await vi.waitFor(() => expect(alive(plugin)).toBe(false), { timeout: 5000 });
+    await eventually(() => expect(alive(plugin)).toBe(false));
   } finally {
     runtime.kill("SIGKILL");
     rmSync(root, { recursive: true, force: true });
@@ -86,7 +87,7 @@ it("a new runtime reaps a host whose runtime is gone, and leaves one whose runti
   writeFileSync(join(directory, String(owned)), String(process.pid));
   try {
     expect(await reapStaleSessions(directory)).toBe(1);
-    await vi.waitFor(() => expect(alive(orphan)).toBe(false), { timeout: 5000 });
+    await eventually(() => expect(alive(orphan)).toBe(false));
     expect(alive(owned)).toBe(true);
     expect(existsSync(join(directory, String(orphan)))).toBe(false);
     expect(existsSync(join(directory, String(owned)))).toBe(true);
@@ -130,19 +131,17 @@ setInterval(() => {}, 1000);
   );
   const impostor = leader();
   try {
-    await vi.waitFor(() => expect(read(pidFile)).toBeGreaterThan(0), { timeout: 10_000 });
+    await eventually(() => expect(read(pidFile)).toBeGreaterThan(0));
     const job = read(pidFile);
     // The runtime lists the job only after spawning it, so the job can write its pid file first.
-    await vi.waitFor(() => expect(existsSync(join(directory, String(job)))).toBe(true), {
-      timeout: 5000,
-    });
+    await eventually(() => expect(existsSync(join(directory, String(job)))).toBe(true));
     runtime.kill("SIGKILL");
-    await vi.waitFor(() => expect(alive(runtime.pid ?? 0)).toBe(false), { timeout: 5000 });
+    await eventually(() => expect(alive(runtime.pid ?? 0)).toBe(false));
     expect(alive(job)).toBe(true); // nothing watches the runtime: the job outlives it
     // A record whose pid now belongs to an unrelated program names a start time it does not have.
     writeFileSync(join(directory, String(impostor)), `${runtime.pid}\nMon Jan  1 00:00:00 2001`);
     expect(await reapStaleSessions(directory)).toBe(1);
-    await vi.waitFor(() => expect(alive(job)).toBe(false), { timeout: 5000 });
+    await eventually(() => expect(alive(job)).toBe(false));
     expect(alive(impostor)).toBe(true);
   } finally {
     for (const pid of [impostor, runtime.pid ?? 0]) {

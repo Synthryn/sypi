@@ -8,6 +8,7 @@ import type { PluginHostScope } from "../../../../packages/protocol/src/plugin-h
 import type { ChannelFrame } from "../../../../packages/runtime/src/plugins/channels.ts";
 import { PluginHostReservationModel } from "../../../../packages/runtime/src/plugins/host-reservations.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const fixture = fileURLToPath(
   new URL("../../../fixtures/protocol-peer/live-peer.mjs", import.meta.url),
@@ -61,7 +62,7 @@ it("a package's channel frames reach the host and the host's replies reach the p
   try {
     await host.ready;
     await host.invoke("call", scope, handler, "channel");
-    await expect.poll(() => frames.length).toBe(1);
+    await eventually(() => expect(frames.length).toBe(1));
     expect(frames[0]).toEqual({
       jsonrpc: "2.0",
       method: "plugin.channel.inbound",
@@ -83,7 +84,7 @@ it("a package's channel frames reach the host and the host's replies reach the p
         remainingMs: 1000,
       },
     });
-    await expect.poll(() => frames.length).toBe(2);
+    await eventually(() => expect(frames.length).toBe(2));
     expect(frames[1]).toMatchObject({
       method: "plugin.channel.send",
       params: { channelId: "chat", data: "done" },

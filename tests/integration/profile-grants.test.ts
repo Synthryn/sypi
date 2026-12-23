@@ -83,18 +83,9 @@ function notices(connection: PrivateLocalConnection) {
     async next(method: string): Promise<unknown> {
       const items = queued.get(method);
       if (items?.length) return items.shift();
-      const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+      const { promise, resolve } = Promise.withResolvers<unknown>();
       waiting.set(method, resolve);
-      // Socket delivery requires a real-clock watchdog.
-      const timer = setTimeout(() => {
-        waiting.delete(method);
-        reject(new Error(`missing ${method}`));
-      }, 5_000);
-      try {
-        return await promise;
-      } finally {
-        clearTimeout(timer);
-      }
+      return await promise;
     },
     close: unsubscribe,
   };

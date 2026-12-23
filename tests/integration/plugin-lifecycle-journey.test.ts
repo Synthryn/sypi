@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSync } from "tar";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -32,6 +32,7 @@ import {
 } from "../../packages/runtime/src/service/application.ts";
 import { makePluginFixtureWritable } from "../helpers/plugin-activation.ts";
 import { notification, object, result } from "../helpers/service-provider-rpc.ts";
+import { eventually } from "../helpers/eventually.ts";
 
 it("preserves admitted generation and late state through update, profile switch and drained removal", async () => {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-lifecycle-journey-")));
@@ -241,14 +242,7 @@ it("preserves admitted generation and late state through update, profile switch 
     };
     const outcomePath = (invocationId: string) => join(root, `${invocationId}.json`);
     const outcome = async ({ invocationId }: { invocationId: string }) =>
-      object(
-        JSON.parse(
-          await vi.waitFor(() => readFileSync(outcomePath(invocationId), "utf8"), {
-            timeout: 10_000,
-            interval: 25,
-          }),
-        ),
-      );
+      object(JSON.parse(await eventually(() => readFileSync(outcomePath(invocationId), "utf8"))));
     await peer.openWorkspace();
     await peer.selectProfile("p");
     const review = await plugins.reviewPlugin(first.artifactPath, first.sha256);

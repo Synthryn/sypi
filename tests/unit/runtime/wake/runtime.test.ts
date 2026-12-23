@@ -18,6 +18,7 @@ import {
 } from "../../../../packages/runtime/src/service/application.ts";
 import { startWakeHost } from "../../../../packages/runtime/src/wake/host.ts";
 import { openWakeViews } from "../../../../packages/runtime/src/wake/views.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const command = {
   key: { origin: "fixture", packageId: "scheduler", contributionId: "schedule", generation: "g" },
@@ -144,9 +145,6 @@ async function runtimeWithPackage() {
   return { root, session, publish, ran };
 }
 
-const settled = (check: () => boolean) =>
-  vi.waitFor(() => expect(check()).toBe(true), { timeout: 5000 });
-
 it("fires a wake in the runtime with no client attached, then keeps no timer", async () => {
   const { root, session, publish, ran } = await runtimeWithPackage();
   const views = await openWakeViews(session);
@@ -154,7 +152,7 @@ it("fires a wake in the runtime with no client attached, then keeps no timer", a
   const stop = startWakeHost({ views, file });
   // Real platform timer: the point is that it fires with no client socket open.
   publish(Date.now() + 150, "d1");
-  await settled(() => ran.length === 1);
+  await eventually(() => expect(ran.length).toBe(1));
   expect(ran).toEqual([{ text: "fire" }]);
   expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({});
   stop();
@@ -178,7 +176,7 @@ it("fires a wake that was due while the runtime was down, once, after a restart"
   const late: string[] = [];
   const stop = startWakeHost({ views, file, onLate: (id, name) => late.push(`${id}/${name}`) });
   // The package is not heard from yet: the held wake runs as soon as its command is offered.
-  await settled(() => ran.length === 1);
+  await eventually(() => expect(ran.length).toBe(1));
   expect(late).toEqual(["scheduler/schedule"]);
   expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({});
   publish(undefined, "d2");

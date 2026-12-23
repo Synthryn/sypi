@@ -4,6 +4,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { expect, it, vi } from "vitest";
 import { runOwnedCommand } from "../../../../packages/runtime/src/commands/process-runner.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const censusFailure = vi.hoisted(() => ({ enabled: false, queries: 0 }));
 vi.mock("node:child_process", async (importOriginal) => {
@@ -103,5 +104,5 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
     await running;
   }
   const pid = Number(ownedPid);
-  await vi.waitFor(() => expect(() => process.kill(-pid, 0)).toThrow("ESRCH"));
+  await eventually(() => expect(() => process.kill(-pid, 0)).toThrow("ESRCH"));
 }, 6_000);

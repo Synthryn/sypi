@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, vi } from "vitest";
 import {
   attachSession,
   startSession,
@@ -86,90 +86,101 @@ async function drive(
   return seen;
 }
 
-it("streams a prompt to completion, answers approvals, and leaves no runtime behind", async () => {
-  const world = fixture();
-  const session = await start(world);
-  const pid = runtimePid(world.stateDirectory);
-  const run = await session.prompt("Read and update the selected file.");
-  const seen = await drive(session, run, () => "allow");
-  assert.equal(seen.at(-1)?.type, "terminal");
-  const asked = seen.flatMap((event) =>
-    event.type === "approval.requested" && event.approval.kind === "file"
-      ? [`${event.approval.operation}:${event.approval.path}`]
-      : [],
-  );
-  assert.deepEqual(asked, ["read:allowed/notes.txt", "edit:allowed/notes.txt"]);
-  assert.ok(
-    seen.some((event) => event.type === "lifecycle" && event.event.kind === "tool.finished"),
-  );
-  const result = await run.result;
-  assert.equal(result.status, "completed");
-  assert.equal(readFileSync(world.notes, "utf8"), "after approved edit\n");
-
-  // A second client attaches to the same runtime; disposing it leaves the runtime serving.
-  const attached = await attachSession({
-    socketPath: join(world.stateDirectory, "runtime.sock"),
-    credentialPath: join(world.stateDirectory, "runtime-user.token"),
+describe("a started session", () => {
+  let world: ReturnType<typeof fixture>;
+  let session: SypiSession;
+  // Booting a runtime from source is nearly all of a test's time: it is setup, not the behavior.
+  beforeEach(async () => {
+    world = fixture();
+    session = await start(world);
   });
-  await attached.dispose();
-  await attached.dispose();
-  assert.ok(alive(pid));
 
-  await Promise.all([session.dispose(), session.dispose()]);
-  assert.equal(alive(pid), false);
-  assert.equal(existsSync(join(world.stateDirectory, "runtime.sock")), false);
-});
+  it("streams a prompt to completion, answers approvals, and leaves no runtime behind", async () => {
+    const pid = runtimePid(world.stateDirectory);
+    const run = await session.prompt("Read and update the selected file.");
+    const seen = await drive(session, run, () => "allow");
+    assert.equal(seen.at(-1)?.type, "terminal");
+    const asked = seen.flatMap((event) =>
+      event.type === "approval.requested" && event.approval.kind === "file"
+        ? [`${event.approval.operation}:${event.approval.path}`]
+        : [],
+    );
+    assert.deepEqual(asked, ["read:allowed/notes.txt", "edit:allowed/notes.txt"]);
+    assert.ok(
+      seen.some((event) => event.type === "lifecycle" && event.event.kind === "tool.finished"),
+    );
+    const result = await run.result;
+    assert.equal(result.status, "completed");
+    assert.equal(readFileSync(world.notes, "utf8"), "after approved edit\n");
 
-it("a denied approval leaves the file untouched and the run still ends", async () => {
-  const world = fixture();
-  const session = await start(world);
-  const run = await session.prompt("Read and update the selected file.");
-  const seen = await drive(session, run, (event) =>
-    event.approval.kind === "file" && event.approval.operation === "edit" ? "deny" : "allow",
-  );
-  assert.equal(seen.at(-1)?.type, "terminal");
-  assert.ok(
-    seen.some(
-      (event) =>
-        event.type === "lifecycle" &&
-        event.event.kind === "approval.resolved" &&
-        event.event.decision === "denied",
-    ),
-  );
-  assert.equal(readFileSync(world.notes, "utf8"), "before\n");
-  await run.result;
-});
+    // A second client attaches to the same runtime; disposing it leaves the runtime serving.
+    const attached = await attachSession({
+      socketPath: join(world.stateDirectory, "runtime.sock"),
+      credentialPath: join(world.stateDirectory, "runtime-user.token"),
+    });
+    await attached.dispose();
+    await attached.dispose();
+    assert.ok(alive(pid));
 
-it("abort cancels a run waiting on an approval, repeatedly and harmlessly", async () => {
-  const world = fixture();
-  const session = await start(world);
-  const run = await session.prompt("Read and update the selected file.");
-  const seen = await drive(session, run, () => "stop");
-  assert.equal((await run.result).status, "stopped");
-  assert.equal(seen.at(-1)?.type, "terminal");
-  await run.abort();
-  await session.abort();
-  assert.equal(readFileSync(world.notes, "utf8"), "before\n");
-  // The session is reusable after a stopped run.
-  const next = await session.prompt("Read and update the selected file.");
-  await drive(session, next, () => "deny");
-  assert.equal((await next.result).submissionId, next.submissionId);
-});
-
-it("reports misuse of a session as typed errors", async () => {
-  const world = fixture();
-  const session = await start(world);
-  const run = await session.prompt("Read and update the selected file.");
-  await assert.rejects(session.prompt("again"), { code: "run-in-progress" });
-  await assert.rejects(session.answerApproval("nothing", "deny"), {
-    code: "unknown-approval",
+    await Promise.all([session.dispose(), session.dispose()]);
+    assert.equal(alive(pid), false);
+    assert.equal(existsSync(join(world.stateDirectory, "runtime.sock")), false);
   });
-  await drive(session, run, () => "stop");
-  await session.dispose();
-  await assert.rejects(
-    session.prompt("late"),
-    (error) => error instanceof SypiSdkError && error.code === "disposed",
-  );
+
+  it("a denied approval leaves the file untouched and the run still ends", async () => {
+    const run = await session.prompt("Read and update the selected file.");
+    const seen = await drive(session, run, (event) =>
+      event.approval.kind === "file" && event.approval.operation === "edit" ? "deny" : "allow",
+    );
+    assert.equal(seen.at(-1)?.type, "terminal");
+    assert.ok(
+      seen.some(
+        (event) =>
+          event.type === "lifecycle" &&
+          event.event.kind === "approval.resolved" &&
+          event.event.decision === "denied",
+      ),
+    );
+    assert.equal(readFileSync(world.notes, "utf8"), "before\n");
+    await run.result;
+  });
+
+  it("abort cancels a run waiting on an approval, repeatedly and harmlessly", async () => {
+    const run = await session.prompt("Read and update the selected file.");
+    const seen = await drive(session, run, () => "stop");
+    assert.equal((await run.result).status, "stopped");
+    assert.equal(seen.at(-1)?.type, "terminal");
+    await run.abort();
+    await session.abort();
+    assert.equal(readFileSync(world.notes, "utf8"), "before\n");
+    // The session is reusable after a stopped run.
+    const next = await session.prompt("Read and update the selected file.");
+    await drive(session, next, () => "deny");
+    assert.equal((await next.result).submissionId, next.submissionId);
+  });
+
+  it("reports misuse of a session as typed errors", async () => {
+    const run = await session.prompt("Read and update the selected file.");
+    await assert.rejects(session.prompt("again"), { code: "run-in-progress" });
+    await assert.rejects(session.answerApproval("nothing", "deny"), {
+      code: "unknown-approval",
+    });
+    await drive(session, run, () => "stop");
+    await session.dispose();
+    await assert.rejects(
+      session.prompt("late"),
+      (error) => error instanceof SypiSdkError && error.code === "disposed",
+    );
+  });
+
+  it("disposing mid-run rejects the pending result with a typed error", async () => {
+    const run = await session.prompt("Read and update the selected file.");
+    for await (const event of run.events) {
+      if (event.type === "approval.requested") break;
+    }
+    await session.dispose();
+    await assert.rejects(run.result, { code: "disposed" });
+  });
 });
 
 it("reports a runtime it cannot start or reach as typed errors", async () => {
@@ -189,17 +200,6 @@ it("reports a runtime it cannot start or reach as typed errors", async () => {
     }),
     { code: "connection-failed" },
   );
-});
-
-it("disposing mid-run rejects the pending result with a typed error", async () => {
-  const world = fixture();
-  const session = await start(world);
-  const run = await session.prompt("Read and update the selected file.");
-  for await (const event of run.events) {
-    if (event.type === "approval.requested") break;
-  }
-  await session.dispose();
-  await assert.rejects(run.result, { code: "disposed" });
 });
 
 it("stops a runtime that never reports ready", async () => {

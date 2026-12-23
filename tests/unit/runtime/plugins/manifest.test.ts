@@ -511,7 +511,6 @@ it("private manifests disclose pinned dependency impact without executing code",
     const fifoPath = join(fifoRoot, "metadata/fifo.json");
     const fifoCreation = spawnSync("/usr/bin/mkfifo", [fifoPath], {
       encoding: "utf8",
-      timeout: 1_000,
     });
     expect(fifoCreation.error).toBeUndefined();
     expect(fifoCreation.status).toBe(0);

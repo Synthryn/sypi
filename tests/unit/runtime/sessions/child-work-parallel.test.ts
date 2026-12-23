@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import type { ChildExecutionOutcome } from "../../../../packages/runtime/src/sessions/child-work.ts";
 import { DEFAULT_CHILD_DELEGATION } from "../../../../packages/runtime/src/service/application/child-delegation-policy.ts";
 import { aborted, caller, fixture, gate, type ChildWorkFixture } from "./child-work.fixture.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const done: ChildExecutionOutcome = { outcome: "completed", text: "done", retirement: "quiescent" };
 
@@ -35,7 +36,7 @@ test("the live parallelism setting bounds the children running at once and queue
     const started = await Promise.all(
       ["a", "b", "c", "d"].map((key) => f.children.start(f.start(key), caller, () => {})),
     );
-    await expect.poll(() => running).toBe(3);
+    await eventually(() => expect(running).toBe(3));
     expect(started.map((child) => child.lifecycle)).toContain("queued");
     release.resolve();
     await f.children.join(f.parent.execution.runId);

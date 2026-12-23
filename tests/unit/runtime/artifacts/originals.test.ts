@@ -87,8 +87,6 @@ process.stdout.write("original-fifo-refused\\n");
 `,
     );
     const child = spawnSync(process.execPath, ["--experimental-strip-types", childPath], {
-      timeout: 5000,
-      killSignal: "SIGKILL",
       maxBuffer: 16 * 1024,
       encoding: "utf8",
     });

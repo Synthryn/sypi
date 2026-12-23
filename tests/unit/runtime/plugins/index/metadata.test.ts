@@ -368,7 +368,7 @@ it("pins the validated address, retains Host/SNI and streams the body over real 
       url,
       address: { address: "127.0.0.1", family: 4 },
       headers: { accept: "application/json", "accept-encoding": "identity" },
-      signal: AbortSignal.timeout(5000),
+      signal: new AbortController().signal,
     });
     const chunks: Uint8Array[] = [];
     for await (const chunk of response.body) chunks.push(chunk);

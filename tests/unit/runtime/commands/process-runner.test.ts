@@ -385,9 +385,9 @@ it("closed stdio does not shorten owned-group termination grace", async ({ signa
   let descendant: number | undefined;
   const sent = new Map<string, number>();
   const kill = process.kill.bind(process);
-  const observer = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-    if (pid < 0) sent.set(String(signal), performance.now());
-    return kill(pid, signal);
+  const observer = vi.spyOn(process, "kill").mockImplementation((pid, name) => {
+    if (pid < 0) sent.set(String(name), performance.now());
+    return kill(pid, name);
   });
   const session = startOwnedSession({
     executable: node,

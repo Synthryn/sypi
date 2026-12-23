@@ -29,23 +29,6 @@ import {
   type JournalScope,
 } from "../../../../packages/runtime/src/storage/journal.ts";
 
-async function within<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(
-          () => reject(new Error("effect fixture deadline exceeded")),
-          milliseconds,
-        );
-      }),
-    ]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-}
-
 async function verifyRecoveredSubmission(withEffects: boolean) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-effect-recovery-"));
   const workspace = join(root, "workspace");
@@ -163,10 +146,7 @@ await new Promise(() => {});
     child.stderr.on("data", (chunk: string) => {
       stderr = (stderr + chunk).slice(0, 4096);
     });
-    const readiness = await within(
-      Promise.race([ready.then(() => "ready"), closed.then(() => "closed")]),
-      10_000,
-    );
+    const readiness = await Promise.race([ready.then(() => "ready"), closed.then(() => "closed")]);
     if (readiness !== "ready") throw new Error(`fixture exited before crash readiness: ${stderr}`);
     expect(JSON.parse(stdout)).toEqual(
       withEffects
@@ -174,7 +154,7 @@ await new Promise(() => {});
         : { admission: "1" },
     );
     expect(child.kill("SIGTERM")).toBe(true);
-    expect({ exit: await within(closed, 5_000), stderr }).toMatchObject({
+    expect({ exit: await closed, stderr }).toMatchObject({
       exit: [null, "SIGTERM"],
     });
     expect(readMarker()).toEqual(expectedMarker);
@@ -284,7 +264,7 @@ await new Promise(() => {});
     try {
       if (child && closed && !childClosed) {
         child.kill("SIGKILL");
-        await within(closed, 5_000);
+        await closed;
       }
     } finally {
       await journal?.close();

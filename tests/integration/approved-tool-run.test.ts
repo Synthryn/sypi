@@ -38,7 +38,6 @@ function notifications(connection: PrivateLocalConnection): NotificationObserver
     method: string;
     resolve(value: unknown): void;
     reject(error: Error): void;
-    timer: NodeJS.Timeout;
   }>();
   const unsubscribe = connection.onFrame((frame) => {
     const envelope = parseRpcEnvelope(frame);
@@ -46,7 +45,6 @@ function notifications(connection: PrivateLocalConnection): NotificationObserver
     for (const waiter of pending) {
       if (waiter.method !== envelope.method) continue;
       pending.delete(waiter);
-      clearTimeout(waiter.timer);
       waiter.resolve(envelope.params);
     }
   });
@@ -62,10 +60,6 @@ function notifications(connection: PrivateLocalConnection): NotificationObserver
         method,
         resolve,
         reject,
-        timer: setTimeout(() => {
-          pending.delete(waiter);
-          reject(new Error(`missing ${method} notification within 5s`));
-        }, 5_000),
       };
       pending.add(waiter);
       // A failed earlier assertion may leave a pre-registered barrier unused.
@@ -75,7 +69,6 @@ function notifications(connection: PrivateLocalConnection): NotificationObserver
     close(): void {
       unsubscribe();
       for (const waiter of pending) {
-        clearTimeout(waiter.timer);
         waiter.reject(new Error("notification observer closed"));
       }
       pending.clear();

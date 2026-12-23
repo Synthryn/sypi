@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -23,7 +24,7 @@ import {
 } from "../../../packages/runtime/src/skills/settings.ts";
 // The test runner tracks imports, not spawned scripts: this ties the CLI's sources to this file, and
 // transforms them while collecting rather than inside the first test's time.
-import "../../../packages/runtime/src/main.ts";
+await import("../../../packages/runtime/src/main.ts");
 
 const mainPath = fileURLToPath(new URL("../../../packages/runtime/src/main.ts", import.meta.url));
 let rpcId = 0;
@@ -118,7 +119,8 @@ function skillPrompt(body: ControlObject): string {
 }
 
 function terminalNotification(client: PrivateLocalConnection): Promise<ControlObject> {
-  const { promise, resolve } = Promise.withResolvers<ControlObject>();
+  let resolve!: (value: ControlObject) => void;
+  const promise = new Promise<ControlObject>((done) => (resolve = done));
   const unsubscribe = client.onFrame((frame) => {
     const envelope = parseRpcEnvelope(frame);
     if (envelope.kind !== "notification" || envelope.method !== "runtime.session.terminal") {
@@ -200,11 +202,10 @@ async function providerRequest(input: {
       rootDirectory: sharedSettingsRoot,
       workspaceDirectory: workspace,
     });
-    expect(
-      settings.update("global", canonicalSkillProjectIdentity(workspace), 0, {
-        selectedSkillIds: ["unused"],
-      }),
-    ).toMatchObject({ status: "updated", snapshot: { revision: 1 } });
+    const seeded = settings.update("global", canonicalSkillProjectIdentity(workspace), 0, {
+      selectedSkillIds: ["unused"],
+    });
+    assert.equal(seeded.status === "updated" && seeded.snapshot.revision, 1);
   }
 
   const cli = startCli([
@@ -251,9 +252,14 @@ async function providerRequest(input: {
   });
   let socketPath = "";
   let credentialPath = "";
-  const ready = Promise.withResolvers<void>();
-  child.once("error", ready.reject);
-  child.once("exit", (code) => ready.reject(new Error(`CLI exited early (${code}): ${stderr}`)));
+  let started!: () => void;
+  let failed!: (error: Error) => void;
+  const ready = new Promise<void>((resolve, reject) => {
+    started = resolve;
+    failed = reject;
+  });
+  child.once("error", failed);
+  child.once("exit", (code) => failed(new Error(`CLI exited early (${code}): ${stderr}`)));
   lines.on("line", (line) => {
     if (line.startsWith("Socket: ")) {
       socketPath = line.slice("Socket: ".length);
@@ -261,9 +267,9 @@ async function providerRequest(input: {
     if (line.startsWith("User credential: ")) {
       credentialPath = line.slice("User credential: ".length);
     }
-    if (socketPath && credentialPath) ready.resolve();
+    if (socketPath && credentialPath) started();
   });
-  await ready.promise;
+  await ready;
   const client = await connectPrivateLocalService({ socketPath, credentialPath });
   try {
     const opened = await rpc(client, "client.runtime.open", {});

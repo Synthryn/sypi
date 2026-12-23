@@ -313,6 +313,7 @@ ${body}
  */
 function deadlineExpiresWhen(dir, ready) {
   const expired = join(dir, "deadline-expired");
+  const limit = join(dir, "run-limit-ms");
   void ready.then(() => writeFileSync(expired, ""));
   return runnerPreload(
     dir,
@@ -322,6 +323,7 @@ function deadlineExpiresWhen(dir, ready) {
     if (ms < 1000) return wait(ms, value, options);
     if (!running) return wait(1000, value, options);
     running = false;
+    writeFileSync(${JSON.stringify(limit)}, String(ms));
     return new Promise((done, reject) => {
       const poll = setInterval(() => {
         if (!existsSync(${JSON.stringify(expired)})) return;
@@ -335,6 +337,12 @@ function deadlineExpiresWhen(dir, ready) {
     });
   };`,
   );
+}
+
+// The wait the preload held: the runner's run limit, which --deadline-ms bounds.
+function assertRunLimit(dir, deadlineMs) {
+  const ms = Number(readFileSync(join(dir, "run-limit-ms"), "utf8"));
+  assert.ok(ms > 0 && ms <= deadlineMs, `run limit ${ms} ms ignores --deadline-ms ${deadlineMs}`);
 }
 
 // Interrupt only once the body recorded its child and that child runs: the deadline is a hang guard.
@@ -894,6 +902,7 @@ void test(
       const result = await runHelper(["--files", file, "--deadline-ms", "60000"], {
         env: deadlineExpiresWhen(dir, peer.connected),
       });
+      assertRunLimit(dir, 60_000);
       assert.equal(result.timedOut, false, result.stderr);
       assert.notEqual(result.code, 0);
       assert.match(result.stderr, /unsupported process escape observed/u);
@@ -932,6 +941,7 @@ void test(
           ["--files", file, "--deadline-ms", "60000", ...preparedExternalArgs()],
           ownerExits ? {} : { env: deadlineExpiresWhen(dir, peer.connected) },
         );
+        if (!ownerExits) assertRunLimit(dir, 60_000);
         assert.equal(result.timedOut, false, result.stderr);
         assert.notEqual(result.code, 0);
         const descendant = Number(readFileSync(childPidFile, "utf8"));

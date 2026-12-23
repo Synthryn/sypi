@@ -127,7 +127,7 @@ function fixture(t) {
 }
 
 void describe("client closing signals", { concurrency: true }, () => {
-  void it("a lost terminal closes the client at once, restores the screen, and the runtime it started leaves", async (t) => {
+  void it("a lost terminal closes the client without further input, restores the screen, and the runtime it started leaves", async (t) => {
     const { stateDirectory, launch } = fixture(t);
     const client = await launch();
     const [runtime] = runtimesOf(stateDirectory);
@@ -135,7 +135,6 @@ void describe("client closing signals", { concurrency: true }, () => {
     process.kill(client.pid, "SIGHUP");
     await sleep(50);
     if (alive(client.pid)) process.kill(client.pid, "SIGTERM");
-    // "At once" is that nothing else is needed to end it, not how fast a loaded machine gets there.
     assert.ok(
       await until(() => !alive(client.pid), 30_000),
       "the client outlived SIGHUP and SIGTERM",

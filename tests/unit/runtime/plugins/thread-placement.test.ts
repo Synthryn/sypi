@@ -3,13 +3,13 @@ import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } fr
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   reapStaleSessions,
   sessionRegistryDirectory,
 } from "../../../../packages/runtime/src/commands/session-registry.ts";
 import type { PlacedSession } from "../../../../packages/runtime/src/plugins/placement.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 import {
   threadPlacement,
   type ThreadPlacementOptions,
@@ -32,10 +32,8 @@ afterEach(async () => {
 /** The host's cleanup windows are read from Date.now: held, they cannot run out on a slow machine. */
 const holdClock = () => vi.spyOn(Date, "now").mockReturnValue(Date.now());
 
-/** No deadline of its own: the test timeout bounds a condition that never holds. */
-async function until(condition: () => boolean | Promise<boolean>) {
-  while (!(await condition())) await delay(10);
-}
+const until = (condition: () => boolean | Promise<boolean>) =>
+  eventually(async () => expect(await condition()).toBe(true));
 
 /** Starts `source` as a plugin entry in a thread; `output` collects what it writes to stdout. */
 function plugin(source: string, options: ThreadPlacementOptions = {}) {

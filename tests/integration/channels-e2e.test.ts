@@ -1,9 +1,22 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { startWakeHost } from "../../packages/runtime/src/wake/host.ts";
-import { openWakeViews } from "../../packages/runtime/src/wake/views.ts";
+import type * as wakeHost from "../../packages/runtime/src/wake/host.ts";
+import type { WakeTimers } from "../../packages/runtime/src/wake/wakes.ts";
+import { startWakes } from "../../packages/runtime/src/wake/start.ts";
 import { channelJourney, modelReply } from "../helpers/channel-journey.ts";
+import { eventually } from "../helpers/eventually.ts";
+
+/** Set by the wake test: the real host then runs on its timers. */
+const wake = vi.hoisted(() => ({ timers: undefined as WakeTimers | undefined }));
+vi.mock("../../packages/runtime/src/wake/host.ts", async (load) => {
+  const real = await load<typeof wakeHost>();
+  return {
+    ...real,
+    startWakeHost: (options: Parameters<typeof wakeHost.startWakeHost>[0]) =>
+      real.startWakeHost({ ...options, ...(wake.timers ? { timers: wake.timers } : {}) }),
+  };
+});
 
 const SECRET = `ghp_${"a1b2c3d4e5".repeat(4)}`;
 const said = (frame: Record<string, unknown>) => frame["kind"] === "reply";
@@ -118,22 +131,19 @@ it("a command approval is answered once from the channel by an approver; a non-a
 it("a wake due while no client is attached runs its command; a client attaching later sees the result", async () => {
   const j = await channelJourney({ respond: () => modelReply({ type: "text", text: "unused" }) });
   // The runtime's own, client-less session, as `sypi-runtime --background` starts it.
-  const views = await openWakeViews(j.application.openWakeSession());
   // The wake's timer is the test's own, so it cannot come due while a client is still attached.
-  const armed = Promise.withResolvers<() => void>();
+  let resolveArmed!: (run: () => void) => void;
+  const armed = new Promise<() => void>((resolve) => (resolveArmed = resolve));
   let skew = 0;
-  const stopHost = startWakeHost({
-    views,
-    file: join(j.stateDirectory, "wakes.json"),
-    timers: {
-      now: () => Date.now() + skew,
-      set: (run) => {
-        armed.resolve(run);
-        return run;
-      },
-      clear: () => {},
+  wake.timers = {
+    now: () => Date.now() + skew,
+    set: (run: () => void) => {
+      resolveArmed(run);
+      return run;
     },
-  });
+    clear: () => {},
+  };
+  const stopWakes = await startWakes(j.application.openWakeSession(), j.stateDirectory);
   try {
     const first = j.plugins;
     const opened = await j.peer.openWorkspace();
@@ -159,15 +169,20 @@ it("a wake due while no client is attached runs its command; a client attaching 
       submissionId: "arm-1",
       arguments: { text: "3600000" },
     });
-    const due = await armed.promise;
+    const due = await armed;
+    // The real startup keeps the wake in the state directory, which a restarted runtime reads.
+    const stored = () =>
+      JSON.parse(readFileSync(join(j.stateDirectory, "wakes.json"), "utf8")) as object;
+    expect(Object.keys(stored())).toHaveLength(1);
     // Nobody is attached from here: the wake is due in an hour.
     await detach();
     await Promise.all(j.connections().map((client) => client.close()));
     expect(existsSync(j.marker)).toBe(false);
     skew = 3_600_000;
     due();
-    await vi.waitFor(() => expect(existsSync(j.marker)).toBe(true), { timeout: 10_000 });
+    await eventually(() => expect(existsSync(j.marker)).toBe(true));
     expect(readFileSync(j.marker, "utf8")).toBe("fired:go\n");
+    await eventually(() => expect(stored()).toEqual({}));
     // A client that attaches afterwards finds what the command published, and the wake spent.
     const late = await j.connect();
     const again = await late.peer.openWorkspace();
@@ -179,20 +194,17 @@ it("a wake due while no client is attached runs its command; a client attaching 
       },
     );
     try {
-      await vi.waitFor(
-        async () =>
-          expect(
-            JSON.stringify((await late.plugins.contributionSnapshot("late")).snapshot),
-          ).toContain("fired:go"),
-        { timeout: 5_000 },
+      await eventually(async () =>
+        expect(
+          JSON.stringify((await late.plugins.contributionSnapshot("late")).snapshot),
+        ).toContain("fired:go"),
       );
     } finally {
       await stop();
     }
     expect(readFileSync(j.marker, "utf8")).toBe("fired:go\n");
   } finally {
-    stopHost();
-    await views.close();
+    await stopWakes();
     await j.close();
   }
 }, 40_000);

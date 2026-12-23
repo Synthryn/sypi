@@ -1,9 +1,10 @@
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { AgentInbox } from "../../../../packages/runtime/src/addresses/kinds-session.ts";
 import { DEFAULT_CHILD_DELEGATION } from "../../../../packages/runtime/src/service/application/child-delegation-policy.ts";
 import { personPoster } from "../../../../packages/runtime/src/sessions/child-steer.ts";
 import type { ChildExecutionOutcome } from "../../../../packages/runtime/src/sessions/child-work.ts";
 import { caller, fixture, gate } from "./child-work.fixture.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const done: ChildExecutionOutcome = { outcome: "completed", text: "done", retirement: "quiescent" };
 const settings = {
@@ -34,7 +35,7 @@ test("a steer reaches a running child's inbox as the person, without interruptin
   try {
     const child = await f.children.start(f.start("a"), caller, () => {});
     const id = child.child.execution.runId;
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(f.published.findLast((s) => s.child.execution.runId === id)?.lifecycle).toBe(
         "running",
       ),

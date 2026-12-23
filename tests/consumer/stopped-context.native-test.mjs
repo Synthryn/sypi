@@ -48,7 +48,7 @@ async function fixture(t, afterResult = async () => {}) {
   t.after(async () => {
     try {
       for (const controller of controllers) controller.abort();
-      await bounded(Promise.allSettled(pending), "Owned turns did not settle; cleanup incomplete");
+      await Promise.allSettled(pending);
     } finally {
       await journal?.close();
     }
@@ -243,20 +243,6 @@ function barrier() {
   return { promise, resolve };
 }
 
-async function bounded(promise, failure = "Provider synchronization") {
-  let timeout;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise((_, reject) => {
-        timeout = setTimeout(() => reject(new Error(`${failure} exceeded 3000ms`)), 3000);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 void test(
   "known stopped Responses text permits explicit continuation without replay",
   { timeout: 80000 },
@@ -389,9 +375,9 @@ void test(
       },
     };
     const oldPromise = f.run(input);
-    await bounded(progressed.promise);
+    await progressed.promise;
     controller.abort();
-    const stopped = await bounded(oldPromise);
+    const stopped = await oldPromise;
     assert.equal(stopped.status, "stopped");
     assert.equal(stopped.responses[0].status, "unknown");
     assert.equal(stopped.responses[0].text, "partial unknown reply");

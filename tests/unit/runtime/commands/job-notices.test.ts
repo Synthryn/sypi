@@ -4,6 +4,7 @@ import {
   type JobLimits,
   type JobNotice,
 } from "../../../../packages/runtime/src/commands/jobs.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const managers: JobManager[] = [];
 beforeEach(() => vi.useFakeTimers());
@@ -37,7 +38,10 @@ describe("a job's ending", () => {
   it("is sent to the agent with its exit code and output", async () => {
     const { manager, notices, id } = setup();
     manager.report(id, { append: "compiled 3 files\n", status: "exited", exitCode: 2 });
-    await vi.waitFor(() => expect(notices).toHaveLength(1));
+    await eventually(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+      expect(notices).toHaveLength(1);
+    });
     expect(notices[0]).toMatchObject({ kind: "ended", jobId: id, sessionKey: "k" });
     expect(notices[0]?.text).toContain("make build");
     expect(notices[0]?.text).toContain("exit code 2");
@@ -67,7 +71,10 @@ describe("a watch on a job's output", () => {
     expect(manager.watch("k", id, "ERROR|FAIL")).toBeUndefined();
     manager.report(id, { append: "ok\nERROR one\nfine\nFA", stream: "stdout" });
     manager.report(id, { append: "IL two\n", stream: "stdout" });
-    await vi.waitFor(() => expect(notices.filter((n) => n.kind === "lines")).toHaveLength(1));
+    await eventually(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+      expect(notices.filter((n) => n.kind === "lines")).toHaveLength(1);
+    });
     const text = notices[0]?.text ?? "";
     expect(text).toContain("ERROR one");
     expect(text).toContain("FAIL two");
@@ -79,7 +86,10 @@ describe("a watch on a job's output", () => {
     const { manager, notices, id } = setup({ watchMaxLines: 2, watchIntervalMs: 10 });
     manager.watch("k", id, "hit");
     manager.report(id, { append: "hit 1\nhit 2\nhit 3\nhit 4\n", stream: "stdout" });
-    await vi.waitFor(() => expect(notices).toHaveLength(1));
+    await eventually(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+      expect(notices).toHaveLength(1);
+    });
     manager.report(id, { append: "hit 5\n", stream: "stdout" });
     await vi.advanceTimersByTimeAsync(100);
     const lines = notices.map((n) => n.text).join("\n");

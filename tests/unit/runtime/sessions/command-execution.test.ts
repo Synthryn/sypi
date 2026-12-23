@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { it, vi } from "vitest";
+import { it } from "vitest";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import {
   encodeRpcRequest,
@@ -49,6 +49,7 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 import type { ManagedFileOwnerPort } from "../../../../packages/runtime/src/tools/managed-files/types.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const node = realpathSync(process.execPath);
 const commandFixture = fileURLToPath(
@@ -504,7 +505,7 @@ it("revoking an active command grant preserves partial receipts and prevents rep
       },
     });
     try {
-      await vi.waitFor(() => assert.ok(existsSync(marker)), { timeout: 10_000, interval: 25 });
+      await eventually(() => assert.ok(existsSync(marker)));
       assert.equal(owner.revokeGrant("node-command"), true);
       const turn = await turnPromise;
       assert.equal(turn.status, "reconciliation-required");
@@ -1195,10 +1196,7 @@ it("admitted command modes bind decisions and execution", async () => {
     });
     try {
       // The marker exists from the open, before its write; only the content proves the child got there.
-      await vi.waitFor(() => assert.equal(readFileSync(activeStopMarker, "utf8"), "started\n"), {
-        timeout: 10_000,
-        interval: 25,
-      });
+      await eventually(() => assert.equal(readFileSync(activeStopMarker, "utf8"), "started\n"));
       activeStopController.abort();
       const activeStopTurn = await activeStopTurnPromise;
       assert.equal(activeStopTurn.status, "reconciliation-required");

@@ -89,22 +89,7 @@ function runtime(root: string, boundary: string) {
       if (prior) return prior;
       assert.equal(exited, false, stderr);
       return new Promise<Notice>((resolve, reject) => {
-        const waiter = {
-          event,
-          resolve: (value: Notice) => {
-            clearTimeout(timer);
-            resolve(value);
-          },
-          reject: (error: Error) => {
-            clearTimeout(timer);
-            reject(error);
-          },
-        };
-        const timer = setTimeout(() => {
-          waiters.delete(waiter);
-          reject(new Error(`missing ${event}\n${stderr}`));
-        }, 10000);
-        waiters.add(waiter);
+        waiters.add({ event, resolve, reject });
       });
     },
     async kill() {
@@ -121,15 +106,10 @@ function runtime(root: string, boundary: string) {
 }
 
 function notification(connection: PrivateLocalConnection, method: string) {
-  return new Promise<unknown>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      unsubscribe();
-      reject(new Error(`missing ${method}`));
-    }, 10000);
+  return new Promise<unknown>((resolve) => {
     const unsubscribe = connection.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
       if (envelope.kind === "notification" && envelope.method === method) {
-        clearTimeout(timer);
         unsubscribe();
         resolve(envelope.params);
       }
