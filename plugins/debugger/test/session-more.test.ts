@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, expect, it, vi } from "vitest";
 import { DebugSession } from "../src/session.ts";
 import { alive, FIXTURE, nodeAttach, nodeSpec } from "./helpers.ts";
@@ -16,7 +17,7 @@ afterEach(async () => {
 const start = async (
   file: string,
   setup: (session: DebugSession) => void = () => {},
-  wait = 10000,
+  wait = 60_000,
 ) => {
   const session = new DebugSession();
   sessions.push(session);
@@ -64,9 +65,12 @@ it("stops on an uncaught exception only when asked, naming the error", async () 
 });
 
 it("pauses a running program and its program dies with the adapter", async () => {
-  const session = await start(resolve(dir, "loop.js"), undefined, 400);
+  const session = await start(resolve(dir, "loop.js"), undefined, 1);
   expect(session.state).toBe("running");
-  await session.pause(10000);
+  // Paused before its own code runs, a program has no `process` yet: wait for its first line.
+  let printed = "";
+  while (!(printed += session.takeOutput(2000).text).includes("loop started")) await delay(10);
+  await session.pause(60_000);
   expect(session.stop?.reason).toBe("pause");
   const pid = Number((await session.evaluate("process.pid", undefined)).value);
   expect(alive(pid)).toBe(true);
@@ -89,13 +93,17 @@ it("attaches to a running inspector and detaches without stopping it", async () 
   sessions.push(session);
   session.breakpoints.push({ file: resolve(dir, "loop.js"), line: 2, verified: false });
   await session.begin(nodeSpec(), "attach", nodeAttach(port), dir, "attach");
-  await session.settled(10000);
+  await session.settled(60_000);
   expect(session.state).toBe("stopped");
   expect((await session.stack(1)).frames[0]).toMatchObject({ name: expect.any(String), line: 2 });
   expect(Number((await session.evaluate("globalThis.ticks", 1)).value)).toBeGreaterThanOrEqual(0);
   expect(await session.end()).toBe(true);
-  await new Promise((done) => setTimeout(done, 300));
-  expect(alive(target.pid ?? 0)).toBe(true);
+  // A second debugger can still attach and read it: the detach stopped nothing.
+  const again = new DebugSession();
+  sessions.push(again);
+  await again.begin(nodeSpec(), "attach", nodeAttach(port), dir, "attach");
+  await again.pause(60_000);
+  expect(Number((await again.evaluate("process.pid", undefined)).value)).toBe(target.pid);
 });
 
 it("refuses an inspector listing that points the debugger at another address", async () => {

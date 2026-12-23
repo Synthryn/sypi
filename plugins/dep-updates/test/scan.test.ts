@@ -170,7 +170,7 @@ describe("python and go", () => {
 describe("launch", () => {
   it("reports a program that is not installed apart from one that failed", async () => {
     const env = commandEnv(configuration(null));
-    const options = { cwd: ".", env, timeoutMs: 5000, cap: 1000 };
+    const options = { cwd: ".", env, timeoutMs: 60_000, cap: 1000 };
     expect((await launch(["definitely-not-installed-tool-xyz"], options).done).missing).toBe(true);
     const failed = await launch(["sh", "-c", "echo out; echo err >&2; exit 3"], options).done;
     expect(failed).toMatchObject({ code: 3, stdout: "out\n", stderr: "err\n", missing: false });
@@ -183,7 +183,7 @@ describe("launch", () => {
       {
         cwd: ".",
         env,
-        timeoutMs: 5000,
+        timeoutMs: 60_000,
         cap: 100,
       },
     ).done;

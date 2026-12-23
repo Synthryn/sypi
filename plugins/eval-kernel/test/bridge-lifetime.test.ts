@@ -1,7 +1,8 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { setTimeout as delay } from "node:timers/promises";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { EvalConsumer, type Request } from "../src/consumer.ts";
 
@@ -60,9 +61,13 @@ const snapshot = (rest: Record<string, unknown>) => ({
   ...rest,
 });
 
-/** A host whose children live `lifetime` ms unless cancelled; it counts how many are live at once. */
-function fake(config: Record<string, unknown>, lifetime: number) {
+/**
+ * A host whose children end once `batch` of them are live at once, unless cancelled first; it counts
+ * how many are live. They stay a moment longer, so a start past the limit would still be counted.
+ */
+function fake(config: Record<string, unknown>, batch = 1) {
   const pending = new Map<string, () => void>();
+  const ended = new Map<string, Promise<void>>();
   const log = { started: 0, live: 0, peak: 0, cancelled: [] as string[], jobs: [] as string[] };
   const actions = new Map<string, Record<string, unknown>>();
   let ids = 0;
@@ -84,8 +89,11 @@ function fake(config: Record<string, unknown>, lifetime: number) {
         log.peak = Math.max(log.peak, ++log.live);
         const { promise, resolve } = Promise.withResolvers<void>();
         pending.set(id, resolve);
-        const timer = setTimeout(() => resolve(), lifetime);
-        void promise.then(() => clearTimeout(timer));
+        ended.set(id, promise);
+        if (log.live >= batch) {
+          const live = [...pending.values()];
+          setTimeout(() => live.forEach((end) => end()), 20);
+        }
         return snapshot({
           lifecycle: "running",
           outcome: null,
@@ -95,12 +103,7 @@ function fake(config: Record<string, unknown>, lifetime: number) {
       }
       case "child.await": {
         const id = String(effect["childRunId"]);
-        await new Promise<void>((go) => {
-          const resolve = pending.get(id);
-          if (!resolve) return go();
-          pending.set(id, () => (resolve(), go()));
-          setTimeout(go, lifetime + 5);
-        });
+        await ended.get(id);
         finish(id);
         return snapshot({ child: { ...ref, execution: { ...ref.execution, runId: id } } });
       }
@@ -166,16 +169,16 @@ const four = "(async () => console.log(await Promise.all([1,2,3,4].map((n) => ag
 
 describe("live children follow bridgeConcurrency", () => {
   it("never run more than the limit at once, however the cell asks", async () => {
-    const limited = fake({ bridgeConcurrency: 2 }, 80);
+    const limited = fake({ bridgeConcurrency: 2 }, 2);
     const result = await limited.js(four);
     expect(result["ok"]).toBe(true);
     expect(limited.log).toMatchObject({ started: 4, peak: 2 });
-    const wide = fake({ bridgeConcurrency: 4 }, 80);
+    const wide = fake({ bridgeConcurrency: 4 }, 4);
     expect((await wide.js(four))["ok"]).toBe(true);
     expect(wide.log).toMatchObject({ started: 4, peak: 4 });
   });
   it("hold one slot per child across two workpools", async () => {
-    const pools = fake({ bridgeConcurrency: 2 }, 60);
+    const pools = fake({ bridgeConcurrency: 2 }, 2);
     const code =
       "(async () => console.log(await Promise.all([workpool(['a','b','c']), workpool(['d','e','f'])])))()";
     expect((await pools.js(code))["ok"]).toBe(true);
@@ -186,10 +189,10 @@ describe("live children follow bridgeConcurrency", () => {
 describe("a cancelled cell stops its bridge calls", () => {
   const pool = "(async () => console.log(await workpool(['a','b','c','d','e','f'])))()";
   it("starts no queued lane and cancels the running children before it answers", async () => {
-    const host = fake({ bridgeConcurrency: 2 }, 10000);
+    const host = fake({ bridgeConcurrency: 2 }, Infinity);
     const stop = new AbortController();
     const cell = host.js(pool, {}, stop.signal);
-    while (host.log.live < 2) await new Promise((go) => setTimeout(go, 10));
+    while (host.log.live < 2) await delay(10);
     stop.abort();
     const result = await cell;
     expect(result["ok"]).toBe(false);
@@ -198,14 +201,24 @@ describe("a cancelled cell stops its bridge calls", () => {
     expect(host.log.live).toBe(0);
   });
   it("lets the same cell finish and cancels nothing when it is not cancelled", async () => {
-    const host = fake({ bridgeConcurrency: 2 }, 30);
+    const host = fake({ bridgeConcurrency: 2 }, 2);
     const result = await host.js(pool);
     expect(result["ok"]).toBe(true);
     expect(host.log).toMatchObject({ started: 6, cancelled: [] });
   });
   it("also cancels them when the cell times out", async () => {
-    const host = fake({ bridgeConcurrency: 2 }, 10000);
-    const result = await host.js(pool, { timeoutSeconds: 1 });
+    const host = fake({ bridgeConcurrency: 2 }, Infinity);
+    // The cell's limit runs out only once both children are live, however slowly they started.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let cell: ReturnType<typeof host.js>;
+    try {
+      cell = host.js(pool, { timeoutSeconds: 1 });
+      while (host.log.live < 2) await delay(10);
+      await vi.advanceTimersByTimeAsync(1000);
+    } finally {
+      vi.useRealTimers();
+    }
+    const result = await cell;
     expect(result).toMatchObject({ ok: false, timedOut: true });
     expect(host.log.cancelled).toHaveLength(2);
     expect(host.log.started).toBe(2);
@@ -214,7 +227,7 @@ describe("a cancelled cell stops its bridge calls", () => {
 
 describe("background cells", () => {
   it("are stopped per session, with ids no other session shares", async () => {
-    const host = fake({}, 10);
+    const host = fake({});
     const spin = "(async () => { await new Promise(() => {}); })()";
     const [a, b] = [scope("one"), scope("two")];
     await host.js(spin, { background: true }, undefined, a);

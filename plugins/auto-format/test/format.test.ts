@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { settings, type Settings } from "../src/config.ts";
 import { formatFiles } from "../src/format.ts";
 import { makeWorkspace, TIDY, UNTIDY } from "./fixture.ts";
@@ -6,7 +6,12 @@ import { makeWorkspace, TIDY, UNTIDY } from "./fixture.ts";
 const ws = makeWorkspace();
 afterAll(() => ws.remove());
 const only = (given: Record<string, unknown> = {}): Settings =>
-  settings({ mapping: { "*": ["fmt", "--write", "{file}"] }, detect: false, ...given });
+  settings({
+    mapping: { "*": ["fmt", "--write", "{file}"] },
+    detect: false,
+    timeoutSeconds: 60,
+    ...given,
+  });
 const run = (files: string[], config = only(), ms = 20_000) =>
   formatFiles(
     ws.root,
@@ -16,6 +21,7 @@ const run = (files: string[], config = only(), ms = 20_000) =>
   );
 
 ws.install("fmt");
+afterEach(() => vi.restoreAllMocks());
 
 describe("formatFiles", () => {
   it("rewrites the file with the mapped command and reports the change as a diff", async () => {
@@ -50,18 +56,18 @@ describe("formatFiles", () => {
 
   it("kills a formatter that outlives timeoutSeconds", async () => {
     ws.write("src/slow.ts", "hang\n");
-    const started = Date.now();
+    const armed = vi.spyOn(AbortSignal, "timeout");
     const { results } = await run(["src/slow.ts"], only({ timeoutSeconds: 1 }));
     expect(results).toMatchObject([{ status: "failed", detail: "timed out" }]);
-    expect(Date.now() - started).toBeLessThan(4000);
+    expect(armed).toHaveBeenLastCalledWith(1000);
   });
 
   it("never lets a run outlive the batch deadline, however long timeoutSeconds is", async () => {
     ws.write("src/slow2.ts", "hang\n");
-    const started = Date.now();
+    const armed = vi.spyOn(AbortSignal, "timeout");
     const { results } = await run(["src/slow2.ts"], only({ timeoutSeconds: 60 }), 700);
     expect(results[0]?.detail).toBe("timed out");
-    expect(Date.now() - started).toBeLessThan(4000);
+    expect(armed.mock.lastCall?.[0]).toBeLessThanOrEqual(700);
   });
 
   it("leaves files over maxFileBytes and binary files alone", async () => {

@@ -66,7 +66,8 @@ describe("approvals from Discord", () => {
     r.server.push(
       mention("111", `approve ${nonce}`, { id: "m-else", channel_id: "400000000000000077" }),
     );
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Delivered as an ordinary message: the hub handled it and took it for no answer.
+    await until(() => r.delivered.length === 2, "the other channel's message");
     expect(r.decisions).toEqual([]);
     r.server.push(mention("111", `approve ${nonce}`, { id: "m-reply", type: 19 }));
     await until(() => r.decisions.length === 1, "the decision");
@@ -81,8 +82,10 @@ describe("approvals from Discord", () => {
     const id = card.components?.[0]?.components[0]?.custom_id ?? "";
     press(r, "222", id);
     await until(() => refused(r) === 1, "the refusal");
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(r.h.calls("POST /interactions/i1/tok/callback")).toHaveLength(0);
+    // The approver's later press is marked; a mark for the first one would have come before it.
+    press(r, "111", id);
+    await until(() => r.h.calls("POST /interactions/i1/tok/callback").length >= 1, "the ack");
+    expect(r.h.calls("POST /interactions/i1/tok/callback")).toHaveLength(1);
     r.finish?.();
   });
 

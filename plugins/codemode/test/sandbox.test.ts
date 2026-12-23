@@ -4,7 +4,7 @@ import { runSandboxed } from "../src/sandbox.ts";
 
 const base = {
   tools: TOOLS,
-  timeoutMs: 1500,
+  timeoutMs: 60_000,
   maxToolCalls: 10,
   maxOutputBytes: 2000,
   concurrency: 4,
@@ -28,18 +28,22 @@ describe("the sandbox thread", () => {
   });
 
   it("ends a regular expression that never returns, which no cooperative check could", async () => {
-    const started = Date.now();
     const outcome = await go(`return /(a+)+$/.test("a".repeat(45) + "b")`, { timeoutMs: 400 });
-    expect(outcome.diagnostics[0]).toMatchObject({ kind: "limit" });
-    expect(Date.now() - started).toBeLessThan(4000);
+    expect(outcome.diagnostics[0]).toMatchObject({
+      kind: "limit",
+      message: expect.stringContaining("time limit"),
+    });
   });
 
   it("ends a runaway allocation without taking the process down", async () => {
+    // Split strings fill the heap ceiling several times faster than filled arrays.
     const outcome = await go(
-      `const keep = []; while (true) keep.push(new Array(100000).fill("x".repeat(100)))`,
-      { timeoutMs: 10000 },
+      `const keep = []; while (true) keep.push("x".repeat(1000000).split(""))`,
     );
-    expect(outcome.diagnostics[0]).toMatchObject({ kind: "limit" });
+    expect(outcome.diagnostics[0]).toMatchObject({
+      kind: "limit",
+      message: "The program used too much memory",
+    });
   });
 
   it("stops on cancellation and never lets the program see a late answer", async () => {

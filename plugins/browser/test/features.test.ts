@@ -86,7 +86,7 @@ const rig = (settings: object = {}, hosts: string[] = [SITE, OTHER], reset = tru
   const session = new BrowserSession(15000);
   const config = configuration({
     engine: { executable: launcher },
-    navigationTimeoutMs: 15000,
+    navigationTimeoutMs: 60_000,
     ...settings,
     destinations: Object.fromEntries(
       hosts.map((host) => [host, { destinationId: "docs", destinationRevision: "r1" }]),

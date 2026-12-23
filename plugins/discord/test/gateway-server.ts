@@ -66,6 +66,8 @@ export async function fakeGateway(interval = 60): Promise<FakeGateway> {
     accepted++;
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
+    // A client that hung up first fails the write still on its way to it.
+    socket.on("error", () => undefined);
     const key = String(request.headers["sec-websocket-key"]);
     socket.write(
       "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +

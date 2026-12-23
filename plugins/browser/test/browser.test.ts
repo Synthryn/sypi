@@ -188,7 +188,7 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
     const other = destination("other", otherHost);
     const settings = (engine: string) => ({
       engine: { executable: engine },
-      navigationTimeoutMs: 5000,
+      navigationTimeoutMs: 60_000,
       destinations: {
         [docsHost]: { destinationId: docs.id, destinationRevision: docs.revision },
         [otherHost]: { destinationId: other.id, destinationRevision: other.revision },

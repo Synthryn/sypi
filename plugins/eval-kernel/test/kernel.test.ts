@@ -159,8 +159,14 @@ describe.each([
   });
 
   it.skipIf(skip)("stops a kernel nobody used for the idle time", async () => {
-    await cell("1", { idleMs: 200 });
-    expect(kernel.status().state).toBe("idle");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await cell("1", { idleMs: 200 });
+      expect(kernel.status().state).toBe("idle");
+      await vi.advanceTimersByTimeAsync(200);
+    } finally {
+      vi.useRealTimers();
+    }
     await vi.waitFor(() => expect(kernel.status().state).toBe("off"));
     expect((await cell("1")).restartedBecause).toContain("idle");
   });

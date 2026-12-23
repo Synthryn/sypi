@@ -1,9 +1,15 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type * as Timers from "node:timers/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { app, cleanup, fixture } from "./helpers.ts";
 
+vi.mock("node:timers/promises", async (original) => {
+  const real = await original<typeof Timers>();
+  return { ...real, setTimeout: vi.fn<typeof real.setTimeout>(real.setTimeout) };
+});
 afterEach(cleanup);
 
 const started = async (config: Record<string, unknown> = {}) => {
@@ -116,14 +122,15 @@ describe("generated values and the seed", () => {
 describe("latency and errors", () => {
   it("delays every answer by latencyMs, and changing the setting applies to the running server", async () => {
     const box = await started({ latencyMs: 200 });
-    let began = performance.now();
+    const began = performance.now();
     await box.call("/v1/health");
     expect(performance.now() - began).toBeGreaterThanOrEqual(190);
+    expect(delay).toHaveBeenLastCalledWith(200);
     box.set({ latencyMs: 0 });
     await box.tool("mock.requests");
-    began = performance.now();
+    vi.mocked(delay).mockClear();
     await box.call("/v1/health");
-    expect(performance.now() - began).toBeLessThan(150);
+    expect(delay).not.toHaveBeenCalled();
   });
 
   it("answers errorRate percent of requests with errorStatus, and 0 never", async () => {

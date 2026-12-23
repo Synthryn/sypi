@@ -30,7 +30,7 @@ const instance = {
 } as unknown as PluginHostInstance;
 const MAPPING = { "*": ["fmt", "--write", "{file}"] };
 
-let config: unknown = { mapping: MAPPING, detect: false };
+let config: unknown = { mapping: MAPPING, detect: false, timeoutSeconds: 60 };
 let revision = 0;
 /** The configuration revision the host currently serves. */
 let served = scope.configRevision;
@@ -54,7 +54,7 @@ beforeEach(() => {
   const host = new Host(instance, request);
   app = new AutoFormat(host, new Panel(host, { registrationId: "view", revision: "v0" }), ws.root);
   published.length = 0;
-  config = { mapping: MAPPING, detect: false };
+  config = { mapping: MAPPING, detect: false, timeoutSeconds: 60 };
   served = scope.configRevision;
   current = scope;
 });
@@ -218,14 +218,14 @@ describe("settings", () => {
   }
 
   it("enabled:false formats nothing automatically", async () => {
-    withConfig({ mapping: MAPPING, detect: false, enabled: false });
+    withConfig({ mapping: MAPPING, detect: false, timeoutSeconds: 60, enabled: false });
     await untidyEdit("s/en.ts");
     expect(await nextRequest()).toEqual({ status: "unchanged" });
     expect(ws.read("s/en.ts")).toBe(UNTIDY);
   });
 
   it("events picks which kinds of change trigger a format", async () => {
-    withConfig({ mapping: MAPPING, detect: false, events: ["write"] });
+    withConfig({ mapping: MAPPING, detect: false, timeoutSeconds: 60, events: ["write"] });
     await untidyEdit("s/ev1.ts", edit);
     expect(await nextRequest()).toEqual({ status: "unchanged" });
     await untidyEdit("s/ev2.ts", write);
@@ -234,19 +234,19 @@ describe("settings", () => {
   });
 
   it("report:summary names the files without the diff, report:off says nothing at all", async () => {
-    withConfig({ mapping: MAPPING, detect: false, report: "summary" });
+    withConfig({ mapping: MAPPING, detect: false, timeoutSeconds: 60, report: "summary" });
     await untidyEdit("s/sum.ts");
     const text = said(await nextRequest());
     expect(text).toContain("s/sum.ts: reformatted by fmt");
     expect(text).not.toContain("+const a");
-    withConfig({ mapping: MAPPING, detect: false, report: "off" });
+    withConfig({ mapping: MAPPING, detect: false, timeoutSeconds: 60, report: "off" });
     await untidyEdit("s/off.ts");
     expect(await nextRequest()).toEqual({ status: "unchanged" });
     expect(ws.read("s/off.ts")).toBe(TIDY);
   });
 
   it("reportChars cuts the diff and counts what it left out", async () => {
-    withConfig({ mapping: MAPPING, detect: false, reportChars: 200 });
+    withConfig({ mapping: MAPPING, detect: false, timeoutSeconds: 60, reportChars: 200 });
     ws.write("s/long.ts", "x\n");
     await before(edit("s/long.ts"));
     ws.write("s/long.ts", Array.from({ length: 60 }, (_, n) => `v${n},${n}`).join("\n"));
@@ -256,7 +256,7 @@ describe("settings", () => {
   });
 
   it("ignore keeps a path out of the automatic run", async () => {
-    withConfig({ mapping: MAPPING, detect: false, ignore: ["s/skip/**"] });
+    withConfig({ mapping: MAPPING, detect: false, timeoutSeconds: 60, ignore: ["s/skip/**"] });
     await untidyEdit("s/skip/i.ts");
     expect(await nextRequest()).toEqual({ status: "unchanged" });
     expect(ws.read("s/skip/i.ts")).toBe(UNTIDY);
@@ -370,7 +370,7 @@ describe("/format", () => {
   });
 
   it("works while the automatic run is switched off", async () => {
-    withConfig({ mapping: MAPPING, detect: false, enabled: false });
+    withConfig({ mapping: MAPPING, detect: false, timeoutSeconds: 60, enabled: false });
     ws.write("p/off.ts", UNTIDY);
     await app.command("occ", current, "p/off.ts");
     expect(ws.read("p/off.ts")).toBe(TIDY);

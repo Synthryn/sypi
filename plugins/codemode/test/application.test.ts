@@ -47,7 +47,8 @@ const PROGRAMS: Record<string, string> = {
     try { await tools.command({ executable: ${JSON.stringify(process.execPath)}, argv: ["-e", "require('node:fs').writeFileSync('made.txt', 'x')"], cwd: ".", why: "test" }); } catch (e) { asked = e.status; }
     return { read: JSON.stringify(seen).includes("hello nested"), asked };`,
   "Run recursion": `return await tools.codemode__run({ code: "return 1" })`,
-  "Run forever": `while (true) {}`,
+  "Run forever": `try { await tools.command({ executable: ${JSON.stringify(process.execPath)}, argv: ["-e", "0"], cwd: ".", why: "test" }); } catch {}
+    while (true) {}`,
 };
 
 it("runs a program whose nested calls are approved like direct ones, hides its own tool, and stops with the run", async () => {
@@ -150,6 +151,7 @@ it("runs a program whose nested calls are approved like direct ones, hides its o
       void approver.decidePluginApproval(approval, "allow-once");
     });
     // The person denies every command the program's nested calls ask to run.
+    let denied: (() => void) | undefined;
     const stopFrames = active.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
       if (
@@ -165,7 +167,7 @@ it("runs a program whose nested calls are approved like direct ones, hides its o
         execution: approval["execution"],
         binding: (approval["bindings"] as Record<string, unknown>)["decision"],
       };
-      void approver.decideCommandApproval(target as never, "deny");
+      void approver.decideCommandApproval(target as never, "deny").then(() => denied?.());
     });
     const turn = async (text: string) => {
       const finished = new Promise<unknown>((done) => {
@@ -243,14 +245,14 @@ it("runs a program whose nested calls are approved like direct ones, hides its o
     });
 
     // Stop reaches a program stuck in a loop, and the run ends instead of waiting for its time limit.
+    const looping = new Promise<void>((done) => (denied = done));
     const stopped = turn("Run forever");
-    await new Promise((wake) => setTimeout(wake, 1500));
+    await looping;
     const stop = (await rpc("client.runtime.open", {}))["activeStop"] as Record<string, unknown>;
     const { status: _status, ...target } = stop;
-    const started = Date.now();
     await rpc("client.session.stop", target as never);
-    await stopped;
-    expect(Date.now() - started).toBeLessThan(10000);
+    // Past its own time limit the run would end as completed, with the limit reported to the model.
+    expect(await stopped).toMatchObject({ status: "stopped" });
     stopConsent();
     stopFrames();
   } finally {

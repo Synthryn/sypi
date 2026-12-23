@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { afterEach } from "vitest";
 import {
   ChannelHub,
@@ -37,6 +38,7 @@ export interface Rig {
   finish: (() => void) | undefined;
   settings: Record<string, string>;
 }
+export const INTERVAL = 60_000;
 const rigs: Rig[] = [];
 afterEach(async () => {
   for (const rig of rigs.splice(0)) {
@@ -49,7 +51,8 @@ afterEach(async () => {
 export async function startRig(
   options: { settings?: Record<string, string>; config?: Record<string, unknown> } = {},
 ) {
-  const server = await fakeGateway();
+  // No beat is due unless a test advances a fake clock: a slow ack must not look like a dead link.
+  const server = await fakeGateway(INTERVAL);
   const reply = { body: POSTED };
   const h = createHarness({
     settings: { ...SETTINGS, gateway: server.url, discordApprovers: "111", ...options.config },
@@ -121,7 +124,7 @@ export async function startRig(
 export const until = async (check: () => boolean, what: string) => {
   for (let i = 0; i < 300; i++) {
     if (check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await delay(10);
   }
   throw new Error(`timed out waiting for ${what}`);
 };

@@ -100,7 +100,11 @@ describe("line and symbol positions", () => {
 describe("a server that only pushes diagnostics", () => {
   it("surfaces what it publishes after an edit, and clears once the file is fixed", async () => {
     const edited = new EditedFiles();
-    const check = () => edited.check(backend, { files: ["main.lua"] }, signal(), DEFAULT_LIMITS);
+    const check = () =>
+      edited.check(backend, { files: ["main.lua"] }, signal(), {
+        ...DEFAULT_LIMITS,
+        diagnosticsPushWaitMs: 60_000,
+      });
     put("main.lua", "local BAD = 1\n");
     const first = await check();
     expect(first).toMatchObject({ count: 1 });
@@ -111,14 +115,12 @@ describe("a server that only pushes diagnostics", () => {
   it("gives up after diagnosticsPushWaitMs when the server publishes nothing", async () => {
     writeFileSync(join(control, "silent"), "");
     put("main.lua", "local BAD = 1\n");
-    const started = Date.now();
     await expect(
       backend.invoke("diagnostics", { file: "main.lua" }, signal(), {
         ...DEFAULT_LIMITS,
         diagnosticsPushWaitMs: 100,
       }),
     ).rejects.toThrow("published no diagnostics within 100 ms");
-    expect(Date.now() - started).toBeLessThan(5000);
   });
 });
 

@@ -1,8 +1,8 @@
 import { chmodSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { resolveAdapter } from "../src/adapters.ts";
-import { configuration, DEFAULTS, type Configuration } from "../src/config.ts";
+import { configuration, type Configuration } from "../src/config.ts";
 import { DebugError, DebugSession } from "../src/session.ts";
 import { runTool } from "../src/tools.ts";
 import { FIXTURE, scratch } from "./helpers.ts";
@@ -13,7 +13,9 @@ afterEach(async () => {
   for (const session of sessions.splice(0)) await session.end();
 });
 
-const call = (config: Configuration = DEFAULTS, session = new DebugSession()) => {
+// No launch may be reported as still running only because the machine is slow.
+const PATIENT = configuration({ timeoutSeconds: 60 });
+const call = (config: Configuration = PATIENT, session = new DebugSession()) => {
   sessions.push(session);
   return { session, config, workspace, remainingMs: 60000 };
 };
@@ -48,7 +50,7 @@ it("breakpoint tables follow maxRows and say when rows were cut", async () => {
       c.session.breakpoints.push({ file: FIXTURE, line, verified: false });
     return runTool("debug.breakpoints", { action: "list" }, c);
   };
-  const all = await many(DEFAULTS);
+  const all = await many(PATIENT);
   expect(all.rows).toHaveLength(4);
   expect(all.rows[0]?.[3]).toBe("waiting for launch");
   const cut = await many(configuration({ maxRows: 2 }));
@@ -94,17 +96,17 @@ it("a program still running when timeoutSeconds is up is reported as running", a
   const dir = scratch("loop");
   writeFileSync(join(dir, "spin.cjs"), "setInterval(() => {}, 50);\n");
   const c = { ...call(), workspace: dir };
-  const started = Date.now();
+  const waited = vi.spyOn(c.session, "settled");
   const out = await runTool("debug.launch", { program: "spin.cjs", timeoutSeconds: 1 }, c);
   expect(out.state).toBe("running");
   expect(out.summary).toContain("running");
-  expect(Date.now() - started).toBeLessThan(5000);
+  expect(waited).toHaveBeenCalledWith(1000);
   expect((await runTool("debug.stop", {}, c)).state).toBe("terminated");
 });
 
 it("contextLines decides how much source a stop shows", async () => {
   const stopAt2 = async (contextLines: number) => {
-    const c = call(configuration({ contextLines }));
+    const c = call(configuration({ contextLines, timeoutSeconds: 60 }));
     c.session.breakpoints.push({ file: FIXTURE, line: 2, verified: false });
     const out = await runTool("debug.launch", { program: "app.js" }, c);
     await c.session.end();

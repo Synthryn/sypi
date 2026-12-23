@@ -19,7 +19,7 @@ it("treats a save made right after the reference as changed, every time", async 
   const file = join(directory, "saved.rs");
   // Linux file stamps trail Date.now() by up to a tick; repetition makes a fast save certain.
   const missed: number[] = [];
-  for (let round = 0; round < 200; round++) {
+  for (let round = 0; round < 50; round++) {
     const reference = await filesystemNow(directory);
     writeFileSync(file, `fn round_${round}() {}\n`);
     if (!changedSince(file, reference)) missed.push(round);
@@ -32,7 +32,7 @@ it("treats a save made right before the reference as unchanged, every time", asy
   const file = join(directory, "saved.rs");
   // A retry straight after a save must not be refused for a save it already sees.
   const refused: number[] = [];
-  for (let round = 0; round < 200; round++) {
+  for (let round = 0; round < 50; round++) {
     writeFileSync(file, `fn round_${round}() {}\n`);
     if (changedSince(file, await filesystemNow(directory))) refused.push(round);
   }

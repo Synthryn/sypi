@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { INTENTS } from "../src/channel.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DiscordChannel, INTENTS } from "../src/channel.ts";
 import { pieces } from "../src/text.ts";
 import {
   BOT,
   GUILD,
+  INTERVAL,
   ROOM,
   connect,
   dispatch,
@@ -15,6 +16,14 @@ import {
   startRig,
   until,
 } from "./rig.ts";
+
+const fakeClock = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+// The rig's jitter puts the first beat a quarter of an interval after the hello.
+const FIRST_BEAT = INTERVAL / 4;
 
 describe("Gateway link", () => {
   it("identifies with the stored token and the message intents, and keeps the token out of the record", async () => {
@@ -28,21 +37,27 @@ describe("Gateway link", () => {
   });
 
   it("beats at the interval the Gateway named, with the last sequence, and answers a beat it asks for", async () => {
+    fakeClock();
     const r = await startRig();
     await connect(r);
-    await until(() => ops(r, 1).some((f) => f.d === 1), "a beat with the sequence");
-    const before = ops(r, 1).length;
+    // Its answer also proves READY, sent before it, was handled.
     r.server.push({ op: 1, d: null });
-    await until(() => ops(r, 1).length > before, "the requested beat");
-    const beats = ops(r, 1);
-    expect(beats.length).toBeGreaterThan(0);
-    expect(beats.every((f) => f.d === null || typeof f.d === "number")).toBe(true);
+    await until(() => ops(r, 1).length === 1, "the requested beat");
+    await vi.advanceTimersByTimeAsync(FIRST_BEAT);
+    await until(() => ops(r, 1).length === 2, "the beat of the interval");
+    expect(ops(r, 1).map((f) => f.d)).toEqual([1, 1]);
   });
 
   it("opens a new link when a beat is never acknowledged, and resumes the session on it", async () => {
+    fakeClock();
     const r = await startRig();
     await connect(r);
     r.server.mute = true;
+    r.server.push({ op: 1, d: null });
+    await until(() => ops(r, 1).length === 1, "the requested beat");
+    await vi.advanceTimersByTimeAsync(FIRST_BEAT);
+    await until(() => ops(r, 1).length === 2, "the first beat");
+    await vi.advanceTimersByTimeAsync(INTERVAL + 1);
     await until(() => r.server.connections() === 2, "the second link");
     r.server.mute = false;
     await until(() => ops(r, 6).length === 1, "the resume");
@@ -61,24 +76,29 @@ describe("Gateway link", () => {
   });
 
   it("the link ending is reported to the package and stops its beat", async () => {
+    fakeClock();
     const r = await startRig();
     await connect(r);
     r.server.hangUp();
     await until(() => r.records.some((e) => e.event === "closed"), "the close");
     expect(r.records.at(-1)).toMatchObject({ event: "closed", channel: "discord" });
-    const beats = ops(r, 1).length;
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(ops(r, 1).length).toBe(beats);
+    const handled = vi.spyOn(r.hub, "handle");
+    await vi.advanceTimersByTimeAsync(3 * INTERVAL);
+    expect(handled.mock.calls.filter(([, f]) => f.method === "plugin.channel.send")).toEqual([]);
     expect(r.errors).toEqual([]);
   });
 
   it("stops asking for a link after a close code that refuses the login, until the token changes", async () => {
+    const woke = vi.spyOn(DiscordChannel.prototype, "wake");
     const r = await startRig();
     await connect(r);
     r.server.hangUp(4004);
     await until(() => r.records.some((e) => e.event === "closed"), "the close");
+    const handled = vi.spyOn(r.hub, "handle");
     r.hub.attach(instance);
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(woke).toHaveBeenCalledTimes(2);
+    await woke.mock.results[1]?.value;
+    expect(handled.mock.calls.filter(([, f]) => f.method === "plugin.channel.connect")).toEqual([]);
     expect(r.server.connections()).toBe(1);
     expect(r.errors).toEqual([]);
   });

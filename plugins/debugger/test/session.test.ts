@@ -27,7 +27,7 @@ const launch = async (session: DebugSession, stopOnEntry = false) => {
     dirname(FIXTURE),
     "app.js",
   );
-  await session.settled(10000);
+  await session.settled(60_000);
 };
 
 it("stops on a conditional breakpoint, shows frames and variables, evaluates, and runs to the end", async () => {
@@ -55,7 +55,7 @@ it("stops on a conditional breakpoint, shows frames and variables, evaluates, an
     type: "number",
   });
 
-  await session.resume("continue", 10000);
+  await session.resume("continue", 60_000);
   expect(session.state).toBe("terminated");
   expect(session.exitCode).toBe(3);
   expect(session.takeOutput(1000).text).toContain("total 3 hi");
@@ -66,12 +66,12 @@ it("steps over, in and out and expands nested objects with a bound", async () =>
   session.breakpoints.push({ file: FIXTURE, line: 8, verified: false });
   await launch(session);
   expect((await session.stack(1)).frames[0]?.line).toBe(8);
-  await session.resume("stepIn", 10000);
+  await session.resume("stepIn", 60_000);
   expect(session.stop?.reason).toBe("step");
   expect((await session.stack(1)).frames[0]).toMatchObject({ name: "add", line: 2 });
-  await session.resume("next", 10000);
+  await session.resume("next", 60_000);
   expect((await session.stack(1)).frames[0]?.line).toBe(3);
-  await session.resume("stepOut", 10000);
+  await session.resume("stepOut", 60_000);
   expect((await session.stack(1)).frames[0]?.name).not.toBe("add");
 
   const top = (await session.stack(1)).frames[0]?.id ?? 0;
@@ -92,11 +92,11 @@ it("adds, moves and removes breakpoints while running, pauses and stops", async 
   session.breakpoints.push({ file: FIXTURE, line: 3, verified: false });
   await session.sync(FIXTURE);
   expect(session.breakpoints[0]?.verified).toBe(true);
-  await session.resume("continue", 10000);
+  await session.resume("continue", 60_000);
   expect((await session.stack(1)).frames[0]?.line).toBe(3);
   session.breakpoints.length = 0;
   await session.sync(FIXTURE);
-  await session.resume("continue", 10000);
+  await session.resume("continue", 60_000);
   expect(session.state).toBe("terminated");
   expect(await session.end()).toBe(false);
 });

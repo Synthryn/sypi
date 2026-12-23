@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Backend, configuration, type Input } from "../src/backend.ts";
 import { TSC_MISSING } from "../src/tsc-binary.ts";
 import { DEFAULT_LIMITS } from "../src/limits.ts";
@@ -73,10 +73,9 @@ it("a request the server never answers is retired after requestTimeoutSeconds", 
         "symbols",
         { language: "rust", query: "control" },
         new AbortController().signal,
-        limits,
       ),
     ).toMatchObject([{ name: "control" }]);
-    const started = Date.now();
+    const armed = vi.spyOn(globalThis, "setTimeout");
     await expect(
       backend.invoke(
         "references",
@@ -85,8 +84,9 @@ it("a request the server never answers is retired after requestTimeoutSeconds", 
         limits,
       ),
     ).rejects.toThrow("Cancelled; server terminated");
-    expect(Date.now() - started).toBeLessThan(10000);
+    expect(armed).toHaveBeenCalledWith(expect.any(Function), 500);
   } finally {
+    vi.restoreAllMocks();
     await backend.dispose();
     rmSync(workspace, { recursive: true, force: true });
   }

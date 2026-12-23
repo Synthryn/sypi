@@ -56,7 +56,7 @@ const rig = (
   const session = new BrowserSession(15000);
   const config = configuration({
     engine: { executable },
-    navigationTimeoutMs: 15000,
+    navigationTimeoutMs: 60_000,
     ...settings,
     destinations: { [host]: { destinationId: "docs", destinationRevision: "r1" } },
   });
@@ -164,13 +164,17 @@ describe("with a fake DevTools engine", () => {
     const r = rig(file, host);
     try {
       await r.consumer.invoke("o", "browser.open", { url: `http://${host}/form` });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       r.session.idleAfter(0.01);
       r.session.idleAfter(0);
-      await new Promise((done) => setTimeout(done, 900));
+      await vi.advanceTimersByTimeAsync(900);
       expect(r.session.running).toBe(true);
       r.session.idleAfter(0.01);
+      await vi.advanceTimersByTimeAsync(600);
+      vi.useRealTimers();
       await vi.waitFor(() => expect(r.session.running).toBe(false), { timeout: 5000 });
     } finally {
+      vi.useRealTimers();
       await r.session.close();
     }
   });
@@ -415,7 +419,7 @@ describe.skipIf(!engine)("with a locally installed browser", () => {
         r.consumer.invoke("o", "browser.wait", { text: "never appears", timeoutMs: 300 }),
       ).rejects.toThrow(/Timed out/u);
       expect(
-        await r.consumer.invoke("o", "browser.wait", { networkIdle: true, timeoutMs: 5000 }),
+        await r.consumer.invoke("o", "browser.wait", { networkIdle: true, timeoutMs: 30_000 }),
       ).toMatchObject({ note: "The network is idle" });
     } finally {
       await r.session.close();

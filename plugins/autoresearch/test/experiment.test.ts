@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,10 +14,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { applyReply } from "../src/agent.ts";
-import { runBench } from "../src/bench.ts";
+import { runBench, type Bench } from "../src/bench.ts";
 import { Autoresearch } from "../src/controller.ts";
 import { runExperiment, type Agent } from "../src/engine.ts";
 import { Worktrees } from "../src/git.ts";
@@ -37,8 +39,8 @@ function fixture() {
   const repo = join(root, "repo");
   mkdirSync(repo);
   git(repo, "init", "-q", "-b", "main");
-  git(repo, "config", "user.email", "t@t");
-  git(repo, "config", "user.name", "t");
+  // Written, not set by two more `git config` runs: every git process costs a test time.
+  appendFileSync(join(repo, ".git", "config"), "[user]\n\temail = t@t\n\tname = t\n");
   writeFileSync(join(repo, "score.txt"), "10\n");
   writeFileSync(
     join(repo, "bench.mjs"),
@@ -65,6 +67,12 @@ function scripted(scores: number[], seen: string[] = []): Agent {
     if (next !== undefined) writeFileSync(join(cwd, "score.txt"), `${next}\n`);
   };
 }
+
+/** What `node bench.mjs` prints, without a node process per step where the run itself is under test. */
+const scoreBench: Bench = async (_argv, cwd) => ({
+  output: `METRIC ${readFileSync(join(cwd, "score.txt"), "utf8").trim()}`,
+  failure: "",
+});
 
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 /** Everything of the user's checkout that a run could change: HEAD, branch list, index bytes, files. */
@@ -118,7 +126,7 @@ it("keeps an improvement as a commit on autoresearch/<name> and discards the res
   const t = fixture();
   const seen: string[] = [];
   const { meta, results } = await runExperiment(
-    { git: t.git, store: t.store, bench: runBench, agent: scripted([8, 9, 7], seen) },
+    { git: t.git, store: t.store, bench: scoreBench, agent: scripted([8, 9, 7], seen) },
     "speed",
     "make it fast",
     settings({ maxIterations: 3 }),
@@ -164,10 +172,10 @@ it("treats max as better and discards new files and failed or no-number runs", a
   expect(git(worktree, "ls-files")).not.toMatch(/extra/);
 });
 
-it("stops at the iteration cap, the wall-time cap, and when the person stops it", async () => {
+it("stops at the iteration cap", async () => {
   const t = fixture();
   const cap = await runExperiment(
-    { git: t.git, store: t.store, bench: runBench, agent: scripted([9, 8, 7]) },
+    { git: t.git, store: t.store, bench: scoreBench, agent: scripted([9, 8, 7]) },
     "cap",
     "g",
     settings({ maxIterations: 2 }),
@@ -175,14 +183,17 @@ it("stops at the iteration cap, the wall-time cap, and when the person stops it"
   );
   expect(cap.results).toHaveLength(3);
   expect(cap.meta.ended).toMatch(/2 iterations/);
+});
 
+it("stops at the wall-time cap", async () => {
+  const t = fixture();
   let now = 0;
   const slow: Agent = async (context, cwd) => {
     now += 40_000;
     writeFileSync(join(cwd, "score.txt"), `${9 - context.iteration}\n`);
   };
   const wall = await runExperiment(
-    { git: t.git, store: t.store, bench: runBench, agent: slow, clock: () => now },
+    { git: t.git, store: t.store, bench: scoreBench, agent: slow, clock: () => now },
     "wall",
     "g",
     settings({ maxMinutes: 1, maxIterations: 50 }),
@@ -190,6 +201,10 @@ it("stops at the iteration cap, the wall-time cap, and when the person stops it"
   );
   expect(wall.meta.ended).toMatch(/1 minute limit/);
   expect(wall.results.length).toBeLessThan(10);
+});
+
+it("stops when the person stops it, leaving the worktree clean", async () => {
+  const t = fixture();
 
   const stop = new AbortController();
   const stopping: Agent = async (_c, cwd) => {
@@ -197,7 +212,7 @@ it("stops at the iteration cap, the wall-time cap, and when the person stops it"
     stop.abort();
   };
   const stopped = await runExperiment(
-    { git: t.git, store: t.store, bench: runBench, agent: stopping },
+    { git: t.git, store: t.store, bench: scoreBench, agent: stopping },
     "halt",
     "g",
     settings(),
@@ -209,14 +224,21 @@ it("stops at the iteration cap, the wall-time cap, and when the person stops it"
 
 it("stops a benchmark that outlives its per-run timeout and discards the change", async () => {
   const t = fixture();
+  const limits: number[] = [];
+  // Only the changed benchmark is held to the limit: a slow machine must not time the baseline out.
+  const bench: Bench = (argv, cwd, timeoutMs, signal) => {
+    limits.push(timeoutMs);
+    return runBench(argv, cwd, limits.length === 1 ? 60_000 : timeoutMs, signal);
+  };
   const { results } = await runExperiment(
-    { git: t.git, store: t.store, bench: runBench, agent: slowAgent },
+    { git: t.git, store: t.store, bench, agent: slowAgent },
     "slow",
     "g",
     settings({ maxIterations: 1, runTimeout: 1 }),
     new AbortController().signal,
   );
   expect(results[1]).toMatchObject({ metric: null, kept: false, note: "timed out after 1s" });
+  expect(limits).toEqual([1000, 1000]);
 }, 15_000);
 
 it("refuses to change the user's checkout or branch, and allows the same operation in the worktree", async () => {
@@ -251,7 +273,7 @@ it("leaves the user's checkout HEAD, index and files byte-identical after a run"
   writeFileSync(join(t.repo, "untracked.txt"), "mine, edited");
   const before = snapshot(t.repo);
   const { results } = await runExperiment(
-    { git: t.git, store: t.store, bench: runBench, agent: scripted([8, 9, 7]) },
+    { git: t.git, store: t.store, bench: scoreBench, agent: scripted([8, 9, 7]) },
     "safe",
     "g",
     settings({ maxIterations: 3 }),
@@ -365,9 +387,19 @@ it("kills the whole process tree of a timed-out benchmark", async () => {
     `import {spawn} from "node:child_process"; import {writeFileSync} from "node:fs";
 const c = spawn("sleep", ["60"], {stdio: "ignore"}); writeFileSync(${JSON.stringify(pidFile)}, String(c.pid)); setInterval(() => {}, 1000);`,
   );
-  const run = await runBench(["node", "tree.mjs"], t.repo, 1500, new AbortController().signal);
-  expect(run.failure).toMatch(/timed out/);
-  const pid = Number(readFileSync(pidFile, "utf8"));
+  // The limit runs out only after the grandchild exists, however slowly node started.
+  const written = () => (existsSync(pidFile) ? readFileSync(pidFile, "utf8") : "");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let pending: ReturnType<Bench>;
+  try {
+    pending = runBench(["node", "tree.mjs"], t.repo, 1500, new AbortController().signal);
+    while (!written()) await delay(20);
+    await vi.advanceTimersByTimeAsync(1500);
+  } finally {
+    vi.useRealTimers();
+  }
+  expect((await pending).failure).toMatch(/timed out/);
+  const pid = Number(written());
   const alive = () => {
     try {
       process.kill(pid, 0);
@@ -376,8 +408,7 @@ const c = spawn("sleep", ["60"], {stdio: "ignore"}); writeFileSync(${JSON.string
       return false;
     }
   };
-  const deadline = Date.now() + 5000;
-  while (alive() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+  while (alive()) await delay(20);
   expect(alive()).toBe(false);
 }, 15_000);
 
@@ -403,7 +434,7 @@ it("an interrupted benchmark that never started kills nothing else", async () =>
   const ran = await runBench(
     ["node", "-e", "console.log(3)"],
     t.repo,
-    5000,
+    60_000,
     new AbortController().signal,
   );
   expect(ran).toEqual({ output: "3\n", failure: "" });

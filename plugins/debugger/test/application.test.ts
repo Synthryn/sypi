@@ -46,11 +46,11 @@ const PLAN: Record<string, { tool: string; input: Record<string, unknown> }> = {
   Stack: { tool: "List the call stack", input: {} },
   Variables: { tool: "Read variables", input: { depth: 0 } },
   Evaluate: { tool: "Evaluate an expression", input: { expression: "a + b * 10" } },
-  Step: { tool: "Step the stopped", input: { kind: "over" } },
+  Step: { tool: "Step the stopped", input: { kind: "over", timeoutSeconds: 60 } },
   Continue: { tool: "Resume the stopped", input: {} },
   "Launch loop": {
     tool: "Run a program under",
-    input: { program: "loop.js", stopOnEntry: true },
+    input: { program: "loop.js", stopOnEntry: true, timeoutSeconds: 60 },
   },
   "Evaluate pid": { tool: "Evaluate an expression", input: { expression: "process.pid" } },
   Stop: { tool: "End the debugging session", input: {} },

@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { Changes } from "../src/changes.ts";
 import { EditedFiles } from "../src/check.ts";
 import { DEFAULT_LIMITS, type Limits } from "../src/limits.ts";
@@ -37,7 +37,13 @@ const backend = () => ({
     });
   },
 });
-const on: Limits = { ...DEFAULT_LIMITS, diagnosticsOnEdit: true, diagnosticsOnWrite: true };
+// A language server slow to start must not turn a finding into "unavailable".
+const on: Limits = {
+  ...DEFAULT_LIMITS,
+  diagnosticsOnEdit: true,
+  diagnosticsOnWrite: true,
+  diagnosticsBudgetMs: 60_000,
+};
 const scope = (runId: string, sessionId = "s") => ({ sessionId, runId }) as never;
 const root = { kind: "root" } as const;
 const child = {
@@ -162,7 +168,7 @@ it("the watcher runs only while a check is on and hears a real file write", asyn
     expect(changes.running).toBe(true);
     const before = Date.now() - 1;
     const heard = async (): Promise<string[]> => {
-      for (let tries = 0; tries < 40; tries++) {
+      for (let tries = 0; changes.running; tries++) {
         // A watcher needs a moment to be live, so the file is rewritten until it is heard.
         writeFileSync(join(workspace, "live.ts"), `x${String(tries)}\n`);
         const found = changes.within(before, Date.now() + 1000);
@@ -245,9 +251,10 @@ it("a finished call arriving after the request started is in that note; a run wi
   );
   expect(await pending).toContain("late-finish.ts:1 E Tail");
   await note(t, "w2", on);
-  const began = Date.now();
+  const armed = vi.spyOn(AbortSignal, "timeout");
   expect(await note(t, "w2", on)).toBe("");
-  expect(Date.now() - began).toBeLessThan(500);
+  expect(armed).not.toHaveBeenCalled();
+  armed.mockRestore();
 });
 
 it("a window left by an ended run is not reported to the session's next run", async () => {
@@ -349,7 +356,7 @@ it("without a native recursive watcher, top-level files and folders (also new on
   // A watcher needs a moment to be live and a new folder is adopted when its creation is heard,
   // so the files are rewritten until every wanted one is heard.
   const heard = async (wanted: string[], later = false): Promise<string[]> => {
-    for (let tries = 0; tries < 60; tries++) {
+    for (let tries = 0; changes.running; tries++) {
       if (later) mkdirSync(join(dir, "later"), { recursive: true });
       for (const file of [...wanted, join(dir, "node_modules", "dep.ts")])
         writeFileSync(file, `x${String(tries)}\n`, { flag: "w" });

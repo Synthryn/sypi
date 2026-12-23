@@ -131,7 +131,7 @@ it("output is fetched in pages and the rest stays buffered", async () => {
   const spec = resolveAdapter("fake", DEFAULTS, undefined, undefined, w.dir);
   if ("problem" in spec) throw new Error(spec.problem);
   await w.call.session.begin(spec, "launch", {}, w.dir, "app.c");
-  await w.call.session.settled(3000);
+  await w.call.session.settled(60_000);
   const first = await runTool("debug.output", { maxChars: 8 }, w.call);
   expect(first.text).toBe("alpha\nbe");
   expect(first.summary).toContain("8 characters");

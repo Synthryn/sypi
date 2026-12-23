@@ -132,9 +132,11 @@ describe("limits", () => {
   });
 
   it("interrupts on cancellation at the next yield", async () => {
-    let stop = false;
-    setTimeout(() => (stop = true), 30);
-    const outcome = await run(`while (true) {}`, undefined, { cancelled: () => stop });
+    let polls = 0;
+    const outcome = await run(`while (true) {}`, undefined, {
+      deadline: Date.now() + 60_000,
+      cancelled: () => polls++ > 0,
+    });
     expect(outcome.diagnostics[0]).toMatchObject({
       kind: "execution-failure",
       message: expect.stringContaining("cancelled"),

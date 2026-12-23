@@ -144,7 +144,7 @@ let input = ""; process.stdin.on("data", (c) => (input += c));
 process.stdin.on("end", () => {
   process.stdout.write("HTTP/2.0 201 Created\\r\\n\\r\\n" + JSON.stringify({ args: process.argv.slice(2), input }));
 });`);
-    const response = await ghTransport(gh, "github.com", { timeoutMs: 5000 })(post);
+    const response = await ghTransport(gh, "github.com", { timeoutMs: 60_000 })(post);
     expect(response.status).toBe(201);
     const echoed = JSON.parse(response.body) as { args: string[]; input: string };
     expect(echoed.input).toBe('{"a":1}');
@@ -156,7 +156,7 @@ process.stdin.on("end", () => {
 
   it("cuts output at the caller's limit and says so", async () => {
     const gh = script(`process.stdout.write("HTTP/2.0 200 OK\\r\\n\\r\\n" + "y".repeat(100000));`);
-    const response = await ghTransport(gh, "github.com", { timeoutMs: 5000 })({
+    const response = await ghTransport(gh, "github.com", { timeoutMs: 60_000 })({
       ...get,
       limit: 5000,
     });
@@ -173,12 +173,12 @@ process.stdin.on("end", () => {
 
   it("marks a POST whose CLI died without answering as possibly delivered", async () => {
     const gh = script(`process.stderr.write("gh: network is down"); process.exit(1);`);
-    const error = await ghTransport(gh, "github.com", { timeoutMs: 5000 })(post).catch(
+    const error = await ghTransport(gh, "github.com", { timeoutMs: 60_000 })(post).catch(
       (e: unknown) => e,
     );
     expect((error as GithubError).message).toBe("gh: network is down");
     expect((error as GithubError).effects).toBe("unknown");
-    const read = await ghTransport(gh, "github.com", { timeoutMs: 5000 })(get).catch(
+    const read = await ghTransport(gh, "github.com", { timeoutMs: 60_000 })(get).catch(
       (e: unknown) => e,
     );
     expect((read as GithubError).effects).toBe("none");
