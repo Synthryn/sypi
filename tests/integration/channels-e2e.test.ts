@@ -252,10 +252,8 @@ it("quitting and relaunching with the package installed starts the runtime and r
     await j.server.next((frame) => frame["kind"] === "hello");
     const seen = j.server.received.length;
     await j.restart();
-    const hello = await j.server.next(
-      (frame) => frame["kind"] === "hello" && j.server.received.length > seen,
-    );
-    expect(hello["kind"]).toBe("hello");
+    const hello = await j.server.next((frame) => frame["kind"] === "hello", seen);
+    expect(j.server.received.indexOf(hello)).toBeGreaterThanOrEqual(seen);
   } finally {
     await j.close();
   }

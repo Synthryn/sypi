@@ -95,7 +95,9 @@ it("a chat channel package keeps its one launch-folder host while another folder
     mkdirSync(outside);
     const launchHosts = hosts.filter((host) => host.workspace === launch);
     expect(launchHosts).toHaveLength(1);
-    const before = [...hosts];
+    // Calls count a start as it begins; `hosts` only gains it once the process is up.
+    const start = vi.spyOn(ProcessPluginHost, "start");
+    const before = start.mock.calls.length;
     // The second window opens after the first one's close released the folder.
     for (const id of ["first", "second"]) {
       const window = await f.connect();
@@ -103,7 +105,7 @@ it("a chat channel package keeps its one launch-folder host while another folder
       await window.close();
     }
     // No host started for the other folder, and the launch-folder host never stopped.
-    expect(hosts).toEqual(before);
+    expect(start).toHaveBeenCalledTimes(before);
     expect(launchHosts.filter((host) => host.stopping)).toEqual([]);
   } finally {
     await f.close();
