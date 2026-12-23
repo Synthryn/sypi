@@ -166,6 +166,7 @@ describe("quitting", () => {
     await mounted?.view.unmount();
     const none = await mount();
     await none.run("app.quit");
+    expect(none.view.frame()).toContain("Quit with work running?");
     expect(none.view.frame()).not.toContain("approval");
   });
 
@@ -288,9 +289,10 @@ describe("quitting while the runtime does not answer", () => {
     const t = await mount({ state: "silent" });
     t.config.set(configWith(quick));
     const first = t.control.request();
-    await t.control.request();
+    const second = t.control.request();
+    // No await: the second ask has left before any clock could run out.
     expect(t.exits).toEqual(["exit"]);
-    await first;
+    await Promise.all([first, second]);
   });
 
   it("says why when a remembered choice cannot be carried out, and stays", async () => {

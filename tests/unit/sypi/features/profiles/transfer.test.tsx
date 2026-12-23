@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { PROFILE_TRANSFER_WARNINGS } from "../../../../../packages/runtime/src/profiles/import-export.ts";
 import { type Mounted, openPage, portable, press } from "./editor-kit.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -52,6 +53,7 @@ describe("portable export preview", () => {
     const m = await mountProfiles(slow, { columns: 80 });
     await openPage(m);
     await m.keys("e{Escape}"); // no frame between them: the key must see the read the first one began
+    await eventually(() => expect(answer).toBeDefined());
     expect(m.frame()).toContain("Instructions");
     answer?.();
     await m.settle();
@@ -135,10 +137,17 @@ function scratch(files: Record<string, string>): Record<string, string> {
     }),
   );
 }
-const typePath = async (m: Mounted, path: string): Promise<void> => {
+const shows = (m: Mounted, text: string): Promise<void> =>
+  eventually(async () => {
+    await m.settle();
+    expect(m.frame()).toContain(text);
+  });
+/** Imports `path` and waits for `answer`: the file is read from disk. */
+const typePath = async (m: Mounted, path: string, answer: string): Promise<void> => {
   await m.keys("i");
   await m.view.user.keyboard(path);
   await m.keys("{Enter}");
+  await shows(m, answer);
 };
 
 describe("external import", () => {
@@ -162,16 +171,14 @@ describe("external import", () => {
     const m = await mountProfiles(admin, { columns: 120 });
     await openPage(m);
 
-    await typePath(m, files["instructions.md"] ?? "");
-    expect(m.frame()).toContain("Nothing committed");
+    await typePath(m, files["instructions.md"] ?? "", "Nothing committed");
     expect(m.frame()).toContain("secret-like content omitted");
     expect(m.frame()).not.toContain("opaque123");
     await m.keys("{Escape}");
     expect(m.frame()).toContain("Import cancelled");
 
-    await typePath(m, files["servers.json"] ?? "");
+    await typePath(m, files["servers.json"] ?? "", "Nothing committed");
     const frame = m.frame();
-    expect(frame).toContain("Nothing committed");
     expect(frame).toContain("mcpServers.fixture");
     expect(frame).toContain("API_KEY");
     expect(frame).toContain("fixture");
@@ -180,8 +187,9 @@ describe("external import", () => {
     await m.keys("{Escape}");
     expect(admin.transfer.imported).toEqual([]);
 
-    await typePath(m, files["servers.json"] ?? "");
+    await typePath(m, files["servers.json"] ?? "", "Nothing committed");
     await m.keys("{Enter}");
+    await shows(m, "Imported into the profile “Imported”.");
     expect(admin.transfer.imported).toHaveLength(1);
     const made = admin.transfer.imported[0];
     expect(made?.name).toBe("Imported");
@@ -193,7 +201,6 @@ describe("external import", () => {
         transport: { kind: "stdio", command: "/usr/bin/example", argv: ["--read-only"] },
       },
     ]);
-    expect(m.frame()).toContain("Imported into the profile “Imported”.");
     expect(m.frame()).toContain("Its MCP servers stay disabled");
     expect(readFileSync(files["servers.json"] ?? "", "utf8")).toBe(document);
     expect(admin.editor.saved("imported")).toBeDefined();
@@ -206,13 +213,11 @@ describe("external import", () => {
     });
     const m = await mountProfiles(testAdmin(), { columns: 120 });
     await openPage(m);
-    await typePath(m, "/definitely/not/here.md");
-    expect(m.frame()).toContain("choose a readable instruction file");
+    await typePath(m, "/definitely/not/here.md", "choose a readable instruction file");
     expect(m.frame()).not.toContain("Nothing committed");
-    await typePath(m, join(files["skills/broken/SKILL.md"] ?? "", "..", ".."));
-    expect(m.frame()).toContain("add valid YAML name");
-    await typePath(m, files["notes.md"] ?? "");
-    expect(m.frame()).toContain("Nothing committed");
+    const skills = join(files["skills/broken/SKILL.md"] ?? "", "..", "..");
+    await typePath(m, skills, "add valid YAML name");
+    await typePath(m, files["notes.md"] ?? "", "Nothing committed");
     expect(m.frame()).toContain("instruction file");
   });
 
@@ -231,8 +236,7 @@ describe("external import", () => {
       },
     }));
     await m.settle();
-    await typePath(m, files["notes.md"] ?? "");
-    expect(m.frame()).toContain("Nothing written yet");
+    await typePath(m, files["notes.md"] ?? "", "Nothing written yet");
     await press(m, /Go ahead/u, () => expect(admin.transfer.imported[0]?.name).toBe("Brought in"));
   });
 });

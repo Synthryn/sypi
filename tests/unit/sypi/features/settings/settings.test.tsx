@@ -338,8 +338,9 @@ describe("settings page", () => {
 
   it("takes its labels from settings, live", async () => {
     const m = await mountSettings();
-    await m.open();
+    await m.open("palette.title");
     expect(m.frame()).toContain("Search ");
+    expect(m.frame()).toContain("Heading of the command palette");
     m.settings.set(SETTINGS.get("settingsUi.title") as never, "Preferences");
     m.settings.set(SETTINGS.get("settingsUi.descriptions") as never, false);
     await m.settle();

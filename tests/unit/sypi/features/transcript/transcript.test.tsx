@@ -319,8 +319,8 @@ describe("transcript feature", () => {
       const chat = columnOf(t.view.frame(), "hello there");
       t.config.set((c) => ({ ...c, transcript: { ...c.transcript, style: "flat" } }));
       await t.settle();
-      const flat = columnOf(t.view.frame(), "hello there");
-      expect(chat).toBeGreaterThan(flat);
+      expect(chat).toBeGreaterThan(columnOf(t.view.frame(), "hello there"));
+      expect(t.view.frame()).toContain("You");
       t.config.set((c) => ({ ...c, transcript: { ...c.transcript, roleLabels: false } }));
       await t.settle();
       expect(t.view.frame()).not.toContain("You");

@@ -100,6 +100,7 @@ describe("status line editor", () => {
       await m.keys(ALT("s"));
       const lines = m.frame().split("\n");
       const heading = lines.findIndex((line) => line.includes("Preview"));
+      expect(heading).toBeGreaterThan(-1);
       const preview = lines[heading + 1] ?? "";
       // a segment is whole or dropped, never cut: the bar ends in a lone ` …` marker when some
       // listed segment did not fit, and that marker is the only ellipsis

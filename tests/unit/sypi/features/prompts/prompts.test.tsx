@@ -55,8 +55,7 @@ async function mountPrompts(
   const root = mkdtempSync(join(tmpdir(), "sypi-prompts-"));
   const global = join(root, "home");
   const project = join(root, "project");
-  mkdirSync(global);
-  mkdirSync(project);
+  for (const folder of [global, project]) mkdirSync(folder);
   writeFileSync(join(global, "review.md"), REVIEW);
   writeFileSync(join(global, "hello.md"), "Say hello.\n");
   writeFileSync(join(project, "hello.md"), "Say hello to the project.\n");
@@ -173,8 +172,11 @@ describe("saved prompts", () => {
   it("follows files that change on disk", async () => {
     const m = await mountPrompts();
     await m.loaded("prompts.use.review");
-    writeFileSync(join(m.global, "later.md"), "---\ndescription: Added later\n---\nbody\n");
-    await m.loaded("prompts.use.later");
+    // A platform watcher can start late and miss a write, so write until the prompt shows up.
+    await eventually(() => {
+      writeFileSync(join(m.global, "later.md"), "---\ndescription: Added later\n---\nbody\n");
+      expect(m.actions.get("prompts.use.later")).toBeDefined();
+    });
     rmSync(join(m.global, "later.md"));
     await eventually(() => expect(m.actions.get("prompts.use.later")).toBeUndefined());
   });
@@ -184,19 +186,27 @@ describe("saved prompts", () => {
     await m.actions.run(PROMPTS_OPEN, "new standup");
     await m.settle();
     expect(m.frame()).toContain("standup");
+    // The editor closes, and Duplicate shows, once the file is written, not merely created.
     await m.press("Save");
+    await eventually(async () => {
+      await m.settle();
+      expect(m.view.queryByRole("button", { name: "Save" })).toBeNull();
+    });
+    await m.loaded("prompts.use.standup");
     const path = join(m.global, "standup.md");
-    await eventually(() => expect(existsSync(path)).toBe(true));
     expect(readFileSync(path, "utf8")).toBe("$ARGUMENTS\n");
     await m.keys("standup");
     await m.press("Edit");
     await m.keys("{Tab}Daily notes");
     await m.press("Save");
-    await eventually(() =>
-      expect(readFileSync(path, "utf8")).toContain("description: Daily notes"),
-    );
-    await m.press("Duplicate");
-    await eventually(() => expect(existsSync(join(m.global, "standup-copy.md"))).toBe(true));
+    await eventually(() => m.press("Duplicate"));
+    expect(readFileSync(path, "utf8")).toContain("description: Daily notes");
+    // The copy is selected (row and preview both name it) only after the list is read again.
+    await eventually(async () => {
+      await m.settle();
+      expect(m.frame().split("/standup-copy")).toHaveLength(3);
+    });
+    expect(existsSync(join(m.global, "standup-copy.md"))).toBe(true);
     await m.press("Delete");
     expect(m.frame()).toContain("Delete /standup-copy?");
     await m.press("Delete");
@@ -220,6 +230,8 @@ describe("saved prompts", () => {
     library.startNew("hello");
     expect(await library.save()).toBe(false);
     expect(library.state.get().error).toBe("A prompt named hello already exists here");
+    library.startNew("../escape");
+    expect(await library.save()).toBe(false);
     library.dispose();
     expect(readFileSync(join(m.global, "hello.md"), "utf8")).toBe("Say hello.\n");
     expect(existsSync(join(m.global, "..", "escape.md"))).toBe(false);

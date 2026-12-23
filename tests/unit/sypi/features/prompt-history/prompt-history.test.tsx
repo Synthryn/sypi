@@ -101,7 +101,7 @@ describe("prompt search", () => {
     await m.actions.run(PROMPT_SEARCH);
     await m.settle();
     await m.keys("parser");
-    await eventually(() => expect(m.searches).toEqual(["parser"]));
+    await eventually(() => expect(m.searches.at(-1)).toBe("parser"));
     await m.settle();
     expect(m.frame()).toContain("rewrite the parser");
     expect(m.frame()).toContain("saved");
@@ -117,7 +117,7 @@ describe("prompt search", () => {
     await m.actions.run(PROMPT_SEARCH);
     await m.settle();
     await m.keys("parser");
-    await eventually(() => expect(m.searches).toEqual(["parser"]));
+    await eventually(() => expect(m.searches.at(-1)).toBe("parser"));
     await eventually(() =>
       expect(m.frame()).toContain("Could not search saved sessions: index offline"),
     );

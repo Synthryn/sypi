@@ -202,10 +202,11 @@ describe("toasts", () => {
     const t = await mountWith(copyProbe, { toasts: { copied: "Got it" } });
     await t.view.user.press(t.view.getByText("copy-me"));
     expect(t.view.frame()).toContain("Got it");
+    expect(t.view.frame()).toContain("\u2715");
     await t.view.unmount();
     const quiet = await mountWith(copyProbe, { toasts: { copied: "" } });
     await quiet.view.user.press(quiet.view.getByText("copy-me"));
-    expect(quiet.view.frame()).not.toContain("Got it");
+    expect(quiet.view.frame()).not.toContain("\u2715");
   });
 
   it("announces a background job that ends, and not a cancelled one", async () => {
@@ -219,9 +220,20 @@ describe("toasts", () => {
     t.emit({ type: "job.updated", sessionId: "s", seq: ++seq, job: job("exited", 2) });
     await t.settle();
     expect(t.view.frame()).toContain("Job failed: pnpm test");
-    t.emit({ type: "job.updated", sessionId: "s", seq: ++seq, job: job("cancelled", null) });
+    t.emit({
+      type: "job.updated",
+      sessionId: "s",
+      seq: ++seq,
+      job: { ...job("running", null), id: "job-2", label: "stopped by hand" },
+    });
+    t.emit({
+      type: "job.updated",
+      sessionId: "s",
+      seq: ++seq,
+      job: { ...job("cancelled", null), id: "job-2", label: "stopped by hand" },
+    });
     await t.settle();
-    expect(t.view.frame()).not.toContain("Job finished");
+    expect(t.view.frame()).not.toContain("stopped by hand");
   });
 
   it("reads a request from a package button's JSON", () => {
@@ -246,6 +258,7 @@ describe("toast countdown bar", () => {
     });
     showToast(mounted.app, { text: "timed toast" });
     await mounted.settle();
+    expect(mounted.view.frame()).toContain("timed toast");
     return mounted.view.frame();
   }
 

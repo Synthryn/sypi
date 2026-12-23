@@ -107,6 +107,7 @@ describe("/side", () => {
         usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3, costUsd: null },
       });
       await t.run("session.side", "q");
+      expect(t.view.frame()).toContain("42");
       expect(t.view.frame()).not.toContain("1 in");
     } finally {
       await t.close();
