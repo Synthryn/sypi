@@ -30,6 +30,7 @@ interface Started {
   readonly closed: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
   readonly client: PrivateLocalConnection;
   readonly socketPath: string;
+  readonly credentialPath: string;
   readonly stderr: () => string;
 }
 
