@@ -15,6 +15,8 @@ import type * as commandReview from "../../../../packages/runtime/src/commands/c
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
+import { HostToolRegistry } from "../../../../packages/runtime/src/host-tools/registry.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -3927,7 +3929,7 @@ it("deleting an active profile preserves fallback stopped text after late settle
     aStream.finish(responsesDone("deleted-response", [textItem("deleted-message", deletedText)]));
     expect(parseRpcEnvelope(await aSubmit)).toMatchObject({ kind: "response" });
     // Admission answers the submit; the settled record outlives the deleted profile's windows.
-    const aView = await vi.waitFor(() => {
+    const aView = await eventually(() => {
       const view = viewStore
         .loadSessionView(aTarget["identity"] as unknown as EventHistoryIdentity)
         .find((entry) => entry.submissionId === "deleted-active");
@@ -4706,17 +4708,23 @@ it("private detach policy preserves work ownership across user reconnect", async
     void reconnectSubmission.catch(() => undefined);
     await stopResponse.stream.ready;
 
+    // The server handles a disconnect in one synchronous step, which starts here.
+    const disconnects = vi.spyOn(HostToolRegistry.prototype, "connectionClosed");
+    const seen = (count: number) =>
+      eventually(() => expect(disconnects).toHaveBeenCalledTimes(count));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     fakeTimers = true;
     await stopUserA.close();
     stopUserA = undefined;
-    await new Promise<void>((resolveTurn) => setImmediate(resolveTurn));
+    await seen(1);
     await vi.advanceTimersByTimeAsync(graceMs);
     expect(stopResponse.stream.signalAborted).toBe(false);
 
     await stopUserB.close();
     stopUserB = undefined;
-    await new Promise<void>((resolveTurn) => setImmediate(resolveTurn));
+    await seen(2);
+    await vi.advanceTimersByTimeAsync(graceMs - 1);
+    expect(stopResponse.stream.signalAborted).toBe(false);
     stopReconnect = await connectPrivateLocalService({
       socketPath: stopApplication.socketPath,
       credentialPath: stopApplication.credentialPaths.user,
@@ -4726,11 +4734,11 @@ it("private detach policy preserves work ownership across user reconnect", async
 
     await stopReconnect.close();
     stopReconnect = undefined;
-    // The server starts the grace timer only once it sees the disconnect.
-    await vi.waitFor(async () => {
-      await vi.advanceTimersByTimeAsync(graceMs);
-      expect(stopResponse.stream.signalAborted).toBe(true);
-    });
+    await seen(3);
+    await vi.advanceTimersByTimeAsync(graceMs - 1);
+    expect(stopResponse.stream.signalAborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    // The abort follows the timer through the queue; no further timer time may be needed.
     await stopResponse.stream.aborted;
     stopResponse.stream.finishAbort();
     expect(stopRequests).toHaveLength(1);
@@ -7761,7 +7769,7 @@ it("profile switches preserve admitted work and approval targets", async () => {
     expect(result(parseRpcEnvelope(await submit))).toMatchObject({ status: "admitted" });
     // No window shows A when it settles, so its terminal is not delivered; A's persisted view and a
     // return to A carry the stopped outcome instead.
-    await vi.waitFor(() => {
+    await eventually(() => {
       const settled = openSessionViewStore({ stateDirectory, workspaceDirectory })
         .loadSessionView(targetIdentity)
         .find((view) => view.submissionId === submissionId);

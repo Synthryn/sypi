@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 import {
@@ -11,10 +12,7 @@ import {
   transformToolCall,
 } from "../../../../packages/runtime/src/plugins/request-transforms.ts";
 import type { ContributionDescriptor } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
-import type {
-  PluginHostJson,
-  PluginHostScope,
-} from "../../../../packages/protocol/src/plugin-host-contract.ts";
+import type { PluginHostJson } from "../../../../packages/protocol/src/plugin-host-contract.ts";
 import { startWakeHost, type WakeViews } from "../../../../packages/runtime/src/wake/host.ts";
 import { fakeTimers } from "../wake/testing.ts";
 import { idle, park } from "./plugin-host-idle.fixture.ts";
@@ -204,6 +202,7 @@ function slowWake(host: ProcessPluginHost, ms: number) {
     return resume();
   });
   // Restored only after the fixture closes: a host clock must not step backwards.
+  return (more: number) => void (skipped += more);
 }
 
 it("a gate still waiting for the wake when its deadline passes refuses the call at the deadline", async () => {
@@ -223,44 +222,6 @@ it("a gate still waiting for the wake when its deadline passes refuses the call 
   });
 }, 60000);
 
-it("wake time is spent from the hook's own deadline, not added to it", async () => {
-  await withParkedHooks(async ({ host, dispatcher, reference, parked }) => {
-    await parked();
-    slowWake(host, 40_000);
-    const dispatch = vi
-      .spyOn(internals(host), "invokeHandler")
-      .mockResolvedValue({ status: "cancelled" });
-    const scope = {
-      ...identity,
-      profileId: "profile",
-      configRevision: "config",
-      generation: "g",
-      runId: "run",
-      operationId: "op",
-    } as unknown as PluginHostScope;
-    // 60 s in all, of which the wake takes 40 s.
-    const input = {
-      phase: "model.before_request",
-      scope,
-      run: { kind: "root" },
-      requestId: "r",
-      instructions: ["Hold."],
-    } as unknown as PluginHostJson;
-    await dispatcher.invokeCustomization(
-      reference("hold"),
-      input,
-      owner,
-      "run",
-      "transform",
-      undefined,
-      undefined,
-      60_000,
-    );
-    expect(dispatch).toHaveBeenCalledTimes(1);
-    expect(dispatch.mock.calls[0]?.[4]).toBeLessThanOrEqual(20_000);
-  });
-}, 60000);
-
 const holdInput = {
   phase: "model.before_request",
   scope: {
@@ -275,6 +236,39 @@ const holdInput = {
   requestId: "r",
   instructions: ["Hold."],
 } as unknown as PluginHostJson;
+
+it("wake time is spent from the hook's own deadline, not added to it", async () => {
+  await withParkedHooks(async ({ host, dispatcher, reference, parked }) => {
+    await parked();
+    const skip = slowWake(host, 40_000);
+    const dispatch = vi.spyOn(internals(host), "invokeHandler");
+    // 60 s in all, of which the wake takes 40 s.
+    const outcome = dispatcher.invokeCustomization(
+      reference("hold"),
+      holdInput,
+      owner,
+      "run",
+      "transform",
+      undefined,
+      undefined,
+      60_000,
+    );
+    const budget = await eventually(() => {
+      expect(dispatch).toHaveBeenCalledTimes(1);
+      return dispatch.mock.calls[0]?.[4];
+    });
+    expect(budget).toBeGreaterThan(0);
+    expect(budget).toBeLessThanOrEqual(20_000);
+    // Each deadline check moves the clock on, in steps small enough not to read as a runtime freeze.
+    const clocked = host as unknown as { tick(): void };
+    const tick = clocked.tick.bind(host);
+    vi.spyOn(clocked, "tick").mockImplementation(() => {
+      skip(2_000);
+      tick();
+    });
+    expect((await outcome).status).not.toBe("completed");
+  });
+}, 60000);
 
 it("a wake that outlasts the hook's whole deadline ends the call without sending it", async () => {
   await withParkedHooks(async ({ host, dispatcher, reference, admit, parked }) => {

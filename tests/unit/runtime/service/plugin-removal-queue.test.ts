@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { managedPluginToolFixture } from "../../../helpers/plugin-tools.ts";
 import { notification, object } from "../../../helpers/service-provider-rpc.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
@@ -285,7 +286,7 @@ it.each([
           scope: row?.["scope"],
           expectedVersion: row?.["version"],
         });
-        await vi.waitFor(() => {
+        await eventually(() => {
           if (requests !== 2) throw new Error("the resumed run has not reached the provider");
         });
       }
@@ -296,12 +297,15 @@ it.each([
       if (!fixture.management.remove) throw new Error("removal unavailable");
       const drains = vi.spyOn(fixture.dispatcher, "settleLoops");
       const removal = fixture.management.remove("fixture", "route", mode, true);
+      let removed = false;
+      const settled = () => void (removed = true);
+      void removal.then(settled, settled);
       expect(fixture.dispatcher.discover({ profileId: "profile" })).toEqual([]);
       if (mode === "drain") release();
       if (hold) {
         await finalWrite.reached;
         // The owner still holds its generation lease until that write lands.
-        await vi.waitFor(() => {
+        await eventually(() => {
           if (drains.mock.calls.length === 0) throw new Error("removal has not started draining");
         });
         const drained = Promise.all(drains.mock.results.map(({ value }) => value as Promise<void>));
@@ -311,6 +315,9 @@ it.each([
         ]);
         if (outcome !== "held")
           throw new Error("removal finished draining before the final write landed");
+        // A round trip gives a removal that stopped awaiting its drain the time to finish.
+        await rpc("client.queue.snapshot");
+        if (removed) throw new Error("removal finished before the final write landed");
         finalWrite.open();
       }
       expect(await removal).toEqual({ status: "removed", remaining: [] });

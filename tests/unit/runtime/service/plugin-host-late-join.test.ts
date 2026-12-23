@@ -1,5 +1,6 @@
 import { join as joinPath } from "node:path";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { twoFolders, type Fixture, type Started } from "./plugin-host-folders.fixture.ts";
 
 // A package whose state cannot take two generations writing at once: a second folder must join the
@@ -248,15 +249,12 @@ it("a parked host in A stays selected while B joins and wakes as the same instan
       const crashed = runtime.hostsOf(a).map(({ instance }) => instance.instanceId);
       // The crash restart brings A back from its record, parked with no worker.
       await first?.crash();
-      const parked = await vi.waitFor(
-        () => {
-          const [entry] = runtime.hostsOf(a);
-          if (!entry?.host.isParked || crashed.includes(entry.instance.instanceId))
-            throw new Error("A not parked yet");
-          return entry;
-        },
-        { timeout: 10000 },
-      );
+      const parked = await eventually(() => {
+        const [entry] = runtime.hostsOf(a);
+        if (!entry?.host.isParked || crashed.includes(entry.instance.instanceId))
+          throw new Error("A not parked yet");
+        return entry;
+      });
       const revision = generations.current().graph.revision;
       await openB(fixture);
       expect(ids(fixture, b)).toEqual(["writer"]);

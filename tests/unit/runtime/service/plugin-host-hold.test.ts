@@ -2,6 +2,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
 import { replayEventProjection } from "../../../../packages/protocol/src/event-projection.ts";
@@ -88,7 +89,7 @@ it("an open panel keeps the host from parking; closing it lets the host park", a
             () => undefined,
           );
           await plugins.approvePlugin((await plugins.reviewPlugin(artifactPath, sha256)).reviewId);
-          await vi.waitFor(() =>
+          await eventually(() =>
             expect(
               replacements.at(-1)?.snapshot.records.some((r) => r.descriptor.kind === "command"),
             ).toBe(true),
@@ -108,7 +109,7 @@ it("an open panel keeps the host from parking; closing it lets the host park", a
               arguments: { publishPanel: true },
             }),
           ).toMatchObject({ status: "admitted" });
-          await vi.waitFor(() =>
+          await eventually(() =>
             expect(
               replacements
                 .at(-1)
@@ -119,15 +120,13 @@ it("an open panel keeps the host from parking; closing it lets the host park", a
           // The next quiet check finds the minute gone but the panel holding the host.
           skipped += 61_000;
           holds.mockClear();
-          await vi.waitFor(() => expect(holds).toHaveBeenCalledWith(instanceOf(host).instanceId), {
-            timeout: 5000,
-          });
+          await eventually(() => expect(holds).toHaveBeenCalledWith(instanceOf(host).instanceId));
           expect(host.isParked).toBe(false);
 
           await detach();
           detach = undefined;
           skipped += 61_000;
-          await vi.waitFor(() => expect(host.isParked).toBe(true), { timeout: 5000 });
+          await eventually(() => expect(host.isParked).toBe(true));
         } finally {
           await detach?.();
           await connection.close();

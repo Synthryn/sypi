@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi, type MockInstance } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import {
   portableContributionMode,
   type ContributionMode,
@@ -544,7 +545,7 @@ it.each(["refresh", "drain"] as const)(
             );
             const approval = management.approve("user", updateReview.reviewId, "profile");
             try {
-              await vi.waitFor(() =>
+              await eventually(() =>
                 expect(management.list().packages[0]?.update?.state).toBe("draining"),
               );
               expect(runtime.contributions.presentation.snapshot()).toEqual([]);
@@ -652,7 +653,7 @@ it("disable withdraws commands views and observers before acknowledgement", asyn
         },
       },
     });
-    await vi.waitFor(() => expect(runtime.contributions.presentation.snapshot()).toHaveLength(1));
+    await eventually(() => expect(runtime.contributions.presentation.snapshot()).toHaveLength(1));
     const acknowledgement = management.setEnabled("fixture", "managed", "project", false);
     expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
     expect(runtime.dispatcher.registry.discover()).toEqual([]);
@@ -700,7 +701,7 @@ it("production observation publications retain the owner's edited admitted confi
     });
     profile.configRevision = "later-config";
     profile.config = { value: "later edit" };
-    await vi.waitFor(() => expect(runtime.contributions.presentation.snapshot()).toHaveLength(1));
+    await eventually(() => expect(runtime.contributions.presentation.snapshot()).toHaveLength(1));
     const [published] = runtime.contributions.presentation.snapshot();
     expect(published).toMatchObject({
       occurrence: { configRevision: "edited-config", admittedConfig: { value: "admitted edit" } },
@@ -887,7 +888,7 @@ it("empty authenticated runtime streams first installation and fresh configurati
         true,
       );
       await submitCore();
-      await vi.waitFor(() =>
+      await eventually(() =>
         expect(
           replacements
             .at(-1)
@@ -910,7 +911,7 @@ it("empty authenticated runtime streams first installation and fresh configurati
         kind: "response",
         result: { status: "updated" },
       });
-      await vi.waitFor(() =>
+      await eventually(() =>
         expect(replacements.at(-1)?.snapshot.configRevision).not.toBe(
           prior.snapshot.configRevision,
         ),
@@ -983,7 +984,7 @@ it("production lifecycle observations deliver activation and deactivation with t
         profile.configRevision = "later";
         runtime.events.lifecycle(binding.instance, "deactivated");
         runtime.events.lifecycle(binding.instance, "activated", binding.config);
-        await vi.waitFor(() =>
+        await eventually(() =>
           expect(
             observations.mock.calls.some(([params]) => params.event.phase === "plugin.deactivated"),
           ).toBe(true),

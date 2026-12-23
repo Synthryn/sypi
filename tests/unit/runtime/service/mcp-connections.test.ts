@@ -7,7 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -579,7 +580,7 @@ it("pending MCP startup retires on client-close without launching a server", asy
   try {
     expect(existsSync(fixture.marker)).toBe(false);
     await fixture.owner.close();
-    await vi.waitFor(async () =>
+    await eventually(async () =>
       expect(await fixture.other.listMcpConnections(fixture.id)).toMatchObject([
         { status: "disconnected", commandOutcome: "not-started", tools: 0 },
       ]),
@@ -660,9 +661,20 @@ it("a connected stdio MCP server outlives the command time limit and still stops
         argv: [fixture, "2025-11-25", join(workspaceDirectory, "starts.txt"), "ignore-eof"],
       },
     });
-    await peer.connectMcpServer(id, "long-lived");
+    // A millisecond of the runtime's time per poll: the start reaches the time limit only after this
+    // test's own limit would, however slow the machine.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    onTestFinished(() => void vi.useRealTimers());
+    let connected = false;
+    const connecting = peer.connectMcpServer(id, "long-lived").then(() => (connected = true));
+    void connecting.catch(() => (connected = true));
+    await eventually(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+      expect(connected).toBe(true);
+    });
+    await connecting;
     // Longer than the time limit, which a connected server is not held to.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await vi.advanceTimersByTimeAsync(1500);
     expect(await peer.listMcpConnections(id)).toMatchObject([
       { status: "connected", commandOutcome: "running", tools: 1 },
     ]);

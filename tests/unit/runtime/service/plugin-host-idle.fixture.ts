@@ -1,4 +1,5 @@
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import type { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 
 type Idle = {
@@ -22,11 +23,8 @@ export function endIdleWindow(host: ProcessPluginHost) {
 
 /** Parks every host and resolves once their workers have stopped; needs `idleStopMinutes` of 1. */
 export async function park(hosts: readonly ProcessPluginHost[]) {
-  await vi.waitFor(
-    () => {
-      for (const host of hosts) if (!asleep(host)) endIdleWindow(host);
-      expect(hosts.every((host) => host.isParked)).toBe(true);
-    },
-    { timeout: 8000 },
-  );
+  await eventually(() => {
+    for (const host of hosts) if (!asleep(host)) endIdleWindow(host);
+    expect(hosts.every((host) => host.isParked)).toBe(true);
+  });
 }

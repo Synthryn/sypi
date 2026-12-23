@@ -3,6 +3,9 @@ import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
+import { ContributionRegistry } from "../../../../packages/runtime/src/plugins/contribution-registry.ts";
+import { PluginEventPublisher } from "../../../../packages/runtime/src/plugins/hooks.ts";
 import { pluginManagementMethods } from "../../../../packages/client/src/plugins.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import {
@@ -47,7 +50,7 @@ it("only the hosted profile runs plugin hosts; moving the selection moves them",
       hosting.only = new Set(["other"]);
       await runtime.refresh({ retainUnchangedHosts: true });
       expect(commands(runtime, "other").length).toBeGreaterThan(0);
-      await vi.waitFor(() => expect(commands(runtime, "profile")).toEqual([]));
+      await eventually(() => expect(commands(runtime, "profile")).toEqual([]));
       const left = started.mock.results[0]?.value as Promise<ProcessPluginHost>;
       await (
         await left
@@ -125,6 +128,20 @@ it("new sessions keep one host per package and the plugin approvals of their pro
         },
       });
       const started = vi.spyOn(ProcessPluginHost, "start");
+      const subscribing = vi.spyOn(PluginEventPublisher.prototype, "subscribe");
+      const retaining = vi.spyOn(ContributionRegistry.prototype, "retainMetadata");
+      const releasing = vi.spyOn(ContributionRegistry.prototype, "releaseMetadata");
+      // Both have 128-entry caps, so a host that leaves one behind per hop eventually refuses work.
+      const held = () => ({
+        subscriptions: [...new Set(subscribing.mock.contexts)].reduce<number>(
+          (sum, publisher) =>
+            sum + (publisher as { subscriptions: Map<string, unknown> }).subscriptions.size,
+          0,
+        ),
+        retained:
+          retaining.mock.results.filter(({ value }) => typeof value === "string").length -
+          releasing.mock.results.filter(({ value }) => value === true).length,
+      });
       const connection = await connectPrivateLocalService({
         socketPath: application.socketPath,
         credentialPath: application.credentialPaths.user,
@@ -146,6 +163,10 @@ it("new sessions keep one host per package and the plugin approvals of their pro
         await peer.approvePlugin((await peer.reviewPlugin(artifactPath, sha256)).reviewId);
         const instances = () => started.mock.calls[0]?.[0].ledger.snapshot().instances;
         expect(instances()).toBe(1);
+        const baseline = await eventually(() => {
+          expect(held().subscriptions).toBeGreaterThan(0);
+          return held();
+        });
         // Each new session is a profile; every hop retires the previous profile's host.
         for (let index = 0; index < HOPS; index++) {
           const copied = (await call("client.profile.copy", {
@@ -160,6 +181,7 @@ it("new sessions keep one host per package and the plugin approvals of their pro
           expect(started).toHaveBeenCalledTimes(index + 2);
           await retirePrevious(started);
           expect(instances()).toBe(1);
+          await eventually(() => expect(held()).toEqual(baseline));
         }
         // The session at the end of the chain of copies can still use what the install approved.
         const approved = (profileId: string) => {
@@ -184,6 +206,9 @@ it("new sessions keep one host per package and the plugin approvals of their pro
         );
       } finally {
         started.mockRestore();
+        subscribing.mockRestore();
+        retaining.mockRestore();
+        releasing.mockRestore();
         await connection.close();
         await application.close();
       }
@@ -271,10 +296,8 @@ it("a plugin whose process died is started again, and stays retryable after repe
       const initial = hostsStarted.length;
       // The process dies on its own: the command comes back without anyone restarting the runtime.
       await crash(hostsStarted[0] as ProcessPluginHost);
-      await vi.waitFor(() => expect(commands(runtime, "profile").length).toBeGreaterThan(0), {
-        timeout: 10000,
-      });
-      await vi.waitFor(() => expect(hostsStarted.length).toBe(initial + 1), { timeout: 10000 });
+      await eventually(() => expect(commands(runtime, "profile").length).toBeGreaterThan(0));
+      await eventually(() => expect(hostsStarted.length).toBe(initial + 1));
       // Once the automatic budget is spent the failure is visible, and a refresh retries it.
       const isHalted = () =>
         management
@@ -294,9 +317,8 @@ it("a plugin whose process died is started again, and stays retryable after repe
         await crash(hostsStarted[before - 1] as ProcessPluginHost);
         // The crashed host stays selected until its replacement is published; crash the
         // replacement only then (or once the budget is spent), so no restart is still activating.
-        await vi.waitFor(
-          () => expect(isHalted() || (hostsStarted.length > before && published())).toBe(true),
-          { timeout: 10000 },
+        await eventually(() =>
+          expect(isHalted() || (hostsStarted.length > before && published())).toBe(true),
         );
       }
       expect(management.list().packages[0]).toMatchObject({
@@ -346,15 +368,13 @@ it("a crash restart leaves other halted packages down until they are restarted t
           // replacement only then (or once the budget is spent), so no restart is still activating.
           const crashed = latestInstance.get(id);
           await crash(latest.get(id) as ProcessPluginHost);
-          await vi.waitFor(
-            () =>
-              expect(isHalted(id) || (latestInstance.get(id) !== crashed && published(id))).toBe(
-                true,
-              ),
-            { timeout: 10000 },
+          await eventually(() =>
+            expect(isHalted(id) || (latestInstance.get(id) !== crashed && published(id))).toBe(
+              true,
+            ),
           );
         }
-        await vi.waitFor(() => expect(isHalted(id)).toBe(true), { timeout: 10000 });
+        await eventually(() => expect(isHalted(id)).toBe(true));
         expect(state(id)).toBe("failed");
       };
       try {
@@ -372,8 +392,8 @@ it("a crash restart leaves other halted packages down until they are restarted t
         // A different package's crash restarts that package only.
         const before = latest.get("second");
         await crash(before as ProcessPluginHost);
-        await vi.waitFor(() => expect(latest.get("second")).not.toBe(before), { timeout: 10000 });
-        await vi.waitFor(() => expect(state("second")).toBe("active"), { timeout: 10000 });
+        await eventually(() => expect(latest.get("second")).not.toBe(before));
+        await eventually(() => expect(state("second")).toBe("active"));
         expect(latest.get("managed")).toBe(halted);
         expect(state("managed")).toBe("failed");
         expect(state("second")).toBe("active");

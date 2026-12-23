@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 import { gate } from "../sessions/child-work.fixture.ts";
@@ -73,7 +74,7 @@ it("a run from another folder uses a host started there, which stops when its wi
     expect(f.toolResults.join("")).toContain("roles:review");
     expect(hosts.filter((host) => host.workspace === folder)).toHaveLength(1);
     // Its window closed and nothing else works there: the folder's host goes.
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(hosts.filter((host) => host.workspace === folder && host.stopped)).toHaveLength(1),
     );
     expect(launchHosts).not.toEqual([]);
@@ -129,11 +130,11 @@ it("a window opening a folder while its host stops gets a new host there", async
     // The window opens while the folder's last host is still stopping.
     await held.sendFrame(encodeRpcRequest("client.runtime.open", "held", { workspace: outside }));
     proceed.resolve();
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(hosts.filter((host) => host.workspace === folder)).toHaveLength(2),
     );
     const [first, second] = hosts.filter((host) => host.workspace === folder);
-    await vi.waitFor(() => expect(first?.stopped).toBe(true));
+    await eventually(() => expect(first?.stopped).toBe(true));
     expect(second?.stopping).toBe(false);
   } finally {
     await held.close();

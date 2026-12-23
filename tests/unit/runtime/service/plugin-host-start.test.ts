@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 
@@ -25,14 +26,11 @@ it("a package whose restart fails several times in a row still comes back", asyn
       expect(state()).toBe("active");
       // Crash the live host; the runtime restarts it on its own.
       await (hosts[0] as unknown as { session: { stop(): Promise<unknown> } }).session.stop();
-      await vi.waitFor(
-        () => {
-          expect(refused).toBe(5);
-          expect(hosts).toHaveLength(2);
-          expect(state()).toBe("active");
-        },
-        { timeout: 15_000 },
-      );
+      await eventually(() => {
+        expect(refused).toBe(5);
+        expect(hosts).toHaveLength(2);
+        expect(state()).toBe("active");
+      });
     } finally {
       spy.mockRestore();
     }

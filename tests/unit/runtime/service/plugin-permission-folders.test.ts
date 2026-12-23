@@ -1,6 +1,7 @@
 import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 import {
@@ -20,14 +21,11 @@ const works = async (window: Window) =>
 
 /** Waits for the window's one folder-permission question. */
 const asked = (window: Window) =>
-  vi.waitFor(
-    async () => {
-      const asks = await permissionAsks(window);
-      if (!asks.length) throw new Error("not asked yet");
-      return asks;
-    },
-    { timeout: 10000 },
-  );
+  eventually(async () => {
+    const asks = await permissionAsks(window);
+    if (!asks.length) throw new Error("not asked yet");
+    return asks;
+  });
 
 const answer = (window: Window, askId: unknown, label: string) =>
   window.rpc("client.ask.answer", {
@@ -105,9 +103,7 @@ it("a plugin kept to one folder asks once in another and works there once given 
         expect(await commands(window)).toEqual([]);
         await answer(window, asks[0]?.["askId"], "Give it permission");
         // The answer starts its host here at once, before anything calls the plugin.
-        await vi.waitFor(async () => expect((await commands(window)).length).toBeGreaterThan(0), {
-          timeout: 10000,
-        });
+        await eventually(async () => expect((await commands(window)).length).toBeGreaterThan(0));
         expect(await plugin(window)).toMatchObject({ state: "active" });
         await works(window);
         expect(await plugin(window)).not.toHaveProperty("permission");
@@ -132,13 +128,11 @@ it("a refused plugin stays off in other folders, works in its own and can be all
       await inWindow(state, elsewhere, async (window) => {
         const [ask] = await asked(window);
         await answer(window, ask?.["askId"], "Don't allow");
-        await vi.waitFor(
-          async () =>
-            expect(await plugin(window)).toMatchObject({
-              state: "needs-permission",
-              permission: { refused: true },
-            }),
-          { timeout: 10000 },
+        await eventually(async () =>
+          expect(await plugin(window)).toMatchObject({
+            state: "needs-permission",
+            permission: { refused: true },
+          }),
         );
         expect(await commands(window)).toEqual([]);
       });

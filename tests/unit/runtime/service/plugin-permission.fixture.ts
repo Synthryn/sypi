@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import {
   createPluginClient,
@@ -92,15 +92,12 @@ export async function readState(window: Window) {
   const { plugins, outcomes } = window;
   const { profileId, unsubscribe } = await contributions(window);
   try {
-    const { contributions: current, command } = await vi.waitFor(
-      async () => {
-        const { snapshot } = await plugins.contributionSnapshot("folder");
-        const record = snapshot.records.find((item) => item.descriptor.kind === "command");
-        if (!record) throw new Error("command missing");
-        return { contributions: snapshot, command: record };
-      },
-      { timeout: 10000 },
-    );
+    const { contributions: current, command } = await eventually(async () => {
+      const { snapshot } = await plugins.contributionSnapshot("folder");
+      const record = snapshot.records.find((item) => item.descriptor.kind === "command");
+      if (!record) throw new Error("command missing");
+      return { contributions: snapshot, command: record };
+    });
     await plugins.invokePluginCommand({
       attachmentId: "folder",
       command: { registrationId: command.registrationId, expectedRevision: command.revision },
@@ -114,14 +111,11 @@ export async function readState(window: Window) {
         },
       },
     });
-    return await vi.waitFor(
-      () => {
-        const outcome = outcomes.find(({ invocationId }) => invocationId !== undefined);
-        if (!outcome) throw new Error("no outcome yet");
-        return outcome;
-      },
-      { timeout: 10000 },
-    );
+    return await eventually(() => {
+      const outcome = outcomes.find(({ invocationId }) => invocationId !== undefined);
+      if (!outcome) throw new Error("no outcome yet");
+      return outcome;
+    });
   } finally {
     await unsubscribe();
   }

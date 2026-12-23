@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
@@ -176,8 +177,6 @@ async function attach(
   };
 }
 
-const settle = { timeout: 8000 };
-
 it("keeps the text before each tool call, in order, across turns and a reopened runtime", async () => {
   const dirs = workspaces();
   const model = scriptedModel();
@@ -185,20 +184,26 @@ it("keeps the text before each tool call, in order, across turns and a reopened 
   try {
     await confirmReadConsent(dirs.stateDirectory, dirs.workspaceDirectory, first.profileId);
     await first.say("first", "first errand");
-    await expect.poll(first.drawn, settle).toEqual(turnRows(1, "first errand"));
+    await eventually(async () => expect(await first.drawn()).toEqual(turnRows(1, "first errand")));
     await first.say("second", "second errand");
-    await expect
-      .poll(first.drawn, settle)
-      .toEqual([...turnRows(1, "first errand"), ...turnRows(2, "second errand")]);
+    await eventually(async () =>
+      expect(await first.drawn()).toEqual([
+        ...turnRows(1, "first errand"),
+        ...turnRows(2, "second errand"),
+      ]),
+    );
   } finally {
     await first.close();
   }
   // A reopened runtime (a reattaching client) draws the same transcript from the journal alone.
   const reopened = await attach(dirs, model);
   try {
-    await expect
-      .poll(reopened.drawn, settle)
-      .toEqual([...turnRows(1, "first errand"), ...turnRows(2, "second errand")]);
+    await eventually(async () =>
+      expect(await reopened.drawn()).toEqual([
+        ...turnRows(1, "first errand"),
+        ...turnRows(2, "second errand"),
+      ]),
+    );
   } finally {
     await reopened.close();
   }
@@ -213,12 +218,16 @@ it("shows the text and tool calls a running turn has already produced, in order"
     await confirmReadConsent(dirs.stateDirectory, dirs.workspaceDirectory, run.profileId);
     const ending = run.say("first", "first errand");
     // The first round is saved and its tool has run while the second request is still being held.
-    await expect
-      .poll(run.drawn, settle)
-      .toEqual(["user: first errand", "assistant: turn 1: reading the notes", "tool"]);
+    await eventually(async () =>
+      expect(await run.drawn()).toEqual([
+        "user: first errand",
+        "assistant: turn 1: reading the notes",
+        "tool",
+      ]),
+    );
     release();
     await ending;
-    await expect.poll(run.drawn, settle).toEqual(turnRows(1, "first errand"));
+    await eventually(async () => expect(await run.drawn()).toEqual(turnRows(1, "first errand")));
   } finally {
     release();
     await run.close();

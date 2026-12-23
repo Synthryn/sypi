@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
@@ -120,14 +121,10 @@ it("revoking the profile's command grant stops command runs in every session of 
     }).catch(() => undefined);
   });
   const settle = () =>
-    vi.waitFor(
-      async () => {
-        const rows = (await rpc("client.queue.snapshot"))["rows"] as ControlObject[];
-        for (const row of rows)
-          expect(["completed", "failed", "cancelled"]).toContain(row["state"]);
-      },
-      { interval: 25, timeout: 5_000 },
-    );
+    eventually(async () => {
+      const rows = (await rpc("client.queue.snapshot"))["rows"] as ControlObject[];
+      for (const row of rows) expect(["completed", "failed", "cancelled"]).toContain(row["state"]);
+    });
   let sequence = 0;
   /** Sends one message in the open session; returns the provider requests it produced. */
   const say = async (snapshot: ControlObject, command: boolean) => {

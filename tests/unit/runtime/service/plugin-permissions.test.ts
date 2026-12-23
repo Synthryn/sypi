@@ -8,6 +8,7 @@ import { portableContributionMode } from "../../../../packages/protocol/src/plug
 import { PrivatePluginManagement } from "../../../../packages/runtime/src/service/plugin-management.ts";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import type { PluginCommandDispatcher } from "../../../../packages/runtime/src/plugins/dispatch.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 import { InstallReceiptStore } from "../../../../packages/runtime/src/plugins/install-receipts.ts";
@@ -343,7 +344,7 @@ it.each([false, true])(
         const [originalProfile, otherProfile] = profiles;
         if (!originalProfile || !otherProfile) throw new Error("fixture profiles missing");
         const decide = async (decision: "allow-once" | "deny", run: boolean) => {
-          await vi.waitFor(() => expect(consentRequests).toHaveLength(1));
+          await eventually(() => expect(consentRequests).toHaveLength(1));
           const pending = consentRequests.shift();
           if (!pending) throw new Error("consent missing");
           expect(pending.target.execution).toMatchObject({
@@ -418,7 +419,7 @@ it.each([false, true])(
             },
           });
           if (inheritProfile) await decide(decision, false);
-          await vi.waitFor(async () => {
+          await eventually(async () => {
             const barrier = await invoke({});
             const value = expect.objectContaining({
               mutation: expect.objectContaining({
@@ -715,15 +716,12 @@ it("trusted profile Enable and install approval persist independently across pro
           const invocation = vi.spyOn(ProcessPluginHost.prototype, "invoke");
           try {
             // Hosts follow the selected session in the background, so the command arrives a moment after the switch.
-            const found = await vi.waitFor(
-              async () => {
-                const { snapshot: current } = await plugins.contributionSnapshot(phase);
-                const record = current.records.find((item) => item.descriptor.kind === "command");
-                if (!record) throw new Error(`${phase} profile command missing`);
-                return { contributions: current, command: record };
-              },
-              { timeout: 10000 },
-            );
+            const found = await eventually(async () => {
+              const { snapshot: current } = await plugins.contributionSnapshot(phase);
+              const record = current.records.find((item) => item.descriptor.kind === "command");
+              if (!record) throw new Error(`${phase} profile command missing`);
+              return { contributions: current, command: record };
+            });
             const { contributions, command } = found;
             expect(
               await plugins.invokePluginCommand({
@@ -1030,9 +1028,8 @@ it("profile refresh retains pending parent tools and child bindings while retiri
           for (const occurrence of host.core.occurrences.values()) occurrence.deadline = 0;
           host.tick();
         }
-        await vi.waitFor(
-          () => expect(shutdown.mock.calls.length).toBe(started.mock.calls.length - 1),
-          { timeout: 9000 },
+        await eventually(() =>
+          expect(shutdown.mock.calls.length).toBe(started.mock.calls.length - 1),
         );
         await Promise.all(shutdown.mock.results.map(({ value }) => value));
         const eventId = "one-current-delivery";
@@ -1055,7 +1052,7 @@ it("profile refresh retains pending parent tools and child bindings while retiri
           },
         });
         await commandBarrier(runtime.dispatcher);
-        await vi.waitFor(() =>
+        await eventually(() =>
           expect(
             observations.mock.calls.filter(([params]) => params.event.eventId === eventId),
           ).toHaveLength(1),
@@ -1336,7 +1333,7 @@ it("production admission retains frozen tools while another profile enables befo
               operation: "plugin-tool",
               value: { marker: "executed" },
             });
-            await vi.waitFor(() => {
+            await eventually(() => {
               const deliveries = observations.mock.calls
                 .slice(observationOffset)
                 .map(([params]) => params);
@@ -1485,7 +1482,7 @@ it.each(["drain", "cancel"] as const)(
         // surface as a second, unrelated error. The success path still awaits it below.
         approval.catch(() => undefined);
         try {
-          await vi.waitFor(async () =>
+          await eventually(async () =>
             expect((await peer.listPlugins()).packages[0]?.update).toMatchObject({
               state: "draining",
               runs: 1,
@@ -1518,15 +1515,11 @@ it.each(["drain", "cancel"] as const)(
               { arguments: { releaseEffect: "update" } },
             );
           }
-          await vi.waitFor(
-            () =>
-              expect(
-                activationFinished,
-                "replacement activation after retained effect leases expire",
-              ).toBe(true),
-            {
-              timeout: 12000,
-            },
+          await eventually(() =>
+            expect(
+              activationFinished,
+              "replacement activation after retained effect leases expire",
+            ).toBe(true),
           );
           await settling;
           const result = await approval;

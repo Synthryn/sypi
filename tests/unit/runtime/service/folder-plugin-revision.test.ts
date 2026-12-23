@@ -1,6 +1,7 @@
 import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -54,15 +55,12 @@ it("a window's plugin configuration revision is its folder's", async () => {
         await a.plugins.approvePlugin(
           (await a.plugins.reviewPlugin(artifactPath, sha256)).reviewId,
         );
-        const { snapshot } = await vi.waitFor(
-          async () => {
-            const current = await b.plugins.contributionSnapshot(b.name);
-            if (!current.snapshot.records.some((r) => r.descriptor.kind === "command"))
-              throw new Error("the command is not offered in /B yet");
-            return current;
-          },
-          { timeout: 10_000 },
-        );
+        const { snapshot } = await eventually(async () => {
+          const current = await b.plugins.contributionSnapshot(b.name);
+          if (!current.snapshot.records.some((r) => r.descriptor.kind === "command"))
+            throw new Error("the command is not offered in /B yet");
+          return current;
+        });
         const command = snapshot.records.find((r) => r.descriptor.kind === "command");
         if (!command) throw new Error("command missing");
         expect(

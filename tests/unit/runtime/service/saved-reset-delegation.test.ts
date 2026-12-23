@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import type * as RouterModule from "../../../../packages/runtime/src/service/application/dispatch/router.ts";
 import { REFUSED, RESET, seam } from "../../../helpers/reset-probe.ts";
@@ -18,9 +19,9 @@ it("a package delegation cannot spend a saved reset, on submit or when cancelled
   });
   // The first turn captures the admitted configuration; the second is held open by the gate.
   await run.submit("warm-up");
-  await vi.waitFor(() => expect(run.scope()).toBeDefined());
+  await eventually(() => expect(run.scope()).toBeDefined());
   const busy = run.submit("busy");
-  await vi.waitFor(() => expect(run.ctx.activeTurns.size).toBe(1));
+  await eventually(() => expect(run.ctx.activeTurns.size).toBe(1));
   const scope = run.scope() as ControlObject;
   let delegate!: (...args: unknown[]) => Promise<{ completed: boolean }>;
   vi.spyOn(run.dispatcher, "invoke").mockImplementation(((...args: unknown[]) => {
@@ -63,7 +64,7 @@ it("a package delegation cannot spend a saved reset, on submit or when cancelled
     { package: { origin: "fixture", id: "route" }, profileId: run.profileId },
     "contribution",
   );
-  await vi.waitFor(() =>
+  await eventually(() =>
     expect(
       [...run.ctx.queue.values()].some(
         ({ receipt }) =>

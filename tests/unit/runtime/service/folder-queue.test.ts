@@ -1,4 +1,5 @@
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import type {
   ControlObject,
   ControlValue,
@@ -43,7 +44,7 @@ async function holdWith(f: Fixture, window: Window, queued: string): Promise<voi
   f.model.until = model.promise;
   const asked = f.model.asked;
   await window.submit(`wait ${queued}`);
-  await vi.waitFor(() => expect(f.model.asked).toBe(asked + 1));
+  await eventually(() => expect(f.model.asked).toBe(asked + 1));
   await window.submit(queued);
   const { status: _status, ...running } = (await window.rpc("client.runtime.open"))[
     "activeStop"
@@ -51,7 +52,7 @@ async function holdWith(f: Fixture, window: Window, queued: string): Promise<voi
   await window.rpc("client.session.stop", running);
   model.resolve();
   f.model.until = undefined;
-  await vi.waitFor(async () =>
+  await eventually(async () =>
     expect((await rows(window)).get(`wait ${queued}`)).toMatchObject({ state: "cancelled" }),
   );
 }
@@ -96,13 +97,13 @@ it("a window sees only its folder's messages, finished ones too, and approvals",
     const model = gate<void>();
     f.model.until = model.promise;
     await a.submit("attach: running in a");
-    await vi.waitFor(() => expect(f.model.asked).toBe(1));
+    await eventually(() => expect(f.model.asked).toBe(1));
     await a.submit("attach: queued in a");
     expect((await rows(a)).get("attach: queued in a")).toMatchObject({ state: "queued" });
     expect([...(await rows(b)).keys()]).toEqual([]);
     model.resolve();
     f.model.until = undefined;
-    await vi.waitFor(async () =>
+    await eventually(async () =>
       expect((await rows(a)).get("attach: queued in a")).toMatchObject({ state: "completed" }),
     );
     await expect(a.run("read:f.txt")).resolves.toBe("completed");
@@ -112,7 +113,7 @@ it("a window sees only its folder's messages, finished ones too, and approvals",
     expect((await b.rpc("client.queue.snapshot"))["approvals"]).toEqual([]);
     f.keep.hold = true;
     await a.submit("read:f.txt");
-    await vi.waitFor(() => expect(f.asked.size).toBe(2));
+    await eventually(() => expect(f.asked.size).toBe(2));
     expect((await a.rpc("client.queue.snapshot"))["waitingApprovals"]).toHaveLength(1);
     expect((await b.rpc("client.queue.snapshot"))["waitingApprovals"]).toEqual([]);
     // A queue pushed to every window, alone or inside a session snapshot, carries only the
@@ -138,7 +139,7 @@ it("another folder's queued message reads as unknown to remove or resume, and st
     const model = gate<void>();
     f.model.until = model.promise;
     await a.submit("attach: running in a");
-    await vi.waitFor(() => expect(f.model.asked).toBe(1));
+    await eventually(() => expect(f.model.asked).toBe(1));
     await a.submit("attach: queued in a");
     const row = (await rows(a)).get("attach: queued in a") ?? {};
     const target = { scope: row["scope"] ?? null, expectedVersion: row["version"] ?? null };
@@ -151,7 +152,7 @@ it("another folder's queued message reads as unknown to remove or resume, and st
     expect((await rows(a)).get("attach: queued in a")).toMatchObject({ state: "queued" });
     model.resolve();
     f.model.until = undefined;
-    await vi.waitFor(async () =>
+    await eventually(async () =>
       expect((await rows(a)).get("attach: queued in a")).toMatchObject({ state: "completed" }),
     );
   });
@@ -166,7 +167,7 @@ it("continuing lifts only the window's folder's holds, and a held folder can be 
     expect(await held(a)).toEqual([sessionOf(a)]);
     expect(await held(b)).toEqual([sessionOf(b)]);
     await b.rpc("client.queue.continue");
-    await vi.waitFor(async () =>
+    await eventually(async () =>
       expect((await rows(b)).get("attach: waiting in b")).toMatchObject({ state: "completed" }),
     );
     expect(await held(a)).toEqual([sessionOf(a)]);
@@ -179,7 +180,7 @@ it("continuing lifts only the window's folder's holds, and a held folder can be 
     const again = await f.window("window-a-again", f.folders.a);
     expect(await held(again)).toEqual([sessionOf(a)]);
     await again.rpc("client.queue.continue");
-    await vi.waitFor(async () =>
+    await eventually(async () =>
       expect((await rows(again)).get("attach: waiting in a")).toMatchObject({
         state: "completed",
       }),
@@ -193,7 +194,7 @@ it("a turn whose outcome is unknown holds its session until its own folder conti
     const a = await f.window("window-a", f.folders.a);
     const b = await f.window("window-b", f.folders.b);
     await a.submit("echo:key");
-    await vi.waitFor(async () =>
+    await eventually(async () =>
       expect((await rows(a)).get("echo:key")).toMatchObject({ state: "failed" }),
     );
     expect(await held(a)).toEqual([sessionOf(a)]);
@@ -202,7 +203,7 @@ it("a turn whose outcome is unknown holds its session until its own folder conti
     expect(await held(a)).toEqual([sessionOf(a)]);
     expect((await rows(a)).get("attach: after it")).toMatchObject({ state: "queued" });
     await a.rpc("client.queue.continue");
-    await vi.waitFor(async () =>
+    await eventually(async () =>
       expect((await rows(a)).get("attach: after it")).toMatchObject({ state: "failed" }),
     );
     // Continuing is the person's answer to the unknown outcome: the next message reports the

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -167,7 +168,7 @@ it("a read in an added root asks, names its root, offers no lasting consent and 
       });
 
     const first = run("read-added");
-    await expect.poll(() => approvals.length).toBe(1);
+    await eventually(() => expect(approvals.length).toBe(1));
     const approval = approvals[0];
     if (approval === undefined) throw new Error("no approval");
     expect(approval.resourcePath).toBe(join(added, "a.txt"));

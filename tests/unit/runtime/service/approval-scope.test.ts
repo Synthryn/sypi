@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import {
   encodeRpcNotification,
   encodeRpcRequest,
@@ -124,7 +125,7 @@ it("an approval pending with no window attached waits for the next controlling w
   await run.send(first);
   await pending;
   await first.connection.close();
-  await vi.waitFor(() => expect(run.ctx?.controllingUsers.size).toBe(0));
+  await eventually(() => expect(run.ctx?.controllingUsers.size).toBe(0));
 
   const second = await run.connect("second");
   const reopened = await shownApproval(second);
@@ -173,7 +174,7 @@ it("a snapshot notification sent to a non-controller lacks pendingApproval; a co
   const controllerSeen = notification(window.connection, "runtime.session.stop.state");
   run.ctx?.fanout(encodeRpcNotification("runtime.session.stop.state", { snapshot }));
   expect(JSON.stringify((await controllerSeen).params)).toContain(MARKER);
-  await vi.waitFor(() => expect(wakeFrames.join("")).toContain("runtime.session.stop.state"));
+  await eventually(() => expect(wakeFrames.join("")).toContain("runtime.session.stop.state"));
   expect(wakeFrames.join("")).not.toContain("pendingApproval");
   const finished = notification(window.connection, "runtime.session.terminal");
   await window.peer.decideApproval(await shownApproval(window), "allow-once");
@@ -209,7 +210,7 @@ it("a wake connection never receives the call's arguments in a queue snapshot, a
   const controllerSeen = notification(window.connection, "runtime.session.stop.state");
   run.ctx?.fanout(encodeRpcNotification("runtime.session.stop.state", notice));
   expect(JSON.stringify((await controllerSeen).params)).toContain(MARKER);
-  await vi.waitFor(() => expect(wakeFrames.join("")).toContain("runtime.session.stop.state"));
+  await eventually(() => expect(wakeFrames.join("")).toContain("runtime.session.stop.state"));
   // Nor does one with neither a profile nor a queue.
   const bare = notification(window.connection, "runtime.session.cancel.state");
   run.ctx?.fanout(
@@ -218,7 +219,7 @@ it("a wake connection never receives the call's arguments in a queue snapshot, a
     }),
   );
   expect(JSON.stringify((await bare).params)).toContain(MARKER);
-  await vi.waitFor(() => expect(wakeFrames.join("")).toContain("runtime.session.cancel.state"));
+  await eventually(() => expect(wakeFrames.join("")).toContain("runtime.session.cancel.state"));
 
   // The offers reply names the call's selectors, so a non-controller is refused it.
   const offers = encodeRpcRequest("client.approval.offers.get", "offers", {

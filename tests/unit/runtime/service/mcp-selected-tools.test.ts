@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -461,7 +462,7 @@ it.each([
         let survivingSnapshot: ControlObject = {};
         let opens = 0;
         // Saving precedes terminal publication, so a detached run is read until it shows done.
-        await vi.waitFor(async () => {
+        await eventually(async () => {
           survivingSnapshot = result(
             await surviving.sendFrame(
               encodeRpcRequest("client.runtime.open", `surviving-open-${opens++}`, {}),

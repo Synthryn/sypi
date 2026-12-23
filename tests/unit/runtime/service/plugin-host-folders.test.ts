@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import {
   twoFolders,
   workspaces,
@@ -210,7 +211,7 @@ async function exhaust(folder: string, started: Started[]) {
     await latest()?.crash();
     if (round === 3) break;
     // Each recovery restarts the host before the next crash.
-    await vi.waitFor(() => expect(started.length).toBeGreaterThan(before), { timeout: 10000 });
+    await eventually(() => expect(started.length).toBeGreaterThan(before));
   }
 }
 const stateOf = (fixture: Fixture) => fixture.management.list().packages[0]?.state;
@@ -218,7 +219,7 @@ const stateOf = (fixture: Fixture) => fixture.management.list().packages[0]?.sta
 it("halts a crashing package in one folder only", async () => {
   await twoFolders(false, async ({ a, b, started, fixture }) => {
     await exhaust(b, started);
-    await vi.waitFor(() => expect(stateOf(fixture)).toBe("failed"), { timeout: 10000 });
+    await eventually(() => expect(stateOf(fixture)).toBe("failed"));
     // A's host is untouched: still the one first started, still alive.
     const aHosts = fixture.runtime.hostsOf(a);
     expect(aHosts).toHaveLength(1);
@@ -233,11 +234,11 @@ it("counts crashes per folder, so two folders' crashes never add up to a halt", 
       for (const folder of [a, b]) {
         const before = started.length;
         await started.findLast((item) => item.workspace === folder)?.crash();
-        await vi.waitFor(() => expect(started.length).toBeGreaterThan(before), { timeout: 10000 });
+        await eventually(() => expect(started.length).toBeGreaterThan(before));
       }
     expect(stateOf(fixture)).not.toBe("failed");
     // The crashed host leaves the list as its replacement arrives.
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(fixture.runtime.hostsOf(a)).toHaveLength(1);
       expect(fixture.runtime.hostsOf(b)).toHaveLength(1);
     });
@@ -247,7 +248,7 @@ it("counts crashes per folder, so two folders' crashes never add up to a halt", 
 it("releasing one folder keeps another folder's halt", async () => {
   await twoFolders(false, async ({ a, b, started, fixture }) => {
     await exhaust(a, started);
-    await vi.waitFor(() => expect(stateOf(fixture)).toBe("failed"), { timeout: 10000 });
+    await eventually(() => expect(stateOf(fixture)).toBe("failed"));
     const halt = fixture.management.list().packages[0]?.remaining;
     expect(halt?.[0]).toContain("stopped");
     await fixture.runtime.releaseFolder(b);
@@ -286,9 +287,8 @@ it("releasing one folder keeps another folder's pending restart", async () => {
     await started.findLast((item) => item.workspace === a)?.crash();
     // The restart waits a beat before judging which hosts died; B's release lands inside it.
     await fixture.runtime.releaseFolder(b);
-    await vi.waitFor(
-      () => expect(started.slice(before).map((item) => item.workspace)).toContain(a),
-      { timeout: 10000 },
+    await eventually(() =>
+      expect(started.slice(before).map((item) => item.workspace)).toContain(a),
     );
   });
 }, 60000);

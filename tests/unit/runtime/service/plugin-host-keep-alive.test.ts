@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { withIdleHosts as idleHosts, internals } from "../../../helpers/idle-hosts.ts";
 import { asleep, endIdleWindow, idle, park } from "./plugin-host-idle.fixture.ts";
 import { receiveFrames } from "../../../../packages/runtime/src/plugins/process-host-inbound.ts";
@@ -25,7 +26,7 @@ async function ask(host: ProcessPluginHost, method: string, params: Record<strin
       params: { instanceId: core.input.instance.instanceId, ...params },
     };
     receiveFrames(core, new TextEncoder().encode(`${JSON.stringify(request)}\n`));
-    await vi.waitFor(() => expect(written).toHaveLength(1), { timeout: 3000 });
+    await eventually(() => expect(written).toHaveLength(1));
   } finally {
     write.mockRestore();
   }
@@ -37,7 +38,7 @@ const release = (host: ProcessPluginHost, holdId: string) =>
   ask(host, "host.keepAlive.release", { holdId });
 /** A host with nothing else to do is still not parked once its idle window ends. */
 async function expectStaysUp(host: ProcessPluginHost) {
-  await vi.waitFor(() => expect(idle(host).busy()).toBe(false));
+  await eventually(() => expect(idle(host).busy()).toBe(false));
   endIdleWindow(host);
   expect(asleep(host)).toBe(false);
 }
@@ -91,7 +92,7 @@ it("a crash clears holds, and a late release of an old hold leaves the new worke
     expect((await runtime.resources())[0]?.holds).toEqual(["old relay"]);
     const before = hosts.length;
     await (old as unknown as { session: { stop(): Promise<unknown> } }).session.stop();
-    await vi.waitFor(() => expect(hosts.length).toBeGreaterThan(before), { timeout: 15000 });
+    await eventually(() => expect(hosts.length).toBeGreaterThan(before));
     const fresh = hosts.at(-1) as ProcessPluginHost;
     // The old hold was never released, yet the replacement parks.
     await park([fresh]);

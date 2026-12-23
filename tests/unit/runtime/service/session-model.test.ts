@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -110,14 +111,10 @@ async function fixture() {
     return client;
   }
   const idle = (client: PrivateLocalConnection) =>
-    vi.waitFor(
-      async () => {
-        const rows = (await rpc(client, "client.queue.snapshot"))["rows"] as ControlObject[];
-        for (const row of rows)
-          expect(["completed", "failed", "cancelled"]).toContain(row["state"]);
-      },
-      { interval: 25, timeout: 5_000 },
-    );
+    eventually(async () => {
+      const rows = (await rpc(client, "client.queue.snapshot"))["rows"] as ControlObject[];
+      for (const row of rows) expect(["completed", "failed", "cancelled"]).toContain(row["state"]);
+    });
   let sequence = 0;
   /** Sends a message in the selected session and returns the raw answer. */
   async function send(client: PrivateLocalConnection, snapshot: ControlObject) {

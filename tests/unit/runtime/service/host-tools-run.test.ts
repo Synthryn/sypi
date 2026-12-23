@@ -1,5 +1,6 @@
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { gate } from "../sessions/child-work.fixture.ts";
 import {
   call,
@@ -22,7 +23,7 @@ const text = (value: string) => [{ type: "text", text: value }];
 const named = (frames: Frame[], method: string) => frames.filter((f) => f.method === method);
 const calls = (frames: Frame[]) => named(frames, CALL);
 const callOf = async (frames: Frame[]) => {
-  await vi.waitFor(() => expect(calls(frames)).toHaveLength(1));
+  await eventually(() => expect(calls(frames)).toHaveLength(1));
   return calls(frames)[0]?.params ?? {};
 };
 const scripted = (name: string) => (n: number) => modelReply(n === 1 ? name : undefined);
@@ -51,7 +52,7 @@ it("a model call reaches only the declaring connection, beside the MCP tools, an
     });
     const answer = { callId: params["callId"], content: text("host-answer") };
     expect(result(await call(h.host, RESULT, answer))).toEqual({ settled: true });
-    await vi.waitFor(() => expect(h.requests).toHaveLength(2));
+    await eventually(() => expect(h.requests).toHaveLength(2));
     expect(h.requests[1]).toContain("host-answer");
     expect(h.requests[1]).not.toContain("stolen");
     // A repeated result finds nothing waiting.
@@ -76,7 +77,7 @@ it("a turn abort sends one cancel to the host and ignores its late result", asyn
     const stop = object(result(await call(h.host, "client.runtime.open", {}))["activeStop"]);
     const { status: _status, ...target } = stop;
     await call(h.host, "client.session.stop", target);
-    await vi.waitFor(() => expect(named(h.hostFrames, CANCEL)).toHaveLength(1));
+    await eventually(() => expect(named(h.hostFrames, CANCEL)).toHaveLength(1));
     expect(named(h.hostFrames, CANCEL)[0]?.params).toEqual({ callId: params["callId"] });
     expect(
       result(await call(h.host, RESULT, { callId: params["callId"], content: text("late") })),
@@ -95,7 +96,7 @@ it("closing the host connection mid-call fails the call at once as an error the 
     await h.submit("use it");
     await callOf(h.hostFrames);
     await h.host.close();
-    await vi.waitFor(() => expect(h.requests).toHaveLength(2));
+    await eventually(() => expect(h.requests).toHaveLength(2));
     expect(h.requests[1]).toContain("the program that provided this tool is no longer connected");
   } finally {
     await h.close();
@@ -126,7 +127,7 @@ it("refuses a bad tool list with a message naming the tool and registers nothing
     ).toContain('"big"');
     expect(await refused(Array.from({ length: 65 }, (_, i) => hostTool(`t${i}`)))).toContain("64");
     await h.submit("hello");
-    await vi.waitFor(() => expect(h.requests).toHaveLength(1));
+    await eventually(() => expect(h.requests).toHaveLength(1));
     expect(toolNames(h.requests[0] ?? "")).not.toContain("same");
     expect(toolNames(h.requests[0] ?? "")).not.toContain("t0");
   } finally {
@@ -154,7 +155,7 @@ it("a new list replaces the connection's earlier one", async () => {
     await call(h.host, SET, { tools: [hostTool("first_tool")] });
     await call(h.host, SET, { tools: [hostTool("second_tool")] });
     await h.submit("hello");
-    await vi.waitFor(() => expect(h.requests).toHaveLength(1));
+    await eventually(() => expect(h.requests).toHaveLength(1));
     const names = toolNames(h.requests[0] ?? "");
     expect(names).toContain("second_tool");
     expect(names).not.toContain("first_tool");
@@ -172,11 +173,11 @@ it("a queued run keeps the tools it was admitted with when the host later replac
   try {
     await call(h.host, SET, { tools: [hostTool("admitted_tool")] });
     await h.submit("first");
-    await vi.waitFor(() => expect(h.requests).toHaveLength(1));
+    await eventually(() => expect(h.requests).toHaveLength(1));
     await h.submit("second");
     await call(h.host, SET, { tools: [hostTool("replaced_tool")] });
     held.resolve();
-    await vi.waitFor(() => expect(h.requests).toHaveLength(2));
+    await eventually(() => expect(h.requests).toHaveLength(2));
     const names = toolNames(h.requests[1] ?? "");
     expect(names).toContain("admitted_tool");
     expect(names).not.toContain("replaced_tool");
@@ -195,11 +196,11 @@ it("a queued run whose host has disconnected fails the call at once with the rea
   try {
     await call(h.host, SET, { tools: [hostTool("admitted_tool")] });
     await h.submit("first");
-    await vi.waitFor(() => expect(h.requests).toHaveLength(1));
+    await eventually(() => expect(h.requests).toHaveLength(1));
     await h.submit("second");
     await h.host.close();
     held.resolve();
-    await vi.waitFor(() => expect(h.requests).toHaveLength(3));
+    await eventually(() => expect(h.requests).toHaveLength(3));
     expect(h.requests[2]).toContain("the program that provided this tool is no longer connected");
   } finally {
     held.resolve();
@@ -215,7 +216,7 @@ it("a resumed queue row never picks up tools a live connection offers now", asyn
   }, false);
   try {
     await h.submit("first");
-    await vi.waitFor(() => expect(h.requests).toHaveLength(1));
+    await eventually(() => expect(h.requests).toHaveLength(1));
     await h.submit("queued");
     const target = object(result(await call(h.host, "client.runtime.open", {}))["activeStop"]);
     const { status: _status, ...stop } = target;
@@ -234,7 +235,7 @@ it("a resumed queue row never picks up tools a live connection offers now", asyn
         expectedVersion: row["version"],
       }),
     );
-    await vi.waitFor(() => expect(h.requests.length).toBeGreaterThan(before));
+    await eventually(() => expect(h.requests.length).toBeGreaterThan(before));
     expect(toolNames(h.requests[before] ?? "")).not.toContain("live_tool");
   } finally {
     held.resolve();

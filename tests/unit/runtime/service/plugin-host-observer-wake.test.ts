@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 
@@ -47,9 +48,7 @@ async function withParkedObserver(
         );
         const host = hosts[0];
         if (!host) throw new Error("no host");
-        await vi.waitFor(() => expect(hosts.every(({ isParked }) => isParked)).toBe(true), {
-          timeout: 8000,
-        });
+        await eventually(() => expect(hosts.every(({ isParked }) => isParked)).toBe(true));
         let reads = 0;
         const generation = management.list().generation;
         const subscriptions = () =>
@@ -148,10 +147,8 @@ it("events committed while parked wake the host once and arrive once, in order",
       const ids = ["first", "second", "third"];
       for (const id of ids) publish(id);
       // The events alone wake the worker; reading the result below must not be what starts it.
-      await vi.waitFor(() => expect(hosts.some(({ isParked }) => !isParked)).toBe(true), {
-        timeout: 8000,
-      });
-      await vi.waitFor(async () => expect(await observed()).toEqual(ids), { timeout: 8000 });
+      await eventually(() => expect(hosts.some(({ isParked }) => !isParked)).toBe(true));
+      await eventually(async () => expect(await observed()).toEqual(ids));
       expect(launches.reduce((sum, spy) => sum + spy.mock.calls.length, 0)).toBe(1);
       // The woken worker took over the kept subscription instead of adding its own.
       expect(subscriptions()).toBe(kept);
@@ -165,10 +162,8 @@ it("a subscription that reaches a parking host is kept, and its events still wak
       expect(subscriptions()).toBe(hosts.length);
       stayAwake();
       publish("raced");
-      await vi.waitFor(() => expect(hosts.some(({ isParked }) => !isParked)).toBe(true), {
-        timeout: 8000,
-      });
-      await vi.waitFor(async () => expect(await observed()).toEqual(["raced"]), { timeout: 8000 });
+      await eventually(() => expect(hosts.some(({ isParked }) => !isParked)).toBe(true));
+      await eventually(async () => expect(await observed()).toEqual(["raced"]));
       expect(subscriptions()).toBe(hosts.length);
     },
     { parkAtRegistration: true },
@@ -200,7 +195,7 @@ it("a failed wake drops the queued events visibly and later events do no harm", 
     try {
       publish("doomed");
       // Only the plugin instance the event is scoped to loses its kept observer.
-      await vi.waitFor(() => expect(subscriptions()).toBe(kept - 1), { timeout: 8000 });
+      await eventually(() => expect(subscriptions()).toBe(kept - 1));
       expect(written.join("")).toMatch(/plugin managed .*could not be woken.*spawn refused/);
       expect(() => publish("after")).not.toThrow();
     } finally {

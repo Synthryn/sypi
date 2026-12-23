@@ -3,7 +3,8 @@ import { object, result, notification } from "../../../helpers/service-provider-
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -186,9 +187,7 @@ const queueSettled = async (
   scope: JournalScope,
   state: JournalQueueState,
 ): Promise<void> => {
-  await vi.waitFor(async () => expect((await journal.readQueue(scope))?.state).toBe(state), {
-    timeout: 5000,
-  });
+  await eventually(async () => expect((await journal.readQueue(scope))?.state).toBe(state));
 };
 
 it("private anonymous local profiles preserve receipts and replay", async () => {

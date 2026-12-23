@@ -8,6 +8,7 @@ import { createSync } from "tar";
 import { existsSync, renameSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import {
   PluginEffectLedger,
   PrivateEffectState,
@@ -61,7 +62,7 @@ it("three sequential installs and repeated enable save refreshes retire drained 
         } finally {
           retained.release();
         }
-        await vi.waitFor(() =>
+        await eventually(() =>
           expect(runtime.generations.drainStatus(generation).retired).toBe(true),
         );
         for (let index = 0; index < 3; index++) {
@@ -94,14 +95,23 @@ it("names a refused plugin by its display name", async () => {
 
 it("runs every enabled plugin when a profile enables more than 64", async () => {
   await managedFixture(
-    async ({ runtime, workspace, stateDirectory, artifactPath, profiles, replacement }) => {
+    async ({
+      management,
+      runtime,
+      workspace,
+      stateDirectory,
+      artifactPath,
+      profiles,
+      replacement,
+    }) => {
       const profile = profiles[0];
       if (!profile) throw new Error("profile missing");
       profiles.splice(1);
-      const packageIds = ["managed", ...Array.from({ length: 64 }, (_, index) => `fill${index}`)];
+      const installed = ["managed", ...Array.from({ length: 63 }, (_, index) => `fill${index}`)];
+      const packageIds = [...installed, "last"];
       // Installed in one graph: approving them one at a time re-activates every earlier package.
       const store = new InstallReceiptStore({ stateDirectory, workspaceDirectory: workspace });
-      const packages = packageIds.map((packageId) => {
+      const packages = installed.map((packageId) => {
         const artifact = replacement(packageId);
         const manifest = JSON.parse(
           readFileSync(join(artifactPath, "..", "source", "plugin-manifest.json"), "utf8"),
@@ -122,6 +132,11 @@ it("runs every enabled plugin when a profile enables more than 64", async () => 
         requested: packages.map(({ review }) => review.manifest.identity),
       });
       store.acknowledge(activated.transactionId);
+      // The 65th goes through review and approval, beside everything installed before it.
+      const last = replacement("last");
+      const review = await management.review("user", last.artifactPath, last.sha256);
+      await management.approve("user", review.reviewId);
+      profile.packages = profile.packages.filter(({ packageId }) => packageId !== "last");
       profile.packages.push(
         ...packageIds
           .slice(1)

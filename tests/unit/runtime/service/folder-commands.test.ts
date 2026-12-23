@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { remember, targetOf, type Window, withFolders } from "./folder-runs.fixture.ts";
 
@@ -262,18 +263,16 @@ it("a shell line typed in a window runs in its folder, under the grants kept for
     const raised = await commandAsked();
     expect(raised).toMatchObject({ action: { cwd: folders.b } });
     await remember(b, raised, "workspace");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(readFileSync(join(folders.b, "shell.txt"), "utf8")).toBe(`${folders.b}\n`),
     );
     expect(existsSync(join(folders.a, "shell.txt"))).toBe(false);
     // Kept for that folder, the same line runs there again without asking.
     rmSync(join(folders.b, "shell.txt"));
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await shell("pwd > shell.txt");
     });
-    await vi.waitFor(() => expect(existsSync(join(folders.b, "shell.txt"))).toBe(true), {
-      timeout: 10_000,
-    });
+    await eventually(() => expect(existsSync(join(folders.b, "shell.txt"))).toBe(true));
   });
 }, 30_000);
 

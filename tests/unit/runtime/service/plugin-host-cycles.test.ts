@@ -1,6 +1,7 @@
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 import { writeFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 
 const crash = (host: ProcessPluginHost) =>
@@ -25,18 +26,15 @@ it("a host that dies while its restart is publishing is still restarted or repor
       for (let round = 0; round < 3; round++) {
         const before = hosts.length;
         await crash(hosts[before - 1] as ProcessPluginHost);
-        await vi.waitFor(() => expect(hosts.length).toBeGreaterThan(before), { timeout: 10000 });
+        await eventually(() => expect(hosts.length).toBeGreaterThan(before));
       }
-      await vi.waitFor(
-        () => {
-          const item = management.list().packages[0];
-          expect(
-            item?.state === "active" ||
-              item?.remaining?.some((r) => r.includes("restart it to retry")),
-          ).toBe(true);
-        },
-        { timeout: 10000 },
-      );
+      await eventually(() => {
+        const item = management.list().packages[0];
+        expect(
+          item?.state === "active" ||
+            item?.remaining?.some((r) => r.includes("restart it to retry")),
+        ).toBe(true);
+      });
     } finally {
       started.mockRestore();
     }
@@ -162,7 +160,7 @@ it("another plugin's crash recovery does not restart the old version an update d
         // The new version is no longer the update's: its own crash restarts it.
         const updated = hosts.get("managed") as ProcessPluginHost;
         await crash(updated);
-        await vi.waitFor(() => expect(hosts.get("managed")).not.toBe(updated), { timeout: 10000 });
+        await eventually(() => expect(hosts.get("managed")).not.toBe(updated));
         await host.settleRecovery();
         expect(management.list().packages.every(({ state }) => state === "active")).toBe(true);
       } finally {
@@ -199,7 +197,7 @@ it("the old version an update restored after a refused archive restarts when it 
       );
       const restored = hosts.length;
       await crash(hosts[restored - 1] as ProcessPluginHost);
-      await vi.waitFor(() => expect(hosts.length).toBeGreaterThan(restored), { timeout: 10000 });
+      await eventually(() => expect(hosts.length).toBeGreaterThan(restored));
       expect(digests.at(-1)).toBe(sha256);
     } finally {
       started.mockRestore();
@@ -252,8 +250,8 @@ it("a crash recovery kept from the turn past its wait bound spends one try and r
         await crash(crashed);
         await starved;
         holder();
-        await vi.waitFor(() => expect(hosts.length).toBe(before + 1), { timeout: 10000 });
-        await vi.waitFor(() => expect(management.list().packages[0]?.state).toBe("active"));
+        await eventually(() => expect(hosts.length).toBe(before + 1));
+        await eventually(() => expect(management.list().packages[0]?.state).toBe("active"));
         expect(outcomes).toEqual([expect.stringContaining("starting or restarting"), "turn"]);
         expect(hosts.length).toBe(before + 1);
         // The one refused try waited out the whole bound rather than retrying at once.

@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { join } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { notification } from "../../../helpers/service-provider-rpc.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
@@ -741,7 +742,7 @@ it("a queued message keeps the roles of the profile it was admitted with", async
   for (const sent of [requests, roleRequests]) sent.length = 0;
   const first = run.send();
   await first.accepted;
-  await vi.waitFor(() => expect(requests.length).toBe(1));
+  await eventually(() => expect(requests.length).toBe(1));
   const queued = run.send([PIXEL]);
   await queued.accepted;
   await bindRoles(run, run.profileId, {}); // the person unbinds the role while it waits

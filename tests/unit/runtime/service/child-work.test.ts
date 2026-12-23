@@ -13,7 +13,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createSync } from "tar";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { pluginToolFixture, toolSelector } from "../../../helpers/plugin-tools.ts";
 import { makePluginFixtureWritable } from "../../../helpers/plugin-activation.ts";
 import { notification } from "../../../helpers/service-provider-rpc.ts";
@@ -30,9 +31,6 @@ import {
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { openPrivateProfileStore } from "../../../../packages/runtime/src/profiles/private-store.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
-
-// vi.waitFor gives up after 1s by default, which a loaded machine exceeds; the test timeout is the bound.
-const WAIT = { timeout: 20_000 };
 
 function reply(block: ControlObject) {
   const events = [
@@ -588,11 +586,11 @@ it("application single connection answers child consent during plugin drain", as
         settled = true;
         return undefined;
       });
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       expect(await f.rpc("client.plugins.list")).toMatchObject({
         packages: [expect.objectContaining({ enabled: false })],
       });
-    }, WAIT);
+    });
     expect(settled).toBe(false);
     const beforeApprovals = f.approvals.length;
     f.release.resolve();
@@ -660,7 +658,7 @@ it("another folder's window cannot see, read, stop or revive this window's subag
     expect(await f.rpc("client.child.stop", { childRunId: first as string })).toEqual({
       status: "ok",
     });
-    await vi.waitFor(() => expect(f.aborted).toBe(1), WAIT);
+    await eventually(() => expect(f.aborted).toBe(1));
     f.release.resolve();
     await terminal;
     expect(await f.rpc("client.child.revive", { childRunId: first as string })).toEqual({

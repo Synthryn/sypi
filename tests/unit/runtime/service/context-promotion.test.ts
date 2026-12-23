@@ -204,14 +204,12 @@ async function start(options: Options = {}) {
     admission?: "read-only" | "unattended",
   ): Promise<{ replies: string[]; failures: string[] }> {
     const id = `say-${++sequence}`;
-    const ended = new Promise<void>((resolve, reject) => {
+    const ended = new Promise<void>((resolve) => {
       let seen = 0;
-      const timer = setTimeout(() => reject(new Error("turns did not end")), 10_000);
       const stop = client.onFrame((frame) => {
         const parsed = parseRpcEnvelope(frame);
         if (parsed.kind !== "notification" || parsed.method !== "runtime.session.terminal") return;
         if (++seen < turns) return;
-        clearTimeout(timer);
         stop();
         resolve();
       });

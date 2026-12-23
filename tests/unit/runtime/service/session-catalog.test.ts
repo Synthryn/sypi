@@ -87,19 +87,41 @@ it("private recorded-session pages preserve scope without replay", async () => {
       truncated: false,
     });
     const opened = (await peer.openWorkspace()).runtime;
-    const terminal = notification(user, "runtime.session.terminal");
-    const submitted = await rpc(user, "client.session.submit", {
-      sequenceId: "recorded-run",
-      payload: { text: "Record this response." },
-      selectionRevision: (rpcResult(await rpc(user, "client.runtime.open", {})) as ControlObject)[
-        "selectionRevision"
-      ],
-    });
-    expect(submitted.kind === "response" && "result" in submitted).toBe(true);
-    expect(object((await terminal).params)["status"]).toBe("completed");
-    // One session more than a page: the rest are saved directly, since only the first is run.
+    /** Runs one turn in the selected profile and returns the session it was recorded in. */
+    const record = async (sequenceId: string) => {
+      const terminal = notification(user, "runtime.session.terminal");
+      const submitted = await rpc(user, "client.session.submit", {
+        sequenceId,
+        payload: { text: "Record this response." },
+        selectionRevision: (rpcResult(await rpc(user, "client.runtime.open", {})) as ControlObject)[
+          "selectionRevision"
+        ],
+      });
+      expect(submitted.kind === "response" && "result" in submitted).toBe(true);
+      const params = object((await terminal).params);
+      expect(params["status"]).toBe("completed");
+      return object(params["identity"])["sessionId"] as string;
+    };
+    const firstRun = await record("recorded-run");
+    expect(firstRun).toBe(opened.session.id);
+    const later = await peer.createProfile("Recorded second");
+    if (later.status !== "created") throw new Error("profile was not created");
+    // New profiles do not inherit a credential binding; bind before submitting.
+    rpcResult(
+      await rpc(user, "client.profile.authReferences.select", {
+        profileId: later.profile.id,
+        credentialReference: "offline-account",
+        modelReference: "offline-binding",
+      }),
+    );
+    rpcResult(await rpc(user, "client.profile.save", { profileId: later.profile.id }));
+    await peer.selectProfile(later.profile.id);
+    // This profile stays selected while every page is read, the other one's session included.
+    const secondRun = await record("recorded-second");
+    expect(secondRun).not.toBe(firstRun);
+    // One session more than a page: the rest are saved directly, since only two are run.
     const seeded = Array.from(
-      { length: MAX_JOURNAL_DISCOVERY_RESULTS },
+      { length: MAX_JOURNAL_DISCOVERY_RESULTS - 1 },
       (_, index) => `recorded-${index}`,
     );
     const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
@@ -119,11 +141,11 @@ it("private recorded-session pages preserve scope without replay", async () => {
     } finally {
       await journal.close();
     }
-    const sessions = [opened.session.id, ...seeded];
+    const sessions = [firstRun, secondRun, ...seeded];
     const unrecorded = await peer.createProfile("Not admitted");
     if (unrecorded.status !== "created") throw new Error("profile was not created");
     const profilesBefore = peer.listProfiles();
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
     for (const principal of ["model", "plugin"] as const) {
       const denied = await rpc(await connect(principal), "client.session.recorded.page", {});
       expect(denied.kind === "response" && "error" in denied && denied.error.code).toBe(-32001);
@@ -159,7 +181,7 @@ it("private recorded-session pages preserve scope without replay", async () => {
     expect(new Set(identities.map((identity) => identity.historyId)).size).toBe(1);
     expect(await peer.pageRecordedSessions()).toEqual(first);
     expect(peer.listProfiles()).toEqual(profilesBefore);
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
 
     const identity = first.sessions[0];
     if (!identity) throw new Error("missing permitted identity");

@@ -1,7 +1,8 @@
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { profileOf, ownSession } from "./folder-mcp.fixture.ts";
 import { type Window, withFolders } from "./folder-runs.fixture.ts";
@@ -32,7 +33,7 @@ it("another connection in the same folder can neither detach nor replace a sessi
       );
       expect(fixture.streams).toBe(1);
       await owner.rpc("client.acp.mcp.detach", { sessionId: sessionOf(owner) });
-      await vi.waitFor(() => expect(fixture.streams).toBe(0));
+      await eventually(() => expect(fixture.streams).toBe(0));
     });
   } finally {
     await fixture.close();
@@ -51,7 +52,7 @@ it("overlapping attaches for one session leave nothing behind after a detach", a
         attach(b, id, second.endpoint, "second"),
       ]);
       await b.rpc("client.acp.mcp.detach", { sessionId: id });
-      await vi.waitFor(() => expect([first.streams, second.streams]).toEqual([0, 0]));
+      await eventually(() => expect([first.streams, second.streams]).toEqual([0, 0]));
     });
   } finally {
     await first.close();
@@ -68,7 +69,7 @@ it("attaching again closes the servers of the attach before it", async () => {
       await attach(b, sessionOf(b), fixture.endpoint, "second");
       expect(fixture.streams).toBe(1);
       await b.rpc("client.acp.mcp.detach", { sessionId: sessionOf(b) });
-      await vi.waitFor(() => expect(fixture.streams).toBe(0));
+      await eventually(() => expect(fixture.streams).toBe(0));
     });
   } finally {
     await fixture.close();
@@ -147,7 +148,7 @@ it("a connection cannot attach servers to a session it does not show, and the an
       await attach(b, shown, fixture.endpoint);
       expect(fixture.streams).toBe(1);
       await b.rpc("client.acp.mcp.detach", { sessionId: shown });
-      await vi.waitFor(() => expect(fixture.streams).toBe(0));
+      await eventually(() => expect(fixture.streams).toBe(0));
     });
   } finally {
     await fixture.close();
@@ -188,7 +189,7 @@ it("a question from a session's server appears in that session, not in the newes
       fixture.request("roots/list").catch(() => undefined);
       const asked = () =>
         [...b.notices, ...newest.notices].filter((notice) => notice.includes(question));
-      await vi.waitFor(() => expect(asked().length).toBeGreaterThan(0));
+      await eventually(() => expect(asked().length).toBeGreaterThan(0));
       expect(asked().every((notice) => notice.includes(shown))).toBe(true);
       expect(asked().some((notice) => notice.includes(elsewhere))).toBe(false);
       await b.rpc("client.acp.mcp.detach", { sessionId: shown });

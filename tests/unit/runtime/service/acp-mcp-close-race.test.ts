@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import type * as Owners from "../../../../packages/runtime/src/service/application/folder-owners.ts";
 import type { RuntimeContext } from "../../../../packages/runtime/src/service/application/context.ts";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
@@ -49,7 +50,7 @@ it("an attach whose connection closes while the folder's owners are pending conn
       const before = windows?.size ?? 0;
       await b.close();
       // The runtime drops a closed connection's window after it cancels that connection's attaches.
-      await vi.waitFor(() => expect(windows?.size).toBeLessThan(before));
+      await eventually(() => expect(windows?.size).toBeLessThan(before));
       const pending = [...(gate.ctx?.activeDispatches ?? [])];
       expect(pending).not.toHaveLength(0);
       release();
@@ -151,7 +152,7 @@ it("a connection's opened sessions are gone when it closes, so an old id is refu
       const opened = gate.ctx?.openedSessions;
       expect(opened?.size).toBe(1);
       await b.close();
-      await vi.waitFor(() => expect(opened?.size).toBe(0));
+      await eventually(() => expect(opened?.size).toBe(0));
       const later = await window("window-later", folders.b);
       await expect(attach(later, made)).rejects.toThrow(/ACP session is not attached/);
     });

@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { PluginGenerationRegistry } from "../../../../packages/runtime/src/plugins/generations.ts";
@@ -120,15 +121,12 @@ it("a parked writer stays selected while another profile joins and wakes as the 
       const crashed = runtime.hostsOf(a).map(({ instance }) => instance.instanceId);
       // The crash restart brings the writer back from its record, parked with no worker.
       await first?.crash();
-      const parked = await vi.waitFor(
-        () => {
-          const [entry] = runtime.hostsOf(a);
-          if (!entry?.host.isParked || crashed.includes(entry.instance.instanceId))
-            throw new Error("writer not parked yet");
-          return entry;
-        },
-        { timeout: 10000 },
-      );
+      const parked = await eventually(() => {
+        const [entry] = runtime.hostsOf(a);
+        if (!entry?.host.isParked || crashed.includes(entry.instance.instanceId))
+          throw new Error("writer not parked yet");
+        return entry;
+      });
       const revision = runtime.generations.current().graph.revision;
       await show(fixture, ["profile", "other"]);
       expect(profilesIn(fixture, a)).toEqual(["other", "profile"]);
@@ -219,7 +217,7 @@ it("copying a profile in a second window starts the copy's writer without waitin
         const original = (await peer.openWorkspace()).runtime.profile.id;
         const review = await peer.reviewPlugin(writer.artifactPath, writer.sha256);
         await peer.approvePlugin(review.reviewId);
-        await vi.waitFor(() => expect(hosts).toHaveLength(1), { timeout: 10000 });
+        await eventually(() => expect(hosts).toHaveLength(1));
         const [running] = hosts;
         quiesce.mockClear();
         const other = createRemoteProfilePeer(second);
@@ -229,7 +227,7 @@ it("copying a profile in a second window starts the copy's writer without waitin
         await other.selectProfile(copied.profile.id);
         // Hosts follow the selected session in the background: the copy's writer starts beside
         // the first window's, which keeps running.
-        await vi.waitFor(() => expect(hosts).toHaveLength(2), { timeout: 10000 });
+        await eventually(() => expect(hosts).toHaveLength(2));
         expect(running?.stopped).toBe(false);
         expect(quiesce).not.toHaveBeenCalled();
         expect(written.filter((line) => line.includes("plugin reconciliation failed"))).toEqual([]);

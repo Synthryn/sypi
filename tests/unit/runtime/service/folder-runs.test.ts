@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import type { AgentAccess } from "../../../../packages/runtime/src/providers/antigravity/agent.ts";
 import { gate } from "../sessions/child-work.fixture.ts";
@@ -169,7 +170,7 @@ it("revoking a folder's file grant refuses a write waiting in that folder", asyn
     const b = await window("window-b", folders.b);
     keep.hold = true;
     const finished = b.run("write:held.txt");
-    await vi.waitFor(() => expect([...asked.values()]).toEqual([join(folders.b, "held.txt")]));
+    await eventually(() => expect([...asked.values()]).toEqual([join(folders.b, "held.txt")]));
     await expect(b.rpc("client.file.grant.revoke", { grantId: "writes" })).resolves.toEqual({
       revoked: true,
     });
@@ -188,13 +189,11 @@ it("a run queued in a window runs in that window's folder after the window close
     const model = gate<void>();
     f.model.until = model.promise;
     await b.submit("read:f.txt");
-    await vi.waitFor(() => expect(f.model.asked).toBe(1));
+    await eventually(() => expect(f.model.asked).toBe(1));
     await b.submit("read:g.txt");
     await b.close();
     model.resolve();
-    await vi.waitFor(() => expect(f.results.join("")).toContain("g of folder b"), {
-      timeout: 15_000,
-    });
+    await eventually(() => expect(f.results.join("")).toContain("g of folder b"));
     expect(f.results.join("")).not.toContain("g of folder a");
   });
 }, 60_000);
@@ -208,7 +207,7 @@ it("a run queued in another folder resumes in that folder after a restart", asyn
     const model = gate<void>();
     f.model.until = model.promise;
     await b.submit("wait");
-    await vi.waitFor(() => expect(f.model.asked).toBe(1));
+    await eventually(() => expect(f.model.asked).toBe(1));
     await b.submit("read:g.txt");
     // The first run is stopped while it waits, so the queued one is left waiting with nothing half
     // done before it; the stopped message names no file, so the resumed one reads only g.txt.
@@ -218,7 +217,7 @@ it("a run queued in another folder resumes in that folder after a restart", asyn
     await b.rpc("client.session.stop", running);
     model.resolve();
     f.model.until = undefined;
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       const rows = (await b.rpc("client.queue.snapshot"))["rows"] as ControlObject[];
       expect(rows.find((row) => row["text"] === "wait")).toMatchObject({
         state: "cancelled",
@@ -237,9 +236,7 @@ it("a run queued in another folder resumes in that folder after a restart", asyn
       scope: waiting?.["scope"] ?? null,
       expectedVersion: waiting?.["version"] ?? null,
     });
-    await vi.waitFor(() => expect(f.results.join("")).toContain("g of folder b"), {
-      timeout: 15_000,
-    });
+    await eventually(() => expect(f.results.join("")).toContain("g of folder b"));
     expect(f.results.join("")).not.toContain("g of folder a");
   });
 }, 60_000);
@@ -260,9 +257,7 @@ it("a message from another session wakes a session shown in another folder, and 
     await expect(
       a.run("send:" + ((created["session"] as ControlObject)["id"] as string)),
     ).resolves.toBe("completed");
-    await vi.waitFor(() => expect([...asked.values()]).toEqual([join(folders.b, "f.txt")]), {
-      timeout: 10_000,
-    });
+    await eventually(() => expect([...asked.values()]).toEqual([join(folders.b, "f.txt")]));
   });
 }, 30_000);
 
@@ -297,12 +292,8 @@ it("a message from the launch folder wakes a session in the folder its first run
     });
     Object.assign(a.opened, await a.rpc("client.runtime.open"));
     await expect(a.run("send:" + (created["id"] as string))).resolves.toBe("completed");
-    await vi.waitFor(
-      () =>
-        expect([...asked.values()]).toEqual([join(folders.b, "f.txt"), join(folders.b, "f.txt")]),
-      {
-        timeout: 10_000,
-      },
+    await eventually(() =>
+      expect([...asked.values()]).toEqual([join(folders.b, "f.txt"), join(folders.b, "f.txt")]),
     );
     // The woken session's transcript events reach folder b's window, never the launch folder's.
     const woken = new RegExp(String.raw`^\{"frame":.*sessionId\\*":\\*"${created["id"] as string}`);

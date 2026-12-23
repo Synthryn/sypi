@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 import { PrivatePluginManagement } from "../../../../packages/runtime/src/service/plugin-management.ts";
@@ -208,14 +209,11 @@ it(
           },
         },
       });
-      await vi.waitFor(() => expect(launched()).toEqual(["profile"]), { timeout: 8000 });
-      await vi.waitFor(
-        async () => {
-          const result = await run(next.dispatcher, "profile");
-          expect(JSON.stringify(result.output)).toContain("event-1");
-        },
-        { timeout: 8000 },
-      );
+      await eventually(() => expect(launched()).toEqual(["profile"]));
+      await eventually(async () => {
+        const result = await run(next.dispatcher, "profile");
+        expect(JSON.stringify(result.output)).toContain("event-1");
+      });
       expect(launched()).toEqual(["profile"]);
     });
   },

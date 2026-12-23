@@ -2,6 +2,7 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
@@ -78,7 +79,7 @@ it("a run in another folder starts that folder's idle-stopped servers again", as
         await connectIn(b, "b-idle", fixture.endpoint, "project", "2024-11-05");
         expect(fixture.streams).toBe(1);
         await vi.advanceTimersByTimeAsync(61_000);
-        await expect.poll(() => fixture.streams).toBe(0);
+        await eventually(() => expect(fixture.streams).toBe(0));
         Object.assign(b.opened, await b.rpc("client.runtime.open"));
         // The message wakes the server, which moves the selection; like the app, read it again
         // and send once more.
@@ -150,7 +151,7 @@ it("a folder's project file is read from that folder and its servers saved for t
         digest: candidate?.["digest"],
       });
       // The approved change stops the server this folder had connected.
-      await expect.poll(() => fixture.streams).toBe(0);
+      await eventually(() => expect(fixture.streams).toBe(0));
     });
   } finally {
     await fixture.close();
@@ -181,7 +182,7 @@ it("a server connected in another folder is given that folder and its added dire
       await expect(
         b.rpc("client.workspace.directories", { action: "add", path: realpathSync(added) }),
       ).resolves.toMatchObject({ ok: true });
-      await expect.poll(() => changed(inB.messages)).toBe(true);
+      await eventually(() => expect(changed(inB.messages)).toBe(true));
       expect(changed(inA.messages)).toBe(false);
       await expect(roots(inB)).resolves.toEqual([
         expect.objectContaining({ uri: pathToFileURL(folders.b).href }),
@@ -190,7 +191,7 @@ it("a server connected in another folder is given that folder and its added dire
       // Stopping the runtime closes every folder's connections, not just the launch folder's.
       expect([inA.streams, inB.streams]).toEqual([1, 1]);
       await restart(folders.a);
-      await expect.poll(() => [inA.streams, inB.streams]).toEqual([0, 0]);
+      await eventually(() => expect([inA.streams, inB.streams]).toEqual([0, 0]));
     });
   } finally {
     await Promise.all([inA.close(), inB.close()]);
@@ -210,7 +211,7 @@ it("closing a folder's last window closes that folder's servers, and reopening i
       await connectIn(b, "b-only", inB.endpoint, "project", "2024-11-05");
       expect([inA.streams, inB.streams]).toEqual([1, 1]);
       await b.close();
-      await expect.poll(() => [inA.streams, inB.streams]).toEqual([1, 0]);
+      await eventually(() => expect([inA.streams, inB.streams]).toEqual([1, 0]));
       await expect(listed(a)).resolves.toEqual([
         expect.objectContaining({ serverId: "a-only", status: "connected" }),
       ]);
@@ -219,7 +220,7 @@ it("closing a folder's last window closes that folder's servers, and reopening i
       const { promise: until, resolve: answer } = gate<void>();
       model.until = until;
       await busy.submit("read:note.txt");
-      await expect.poll(() => model.asked).toBeGreaterThan(0);
+      await eventually(() => expect(model.asked).toBeGreaterThan(0));
       await busy.rpc("client.mcp.connection.connect", {
         profileId: profileOf(busy),
         serverId: "b-only",
@@ -228,7 +229,7 @@ it("closing a folder's last window closes that folder's servers, and reopening i
       expect([inA.streams, inB.streams]).toEqual([1, 1]);
       answer();
       model.until = undefined;
-      await expect.poll(() => [inA.streams, inB.streams]).toEqual([1, 0]);
+      await eventually(() => expect([inA.streams, inB.streams]).toEqual([1, 0]));
       const again = await window("window-b-again", folders.b);
       await expect(
         again.rpc("client.mcp.connection.connect", {
@@ -269,7 +270,7 @@ it("a profile server changed in one window drops its connection in every open fo
         },
       });
       // Both folders stop the server, not only the launch folder.
-      await expect.poll(() => fixture.streams).toBe(0);
+      await eventually(() => expect(fixture.streams).toBe(0));
     });
   } finally {
     await fixture.close();

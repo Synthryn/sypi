@@ -1,6 +1,7 @@
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
 import type { ContributionRecord } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
 import {
@@ -263,7 +264,7 @@ it("sends a one-frame registry as a change and a paged one as stale, read again 
   const grown = [...big(80), ...big(10, "late")];
   large.replace(grown);
   expect(large.methods()).toEqual(["runtime.contributions.stale"]);
-  await vi.waitFor(() => expect(received).toHaveLength(2));
+  await eventually(() => expect(received).toHaveLength(2));
   const fresh = await large.client.contributionSnapshot("live");
   const reread = received[1] as PublicResult<"client.contributions.snapshot">;
   expect(reread.snapshot.records.map((item) => item.registrationId)).toEqual(

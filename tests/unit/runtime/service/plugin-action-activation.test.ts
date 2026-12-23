@@ -1,4 +1,6 @@
 import { expect, it, vi } from "vitest";
+import type * as PluginRequests from "../../../../packages/runtime/src/service/application/dispatch/plugin-requests.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
@@ -41,6 +43,26 @@ const installedIds = async (plugins: { listPlugins: Plugins["listPlugins"] }) =>
     .map(({ binding }) => binding.manifest.identity.id)
     .toSorted();
 
+/**
+ * Told once the runtime has taken up a plugin change. The handler runs up to its wait for the
+ * switch's hosts before returning, so by then a change that waits is waiting.
+ */
+const changes = vi.hoisted(() => ({ arrived: undefined as (() => void) | undefined }));
+vi.mock(
+  "../../../../packages/runtime/src/service/application/dispatch/plugin-requests.ts",
+  async (load) => {
+    const actual = await load<typeof PluginRequests>();
+    return {
+      ...actual,
+      handlePluginRequest: (...args: Parameters<typeof actual.handlePluginRequest>) => {
+        const handled = actual.handlePluginRequest(...args);
+        if (args[1].call.method !== "client.plugins.list") changes.arrived?.();
+        return handled;
+      },
+    };
+  },
+);
+
 type Peer = ReturnType<typeof createRemoteProfilePeer>;
 type Plugins = ReturnType<typeof createPluginClient>;
 type Fixture = Parameters<Parameters<typeof managedFixture>[0]>[0];
@@ -48,7 +70,7 @@ type Fixture = Parameters<Parameters<typeof managedFixture>[0]>[0];
 /**
  * Installs a single-writer package, then a second window selects a copied profile whose host start
  * is held, so a background session refresh holds activation while `act` runs in the first window. The held start opens on the first
- * refusal, or once the runtime holds the request of an action that waits; `act` gets which it was.
+ * refusal, or once the runtime holds the change that has to wait; `act` gets which it was.
  */
 async function duringSessionSwitch<T>(
   prepare: (peer: Peer, fixture: Fixture) => Promise<T>,
@@ -87,7 +109,7 @@ async function duringSessionSwitch<T>(
         const original = (await peer.openWorkspace()).runtime.profile.id;
         const review = await peer.reviewPlugin(writer.artifactPath, writer.sha256);
         await peer.approvePlugin(review.reviewId);
-        await vi.waitFor(() => expect(started).toHaveLength(1), { timeout: 10000 });
+        await eventually(() => expect(started).toHaveLength(1));
         const [registry] = holds.mock.contexts.filter(
           (context): context is PluginGenerationRegistry =>
             context instanceof PluginGenerationRegistry,
@@ -110,20 +132,22 @@ async function duringSessionSwitch<T>(
         const switcher = createRemoteProfilePeer(second);
         await switcher.openWorkspace();
         await switcher.selectProfile(copied.profile.id);
-        await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2), { timeout: 10000 });
+        await eventually(() => expect(start).toHaveBeenCalledTimes(2));
+        // Listened to only now: the next change asked for is `act`'s, sent while the switch holds.
+        changes.arrived = () => {
+          opener = "wait";
+          starting.open();
+        };
         const acting = act(
           createPluginClient(client, portableContributionMode),
           prepared,
           () => opener,
         );
-        // Answered after the runtime has read the action's request, so the start opens with it waiting.
-        const other = createPluginClient(second, portableContributionMode);
-        await other.listPlugins();
-        await other.listPlugins();
-        if (opener === "nothing") opener = "barrier";
-        starting.open();
+        // An action that settles without either leaves nothing to hold the start for.
+        void acting.catch(() => undefined).then(() => starting.open());
         await acting;
       } finally {
+        changes.arrived = undefined;
         hold?.mockRestore();
         holds.mockRestore();
         start.mockRestore();
@@ -364,7 +388,7 @@ it("session hosts refused a turn retry once per wait bound and start once the tu
         const original = (await peer.openWorkspace()).runtime.profile.id;
         const review = await peer.reviewPlugin(fixture.artifactPath, fixture.sha256);
         await peer.approvePlugin(review.reviewId);
-        await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1), { timeout: 10000 });
+        await eventually(() => expect(start).toHaveBeenCalledTimes(1));
         const [registry] = holds.mock.contexts.filter(
           (context): context is PluginGenerationRegistry =>
             context instanceof PluginGenerationRegistry,
@@ -386,7 +410,7 @@ it("session hosts refused a turn retry once per wait bound and start once the tu
         const gaps = waitedAt.slice(1, 4).map((at, index) => at - (waitedAt[index] ?? at));
         expect(gaps).toHaveLength(3);
         for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(bound - 2);
-        await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2), { timeout: 10000 });
+        await eventually(() => expect(start).toHaveBeenCalledTimes(2));
       } finally {
         waits.mockRestore();
         holds.mockRestore();

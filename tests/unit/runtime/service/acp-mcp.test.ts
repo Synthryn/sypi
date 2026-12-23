@@ -1,7 +1,8 @@
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { listed, profileOf, ownSession } from "./folder-mcp.fixture.ts";
@@ -115,13 +116,13 @@ it("a session's servers are gone after detach and after the connection that atta
       await attach(b, sessionOf(b), fixture.endpoint, "acp-srv", "sse");
       expect(fixture.streams).toBe(1);
       await b.rpc("client.acp.mcp.detach", { sessionId: sessionOf(b) });
-      await vi.waitFor(() => expect(fixture.streams).toBe(0));
+      await eventually(() => expect(fixture.streams).toBe(0));
       expect(await offered(b, requests)).toEqual([]);
       const c = await ownSession(await window("window-c", folders.b));
       await attach(c, sessionOf(c), fixture.endpoint, "acp-srv", "sse");
       expect(fixture.streams).toBe(1);
       await c.close();
-      await vi.waitFor(() => expect(fixture.streams).toBe(0));
+      await eventually(() => expect(fixture.streams).toBe(0));
     });
   } finally {
     await fixture.close();
@@ -166,7 +167,7 @@ it("calling a session server's tool still asks for consent each call", async () 
       const run = b.run("call:mcp");
       const asks = () =>
         b.notices.filter((n) => n.startsWith('{"approvalId"') && !n.includes('"decision"'));
-      await vi.waitFor(() => expect(asks()).toHaveLength(1));
+      await eventually(() => expect(asks()).toHaveLength(1));
       expect(called()).toHaveLength(0);
       const approval = JSON.parse(asks()[0] ?? "{}") as ControlObject;
       await b.rpc("client.mcp.approval.decide", { approval, decision: "deny" });

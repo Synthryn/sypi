@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import type * as RouterModule from "../../../../packages/runtime/src/service/application/dispatch/router.ts";
@@ -44,9 +45,9 @@ it("package command callbacks cannot spend a saved reset, even when they cancel 
   // The helper answers the first primary request and holds the second: a warm-up turn captures
   // the admitted configuration, then "busy" stays active so later submissions really queue.
   await run.submit("warm-up");
-  await vi.waitFor(() => expect(run.scope()).toBeDefined());
+  await eventually(() => expect(run.scope()).toBeDefined());
   const busy = run.submit("busy");
-  await vi.waitFor(() => expect([...run.ctx.activeTurns.keys()]).toEqual(["busy"]));
+  await eventually(() => expect([...run.ctx.activeTurns.keys()]).toEqual(["busy"]));
   const scope = run.scope() as ControlObject;
   let packageSubmit!: (...args: unknown[]) => Promise<string>;
   vi.spyOn(run.dispatcher, "invoke").mockImplementation(((...args: unknown[]) => {
@@ -98,7 +99,7 @@ it("package command callbacks cannot spend a saved reset, even when they cancel 
     undefined,
   );
   const settled = pending.catch((error: unknown) => error);
-  await vi.waitFor(() =>
+  await eventually(() =>
     expect(
       [...run.ctx.queue.values()].some(
         ({ receipt }) => !["busy", "queued-by-person"].includes(receipt.scope.submissionId),

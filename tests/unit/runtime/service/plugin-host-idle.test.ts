@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { commandBarrier } from "../../../helpers/plugin-management-fixture.ts";
 import {
   internals,
@@ -51,7 +52,7 @@ it("an idle host parks without a crash, and two concurrent uses wake it once", a
 /** Ends the idle window of every host once it has nothing else to do. */
 async function idleChecks(hosts: ProcessPluginHost[]) {
   for (const host of hosts) {
-    await vi.waitFor(() => expect(idle(host).busy()).toBe(false));
+    await eventually(() => expect(idle(host).busy()).toBe(false));
     endIdleWindow(host);
   }
 }
@@ -88,9 +89,8 @@ it("a quiet host still parks after a real idle window, liveness pings included",
     expect(pinged).toHaveBeenCalled();
     expect(asleep(host)).toBe(false);
     // Skipping time past an unanswered ping would expire its deadline and fail the host.
-    await vi.waitFor(
-      () => expect(hosts.some((each) => internals(each).live.model.hasLiveDeadlines)).toBe(false),
-      { timeout: 3000 },
+    await eventually(() =>
+      expect(hosts.some((each) => internals(each).live.model.hasLiveDeadlines)).toBe(false),
     );
     skipped += 31_000;
     for (const each of hosts) idle(each).tick();
@@ -260,7 +260,7 @@ it("a healthy host survives a runtime freeze that outlasts its ping deadline", a
     const wakes = launches();
     // Frozen for 40 s the moment the ping is out: the worker's answer is read only after the freeze.
     pingNow(host, () => skip(40_000));
-    await vi.waitFor(() => expect(live.model.hasLiveDeadlines).toBe(false), { timeout: 3000 });
+    await eventually(() => expect(live.model.hasLiveDeadlines).toBe(false));
     expect(live.core.failed).toBeFalsy();
     idle(host).tick();
     expect(live.core.failed).toBeFalsy();
@@ -317,7 +317,7 @@ it("a parked host woken after a long gap serves its first call", async () => {
 
 it("a sleep does not count toward the idle stop, and awake time still ends the window", async () => {
   await withFrozenClock(async ({ host, skip, setMinutes }) => {
-    await vi.waitFor(() => expect(idle(host).busy()).toBe(false));
+    await eventually(() => expect(idle(host).busy()).toBe(false));
     // Twelve seconds of awake time; ten minutes of sleep must not end it.
     setMinutes(0.2);
     idle(host).lastBusy = idle(host).clock.now();

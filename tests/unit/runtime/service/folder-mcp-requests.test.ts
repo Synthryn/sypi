@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { remember, targetOf, type Window, withFolders } from "./folder-runs.fixture.ts";
@@ -36,7 +37,7 @@ it("a server in another folder asks that folder's window to share its folders", 
       fixture.request("roots/list").catch(() => undefined);
       const asked = () =>
         [...a.notices, ...b.notices].filter((notice) => notice.includes(question));
-      await vi.waitFor(() => expect(asked().length).toBeGreaterThan(0));
+      await eventually(() => expect(asked().length).toBeGreaterThan(0));
       expect(asked().every((notice) => notice.includes(shownInB))).toBe(true);
       expect(asked().some((notice) => notice.includes(shownInA))).toBe(false);
     });
@@ -102,7 +103,7 @@ it("a window in another folder pages and picks the context of servers connected 
         arguments: {},
       });
       // Reading the resource needs the user's consent, asked in /B's window.
-      const approval = await vi.waitFor(() => {
+      const approval = await eventually(() => {
         const notice = b.notices.find((params) => params.includes('"grantId"'));
         expect(notice).toBeDefined();
         return JSON.parse(notice ?? "{}") as ControlObject;
@@ -224,7 +225,7 @@ it("reading a server's context always in another folder is kept for that folder 
       const page = await b.rpc("client.mcp.context.page", { profileId, serverId: "kept" });
       const reference = (page["entries"] as ControlObject[])[0]?.["reference"] as string;
       const first = pick(b, reference);
-      await vi.waitFor(() => expect(asks(b)).toHaveLength(1));
+      await eventually(() => expect(asks(b)).toHaveLength(1));
       await always(b);
       await expect(first).resolves.toMatchObject({ status: "completed" });
       // /B reads again without asking; the launch folder was never told yes and still asks.
@@ -233,7 +234,7 @@ it("reading a server's context always in another folder is kept for that folder 
       expect(asks(b)).toHaveLength(1);
       const inA = await a.rpc("client.mcp.context.page", { profileId, serverId: "kept" });
       const second = pick(a, (inA["entries"] as ControlObject[])[0]?.["reference"] as string);
-      await vi.waitFor(() => expect(asks(a)).toHaveLength(1));
+      await eventually(() => expect(asks(a)).toHaveLength(1));
       await deny(a);
       await expect(second).resolves.not.toMatchObject({ status: "completed" });
       // After a restart the kept answer still shows /B its original, and only /B.
@@ -263,7 +264,7 @@ it("calling a server's tool always in another folder is kept for that folder's r
       const b = await window("window-b", folders.b);
       await connectIn(b, "tool", fixture.endpoint, "profile");
       const first = b.run("call:mcp");
-      await vi.waitFor(() => expect(asks(b)).toHaveLength(1));
+      await eventually(() => expect(asks(b)).toHaveLength(1));
       await always(b);
       await expect(first).resolves.toBe("completed");
       await expect(b.run("call:mcp")).resolves.toBe("completed");
@@ -272,7 +273,7 @@ it("calling a server's tool always in another folder is kept for that folder's r
       Object.assign(a.opened, await a.rpc("client.runtime.open"));
       const inA = a.run("call:mcp");
       // Every window heard /B's question; past it, the launch folder's own run asks again.
-      await vi.waitFor(() => expect(asks(a)).toHaveLength(2));
+      await eventually(() => expect(asks(a)).toHaveLength(2));
       await deny(a);
       await expect(inA).resolves.toBe("completed");
     });
@@ -324,7 +325,7 @@ it("revoking a command grant, and only that, stops a stdio server until its next
     await revoke("file");
     await expect(statusOf(a, "local")).resolves.toBe("connected");
     await revoke("command");
-    await vi.waitFor(async () => expect(await statusOf(a, "local")).toBe("disconnected"));
+    await eventually(async () => expect(await statusOf(a, "local")).toBe("disconnected"));
     const next = a.run("read:f.txt");
     const again = await commandAsked();
     await a.rpc("client.command.approval.decide", {

@@ -1,4 +1,5 @@
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
@@ -37,7 +38,7 @@ it("a package settings change with an edited draft open keeps slash commands wor
         );
         const review = await plugins.reviewPlugin(artifactPath, sha256);
         await plugins.approvePlugin(review.reviewId);
-        await vi.waitFor(() =>
+        await eventually(() =>
           expect(
             replacements.at(-1)?.snapshot.records.some((r) => r.descriptor.kind === "command"),
           ).toBe(true),
@@ -48,7 +49,7 @@ it("a package settings change with an edited draft open keeps slash commands wor
         if (!peer.setPluginEnabled) throw new Error("plugin management unavailable");
         await peer.setPluginEnabled("fixture", "managed", "profile", false);
         await peer.setPluginEnabled("fixture", "managed", "profile", true);
-        await vi.waitFor(() =>
+        await eventually(() =>
           expect(
             replacements.at(-1)?.snapshot.records.some((r) => r.descriptor.kind === "command"),
           ).toBe(true),

@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import { createExitPeer } from "../../../../packages/client/src/exit-peer.ts";
@@ -67,8 +68,11 @@ test("idle shutdown waits for attached clients and retained work, then stops aft
     await vi.advanceTimersByTimeAsync(50);
     assert.equal(idle, false, "attached client must prevent idle shutdown even after Stop");
     await connection.close();
-    // waitFor advances the faked clock while the runtime notices the detach.
-    await vi.waitFor(() => assert.equal(idle, true));
+    // The idle timer is armed only once the runtime notices the detach.
+    await eventually(async () => {
+      await vi.advanceTimersByTimeAsync(25);
+      assert.equal(idle, true);
+    });
     await idlePromise;
   } finally {
     vi.useRealTimers();
@@ -177,7 +181,11 @@ test("retire refuses while another client is attached, then exits the runtime as
     assert.equal(idle, false, "an attached client keeps the runtime until it detaches");
     await first.close();
     // The production idle deadline is 30 seconds; retire must not wait for it.
-    await vi.waitFor(() => assert.equal(idle, true));
+    // No fake time passes here, so only an immediate exit gets through.
+    await eventually(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+      assert.equal(idle, true);
+    });
     await idlePromise;
   } finally {
     vi.useRealTimers();

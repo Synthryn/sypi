@@ -1,7 +1,8 @@
 import { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { DEFAULT_SESSION_CATALOG_QUERY } from "../../../../packages/protocol/src/session-catalog.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import { gate } from "../sessions/child-work.fixture.ts";
@@ -164,7 +165,7 @@ it("a run queued in another folder is refused after a restart once that path lea
     const model = gate<void>();
     f.model.until = model.promise;
     await b.submit("read:f.txt");
-    await vi.waitFor(() => expect(f.model.asked).toBe(1));
+    await eventually(() => expect(f.model.asked).toBe(1));
     await b.submit("read:g.txt");
     model.resolve();
     f.model.until = undefined;
@@ -193,7 +194,7 @@ it("a run queued in a folder since removed shows in the launch folder, which can
     const model = gate<void>();
     f.model.until = model.promise;
     await b.submit("read:f.txt");
-    await vi.waitFor(() => expect(f.model.asked).toBe(1));
+    await eventually(() => expect(f.model.asked).toBe(1));
     await b.submit("read:g.txt");
     model.resolve();
     f.model.until = undefined;

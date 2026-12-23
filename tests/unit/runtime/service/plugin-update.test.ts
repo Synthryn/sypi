@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import type { PluginCommandDispatcher } from "../../../../packages/runtime/src/plugins/dispatch.ts";
 import { PrivateEffectState } from "../../../../packages/runtime/src/plugins/effects.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
@@ -18,8 +19,6 @@ import {
 
 // A timed-out test never reaches its own mockRestore: keep its spies out of the later tests.
 afterEach(() => void vi.restoreAllMocks());
-// vi.waitFor gives up after 1s by default, which a loaded machine exceeds; the test timeout is the bound.
-const WAIT = { timeout: 10_000 };
 
 it.each([
   { failure: "readiness", schema: 2 },
@@ -703,14 +702,12 @@ it("pre-drain preserves standalone observer writes and already queued deliveries
       const { subscriptions } = runtime.events as unknown as {
         subscriptions: Map<string, { record: { descriptor: { phase?: string } } }>;
       };
-      await vi.waitFor(
-        () =>
-          expect(
-            [...subscriptions.values()].some(
-              ({ record }) => record.descriptor.phase === "config.changed",
-            ),
-          ).toBe(true),
-        WAIT,
+      await eventually(() =>
+        expect(
+          [...subscriptions.values()].some(
+            ({ record }) => record.descriptor.phase === "config.changed",
+          ),
+        ).toBe(true),
       );
       for (const eventId of ["first-write", "queued-write"])
         runtime.events.publish({
@@ -736,9 +733,8 @@ it("pre-drain preserves standalone observer writes and already queued deliveries
       const review = await management.review("user", artifact.artifactPath, artifact.sha256);
       const approval = management.approve("user", review.reviewId, "profile");
       try {
-        await vi.waitFor(
-          () => expect(management.list().packages[0]?.update?.state).toBe("draining"),
-          WAIT,
+        await eventually(() =>
+          expect(management.list().packages[0]?.update?.state).toBe("draining"),
         );
         expect(runtime.dispatcher.discover({ profileId: "profile" })).toEqual([]);
         let settled = false;
@@ -869,10 +865,7 @@ it.each(["readiness", "receipt", "refusal cleanup"] as const)(
           let refreshing: Promise<string> | undefined;
           try {
             await Promise.race([
-              vi.waitFor(
-                () => expect(existsSync(join(directory, "migration-ready"))).toBe(true),
-                WAIT,
-              ),
+              eventually(() => expect(existsSync(join(directory, "migration-ready"))).toBe(true)),
               approval.then((error: unknown) => {
                 throw error;
               }),
@@ -899,7 +892,7 @@ it.each(["readiness", "receipt", "refusal cleanup"] as const)(
                 return refreshError instanceof Error ? refreshError.message : String(refreshError);
               },
             );
-            await vi.waitFor(() => expect(planned).toHaveBeenCalled(), WAIT);
+            await eventually(() => expect(planned).toHaveBeenCalled());
             await nextTurn();
             expect(refreshed).toBe(false);
             expect(management.list().generation).toBe(oldGeneration);
@@ -1094,10 +1087,10 @@ it.each([
           try {
             const approving = management.approve("user", update.reviewId, "profile");
             if (!concurrentGenerationWrites || migration) {
-              await vi.waitFor(() => {
+              await eventually(() => {
                 if (management.list().packages[0]?.update?.state !== "draining")
                   throw new Error("update not draining");
-              }, WAIT);
+              });
               await oldHost.invoke(
                 "release-before-drain",
                 originalScope,
