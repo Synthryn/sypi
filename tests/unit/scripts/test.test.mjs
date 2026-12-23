@@ -380,13 +380,13 @@ async function selfReleasingChild() {
 
     program: `require("node:net").connect(${address.port}, "127.0.0.1").on("error", () => process.exit(1)).resume();`,
     async cleanup(expectedChild) {
-      socket?.end();
       if (expectedChild) {
         const controller = new AbortController();
-        await Promise.race([
-          closed,
-          delay(10_000, undefined, { signal: controller.signal }).catch(() => {}),
-        ]);
+        const giveUp = delay(10_000, undefined, { signal: controller.signal }).catch(() => {});
+        // Ending the socket releases the descendant, so a slow one must have connected first.
+        await Promise.race([connected, giveUp]);
+        socket?.end();
+        await Promise.race([closed, giveUp]);
         controller.abort();
       }
       const naturallyClosed = exitObserved;
