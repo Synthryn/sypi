@@ -460,7 +460,8 @@ it("configured bedrock turn binds explicit bearer destination", async () => {
         ({ body }) => !Object.hasOwn(body, "modelId") && !Object.hasOwn(body, "region"),
       ),
     ).toBe(true);
-    expect(JSON.stringify(requests.map(({ body }) => body))).not.toContain(privateText);
+    // Trimmed: the serialized body escapes the trailing newline, so the raw text never matches.
+    expect(JSON.stringify(requests.map(({ body }) => body))).not.toContain(privateText.trim());
     const continuation = withoutRequestContext(requests[1]?.body["messages"]);
     if (!Array.isArray(continuation))
       throw new Error("Bedrock service omitted continuation history");

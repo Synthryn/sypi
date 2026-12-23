@@ -580,16 +580,17 @@ it("masks the user's own pattern in an address the person reads", async () => {
   const run = await start();
   await run.call("client.runtime.policy.set", {
     ...policy(),
-    redaction: { transcript: true, log: true, patterns: ["client settings"], secretFiles: [] },
+    redaction: { transcript: true, log: true, patterns: ["Whether the model"], secretFiles: [] },
   });
   await run.call("client.runtime.policy.set", {
     ...policy({ addresses: { modelWrites: true, ...wholeCatalog(modelWritesEntry("allowed")) } }),
-    redaction: { transcript: true, log: true, patterns: ["client settings"], secretFiles: [] },
+    redaction: { transcript: true, log: true, patterns: ["Whether the model"], secretFiles: [] },
   });
   const read = await run.call("client.address.read", {
     address: "@settings/addresses.modelWrites",
   });
-  expect(JSON.stringify(read)).not.toContain("client settings");
+  expect(JSON.stringify(read)).toContain("about: ");
+  expect(JSON.stringify(read)).not.toContain("Whether the model");
   expect(JSON.stringify(read)).toContain("addresses.modelWrites");
 });
 
@@ -923,6 +924,7 @@ it("marks a session private from its own connection's policy, not from the last 
   await normalWindow.call("client.runtime.policy.set", policy(addressPolicy(false)));
   await run.say();
   const found = await run.call("client.address.read", { address: "@session?query=plan" });
+  expect(found).toMatchObject({ result: { text: expect.any(String) as string } });
   expect(JSON.stringify(found)).not.toContain(run.sessionId);
   await normalWindow.close();
 });

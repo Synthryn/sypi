@@ -46,6 +46,8 @@ function setup() {
                   "linux-x86_64": { archive: ARCHIVE, cmd: "./agent", sha256: SHA },
                   "linux-aarch64": { archive: ARCHIVE, cmd: "./agent", sha256: SHA },
                   "darwin-x86_64": { archive: ARCHIVE, cmd: "./agent", sha256: SHA },
+                  "windows-aarch64": { archive: ARCHIVE, cmd: "./agent", sha256: SHA },
+                  "windows-x86_64": { archive: ARCHIVE, cmd: "./agent", sha256: SHA },
                 },
               },
             },

@@ -225,11 +225,19 @@ describe("a setting change put to the person", () => {
   it("offers only the choices that can hold, and waits as long as the user set", async () => {
     const { asks, sink, events } = person(() => SETTING_CHANGE_CHOICES.save);
     const port = settingsChangePort(fakeContext({ asks, sink }));
+    const before = Date.now();
     await port.request(makeRun(), change, { session: false, save: true });
-    expect(events.find((event) => event.kind === "ask.requested")).toMatchObject({
+    const after = Date.now();
+    const question = events.find(
+      (event): event is Extract<ActivityEvent, { kind: "ask.requested" }> =>
+        event.kind === "ask.requested",
+    );
+    expect(question).toMatchObject({
       options: [{ label: SETTING_CHANGE_CHOICES.decline }, { label: SETTING_CHANGE_CHOICES.save }],
-      deadline: expect.any(Number) as number,
     });
+    // The user's 90 seconds, counted from when the question was put.
+    expect(question?.deadline).toBeGreaterThanOrEqual(before + 90_000);
+    expect(question?.deadline).toBeLessThanOrEqual(after + 90_000);
   });
 
   it("is refused when nobody can be asked", async () => {

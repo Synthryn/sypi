@@ -433,25 +433,29 @@ it("deleting a session erases the shell commands run in it", async () => {
   await run.call("client.session.shell", { command: "echo shell-secret", addToContext: false });
   await run.until((snapshot) => shellEntry(snapshot)?.status === "completed");
   await run.call("client.session.create", { profileId });
+  const files = readdirSync(run.stateDirectory, { recursive: true, encoding: "utf8" });
+  const journalFile = files.find((name) => name.endsWith(".sqlite"));
+  const holding = (): string[] => {
+    const database = new DatabaseSync(join(run.stateDirectory, journalFile ?? ""), {
+      readOnly: true,
+    });
+    try {
+      return database
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all()
+        .map((row) => String(row["name"]))
+        .filter((name) =>
+          JSON.stringify(database.prepare(`SELECT * FROM ${name}`).all()).includes("shell-secret"),
+        );
+    } finally {
+      database.close();
+    }
+  };
+  // Without this the search below would pass if the command were never stored where it looks.
+  expect(holding()).not.toEqual([]);
 
   expect(await run.call("client.session.delete", { sessionId: first })).toMatchObject({
     result: { status: "deleted" },
   });
-  const files = readdirSync(run.stateDirectory, { recursive: true, encoding: "utf8" });
-  const journalFile = files.find((name) => name.endsWith(".sqlite"));
-  const database = new DatabaseSync(join(run.stateDirectory, journalFile ?? ""), {
-    readOnly: true,
-  });
-  try {
-    const holding = database
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
-      .all()
-      .map((row) => String(row["name"]))
-      .filter((name) =>
-        JSON.stringify(database.prepare(`SELECT * FROM ${name}`).all()).includes("shell-secret"),
-      );
-    expect(holding).toEqual([]);
-  } finally {
-    database.close();
-  }
+  expect(holding()).toEqual([]);
 });

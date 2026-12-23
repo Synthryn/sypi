@@ -195,11 +195,13 @@ it("refuses a decision that names another selection than the one kept", async ()
     ).rejects.toThrow(CONFLICT);
     const displayed = await peer.getApprovalOffers(approval);
     const offer = displayed.offers.find((item) => item.scope.kind === "workspace");
+    // Without a real offer the refusal below would be for the empty offer id, not the digest.
+    if (!offer) throw new Error("no workspace offer");
     await expect(
       peer.decideApproval(
         approval,
         "always-workspace",
-        { displayed, offerId: offer?.id ?? "", highRiskConfirmed: false },
+        { displayed, offerId: offer.id, highRiskConfirmed: false },
         first.digest,
       ),
     ).rejects.toThrow(CONFLICT);
