@@ -82,8 +82,9 @@ describe("the ndjson host tool bridge", () => {
     ]);
   });
 
-  it("bridges nothing while headless.hostTools is off", () => {
-    const { raise, events } = bridge(false);
+  it("bridges nothing while headless.hostTools is off", async () => {
+    const { tools, raise, events } = bridge(false);
+    expect(await register(tools)).toMatchObject({ ok: false });
     raise(hosted("lookup"));
     expect(events).toEqual([]);
   });
