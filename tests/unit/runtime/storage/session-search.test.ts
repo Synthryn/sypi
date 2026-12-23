@@ -107,7 +107,7 @@ function secretStore(): DatabaseSync {
   const db = fixture();
   db.prepare(
     "INSERT INTO conversation_records_v1 VALUES ('r','h','old','p','3','user-message',?,NULL,NULL)",
-  ).run(JSON.stringify({ text: `${"a ".repeat(100)}the key is ${SECRET} keep it` }));
+  ).run(JSON.stringify({ text: `${"a ".repeat(110)}the key is ${SECRET} keep it` }));
   db.prepare(
     "INSERT INTO conversation_records_v1 VALUES ('r','h','old','p','4','assistant-message',?,NULL,?)",
   ).run(
@@ -134,7 +134,10 @@ it("a query equal to a hidden secret finds nothing, where an ordinary word finds
 it("a snippet is cut after masking, so no part of a secret straddles its end", async () => {
   const db = secretStore();
   const found = await searchSessions(db, scope, "p", { query: "a a a" }, hide);
-  expect(found.hits.length).toBeGreaterThan(0);
+  // The secret starts 9 characters before the 240-character cut, so cutting first would leak them.
+  expect(found.hits.map((hit) => hit.text)).toContainEqual(
+    expect.stringContaining("the key is [redacted"),
+  );
   for (const hit of found.hits) expect(hit.text).not.toMatch(/sk-live|0123456789/);
 });
 

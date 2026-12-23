@@ -187,9 +187,16 @@ it("canonical admission cursors reject forged foreign and reopened readers", asy
       [{ ...good, admissionSequence: "0" }],
       [{ ...good, completion: "pending" }],
       [{ ...good, secret: "private" }],
-      Array.from({ length: 33 }, () => good),
     ])
       expect(parseConversationAdmissions(rows)).toBeUndefined();
+    // Distinct, ordered rows: only the page limit can reject the 33rd.
+    const distinct = Array.from({ length: 33 }, (_, index) => ({
+      ...good,
+      submissionId: `row-${index}`,
+      admissionSequence: String(33 - index),
+    }));
+    expect(parseConversationAdmissions(distinct.slice(1))).toHaveLength(32);
+    expect(parseConversationAdmissions(distinct)).toBeUndefined();
     await journal.close();
     journal = await openJournal(path);
     await expect(

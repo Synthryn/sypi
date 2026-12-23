@@ -113,7 +113,7 @@ describe("library session import", () => {
     });
     it(`refuses a malformed ${product} file`, async () => {
       const path = file(`${text.slice(0, 40)}\n{not json\n`);
-      await expect(readHistoryFile(path, 1 << 20)).rejects.toThrow(/\S/u);
+      await expect(readHistoryFile(path, 1 << 20)).rejects.toThrow("Not a recognised session file");
     });
   }
 

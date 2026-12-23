@@ -337,9 +337,8 @@ it("saved message search excludes nonmessage payloads and rejects malformed evid
     expect(JSON.stringify(permitted.hits)).not.toContain("tool-result");
     const firstHit = permitted.hits[0];
     if (!firstHit) throw new Error("expected a permitted saved message hit");
-    expect(
-      parseConversationSearchHits([firstHit, { ...firstHit, unexpected: true }]),
-    ).toBeUndefined();
+    expect(parseConversationSearchHits([firstHit])).toEqual([firstHit]);
+    expect(parseConversationSearchHits([{ ...firstHit, unexpected: true }])).toBeUndefined();
 
     expect(isConversationSearchQuery(query)).toBe(true);
     for (const invalid of ["", " \t", "a\0b", "a".repeat(257), "\uD800"]) {
