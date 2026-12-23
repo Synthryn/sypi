@@ -89,15 +89,6 @@ const snapshot = (runId: string, rest: Record<string, unknown>) => ({
 
 export type App = ReturnType<typeof app>;
 
-/** Polls until the condition holds; a slow machine gets the time, a broken one fails the test. */
-export async function until(condition: () => boolean, ms = 4000) {
-  const end = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > end) throw new Error("timed out waiting");
-    await new Promise((done) => setImmediate(done));
-  }
-}
-
 /** A consumer over a fake host: settings, child work, jobs and published panels are all in memory. */
 export function app(reply: Reply, setup: Setup = {}) {
   const data = folder();

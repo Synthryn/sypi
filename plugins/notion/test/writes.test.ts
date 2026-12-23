@@ -1,13 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { matchesToolSchema } from "../../../packages/protocol/src/plugin-customization-contract.ts";
 import { Notion, NotionError } from "../src/api.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { DB, PAGE, PAGE_OBJECT } from "./fixtures.ts";
 import { createHarness, failure, SETTINGS, type Route } from "./harness.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const tools = manifest.tools as unknown as { contributionId: string; outputSchema: never }[];
 type H = ReturnType<typeof createHarness>;
-const approval = (h: H) => vi.waitFor(() => expect(h.panelIds()).toContain("approve-w1"));
+const approval = (h: H) => eventually(() => expect(h.panelIds()).toContain("approve-w1"));
 const propose = (h: H, id: string, input: unknown) => {
   const done = h.invoke(id, input) as Promise<Record<string, unknown>>;
   return { done, approved: approval(h) };

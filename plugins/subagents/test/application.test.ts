@@ -41,6 +41,7 @@ import type { ControlObject } from "../../../packages/protocol/src/session-contr
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import { notification } from "../../../tests/helpers/service-provider-rpc.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 function gate() {
   let release!: () => void;
@@ -849,7 +850,7 @@ it("cancelling delegate during root promotion joins the exact stopped execution"
   try {
     const command = await f.command("review Cancel while promoting");
     expect(await command.completed).toMatchObject({ status: "unknown", effects: "unknown" });
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       const queue = await f.rpc("client.queue.snapshot");
       expect(queue["rows"], JSON.stringify(queue)).toEqual(
         expect.arrayContaining([expect.objectContaining({ state: "cancelled" })]),
@@ -997,7 +998,7 @@ it("disabling during delegate waits for the admitted child before switching", as
         settled = true;
         return undefined;
       });
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       expect(await f.rpc("client.plugins.list")).toMatchObject({
         packages: [expect.objectContaining({ enabled: false })],
       });
@@ -1042,10 +1043,6 @@ it("packed core omits subagents code and package dependencies", () => {
   expect(manifest.dependencies?.["@synthryn/sypi-subagents"]).toBeUndefined();
 });
 
-const waitFor = async (check: () => boolean) => {
-  while (!check()) await new Promise((done) => setTimeout(done, 25));
-};
-
 it("one call runs several children through a pool bounded by the active limit", async () => {
   const f = await fixture({
     block: true,
@@ -1055,10 +1052,9 @@ it("one call runs several children through a pool bounded by the active limit", 
   });
   try {
     const turn = await f.submit("Use child model tool");
-    await waitFor(() => f.childMessages.length === 2);
-    // The third waits for a slot: two are active (the profile's limit) while all three are asked for.
-    await new Promise((done) => setTimeout(done, 300));
-    expect(f.childMessages).toHaveLength(2);
+    await eventually(() => expect(f.childMessages).toHaveLength(2));
+    // The third waits for a slot: all three are asked for, two (the profile's limit) were started.
+    expect((await f.rpc("client.queue.snapshot"))["children"]).toHaveLength(2);
     f.release.resolve();
     expect(await turn.terminal).toMatchObject({ params: { status: "completed" } });
     expect(f.childMessages).toHaveLength(3);
@@ -1085,11 +1081,11 @@ it("Stop cancels every child of a parallel call and starts no more", async () =>
   });
   try {
     const turn = await f.submit("Use child model tool");
-    await waitFor(() => f.childMessages.length === 2);
+    await eventually(() => expect(f.childMessages).toHaveLength(2));
     const opened = await f.rpc("client.runtime.open");
     const { status: _status, ...target } = opened["activeStop"] as ControlObject;
     await f.rpc("client.session.stop", target);
-    await waitFor(() => f.aborted === 2);
+    await eventually(() => expect(f.aborted).toBe(2));
     // Once the parent turn is over, its call can start no more children.
     await turn.terminal;
     expect(f.childMessages).toHaveLength(2);
@@ -1203,9 +1199,9 @@ it("closing the runtime stops a running detached worker and records how it ended
     expect(f.aborted).toBe(1);
     // A worker the old runtime let run on would finish now, against a closed journal.
     f.release.resolve();
-    await new Promise((done) => setTimeout(done, 200));
-    expect(unhandled).toEqual([]);
+    // The round trip to the new runtime gives a stray worker the turns to reject.
     const children = (await f.rpc("client.queue.snapshot"))["children"] as ControlObject[];
+    expect(unhandled).toEqual([]);
     expect(children).toEqual([
       expect.objectContaining({
         lifecycle: "terminal",

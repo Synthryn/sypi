@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import type { JobReport } from "../src/host-jobs.ts";
-import { app, cleanup, project, until } from "./helpers.ts";
+import { app, cleanup, project } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(cleanup);
 
@@ -23,7 +24,9 @@ it("a started task is registered with the host and its output and end are report
   expect(box.registered()).toEqual([
     { kind: "job.register", jobId: "t1", title: "ok (make ok)", stoppable: true },
   ]);
-  await until(() => box.reports.some((report) => report.status !== undefined));
+  await eventually(() =>
+    expect(box.reports.some((report) => report.status !== undefined)).toBe(true),
+  );
   const output = box.reports.map((report) => report.append ?? "").join("");
   expect(output).toContain("built ok");
   expect(output).toContain("warned");
@@ -33,15 +36,21 @@ it("a started task is registered with the host and its output and end are report
 it("a task that fails reports failed output and its exit code; a stop from the host cancels a slow one", async () => {
   const box = shown();
   await box.call("tasks.run", { name: "fail", background: true });
-  await until(() => box.reports.some((report) => report.status !== undefined));
+  await eventually(() =>
+    expect(box.reports.some((report) => report.status !== undefined)).toBe(true),
+  );
   expect(box.reports.at(-1)).toEqual({ jobId: "t1", status: "exited", exitCode: 3 });
   await box.call("tasks.run", { name: "slow", background: true });
-  await until(() =>
-    box.reports.some((report) => report.jobId === "t2" && report.append !== undefined),
+  await eventually(() =>
+    expect(box.reports.some((report) => report.jobId === "t2" && report.append !== undefined)).toBe(
+      true,
+    ),
   );
   box.consumer.stopFromHost("t2");
-  await until(() =>
-    box.reports.some((report) => report.jobId === "t2" && report.status !== undefined),
+  await eventually(() =>
+    expect(box.reports.some((report) => report.jobId === "t2" && report.status !== undefined)).toBe(
+      true,
+    ),
   );
   expect(box.reports.findLast((report) => report.jobId === "t2")).toMatchObject({
     status: "cancelled",
@@ -53,7 +62,9 @@ it("a task started from the panel is registered too", async () => {
   await box.command();
   await box.press("run:make:ok");
   expect(box.registered()).toHaveLength(1);
-  await until(() => box.reports.some((report) => report.status === "exited"));
+  await eventually(() =>
+    expect(box.reports.some((report) => report.status === "exited")).toBe(true),
+  );
 });
 
 it("hostJobs off registers nothing, and a host that refuses the registration leaves the task running unreported", async () => {

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, closeAll, KNEX_FILES, project, start, track, app, until } from "./helpers.ts";
+import { cleanup, closeAll, KNEX_FILES, project, start, track, app } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(cleanup);
 afterEach(closeAll);
@@ -195,7 +196,9 @@ describe("migrations.apply", () => {
       jobId: "mg1",
       stoppable: true,
     });
-    await until(() => box.reports.some((report) => report.status === "exited"));
+    await eventually(() =>
+      expect(box.reports.some((report) => report.status === "exited")).toBe(true),
+    );
     const output = box.reports.map((report) => report.append ?? "").join("");
     expect(output).toContain("Batch 2 run");
     expect(output).not.toContain("secret-pw");
@@ -216,7 +219,7 @@ describe("migrations.apply", () => {
     const second = await box.call("migrations.apply", { action: "apply" });
     expect(String(second["text"])).toContain("already running (mg1)");
     box.consumer.stopFromHost("mg1");
-    await until(() => box.consumer.jobs.get("mg1")?.status === "stopped");
+    await eventually(() => expect(box.consumer.jobs.get("mg1")?.status === "stopped").toBe(true));
   });
 
   it("reports a missing tool as a failed job", async () => {

@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import type { Node } from "../src/nodes.ts";
-import { app, cleanup, flat, project, until } from "./helpers.ts";
+import { app, cleanup, flat, project } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(cleanup);
 
@@ -119,7 +120,7 @@ it("Tail starts a job for the chosen source; a missing source or a disabled plug
   await box.command();
   await box.press("tail");
   expect(box.effects.some((effect) => effect.kind === "job.register")).toBe(true);
-  await until(() => box.texts().join("\n").includes("Tailing app"));
+  await eventually(() => expect(box.texts().join("\n").includes("Tailing app")).toBe(true));
   box.consumer.follows.shutdown();
   const none = app(project(), { sources: [] });
   await none.command();

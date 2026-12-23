@@ -3,6 +3,7 @@ import manifest from "../sypi-plugin.json" with { type: "json" };
 import { GENERAL, PARENT } from "./fixtures.ts";
 import { createHarness, SETTINGS } from "./harness.ts";
 import { misfits } from "./schema.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const tool = (id: string) => {
   const found = manifest.tools.find((entry) => entry.contributionId === id);
@@ -34,12 +35,12 @@ describe("the host checks a tool's input and output against the manifest's schem
     const h = start();
     for (const press of ["discard", "approve"]) {
       const call = h.invoke("discord_post", { channel: "general", text: "hi", code: "x = 1" });
-      let id: string | undefined;
-      for (let tries = 0; tries < 100 && id === undefined; tries++) {
-        id = h.panelIds().find((entry) => entry.startsWith(`${press}-`));
-        if (id === undefined) await new Promise((resolve) => setTimeout(resolve, 5));
-      }
-      await h.press(id ?? "");
+      const id = await eventually(() => {
+        const found = h.panelIds().find((entry) => entry.startsWith(`${press}-`));
+        if (found === undefined) throw new Error(`no ${press} button`);
+        return found;
+      });
+      await h.press(id);
       expect(misfits(tool("discord_post").outputSchema, await call)).toEqual([]);
     }
     const expired = await h.invoke("discord_post", { channel: "general", text: "hi" }, 3010);

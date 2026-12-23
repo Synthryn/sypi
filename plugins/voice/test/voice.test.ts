@@ -9,7 +9,8 @@ import { nodesOf, type Panel, type View } from "../src/panel.ts";
 import { Recorder } from "../src/recorder.ts";
 import { Speaker } from "../src/speaker.ts";
 import { Voice } from "../src/voice.ts";
-import { fakeEngine, until } from "./fake.ts";
+import { alive, fakeEngine } from "./fake.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const scope = {
   sessionId: "session",
@@ -90,7 +91,9 @@ it("/speak reads the text you give it through the engine, with Markdown stripped
     text: string;
   };
   expect(out.text).toBe("Speaking 5 words with say.");
-  await until(() => t.engine.lines().includes("STDIN Hi. See this and that."), "the text");
+  await eventually(() =>
+    expect(t.engine.lines().includes("STDIN Hi. See this and that.")).toBe(true),
+  );
   expect(t.engine.lines()).toContain("ARGS -r 200 -v Zoe -f -");
 });
 
@@ -103,7 +106,7 @@ it("/speak with no text reads the last reply the plugin has seen, and says when 
     { role: "assistant", text: "The newest **answer**." },
   ]);
   await t.say("speak");
-  await until(() => t.engine.lines().includes("STDIN The newest answer."), "the last reply");
+  await eventually(() => expect(t.engine.lines().includes("STDIN The newest answer.")).toBe(true));
 });
 
 it("/speak stop and /hush stop it at once and say when nothing was playing", async () => {
@@ -112,18 +115,11 @@ it("/speak stop and /hush stop it at once and say when nothing was playing", asy
   // The runtime shows a command's answer only through the panel.
   expect(t.shown.at(-1)?.notice).toBe("Nothing was being spoken.");
   await t.say("speak", "Something long.");
-  await until(() => t.engine.pids().length === 1, "speech");
+  await eventually(() => expect(t.engine.pids().length === 1).toBe(true));
   const [pid = 0] = t.engine.pids();
   expect(((await t.say("speak", "stop")) as { text: string }).text).toBe("Stopped speaking.");
   expect(t.speaker.status.speaking).toBe(false);
-  await until(() => {
-    try {
-      process.kill(pid, 0);
-      return false;
-    } catch {
-      return true;
-    }
-  }, "the process to die");
+  await eventually(() => expect(alive(pid)).toBe(false));
   await t.say("speak", "Again.");
   expect(((await t.say("hush")) as { text: string }).text).toBe("Stopped speaking.");
 });
@@ -187,7 +183,7 @@ it("approval announcements follow the package setting, and the phrase is a setti
     ...event,
     event: { ...event.event, context: { kind: "operation", scope: next.scope } },
   });
-  await until(() => t.engine.lines().includes("STDIN Please look."), "the approval phrase");
+  await eventually(() => expect(t.engine.lines().includes("STDIN Please look.")).toBe(true));
 });
 
 it("a session switch overrides the package setting, and a failed run speaks its own phrase", async () => {
@@ -196,9 +192,9 @@ it("a session switch overrides the package setting, and a failed run speaks its 
     "Auto-speak for finished is on for this session.",
   );
   await t.voice.observe(observe("run.settled", "completed", null));
-  await until(() => t.engine.lines().includes("STDIN All done."), "the finished phrase");
+  await eventually(() => expect(t.engine.lines().includes("STDIN All done.")).toBe(true));
   await t.voice.observe(observe("run.settled", "failed", null));
-  await until(() => t.engine.lines().includes("STDIN That broke."), "the failed phrase");
+  await eventually(() => expect(t.engine.lines().includes("STDIN That broke.")).toBe(true));
   const count = t.engine.pids().length;
   await t.voice.observe(observe("run.settled", "cancelled", null));
   expect(t.engine.pids()).toHaveLength(count);
@@ -229,12 +225,14 @@ it("speakMode yield reads the last message when the run completes, instead of th
   await t.voice.observe(committed("The **final** answer."));
   expect(t.engine.pids()).toHaveLength(0);
   await t.voice.observe(observe("run.settled", "completed", null));
-  await until(() => t.engine.lines().includes("STDIN The final answer."), "the last message");
+  await eventually(() => expect(t.engine.lines().includes("STDIN The final answer.")).toBe(true));
   expect(t.engine.lines().filter((line) => line.startsWith("STDIN"))).toEqual([
     "STDIN The final answer.",
   ]);
   await t.voice.observe(observe("run.settled", "failed", null));
-  await until(() => t.engine.lines().includes("STDIN SyPi stopped with an error."), "failure");
+  await eventually(() =>
+    expect(t.engine.lines().includes("STDIN SyPi stopped with an error.")).toBe(true),
+  );
 });
 
 it("speakMode assistant reads each message as it is written", async () => {
@@ -244,9 +242,10 @@ it("speakMode assistant reads each message as it is written", async () => {
   );
   await t.voice.observe(committed("One."));
   await t.voice.observe(committed("Two."));
-  await until(
-    () => t.engine.lines().includes("STDIN One.") && t.engine.lines().includes("STDIN Two."),
-    "both messages",
+  await eventually(() =>
+    expect(t.engine.lines().includes("STDIN One.") && t.engine.lines().includes("STDIN Two.")).toBe(
+      true,
+    ),
   );
   expect(t.engine.lines().filter((line) => line.startsWith("STDIN"))).toEqual([
     "STDIN One.",
@@ -264,7 +263,7 @@ it("a session switched off reads no message aloud, whatever speakMode says", asy
   expect(t.engine.pids()).toHaveLength(0);
   await t.say("voice", "replies on");
   await t.voice.observe(committed("Heard."));
-  await until(() => t.engine.lines().includes("STDIN Heard."), "the message once replies are on");
+  await eventually(() => expect(t.engine.lines().includes("STDIN Heard.")).toBe(true));
   expect(t.engine.lines()).not.toContain("STDIN Muted.");
 
   const yielded = setup(
@@ -281,7 +280,7 @@ it("an approval is announced once however often the host repeats the event", asy
   const t = setup({ autoApprovals: true, interrupt: "queue" });
   await t.voice.observe(observe("approval.waiting", "pending", "a1"));
   await t.voice.observe(observe("approval.waiting", "pending", "a1"));
-  await until(() => t.engine.pids().length === 1, "one announcement");
+  await eventually(() => expect(t.engine.pids().length === 1).toBe(true));
   // A second announcement would be queued by the time observe resolved.
   expect(t.engine.pids()).toHaveLength(1);
   expect(t.speaker.status.queued).toBe(0);

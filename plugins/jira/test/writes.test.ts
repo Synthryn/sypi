@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { SITE_CLOUD, SITE_DC } from "./fixtures.ts";
 import { createHarness, type Flavor, type Route } from "./harness.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 let harness: ReturnType<typeof createHarness> | undefined;
 afterEach(() => harness?.cleanup());
@@ -16,18 +17,18 @@ type Outcome = { status: string; action: string; target: string; preview: string
 type H = ReturnType<typeof createHarness>;
 const SITES = { cloud: SITE_CLOUD, datacenter: SITE_DC };
 
-async function until<T>(read: () => T | undefined): Promise<T> {
-  for (;;) {
-    const value = read();
-    if (value !== undefined) return value;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
 const button = (h: H, kind: string) => h.panelIds().find((entry) => entry.startsWith(`${kind}-`));
+/** The card's `kind` button, once the panel shows it. */
+const shownButton = (h: H, kind: string) =>
+  eventually(() => {
+    const id = button(h, kind);
+    if (id === undefined) throw new Error(`no ${kind} button`);
+    return id;
+  });
 /** Runs a write tool, presses `kind` (approve or discard) on its staged card once it shows, and returns the answer. */
 async function decide(h: H, tool: string, input: unknown, kind: string) {
   const call = h.invoke(tool, input) as Promise<unknown> as Promise<Outcome>;
-  await h.press(await until(() => button(h, kind)));
+  await h.press(await shownButton(h, kind));
   return call;
 }
 const doc = (...content: unknown[]) => ({ type: "doc", version: 1, content });
@@ -39,7 +40,7 @@ describe("changes need the user's word", () => {
       key: "eng-1",
       body: "Fixed in **PR 12**.\n\nThanks!",
     }) as Promise<unknown> as Promise<Outcome>;
-    await until(() => button(h, "approve"));
+    await shownButton(h, "approve");
     expect(h.mutations()).toEqual([]);
     expect(h.panel()).toContain("Approve: Comment on ENG-1");
     expect(h.panel()).toContain("Fixed in **PR 12**.");
@@ -101,7 +102,7 @@ describe("changes need the user's word", () => {
     const h = start();
     const body = `${"A paragraph.\n\n".repeat(200)}The last paragraph.`;
     const call = h.invoke("jira_comment", { key: "ENG-1", body });
-    await until(() => button(h, "approve"));
+    await shownButton(h, "approve");
     expect(h.panel()).toContain(body);
     expect(h.mutations()).toEqual([]);
     await h.press(button(h, "discard") ?? "");
@@ -128,7 +129,7 @@ describe("changes need the user's word", () => {
         key: "ENG-1",
         transition: "done",
       }) as Promise<unknown> as Promise<Outcome>;
-      await until(() => button(h, "approve"));
+      await shownButton(h, "approve");
       expect(h.panel()).toContain("Approve: Move ENG-1 to Done");
       expect(h.panel()).toContain("Status: In Progress → Done");
       expect(h.mutations()).toEqual([]);
@@ -176,7 +177,7 @@ describe("changes need the user's word", () => {
       priority: "High",
       labels: ["ui", "footer"],
     }) as Promise<unknown> as Promise<Outcome>;
-    await until(() => button(h, "approve"));
+    await shownButton(h, "approve");
     expect(h.mutations()).toEqual([]);
     expect(h.panel()).toContain("Approve: Create issue");
     expect(h.panel()).toContain("Type: Bug");
@@ -358,9 +359,9 @@ describe("a card too large for a plugin frame", () => {
   it("shows large cards that wait together one after the other", async () => {
     const h = start();
     const calls = [comment(h, "a".repeat(30_000)), comment(h, "b".repeat(30_000))];
-    await until(() => (h.panelIds().includes("more-waiting") ? true : undefined));
+    await eventually(() => expect(h.panelIds()).toContain("more-waiting"));
     await h.press(button(h, "discard") ?? "");
-    await h.press(await until(() => button(h, "discard")));
+    await h.press(await shownButton(h, "discard"));
     expect((await Promise.all(calls)).map((outcome) => outcome.status)).toEqual([
       "discarded",
       "discarded",

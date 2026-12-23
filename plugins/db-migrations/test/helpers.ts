@@ -146,14 +146,6 @@ export function app(root: string, config: unknown = null, refuseJobs = false) {
   };
 }
 
-export async function until(condition: () => boolean, ms = 4000) {
-  const end = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > end) throw new Error("timed out waiting");
-    await new Promise((done) => setTimeout(done, 20));
-  }
-}
-
 export type Box = ReturnType<typeof app>;
 const live: Box[] = [];
 export const closeAll = () => live.splice(0).forEach((item) => item.consumer.jobs.shutdown());

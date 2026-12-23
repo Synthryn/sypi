@@ -49,12 +49,3 @@ export const alive = (pid: number): boolean => {
     return false;
   }
 };
-
-/** Polls until `check` holds; the speech processes are real, so timing is too. */
-export async function until(check: () => boolean, what: string, ms = 4000): Promise<void> {
-  const end = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-}

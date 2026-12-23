@@ -35,6 +35,7 @@ import {
   type PrivateLocalConnection,
 } from "../../../packages/client/src/local-connection.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 interface Edit {
   path: string;
@@ -493,7 +494,7 @@ it("installed language tools require separate consent, propose managed edits, an
         disabled = true;
         return undefined;
       });
-      await vi.waitFor(() => expect(select()).toEqual([]));
+      await eventually(() => expect(select()).toEqual([]));
       expect(disabled).toBe(false);
       expect(serverPids()).toHaveLength(2);
       release();

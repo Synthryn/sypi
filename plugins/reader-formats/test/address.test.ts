@@ -13,12 +13,13 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { create } from "tar";
 import { ADDRESS_USAGE, readAddress } from "../src/address.ts";
 import { readMember } from "../src/archive.ts";
 import { runTool, type Context } from "../src/tools.ts";
 import { makeZip, makeZip64 } from "./fixtures.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 // The host takes no plugin string over 16384 bytes, and a frame is at most 65536 bytes.
 const frame = (text: string) => {
@@ -330,7 +331,7 @@ describe("@reader-formats closes the file when a read stops early", () => {
         const member = await readMember(path, statSync(path).size, entry, 10);
         expect(member.more).toBe(true);
       }
-    await vi.waitFor(() => expect(openFiles()).toBeLessThanOrEqual(before));
+    await eventually(() => expect(openFiles()).toBeLessThanOrEqual(before));
   });
 });
 

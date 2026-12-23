@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
-import { app, cleanup, machine, until } from "./helpers.ts";
+import { app, cleanup, machine } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(cleanup);
 
@@ -117,7 +118,7 @@ it("a stop while the tool waits for the person ends it as a cancel", async () =>
   const stop = new AbortController();
   const shots = app(box);
   const waiting = shots.call({ mode: "region" }, stop.signal);
-  await until(() => box.calls().length === 1);
+  await eventually(() => expect(box.calls().length === 1).toBe(true));
   stop.abort();
   expect((await waiting).status).toBe("cancelled");
 });

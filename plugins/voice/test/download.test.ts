@@ -15,7 +15,7 @@ import { Recorder } from "../src/recorder.ts";
 import { Speaker } from "../src/speaker.ts";
 import { Voice } from "../src/voice.ts";
 import { WHISPER_MODELS, type PinnedModel } from "../src/whisper-models.ts";
-import { until } from "./fake.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const servers: Server[] = [];
 const folders: string[] = [];
@@ -141,7 +141,7 @@ it("fetches a model only when Download model is pressed", async () => {
   try {
     expect(readdirSync(dir)).toEqual([]);
     await press("model-download");
-    await until(() => existsSync(join(dir, "ggml-tiny.en.bin")), "the model file to land");
+    await eventually(() => expect(existsSync(join(dir, "ggml-tiny.en.bin"))).toBe(true));
     expect(shown.length).toBeGreaterThan(0);
   } finally {
     speaker.dispose();

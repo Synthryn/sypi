@@ -9,7 +9,8 @@ import { Dictation } from "../src/dictation.ts";
 import { Speaker } from "../src/speaker.ts";
 import { ensureHelper } from "../src/system-stt.ts";
 import { fakeAudio, withPath } from "./fake-audio.ts";
-import { alive, until } from "./fake.ts";
+import { alive } from "./fake.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const made: ReturnType<typeof fakeAudio>[] = [];
 const dictations: Dictation[] = [];
@@ -38,7 +39,7 @@ it("records until the second /dictate, transcribes with the chosen model, cleans
   await withPath(fake.directory, async () => {
     expect(await dictate(dictation, speaker, config, "")).toContain("Recording");
     expect(dictation.status.phase).toBe("recording");
-    await until(() => fake.lines().some((l) => l.startsWith("PID")), "the recorder");
+    await eventually(() => expect(fake.lines().some((l) => l.startsWith("PID"))).toBe(true));
     const wav = /(\S+\.wav)/u.exec(fake.lines()[0] ?? "")?.[1] ?? "";
     expect(existsSync(wav)).toBe(true);
     const text = await dictate(dictation, speaker, config, "");
@@ -63,7 +64,7 @@ it("a recording that ends by itself is transcribed on its own and /dictate then 
   );
   await withPath(fake.directory, async () => {
     await dictate(dictation, speaker, config, "");
-    await until(() => dictation.status.phase === "done", "the transcript");
+    await eventually(() => expect(dictation.status.phase === "done").toBe(true));
     expect(dictation.status.unseen).toBe(true);
     expect(await dictate(dictation, speaker, config, "")).toContain("Heard: hello there");
     expect(fake.lines().filter((l) => l.startsWith("RECORD"))).toHaveLength(1);
@@ -75,7 +76,7 @@ it("cancel kills the recorder and keeps no audio", async () => {
   const { fake, dictation, config, speaker } = setup();
   await withPath(fake.directory, async () => {
     await dictate(dictation, speaker, config, "");
-    await until(() => fake.lines().some((l) => l.startsWith("PID")), "the recorder");
+    await eventually(() => expect(fake.lines().some((l) => l.startsWith("PID"))).toBe(true));
     const pid = Number(
       fake
         .lines()
@@ -83,7 +84,7 @@ it("cancel kills the recorder and keeps no audio", async () => {
         ?.slice(4),
     );
     expect(await dictate(dictation, speaker, config, "cancel")).toBe("Dictation cancelled.");
-    await until(() => !alive(pid), "the recorder to die");
+    await eventually(() => expect(!alive(pid)).toBe(true));
     expect(dictation.status.phase).toBe("idle");
     expect(await dictate(dictation, speaker, config, "stop")).toBe("Not recording.");
   });
@@ -93,7 +94,9 @@ it("a failing transcriber reports its own message; a missing model or recorder e
   const failing = setup({ fail: true });
   await withPath(failing.fake.directory, async () => {
     await dictate(failing.dictation, failing.speaker, failing.config, "");
-    await until(() => failing.fake.lines().some((l) => l.startsWith("PID")), "the recorder");
+    await eventually(() =>
+      expect(failing.fake.lines().some((l) => l.startsWith("PID"))).toBe(true),
+    );
     expect(await dictate(failing.dictation, failing.speaker, failing.config, "stop")).toContain(
       "model load failed",
     );
@@ -225,9 +228,9 @@ it("a recorder whose session is no longer current still has its folder deleted w
     await owned.start(config);
     const audio = spy.spawned[0]?.find((a) => a.endsWith("speech.wav")) ?? "";
     expect(audio).not.toBe("");
-    await until(() => existsSync(dirname(audio)), "the folder");
+    await eventually(() => expect(existsSync(dirname(audio))).toBe(true));
     (owned as unknown as { session: undefined }).session = undefined;
-    await until(() => fake.lines().some((l) => l.startsWith("PID")), "the recorder");
+    await eventually(() => expect(fake.lines().some((l) => l.startsWith("PID"))).toBe(true));
     process.kill(
       Number(
         fake
@@ -237,7 +240,7 @@ it("a recorder whose session is no longer current still has its folder deleted w
       ),
       "SIGINT",
     );
-    await until(() => !existsSync(dirname(audio)), "the folder to be deleted");
+    await eventually(() => expect(!existsSync(dirname(audio))).toBe(true));
     expect(existsSync(dirname(audio))).toBe(false);
   });
 });

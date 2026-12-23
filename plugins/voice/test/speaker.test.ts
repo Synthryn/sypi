@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { Speaker, type Utterance } from "../src/speaker.ts";
-import { alive, fakeEngine, until } from "./fake.ts";
+import { alive, fakeEngine } from "./fake.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const made: ReturnType<typeof fakeEngine>[] = [];
 const speakers: Speaker[] = [];
@@ -31,20 +32,20 @@ it("speaks through the engine with its arguments and the text on stdin, and is q
   const { fake, speaker, say } = setup({ seconds: 0.3 });
   expect(speaker.speak(say("hello there"), "replace")).toBe("started");
   expect(speaker.status).toMatchObject({ speaking: true, text: "hello there" });
-  await until(() => fake.lines().includes("STDIN hello there"), "the text on stdin");
+  await eventually(() => expect(fake.lines().includes("STDIN hello there")).toBe(true));
   expect(fake.lines()).toContain("ARGS -r 180 -f -");
-  await until(() => !speaker.status.speaking, "speech to end");
+  await eventually(() => expect(!speaker.status.speaking).toBe(true));
   expect(speaker.status).toMatchObject({ speaking: false, error: undefined, text: "hello there" });
 });
 
 it("replace cuts the current speech off; queue waits behind it", async () => {
   const { fake, speaker, say } = setup({ seconds: 30 });
   speaker.speak(say("one"), "replace");
-  await until(() => fake.pids().length === 1, "first process");
+  await eventually(() => expect(fake.pids().length === 1).toBe(true));
   expect(speaker.speak(say("two"), "replace")).toBe("started");
-  await until(() => fake.pids().length === 2, "second process");
+  await eventually(() => expect(fake.pids().length === 2).toBe(true));
   const [first = 0, second = 0] = fake.pids();
-  await until(() => !alive(first), "first process to die");
+  await eventually(() => expect(!alive(first)).toBe(true));
   expect(alive(second)).toBe(true);
 
   expect(speaker.speak(say("three"), "queue")).toBe("queued");
@@ -53,7 +54,7 @@ it("replace cuts the current speech off; queue waits behind it", async () => {
   // stop drops the queue as well as the current speech.
   expect(speaker.stop()).toBe(true);
   expect(speaker.status).toMatchObject({ speaking: false, queued: 0 });
-  await until(() => !alive(second), "second process to die");
+  await eventually(() => expect(!alive(second)).toBe(true));
   expect(speaker.stop()).toBe(false);
 });
 
@@ -61,29 +62,29 @@ it("queued speech starts when the current one ends", async () => {
   const { fake, speaker, say } = setup({ seconds: 0.2 });
   speaker.speak(say("first"), "queue");
   speaker.speak(say("second"), "queue");
-  await until(() => fake.lines().includes("STDIN second"), "the queued text");
-  await until(() => !speaker.status.speaking, "everything to be spoken");
+  await eventually(() => expect(fake.lines().includes("STDIN second")).toBe(true));
+  await eventually(() => expect(!speaker.status.speaking).toBe(true));
   expect(fake.pids()).toHaveLength(2);
 });
 
 it("dispose kills the speech process, so nothing outlives the plugin", async () => {
   const { fake, speaker, say } = setup({ seconds: 60 });
   speaker.speak(say("long"), "replace");
-  await until(() => fake.pids().length === 1, "process");
+  await eventually(() => expect(fake.pids().length === 1).toBe(true));
   const [pid = 0] = fake.pids();
   expect(alive(pid)).toBe(true);
   speaker.dispose();
-  await until(() => !alive(pid), "the speech process to die");
+  await eventually(() => expect(!alive(pid)).toBe(true));
 });
 
 it("a failing engine is reported with its own message and does not block the next utterance", async () => {
   const { fake, speaker, say } = setup({ exit: 3 });
   speaker.speak(say("x"), "replace");
-  await until(() => speaker.status.error !== undefined, "the failure");
+  await eventually(() => expect(speaker.status.error !== undefined).toBe(true));
   expect(speaker.status).toMatchObject({ speaking: false, error: "boom" });
   speaker.speak(say("y"), "replace");
   expect(speaker.status.error).toBeUndefined();
-  await until(() => fake.lines().includes("STDIN y"), "the next utterance");
+  await eventually(() => expect(fake.lines().includes("STDIN y")).toBe(true));
 });
 
 it("a missing program is an error message, not a crash", async () => {
@@ -92,14 +93,14 @@ it("a missing program is an error message, not a crash", async () => {
     { engine: { kind: "say", path: "/nonexistent/say" }, voice: undefined, rate: 180, text: "x" },
     "replace",
   );
-  await until(() => speaker.status.error !== undefined, "the spawn failure");
+  await eventually(() => expect(speaker.status.error !== undefined).toBe(true));
   expect(speaker.status.error).toContain("ENOENT");
 });
 
 it("spd-say gets its text as the last argument, with no stdin", async () => {
   const { fake, speaker, say } = setup({ kind: "spd-say", seconds: 0.2 });
   speaker.speak(say("spoken words"), "replace");
-  await until(() => fake.lines().some((line) => line.startsWith("ARGS")), "arguments");
+  await eventually(() => expect(fake.lines().some((line) => line.startsWith("ARGS"))).toBe(true));
   expect(fake.lines()).toContain("ARGS -w -r 3 -- spoken words");
 });
 
@@ -132,7 +133,7 @@ it("piper writes a WAV in a private folder, a player plays it, and the folder is
     },
     "replace",
   );
-  await until(() => !speaker.status.speaking, "both steps to finish");
+  await eventually(() => expect(!speaker.status.speaking).toBe(true));
   const lines = readFileSync(log, "utf8").split("\n").filter(Boolean);
   expect(lines[0]).toMatch(
     /^PIPER --model \/v\/m\.onnx --length_scale 1 --output_file \S+speech\.wav STDIN hello$/u,

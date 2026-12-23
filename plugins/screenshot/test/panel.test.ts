@@ -4,7 +4,8 @@ import { afterEach, expect, it } from "vitest";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { declarations } from "../src/declarations.ts";
 import { configuration, DEFAULTS } from "../src/config.ts";
-import { app, cleanup, machine, until } from "./helpers.ts";
+import { app, cleanup, machine } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(cleanup);
 
@@ -150,7 +151,7 @@ it("a second capture while one waits is refused", async () => {
   const stop = new AbortController();
   const shots = app(box);
   const first = shots.call({ mode: "region" }, stop.signal);
-  await until(() => box.calls().length === 1);
+  await eventually(() => expect(box.calls().length === 1).toBe(true));
   expect((await shots.call({ mode: "region" })).text).toContain("already waiting");
   stop.abort();
   await first;

@@ -9,7 +9,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import type {
   PluginHostInstance,
   PluginHostMethodMap,
@@ -104,7 +103,8 @@ case "$cmd" in
     for a in "$@"; do last="$a"; done
     if [ ! -f "$last" ]; then echo "Error: Failed to load plan file" >&2; exit 1; fi
     echo "aws_instance.web: Modifying..."
-    if [ -f SLOW ]; then sleep 30; fi
+    # exec: an interrupt then has one process to end, never a shell about to start another.
+    if [ -f SLOW ]; then exec '${process.execPath}' -e 'require("fs").writeFileSync("ready", ""); setTimeout(() => {}, 30000)'; fi
     if [ -f APPLYFAIL ]; then echo "Error: boom" >&2; exit 1; fi
     echo "Apply complete! Resources: 1 added, 1 changed, 1 destroyed."; exit 0 ;;
   validate)
@@ -330,13 +330,4 @@ export function app(
       revision++;
     },
   };
-}
-
-/** Polls until the condition holds. */
-export async function until(condition: () => boolean, ms = 4000) {
-  const end = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > end) throw new Error("timed out waiting");
-    await sleep(20);
-  }
 }

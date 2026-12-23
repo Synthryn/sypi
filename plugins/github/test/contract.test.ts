@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   isToolSchema,
   matchesToolSchema,
@@ -9,6 +9,7 @@ import { WRITES } from "../src/writes.ts";
 import { TOKEN_SETTINGS } from "./harness.ts";
 import { BRANCH } from "./routes.ts";
 import { harness } from "./use.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 interface Tool {
   contributionId: string;
@@ -102,7 +103,7 @@ describe("tool results fit the declared schemas", () => {
       expect(matchesToolSchema(tool.inputSchema, input)).toBe(true);
       const h = harness({ git: BRANCH });
       const call = h.invoke(id, input);
-      await vi.waitFor(() => expect(h.panelIds()).toContain("approve-w1"));
+      await eventually(() => expect(h.panelIds()).toContain("approve-w1"));
       await h.press("approve-w1");
       const out = await call;
       expect(matchesToolSchema(tool.outputSchema, out), JSON.stringify(out).slice(0, 400)).toBe(

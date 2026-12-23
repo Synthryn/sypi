@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { once } from "node:events";
 import { createServer, type AddressInfo } from "node:net";
-import { cleanup, project, until, app } from "./helpers.ts";
+import { cleanup, project, app } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(() => vi.useRealTimers());
 afterEach(cleanup);
@@ -67,7 +68,9 @@ describe("tasks.run", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const run = start(project(), { waitSeconds: 1 });
     const waiting = run.call("tasks.run", { name: "slow" });
-    await until(() => run.consumer.jobs.get("t1")?.stdout.includes("started") === true);
+    await eventually(() =>
+      expect(run.consumer.jobs.get("t1")?.stdout.includes("started") === true).toBe(true),
+    );
     await vi.advanceTimersByTimeAsync(1000);
     const running = await waiting;
     expect(running).toMatchObject({ status: "running", exitCode: null, stdout: "started\n" });
@@ -121,7 +124,7 @@ describe("tasks.run", () => {
     const run = start(project(), { waitSeconds: 1 });
     let returned = false;
     const waiting = run.call("tasks.run", { name: "slow" }).finally(() => (returned = true));
-    await until(() => vi.getTimerCount() === 2);
+    await eventually(() => expect(vi.getTimerCount() === 2).toBe(true));
     await vi.advanceTimersByTimeAsync(999);
     expect(returned).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
@@ -131,10 +134,12 @@ describe("tasks.run", () => {
     const run = start(project(), { waitSeconds: 30 });
     const controller = new AbortController();
     const waiting = run.call("tasks.run", { name: "slow" }, 60000, controller.signal);
-    await until(() => run.consumer.jobs.get("t1") !== undefined);
+    await eventually(() => expect(run.consumer.jobs.get("t1") !== undefined).toBe(true));
     controller.abort();
     const result = await waiting;
-    await until(() => run.consumer.jobs.get(String(result["job"]))?.status !== "running");
+    await eventually(() =>
+      expect(run.consumer.jobs.get(String(result["job"]))?.status !== "running").toBe(true),
+    );
     expect(run.consumer.jobs.get(String(result["job"]))?.status).toBe("stopped");
   });
   it("refuses, with the reason in the result, an unknown task, an ambiguous name, a bad argument, a stopped plugin", async () => {
@@ -168,7 +173,7 @@ describe("the request hook", () => {
   it("tells the model once about a background task that finished, and not when announcing is off", async () => {
     const run = start(project());
     await run.call("tasks.run", { name: "ok", background: true });
-    await until(() => run.consumer.jobs.get("t1")?.status === "exited");
+    await eventually(() => expect(run.consumer.jobs.get("t1")?.status === "exited").toBe(true));
     const first = await run.hook("r1", ["base"]);
     if (first.status !== "replaced") throw new Error("expected the instructions to be replaced");
     const lines = first.value.instructions;
@@ -185,7 +190,7 @@ describe("the request hook", () => {
     expect(await run.hook("r1")).toEqual({ status: "unchanged" });
     const quiet = start(project(), { announceFinished: false });
     await quiet.call("tasks.run", { name: "ok", background: true });
-    await until(() => quiet.consumer.jobs.get("t1")?.status === "exited");
+    await eventually(() => expect(quiet.consumer.jobs.get("t1")?.status === "exited").toBe(true));
     expect(await quiet.hook("r1")).toEqual({ status: "unchanged" });
   });
 });

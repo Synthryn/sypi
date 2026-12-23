@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "vitest";
-import { app, cleanup, project, until } from "./helpers.ts";
+import { app, cleanup, project } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(cleanup);
 
@@ -16,9 +17,13 @@ it("a followed log is registered as a host job, returns its first lines, and rep
       stoppable: true,
     },
   ]);
-  await until(() => box.reports.some((report) => report.append?.includes("line one")));
+  await eventually(() =>
+    expect(box.reports.some((report) => report.append?.includes("line one"))).toBe(true),
+  );
   box.consumer.follows.stop("c1");
-  await until(() => box.reports.some((report) => report.status !== undefined));
+  await eventually(() =>
+    expect(box.reports.some((report) => report.status !== undefined)).toBe(true),
+  );
   expect(box.reports.at(-1)).toMatchObject({ jobId: "c1", status: "cancelled" });
 });
 

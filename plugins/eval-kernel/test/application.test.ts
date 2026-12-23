@@ -22,6 +22,7 @@ import { replayEventProjection } from "../../../packages/protocol/src/event-proj
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import { alive, PYTHON_PLOT, reply, scratch } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const ORIGIN = "local:sypi-eval-kernel";
@@ -259,7 +260,7 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
 
     await command();
     expect(await press("reset:python")).toContain("not running");
-    await vi.waitFor(() => expect(alive(kernelPid)).toBe(false));
+    await eventually(() => expect(alive(kernelPid)).toBe(false));
     await turn("Run again");
     expect(lastResult()).toContain("NameError");
     kernelPid = await newestPid();
@@ -267,7 +268,7 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
 
     await turn("Reset");
     expect(lastResult()).toContain("Reset Python");
-    await vi.waitFor(() => expect(alive(kernelPid)).toBe(false));
+    await eventually(() => expect(alive(kernelPid)).toBe(false));
 
     await turn("Run table");
     kernelPid = await newestPid();
@@ -280,7 +281,7 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
     connection = undefined;
     await app.close();
     app = undefined;
-    await vi.waitFor(() => expect(alive(kernelPid)).toBe(false), { timeout: 8000 });
+    await eventually(() => expect(alive(kernelPid)).toBe(false));
     expect(existsSync(join(workspaceDirectory, ".sypi", "eval"))).toBe(true);
   } finally {
     calls.mockRestore();

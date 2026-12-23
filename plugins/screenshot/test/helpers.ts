@@ -8,7 +8,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { setTimeout as sleep } from "node:timers/promises";
 import { join } from "node:path";
 import { isPublicClientNode } from "@synthryn/sypi/sdk/protocol";
 import type {
@@ -172,13 +171,4 @@ export function app(
       revision++;
     },
   };
-}
-
-/** Polls until the condition holds. */
-export async function until(condition: () => boolean, ms = 4000) {
-  const end = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > end) throw new Error("timed out waiting");
-    await sleep(20);
-  }
 }

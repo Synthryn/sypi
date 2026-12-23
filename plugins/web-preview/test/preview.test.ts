@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { Node } from "../src/panel.ts";
 import { app, cleanup, flat, jobIdOf, labels, scope, signal, texts, type Box } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(cleanup);
 
@@ -339,9 +340,7 @@ describe("the server as a host job", () => {
     box.preview.stopFromHost("some-other-job");
     expect(box.preview.server.phase).toBe("ready");
     box.preview.stopFromHost(jobId);
-    await vi.waitFor(() => expect(box.jobs.at(-1)).toMatchObject({ jobId, status: "cancelled" }), {
-      timeout: 5000,
-    });
+    await eventually(() => expect(box.jobs.at(-1)).toMatchObject({ jobId, status: "cancelled" }));
     expect(box.preview.server.running).toBe(false);
     expect(
       box.jobs
@@ -366,9 +365,7 @@ describe("the server as a host job", () => {
       -(box.preview.server as unknown as { child: { pid: number } }).child.pid,
       "SIGKILL",
     );
-    await vi.waitFor(() => expect(box.jobs.at(-1)).toMatchObject({ jobId, status: "failed" }), {
-      timeout: 5000,
-    });
+    await eventually(() => expect(box.jobs.at(-1)).toMatchObject({ jobId, status: "failed" }));
     expect(box.preview.server.phase).toBe("failed");
   });
 });

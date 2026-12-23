@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { app, cleanup, flat, project, until } from "./helpers.ts";
+import { app, cleanup, flat, project } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(cleanup);
 const live: ReturnType<typeof app>[] = [];
@@ -74,7 +75,7 @@ describe("running from the panel", () => {
     expect(run.texts()).toContain("Started slow (t1).");
     expect(run.groups()[0]).toBe("Running (1)");
     expect(run.buttons()).toContain("stop:t1");
-    await until(() => run.consumer.jobs.get("t1")?.stdout.length !== 0);
+    await eventually(() => expect(run.consumer.jobs.get("t1")?.stdout.length !== 0).toBe(true));
     await run.press("stop:t1");
     expect(run.texts()).toContain("Stopping slow (t1).");
     await run.consumer.jobs.wait("t1", 3000);

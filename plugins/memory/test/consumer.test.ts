@@ -70,6 +70,11 @@ it("packed core excludes optional memory code, schemas and dependencies", () => 
 });
 
 /** A started application with the package's four profiles; `close` removes all of it. */
+interface Call {
+  readonly name: string;
+  readonly input: unknown;
+}
+
 async function memoryApp() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-memory-app-")));
   const stateDirectory = join(root, "state");
@@ -116,7 +121,7 @@ async function memoryApp() {
         [],
       ),
     ).toEqual([]);
-  let next: { name: string; input: unknown } | undefined;
+  let next: readonly Call[] = [];
   let round = 0;
   const bodies: ControlObject[] = [];
   const options = {
@@ -132,13 +137,33 @@ async function memoryApp() {
       fetcher: async (_url: unknown, init?: RequestInit) => {
         const body = JSON.parse(init?.body as string) as ControlObject;
         bodies.push(body);
-        const selected = (body["tools"] as ControlObject[]).find(
-          (tool) =>
-            tool["description"] ===
-            tools.find((entry) => entry.contributionId === next?.name)?.description,
-        );
-        const call = next && round++ === 0;
-        if (call && !selected) throw new Error(`Missing selected memory tool ${next?.name}`);
+        const calls = round++ === 0 ? next : [];
+        const uses = calls.map(({ name, input }, index) => {
+          const selected = (body["tools"] as ControlObject[]).find(
+            (tool) =>
+              tool["description"] ===
+              tools.find((entry) => entry.contributionId === name)?.description,
+          );
+          if (!selected) throw new Error(`Missing selected memory tool ${name}`);
+          return [
+            {
+              type: "content_block_start",
+              index,
+              content_block: {
+                type: "tool_use",
+                id: `memory-call-${index}`,
+                name: selected["name"],
+                input: {},
+              },
+            },
+            {
+              type: "content_block_delta",
+              index,
+              delta: { type: "input_json_delta", partial_json: JSON.stringify(input) },
+            },
+            { type: "content_block_stop", index },
+          ];
+        });
         const events = [
           {
             type: "message_start",
@@ -151,25 +176,8 @@ async function memoryApp() {
               usage: { input_tokens: 1, output_tokens: 0 },
             },
           },
-          ...(call
-            ? [
-                {
-                  type: "content_block_start",
-                  index: 0,
-                  content_block: {
-                    type: "tool_use",
-                    id: "memory-call",
-                    name: selected?.["name"],
-                    input: {},
-                  },
-                },
-                {
-                  type: "content_block_delta",
-                  index: 0,
-                  delta: { type: "input_json_delta", partial_json: JSON.stringify(next?.input) },
-                },
-                { type: "content_block_stop", index: 0 },
-              ]
+          ...(uses.length > 0
+            ? uses.flat()
             : // A reply with words, so the empty-reply nudge does not ask again.
               [
                 {
@@ -186,7 +194,7 @@ async function memoryApp() {
               ]),
           {
             type: "message_delta",
-            delta: { stop_reason: call ? "tool_use" : "end_turn", stop_sequence: null },
+            delta: { stop_reason: uses.length > 0 ? "tool_use" : "end_turn", stop_sequence: null },
             usage: { output_tokens: 1 },
           },
           { type: "message_stop" },
@@ -223,8 +231,9 @@ async function memoryApp() {
     if (result.kind !== "response" || "error" in result) throw new Error(JSON.stringify(result));
     return result.result as ControlObject;
   };
-  const turn = async (name?: string, input?: unknown) => {
-    next = name ? { name, input } : undefined;
+  /** One real model turn that makes every one of `calls`; returns their results in order. */
+  const turns = async (calls: readonly Call[]) => {
+    next = calls;
     round = 0;
     bodies.length = 0;
     const opened = await rpc("client.runtime.open", {});
@@ -248,26 +257,29 @@ async function memoryApp() {
     }
     expect(
       settled,
-      JSON.stringify({ name, serial, settled }, (key, value) =>
+      JSON.stringify({ calls: calls.map(({ name }) => name), serial, settled }, (key, value) =>
         key === "snapshot" ? undefined : value,
       ),
     ).toMatchObject({
       params: { status: "completed" },
     });
-    if (!name) return undefined;
     const messages = bodies.at(-1)?.["messages"] as ControlObject[];
     const blocks = messages.flatMap((message) =>
       Array.isArray(message["content"]) ? message["content"] : [],
     ) as ControlObject[];
-    const result = blocks.findLast(
-      (block) => block["type"] === "tool_result" && block["tool_use_id"] === "memory-call",
-    );
-    if (!result) throw new Error(`Missing tool result: ${JSON.stringify(bodies)}`);
-    const output = JSON.parse(result["content"] as string);
-    expect(result["is_error"] === true, JSON.stringify(output)).toBe(deny);
-    if (deny) return undefined;
-    return JSON.parse(output.value.result);
+    return calls.map((_call, index) => {
+      const result = blocks.findLast(
+        (block) =>
+          block["type"] === "tool_result" && block["tool_use_id"] === `memory-call-${index}`,
+      );
+      if (!result) throw new Error(`Missing tool result: ${JSON.stringify(bodies)}`);
+      const output = JSON.parse(result["content"] as string);
+      expect(result["is_error"] === true, JSON.stringify(output)).toBe(deny);
+      return deny ? undefined : JSON.parse(output.value.result);
+    });
   };
+  const turn = async (name?: string, input?: unknown) =>
+    (await turns(name ? [{ name, input }] : []))[0];
   const install = async (path = artifactPath) => {
     const review = await rpc("client.plugins.review", { artifactPath: path, sha256: digest(path) });
     const approved = await plugins.approvePlugin(review["reviewId"] as string);
@@ -302,8 +314,14 @@ async function memoryApp() {
   };
   const write = async (id: string, text: string, source: string) =>
     expect(await turn("memory.write", { id, text, source })).toMatchObject({ kind: "written", id });
+  const writeAll = async (ids: readonly string[], text: string, source: string) =>
+    expect(
+      await turns(ids.map((id) => ({ name: "memory.write", input: { id, text, source } }))),
+    ).toMatchObject(ids.map((id) => ({ kind: "written", id })));
   await peer.openWorkspace();
   return {
+    turns,
+    writeAll,
     root,
     bodies,
     approvals,
@@ -420,12 +438,12 @@ it(
   "the installed memory panel lists, deletes and updates memories by command",
   () =>
     withMemory(async (memory) => {
-      const { peer, plugins, client, rpc, turn, write, install } = memory;
+      const { peer, plugins, client, rpc, turn, write, writeAll, install } = memory;
       await peer.selectProfile("envelopes");
       await install();
       await write("favorite", "green tea", "preference");
-      for (const id of ["large-a", "large-b", "large-c", "large-d", "large-e", "large-f"])
-        await write(id, "x".repeat(6000), "large search");
+      const large = ["large-a", "large-b", "large-c", "large-d", "large-e", "large-f"];
+      await writeAll(large, "x".repeat(6000), "large search");
       const opened = await rpc("client.runtime.open", {});
       const replay = replayEventProjection(new TextEncoder().encode(opened["frame"] as string), []);
       if (replay.status !== "applied") throw new Error("Invalid application snapshot");
@@ -583,14 +601,12 @@ it(
   "an installed memory search pages a result larger than one reply and loses nothing",
   () =>
     withMemory(async (memory) => {
-      const { peer, turn, write, install } = memory;
+      const { peer, turn, turns, write, writeAll, install } = memory;
       await peer.selectProfile("a");
       await install();
       await write("favorite", "green tea", "preference");
-      for (const id of ["large-a", "large-b", "large-c"])
-        expect(
-          await turn("memory.write", { id, text: "x".repeat(6000), source: "large search" }),
-        ).toMatchObject({ kind: "written", id });
+      const ids = ["large-a", "large-b", "large-c"];
+      await writeAll(ids, "x".repeat(6000), "large search");
       const large = await turn("memory.search", { query: "large search", limit: 32 });
       expect(large.value.more).toBe(true);
       expect(large.value.records.map((record: { id: string }) => record.id)).toEqual([
@@ -604,8 +620,9 @@ it(
       expect(await turn("memory.read", { id: "large-c" })).toMatchObject({
         value: { record: { text: "x".repeat(6000) } },
       });
-      for (const id of ["large-a", "large-b", "large-c"])
-        expect(await turn("memory.delete", { id })).toMatchObject({ existed: true });
+      expect(
+        await turns(ids.map((id) => ({ name: "memory.delete", input: { id } }))),
+      ).toMatchObject(ids.map(() => ({ existed: true })));
     }),
   90_000,
 );
@@ -614,17 +631,14 @@ it(
   "the installed memory store refuses a write past its headroom",
   () =>
     withMemory(async (memory) => {
-      const { peer, turn, install } = memory;
+      const { peer, turn, writeAll, install } = memory;
       await peer.selectProfile("b");
       await install();
-      for (let index = 0; index < 7; index++)
-        expect(
-          await turn("memory.write", {
-            id: `capacity-${index}`,
-            text: "c".repeat(7000),
-            source: "capacity",
-          }),
-        ).toMatchObject({ kind: "written" });
+      await writeAll(
+        Array.from({ length: 7 }, (_, index) => `capacity-${index}`),
+        "c".repeat(7000),
+        "capacity",
+      );
       expect(
         JSON.stringify(
           await turn("memory.write", {
@@ -673,6 +687,7 @@ it(
         await turn("memory.write", { id: "favorite", text: "coffee", source: "other profile" }),
       ).toMatchObject({ kind: "written" });
       await peer.selectProfile("a");
+      await write("large", "f".repeat(6000), "large update");
       const updateDir = join(root, "update");
       mkdirSync(updateDir);
       extractSync({ file: artifactPath, cwd: updateDir });
@@ -688,6 +703,9 @@ it(
       await install(updated);
       expect(await turn("memory.read", { id: "favorite" })).toMatchObject({
         value: { record: { text: "green tea" } },
+      });
+      expect(await turn("memory.read", { id: "large" })).toMatchObject({
+        value: { record: { text: "f".repeat(6000) } },
       });
       await peer.selectProfile("b");
       await install(updated);

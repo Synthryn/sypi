@@ -1,12 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { matchesToolSchema } from "../../../packages/protocol/src/plugin-customization-contract.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { CHILD, DOCS, ENG, NEW_ID, PAGE, STORAGE, failure } from "./fixtures.ts";
 import { createHarness, SETTINGS, type Route } from "./harness.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const tools = manifest.tools as unknown as { contributionId: string; outputSchema: never }[];
 type H = ReturnType<typeof createHarness>;
-const approval = (h: H) => vi.waitFor(() => expect(h.panelIds()).toContain("approve-w1"));
+const approval = (h: H) => eventually(() => expect(h.panelIds()).toContain("approve-w1"));
 const settled = (h: H, input: unknown, remainingMs?: number) => {
   const done = h.invoke("confluence_write", input, remainingMs) as Promise<Record<string, unknown>>;
   return { done, approved: approval(h) };

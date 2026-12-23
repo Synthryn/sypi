@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createHarness, P, SETTINGS, type Harness, type Route } from "./harness.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const start = (routes: Record<string, Route> = {}, settings: Record<string, unknown> = SETTINGS) =>
   createHarness({ settings, routes });
@@ -15,13 +16,12 @@ const COMMENT = {
 };
 
 /** The id of the first panel node whose id starts with `prefix`, waiting for the panel to show it. */
-async function waitFor(h: Harness, prefix: string): Promise<string> {
-  for (let tries = 0; tries < 200; tries++) {
+function waitFor(h: Harness, prefix: string): Promise<string> {
+  return eventually(() => {
     const found = h.panelIds().find((id) => id.startsWith(prefix));
-    if (found) return found;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error(`no ${prefix} in ${h.panelIds().join(", ")}`);
+    if (found === undefined) throw new Error(`no ${prefix} in ${h.panelIds().join(", ")}`);
+    return found;
+  });
 }
 interface Outcome {
   status: string;

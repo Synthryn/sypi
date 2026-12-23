@@ -4,9 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import { TOKEN_SETTINGS, writeUrl, type Harness } from "./harness.ts";
 import { BRANCH } from "./routes.ts";
 import { harness } from "./use.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 /** The write tool call stays pending until the user presses a button on the card. */
-const ready = (h: Harness) => vi.waitFor(() => expect(h.panelIds()).toContain("approve-w1"));
+const ready = (h: Harness) => eventually(() => expect(h.panelIds()).toContain("approve-w1"));
 const patched = (h: Harness) => h.ghCalls().filter((entry) => entry.method === "PATCH");
 const posted = (h: Harness) => h.ghCalls().filter((entry) => entry.method === "POST");
 
@@ -199,7 +200,7 @@ describe("approval-gated writes through network destinations", () => {
     try {
       const h = harness({ settings: TOKEN_SETTINGS });
       const call = h.invoke("github.issue.comment", { number: 9, body: "Late" }, 600_000);
-      await vi.waitFor(() => expect(h.panelIds()).toContain("approve-w1"));
+      await eventually(() => expect(h.panelIds()).toContain("approve-w1"));
       await vi.advanceTimersByTimeAsync(300_000);
       expect(h.panelIds()).toContain("approve-w1");
       await h.press("approve-w1");
@@ -544,13 +545,13 @@ describe("github.pr.checkout", () => {
 });
 
 const comment = (h: Harness, body: string) => h.invoke("github.issue.comment", { number: 9, body });
-const shown = (h: Harness, id: string) => vi.waitFor(() => expect(h.panelIds()).toContain(id));
+const shown = (h: Harness, id: string) => eventually(() => expect(h.panelIds()).toContain(id));
 
 describe("a card too large for a plugin frame", () => {
   /** The next change still gets a card and is posted. */
   const next = async (h: Harness) => {
     const call = comment(h, "Short");
-    await vi.waitFor(() => expect(h.panel()).toContain("Short"));
+    await eventually(() => expect(h.panel()).toContain("Short"));
     await h.press(h.panelIds().find((id) => id.startsWith("approve-")) ?? "");
     expect(await call).toMatchObject({ status: "posted" });
   };

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { app, cleanup, closeAll, fakeNpm, project, start, track, until } from "./helpers.ts";
+import { app, cleanup, closeAll, fakeNpm, project, start, track } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(cleanup);
 afterEach(closeAll);
@@ -101,7 +102,9 @@ describe("deps.upgrade", () => {
         stoppable: true,
       },
     ]);
-    await until(() => box.reports.some((report) => report.status !== undefined));
+    await eventually(() =>
+      expect(box.reports.some((report) => report.status !== undefined)).toBe(true),
+    );
     expect(box.reports.map((report) => report.append ?? "").join("")).toContain(
       "deprecation warning",
     );
@@ -188,7 +191,7 @@ describe("deps.upgrade", () => {
     const other = start({}, fakeNpm(outdated));
     const abort = new AbortController();
     const pending = other.call("deps.upgrade", { package: "slow-a" }, 60000, abort.signal);
-    await until(() => other.consumer.jobs.list().length > 0);
+    await eventually(() => expect(other.consumer.jobs.list().length > 0).toBe(true));
     abort.abort();
     expect(await pending).toMatchObject({ status: "stopped" });
   });

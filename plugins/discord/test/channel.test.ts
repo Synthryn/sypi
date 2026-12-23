@@ -14,8 +14,8 @@ import {
   ops,
   posts,
   startRig,
-  until,
 } from "./rig.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const fakeClock = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 afterEach(() => {
@@ -29,7 +29,7 @@ describe("Gateway link", () => {
   it("identifies with the stored token and the message intents, and keeps the token out of the record", async () => {
     const r = await startRig();
     r.hub.attach(instance);
-    await until(() => ops(r, 2).length === 1, "identify");
+    await eventually(() => expect(ops(r, 2).length === 1).toBe(true));
     expect(ops(r, 2)[0]?.d).toMatchObject({ token: "bot-token", intents: INTENTS });
     expect(INTENTS).toBe((1 << 9) | (1 << 12));
     expect(JSON.stringify(r.records)).not.toContain("bot-token");
@@ -42,9 +42,9 @@ describe("Gateway link", () => {
     await connect(r);
     // Its answer also proves READY, sent before it, was handled.
     r.server.push({ op: 1, d: null });
-    await until(() => ops(r, 1).length === 1, "the requested beat");
+    await eventually(() => expect(ops(r, 1).length === 1).toBe(true));
     await vi.advanceTimersByTimeAsync(FIRST_BEAT);
-    await until(() => ops(r, 1).length === 2, "the beat of the interval");
+    await eventually(() => expect(ops(r, 1).length === 2).toBe(true));
     expect(ops(r, 1).map((f) => f.d)).toEqual([1, 1]);
   });
 
@@ -54,13 +54,13 @@ describe("Gateway link", () => {
     await connect(r);
     r.server.mute = true;
     r.server.push({ op: 1, d: null });
-    await until(() => ops(r, 1).length === 1, "the requested beat");
+    await eventually(() => expect(ops(r, 1).length === 1).toBe(true));
     await vi.advanceTimersByTimeAsync(FIRST_BEAT);
-    await until(() => ops(r, 1).length === 2, "the first beat");
+    await eventually(() => expect(ops(r, 1).length === 2).toBe(true));
     await vi.advanceTimersByTimeAsync(INTERVAL + 1);
-    await until(() => r.server.connections() === 2, "the second link");
+    await eventually(() => expect(r.server.connections() === 2).toBe(true));
     r.server.mute = false;
-    await until(() => ops(r, 6).length === 1, "the resume");
+    await eventually(() => expect(ops(r, 6).length === 1).toBe(true));
     expect(ops(r, 6)[0]?.d).toMatchObject({ token: "bot-token", session_id: "sess" });
     expect(ops(r, 2)).toHaveLength(1);
   });
@@ -69,9 +69,9 @@ describe("Gateway link", () => {
     const r = await startRig();
     await connect(r);
     r.server.push({ op: 7, d: null });
-    await until(() => ops(r, 6).length === 1, "the resume");
+    await eventually(() => expect(ops(r, 6).length === 1).toBe(true));
     r.server.push({ op: 9, d: false });
-    await until(() => ops(r, 2).length === 2, "a fresh identify");
+    await eventually(() => expect(ops(r, 2).length === 2).toBe(true));
     expect(r.server.connections()).toBe(3);
   });
 
@@ -80,7 +80,7 @@ describe("Gateway link", () => {
     const r = await startRig();
     await connect(r);
     r.server.hangUp();
-    await until(() => r.records.some((e) => e.event === "closed"), "the close");
+    await eventually(() => expect(r.records.some((e) => e.event === "closed")).toBe(true));
     expect(r.records.at(-1)).toMatchObject({ event: "closed", channel: "discord" });
     const handled = vi.spyOn(r.hub, "handle");
     await vi.advanceTimersByTimeAsync(3 * INTERVAL);
@@ -93,7 +93,7 @@ describe("Gateway link", () => {
     const r = await startRig();
     await connect(r);
     r.server.hangUp(4004);
-    await until(() => r.records.some((e) => e.event === "closed"), "the close");
+    await eventually(() => expect(r.records.some((e) => e.event === "closed")).toBe(true));
     const handled = vi.spyOn(r.hub, "handle");
     r.hub.attach(instance);
     expect(woke).toHaveBeenCalledTimes(2);
@@ -107,9 +107,9 @@ describe("Gateway link", () => {
     const r = await startRig();
     await connect(r);
     r.server.hangUp(1006);
-    await until(() => r.records.some((e) => e.event === "closed"), "the close");
+    await eventually(() => expect(r.records.some((e) => e.event === "closed")).toBe(true));
     r.hub.attach(instance);
-    await until(() => r.server.connections() === 2, "the second link");
+    await eventually(() => expect(r.server.connections() === 2).toBe(true));
     expect(ops(r, 2)).toHaveLength(1);
   });
 
@@ -126,7 +126,7 @@ describe("messages in", () => {
     await connect(r);
     r.answer = "tests pass @everyone";
     r.server.push(dm("111", "run the tests"));
-    await until(() => posts(r).length === 1, "the reply");
+    await eventually(() => expect(posts(r).length === 1).toBe(true));
     expect(r.delivered).toEqual(["[via Discord from 111]\nrun the tests"]);
     expect(posts(r)[0]?.body).toMatchObject({
       content: "tests pass @everyone",
@@ -139,7 +139,7 @@ describe("messages in", () => {
     const r = await startRig();
     await connect(r);
     r.server.push(mention("222", `<@${BOT}> build it`, { id: "m-77" }));
-    await until(() => posts(r, ROOM).length === 1, "the reply");
+    await eventually(() => expect(posts(r, ROOM).length === 1).toBe(true));
     expect(r.delivered).toEqual(["[via Discord from 222]\nbuild it"]);
     expect(posts(r, ROOM)[0]?.body).toMatchObject({ message_reference: { message_id: "m-77" } });
   });
@@ -148,7 +148,7 @@ describe("messages in", () => {
     const r = await startRig({ config: { discordMentionReply: "channel" } });
     await connect(r);
     r.server.push(mention("222", `<@!${BOT}> build it`));
-    await until(() => posts(r, ROOM).length === 1, "the reply");
+    await eventually(() => expect(posts(r, ROOM).length === 1).toBe(true));
     expect(posts(r, ROOM)[0]?.body["message_reference"]).toBeUndefined();
   });
 
@@ -158,7 +158,7 @@ describe("messages in", () => {
     r.server.push(mention("111", "elsewhere", { id: "m-a" }));
     r.server.push(dm("111", "no mention", { guild_id: GUILD, channel_id: ROOM, id: "m-b" }));
     r.server.push(dm("111", "last"));
-    await until(() => r.delivered.length === 1, "the last delivery");
+    await eventually(() => expect(r.delivered.length === 1).toBe(true));
     expect(r.delivered).toEqual(["[via Discord from 111]\nlast"]);
   });
 
@@ -166,7 +166,7 @@ describe("messages in", () => {
     const r = await startRig();
     await connect(r);
     r.server.push(dm("999", "do something"));
-    await until(() => r.records.some((e) => e.event === "dropped"), "the drop");
+    await eventually(() => expect(r.records.some((e) => e.event === "dropped")).toBe(true));
     expect(r.delivered).toEqual([]);
     expect(posts(r)).toEqual([]);
     expect(r.records.at(-1)).toMatchObject({ event: "dropped", sender: "999" });
@@ -182,7 +182,7 @@ describe("messages in", () => {
     r.server.push(dm("111", "once"));
     r.server.push(dm("111", "once"));
     r.server.push(dm("111", "last"));
-    await until(() => r.delivered.length >= 2, "the last delivery");
+    await eventually(() => expect(r.delivered.length >= 2).toBe(true));
     expect(r.delivered).toEqual(["[via Discord from 111]\nonce", "[via Discord from 111]\nlast"]);
   });
 
@@ -191,7 +191,7 @@ describe("messages in", () => {
     await connect(r);
     r.answer = "a".repeat(2500);
     r.server.push(dm("111", "long"));
-    await until(() => posts(r).length === 2, "both pieces");
+    await eventually(() => expect(posts(r).length === 2).toBe(true));
     expect(posts(r).map((p) => String(p.body["content"]).length)).toEqual([1900, 600]);
     expect(pieces("x".repeat(9000))).toHaveLength(4);
     expect(pieces("x".repeat(9000)).join("").endsWith("…")).toBe(true);
@@ -202,7 +202,7 @@ describe("messages in", () => {
     await connect(r);
     const body = `${"世".repeat(2730)}\u{1f600}${"世".repeat(300)}\ud83d`;
     r.server.push(dm("111", body));
-    await until(() => r.delivered.length === 1, "the delivery");
+    await eventually(() => expect(r.delivered.length === 1).toBe(true));
     const text = r.delivered[0]?.replace(/^\[via Discord from 111\]\n/u, "") ?? "";
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(8192);
     expect(text.isWellFormed()).toBe(true);

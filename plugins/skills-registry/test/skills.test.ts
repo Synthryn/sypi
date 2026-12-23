@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, gitRepository, skillFile, write } from "./harness.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -183,7 +184,7 @@ describe("skill.create", () => {
   it("holds the draft for review and saves it only when the user confirms", async () => {
     const h = setup();
     const result = h.create(draft, 30000);
-    await vi.waitFor(() => expect(h.panel()).toContain("Save skill release-notes"));
+    await eventually(() => expect(h.panel()).toContain("Save skill release-notes"));
     expect(h.panel()).toContain("templates/notes.md");
     expect(existsSync(join(h.skills, "release-notes"))).toBe(false);
     await h.press("Save skill release-notes");
@@ -199,7 +200,7 @@ describe("skill.create", () => {
   it("tells the model when the user cancels or does not answer", async () => {
     const h = setup();
     const cancelled = h.create(draft, 30000);
-    await vi.waitFor(() => expect(h.hasButton("Cancel")).toBe(true));
+    await eventually(() => expect(h.hasButton("Cancel")).toBe(true));
     await h.press("Cancel");
     await expect(cancelled).resolves.toMatchObject({ status: "discarded" });
     expect(existsSync(join(h.skills, "release-notes"))).toBe(false);
@@ -234,7 +235,7 @@ describe("skill.update and skill.delete", () => {
   async function installed() {
     const h = setup();
     const saved = h.create(draft, 30000);
-    await vi.waitFor(() => expect(h.hasButton("Save skill release-notes")).toBe(true));
+    await eventually(() => expect(h.hasButton("Save skill release-notes")).toBe(true));
     await h.press("Save skill release-notes");
     await saved;
     return h;
@@ -246,7 +247,7 @@ describe("skill.update and skill.delete", () => {
       { name: "release-notes", description: "Write release notes", body: "Group by area." },
       30000,
     );
-    await vi.waitFor(() => expect(h.panel()).toContain("Review before updating"));
+    await eventually(() => expect(h.panel()).toContain("Review before updating"));
     expect(h.panel()).toContain("Group by area.");
     expect(readFileSync(join(h.skills, "release-notes/SKILL.md"), "utf8")).toContain(
       "List user-visible changes.",
@@ -262,14 +263,14 @@ describe("skill.update and skill.delete", () => {
   it("drops resources the listed files omit, and changes nothing when cancelled", async () => {
     const h = await installed();
     const cancelled = h.update({ ...draft, body: "New.", files: [] }, 30000);
-    await vi.waitFor(() => expect(h.hasButton("Cancel")).toBe(true));
+    await eventually(() => expect(h.hasButton("Cancel")).toBe(true));
     await h.press("Cancel");
     await expect(cancelled).resolves.toMatchObject({ status: "discarded" });
     expect(readFileSync(join(h.skills, "release-notes/SKILL.md"), "utf8")).toContain(
       "List user-visible",
     );
     const replaced = h.update({ ...draft, body: "New.", files: [] }, 30000);
-    await vi.waitFor(() => expect(h.hasButton("Update release-notes")).toBe(true));
+    await eventually(() => expect(h.hasButton("Update release-notes")).toBe(true));
     await h.press("Update release-notes");
     await replaced;
     expect(existsSync(join(h.skills, "release-notes/templates/notes.md"))).toBe(false);
@@ -286,7 +287,7 @@ describe("skill.update and skill.delete", () => {
   it("deletes only after the user confirms", async () => {
     const h = await installed();
     const result = h.remove({ name: "release-notes" }, 30000);
-    await vi.waitFor(() => expect(h.panel()).toContain("Deletes this skill folder"));
+    await eventually(() => expect(h.panel()).toContain("Deletes this skill folder"));
     expect(existsSync(join(h.skills, "release-notes"))).toBe(true);
     await h.press("Remove release-notes");
     await expect(result).resolves.toMatchObject({ status: "deleted", name: "release-notes" });
@@ -296,7 +297,7 @@ describe("skill.update and skill.delete", () => {
   it("tells the model a delete was declined", async () => {
     const h = await installed();
     const result = h.remove({ name: "release-notes" }, 30000);
-    await vi.waitFor(() => expect(h.hasButton("Cancel")).toBe(true));
+    await eventually(() => expect(h.hasButton("Cancel")).toBe(true));
     await h.press("Cancel");
     await expect(result).resolves.toMatchObject({ status: "discarded" });
     expect(existsSync(join(h.skills, "release-notes"))).toBe(true);

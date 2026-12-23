@@ -10,7 +10,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { isPublicClientNode } from "@synthryn/sypi/sdk/protocol";
 import type {
   PluginHostInstance,
@@ -189,12 +188,4 @@ export function app(
       revision++;
     },
   };
-}
-
-export async function until(condition: () => boolean, ms = 4000) {
-  const end = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > end) throw new Error("timed out waiting");
-    await sleep(20);
-  }
 }

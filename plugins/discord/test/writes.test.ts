@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHarness, ENDPOINT, SETTINGS, type Harness, type Route } from "./harness.ts";
 import { GENERAL, PARENT, POSTED, THREAD_CHANNEL } from "./fixtures.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const start = (settings: Record<string, unknown> = {}, routes: Record<string, Route> = {}) =>
   createHarness({ settings: { ...SETTINGS, ...settings }, routes });
@@ -12,20 +13,19 @@ interface Outcome {
   note: string;
 }
 
-async function until<T>(read: () => T | undefined): Promise<T> {
-  for (let tries = 0; tries < 200; tries++) {
-    const value = read();
-    if (value !== undefined) return value;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error("timed out");
-}
 const button = (h: Harness, kind: string) =>
   h.panelIds().find((entry) => entry.startsWith(`${kind}-`));
+/** The card's `kind` button, once the panel shows it. */
+const shownButton = (h: Harness, kind: string) =>
+  eventually(() => {
+    const id = button(h, kind);
+    if (id === undefined) throw new Error(`no ${kind} button`);
+    return id;
+  });
 /** Runs discord_post, presses `kind` (approve or discard) on its card once it shows, and returns the answer. */
 async function decide(h: Harness, input: unknown, kind: string) {
   const call = h.invoke("discord_post", input) as Promise<unknown> as Promise<Outcome>;
-  await h.press(await until(() => button(h, kind)));
+  await h.press(await shownButton(h, kind));
   return call;
 }
 /** The exact text of the first card; `panel()` squeezes runs of spaces. */
@@ -41,7 +41,7 @@ describe("discord_post needs the user's word", () => {
       channel: "#general",
       text,
     }) as Promise<unknown> as Promise<Outcome>;
-    await until(() => button(h, "approve"));
+    await shownButton(h, "approve");
     expect(posts(h)).toEqual([]);
     expect(h.panel()).toContain("Approve: Post to #general in Acme");
     expect(h.panel()).toContain(
@@ -70,7 +70,7 @@ describe("discord_post needs the user's word", () => {
   it("shows Post with an icon and Discard in words", async () => {
     const h = start();
     const call = h.invoke("discord_post", { channel: "general", text: "hi" });
-    await until(() => button(h, "approve"));
+    await shownButton(h, "approve");
     expect(
       h
         .nodes()
@@ -112,7 +112,7 @@ describe("discord_post needs the user's word", () => {
       text: "The fix:",
       code: "const a = 1;\n```\nconst b = 2;\n\n",
     }) as Promise<unknown> as Promise<Outcome>;
-    await until(() => button(h, "approve"));
+    await shownButton(h, "approve");
     const expected = "The fix:\n```\nconst a = 1;\n`\u200b`\u200b`\u200b\nconst b = 2;\n```";
     expect(card(h)).toBe(expected);
     await h.press(button(h, "approve") ?? "");

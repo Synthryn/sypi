@@ -22,6 +22,7 @@ import { replayEventProjection } from "../../../packages/protocol/src/event-proj
 import { openPrivateProfileStore } from "../../../packages/runtime/src/profiles/private-store.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import { alive, reply, scratch } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const ORIGIN = "local:sypi-debugger";
@@ -280,7 +281,7 @@ it("debugs a program through the runtime: consent, breakpoint, stack, variables,
     connection = undefined;
     await app.close();
     app = undefined;
-    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 8000 });
+    await eventually(() => expect(alive(pid)).toBe(false));
   } finally {
     calls.mockRestore();
     stopConsent?.();

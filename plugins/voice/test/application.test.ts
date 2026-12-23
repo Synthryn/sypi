@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
-import { alive, fakeEngine, until } from "./fake.ts";
+import { alive, fakeEngine } from "./fake.ts";
 import { reply, voiceApp, type Script } from "./harness.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const INSTRUCTION = "Sentinel: end with a spoken summary.";
 const speakTool = (body: { tools: { name: string; description: string }[] }) => {
@@ -31,9 +32,10 @@ it("with voice replies on the model is asked to speak, the call goes through con
     expect(await app.submit("Explain the fix")).toMatchObject({ params: { status: "completed" } });
     expect(app.approvals.length).toBeGreaterThanOrEqual(1);
     expect(app.parentBodies[0]).toContain(INSTRUCTION);
-    await until(
-      () => engine.lines().includes("STDIN Fix. I changed one line. Code block, 1 lines of js."),
-      "the stripped text on the engine's stdin",
+    await eventually(() =>
+      expect(
+        engine.lines().includes("STDIN Fix. I changed one line. Code block, 1 lines of js."),
+      ).toBe(true),
     );
     expect(engine.lines()).toContain("ARGS -r 210 -v Zoe -f -");
     // The tool result reached the model as the speech card.
@@ -43,7 +45,7 @@ it("with voice replies on the model is asked to speak, the call goes through con
   } finally {
     await app.close();
   }
-  await until(() => !alive(pid), "the speech process to end with the runtime");
+  await eventually(() => expect(!alive(pid)).toBe(true));
   engine.remove();
 }, 60000);
 

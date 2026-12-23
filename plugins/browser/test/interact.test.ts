@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { BrowserConsumer, configuration } from "../src/consumer.ts";
 import { detectEngine } from "../src/engine.ts";
 import { BrowserSession } from "../src/session.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/fake-engine.mjs", import.meta.url));
 const PAGES: Record<string, string> = {
@@ -172,7 +173,7 @@ describe("with a fake DevTools engine", () => {
       r.session.idleAfter(0.01);
       await vi.advanceTimersByTimeAsync(600);
       vi.useRealTimers();
-      await vi.waitFor(() => expect(r.session.running).toBe(false), { timeout: 5000 });
+      await eventually(() => expect(r.session.running).toBe(false));
     } finally {
       vi.useRealTimers();
       await r.session.close();
@@ -437,18 +438,13 @@ describe.skipIf(!engine)("with a locally installed browser", () => {
         notes.push(result.note);
       }
       // The block is reported on a later call than the click that caused it; scroll until it is.
-      await vi.waitFor(
-        async () => {
-          const last = (await r.consumer.invoke("o", "browser.scroll", { to: "bottom" })) as {
-            note: string;
-          };
-          expect([...notes, last.note].join(" ").match(/Blocked 1 pop-up window/gu)).toHaveLength(
-            2,
-          );
-          notes.push(last.note);
-        },
-        { timeout: 5000 },
-      );
+      await eventually(async () => {
+        const last = (await r.consumer.invoke("o", "browser.scroll", { to: "bottom" })) as {
+          note: string;
+        };
+        expect([...notes, last.note].join(" ").match(/Blocked 1 pop-up window/gu)).toHaveLength(2);
+        notes.push(last.note);
+      });
       expect(hits).toEqual([]);
       expect(r.session.list()).toHaveLength(1);
     } finally {

@@ -2,9 +2,10 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { DebugSession } from "../src/session.ts";
 import { alive, FIXTURE, nodeAttach, nodeSpec } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const dir = dirname(FIXTURE);
 const sessions: DebugSession[] = [];
@@ -75,7 +76,7 @@ it("pauses a running program and its program dies with the adapter", async () =>
   const pid = Number((await session.evaluate("process.pid", undefined)).value);
   expect(alive(pid)).toBe(true);
   session.kill();
-  await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5000 });
+  await eventually(() => expect(alive(pid)).toBe(false));
 });
 
 it("attaches to a running inspector and detaches without stopping it", async () => {

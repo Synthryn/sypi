@@ -1,7 +1,8 @@
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { app, cleanup, project, until } from "./helpers.ts";
+import { app, cleanup, project } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(cleanup);
 
@@ -31,10 +32,14 @@ it("a tail is a host job: it returns the matching first lines, reports new ones,
     join(box.root, "logs/app.log"),
     "2026-11-28T12:00:01Z ERROR db connection refused again\n2026-11-28T12:00:02Z INFO fine\n",
   );
-  await until(() => found.reports.some((report) => report.append?.includes("refused again")));
+  await eventually(() =>
+    expect(found.reports.some((report) => report.append?.includes("refused again"))).toBe(true),
+  );
   expect(found.reports.some((report) => report.append?.includes("fine"))).toBe(false);
   found.consumer.follows.stop("c1");
-  await until(() => found.reports.some((report) => report.status !== undefined));
+  await eventually(() =>
+    expect(found.reports.some((report) => report.status !== undefined)).toBe(true),
+  );
   expect(found.reports.at(-1)).toMatchObject({ jobId: "c1", status: "cancelled" });
 });
 

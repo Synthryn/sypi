@@ -14,7 +14,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { createPluginRuntime } from "../../../packages/runtime/src/plugins/runtime.ts";
 import { PrivatePluginManagement } from "../../../packages/runtime/src/service/plugin-management.ts";
 import { createGrantService } from "../../../packages/runtime/src/service/grants.ts";
@@ -33,6 +33,7 @@ import { isPluginHostJson } from "../../../packages/protocol/src/plugin-host-gua
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
 import { BrowserConsumer, configuration } from "../src/consumer.ts";
 import { BrowserSession } from "../src/session.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const ORIGIN = "local:sypi-browser";
 const FIXTURE = fileURLToPath(new URL("./fixtures/fake-engine.mjs", import.meta.url));
@@ -392,7 +393,7 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
       status: "completed",
       output: { closed: true },
     });
-    await vi.waitFor(() => expect(alive(launch?.pid ?? 0)).toBe(false));
+    await eventually(() => expect(alive(launch?.pid ?? 0)).toBe(false));
     expect(existsSync(profileDirectory)).toBe(false);
     expect(await tool(tools, "read").invoke({})).toMatchObject({ status: "failed" });
 
@@ -404,7 +405,7 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
     expect(
       management.list().packages.map((item) => item.binding.manifest.identity.id),
     ).not.toContain("browser");
-    await vi.waitFor(() => expect(alive(pid)).toBe(false));
+    await eventually(() => expect(alive(pid)).toBe(false));
     expect(select(settings(launcher))).toEqual([]);
   } finally {
     await runtime.close();

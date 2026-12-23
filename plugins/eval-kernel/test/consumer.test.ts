@@ -1,11 +1,12 @@
 import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { configuration, DEFAULTS } from "../src/config.ts";
 import { launchFor, passedEnvironment } from "../src/launch.ts";
 import { EvalConsumer, type Request } from "../src/consumer.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sypi-eval-consumer-")));
 const scope = {
@@ -139,7 +140,19 @@ describe("results follow the settings", () => {
     expect(String(result["summary"])).toContain("failed: ReferenceError");
   });
   it("clamp the limit to what is left of the call's budget", async () => {
-    const result = await run({ language: "javascript", code: "for (;;) {}" }, null, 3000);
+    // The budget runs out only once the cell is running, however slowly it started.
+    const marker = join(workspace, "spinning");
+    const code = `require("node:fs").writeFileSync(${JSON.stringify(marker)}, ""); for (;;) {}`;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let running: ReturnType<typeof run>;
+    try {
+      running = run({ language: "javascript", code }, null, 3000);
+      await eventually(() => expect(existsSync(marker)).toBe(true));
+      vi.advanceTimersByTime(3000);
+    } finally {
+      vi.useRealTimers();
+    }
+    const result = await running;
     expect(result).toMatchObject({ ok: false, timedOut: true });
     expect(String(result["summary"])).toContain("variables are gone");
     const after = await js("typeof lost");

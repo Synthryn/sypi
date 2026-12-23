@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULTS, configuration } from "../src/config.ts";
 import { argvOf, discover } from "../src/discover.ts";
 import { Jobs, Refusal, textOf } from "../src/jobs.ts";
-import { cleanup, project, until } from "./helpers.ts";
+import { cleanup, project } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(() => vi.useRealTimers());
 afterEach(cleanup);
@@ -115,7 +116,7 @@ describe("stopping", () => {
   it("stop ends a running task and marks it stopped", async () => {
     const { jobs, start } = setup();
     const job = start("slow");
-    await until(() => textOf(job.stdout).includes("started"));
+    await eventually(() => expect(textOf(job.stdout).includes("started")).toBe(true));
     expect(jobs.stop(job.id)).toBe(true);
     await jobs.wait(job.id, 60_000);
     expect(job.status).toBe("stopped");

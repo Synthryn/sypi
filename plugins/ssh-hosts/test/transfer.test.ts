@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { scpArgs, type RunResult } from "../src/ssh.ts";
 import { transfer, transferResult, type TransferDeps } from "../src/transfer.ts";
 import { host, settings } from "./helpers.ts";
@@ -188,21 +188,26 @@ describe("transfer rules", () => {
     const dir = { "/tmp": { kind: "dir" as const, size: 0 } };
     const args = { localPath: "/tmp/b", remotePath: "/srv/b" };
     const d = deps({ remote: ok("12\n"), local: dir });
-    let size = 0;
-    // A remote that lied about its size: writes 256 KiB every 5 ms, forever unless killed.
+    // A remote that lied about its size: the watch looks once under the cap and once past it.
+    const stopped: boolean[] = [];
     d.fake.scp = async (argv, stop) => {
       const temp = argv.at(-1) as string;
-      while (!(stop as AbortSignal).aborted && size < 1024 * 1024 * 1024) {
-        size += 256 * 1024;
+      for (const size of [512 * 1024, 2 * 1024 * 1024]) {
         d.local[temp] = { kind: "file", size };
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        await vi.advanceTimersToNextTimerAsync();
+        stopped.push((stop as AbortSignal).aborted);
       }
       return ok("", stop?.aborted ? null : 0);
     };
-    const outcome = await run("download", args, d, { maxTransferMb: 1 });
-    expect(outcome.refusal).toMatch(/cap of 1048576 bytes/u);
-    // Killed on the way, not after the fake had written its whole gigabyte.
-    expect(size).toBeLessThan(1024 * 1024 * 1024);
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const outcome = await run("download", args, d, { maxTransferMb: 1 });
+      expect(outcome.refusal).toMatch(/cap of 1048576 bytes/u);
+    } finally {
+      vi.useRealTimers();
+    }
+    // Killed by the watch while scp still ran, not by the size check after it.
+    expect(stopped).toEqual([false, true]);
     expect(names(d)).toEqual(["/tmp"]);
   });
 

@@ -180,14 +180,6 @@ export function app(root: string, config: unknown = null, network?: Reply, refus
   };
 }
 
-export async function until(condition: () => boolean, ms = 4000) {
-  const end = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > end) throw new Error("timed out waiting");
-    await new Promise((done) => setTimeout(done, 20));
-  }
-}
-
 export const PACKAGE = JSON.stringify({ name: "app" });
 export type Box = ReturnType<typeof app>;
 const live: Box[] = [];

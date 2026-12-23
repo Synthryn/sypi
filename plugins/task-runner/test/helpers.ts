@@ -1,7 +1,6 @@
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import type {
   PluginHostInstance,
   PluginHostMethodMap,
@@ -16,8 +15,8 @@ case "$1" in
   ok) echo "built $*"; echo "warned" >&2 ;;
   fail) echo "boom" >&2; exit 3 ;;
   slow) echo started; sleep 30; echo late ;;
-  daemon) (trap '' TERM; exec sleep 300) & echo $! > "$2"; echo "daemon up"; wait ;;
-  quiet) (trap '' TERM; exec sleep 300 >/dev/null 2>&1) & echo $! > "$2"; echo "quiet up"; wait ;;
+  daemon) sh -c 'trap "" TERM; echo $$ > "$1"; exec sleep 300' child "$2" & echo "daemon up"; wait ;;
+  quiet) sh -c 'trap "" TERM; echo $$ > "$1"; exec sleep 300 >/dev/null 2>&1' child "$2" & echo "quiet up"; wait ;;
   noisy) i=0; while [ $i -lt 400 ]; do echo "line $i"; i=$((i+1)); done ;;
   *) echo "unknown target $1" >&2; exit 2 ;;
 esac
@@ -166,14 +165,4 @@ export function app(root: string, config: unknown = null, refuseJobs = false) {
       revision++;
     },
   };
-}
-
-/** Polls until the condition holds; a slow machine gets the time, a broken one fails the test. */
-export async function until(condition: () => boolean, ms = 4000) {
-  const end = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > end) throw new Error("timed out waiting");
-    // node:timers/promises stays real when a test fakes the product's timers.
-    await sleep(20);
-  }
 }

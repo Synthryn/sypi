@@ -1,6 +1,7 @@
 import { chmodSync } from "node:fs";
 import { afterEach, expect, it } from "vitest";
-import { app, cleanup, fakeCommand, project, repository, until } from "./helpers.ts";
+import { app, cleanup, fakeCommand, project, repository } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(cleanup);
 
@@ -145,8 +146,10 @@ it("Run starts the command as a host job, and the new report shows after Refresh
   expect(box.effects.find((effect) => effect.kind === "job.register")).toMatchObject({
     stoppable: true,
   });
-  await until(() => box.jobs.last?.status === "exited");
-  await until(() => box.reports.some((report) => report.status === "exited"));
+  await eventually(() => expect(box.jobs.last?.status === "exited").toBe(true));
+  await eventually(() =>
+    expect(box.reports.some((report) => report.status === "exited")).toBe(true),
+  );
   expect(box.reports.map((report) => report.append ?? "").join("")).toContain("wrote coverage");
   await box.press("refresh");
   expect(box.bars()[0]).toBe("Lines 57.1% (4/7)|4/7");
@@ -159,7 +162,7 @@ it("a failing command shows its exit code and last output in the panel; a second
   const box = app(p, { command: ["./bin/fail"] });
   chmodSync(`${p.root}/bin/fail`, 0o755);
   await box.press("run");
-  await until(() => box.jobs.last?.status === "exited");
+  await eventually(() => expect(box.jobs.last?.status === "exited").toBe(true));
   await box.press("refresh");
   expect(box.texts().join("\n")).toContain("exited with code 3");
   expect(box.texts().join("\n")).toContain("boom: tests broke");
@@ -170,7 +173,7 @@ it("a failing command shows its exit code and last output in the panel; a second
   await second.press("run");
   expect(second.texts().join("\n")).toContain("already running");
   expect(second.jobs.stop(second.jobs.last?.id ?? "")).toBe(true);
-  await until(() => second.jobs.last?.status === "cancelled");
+  await eventually(() => expect(second.jobs.last?.status === "cancelled").toBe(true));
 });
 
 it("a host that refuses the job stops the process; a missing command or program says what to set", async () => {

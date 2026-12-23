@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarness, SETTINGS, type Route } from "./harness.ts";
 import { unified } from "../src/writes.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 let harness: ReturnType<typeof createHarness> | undefined;
 afterEach(() => harness?.cleanup());
@@ -11,18 +12,18 @@ const start = (settings: Record<string, unknown> = {}, routes: Route[] = []) => 
 type Outcome = { status: string; action: string; target: string; preview: string; note: string };
 type H = ReturnType<typeof createHarness>;
 
-async function until<T>(read: () => T | undefined): Promise<T> {
-  for (;;) {
-    const value = read();
-    if (value !== undefined) return value;
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
 const button = (h: H, kind: string) => h.panelIds().find((entry) => entry.startsWith(`${kind}-`));
+/** The card's `kind` button, once the panel shows it. */
+const shownButton = (h: H, kind: string) =>
+  eventually(() => {
+    const id = button(h, kind);
+    if (id === undefined) throw new Error(`no ${kind} button`);
+    return id;
+  });
 /** Runs a write tool, presses `kind` (approve or discard) on its staged card once it shows, and returns the answer. */
 async function decide(h: H, tool: string, input: unknown, kind: string) {
   const call = h.invoke(tool, input) as Promise<unknown> as Promise<Outcome>;
-  await h.press(await until(() => button(h, kind)));
+  await h.press(await shownButton(h, kind));
   return call;
 }
 const sentInput = (h: H) => (h.mutations()[0]?.variables ?? {}) as Record<string, unknown>;
@@ -40,7 +41,7 @@ describe("changes need the user's word", () => {
       labels: ["bug"],
       project: "website",
     }) as Promise<unknown> as Promise<Outcome>;
-    await until(() => button(h, "approve"));
+    await shownButton(h, "approve");
     expect(h.mutations()).toEqual([]);
     expect(h.panel()).toContain("Approve: Create issue");
     expect(h.panel()).toContain("State: Todo");
@@ -72,7 +73,7 @@ describe("changes need the user's word", () => {
     const h = start();
     const description = `${"A paragraph.\n\n".repeat(200)}The last paragraph.`;
     const create = h.invoke("linear.issue.create", { team: "ENG", title: "Long", description });
-    await until(() => button(h, "approve"));
+    await shownButton(h, "approve");
     expect(h.panel()).toContain(description);
     await h.press(button(h, "discard") ?? "");
     await create;
@@ -82,7 +83,7 @@ describe("changes need the user's word", () => {
       title,
       description: `${"changed line\n".repeat(900)}The last line.`,
     });
-    await until(() => button(h, "approve"));
+    await shownButton(h, "approve");
     expect(h.panel()).toContain(title);
     expect(h.panelNodes("diff")[0]?.text).toContain("+The last line.");
     await h.press(button(h, "discard") ?? "");
@@ -125,7 +126,7 @@ describe("changes need the user's word", () => {
       labels: ["ui"],
       description: "The header jumps on scroll.\nFixed in the layout.",
     }) as Promise<unknown> as Promise<Outcome>;
-    await until(() => button(h, "approve"));
+    await shownButton(h, "approve");
     expect(h.panel()).toContain("Approve: Update ENG-1");
     expect(h.panel()).toContain("State: In Progress → Done");
     expect(h.panel()).toContain("Priority: high → low");
@@ -285,9 +286,9 @@ describe("a card too large for a plugin frame", () => {
   it("shows large cards that wait together one after the other", async () => {
     const h = start();
     const calls = [comment(h, "a".repeat(30_000)), comment(h, "b".repeat(30_000))];
-    await until(() => (h.panelIds().includes("more-waiting") ? true : undefined));
+    await eventually(() => expect(h.panelIds()).toContain("more-waiting"));
     await h.press(button(h, "discard") ?? "");
-    await h.press(await until(() => button(h, "discard")));
+    await h.press(await shownButton(h, "discard"));
     expect((await Promise.all(calls)).map((outcome) => outcome.status)).toEqual([
       "discarded",
       "discarded",

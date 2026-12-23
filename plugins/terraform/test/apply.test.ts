@@ -1,7 +1,15 @@
-import { appendFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  appendFileSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { app, cleanup, project, until } from "./helpers.ts";
+import { app, cleanup, project } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(cleanup);
 
@@ -32,7 +40,9 @@ it("applies the saved plan file as a job whose output streams to the Jobs tray, 
   expect(box.applies()).toEqual([
     `ws=default|dir=infra|cli=||apply|-input=false|-no-color|-lock-timeout=10s|${join(box.data, "plans", `${digest}.tfplan`)}|`,
   ]);
-  await until(() => !readdirSync(join(box.data, "plans")).includes(`${digest}.tfplan`));
+  await eventually(() =>
+    expect(!readdirSync(join(box.data, "plans")).includes(`${digest}.tfplan`)).toBe(true),
+  );
   const again = await on.call("tf.apply", { digest });
   expect(again.refused).toBe(true);
   expect(box.applies()).toHaveLength(1);
@@ -144,7 +154,9 @@ it("an apply that outlasts the host's deadline keeps running as a job: one at a 
   expect(second.text).toContain("already running");
   expect(box.applies()).toHaveLength(1);
   expect(on.jobs.stop(result.job)).toBe(true);
-  await until(() => on.reports.some((report) => report.status === "cancelled"));
+  await eventually(() =>
+    expect(on.reports.some((report) => report.status === "cancelled")).toBe(true),
+  );
   rmSync(join(box.root, "infra", "SLOW"));
   const third = await on.call("tf.apply", { digest });
   expect(third.status).not.toBe("refused");
@@ -157,11 +169,13 @@ it("cancelling the call stops waiting but not the apply", async () => {
   writeFileSync(join(box.root, "infra", "SLOW"), "");
   const stop = new AbortController();
   const pending = on.call("tf.apply", { digest }, stop.signal);
-  await until(() => box.applies().length === 1);
+  // Stop once the slow process is up: a shell still starting it could miss the interrupt.
+  await eventually(() => expect(existsSync(join(box.root, "infra", "ready"))).toBe(true));
+  expect(box.applies()).toHaveLength(1);
   stop.abort();
   const result = await pending;
   expect(result.status).toBe("running");
   expect(on.jobs.running()).toBe(1);
   on.jobs.stop(result.job);
-  await until(() => on.jobs.running() === 0);
+  await eventually(() => expect(on.jobs.running() === 0).toBe(true));
 });

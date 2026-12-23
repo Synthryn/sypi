@@ -5,6 +5,7 @@ import type * as Timers from "node:timers/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { app, cleanup, fixture } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 vi.mock("node:timers/promises", async (original) => {
   const real = await original<typeof Timers>();
@@ -271,7 +272,7 @@ describe("the request log", () => {
     const box = await started();
     await box.call("/v1/pets");
     expect(box.effects[0]).toMatchObject({ kind: "job.register", stoppable: true });
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(box.jobs.map((job) => job.append ?? "").join("")).toContain("GET /v1/pets 200"),
     );
   });
@@ -281,7 +282,7 @@ describe("the request log", () => {
     const jobId = String(box.effects[0]?.["jobId"]);
     const url = box.consumer.server.url;
     box.consumer.stopFromHost(jobId);
-    await vi.waitFor(() => expect(fetch(`${url}/v1/pets`)).rejects.toThrow("fetch failed"));
+    await eventually(() => expect(fetch(`${url}/v1/pets`)).rejects.toThrow("fetch failed"));
     expect(box.jobs.at(-1)).toMatchObject({ status: "cancelled" });
   });
 });

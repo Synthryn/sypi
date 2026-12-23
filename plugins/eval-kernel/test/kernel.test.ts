@@ -1,9 +1,11 @@
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { DEFAULTS } from "../src/config.ts";
 import { Kernel, type Language, type RunOptions } from "../src/kernel.ts";
 import { launchFor } from "../src/launch.ts";
 import { alive, PYTHON_PLOT, scratch } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const cwd = scratch("kernel");
 afterAll(() => rmSync(cwd, { recursive: true, force: true }));
@@ -104,7 +106,22 @@ describe.each([
   });
 
   it.skipIf(skip)("stops a runaway cell at the limit and starts a fresh kernel after", async () => {
-    const timed = await cell(spin, { timeoutMs: 600 });
+    // The limit runs out only once the cell is running, however slowly it started.
+    const marker = join(cwd, `spinning-${language}`);
+    const mark =
+      language === "python"
+        ? `open(${JSON.stringify(marker)}, "w").close()`
+        : `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "")`;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let running: ReturnType<typeof cell>;
+    try {
+      running = cell(`${mark}\n${spin}`, { timeoutMs: 600 });
+      await eventually(() => expect(existsSync(marker)).toBe(true));
+      vi.advanceTimersByTime(600);
+    } finally {
+      vi.useRealTimers();
+    }
+    const timed = await running;
     expect(timed.timedOut).toBe(true);
     expect(timed.ok).toBe(false);
     // Python is interrupted and keeps its state; node cannot be, so it restarts.
@@ -120,7 +137,7 @@ describe.each([
     const pid = kernel.status().pid ?? 0;
     expect(await kernel.stop()).toBe(true);
     expect(kernel.status().state).toBe("off");
-    await vi.waitFor(() => expect(alive(pid)).toBe(false));
+    await eventually(() => expect(alive(pid)).toBe(false));
     const fresh = await cell(language === "python" ? "'gone' in globals()" : "typeof gone");
     expect(fresh.restartedBecause).toBeUndefined();
     expect(fresh.displays).toEqual([
@@ -151,11 +168,11 @@ describe.each([
   it.skipIf(skip)("cancelling stops the kernel", async () => {
     const controller = new AbortController();
     const running = cell(spin, { signal: controller.signal, timeoutMs: 20000 });
-    await vi.waitFor(() => expect(kernel.status().state).toBe("busy"));
+    await eventually(() => expect(kernel.status().state).toBe("busy"));
     const pid = kernel.status().pid ?? 0;
     controller.abort();
     expect(await running).toMatchObject({ killed: true, ok: false });
-    await vi.waitFor(() => expect(alive(pid)).toBe(false));
+    await eventually(() => expect(alive(pid)).toBe(false));
   });
 
   it.skipIf(skip)("stops a kernel nobody used for the idle time", async () => {
@@ -167,7 +184,7 @@ describe.each([
     } finally {
       vi.useRealTimers();
     }
-    await vi.waitFor(() => expect(kernel.status().state).toBe("off"));
+    await eventually(() => expect(kernel.status().state).toBe("off"));
     expect((await cell("1")).restartedBecause).toContain("idle");
   });
 });

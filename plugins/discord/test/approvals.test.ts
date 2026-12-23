@@ -10,8 +10,8 @@ import {
   press,
   refused,
   startRig,
-  until,
 } from "./rig.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 describe("approvals from Discord", () => {
   it("posts Approve and Deny buttons, and a press from the approver settles the approval once", async () => {
@@ -24,16 +24,18 @@ describe("approvals from Discord", () => {
     const id = buttons[0]?.custom_id ?? "";
     expect(id).toMatch(/^sypi_approve:a1:/u);
     press(r, "222", id);
-    await until(() => refused(r) === 1, "the refusal");
+    await eventually(() => expect(refused(r) === 1).toBe(true));
     expect(r.decisions).toEqual([]);
     press(r, "111", id);
-    await until(() => r.decisions.length === 1, "the decision");
+    await eventually(() => expect(r.decisions.length === 1).toBe(true));
     expect(r.decisions).toEqual([["a1", "approve"]]);
     // Discord is told the press arrived.
-    await until(() => r.h.calls("POST /interactions/i1/tok/callback").length >= 1, "the ack");
+    await eventually(() =>
+      expect(r.h.calls("POST /interactions/i1/tok/callback").length >= 1).toBe(true),
+    );
     expect(r.h.calls("POST /interactions/i1/tok/callback")[0]?.body).toEqual({ type: 6 });
     press(r, "111", id);
-    await until(() => refused(r) === 2, "the replay refusal");
+    await eventually(() => expect(refused(r) === 2).toBe(true));
     expect(r.decisions).toHaveLength(1);
     r.finish?.();
   });
@@ -47,7 +49,7 @@ describe("approvals from Discord", () => {
     press(r, "111", "other_button:a1:guess");
     press(r, "111", "sypi_approve");
     r.server.push(dispatch("INTERACTION_CREATE", { type: 2, id: "i1", token: "tok" }));
-    await until(() => refused(r) === 1, "the refusal");
+    await eventually(() => expect(refused(r) === 1).toBe(true));
     expect(r.decisions).toEqual([]);
     r.finish?.();
   });
@@ -57,9 +59,9 @@ describe("approvals from Discord", () => {
     await connect(r);
     r.hold = true;
     r.server.push(mention("111", "write the file", { id: "m-ask" }));
-    await until(() => r.delivered.length >= 1, "the delivery");
+    await eventually(() => expect(r.delivered.length >= 1).toBe(true));
     r.hub.offerApproval({ submissionId: "s1", approvalId: "a1", summary: "create notes.md" });
-    await until(() => posts(r, ROOM).length >= 1, "the offer");
+    await eventually(() => expect(posts(r, ROOM).length >= 1).toBe(true));
     const nonce = /approve (\S+)`/u.exec(String(posts(r, ROOM)[0]?.body["content"]))?.[1] ?? "";
     expect(nonce).not.toBe("");
     // Another channel's message with the code settles nothing.
@@ -67,10 +69,10 @@ describe("approvals from Discord", () => {
       mention("111", `approve ${nonce}`, { id: "m-else", channel_id: "400000000000000077" }),
     );
     // Delivered as an ordinary message: the hub handled it and took it for no answer.
-    await until(() => r.delivered.length === 2, "the other channel's message");
+    await eventually(() => expect(r.delivered.length === 2).toBe(true));
     expect(r.decisions).toEqual([]);
     r.server.push(mention("111", `approve ${nonce}`, { id: "m-reply", type: 19 }));
-    await until(() => r.decisions.length === 1, "the decision");
+    await eventually(() => expect(r.decisions.length === 1).toBe(true));
     expect(r.decisions).toEqual([["a1", "approve"]]);
     r.finish?.();
   });
@@ -81,10 +83,12 @@ describe("approvals from Discord", () => {
     const card = await offer(r, "create notes.md");
     const id = card.components?.[0]?.components[0]?.custom_id ?? "";
     press(r, "222", id);
-    await until(() => refused(r) === 1, "the refusal");
+    await eventually(() => expect(refused(r) === 1).toBe(true));
     // The approver's later press is marked; a mark for the first one would have come before it.
     press(r, "111", id);
-    await until(() => r.h.calls("POST /interactions/i1/tok/callback").length >= 1, "the ack");
+    await eventually(() =>
+      expect(r.h.calls("POST /interactions/i1/tok/callback").length >= 1).toBe(true),
+    );
     expect(r.h.calls("POST /interactions/i1/tok/callback")).toHaveLength(1);
     r.finish?.();
   });
@@ -107,7 +111,7 @@ describe("approvals from Discord", () => {
     const id = card.components?.[0]?.components[0]?.custom_id ?? "";
     press(r, "111", id, { channel: "400000000000000077" });
     press(r, "111", id, { reference: "m-9" });
-    await until(() => refused(r) === 2, "both refusals");
+    await eventually(() => expect(refused(r) === 2).toBe(true));
     expect(r.decisions).toEqual([]);
     r.finish?.();
   });
@@ -119,9 +123,9 @@ describe("approvals from Discord", () => {
     const nonce = /approve (\S+)`/u.exec(card.content)?.[1] ?? "";
     expect(nonce).not.toBe("");
     r.server.push(dm("222", `approve ${nonce}`));
-    await until(() => refused(r) === 1, "the refusal of a user who is not an approver");
+    await eventually(() => expect(refused(r) === 1).toBe(true));
     r.server.push(dm("111", `approve ${nonce}`, { id: "m-again" }));
-    await until(() => r.decisions.length === 1, "the decision");
+    await eventually(() => expect(r.decisions.length === 1).toBe(true));
     expect(r.decisions).toEqual([["a1", "approve"]]);
     r.finish?.();
   });

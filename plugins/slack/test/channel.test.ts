@@ -9,6 +9,7 @@ import { CHANNEL, SlackChannel, type ToHost } from "../src/channel.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { createHarness, ENDPOINT, SETTINGS, type Harness } from "./harness.ts";
 import { fakeSocketMode, type FakeSocketMode } from "./socket-server.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const SOCKET = { destinationId: "slack-socket", destinationRevision: "r1" };
 const instance = {
@@ -117,19 +118,16 @@ async function startRig(
   rigs.push(full);
   return full;
 }
-/** `_what` names the wait for the reader; the test timeout is the hang guard. */
-const until = async (check: () => boolean, _what: string) => {
-  while (!check()) await new Promise((resolve) => setTimeout(resolve, 10));
-};
 // The ack reaches the fake socket on its own path, so it can land after the reply post.
 const acked = (r: Rig, envelope: string) =>
-  until(
-    () => JSON.stringify(r.server.received).includes(JSON.stringify({ envelope_id: envelope })),
-    "the ack",
+  eventually(() =>
+    expect(
+      JSON.stringify(r.server.received).includes(JSON.stringify({ envelope_id: envelope })),
+    ).toBe(true),
   );
 const connect = async (r: Rig) => {
   r.hub.attach(instance);
-  await until(() => r.records.some((entry) => entry.event === "connected"), "the link");
+  await eventually(() => expect(r.records.some((entry) => entry.event === "connected")).toBe(true));
 };
 const dm = (user: string, text: string, over: Record<string, unknown> = {}) => ({
   type: "events_api",
@@ -196,7 +194,7 @@ describe("messages in", () => {
     await connect(r);
     r.answer = "tests pass & <ok>";
     r.server.push(dm("U1", "run the tests"));
-    await until(() => posts(r).length === 1, "the reply");
+    await eventually(() => expect(posts(r).length === 1).toBe(true));
     await acked(r, "e-run the tests");
     expect(r.server.received).toContainEqual({ envelope_id: "e-run the tests" });
     expect(r.delivered).toEqual(["[via Slack from U1]\nrun the tests"]);
@@ -224,7 +222,7 @@ describe("messages in", () => {
         },
       },
     });
-    await until(() => posts(r).length === 1, "the reply");
+    await eventually(() => expect(posts(r).length === 1).toBe(true));
     expect(r.delivered).toEqual(["[via Slack from U2]\nbuild it"]);
     expect(posts(r)[0]?.params).toMatchObject({ channel: "C9", thread_ts: "5.000002" });
   });
@@ -233,7 +231,7 @@ describe("messages in", () => {
     const r = await startRig();
     await connect(r);
     r.server.push(dm("U9", "do something"));
-    await until(() => r.records.some((entry) => entry.event === "dropped"), "the drop");
+    await eventually(() => expect(r.records.some((entry) => entry.event === "dropped")).toBe(true));
     await acked(r, "e-do something");
     expect(r.server.received).toContainEqual({ envelope_id: "e-do something" });
     expect(r.delivered).toEqual([]);
@@ -256,7 +254,7 @@ describe("messages in", () => {
     r.server.push(dm("U1", "once"));
     // Frames are handled in order: once the last one is delivered, every earlier one was dropped or deduplicated.
     r.server.push(dm("U1", "last"));
-    await until(() => r.delivered.length >= 2, "the last delivery");
+    await eventually(() => expect(r.delivered.length >= 2).toBe(true));
     expect(r.delivered).toEqual(["[via Slack from U1]\nonce", "[via Slack from U1]\nlast"]);
   });
 
@@ -272,7 +270,7 @@ describe("messages in", () => {
     const r = await startRig();
     await connect(r);
     r.server.hangUp();
-    await until(() => r.records.some((entry) => entry.event === "closed"), "the close");
+    await eventually(() => expect(r.records.some((entry) => entry.event === "closed")).toBe(true));
     expect(r.records.at(-1)).toMatchObject({ event: "closed", channel: "slack" });
     expect(r.errors).toEqual([]);
   });
@@ -284,11 +282,11 @@ describe("approvals from Slack", () => {
     await connect(r);
     r.hold = true;
     r.server.push(dm("U1", "write the file"));
-    await until(() => r.delivered.length === 1, "the delivery");
+    await eventually(() => expect(r.delivered.length === 1).toBe(true));
     expect(
       r.hub.offerApproval({ submissionId: "s1", approvalId: "a1", summary: "create notes.md" }),
     ).toBe(true);
-    await until(() => posts(r).length === 1, "the offer");
+    await eventually(() => expect(posts(r).length === 1).toBe(true));
     const blocks = JSON.parse(posts(r)[0]?.params["blocks"] ?? "[]") as {
       type: string;
       text?: { text: string };
@@ -304,16 +302,19 @@ describe("approvals from Slack", () => {
     expect(JSON.parse(value)).toEqual(["a1", expect.any(String)]);
     // Not the approver: refused, nothing decided.
     press(r, "U2", "sypi_approve", value);
-    await until(() => r.records.some((entry) => entry.event === "approval-refused"), "the refusal");
+    await eventually(() =>
+      expect(r.records.some((entry) => entry.event === "approval-refused")).toBe(true),
+    );
     expect(r.decisions).toEqual([]);
     press(r, "U1", "sypi_approve", value);
-    await until(() => r.decisions.length === 1, "the decision");
+    await eventually(() => expect(r.decisions.length === 1).toBe(true));
     expect(r.decisions).toEqual([["a1", "approve"]]);
     // The same button again: the code is spent.
     press(r, "U1", "sypi_approve", value);
-    await until(
-      () => r.records.filter((entry) => entry.event === "approval-refused").length === 2,
-      "the replay refusal",
+    await eventually(() =>
+      expect(r.records.filter((entry) => entry.event === "approval-refused").length === 2).toBe(
+        true,
+      ),
     );
     expect(r.decisions).toHaveLength(1);
     expect(r.records.filter((entry) => entry.event === "approval-answered")).toHaveLength(1);
@@ -326,7 +327,9 @@ describe("approvals from Slack", () => {
     press(r, "U1", "sypi_approve", "not json");
     press(r, "U1", "sypi_approve", JSON.stringify(["a1", "guess"]));
     press(r, "U1", "other_button", JSON.stringify(["a1", "guess"]));
-    await until(() => r.records.some((entry) => entry.event === "approval-refused"), "the refusal");
+    await eventually(() =>
+      expect(r.records.some((entry) => entry.event === "approval-refused")).toBe(true),
+    );
     expect(r.decisions).toEqual([]);
   });
 
@@ -335,18 +338,19 @@ describe("approvals from Slack", () => {
     await connect(r);
     r.hold = true;
     r.server.push(dm("U1", "write the file"));
-    await until(() => r.delivered.length === 1, "the delivery");
+    await eventually(() => expect(r.delivered.length === 1).toBe(true));
     r.hub.offerApproval({ submissionId: "s1", approvalId: "a1", summary: "create notes.md" });
-    await until(() => posts(r).length === 1, "the offer");
+    await eventually(() => expect(posts(r).length === 1).toBe(true));
     const blocks = JSON.parse(posts(r)[0]?.params["blocks"] ?? "[]") as {
       elements?: { value: string }[];
     }[];
     const value = blocks[1]?.elements?.[0]?.value ?? "";
     press(r, "U1", "sypi_approve", value, { channel: "C-other" });
     press(r, "U1", "sypi_approve", value, { thread: "9.9" });
-    await until(
-      () => r.records.filter((entry) => entry.event === "approval-refused").length === 2,
-      "both refusals",
+    await eventually(() =>
+      expect(r.records.filter((entry) => entry.event === "approval-refused").length === 2).toBe(
+        true,
+      ),
     );
     expect(r.decisions).toEqual([]);
     r.finish?.();
@@ -357,19 +361,19 @@ describe("approvals from Slack", () => {
     await connect(r);
     r.hold = true;
     r.server.push(dm("U1", "go"));
-    await until(() => r.delivered.length === 1, "the delivery");
+    await eventually(() => expect(r.delivered.length === 1).toBe(true));
     r.hub.offerApproval({
       submissionId: "s1",
       approvalId: "a1",
       summary: "Run <!channel> <http://x|y>",
     });
-    await until(() => posts(r).length === 1, "the offer");
+    await eventually(() => expect(posts(r).length === 1).toBe(true));
     expect(posts(r)[0]?.params["text"]).toBe(
       "Approval needed: Run &lt;!channel&gt; &lt;http://x|y&gt;",
     );
     const long = "&".repeat(900);
     r.hub.offerApproval({ submissionId: "s1", approvalId: "a2", summary: long });
-    await until(() => posts(r).length === 2, "the long offer");
+    await eventually(() => expect(posts(r).length === 2).toBe(true));
     const blocks = JSON.parse(posts(r)[1]?.params["blocks"] ?? "[]") as {
       text?: { text: string };
     }[];
@@ -387,7 +391,7 @@ describe("oversized messages", () => {
     // 3000 CJK characters are 9000 bytes; the surrogate pair straddles the byte limit.
     const body = `${"世".repeat(2730)}\u{1f600}${"世".repeat(300)}\ud83d`;
     r.server.push(dm("U1", body));
-    await until(() => r.delivered.length === 1, "the delivery");
+    await eventually(() => expect(r.delivered.length === 1).toBe(true));
     const text = r.delivered[0]?.replace(/^\[via Slack from U1\]\n/u, "") ?? "";
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(8192);
     expect(text.isWellFormed()).toBe(true);

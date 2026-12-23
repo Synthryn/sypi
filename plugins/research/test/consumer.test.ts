@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FOLLOW_UP, PLAN, RESEARCH, SUMMARY } from "../src/prompts.ts";
-import { app, cleanup, until, WEB, type App, type Child } from "./helpers.ts";
+import { app, cleanup, WEB, type App, type Child } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(() => {
   cleanup();
@@ -79,7 +80,9 @@ describe("research.report", () => {
             : never(),
       );
       const call = run.call({ question: "Q?" });
-      await until(() => run.children.length >= 3 && run.buttons().includes("stop"));
+      await eventually(() =>
+        expect(run.children.length >= 3 && run.buttons().includes("stop")).toBe(true),
+      );
       await stop(run);
       return { run, result: await call };
     };
@@ -94,7 +97,7 @@ describe("research.report", () => {
   it("refuses a second research in the same session while one runs", async () => {
     const run = app(({ task }) => (task.startsWith(PLAN) ? never() : reply({ role: "", task })));
     const first = run.call({ question: "One?" });
-    await until(() => run.children.length >= 1);
+    await eventually(() => expect(run.children.length >= 1).toBe(true));
     const second = await run.call({ question: "Two?" }, 60000, undefined, "run-2");
     expect(second.text).toContain("already running");
     run.consumer.stopFromHost("research-1");
@@ -313,7 +316,7 @@ describe("/research", () => {
   it("does not start a second research while one runs, and cancel stops the running one", async () => {
     const run = app(({ task }) => (task.startsWith(PLAN) ? never() : reply({ role: "", task })));
     const first = run.call({ question: "One?" });
-    await until(() => run.children.length >= 1);
+    await eventually(() => expect(run.children.length >= 1).toBe(true));
     expect(await run.command("Two?")).toEqual({ status: "shown" });
     expect(handoffs(run)).toEqual([]);
     expect(run.texts().join("\n")).toContain("already running");

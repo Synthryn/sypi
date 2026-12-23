@@ -1,5 +1,4 @@
-import { setTimeout as delay } from "node:timers/promises";
-import { afterEach } from "vitest";
+import { afterEach, expect } from "vitest";
 import {
   ChannelHub,
   openWebSocket,
@@ -12,6 +11,7 @@ import manifest from "../sypi-plugin.json" with { type: "json" };
 import { fakeGateway, type FakeGateway } from "./gateway-server.ts";
 import { createHarness, SETTINGS, type Harness } from "./harness.ts";
 import { POSTED } from "./fixtures.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 export const BOT = "900000000000000001";
 export const DM = "400000000000000001";
@@ -121,13 +121,6 @@ export async function startRig(
   rigs.push(full);
   return full;
 }
-export const until = async (check: () => boolean, what: string) => {
-  for (let i = 0; i < 300; i++) {
-    if (check()) return;
-    await delay(10);
-  }
-  throw new Error(`timed out waiting for ${what}`);
-};
 export const ready = (seq = 1) => ({
   op: 0,
   t: "READY",
@@ -136,7 +129,9 @@ export const ready = (seq = 1) => ({
 });
 export const connect = async (r: Rig) => {
   r.hub.attach(instance);
-  await until(() => r.server.received.some((f) => (f as { op: number }).op === 2), "identify");
+  await eventually(() =>
+    expect(r.server.received.some((f) => (f as { op: number }).op === 2)).toBe(true),
+  );
   r.server.push(ready());
 };
 let serial = 0;
@@ -189,9 +184,9 @@ export const refused = (r: Rig) => r.records.filter((e) => e.event === "approval
 export const offer = async (r: Rig, summary: string, approvalId = "a1") => {
   r.hold = true;
   r.server.push(dm("111", "write the file", { id: `m-${approvalId}` }));
-  await until(() => r.delivered.length >= 1, "the delivery");
+  await eventually(() => expect(r.delivered.length >= 1).toBe(true));
   r.hub.offerApproval({ submissionId: "s1", approvalId, summary });
-  await until(() => posts(r).length >= 1, "the offer");
+  await eventually(() => expect(posts(r).length >= 1).toBe(true));
   return posts(r).at(-1)?.body as {
     content: string;
     components?: { components: { custom_id: string; label: string }[] }[];

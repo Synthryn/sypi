@@ -3,6 +3,7 @@ import { MR } from "./fixtures.ts";
 import manifest from "../sypi-plugin.json" with { type: "json" };
 import { createHarness, P, SETTINGS } from "./harness.ts";
 import { misfits } from "./schema.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 const tool = (id: string) => {
   const found = manifest.tools.find((entry) => entry.contributionId === id);
@@ -42,12 +43,12 @@ describe("the host checks a tool's input and output against the manifest's schem
     const input = { kind: "merge_request", ...mine, number: 12, body: "x".repeat(7000) };
     for (const press of ["discard", "approve"]) {
       const call = h.invoke("gitlab_comment", input);
-      let id: string | undefined;
-      for (let tries = 0; tries < 100 && id === undefined; tries++) {
-        id = h.panelIds().find((entry) => entry.startsWith(`${press}-`));
-        if (id === undefined) await new Promise((resolve) => setTimeout(resolve, 5));
-      }
-      await h.press(id ?? "");
+      const id = await eventually(() => {
+        const found = h.panelIds().find((entry) => entry.startsWith(`${press}-`));
+        if (found === undefined) throw new Error(`no ${press} button`);
+        return found;
+      });
+      await h.press(id);
       expect(misfits(schema, await call)).toEqual([]);
     }
     expect(misfits(schema, await h.invoke("gitlab_comment", input, 3010))).toEqual([]);
