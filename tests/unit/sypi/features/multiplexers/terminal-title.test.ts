@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { eventually } from "../eventually.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 import type { SytuiTerminalTitle } from "@synthryn/sytui";
 import type { SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";

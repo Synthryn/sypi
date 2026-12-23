@@ -32,31 +32,27 @@ describe("sypi --acp: files the agent writes", () => {
     await e.close();
   }, 60_000);
 
-  it("leaves the editor alone without the capability, with a buffer of its own, or when turned off", async () => {
-    const runtime = await start({ files: true });
-    const noWrite = await editor(runtime, { fs: missing, write: true, permission: allow });
-    await init(noWrite, true, false);
-    await prompt(noWrite, await newSession(noWrite));
-    expect(existsSync(join(noWrite.workspace(), "made.txt"))).toBe(true);
-    expect(noWrite.writes).toEqual([]);
-    await noWrite.close();
-
-    const unsaved = await editor(await start({ files: true }), {
-      fs: () => "UNSAVED EDITS",
-      write: true,
-      permission: allow,
-    });
-    await init(unsaved, true, true);
-    await prompt(unsaved, await newSession(unsaved));
-    expect(unsaved.writes).toEqual([]);
-    await unsaved.close();
-
-    const noRead = await editor(await start({ files: true }), { write: true, permission: allow });
-    await init(noRead, false, true);
-    await prompt(noRead, await newSession(noRead));
-    expect(noRead.writes).toEqual([]);
-    await noRead.close();
-  }, 90_000);
+  it.each([
+    { when: "without the write capability", fs: missing, read: true, write: false },
+    { when: "with a buffer of its own", fs: () => "UNSAVED EDITS", read: true, write: true },
+    { when: "with reading turned off", fs: undefined, read: false, write: true },
+  ])(
+    "leaves the editor alone $when",
+    async ({ fs, read, write }) => {
+      const runtime = await start({ files: true });
+      const e = await editor(runtime, {
+        ...(fs === undefined ? {} : { fs }),
+        write: true,
+        permission: allow,
+      });
+      await init(e, read, write);
+      await prompt(e, await newSession(e));
+      expect(existsSync(join(e.workspace(), "made.txt"))).toBe(true);
+      expect(e.writes).toEqual([]);
+      await e.close();
+    },
+    60_000,
+  );
 });
 
 const changed = async (buffer: string) => {
@@ -118,9 +114,13 @@ describe("sypi --acp: questions the agent asks", () => {
     await e.close();
   }, 60_000);
 
-  it("skips a question the editor dismisses or skips", async () => {
-    const runtime = await start();
-    for (const choose of [() => undefined, () => "Skip"]) {
+  it.each([
+    { answer: "dismisses", choose: () => undefined },
+    { answer: "skips", choose: () => "Skip" },
+  ])(
+    "skips a question the editor $answer",
+    async ({ choose }) => {
+      const runtime = await start();
       const e = await editor(runtime, { permission: asked(choose) });
       await init(e);
       expect(
@@ -134,8 +134,9 @@ describe("sypi --acp: questions the agent asks", () => {
       expect(result).not.toContain("teal");
       expect(result).toMatch(/skip/iu);
       await e.close();
-    }
-  }, 90_000);
+    },
+    60_000,
+  );
 
   it("asks about each option of a multiple-choice question", async () => {
     const runtime = await start();

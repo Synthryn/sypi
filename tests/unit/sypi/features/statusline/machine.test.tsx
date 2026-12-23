@@ -11,6 +11,7 @@ import {
   type Git,
   type Sources,
 } from "../../../../../apps/sypi/src/features/statusline/sources.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 type Mounted = Awaited<ReturnType<typeof mountFeature>>;
 let mounted: Mounted | undefined;
@@ -114,12 +115,12 @@ describe("git segment", () => {
       },
     });
     const t = await mount(fake, { statusline: { left: "git", right: "" } });
-    await vi.waitFor(() => expect(t.view.frame()).toContain("feat/x \u00b13 \u21911 \u21932"));
+    await eventually(() => expect(t.view.frame()).toContain("feat/x \u00b13 \u21911 \u21932"));
     t.config.set(configWith({ statusline: { left: "runtime", right: "" } }));
     await t.settle();
     fake.state.git = null;
     t.config.set(configWith({ statusline: { left: "git", right: "" } }));
-    await vi.waitFor(() => expect(fake.calls.git).toBe(2));
+    await eventually(() => expect(fake.calls.git).toBe(2));
     await flush(t);
     expect(t.view.frame()).not.toContain("feat/x");
   });
@@ -153,7 +154,7 @@ describe("git segment", () => {
     expect(t.view.frame()).not.toContain("\u2026");
     expect(t.view.frame()).not.toContain("slow");
     release?.();
-    await vi.waitFor(() => expect(t.view.frame()).toContain("slow"));
+    await eventually(() => expect(t.view.frame()).toContain("slow"));
     expect(t.view.frame()).not.toContain("\u2026");
   });
 
@@ -198,7 +199,7 @@ describe("git segment", () => {
       },
     });
     const t = await mount(fake, { statusline: { left: "git", right: "" } });
-    await vi.waitFor(() => expect(fake.calls.git).toBe(1));
+    await eventually(() => expect(fake.calls.git).toBe(1));
     fake.state.git = {
       branch: "main",
       dirty: 2,
@@ -215,10 +216,10 @@ describe("git segment", () => {
       { sessionId: "a", seq: 2, type: "run.started", runId: "r1" },
       { sessionId: "a", seq: 3, type: "run.finished", runId: "r1", status: "done" },
     );
-    await vi.waitFor(() => expect(fake.calls.git).toBe(2));
-    await vi.waitFor(() => expect(t.view.frame()).toContain("\u00b12"));
+    await eventually(() => expect(fake.calls.git).toBe(2));
+    await eventually(() => expect(t.view.frame()).toContain("\u00b12"));
     t.app.set((s) => ({ ...s, runtime: { profile: "Default", workspace: "/other" } }));
-    await vi.waitFor(() => expect(fake.calls.git).toBe(3));
+    await eventually(() => expect(fake.calls.git).toBe(3));
     expect(timers.armed).toHaveLength(0);
   });
 });
@@ -231,14 +232,14 @@ describe("cost segment", () => {
       { statusline: { left: "cost", right: "" } },
       async () => totals,
     );
-    await vi.waitFor(() => expect(t.view.frame()).toContain("$0.42"));
+    await eventually(() => expect(t.view.frame()).toContain("$0.42"));
     totals = usageOf(40_000, 6_000, 12.34);
     t.emit(
       { sessionId: "a", seq: 1, type: "session.opened", title: "t" },
       { sessionId: "a", seq: 2, type: "run.started", runId: "r1" },
       { sessionId: "a", seq: 3, type: "run.finished", runId: "r1", status: "done" },
     );
-    await vi.waitFor(() => expect(t.view.frame()).toContain("$12.3"));
+    await eventually(() => expect(t.view.frame()).toContain("$12.3"));
   });
 
   it("shows tokens alone when no provider reported dollars, and hides with nothing to total", async () => {
@@ -248,14 +249,14 @@ describe("cost segment", () => {
       { statusline: { left: "cost", right: "" } },
       async () => totals,
     );
-    await vi.waitFor(() => expect(t.view.frame()).toContain("1.5k tok"));
+    await eventually(() => expect(t.view.frame()).toContain("1.5k tok"));
     totals = usageOf(0, 0, null);
     t.emit(
       { sessionId: "a", seq: 1, type: "session.opened", title: "t" },
       { sessionId: "a", seq: 2, type: "run.started", runId: "r1" },
       { sessionId: "a", seq: 3, type: "run.finished", runId: "r1", status: "done" },
     );
-    await vi.waitFor(() => expect(t.view.frame()).not.toContain("tok"));
+    await eventually(() => expect(t.view.frame()).not.toContain("tok"));
   });
 
   it("does not ask the runtime while hidden", async () => {
@@ -280,7 +281,7 @@ describe("load and battery segments", () => {
     const timers = watchMinuteTimers();
     const fake = machine({ battery: { percent: 15, charging: false } });
     const t = await mount(fake, { statusline: { left: "load,battery", right: "" } });
-    await vi.waitFor(() => expect(t.view.frame()).toContain("load 0.52"));
+    await eventually(() => expect(t.view.frame()).toContain("load 0.52"));
     expect(t.view.frame()).toContain("bat 15%");
     expect(fake.calls).toMatchObject({ battery: 1, load: 1 });
     // The one shared minute timer is what refreshes both.
@@ -288,7 +289,7 @@ describe("load and battery segments", () => {
     fake.state.battery = { percent: 14, charging: false };
     vi.setSystemTime(new Date(2026, 10, 29, 12, 1, 0));
     timers.armed[0]?.();
-    await vi.waitFor(() => expect(t.view.frame()).toContain("bat 14%"));
+    await eventually(() => expect(t.view.frame()).toContain("bat 14%"));
     expect(fake.calls).toMatchObject({ battery: 2, load: 2 });
   });
 
@@ -297,7 +298,7 @@ describe("load and battery segments", () => {
     const timers = watchMinuteTimers();
     const fake = machine({ battery: null });
     const t = await mount(fake, { statusline: { left: "battery", right: "" } });
-    await vi.waitFor(() => expect(fake.calls.battery).toBe(1));
+    await eventually(() => expect(fake.calls.battery).toBe(1));
     await flush(t);
     expect(t.view.frame()).not.toContain("bat");
     expect(timers.armed).toHaveLength(0);
@@ -316,7 +317,7 @@ describe("load and battery segments", () => {
   it("colour a low discharging battery and a charging one apart", async () => {
     const fake = machine({ battery: { percent: 80, charging: true } });
     const t = await mount(fake, { statusline: { left: "battery", right: "" } });
-    await vi.waitFor(() => expect(t.view.frame()).toContain("\u26a180%"));
+    await eventually(() => expect(t.view.frame()).toContain("\u26a180%"));
   });
 });
 
@@ -324,14 +325,14 @@ describe("tool versions segment", () => {
   it("reads once for the workspace and shows what it uses; hidden when it uses none", async () => {
     const fake = machine({ versions: { node: "22.23.2", py: "3.12.1" } });
     const t = await mount(fake, { statusline: { left: "versions", right: "" } });
-    await vi.waitFor(() => expect(t.view.frame()).toContain("node 22.23.2 py 3.12.1"));
+    await eventually(() => expect(t.view.frame()).toContain("node 22.23.2 py 3.12.1"));
     await flush(t);
     expect(fake.calls.versions).toBe(1);
 
     const none = machine();
     await t.view.unmount();
     const bare = await mount(none, { statusline: { left: "versions,runtime", right: "" } });
-    await vi.waitFor(() => expect(none.calls.versions).toBe(1));
+    await eventually(() => expect(none.calls.versions).toBe(1));
     await flush(bare);
     expect(bare.view.frame()).not.toContain("node");
   });

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createEffortOnce } from "../../../../../apps/sypi/src/features/effort/once.ts";
 import { createPromptsFeature } from "../../../../../apps/sypi/src/features/prompts/index.tsx";
 import { parseTemplate } from "../../../../../apps/sypi/src/features/prompts/templates.ts";
@@ -10,6 +10,7 @@ import type { ModelEntry, ModelsSource } from "../../../../../apps/sypi/src/runt
 import type { ClientStore } from "../../../../../apps/sypi/src/state/client-store.ts";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { mountFeature } from "../testing.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const entry = (key: string, efforts: string[]): ModelEntry => ({
   key,
@@ -119,11 +120,9 @@ async function mount(files: { global?: Record<string, string>; project?: Record<
     await m.view.unmount();
     rmSync(root, { recursive: true, force: true });
   });
-  await vi.waitFor(() => expect(m.actions.list().length).toBeGreaterThan(0), { timeout: 5000 });
+  await eventually(() => expect(m.actions.list().length).toBeGreaterThan(0));
   const loaded = (name: string) =>
-    vi.waitFor(() => expect(m.actions.get(`prompts.use.${name}`)).toBeDefined(), {
-      timeout: 5000,
-    });
+    eventually(() => expect(m.actions.get(`prompts.use.${name}`)).toBeDefined());
   const draft = (): string => selectDraft(m.client.get(), "s1");
   return { ...m, ran, selected, once, loaded, draft, current: () => current };
 }
@@ -171,13 +170,10 @@ describe("prompt commands", () => {
     const m = await mount({ project: { build: "Out: !`make all`\n" } });
     await m.loaded("build");
     const pending = m.actions.run("prompts.use.build", "");
-    await vi.waitFor(
-      async () => {
-        await m.settle();
-        expect(m.view.frame()).toContain("make all");
-      },
-      { timeout: 5000 },
-    );
+    await eventually(async () => {
+      await m.settle();
+      expect(m.view.frame()).toContain("make all");
+    });
     await m.view.user.press(m.view.getByRole("button", { name: "Cancel" }));
     expect(await pending).toMatchObject({ ok: false });
     expect(m.ran).toEqual([]);
@@ -188,13 +184,10 @@ describe("prompt commands", () => {
     const m = await mount({ project: { build: "Out: !`make all`\n" } });
     await m.loaded("build");
     const pending = m.actions.run("prompts.use.build", "");
-    await vi.waitFor(
-      async () => {
-        await m.settle();
-        expect(m.view.frame()).toContain("make all");
-      },
-      { timeout: 5000 },
-    );
+    await eventually(async () => {
+      await m.settle();
+      expect(m.view.frame()).toContain("make all");
+    });
     await m.view.user.press(m.view.getByRole("button", { name: "Run" }));
     expect(await pending).toMatchObject({ ok: true });
     expect(m.ran).toEqual(["make all"]);

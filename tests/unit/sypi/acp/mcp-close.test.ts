@@ -1,10 +1,11 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { start } from "../headless/harness.ts";
 import { editor, init } from "./editor.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 async function withMode<T>(
   mode: "remote" | "all",
@@ -30,9 +31,9 @@ it("session/close disconnects the session's servers from the runtime while the e
         cwd: e.workspace(),
         mcpServers: [{ type: "sse", name: "docs", url: fixture.endpoint, headers: [] }],
       });
-      await vi.waitFor(() => expect(fixture.streams).toBe(1));
+      await eventually(() => expect(fixture.streams).toBe(1));
       await e.call("session/close", { sessionId });
-      await vi.waitFor(() => expect(fixture.streams).toBe(0));
+      await eventually(() => expect(fixture.streams).toBe(0));
       await e.close();
     });
   } finally {
@@ -57,10 +58,10 @@ it("a closed session asks again before it starts the same stdio command", async 
       cwd: e.workspace(),
       mcpServers: [stdio],
     });
-    await vi.waitFor(() => expect(asked()).toBe(1));
+    await eventually(() => expect(asked()).toBe(1));
     await e.call("session/close", { sessionId });
     await e.call("session/load", { sessionId, cwd: e.workspace(), mcpServers: [stdio] });
-    await vi.waitFor(() => expect(asked()).toBe(2));
+    await eventually(() => expect(asked()).toBe(2));
     await e.close();
   });
 }, 30_000);

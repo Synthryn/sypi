@@ -1,8 +1,9 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import type { LibrarySession } from "../../../../apps/sypi/src/runtime/control.ts";
 import { setRecentLoader } from "../../../../apps/sypi/src/shell/shell-client.ts";
 import { sidebarsFeature } from "../../../../apps/sypi/src/shell/sidebars.tsx";
 import { mountShell } from "./testing.tsx";
+import { eventually } from "../../../helpers/eventually.ts";
 
 let mounted: { readonly stop: () => Promise<void> } | undefined;
 afterEach(async () => {
@@ -27,7 +28,7 @@ it("lists saved sessions with their age, and leaves archived ones out", async ()
   setRecentLoader(t.app, () =>
     Promise.resolve([saved("a", "Auth fix", 2), { ...saved("b", "Old thing", 5), archived: true }]),
   );
-  await vi.waitFor(async () => {
+  await eventually(async () => {
     await t.settle();
     expect(t.view.frame()).toMatch(/Auth fix\s+2h/u);
   });

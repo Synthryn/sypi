@@ -29,6 +29,7 @@ import {
   attachOrStartRuntime,
   type RuntimeEndpoint,
 } from "../../../../apps/sypi/src/runtime/attach.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 // One runtime serves every folder its windows open. Real forks; afterEach ends them.
 vi.mock("node:child_process", async (importOriginal) => {
@@ -63,12 +64,9 @@ afterEach(async () => {
   connections = [];
   for (const result of vi.mocked(fork).mock.results)
     if (result.type === "return") result.value.kill("SIGTERM");
-  await vi.waitFor(
-    () => {
-      if (existsSync(join(state, "runtime-user.token"))) throw new Error("runtime still running");
-    },
-    { timeout: 10_000, interval: 50 },
-  );
+  await eventually(() => {
+    if (existsSync(join(state, "runtime-user.token"))) throw new Error("runtime still running");
+  });
   rmSync(root, { recursive: true, force: true });
 });
 

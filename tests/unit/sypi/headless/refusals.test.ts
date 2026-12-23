@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { runHeadless } from "../../../../apps/sypi/src/headless/index.ts";
 import { setCommandSafety } from "../../../../packages/runtime/src/sessions/command-policy.ts";
 import { asksToRun, caller, io, run, sse, start } from "./harness.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 describe("sypi --print refusals", () => {
   it("journals a deny-pattern refusal and hands its reason to the model instead of failing the turn", async () => {
@@ -76,13 +77,9 @@ async function finishedCalls(runtime: Awaited<ReturnType<typeof start>>) {
     runtime.open,
     input.lines,
   );
-  await vi.waitFor(() => expect(events[0]).toMatchObject({ type: "ready" }), {
-    timeout: 20_000,
-  });
+  await eventually(() => expect(events[0]).toMatchObject({ type: "ready" }));
   input.send({ type: "prompt", text: "please run it" });
-  await vi.waitFor(() => expect(events.some((e) => e["type"] === "done")).toBe(true), {
-    timeout: 30_000,
-  });
+  await eventually(() => expect(events.some((e) => e["type"] === "done")).toBe(true));
   input.end();
   expect(await finished).toBe(0);
   return events.filter((e) => e["type"] === "tool_finished");

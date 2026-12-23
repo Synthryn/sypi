@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   startPrivateRuntimeApplication,
   type PrivateRuntimeApplication,
@@ -11,6 +11,7 @@ import {
   type ClientStore,
 } from "../../../../apps/sypi/src/state/client-store.ts";
 import { connectRuntime, type RuntimeSession } from "../../../../apps/sypi/src/runtime/connect.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 interface Held {
   readonly app: PrivateRuntimeApplication;
@@ -111,19 +112,14 @@ const textsOf = (client: ClientStore, sessionId: string): string[] => {
 
 async function ask(held: Held, sessionId: string, text: string, answer: string): Promise<void> {
   expect(await held.session.control.send(text)).toEqual({ ok: true });
-  await vi.waitFor(() => expect(textsOf(held.client, sessionId)).toContain(answer), {
-    timeout: 8000,
-  });
+  await eventually(() => expect(textsOf(held.client, sessionId)).toContain(answer));
   // The reply streams in before the run ends; a switch is only allowed once it has.
-  await vi.waitFor(
-    () => {
-      held.client.flush();
-      expect(
-        Object.values(held.client.get().entities.runs).filter((run) => run.status === "running"),
-      ).toEqual([]);
-    },
-    { timeout: 20000 },
-  );
+  await eventually(() => {
+    held.client.flush();
+    expect(
+      Object.values(held.client.get().entities.runs).filter((run) => run.status === "running"),
+    ).toEqual([]);
+  });
 }
 
 function ids(held: Held, sessionId: string): string[] {
@@ -211,15 +207,15 @@ describe("forking a session against a real runtime", () => {
     await ask(held, first, "one", "answer 1");
     const release = held.hold();
     expect(await held.session.control.send("slow one")).toEqual({ ok: true });
-    await vi.waitFor(() => expect(held.requests).toHaveLength(2));
+    await eventually(() => expect(held.requests).toHaveLength(2));
     const before = (await held.session.control.library?.list())?.length;
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       const refused = await held.session.control.fork?.fork({ name: "Nope", excerptChars: 40 });
       expect(refused).toEqual({ ok: false, reason: expect.stringContaining("run is active") });
     });
     expect(held.session.sessionId).toBe(first);
     release();
-    await vi.waitFor(() => expect(textsOf(held.client, first)).toContain("answer 2"));
+    await eventually(() => expect(textsOf(held.client, first)).toContain("answer 2"));
     expect((await held.session.control.library?.list())?.length).toBe(before);
   }, 30_000);
 

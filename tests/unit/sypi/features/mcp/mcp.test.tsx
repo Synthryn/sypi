@@ -159,7 +159,7 @@ describe("MCP settings", () => {
     expect(failing.view.frame()).toContain("unavailable");
   });
 
-  it("adds a server, edits it and removes it after a yes; the source holds each change", async () => {
+  it("adds a server from the form; the source holds it", async () => {
     const m = await mount(inMemoryMcp());
     await press(m, /^Add server$/u);
     await type(m, "Notes");
@@ -180,18 +180,26 @@ describe("MCP settings", () => {
       ],
     });
     expect(m.view.frame()).toContain('/opt/notes --root "a b"');
+  });
+
+  it("edits a server; the source holds the change", async () => {
+    const m = await mount(inMemoryMcp([DOCS]));
     await press(m, /^Show details$/u);
     await press(m, /^Edit$/u);
     await next(m, 3);
     await type(m, "2");
     await press(m, /^Save$/u);
     expect(await m.source.list()).toMatchObject({
-      servers: [{ id: "notes", transport: { command: "/opt/notes2" } }],
+      servers: [{ id: "docs", transport: { command: "/usr/bin/docs-server2" } }],
     });
+  });
 
+  it("removes a server only after a yes", async () => {
+    const m = await mount(inMemoryMcp([DOCS]));
+    await press(m, /^Show details$/u);
     await press(m, /^Remove$/u);
-    expect(m.view.frame()).toContain("Remove Notes for good?");
-    expect(await m.source.list()).toMatchObject({ servers: [{ id: "notes" }] });
+    expect(m.view.frame()).toContain("Remove Docs for good?");
+    expect(await m.source.list()).toMatchObject({ servers: [{ id: "docs" }] });
     await press(m, /Yes, remove/u);
     expect(await m.source.list()).toMatchObject({ servers: [] });
     expect(m.view.frame()).toContain("No MCP servers configured.");

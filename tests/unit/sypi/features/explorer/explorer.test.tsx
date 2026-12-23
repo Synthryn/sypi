@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { eventually } from "../eventually.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { configWith, mountFeature } from "../testing.tsx";

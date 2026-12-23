@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { eventually } from "../../../eventually.ts";
+import { eventually } from "../../../../../../helpers/eventually.ts";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { find } from "../../../../../../../apps/sypi/src/features/diagrams/engine/engines.ts";

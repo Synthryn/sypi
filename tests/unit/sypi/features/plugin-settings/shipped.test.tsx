@@ -119,7 +119,7 @@ describe.each([45, 100])("settings the shipped plugins declare, at %i columns", 
     async (plugin) => {
       const { details, feature } = await installed(plugin, []);
       const fields = details.settings ?? [];
-      const m = await mountSettings({}, [feature], { columns, rows: 120, still: true });
+      const m = await mountSettings({}, [feature], { columns, rows: 120 });
       await m.open();
       await m.keys("{Tab}".repeat(tabsOf(SETTINGS.definitions).indexOf("Plugins")));
       // What a person sees scrolling the Plugins tab down to the form's Save button.

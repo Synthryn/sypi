@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { pluginViewsFeature } from "../../../../../apps/sypi/src/features/plugin-views/index.tsx";
 import { delivery, fakeViews } from "../../../../../apps/sypi/src/features/plugin-views/testing.ts";
 import { mountShell } from "../../shell/testing.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 let mounted: Awaited<ReturnType<typeof mountShell>> | undefined;
 afterEach(async () => {
@@ -37,7 +38,7 @@ async function start(settings: Record<string, Record<string, unknown>>) {
     ],
   });
   await m.settle();
-  await vi.waitFor(() => expect(m.view.frame()).toContain("Run"));
+  await eventually(() => expect(m.view.frame()).toContain("Run"));
   return m;
 }
 

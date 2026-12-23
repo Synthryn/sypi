@@ -1,7 +1,8 @@
 import type { DirectLayoutEvent } from "@synthryn/sytui";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { MoreBelow, useMoreBelow } from "../../../../apps/sypi/src/ui/more-below.tsx";
 import { mountKit } from "./testing.tsx";
+import { eventually } from "../../../helpers/eventually.ts";
 
 /**
  * A panel of at most six rows scrolling `count` rows, with the cue under it as every consumer places
@@ -42,7 +43,7 @@ describe("MoreBelow", () => {
   it("an overflowing panel keeps the height of its first layout when the cue arrives", async () => {
     const heights: number[] = [];
     const { view } = await mountKit(<Panel count={20} heights={heights} />);
-    await vi.waitFor(() => expect(view.frame()).toContain("More below"));
+    await eventually(() => expect(view.frame()).toContain("More below"));
     const frame = view.frame();
     // The cue's row is held from the first layout, so the scroller never shrinks under the pointer
     // when the words arrive: every committed layout has the five rows the cue leaves it.
@@ -60,7 +61,7 @@ describe("MoreBelow", () => {
       </div>,
     );
     // "after" follows the two rows directly once the reserved row is given back.
-    await vi.waitFor(() => expect(view.frame().split("\n").indexOf("after")).toBe(2));
+    await eventually(() => expect(view.frame().split("\n").indexOf("after")).toBe(2));
     expect(view.frame()).not.toContain("More below");
   });
 });

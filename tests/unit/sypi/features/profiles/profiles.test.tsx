@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { mountProfiles } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const TITLE = "labels.title";
 
@@ -93,7 +94,7 @@ describe("profiles page", () => {
     expect(m.frame()).toContain("TITLE=Work desk");
     expect(m.settings.profile).toBe("child");
     m.store.setOwn("work", TITLE, "Late desk");
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("TITLE=Late desk");
     });

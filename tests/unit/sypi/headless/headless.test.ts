@@ -1,9 +1,10 @@
 import { Readable } from "node:stream";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { runHeadless } from "../../../../apps/sypi/src/headless/index.ts";
 import { asksToRun, caller, io, run, sse, start, toolCall } from "./harness.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 describe("sypi --print", () => {
   it("prints the streamed answer and exits 0", async () => {
@@ -231,20 +232,13 @@ describe("sypi --mode ndjson", () => {
       // The caller's lines come from `input`, not the stdin stream.
       input.lines,
     );
-    await vi.waitFor(() => expect(events[0]).toMatchObject({ type: "ready" }), { timeout: 20_000 });
+    await eventually(() => expect(events[0]).toMatchObject({ type: "ready" }));
     input.send({ type: "prompt", text: "please run it" });
-    await vi.waitFor(
-      () => expect(events.some((e) => e["type"] === "approval_request")).toBe(true),
-      {
-        timeout: 20_000,
-      },
-    );
+    await eventually(() => expect(events.some((e) => e["type"] === "approval_request")).toBe(true));
     const request = events.find((e) => e["type"] === "approval_request");
     expect(request).toMatchObject({ tool: "command" });
     input.send({ type: "approval_answer", approvalId: request?.["approvalId"], choice: "once" });
-    await vi.waitFor(() => expect(events.some((e) => e["type"] === "done")).toBe(true), {
-      timeout: 30_000,
-    });
+    await eventually(() => expect(events.some((e) => e["type"] === "done")).toBe(true));
     input.end();
     expect(await finished).toBe(0);
     const types = events.map((e) => e["type"]);
@@ -283,22 +277,15 @@ describe("sypi --mode ndjson", () => {
       runtime.open,
       input.lines,
     );
-    await vi.waitFor(() => expect(events[0]).toMatchObject({ type: "ready" }), { timeout: 20_000 });
+    await eventually(() => expect(events[0]).toMatchObject({ type: "ready" }));
     input.send({ type: "prompt", text: "please run it" });
-    await vi.waitFor(
-      () => expect(events.some((e) => e["type"] === "approval_request")).toBe(true),
-      {
-        timeout: 20_000,
-      },
-    );
+    await eventually(() => expect(events.some((e) => e["type"] === "approval_request")).toBe(true));
     input.send({ type: "approval_answer", approvalId: "someone-elses", choice: "once" });
-    await vi.waitFor(
-      () =>
-        expect(events).toContainEqual({
-          type: "error",
-          message: "approval_answer: that approval is not waiting on this run",
-        }),
-      { timeout: 10_000 },
+    await eventually(() =>
+      expect(events).toContainEqual({
+        type: "error",
+        message: "approval_answer: that approval is not waiting on this run",
+      }),
     );
     // The own approval is still waiting: the refusal did not answer it.
     expect(events.some((e) => e["type"] === "tool_finished")).toBe(false);

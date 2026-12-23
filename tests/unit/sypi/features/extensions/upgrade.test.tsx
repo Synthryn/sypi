@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { eventually } from "../eventually.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 import type { Settings } from "../../../../../apps/sypi/src/config/settings.ts";
 import {
   inMemoryExtensions,

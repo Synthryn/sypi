@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { mountFeature } from "../testing.tsx";
 import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import {
@@ -8,6 +8,7 @@ import {
   type PaletteDeps,
 } from "../../../../../apps/sypi/src/features/palette/index.tsx";
 import { toastsFeature } from "../../../../../apps/sypi/src/features/toasts/index.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -109,7 +110,7 @@ describe("command palette", () => {
       await m.view.user.keyboard(query);
       await m.view.user.keyboard("{Enter}");
       await m.settle();
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await m.settle();
         expect(m.view.frame()).toContain(shown);
       });

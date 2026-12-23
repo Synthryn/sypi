@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { type Mounted, openPage, portable, press } from "./editor-kit.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const SPINNER = "\u25DC";
 const PHONE = { columns: 45, rows: 60 } as const;
@@ -59,19 +60,19 @@ describe("export preview on a phone", () => {
     held.hold();
     const m = await mountProfiles(held.admin, PHONE);
     await m.actions.run("profile.pick");
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(held.opens).toHaveLength(1);
     });
     await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
     held.reads[0]?.();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("profile main not found");
     });
     expect(exportLine(m)).not.toContain(SPINNER);
     held.opens[0]?.answer();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Be brief.");
     });
@@ -85,7 +86,7 @@ describe("export preview on a phone", () => {
     expect(exportLine(m)).not.toContain(SPINNER);
     await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
     held.reads[0]?.();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Review export document");
     });
@@ -102,7 +103,7 @@ describe("export preview on a phone", () => {
     // Another sheet's read is not the export's: its button stays still while that one loads.
     await m.view.user.press(m.view.getByRole("button", { name: /Find other tools/u }));
     await m.keys("{Enter}");
-    await vi.waitFor(() => expect(held.scans).toHaveLength(1));
+    await eventually(() => expect(held.scans).toHaveLength(1));
     expect(exportLine(m)).not.toContain(SPINNER);
     held.scans[0]?.();
   });
@@ -119,7 +120,7 @@ describe("export preview on a phone", () => {
       await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
       await m.view.user.press(m.view.getByRole("button", { name: new RegExp(label, "u") }));
       await m.keys(`${typed}{Enter}`);
-      await vi.waitFor(() => expect(held[gate]).toHaveLength(1));
+      await eventually(() => expect(held[gate]).toHaveLength(1));
       await m.settle();
       expect(exportLine(m)).not.toContain(SPINNER);
       held.reads[0]?.();
@@ -137,13 +138,13 @@ describe("export preview on a phone", () => {
     await press(m, /Portable export preview/u, () => expect(held.reads).toHaveLength(1));
     // The pending button takes no press; the page's `e` key starts the export again.
     await m.keys("e");
-    await vi.waitFor(() => expect(held.reads).toHaveLength(2));
+    await eventually(() => expect(held.reads).toHaveLength(2));
     held.reads[0]?.();
     await m.settle();
     expect(m.frame()).not.toContain("Review export document");
     expect(exportLine(m)).toContain(SPINNER);
     held.reads[1]?.();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Review export document");
     });
@@ -156,7 +157,7 @@ describe("export preview on a phone", () => {
     await openPage(m);
     await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
     held.reads[0]?.({ ok: false, reason: "the connection to the runtime was lost" });
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("the connection to the runtime was lost");
     });
@@ -171,7 +172,7 @@ describe("export preview on a phone", () => {
     await m.keys("{Escape}");
     await m.view.user.press(m.view.getByRole("button", { name: /Find other tools/u }));
     await m.keys("{Enter}");
-    await vi.waitFor(() => expect(held.scans).toHaveLength(1));
+    await eventually(() => expect(held.scans).toHaveLength(1));
     await m.settle();
     expect(exportLine(m)).not.toContain(SPINNER);
     held.reads[0]?.();
@@ -188,18 +189,18 @@ describe("export preview on a phone", () => {
     held.hold();
     await press(m, /Portable export preview/u, () => expect(exportLine(m)).toContain(SPINNER));
     held.reads[0]?.();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("profile main not found");
     });
     await m.keys("{ArrowDown}");
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(held.opens.map((open) => open.id)).toEqual(["alpha"]);
     });
     expect(m.frame()).not.toContain("profile main not found");
     held.opens[0]?.answer();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toMatch(/Skills +lint/u);
     });

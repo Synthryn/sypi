@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { ndjson, start } from "./harness.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 type Frame = Record<string, unknown>;
 
@@ -44,7 +45,7 @@ describe("sypi --mode ndjson host commands", () => {
       session.events.filter((e) => e["type"] === "queue_update").at(-1)?.["rows"] as
         | { id: string; text: string; state: string }[]
         | undefined;
-    await vi.waitFor(() => expect(rowsOf()?.some((row) => row.text === "second thing")).toBe(true));
+    await eventually(() => expect(rowsOf()?.some((row) => row.text === "second thing")).toBe(true));
     const queued = rowsOf()?.find((row) => row.text === "second thing");
     expect(await ask(session, "q", { type: "get_queue" })).toMatchObject({
       rows: expect.arrayContaining([expect.objectContaining({ id: queued?.id })]),
@@ -54,7 +55,7 @@ describe("sypi --mode ndjson host commands", () => {
       messageId: queued?.id,
     });
     expect(removed).toMatchObject({ type: "response", command: "remove_queued_message" });
-    await vi.waitFor(() => {
+    await eventually(() => {
       expect(rowsOf()?.some((row) => row.text === "second thing")).toBe(false);
     });
     expect(await ask(session, "r2", { type: "remove_queued_message" })).toMatchObject({

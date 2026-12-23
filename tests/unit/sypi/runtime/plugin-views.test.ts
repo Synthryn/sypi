@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type {
   PublicParams,
   PublicResult,
@@ -9,6 +9,7 @@ import {
 } from "../../../../apps/sypi/src/features/plugin-views/testing.ts";
 import { IDENTITY } from "../testing/plugin-runtime.ts";
 import { openPluginSurface, type PluginPort } from "../../../../apps/sypi/src/runtime/plugins.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 type Replacement = PublicResult<"client.contributions.snapshot">;
 
@@ -133,11 +134,8 @@ describe("plugin views of the runtime connection", () => {
     };
     const surface = await openPluginSurface(flaky, IDENTITY, () => "p");
     expect(surface.views.records()).toEqual([]);
-    await vi.waitFor(
-      () => expect(surface.views.records().map((r) => r.registrationId)).toEqual(["plan-plan"]),
-      {
-        timeout: 3000,
-      },
+    await eventually(() =>
+      expect(surface.views.records().map((r) => r.registrationId)).toEqual(["plan-plan"]),
     );
     await surface.close();
   });
@@ -158,8 +156,8 @@ describe("plugin views of the runtime connection", () => {
     resets[0]?.(new Error("repair"));
     // The commands already known stay until the new read lands.
     expect(surface.views.records().map((r) => r.registrationId)).toEqual(["plan-plan"]);
-    await vi.waitFor(() => expect(subscriptions).toBe(2));
-    await vi.waitFor(() =>
+    await eventually(() => expect(subscriptions).toBe(2));
+    await eventually(() =>
       expect(surface.views.records().map((r) => r.registrationId)).toEqual(["plan-plan"]),
     );
     await surface.close();

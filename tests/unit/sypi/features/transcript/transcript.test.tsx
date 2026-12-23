@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { ThemeProvider } from "@synthryn/sytui";
 import { render } from "@synthryn/sytui/testing";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { shippedActionRegistry } from "../../../../helpers/shipped-actions.ts";
 import type { SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";
 import { createSlotRegistry } from "../../../../../apps/sypi/src/slots/registry.ts";
@@ -23,6 +23,7 @@ import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin
 import { installFeatures } from "../../../../../apps/sypi/src/features/index.ts";
 import { toolCards } from "../../../../../apps/sypi/src/features/tool-cards/index.tsx";
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const S = "s1";
 const found = buildCatalog(builtinThemes()).themes[0];
@@ -207,7 +208,7 @@ describe("transcript feature", () => {
       expect(frame).toContain("secret second line");
       await t.view.user.press(t.view.getByText(/Thinking/u));
       // Closing runs the card's short height animation before the block leaves the frame.
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await t.settle();
         expect(t.view.frame()).not.toContain("secret second line");
       });

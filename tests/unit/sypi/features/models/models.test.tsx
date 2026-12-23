@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventually } from "../eventually.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 import type { ModelEntry, ModelsSource } from "../../../../../apps/sypi/src/runtime/models.ts";
 import { inMemoryModels } from "../../../../../apps/sypi/src/runtime/models-memory.ts";
 import { ALPHA_ONE, GROQ_LARGE, GROQ_SMALL, mountModels, seededSource } from "./harness.tsx";

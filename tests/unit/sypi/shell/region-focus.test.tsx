@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { Button } from "@synthryn/sytui";
 import { render } from "@synthryn/sytui/testing";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { registerDefaultActions } from "../../../../apps/sypi/src/actions/defaults.ts";
 import { createActionRegistry } from "../../../../apps/sypi/src/actions/registry.ts";
 import { App } from "../../../../apps/sypi/src/app.tsx";
@@ -19,6 +19,7 @@ import {
   litRegion,
   regionFocusFeature,
 } from "../../../../apps/sypi/src/shell/region-focus.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const catalog = buildCatalog(builtinThemes());
 
@@ -111,7 +112,7 @@ describe("F6 region focus", () => {
       m.log.length = 0;
       await m.view.user.press(m.view.getByText("transcript-button"));
       await m.actions.run(FOCUS_NEXT);
-      await vi.waitFor(() => expect(m.log.at(-1)).toBe("composer"));
+      await eventually(() => expect(m.log.at(-1)).toBe("composer"));
     } finally {
       await m.view.unmount();
     }

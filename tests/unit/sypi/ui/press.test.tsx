@@ -5,6 +5,7 @@ import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { PRESSED, PRESSED_ON_CARD, ROW_SURFACE } from "../../../../apps/sypi/src/ui/surfaces.tsx";
 import { mountKit } from "./testing.tsx";
+import { eventually } from "../../../helpers/eventually.ts";
 
 // `active:bg-<role>` names a theme colour; a pressed fill equal to the ground under it shows nothing.
 const fillOf = (classes: string, colors: Readonly<Record<string, string>>): string => {
@@ -58,7 +59,7 @@ describe("a row that is itself the click surface", () => {
       // The first button holds focus from the start; Tab moves it, by keyboard, to the second.
       expect(indented(t.view.frame(), "Beta")).toBe(false);
       await t.view.user.keyboard("{Tab}");
-      await expect.poll(() => indented(t.view.frame(), "Beta")).toBe(true);
+      await eventually(() => expect(indented(t.view.frame(), "Beta")).toBe(true));
       expect(indented(t.view.frame(), "Alpha")).toBe(false);
     } finally {
       await t.view.unmount();

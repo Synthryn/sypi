@@ -9,6 +9,7 @@ import {
   type ClientStore,
 } from "../../../../apps/sypi/src/state/client-store.ts";
 import { connectRuntime, type RuntimeSession } from "../../../../apps/sypi/src/runtime/connect.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 /**
  * Armed, every command read in the two seconds after one first finds a waiting approval comes back
@@ -149,19 +150,19 @@ describe("reattaching while a run waits for an approval", () => {
     const before = createClientStore({ schedule: () => () => undefined });
     const first = await runtime.attach(before);
     void first.control.send("run the check");
-    await expect.poll(() => pending(before).length, { timeout: 8000 }).toBe(1);
+    await eventually(() => expect(pending(before).length).toBe(1));
     // The first client goes away without answering; the run keeps waiting in the runtime.
     await first.close();
 
     const after = createClientStore({ schedule: () => () => undefined });
     const second = await runtime.attach(after);
-    await expect.poll(() => pending(after).length, { timeout: 8000 }).toBe(1);
+    await eventually(() => expect(pending(after).length).toBe(1));
     expect(texts(after)).toContain("run the check");
     const [approval] = pending(after);
     expect(approval?.detail).toBeDefined();
 
     expect(await second.control.approve(approval?.id ?? "", "once")).toEqual({ ok: true });
-    await expect.poll(() => texts(after), { timeout: 8000 }).toContain("All done.");
+    await eventually(() => expect(texts(after)).toContain("All done."));
     expect(pending(after)).toEqual([]);
   }, 30_000);
 });
@@ -174,10 +175,10 @@ describe("an approval the first read missed", () => {
     fault.armed = true;
     void session.control.send("run the check");
     // Shown bare once asked for, then described by a read the client makes again on its own.
-    await expect.poll(() => pending(client)[0]?.detail !== undefined, { timeout: 8000 }).toBe(true);
+    await eventually(() => expect(pending(client)[0]?.detail !== undefined).toBe(true));
     expect(fault.fired).toBeGreaterThan(0);
     const [approval] = pending(client);
     expect(await session.control.approve(approval?.id ?? "", "once")).toEqual({ ok: true });
-    await expect.poll(() => texts(client), { timeout: 8000 }).toContain("All done.");
+    await eventually(() => expect(texts(client)).toContain("All done."));
   }, 30_000);
 });

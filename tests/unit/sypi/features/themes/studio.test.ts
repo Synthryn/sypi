@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
@@ -13,6 +13,7 @@ import { COLOR_ROLES } from "../../../../../apps/sypi/src/theme/tokens.ts";
 import { failing, FLAT, warned } from "../../../../../apps/sypi/src/features/themes/model.ts";
 import { createStudio } from "../../../../../apps/sypi/src/features/themes/studio.ts";
 import { listThemeFiles } from "../../../../../apps/sypi/src/features/themes/files.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const roots: string[] = [];
 const watches: ThemeWatch[] = [];
@@ -20,8 +21,7 @@ afterEach(() => {
   for (const w of watches.splice(0)) w.stop();
   for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
 });
-const until = (done: () => boolean): Promise<void> =>
-  vi.waitFor(() => expect(done()).toBe(true), { timeout: 3000 });
+const until = (done: () => boolean): Promise<void> => eventually(() => expect(done()).toBe(true));
 const readable = (t?: { colors: Record<string, string> }) =>
   contrast(t?.colors["accent"] ?? "", t?.colors["canvas"] ?? "") >= 4.5;
 const row = (role: string): number => FLAT.findIndex((entry) => entry.role === role);

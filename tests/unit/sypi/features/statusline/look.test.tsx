@@ -6,6 +6,7 @@ import {
   placement,
   separatorOf,
 } from "../../../../../apps/sypi/src/features/statusline/placement.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 type Mounted = Awaited<ReturnType<typeof mountFeature>>;
 let mounted: Mounted | undefined;
@@ -89,7 +90,7 @@ describe("usage segments", () => {
     const t = await mount({ statusline: { left: "tokens,cache", right: "" } }, async () =>
       usageOf(10_000, 2_000, 4_000),
     );
-    await vi.waitFor(() => expect(t.view.frame()).toContain("in 10k out 2.0k total 12k"));
+    await eventually(() => expect(t.view.frame()).toContain("in 10k out 2.0k total 12k"));
     expect(t.view.frame()).toContain("cache 40% (4.0k read)");
   });
 
@@ -97,7 +98,7 @@ describe("usage segments", () => {
     const t = await mount({ statusline: { left: "tokens,cache", right: "" } }, async () =>
       usageOf(1_000, 100, null),
     );
-    await vi.waitFor(() => expect(t.view.frame()).toContain("total 1.1k"));
+    await eventually(() => expect(t.view.frame()).toContain("total 1.1k"));
     expect(t.view.frame()).not.toContain("cache");
   });
 
@@ -111,14 +112,14 @@ describe("usage segments", () => {
     t.client.switchSession("a");
     t.emit({ sessionId: "a", seq: 1, type: "session.opened", title: "t" });
     // The output already counted when the turn starts is the baseline for its rate.
-    await vi.waitFor(() => expect(reads).toBeGreaterThan(0));
+    await eventually(() => expect(reads).toBeGreaterThan(0));
     t.emit({ sessionId: "a", seq: 2, type: "run.started", runId: "r1" });
     await t.settle();
     expect(t.view.frame()).toContain("turn 0s session 0s");
     vi.setSystemTime(new Date(2026, 10, 28, 9, 0, 4));
     totals = usageOf(2_000, 500, null);
     t.emit({ sessionId: "a", seq: 3, type: "run.finished", runId: "r1", status: "done" });
-    await vi.waitFor(() => expect(t.view.frame()).toMatch(/\b10\d tok\/s/u));
+    await eventually(() => expect(t.view.frame()).toMatch(/\b10\d tok\/s/u));
     expect(t.view.frame()).toContain("turn 4s session 4s");
     vi.setSystemTime(new Date(2026, 10, 28, 9, 1, 0));
     t.emit({ sessionId: "a", seq: 4, type: "run.started", runId: "r2" });

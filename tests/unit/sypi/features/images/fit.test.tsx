@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { eventually } from "../eventually.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 import { samplePng } from "../../../../../apps/sypi/src/testing/fixture/png.ts";
 import { mountFeature } from "../testing.tsx";
 import { ImageView } from "../../../../../apps/sypi/src/features/images/view.tsx";

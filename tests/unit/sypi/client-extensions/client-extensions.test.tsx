@@ -18,6 +18,7 @@ import type {
 } from "../../../../apps/sypi/src/client-extensions/api.ts";
 import { pageActionId } from "../../../../apps/sypi/src/client-extensions/pages.ts";
 import { moduleFeature } from "./testing.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const surfaces = {
   version: 1,
@@ -76,7 +77,7 @@ describe("client page contribution", () => {
     expect(m.view.frame()).not.toContain("HELLO PAGE");
 
     m.feature.setEnabled(true);
-    await vi.waitFor(() => expect(m.actions.get(OPEN)).toBeDefined());
+    await eventually(() => expect(m.actions.get(OPEN)).toBeDefined());
   });
 
   it("closes from the page itself and can open again", async () => {

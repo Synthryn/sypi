@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { keyBindings } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import { configWith } from "../testing.tsx";
 import { agent, childStatus, mount, NOW, readCall, said, unmount } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -261,7 +262,7 @@ describe("the agents segment's own clock", () => {
     expect(t.frame()).toContain("agents 0/1");
     // The Date clock moves past the window; only the feature's timer can redraw the segment.
     vi.setSystemTime(NOW + 1_000);
-    await vi.waitFor(() => expect(t.frame()).not.toContain("agents 0/1"));
+    await eventually(() => expect(t.frame()).not.toContain("agents 0/1"));
     expect(t.frame()).not.toContain("Reviewer");
   });
 });

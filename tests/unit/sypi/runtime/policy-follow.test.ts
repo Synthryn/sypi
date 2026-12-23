@@ -16,6 +16,7 @@ import type {
 import { inMemoryProfileEditor } from "../../../../apps/sypi/src/runtime/profile-editor-memory.ts";
 import { catalogSource, followRuntimePolicy } from "../../../../apps/sypi/src/runtime/policy.ts";
 import { createHelperApprovals } from "../../../../apps/sypi/src/features/composer/helper-models.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 let root = "";
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -62,7 +63,7 @@ it("does not take a reply from the runtime that was left for the new one's", asy
   );
   attached.forEach((listener) => listener());
   replies[0]?.({ ok: true });
-  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  await eventually(() => expect(sent).toHaveLength(2));
   expect(sent[1]?.addresses.settingCatalog).toBeDefined();
   replies[1]?.({ ok: true });
   stop();
@@ -150,7 +151,7 @@ it("reads package settings again when a profile's package settings change", asyn
   expect(text()).toBe("one");
   saved = { text: "two" };
   changed();
-  await vi.waitFor(() => expect(text()).toBe("two"));
+  await eventually(() => expect(text()).toBe("two"));
   expect(heard).toHaveBeenCalledTimes(2);
 });
 

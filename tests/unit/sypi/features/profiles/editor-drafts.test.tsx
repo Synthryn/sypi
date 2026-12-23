@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { inMemoryGrants } from "../../../../../apps/sypi/src/runtime/grants.ts";
 import { inMemoryProfileEditor } from "../../../../../apps/sypi/src/runtime/profile-editor-memory.ts";
 import { INSTRUCTIONS, NAME, openPage, retype, row } from "./editor-kit.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 describe("draft rules", () => {
   it("opens the grants view on a tap of the Permissions row, with no key after it", async () => {
@@ -42,13 +43,13 @@ describe("draft rules", () => {
       onAttach: (listener) => (listeners.add(listener), () => listeners.delete(listener)),
     });
     await m.actions.run("profile.pick");
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("holds no profiles");
     });
     standIn = false;
     for (const listener of listeners) listener();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Instructions");
     });

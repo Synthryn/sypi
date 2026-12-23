@@ -1,7 +1,8 @@
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { gate } from "../onboarding/harness.tsx";
 import { openPage } from "./editor-kit.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 /** An admin whose new profiles stay in creation until released, and that records every switch it is sent. */
 function heldCreate() {
@@ -50,12 +51,12 @@ it.each([
     await m.settle();
     expect(switched).toEqual([]);
     held.resolve();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Created Bound");
     });
     await m.view.user.press(m.view.getByRole("button", { name: "Use" }));
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Now using Bound");
     });
@@ -90,7 +91,7 @@ it.each([
     await remove(m);
     await m.settle();
     held.resolve();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Created Bound");
     });
@@ -127,7 +128,7 @@ it.each([
     const disabled = (name: string) => m.view.queryByRole("button", { name, disabled: true })?.name;
     expect(TOOLS.map(disabled)).toEqual(TOOLS);
     held.resolve();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Created Bound");
     });

@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { mountFeature } from "../testing.tsx";
 import type { Feature } from "../../../../../apps/sypi/src/features/feature.ts";
 import { statusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";
 import { showToast } from "../../../../../apps/sypi/src/features/toasts/hub.ts";
 import { toastsFeature } from "../../../../../apps/sypi/src/features/toasts/index.tsx";
 import { notificationCenter } from "../../../../../apps/sypi/src/features/notification-center/index.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const stack: Feature = {
   id: "stack",
@@ -33,7 +34,7 @@ describe("the notification center's list", () => {
     });
     mounted = t;
     for (let n = 1; n <= 40; n++) showToast(t.app, { text: `note-${String(n).padStart(2, "0")}` });
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await t.settle();
       expect(t.view.frame()).not.toContain("note-40");
     });

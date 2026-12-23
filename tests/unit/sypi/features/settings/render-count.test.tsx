@@ -17,7 +17,7 @@ vi.mock("../../../../../apps/sypi/src/features/settings/model.ts", async (origin
 
 describe("settings rows", () => {
   it("stay as drawn while text is typed into one setting", async () => {
-    const m = await mountSettings({}, [], { rows: 60, still: true });
+    const m = await mountSettings({}, [], { rows: 60 });
     await m.open("palette.title");
     await m.keys("{Enter}");
     const mounted = drawn.rows;
@@ -30,7 +30,7 @@ describe("settings rows", () => {
   });
 
   it("mount a window of a broad search, not every hit, after a narrow one", async () => {
-    const m = await mountSettings({}, [], { rows: 44, still: true });
+    const m = await mountSettings({}, [], { rows: 44 });
     await m.open();
     await m.keys("e qjx");
     drawn.rows = 0;

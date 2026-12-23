@@ -11,6 +11,7 @@ import {
 import { connectRuntime, type RuntimeSession } from "../../../../apps/sypi/src/runtime/connect.ts";
 import { withWorkspaceSwitch } from "../../../../apps/sypi/src/runtime/workspace-switch.ts";
 import { chunk, textsOf } from "./offline-runtime-fixture.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const GROQ_MODEL = chatProvider("groq")?.defaultModel ?? "";
 const cleanup: (() => Promise<void>)[] = [];
@@ -137,9 +138,9 @@ describe("/cd between two real runtimes", () => {
     const before = first.session.sessionId;
     if (before === undefined) throw new Error("no session opened");
     expect(await switched.control.send("hello one")).toEqual({ ok: true });
-    await vi.waitFor(() => expect(textsOf(client, before)).toContain("first 1"));
+    await eventually(() => expect(textsOf(client, before)).toContain("first 1"));
     // The reply's text lands before the run's end; a session is left only once its run is over.
-    await vi.waitFor(() => expect(runsOf(client, before)).toEqual(["done"]), { timeout: 8000 });
+    await eventually(() => expect(runsOf(client, before)).toEqual(["done"]));
     expect(await listed()).toEqual({ servers: [], providers: [] });
 
     expect(await switched.control.changeDirectory?.(second.workspace)).toMatchObject({ ok: true });
@@ -149,8 +150,8 @@ describe("/cd between two real runtimes", () => {
 
     // Sends go to the second runtime.
     expect(await switched.control.send("hello two")).toEqual({ ok: true });
-    await vi.waitFor(() => expect(textsOf(client, after)).toContain("second 1"));
-    await vi.waitFor(() => expect(runsOf(client, after)).toEqual(["done"]), { timeout: 8000 });
+    await eventually(() => expect(textsOf(client, after)).toContain("second 1"));
+    await eventually(() => expect(runsOf(client, after)).toEqual(["done"]));
     expect(first.requests).toHaveLength(1);
     expect(second.requests).toHaveLength(1);
 
@@ -169,9 +170,7 @@ describe("/cd between two real runtimes", () => {
     expect(await switched.models.select(entry, undefined, false)).toEqual({ ok: true });
     expect(first.session.subscription.pauses.get()).toEqual([]);
     await switched.control.send("hello three");
-    await vi.waitFor(() => expect(switched.subscription.pauses.get()).toHaveLength(1), {
-      timeout: 8000,
-    });
+    await eventually(() => expect(switched.subscription.pauses.get()).toHaveLength(1));
     expect(switched.subscription.pauses.get()[0]).toMatchObject({ provider: "groq" });
   }, 45_000);
 });

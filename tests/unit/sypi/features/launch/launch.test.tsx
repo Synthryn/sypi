@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { eventually } from "../eventually.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 import { mountShell } from "../../shell/testing.tsx";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

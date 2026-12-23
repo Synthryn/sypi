@@ -1,13 +1,14 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import {
   createClientStore,
   type ClientStore,
 } from "../../../../apps/sypi/src/state/client-store.ts";
 import { connectRuntime, type RuntimeSession } from "../../../../apps/sypi/src/runtime/connect.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 export const chunk = (content: string): string =>
   `data: ${JSON.stringify({
@@ -103,17 +104,12 @@ export async function ask(
   answer: string,
 ): Promise<void> {
   expect(await runtime.session.control.send(text)).toEqual({ ok: true });
-  await vi.waitFor(() => expect(textsOf(runtime.client, sessionId)).toContain(answer), {
-    timeout: 8000,
-  });
+  await eventually(() => expect(textsOf(runtime.client, sessionId)).toContain(answer));
   // The reply streams in before the run ends; a switch is only allowed once it has.
-  await vi.waitFor(
-    () => {
-      runtime.client.flush();
-      expect(
-        Object.values(runtime.client.get().entities.runs).filter((run) => run.status === "running"),
-      ).toEqual([]);
-    },
-    { timeout: 20000 },
-  );
+  await eventually(() => {
+    runtime.client.flush();
+    expect(
+      Object.values(runtime.client.get().entities.runs).filter((run) => run.status === "running"),
+    ).toEqual([]);
+  });
 }

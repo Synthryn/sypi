@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-nodes.ts";
 import {
   IDENTITY,
@@ -9,6 +9,7 @@ import {
 } from "../testing/plugin-runtime.ts";
 import { parseMemoryPanel } from "../../../../apps/sypi/src/runtime/memory-panel.ts";
 import { parseGoalPanel } from "../../../../apps/sypi/src/runtime/plugins.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 describe("goal through the goal package", () => {
   it("has no state and refuses its commands while the package is not installed", async () => {
@@ -86,7 +87,7 @@ describe("goal through the goal package", () => {
       reason: expect.stringContaining("Run the command again"),
     });
     expect(runtime.invoked).toHaveLength(0);
-    await vi.waitFor(async () => expect(await surface.goal?.resume()).toEqual({ ok: true }));
+    await eventually(async () => expect(await surface.goal?.resume()).toEqual({ ok: true }));
     expect(runtime.invoked).toHaveLength(1);
   });
 
@@ -140,7 +141,7 @@ describe("opening a session", () => {
     const surface = await open(runtime);
     expect(await surface.goal?.state()).toBeUndefined();
     runtime.repair();
-    await vi.waitFor(() => expect(runtime.subscriptions()).toBe(2));
+    await eventually(() => expect(runtime.subscriptions()).toBe(2));
     expect(await surface.goal?.state()).toBeUndefined();
     await surface.follow({ ...IDENTITY, sessionId: "other" });
     expect(await surface.goal?.state()).toBeUndefined();

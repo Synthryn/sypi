@@ -6,6 +6,7 @@ import { statusline } from "../../../../../apps/sypi/src/features/statusline/ind
 import { showToast } from "../../../../../apps/sypi/src/features/toasts/hub.ts";
 import { toastsFeature } from "../../../../../apps/sypi/src/features/toasts/index.tsx";
 import { notificationCenter } from "../../../../../apps/sypi/src/features/notification-center/index.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const stack: Feature = {
   id: "stack",
@@ -70,7 +71,7 @@ describe("notification center", () => {
   it("keeps toasts after they are gone and at most `limit` of them, newest first", async () => {
     const t = await mount({ toasts: { durationMs: 10 }, center: { limit: 10 } });
     for (let n = 1; n <= 12; n++) showToast(t.app, { text: `note-${String(n).padStart(2, "0")}` });
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await t.settle();
       expect(t.view.frame()).not.toContain("note-12");
     });

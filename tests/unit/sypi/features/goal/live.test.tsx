@@ -1,5 +1,5 @@
 import { setTimeout as tick } from "node:timers/promises";
-import { eventually } from "../eventually.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
 import type { PluginSurface } from "../../../../../apps/sypi/src/runtime/plugins.ts";

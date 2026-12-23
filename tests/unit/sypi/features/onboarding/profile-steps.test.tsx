@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { freshRoot, gate, mountOnboarding, onboardingAdmin } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 type Mounted = Awaited<ReturnType<typeof mountOnboarding>>;
 
@@ -24,7 +25,7 @@ const forward = async (m: Mounted, times: number): Promise<void> => {
 };
 
 const until = (m: Mounted, text: string): Promise<void> =>
-  vi.waitFor(async () => {
+  eventually(async () => {
     await m.settle();
     expect(m.frame()).toContain(text);
   });
@@ -190,7 +191,7 @@ describe("onboarding starter and permissions", () => {
     await m.keys("{ArrowDown} ");
     expect(m.frame()).toContain(SPINNER);
     made.gate.resolve();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).not.toContain("● General");
     });

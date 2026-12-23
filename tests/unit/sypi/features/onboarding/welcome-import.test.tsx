@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { inMemoryTransfer } from "../../../../../apps/sypi/src/runtime/profile-transfer.ts";
 import { freshRoot, gate, mountOnboarding, onboardingAdmin, type Mounted } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const scratch: string[] = [];
 afterEach(() => {
@@ -11,7 +12,7 @@ afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const until = (m: Mounted, text: string): Promise<void> =>
-  vi.waitFor(async () => {
+  eventually(async () => {
     await m.settle();
     expect(m.frame()).toContain(text);
   });

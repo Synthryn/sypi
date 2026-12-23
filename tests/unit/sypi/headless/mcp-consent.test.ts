@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
 import type { ClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { io, ndjson, run, start } from "./harness.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 type Runtime = Awaited<ReturnType<typeof start>>;
 
@@ -72,7 +73,7 @@ const running = async (session: ReturnType<typeof ndjson>): Promise<void> => {
   session.input.send({ type: "prompt", text: "hang forever" });
 };
 const started = async (rig: ReturnType<typeof withPrompts>): Promise<void> => {
-  await vi.waitFor(() => rig.runId(), { timeout: 20_000 });
+  await eventually(() => rig.runId());
 };
 
 const MAX_TIME = "3600";
@@ -109,7 +110,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     rig.raise("p2");
     await session.next({ type: "approval_request", approvalId: "p2" });
     session.input.send({ type: "approval_answer", approvalId: "p2", choice: "deny" });
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(rig.decided).toEqual([
         ["p1", true],
         ["p2", false],
@@ -160,7 +161,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     const [earlier] = rig.runIds();
     expect(earlier).toBeDefined();
     session.input.send({ type: "prompt", text: "hang forever" });
-    await vi.waitFor(() => expect(rig.runIds()).toHaveLength(2), { timeout: 20_000 });
+    await eventually(() => expect(rig.runIds()).toHaveLength(2));
     rig.raise("earlier", {}, earlier);
     rig.raise("earlier-allowed", { tool: "fetch" }, earlier);
     rig.raise("own");
@@ -179,7 +180,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     await started(rig);
     rig.raise("p1");
     await session.next({ type: "error", message: "approval p1: the prompt is gone" });
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(rig.decided).toEqual([
         ["p1", true],
         ["p1", false],
@@ -196,7 +197,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     await running(session);
     await started(rig);
     rig.raise("p1");
-    await vi.waitFor(() => expect(rig.decided).toEqual([["p1", true]]));
+    await eventually(() => expect(rig.decided).toEqual([["p1", true]]));
     expect(session.events.some((event) => event["type"] === "approval_request")).toBe(false);
     session.input.send({ type: "stop" });
     session.input.end();
@@ -210,7 +211,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     await started(rig);
     session.input.end();
     rig.raise("late");
-    await vi.waitFor(() => expect(rig.decided).toEqual([["late", false]]));
+    await eventually(() => expect(rig.decided).toEqual([["late", false]]));
     await session.next({ type: "done", ok: false });
     await session.finished;
   }, 60_000);
@@ -225,7 +226,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     // The run's loop sees the end a few microtasks later.
     await new Promise((resolve) => setImmediate(resolve));
     rig.raise("late");
-    await vi.waitFor(() => expect(rig.decided).toEqual([["late", false]]));
+    await eventually(() => expect(rig.decided).toEqual([["late", false]]));
     await session.next({ type: "done", ok: false });
     await session.finished;
   }, 60_000);
@@ -293,7 +294,7 @@ describe("sypi --print MCP consent", () => {
     );
     await started(rig);
     rig.raise("p1");
-    await vi.waitFor(() => expect(rig.decided).toEqual([["p1", true]]));
+    await eventually(() => expect(rig.decided).toEqual([["p1", true]]));
     endRun();
     await finished;
     expect(streams.err).not.toContain("needs approval");

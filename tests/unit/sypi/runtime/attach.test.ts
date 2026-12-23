@@ -24,6 +24,7 @@ import {
   takeEarlyLaunch,
 } from "../../../../apps/sypi/src/runtime/attach.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 // Real forks, observed: afterEach ends every runtime a test started.
 vi.mock("node:child_process", async (importOriginal) => {
@@ -55,12 +56,9 @@ afterEach(async () => {
   await new Promise<void>((done) => (server === undefined ? done() : server.close(() => done())));
   live = undefined;
   // Wait for each runtime a test started to release its home.
-  await vi.waitFor(
-    () => {
-      if (existsSync(join(state, "runtime-user.token"))) throw new Error("runtime still running");
-    },
-    { timeout: 10_000, interval: 50 },
-  );
+  await eventually(() => {
+    if (existsSync(join(state, "runtime-user.token"))) throw new Error("runtime still running");
+  });
   rmSync(root, { recursive: true, force: true });
 });
 

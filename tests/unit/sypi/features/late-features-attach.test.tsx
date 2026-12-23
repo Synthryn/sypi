@@ -23,6 +23,7 @@ import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { lateRuntime } from "../testing/late-session.ts";
 import { mountFeature } from "./testing.tsx";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -118,7 +119,7 @@ describe("late features and a runtime that attaches after the screen is up", () 
     await m.settle();
     expect(m.view.frame()).not.toContain(shows);
     await runtime.attach();
-    await expect.poll(async () => (await m.settle(), m.view.frame())).toContain(shows);
+    await eventually(async () => expect((await m.settle(), m.view.frame())).toContain(shows));
   });
 });
 

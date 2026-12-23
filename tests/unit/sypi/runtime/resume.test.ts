@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ask, startOfflineRuntime, textsOf } from "./offline-runtime-fixture.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -46,15 +47,15 @@ describe("switching the served session against a real runtime", () => {
     if (fresh === undefined || !fresh.ok) throw new Error(JSON.stringify(fresh));
     const release = held.hold();
     expect(await held.session.control.send("slow one")).toEqual({ ok: true });
-    await vi.waitFor(() => expect(held.requests).toHaveLength(2));
-    await vi.waitFor(async () => {
+    await eventually(() => expect(held.requests).toHaveLength(2));
+    await eventually(async () => {
       const refused = await held.session.control.library?.resume?.({ id: first, title: null });
       expect(refused).toEqual({ ok: false, reason: expect.stringContaining("run is active") });
     });
     expect(held.session.sessionId).toBe(fresh.sessionId);
     release();
-    await vi.waitFor(() => expect(textsOf(held.client, fresh.sessionId)).toContain("answer 2"));
-    await vi.waitFor(async () => {
+    await eventually(() => expect(textsOf(held.client, fresh.sessionId)).toContain("answer 2"));
+    await eventually(async () => {
       expect(await held.session.control.library?.resume?.({ id: first, title: null })).toEqual({
         ok: true,
         sessionId: first,

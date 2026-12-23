@@ -12,6 +12,7 @@ import {
   takeEarlyLaunch,
 } from "../../../../apps/sypi/src/runtime/attach.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 // Two launchers for different folders on one state directory: the second attaches to the runtime
 // the first started, at every step of the first's launch, and never retires it. Real forks;
@@ -56,12 +57,9 @@ afterEach(async () => {
   cancelEarlyLaunch();
   for (const result of vi.mocked(fork).mock.results)
     if (result.type === "return") result.value.kill("SIGTERM");
-  await vi.waitFor(
-    () => {
-      if (existsSync(join(state, "runtime-user.token"))) throw new Error("runtime still running");
-    },
-    { timeout: 10_000, interval: 50 },
-  );
+  await eventually(() => {
+    if (existsSync(join(state, "runtime-user.token"))) throw new Error("runtime still running");
+  });
   rmSync(root, { recursive: true, force: true });
 });
 

@@ -45,7 +45,7 @@ describe("settings page scrolling", () => {
   });
 
   it("scrolls with the wheel over the list", async () => {
-    const m = await mountSettings({}, [], { still: true });
+    const m = await mountSettings();
     await m.open(firstTab[0]?.id);
     const rows = m.view.getByText(/The active theme/u);
     for (let at = 0; at < 60 && !m.frame().includes(lastText); at += 1) {
@@ -70,7 +70,7 @@ describe("settings page scrolling", () => {
   });
 
   it("leaves the list where the user scrolled it when a resize reflows the selected row", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 24, still: true });
+    const m = await mountSettings({}, [], { columns: 120, rows: 24 });
     // A tab with several cards, so cards sit below the selected one and the first can scroll out of view.
     const tab = SETTINGS.definitions.filter((d) => d.ui.tab === "Tools and permissions");
     const first = tab[0];
@@ -95,7 +95,7 @@ describe("settings page scrolling", () => {
   });
 
   it("leaves the list alone when a narrower width makes the mounted selected row taller", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 26, still: true });
+    const m = await mountSettings({}, [], { columns: 120, rows: 26 });
     // The last setting of the first card: opened, it shows at the foot of the list, below the tab's panel.
     const run = 2;
     const end = firstTab[run - 1]?.ui.label ?? "?";
@@ -118,7 +118,7 @@ describe("settings page scrolling", () => {
   });
 
   it("brings the selected row back when the user moves the selection or opens its field", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 30, still: true });
+    const m = await mountSettings({}, [], { columns: 120, rows: 30 });
     await m.open(firstTab[0]?.id);
     const next = new RegExp(`\u276F ${firstTab[1]?.ui.label ?? "?"}\\s`, "u");
     const away = async (): Promise<void> => {

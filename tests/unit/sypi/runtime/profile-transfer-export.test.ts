@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import {
   encodeRpcResponse,
   parseRpcEnvelope,
@@ -7,6 +7,7 @@ import type { ControlObject } from "../../../../packages/protocol/src/session-co
 import { createRemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { PrivateLocalConnection } from "../../../../packages/client/src/local-connection.ts";
 import { peerTransfer } from "../../../../apps/sypi/src/runtime/profile-transfer.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const sections = [
   "appearance",
@@ -87,7 +88,7 @@ function heldPeer() {
   };
   const peer = createRemoteProfilePeer(connection);
   async function request(index: number): Promise<Held> {
-    await vi.waitFor(() => expect(requests[index]).toBeDefined());
+    await eventually(() => expect(requests[index]).toBeDefined());
     return requests[index] as Held;
   }
   return { peer, requests, request };

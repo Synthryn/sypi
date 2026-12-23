@@ -10,6 +10,7 @@ import {
 } from "../../../../../apps/sypi/src/features/transcript/turn-meta.ts";
 import { footnoteParts } from "../../../../../apps/sypi/src/features/transcript/reply-footnote.tsx";
 import { timeText } from "../../../../../apps/sypi/src/features/transcript/turn-header.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const S = "s1";
 let seq = 0;
@@ -154,9 +155,9 @@ describe("turn headers", () => {
     await settle();
     vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 3, 200));
     emit({ sessionId: S, seq: ++seq, type: "run.finished", runId: "r1", status: "done" });
-    await vi.waitFor(() => expect(client.get().entities.runs["r1"]?.status).toBe("done"));
+    await eventually(() => expect(client.get().entities.runs["r1"]?.status).toBe("done"));
     await settle();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await settle();
       expect(view.frame()).toContain("1.2k tokens");
     });
@@ -228,21 +229,21 @@ describe("reply footnote", () => {
     await t.settle();
     vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 7));
     t.emit({ sessionId: S, seq: ++seq, type: "run.finished", runId: "r1", status: "done" });
-    await vi.waitFor(() => expect(t.client.get().entities.runs["r1"]?.status).toBe("done"));
+    await eventually(() => expect(t.client.get().entities.runs["r1"]?.status).toBe("done"));
     return t;
   };
 
   it("is off by default, and when on shows the time, tokens and a cache miss under the reply", async () => {
     const counts = { totalTokens: 900, inputTokens: 800, cacheReadInputTokens: 0 };
     const off = await finished({}, counts);
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await off.settle();
       expect(off.view.frame()).toContain("900 tokens");
     });
     expect(off.view.frame()).not.toContain("cache miss");
     off.config.set(configWith({ transcript: { replyFootnote: true } }));
     await off.settle();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await off.settle();
       expect(off.view.frame()).toMatch(/7\.0s\s+·\s+900 tokens\s+·\s+cache miss/u);
     });
@@ -257,7 +258,7 @@ describe("reply footnote", () => {
       await t.settle();
       vi.setSystemTime(new Date(2026, 10, 28, 9, 5, 7));
       t.emit({ sessionId: S, seq: ++seq, type: "run.finished", runId: "r1", status: "cancelled" });
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await t.settle();
         expect(t.view.frame()).toMatch(replyFootnote ? /Stopped\s+·\s+7\.0s/u : /Stopped/u);
       });
@@ -268,7 +269,7 @@ describe("reply footnote", () => {
 
   it("says nothing of a stop under a reply that finished", async () => {
     const t = await finished({}, { totalTokens: 900 });
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await t.settle();
       expect(t.view.frame()).toContain("900 tokens");
     });
@@ -280,7 +281,7 @@ describe("reply footnote", () => {
       { transcript: { replyFootnote: true } },
       { totalTokens: 900, inputTokens: 800, cacheReadInputTokens: 500 },
     );
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await t.settle();
       expect(t.view.frame()).toMatch(/7\.0s\s+·\s+900 tokens/u);
     });

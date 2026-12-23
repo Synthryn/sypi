@@ -22,7 +22,7 @@ describe("settings sidebar categories", () => {
   });
 
   it("shows the category headings and every tab in a tall window", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 100, still: true });
+    const m = await mountSettings({}, [], { columns: 120, rows: 100 });
     await m.open();
     const frame = m.frame();
     expect(frame).toContain("Appearance");
@@ -34,7 +34,7 @@ describe("settings sidebar categories", () => {
 
 describe("settings toolbar and search", () => {
   it("offers Revert and Save (N) only while changes are staged, and Save writes them", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 40, still: true });
+    const m = await mountSettings({}, [], { columns: 120, rows: 40 });
     await m.open("palette.sessions");
     expect(m.view.queryByRole("button", { name: save })).toBeNull();
     expect(m.view.queryByRole("button", { name: "Revert" })).toBeNull();
@@ -54,7 +54,7 @@ describe("settings toolbar and search", () => {
   });
 
   it("counts search hits per tab and offers Clear search when nothing matches", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 100, still: true });
+    const m = await mountSettings({}, [], { columns: 120, rows: 100 });
     await m.open();
     await m.keys("heartbeat");
     const counts = Object.entries(hitCounts(SETTINGS.definitions, "heartbeat")).filter(
@@ -80,7 +80,6 @@ describe("settings Escape flow", () => {
       const m = await mountSettings({ global: `[ui]\nmode = "${mode}"\n` }, [], {
         columns: 110,
         rows: 36,
-        still: true,
       });
 
       // Clean: Escape in the search field closes the page.

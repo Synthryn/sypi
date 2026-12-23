@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { shippedCatalog } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
 import type { SypiConfig } from "../../../../../apps/sypi/src/config/schema.ts";
@@ -12,6 +12,7 @@ import {
   createPaneHost,
   type PaneOwner,
 } from "../../../../../apps/sypi/src/features/panes/model.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 let seq = 0;
 /** A session with one user and one assistant message, as the runtime would stream them. */
@@ -68,7 +69,7 @@ describe("split view and the panes package", () => {
       t.client.switchSession("main");
       await t.actions.run("split.pick", "other");
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).toContain("Other work"));
+      await eventually(() => expect(t.view.frame()).toContain("Other work"));
 
       t.panes.setEnabled(false);
       await t.settle();

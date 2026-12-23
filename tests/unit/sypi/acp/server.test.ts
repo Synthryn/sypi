@@ -2,9 +2,10 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { start } from "../headless/harness.ts";
 import { allow, deny, editor, init, newSession, words, type Permission } from "./editor.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const entry = (key: string, vision: boolean) => ({
   key,
@@ -115,7 +116,7 @@ describe("sypi --acp", () => {
     await init(e);
     const sessionId = await newSession(e);
     const turn = e.call("session/prompt", { sessionId, prompt: words("hang forever") });
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(runtime.bodies.some((b) => b.includes("hang forever"))).toBe(true),
     );
     await expect(e.call("session/prompt", { sessionId, prompt: words("second") })).rejects.toThrow(

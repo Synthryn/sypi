@@ -8,6 +8,7 @@ import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin
 import { pickOption } from "./harness.tsx";
 import { ALT, ALT_SHIFT, CTRL_S, SEED, mountEditors } from "./editors-harness.tsx";
 import { catalogFor } from "../../../../../apps/sypi/src/features/settings/panels/keymap-model.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const themes = buildCatalog(builtinThemes()).themes;
 const CTRL = (key: string): string => `{Control>}${key}{/Control}`;
@@ -16,7 +17,7 @@ type Mounted = Awaited<ReturnType<typeof mountEditors>>;
 
 /** The hover preview is drawn once the theme cursor has rested. */
 const rested = (m: Mounted, check: () => void): Promise<void> =>
-  vi.waitFor(async () => {
+  eventually(async () => {
     await m.settle();
     check();
   });

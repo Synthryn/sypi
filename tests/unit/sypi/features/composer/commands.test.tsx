@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventually } from "../eventually.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { mount } from "./harness.tsx";
 

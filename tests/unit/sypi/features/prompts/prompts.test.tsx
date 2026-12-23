@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { composerFeature } from "../../../../../apps/sypi/src/features/composer/index.ts";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
@@ -27,6 +27,7 @@ import {
   parseTemplate,
   serializeTemplate,
 } from "../../../../../apps/sypi/src/features/prompts/templates.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 /** Only `folder` of the other setups' prompt folders switched on. */
 const only = (folder: string) => ({
@@ -96,8 +97,7 @@ async function mountPrompts(
     await m.settle();
   };
   /** The saved prompts are read just after the first frame. */
-  const loaded = (id: string) =>
-    vi.waitFor(() => expect(m.actions.get(id)).toBeDefined(), { timeout: 5000 });
+  const loaded = (id: string) => eventually(() => expect(m.actions.get(id)).toBeDefined());
   return { ...m, global, project, opened, draft, keys, press, loaded, frame: () => m.view.frame() };
 }
 
@@ -176,9 +176,7 @@ describe("saved prompts", () => {
     writeFileSync(join(m.global, "later.md"), "---\ndescription: Added later\n---\nbody\n");
     await m.loaded("prompts.use.later");
     rmSync(join(m.global, "later.md"));
-    await vi.waitFor(() => expect(m.actions.get("prompts.use.later")).toBeUndefined(), {
-      timeout: 5000,
-    });
+    await eventually(() => expect(m.actions.get("prompts.use.later")).toBeUndefined());
   });
 
   it("creates, edits, duplicates and deletes from the manager", async () => {
@@ -188,26 +186,21 @@ describe("saved prompts", () => {
     expect(m.frame()).toContain("standup");
     await m.press("Save");
     const path = join(m.global, "standup.md");
-    await vi.waitFor(() => expect(existsSync(path)).toBe(true), { timeout: 5000 });
+    await eventually(() => expect(existsSync(path)).toBe(true));
     expect(readFileSync(path, "utf8")).toBe("$ARGUMENTS\n");
     await m.keys("standup");
     await m.press("Edit");
     await m.keys("{Tab}Daily notes");
     await m.press("Save");
-    await vi.waitFor(
-      () => expect(readFileSync(path, "utf8")).toContain("description: Daily notes"),
-      { timeout: 5000 },
+    await eventually(() =>
+      expect(readFileSync(path, "utf8")).toContain("description: Daily notes"),
     );
     await m.press("Duplicate");
-    await vi.waitFor(() => expect(existsSync(join(m.global, "standup-copy.md"))).toBe(true), {
-      timeout: 5000,
-    });
+    await eventually(() => expect(existsSync(join(m.global, "standup-copy.md"))).toBe(true));
     await m.press("Delete");
     expect(m.frame()).toContain("Delete /standup-copy?");
     await m.press("Delete");
-    await vi.waitFor(() => expect(existsSync(join(m.global, "standup-copy.md"))).toBe(false), {
-      timeout: 5000,
-    });
+    await eventually(() => expect(existsSync(join(m.global, "standup-copy.md"))).toBe(false));
   });
 
   it("refuses bad and taken names, and never leaves its folder", async () => {
@@ -378,9 +371,7 @@ describe("saved prompts", () => {
     expect(m.frame()).toContain("Review a file");
     await m.keys("review");
     await m.press("Duplicate");
-    await vi.waitFor(() => expect(existsSync(join(m.global, "review-copy.md"))).toBe(true), {
-      timeout: 5000,
-    });
+    await eventually(() => expect(existsSync(join(m.global, "review-copy.md"))).toBe(true));
   });
 
   it("is absent while the plugin is turned off and follows its labels", async () => {

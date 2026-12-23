@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { configWith, mountFeature } from "../testing.tsx";
 import { createStatusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";
 import {
@@ -6,6 +6,7 @@ import {
   type Git,
   type Sources,
 } from "../../../../../apps/sypi/src/features/statusline/sources.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 type Mounted = Awaited<ReturnType<typeof mountFeature>>;
 let mounted: Mounted | undefined;
@@ -48,17 +49,17 @@ describe("diff segment", () => {
       { settings: { statusline: { left: "diff", right: "" } }, columns: 100 },
     );
     const t = mounted;
-    await vi.waitFor(() => expect(t.view.frame()).toContain("+12 \u22123"));
+    await eventually(() => expect(t.view.frame()).toContain("+12 \u22123"));
     expect(reads).toBe(1);
     t.config.set(
       configWith({ statusline: { left: "diff", right: "" }, appearance: { ascii: true } }),
     );
-    await vi.waitFor(() => expect(t.view.frame()).toContain("+12 -3"));
+    await eventually(() => expect(t.view.frame()).toContain("+12 -3"));
     git = { ...base, added: 0, removed: 0 };
     t.config.set(configWith({ statusline: { left: "runtime", right: "" } }));
     await t.settle();
     t.config.set(configWith({ statusline: { left: "diff", right: "" } }));
-    await vi.waitFor(() => expect(reads).toBe(2));
+    await eventually(() => expect(reads).toBe(2));
     await new Promise((resolve) => setTimeout(resolve, 0));
     await t.settle();
     expect(t.view.frame()).not.toContain("+0");

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   ACCOUNTS,
   COMPACTION,
@@ -11,6 +11,7 @@ import {
   row,
 } from "./editor-kit.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 describe("runtime profile editor", () => {
   it("a rename stays a draft until saved, and discard drops it", async () => {
@@ -232,7 +233,7 @@ describe("profile editor settings", () => {
     await m.keys("{Tab}");
     await m.keys("{ArrowDown}".repeat(49));
     await m.keys("{Enter}");
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Profile alpha");
     });

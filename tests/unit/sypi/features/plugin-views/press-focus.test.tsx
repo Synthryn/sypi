@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "../../../../../apps/sypi/src/features/plugin-views/index.tsx";
@@ -7,6 +7,7 @@ import {
   fakeViews,
   holdBack,
 } from "../../../../../apps/sypi/src/features/plugin-views/testing.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -71,7 +72,7 @@ async function mount() {
   await m.settle();
   /** The package's answer to the oldest send still waiting for one. */
   const answer = async (): Promise<void> => {
-    await vi.waitFor(() => expect(held).not.toEqual([]));
+    await eventually(() => expect(held).not.toEqual([]));
     held.shift()?.();
     await m.settle();
   };

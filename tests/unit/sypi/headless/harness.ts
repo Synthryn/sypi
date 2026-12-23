@@ -2,10 +2,11 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { afterEach, expect, vi } from "vitest";
+import { afterEach, expect } from "vitest";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { connectRuntime } from "../../../../apps/sypi/src/runtime/connect.ts";
 import { runHeadless, type HeadlessIo } from "../../../../apps/sypi/src/headless/index.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -255,16 +256,13 @@ export function ndjson(runtime: Awaited<ReturnType<typeof start>>, argv: string[
     runtime.open,
     input.lines,
   );
-  const next = (match: Record<string, unknown>, timeout = 20_000) =>
-    vi.waitFor(
-      () => {
-        const found = events.find((e) =>
-          Object.entries(match).every(([key, value]) => e[key] === value),
-        );
-        expect(found).toBeDefined();
-        return found as Record<string, unknown>;
-      },
-      { timeout },
-    );
+  const next = (match: Record<string, unknown>) =>
+    eventually(() => {
+      const found = events.find((e) =>
+        Object.entries(match).every(([key, value]) => e[key] === value),
+      );
+      expect(found).toBeDefined();
+      return found as Record<string, unknown>;
+    });
   return { input, events, finished, next };
 }

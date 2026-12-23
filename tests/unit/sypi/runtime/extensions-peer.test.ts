@@ -32,6 +32,7 @@ import {
   openPluginSurface,
   type PluginSurface,
 } from "../../../../apps/sypi/src/runtime/plugins.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const POLICY: ExtensionPolicy = {
   enableScope: "project",
@@ -138,7 +139,7 @@ describe("extension manager over a real runtime", () => {
     expect(toolNames(surface)).toEqual([]);
 
     expect(await source.install(reviewed.review.token)).toEqual({ ok: true });
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       expect(await installedClock(source)).toMatchObject({
         enabled: true,
         surfaces: {
@@ -150,16 +151,16 @@ describe("extension manager over a real runtime", () => {
     expect(toolNames(surface)).toEqual(["clock-now"]);
 
     expect(await source.setEnabled("clock", false)).toEqual({ ok: true });
-    await vi.waitFor(() => expect(toolNames(surface)).toEqual([]));
+    await eventually(() => expect(toolNames(surface)).toEqual([]));
     expect(await installedClock(source)).toMatchObject({
       enabled: false,
       surfaces: { statusSegments: [] },
     });
     expect(await source.setEnabled("clock", true)).toEqual({ ok: true });
-    await vi.waitFor(() => expect(toolNames(surface)).toEqual(["clock-now"]));
+    await eventually(() => expect(toolNames(surface)).toEqual(["clock-now"]));
 
     expect(await source.remove("clock")).toEqual({ ok: true });
-    await vi.waitFor(() => expect(toolNames(surface)).toEqual([]));
+    await eventually(() => expect(toolNames(surface)).toEqual([]));
     expect(await installedClock(source)).toBeUndefined();
   }, 30000);
 
@@ -329,7 +330,7 @@ describe("extension catalog", () => {
     expect(reviewed.review.fetch?.pinned).toBe(reviewed.review.fetch?.sha256);
     expect(reviewed.review.details.description).toBe("Shows the time");
     expect(await source.install(reviewed.review.token)).toEqual({ ok: true });
-    await vi.waitFor(async () =>
+    await eventually(async () =>
       expect(await installedClock(source)).toMatchObject({
         source: { kind: "catalog", id: "clock" },
       }),

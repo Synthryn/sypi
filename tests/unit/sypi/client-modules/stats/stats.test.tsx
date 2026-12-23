@@ -1,5 +1,5 @@
 import { graphemes } from "../../../../../apps/sypi/src/text/graphemes.ts";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { RuntimeControl } from "../../../../../apps/sypi/src/runtime/control.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { mountFeature } from "../../features/testing.tsx";
@@ -14,6 +14,7 @@ import {
   emptyLedger,
   type RequestRow,
 } from "../../../../../apps/sypi/src/features/ledger/ledger.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const STATS_OPEN = pageActionId("fixture", "stats");
 const NOW = Date.UTC(2026, 10, 20, 12);
@@ -185,7 +186,7 @@ describe("stats page", () => {
     const m = await mountStats({ stats: source }, storage, {
       stats: { ...UTC.stats, readBudget: 10 },
     });
-    await vi.waitFor(() => expect(source.reads).toHaveLength(4));
+    await eventually(() => expect(source.reads).toHaveLength(4));
     await m.settle();
     expect(m.view.frame()).toContain("4 earlier requests have no date");
     expect(m.view.frame()).toContain("No requests in this range");
@@ -195,13 +196,11 @@ describe("stats page", () => {
     await m.view.user.keyboard("{Escape}");
     await m.settle();
     expect(m.view.frame()).toContain("TRANSCRIPT");
-    await vi.waitFor(
-      () =>
-        expect(JSON.parse(storage.text ?? "{}").sessions.old).toMatchObject({
-          high: "4",
-          end: true,
-        }),
-      { timeout: 4000 },
+    await eventually(() =>
+      expect(JSON.parse(storage.text ?? "{}").sessions.old).toMatchObject({
+        high: "4",
+        end: true,
+      }),
     );
   });
 
@@ -215,8 +214,8 @@ describe("stats page", () => {
     const m = await mountStats({ stats: source }, memoryStorage(), {
       stats: { ...UTC.stats, readBudget: 10 },
     });
-    await vi.waitFor(() => expect(source.reads).toHaveLength(3));
-    await vi.waitFor(() => expect(m.line("Requests")).toMatch(/Requests 2\b/u));
+    await eventually(() => expect(source.reads).toHaveLength(3));
+    await eventually(() => expect(m.line("Requests")).toMatch(/Requests 2\b/u));
     expect(m.line("Input")).toMatch(/Input 1,100\b/u);
     expect(m.view.frame()).toContain("1 earlier requests have no date");
   });
@@ -232,7 +231,7 @@ describe("stats page", () => {
     m.emit({ ...at(1), type: "session.opened", title: "t" });
     m.emit({ ...at(2), type: "run.started", runId: "r1" });
     // The session held one request before the run; its receipt has no date, so it is not drawn.
-    await vi.waitFor(() => expect(source.reads).toEqual(["a-1"]));
+    await eventually(() => expect(source.reads).toEqual(["a-1"]));
     source.add(live, 2, [callOf("responses", { inputTokens: 300, outputTokens: 20 }, 0.5, NOW)]);
     m.emit(
       { ...at(3), type: "message.started", messageId: "u1", role: "user" },
@@ -248,9 +247,9 @@ describe("stats page", () => {
       { ...at(6), type: "toolcall.finished", toolCallId: "c1", ok: false },
       { ...at(7), type: "run.finished", runId: "r1", status: "done" },
     );
-    await vi.waitFor(() => expect(source.reads).toEqual(["a-1", "a-2"]));
+    await eventually(() => expect(source.reads).toEqual(["a-1", "a-2"]));
     await m.actions.run(STATS_OPEN);
-    await vi.waitFor(() => expect(m.line("Requests")).toMatch(/Requests 1\b/u));
+    await eventually(() => expect(m.line("Requests")).toMatch(/Requests 1\b/u));
     expect(m.line("Input")).toMatch(/Input 300\b/u);
     expect(m.line("Messages")).toMatch(/Messages 2\b/u);
     expect(m.line("gpt-x")).toMatch(/gpt-x\s+responses\s+1\s+320\s+\$0\.50/u);

@@ -3,6 +3,7 @@ import { useArrival } from "../../../../apps/sypi/src/shell/arrival.ts";
 import type { UiMode } from "../../../../apps/sypi/src/slots/registry.ts";
 import { createAppStore, type AppStore } from "../../../../apps/sypi/src/state/app-state.ts";
 import { mountKit } from "../ui/testing.tsx";
+import { eventually } from "../../../helpers/eventually.ts";
 
 /** Draws the opacity the shell of `mode` would have, or "whole". */
 function Probe({ app, mode }: { readonly app: AppStore; readonly mode: UiMode }) {
@@ -39,7 +40,7 @@ describe("switching between Full and Zen", () => {
     const view = await draw(app, "zen");
     expect(view.frame()).toContain("faded 0.00");
     clock.mockReturnValue(1000);
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await view.settle();
       expect(view.frame()).toContain("whole");
     });

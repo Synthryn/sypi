@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { eventually } from "./eventually.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Button, IconButton } from "../../../../apps/sypi/src/ui/button.tsx";
 import { ListRow } from "../../../../apps/sypi/src/ui/list.tsx";

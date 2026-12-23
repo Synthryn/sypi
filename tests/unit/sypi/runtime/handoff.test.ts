@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ask, startOfflineRuntime, textsOf } from "./offline-runtime-fixture.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -35,9 +36,7 @@ describe("handing a session off against a real runtime", () => {
     expect(textsOf(held.client, started.sessionId)).toEqual([]);
 
     expect(await control.send("Summary: ship it")).toEqual({ ok: true });
-    await vi.waitFor(() => expect(textsOf(held.client, started.sessionId)).toContain("answer 3"), {
-      timeout: 8000,
-    });
+    await eventually(() => expect(textsOf(held.client, started.sessionId)).toContain("answer 3"));
     const seeded = held.requests.at(-1) ?? "";
     expect(seeded).toContain("Summary: ship it");
     expect(seeded).not.toContain("first question");
@@ -57,7 +56,7 @@ describe("handing a session off against a real runtime", () => {
       ok: true,
     });
 
-    await vi.waitFor(() => {
+    await eventually(() => {
       held.client.flush();
       expect(
         Object.values(held.client.get().entities.runs).filter((run) => run.status === "running"),
@@ -77,14 +76,14 @@ describe("handing a session off against a real runtime", () => {
     await ask(held, first, "one", "answer 1");
     const release = held.hold();
     expect(await held.session.control.send("slow one")).toEqual({ ok: true });
-    await vi.waitFor(() => expect(held.requests).toHaveLength(2));
+    await eventually(() => expect(held.requests).toHaveLength(2));
     const before = (await held.session.control.library?.list())?.length;
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       const refused = await held.session.control.handoff?.start({ excerpt: "x" });
       expect(refused).toEqual({ ok: false, reason: expect.stringContaining("run is active") });
     });
     release();
-    await vi.waitFor(() => expect(textsOf(held.client, first)).toContain("answer 2"));
+    await eventually(() => expect(textsOf(held.client, first)).toContain("answer 2"));
     expect((await held.session.control.library?.list())?.length).toBe(before);
     expect(await held.session.control.fork?.links()).toEqual([]);
   }, 30_000);

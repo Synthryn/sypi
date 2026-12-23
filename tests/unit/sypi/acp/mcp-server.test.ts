@@ -1,10 +1,11 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { httpRevisionFixture } from "../../../fixtures/mcp-revisions.mjs";
 import { start } from "../headless/harness.ts";
 import { editor, init, words } from "./editor.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 async function withMode<T>(
   mode: "remote" | "all",
@@ -36,9 +37,9 @@ it("a held command approval does not hold up the session/new reply", async () =>
       cwd: e.workspace(),
       mcpServers: [{ name: "fs", command: "/bin/server", args: [], env: [] }],
     });
-    await vi.waitFor(() => expect(e.permissions).toHaveLength(1));
+    await eventually(() => expect(e.permissions).toHaveLength(1));
     answer?.({ outcome: { outcome: "selected", optionId: "deny" } });
-    await vi.waitFor(() => expect(e.text()).toContain("you refused its command"));
+    await eventually(() => expect(e.text()).toContain("you refused its command"));
     await e.close();
   });
 }, 30_000);
@@ -52,7 +53,7 @@ it("a server that fails to attach after the reply becomes a notice in the sessio
       cwd: e.workspace(),
       mcpServers: [{ type: "http", name: "dead", url: "http://127.0.0.1:1/", headers: [] }],
     });
-    await vi.waitFor(() => expect(e.text()).toContain('MCP server "dead" was not connected'));
+    await eventually(() => expect(e.text()).toContain('MCP server "dead" was not connected'));
     await e.close();
   });
 }, 30_000);
@@ -78,7 +79,7 @@ it("two session/new calls back to back both get their editor servers attached", 
         mcpServers: servers,
       });
       expect(first.sessionId).not.toBe(second.sessionId);
-      await vi.waitFor(() => expect(fixture.streams).toBe(2), { timeout: 10_000 });
+      await eventually(() => expect(fixture.streams).toBe(2));
       expect(e.text()).not.toContain("not connected");
       await e.close();
     });
@@ -105,7 +106,7 @@ it("a fresh connection that session/loads the session the window shows gets its 
       cwd: second.workspace(),
       mcpServers: [{ type: "http", name: "dead", url: "http://127.0.0.1:1/", headers: [] }],
     });
-    await vi.waitFor(() => expect(second.text()).toContain('MCP server "dead" was not connected'));
+    await eventually(() => expect(second.text()).toContain('MCP server "dead" was not connected'));
     await second.close();
     await first.close();
   });

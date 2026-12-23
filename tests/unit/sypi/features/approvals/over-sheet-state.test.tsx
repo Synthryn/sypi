@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventually } from "../eventually.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 import { changePreview } from "../../../../../packages/runtime/src/service/approval-preview.ts";
 import { ModalSheet } from "../../../../../apps/sypi/src/features/modal-sheet.tsx";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";

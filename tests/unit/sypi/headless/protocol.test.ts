@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { io, ndjson, run, start } from "./harness.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 describe("sypi --print limits", () => {
   it("--max-time stops a run that has not finished and exits 1", async () => {
@@ -34,7 +35,7 @@ describe("sypi --mode ndjson protocol 1", () => {
       approvalId: request["approvalId"],
       choice: "deny",
     });
-    await session.next({ type: "done" }, 30_000);
+    await session.next({ type: "done" });
     session.input.end();
     await session.finished;
     expect(existsSync(join(runtime.workspace, "crit.txt"))).toBe(false);
@@ -133,12 +134,7 @@ describe("sypi --mode ndjson protocol 1", () => {
     await session.next({ type: "response", id: "ap", command: "abort_and_prompt" });
     // The runs the abort leaves behind may be reported as one `done`, so the test waits for the
     // new message to reach the model and for the session to go idle, not for a count of `done`s.
-    await vi.waitFor(
-      () => expect(runtime.bodies.some((b) => b.includes("never mind"))).toBe(true),
-      {
-        timeout: 30_000,
-      },
-    );
+    await eventually(() => expect(runtime.bodies.some((b) => b.includes("never mind"))).toBe(true));
     session.input.end();
     expect(await session.finished).toBe(0);
     const dones = session.events.filter((e) => e["type"] === "done");

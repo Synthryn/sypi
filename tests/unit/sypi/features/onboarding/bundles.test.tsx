@@ -1,10 +1,11 @@
 import { firstRunBundles } from "../../../../../apps/sypi/src/features/extensions/bundles.ts";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   inMemoryExtensions,
   type ExtensionsSource,
 } from "../../../../../apps/sypi/src/runtime/extensions.ts";
 import { bundleSource, freshRoot, gate, mountOnboarding, pkg, type Mounted } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const press = (m: Mounted, text: RegExp) => m.view.user.press(m.view.getByText(text));
 // The cursor starts on None; this lands on the first real bundle.
@@ -175,7 +176,7 @@ describe("onboarding bundles step", () => {
     expect(m.frame()).not.toContain("Review 2 plugins");
     expect(footerRow(m.frame())).toContain(SPINNER);
     read.resolve();
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Review 2 plugins");
     });

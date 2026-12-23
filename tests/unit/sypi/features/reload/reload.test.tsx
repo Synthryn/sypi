@@ -1,13 +1,14 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { reloadFeature, RELOAD } from "../../../../../apps/sypi/src/features/reload/index.ts";
 import { INSTRUCTIONS_RELOAD } from "../../../../../apps/sypi/src/features/instructions/index.tsx";
 import { SKILLS_RELOAD } from "../../../../../apps/sypi/src/features/skills/index.tsx";
 import { createSkills } from "../../../../../apps/sypi/src/features/skills/model.ts";
 import { type SkillEntry } from "../../../../../apps/sypi/src/runtime/skill-settings.ts";
 import { mountFeature } from "../testing.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -79,13 +80,10 @@ describe("the skills list follows its folders", () => {
     const offReads = await follow(root, false);
     const onReads = await follow(root, true);
     // The platform watcher starts late and misses earlier writes, so write until it has seen one.
-    await vi.waitFor(
-      () => {
-        writeFileSync(join(root, "SKILL.md"), "changed");
-        expect(onReads()).toBeGreaterThan(1);
-      },
-      { timeout: 5000, interval: 200 },
-    );
+    await eventually(() => {
+      writeFileSync(join(root, "SKILL.md"), "changed");
+      expect(onReads()).toBeGreaterThan(1);
+    });
     expect(offReads()).toBe(1);
   });
 });

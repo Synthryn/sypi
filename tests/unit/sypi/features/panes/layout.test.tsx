@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { alive, folder, mount, PROBE, script } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const rowOf = (frame: string, text: string): number =>
   frame.split("\n").findIndex((line) => line.includes(text));
@@ -12,7 +13,7 @@ const open = async (settings: Record<string, unknown> = {}) => {
   const t = await mount({ panes: { lazygitCommand: script(bin, "fakegit", PROBE), ...settings } });
   await t.actions.run("panes.lazygit.open");
   await t.settle();
-  await vi.waitFor(() => expect(sizeOf(t.view.frame())).not.toBe(""));
+  await eventually(() => expect(sizeOf(t.view.frame())).not.toBe(""));
   return t;
 };
 
@@ -51,9 +52,7 @@ describe("pane placement and size", () => {
       expect(rowOf(frame, "MARK-fakegit")).toBeGreaterThan(rowOf(frame, "TRANSCRIPT"));
       t.setPanes({ bottomRows: 8 });
       await t.settle();
-      await vi.waitFor(() => expect(Number(sizeOf(t.view.frame()).split(" ")[0])).toBe(8), {
-        timeout: 5000,
-      });
+      await eventually(() => expect(Number(sizeOf(t.view.frame()).split(" ")[0])).toBe(8));
     } finally {
       await t.view.unmount();
     }
@@ -71,22 +70,16 @@ describe("pane placement and size", () => {
   it("resizes the program when the terminal does", async () => {
     const t = await open({ placement: "bottom", bottomRows: 100 });
     try {
-      const before = await vi.waitFor(
-        () => {
-          const rows = Number(sizeOf(t.view.frame()).split(" ")[0]);
-          expect(rows).toBeGreaterThan(10);
-          return rows;
-        },
-        { timeout: 5000 },
-      );
+      const before = await eventually(() => {
+        const rows = Number(sizeOf(t.view.frame()).split(" ")[0]);
+        expect(rows).toBeGreaterThan(10);
+        return rows;
+      });
       // The program takes every row the window gives up: 40 rows down to 30 is ten fewer.
       await t.view.user.resize(120, 30);
       await t.settle();
-      await vi.waitFor(
-        () => expect(Number(sizeOf(t.view.frame()).split(" ")[0])).toBe(before - 10),
-        {
-          timeout: 5000,
-        },
+      await eventually(() =>
+        expect(Number(sizeOf(t.view.frame()).split(" ")[0])).toBe(before - 10),
       );
     } finally {
       await t.view.unmount();
@@ -121,7 +114,7 @@ describe("pane full screen", () => {
       expect(t.view.frame()).not.toContain("TRANSCRIPT");
       expect(t.view.frame()).toContain("shrink");
       await t.view.user.keyboard("\u001c");
-      await vi.waitFor(() => expect(t.view.frame()).toContain("TRANSCRIPT"));
+      await eventually(() => expect(t.view.frame()).toContain("TRANSCRIPT"));
       expect(t.view.frame()).toContain("enlarge");
     } finally {
       await t.view.unmount();

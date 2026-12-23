@@ -1,12 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { openPage } from "./editor-kit.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 describe("profile editor rows on a phone", () => {
   it("gives a row's value the room its label does not need", async () => {
     const m = await mountProfiles(testAdmin(), { columns: 40, rows: 60 });
     await m.actions.run("profile.pick");
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Compact at");
     });
@@ -82,7 +83,7 @@ describe("profile editor detail with profiles listed", () => {
   ])("never says the runtime holds no profiles while the draft is %s", async (_, refuse) => {
     const m = await mountProfiles(undrafted(refuse), { columns: 45, rows: 60 });
     await m.actions.run("profile.pick");
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       await m.settle();
       expect(m.frame()).toContain("Alpha");
       expect(m.frame().includes(REFUSAL)).toBe(refuse);

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { eventually } from "../eventually.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 import {
   inMemoryExtensions,
   type ExtensionData,
@@ -48,8 +48,8 @@ interface Extras {
 }
 
 /** The in-memory source with what only a real runtime reports laid over it, and a log of calls. */
-function source(extras: Extras = {}) {
-  const base = inMemoryExtensions({ "/ext/clock": CLOCK });
+function source(extras: Extras = {}, installed: readonly ExtensionDetails[] = []) {
+  const base = inMemoryExtensions({ "/ext/clock": CLOCK }, [], [], installed);
   const settled: string[] = [];
   const removed: (RemoveOptions | undefined)[] = [];
   const watchers = new Set<() => void>();
@@ -164,10 +164,9 @@ describe("update progress", () => {
   });
 
   it("reads progress again by itself until it is done", async () => {
-    const held = source({ update: { state: "draining", runs: 2, writers: 1 } });
+    const held = source({ update: { state: "draining", runs: 2, writers: 1 } }, [CLOCK]);
     // Polling stays off while the page is driven, as above, and is switched on once to watch it end.
     const m = await mount(held, { extensionOps: { pollMs: 60_000 } });
-    await install(m);
     expect(m.view.frame()).toContain("Drain old work");
     // 200 ms, not 20: a redraw costs more than 20 ms under load, and a faster poll starves the wait.
     m.config.set((c) => ({ ...c, extensionOps: { ...c.extensionOps, pollMs: 200 } }));
@@ -182,18 +181,20 @@ describe("update progress", () => {
   });
 
   it("a refused update says so, and the wording follows the settings", async () => {
-    const held = source({
-      update: { state: "refused", runs: 0, writers: 0, reason: "bad digest" },
-    });
+    const held = source(
+      { update: { state: "refused", runs: 0, writers: 0, reason: "bad digest" } },
+      [CLOCK],
+    );
     const m = await mount(held, { extensionOps: { refusedNote: "No: {reason}", pollMs: 0 } });
-    await install(m);
     expect(m.view.frame()).toContain("No: bad digest");
     expect(m.view.frame()).not.toContain("Committed cleanup");
-    const draining = source({ update: { state: "draining", runs: 1, writers: 0 } });
+  });
+
+  it("the draining update's labels follow the settings", async () => {
+    const draining = source({ update: { state: "draining", runs: 1, writers: 0 } }, [CLOCK]);
     const d = await mount(draining, {
       extensionOps: { drainLabel: "Wait for it", updateProgress: "{state}: {runs}/{writers}" },
     });
-    await install(d);
     await press(d, /^Show update details$/u);
     expect(d.view.frame()).toContain("draining: 1/0");
     expect(d.view.frame()).toContain("Wait for it");
@@ -207,9 +208,8 @@ describe("removing a package and its data", () => {
   };
 
   it("discloses where the data is, asks again, and only then deletes it", async () => {
-    const held = source({ data });
+    const held = source({ data }, [CLOCK]);
     const m = await mount(held);
-    await install(m);
     // The card carries one quiet Remove; deleting the data is offered only once removal is asked.
     expect(m.view.frame()).not.toContain("Remove and delete package data");
     await press(m, /^Uninstall$/u);
@@ -231,12 +231,11 @@ describe("removing a package and its data", () => {
   });
 
   it("plain removal keeps the data and the confirmation wording follows the settings", async () => {
-    const held = source({ data });
+    const held = source({ data }, [CLOCK]);
     const m = await mount(held, {
       extensions: { settleMode: "cancel" },
       extensionOps: { confirmDelete: "Wipe it ({mode})", removedKept: "Gone, data kept" },
     });
-    await install(m);
     await press(m, /^Uninstall$/u);
     await press(m, /^Remove and delete package data$/u);
     expect(m.view.frame()).toContain("Wipe it (cancel)");

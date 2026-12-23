@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReactElement } from "react";
 import { render } from "@synthryn/sytui/testing";
-import { afterEach, expect, vi } from "vitest";
+import { afterEach, expect } from "vitest";
 import { registerDefaultActions } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import { createActionRegistry } from "../../../../../apps/sypi/src/actions/registry.ts";
 import { App } from "../../../../../apps/sypi/src/app.tsx";
@@ -29,6 +29,7 @@ import { moduleFeature } from "../../client-extensions/testing.ts";
 import { panesModule } from "../../../../../apps/sypi/src/client-modules/panes/index.ts";
 import { panesActions } from "../../../../../apps/sypi/src/client-modules/panes/actions.ts";
 import { PANES_SURFACES } from "../../../../../apps/sypi/src/client-modules/panes/surfaces.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const catalog = buildCatalog(builtinThemes());
 
@@ -131,7 +132,7 @@ export async function mount(
   /** The grandchild's pid the probe printed. */
   const grandchild = async (): Promise<number> => {
     let pid = 0;
-    await vi.waitFor(() => {
+    await eventually(() => {
       const found = /GC=(\d+)(?:\s|$)/u.exec(view.frame());
       expect(found).not.toBeNull();
       pid = Number(found?.[1]);

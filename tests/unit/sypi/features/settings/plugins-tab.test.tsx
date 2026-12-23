@@ -80,7 +80,7 @@ describe("Settings → Plugins", () => {
           settings: new Settings({ registry: SETTINGS, home: root, workspace: root }),
         }),
       ],
-      { columns: 120, rows: 200, still: true },
+      { columns: 120, rows: 200 },
     );
     await m.open();
     await m.view.user.press(m.view.getByText("Plugins"));

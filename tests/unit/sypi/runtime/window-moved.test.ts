@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import {
   encodeRpcRequest,
@@ -10,6 +10,7 @@ import {
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { connectRuntime } from "../../../../apps/sypi/src/runtime/connect.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -65,7 +66,7 @@ it("a window whose profile another window deletes follows the runtime to the fal
     ),
   );
   expect(reply).toMatchObject({ kind: "response", result: { deleted: true } });
-  await vi.waitFor(async () => {
+  await eventually(async () => {
     const after = await editor.list();
     if (!after.ok) throw new Error(after.reason);
     expect(after.active).not.toBe(made.profile.id);

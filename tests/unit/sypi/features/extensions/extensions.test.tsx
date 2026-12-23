@@ -13,30 +13,13 @@ import {
   EXTENSIONS_OPEN,
   extensionsFeature,
 } from "../../../../../apps/sypi/src/features/extensions/index.tsx";
-import { framesWhileScrolling } from "./harness.ts";
+import { CLOCK, clockSource, framesWhileScrolling } from "./harness.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await unmount?.();
   unmount = undefined;
 });
-
-const CLOCK: ExtensionDetails = {
-  id: "clock",
-  name: "Clock",
-  version: "1.0.0",
-  description: "Shows the time",
-  permissions: { mode: "required", capabilities: ["network.fetch", "files.read"] },
-  program: "node dist/main.js",
-  files: ["dist/main.js", "plugin-manifest.json"],
-  commands: [{ name: "time", description: "Print the time" }],
-  tools: [{ name: "clock-now", description: "Read the clock" }],
-  surfaces: {
-    statusSegments: [{ id: "time", text: "12:34 tick" }],
-    actions: [{ id: "show", title: "Show the time", command: "time" }],
-  },
-};
-const CLOCK_2: ExtensionDetails = { ...CLOCK, version: "1.1.0" };
 
 /** Status line and extension manager together, so contributions can be seen where they land. */
 function both(source: ExtensionsSource): Feature {
@@ -57,12 +40,13 @@ function both(source: ExtensionsSource): Feature {
 async function mount(
   source: ExtensionsSource,
   settings: Record<string, Record<string, unknown>> = {},
+  rows = 50,
 ) {
   const m = await mountFeature(both(source), ["statusline", "palette"], {
     // Reduced motion: the sheet rises in over real time, and a click aimed during the rise misses.
     settings: { statusline: { right: "run" }, progress: { reduceMotion: true }, ...settings },
     columns: 110,
-    rows: 50,
+    rows,
   });
   unmount = () => m.view.unmount();
   await m.actions.run(EXTENSIONS_OPEN);
@@ -91,18 +75,17 @@ const typePath = async (m: Mounted, path: string) => {
   await m.view.user.keyboard(path);
   await m.settle();
 };
-const source = () =>
-  inMemoryExtensions({ "/ext/clock": CLOCK, "/ext/clock2": CLOCK_2, "catalog:clock": CLOCK }, [
-    { id: "clock", version: "1.0.0", description: "Shows the time" },
-    { id: "weather", version: "2.0.0", description: "Shows the weather" },
-  ]);
+/** Holds the whole review, so none of it is below the fold. */
+const TALL = 90;
+/** Already installed, for what happens to an extension after that. */
+const withClock = () => inMemoryExtensions({}, [], [], [CLOCK]);
 
 describe("extension manager", () => {
   it("review lists exactly what the package asks for before anything is installed", async () => {
-    const m = await mount(source());
+    const m = await mount(clockSource(), {}, TALL);
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
-    const frame = await framesWhileScrolling(m.view, m.settle, "Permissions");
+    const frame = m.view.frame();
     expect(frame).toContain("Review before installing");
     for (const text of [
       "Use the network",
@@ -144,17 +127,17 @@ describe("extension manager", () => {
       ...CLOCK,
       hostValues: ["userThemesDirectory", "sshAgentSocket"],
     };
-    const m = await mount(inMemoryExtensions({ "/ext/a": withValues }, []));
+    const m = await mount(inMemoryExtensions({ "/ext/a": withValues }, []), {}, TALL);
     await typePath(m, "/ext/a");
     await press(m, /^Review$/u);
-    const frame = await framesWhileScrolling(m.view, m.settle, "Permissions");
+    const frame = m.view.frame();
     for (const text of ["Receives from SyPi", "Your themes folder", "Your SSH agent"])
       expect(frame).toContain(text);
     expect(frame).not.toContain("settings file");
   });
 
   it("review shows no host values section for a package that declares none", async () => {
-    const m = await mount(source());
+    const m = await mount(clockSource());
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
     expect(await framesWhileScrolling(m.view, m.settle, "Permissions")).not.toContain(
@@ -178,7 +161,7 @@ describe("extension manager", () => {
   });
 
   it("review marks no tool when none asks every call", async () => {
-    const m = await mount(source(), { extensions: { everyCallLabel: "Approve each time" } });
+    const m = await mount(clockSource(), { extensions: { everyCallLabel: "Approve each time" } });
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
     expect(await framesWhileScrolling(m.view, m.settle, "Permissions")).not.toContain(
@@ -186,13 +169,18 @@ describe("extension manager", () => {
     );
   });
 
-  it("installing after review makes the segment appear live, and removing hides it", async () => {
-    const m = await mount(source());
+  it("installing after review makes the segment appear live", async () => {
+    const m = await mount(clockSource());
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
     await press(m, /^Install and enable$/u);
     expect(await behindSheet(m)).toContain("12:34 tick");
     expect(m.actions.list().filter((a) => a.id.startsWith("extension.clock."))).toEqual([]);
+  });
+
+  it("removing an extension after a yes hides its segment", async () => {
+    const m = await mount(withClock());
+    expect(await behindSheet(m)).toContain("12:34 tick");
     await press(m, /^Uninstall$/u);
     expect(m.view.frame()).toContain("Remove Clock for good?");
     await press(m, /Yes, remove/u);
@@ -200,7 +188,7 @@ describe("extension manager", () => {
   });
 
   it("shows a pending state while the runtime switches an extension, and one press is enough", async () => {
-    const inner = source();
+    const inner = clockSource();
     const waiting: (() => void)[] = [];
     let calls = 0;
     const gated: ExtensionsSource = {
@@ -226,10 +214,7 @@ describe("extension manager", () => {
   });
 
   it("disabling takes the contributions away and enabling brings them back", async () => {
-    const m = await mount(source());
-    await typePath(m, "/ext/clock");
-    await press(m, /^Review$/u);
-    await press(m, /^Install and enable$/u);
+    const m = await mount(withClock());
     await press(m, /^Disable$/u);
     expect(await behindSheet(m)).not.toContain("12:34 tick");
     await press(m, /^Enable$/u);
@@ -254,7 +239,7 @@ describe("extension manager", () => {
 
   it("leads the Plugins tab of Settings", async () => {
     const m = await mountFeature(
-      extensionsFeature({ source: source() }),
+      extensionsFeature({ source: clockSource() }),
       ["settings.section.plugins"],
       { rows: 50 },
     );
@@ -265,7 +250,9 @@ describe("extension manager", () => {
   });
 
   it("follows its settings", async () => {
-    const m = await mount(source(), { extensions: { showCatalog: false, reviewLabel: "Inspect" } });
+    const m = await mount(clockSource(), {
+      extensions: { showCatalog: false, reviewLabel: "Inspect" },
+    });
     expect(m.view.frame()).not.toContain("Shows the weather");
     await press(m, /^Install from path…$/u);
     expect(m.view.frame()).toContain("Inspect");
@@ -299,10 +286,10 @@ describe("extension manager", () => {
           review: { token: "t", target, details: reviewed, installedVersion: undefined, fetch },
         }),
     };
-    const m = await mount(withFetch, { extensions: { sourceLabel: "Fetched from" } });
+    const m = await mount(withFetch, { extensions: { sourceLabel: "Fetched from" } }, TALL);
     await typePath(m, "/ext/clock");
     await press(m, /^Review$/u);
-    const frame = await framesWhileScrolling(m.view, m.settle, "Permissions");
+    const frame = m.view.frame();
     for (const text of [
       "Full user access, unsigned",
       "Fetched from",
@@ -345,8 +332,8 @@ describe("extension manager", () => {
     expect(await behindSheet(m)).toContain("12:34 tick");
   });
 
-  it("is operable by keyboard alone: the path field has focus, Tab reaches Review, Escape leaves the review", async () => {
-    const m = await mount(source());
+  it("is operable by keyboard alone: the path field has focus, Tab reaches Review, also after an install", async () => {
+    const m = await mount(clockSource());
     await typePath(m, "/ext/clock");
     await m.view.user.keyboard("{Tab}{Enter}");
     await m.settle();
@@ -359,13 +346,21 @@ describe("extension manager", () => {
     await m.view.user.keyboard("{Tab}{Enter}");
     await m.settle();
     expect(m.view.frame()).toContain("Review before installing");
+  });
+
+  it("Escape leaves a review opened from the keyboard", async () => {
+    const m = await mount(clockSource());
+    await typePath(m, "/ext/clock");
+    await m.view.user.keyboard("{Tab}{Enter}");
+    await m.settle();
+    expect(m.view.frame()).toContain("Review before installing");
     await m.view.user.keyboard("{Escape}");
     await m.settle();
     expect(m.view.frame()).not.toContain("Review before installing");
   });
 
   it("Enter in the path field starts the review, and an install leaves the field empty", async () => {
-    const m = await mount(source());
+    const m = await mount(clockSource());
     await typePath(m, "/ext/clock");
     await m.view.user.keyboard("{Enter}");
     await m.settle();

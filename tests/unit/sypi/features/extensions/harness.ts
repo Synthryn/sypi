@@ -8,6 +8,10 @@ import type {
   ResolvedOrder,
 } from "../../../../../apps/sypi/src/runtime/plugin-profile.ts";
 import type { Screen, TestHandle } from "@synthryn/sytui/testing";
+import {
+  inMemoryExtensions,
+  type ExtensionDetails,
+} from "../../../../../apps/sypi/src/runtime/extensions.ts";
 
 const key = (entry: PluginOrderEntry): string => `${entry.origin}/${entry.packageId}`;
 
@@ -95,3 +99,27 @@ export async function framesWhileScrolling(
   }
   return frames.join("\n");
 }
+
+export const CLOCK: ExtensionDetails = {
+  id: "clock",
+  name: "Clock",
+  version: "1.0.0",
+  description: "Shows the time",
+  permissions: { mode: "required", capabilities: ["network.fetch", "files.read"] },
+  program: "node dist/main.js",
+  files: ["dist/main.js", "plugin-manifest.json"],
+  commands: [{ name: "time", description: "Print the time" }],
+  tools: [{ name: "clock-now", description: "Read the clock" }],
+  surfaces: {
+    statusSegments: [{ id: "time", text: "12:34 tick" }],
+    actions: [{ id: "show", title: "Show the time", command: "time" }],
+  },
+};
+export const CLOCK_2: ExtensionDetails = { ...CLOCK, version: "1.1.0" };
+
+/** A package to install from a path or the catalog, and a second version of it. */
+export const clockSource = () =>
+  inMemoryExtensions({ "/ext/clock": CLOCK, "/ext/clock2": CLOCK_2, "catalog:clock": CLOCK }, [
+    { id: "clock", version: "1.0.0", description: "Shows the time" },
+    { id: "weather", version: "2.0.0", description: "Shows the weather" },
+  ]);

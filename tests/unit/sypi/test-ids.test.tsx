@@ -19,6 +19,7 @@ import {
   inMemoryExtensions,
   type ExtensionDetails,
 } from "../../../apps/sypi/src/runtime/extensions.ts";
+import { eventually } from "../../helpers/eventually.ts";
 
 type RealRuntime = typeof JsxRuntime;
 
@@ -61,12 +62,12 @@ async function frameIds(redraw: () => Promise<void>): Promise<string[]> {
  */
 async function steadyIds(redraw: () => Promise<void>): Promise<string[]> {
   let ids = await frameIds(redraw);
-  for (let tries = 0; tries < 10; tries += 1) {
-    const next = await frameIds(redraw);
-    if (next.join("\n") === ids.join("\n")) return ids;
-    ids = next;
-  }
-  throw new Error(`no two renders in a row drew the same test ids: ${ids.join(", ")}`);
+  await eventually(async () => {
+    const before = ids.join("\n");
+    ids = await frameIds(redraw);
+    expect(ids.join("\n")).toBe(before);
+  });
+  return ids;
 }
 
 const duplicates = (ids: readonly string[]): string[] =>
@@ -76,7 +77,7 @@ describe("data-testid", () => {
   it.each(["Keys", "Theme", "Interface"])(
     "is unique per frame on the settings page's %s tab",
     async (tab) => {
-      const m = await mountSettings({}, [], { columns: 120, rows: 40, still: true });
+      const m = await mountSettings({}, [], { columns: 120, rows: 40 });
       cleanups.push(() => m.view.unmount());
       const setting = SETTINGS.definitions.find((definition) => definition.ui.tab === tab);
       await m.open(setting?.id);

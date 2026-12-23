@@ -8,7 +8,7 @@ const LOOKUP = {
 };
 /** Answers the consent prompt of the host tool `lookup`; `--allow` never does. */
 const allowLookup = async (session: ReturnType<typeof ndjson>): Promise<void> => {
-  const request = await session.next({ type: "approval_request", tool: "lookup" }, 30_000);
+  const request = await session.next({ type: "approval_request", tool: "lookup" });
   session.input.send({
     type: "approval_answer",
     approvalId: request["approvalId"],
@@ -29,7 +29,7 @@ describe("sypi --mode ndjson host tools", () => {
     const refusal = await session.next({ type: "error", id: 1 });
     expect(refusal["message"]).toContain("headless.hostTools is off");
     session.input.send({ type: "prompt", text: "hello" });
-    await session.next({ type: "done" }, 30_000);
+    await session.next({ type: "done" });
     expect(runtime.bodies.join("")).not.toContain("lookup");
     session.input.end();
     await session.finished;
@@ -46,7 +46,7 @@ describe("sypi --mode ndjson host tools", () => {
     await session.next({ type: "response", command: "set_host_tools", id: 1 });
     session.input.send({ type: "prompt", text: "define it" });
     await allowLookup(session);
-    const call = await session.next({ type: "host_tool_call", toolName: "lookup" }, 30_000);
+    const call = await session.next({ type: "host_tool_call", toolName: "lookup" });
     expect(call["arguments"]).toEqual({ word: "otter" });
     // The model's own id for the call (see toolCall in the harness), not the runtime's call id.
     expect(call["toolCallId"]).toBe("call-lookup");
@@ -64,7 +64,7 @@ describe("sypi --mode ndjson host tools", () => {
       result: { content: [{ type: "text", text: "a hairstyle" }] },
     });
     await session.next({ type: "response", command: "host_tool_result" });
-    await session.next({ type: "done" }, 30_000);
+    await session.next({ type: "done" });
     expect(runtime.bodies.at(-1)).toContain("a hairstyle");
     session.input.end();
     expect(await session.finished).toBe(0);
@@ -103,7 +103,7 @@ describe("sypi --mode ndjson host tools", () => {
     session.input.send({ type: "set_host_tools", tools: [LOOKUP] });
     session.input.send({ type: "prompt", text: "define it" });
     await allowLookup(session);
-    await session.next({ type: "host_tool_call", toolName: "lookup" }, 30_000);
+    await session.next({ type: "host_tool_call", toolName: "lookup" });
     session.input.end();
     expect(await session.finished).toBe(0);
     expect(runtime.bodies.at(-1)).toContain("closed its input");
@@ -118,13 +118,13 @@ describe("sypi --mode ndjson host tools", () => {
     await session.next({ type: "ready" });
     session.input.send({ type: "set_host_tools", tools: [LOOKUP] });
     session.input.send({ type: "prompt", text: "define it" });
-    const request = await session.next({ type: "approval_request", tool: "lookup" }, 30_000);
+    const request = await session.next({ type: "approval_request", tool: "lookup" });
     session.input.send({
       type: "approval_answer",
       approvalId: request["approvalId"],
       choice: "deny",
     });
-    await session.next({ type: "done" }, 30_000);
+    await session.next({ type: "done" });
     expect(session.events.some((e) => e["type"] === "host_tool_call")).toBe(false);
     session.input.end();
     await session.finished;

@@ -1,12 +1,13 @@
-import { expect, vi } from "vitest";
+import { expect } from "vitest";
 import type { ExportView } from "../../../../../apps/sypi/src/runtime/profile-transfer.ts";
 import type { mountProfiles } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 export type Mounted = Awaited<ReturnType<typeof mountProfiles>>;
 
 export async function openPage(m: Mounted): Promise<void> {
   await m.actions.run("profile.pick");
-  await vi.waitFor(async () => {
+  await eventually(async () => {
     await m.settle();
     expect(m.frame()).toContain("Instructions");
   });
@@ -18,7 +19,7 @@ export const press = async (
   effect: () => void,
 ): Promise<void> => {
   await m.view.user.press(m.view.getByRole("button", { name }));
-  await vi.waitFor(async () => {
+  await eventually(async () => {
     await m.settle();
     effect();
   });

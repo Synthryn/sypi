@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mount, rowWith, toggle, unmountCards } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 afterEach(async () => {
   vi.useRealTimers();
@@ -27,12 +28,12 @@ describe("tool card motion", () => {
         tools: { collapsedRead: true },
       });
       await toggle(m, /read/u);
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await m.settle();
         expect(rowWith(m.view.frame(), "read")).toContain("\u25e2");
       });
       now = 10_000;
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await m.settle();
         expect(rowWith(m.view.frame(), "read")).toContain("\u25be");
       });

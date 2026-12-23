@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "../../../../../apps/sypi/src/features/plugin-views/index.tsx";
@@ -7,6 +7,7 @@ import {
   fakeViews,
   holdBack,
 } from "../../../../../apps/sypi/src/features/plugin-views/testing.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -122,7 +123,7 @@ describe("a package's multi-line text field", () => {
     await m.settle();
     await m.view.user.press(m.view.getByRole("button", { name: /After/u }));
     // A package that never answers the field leaves the button waiting a moment for a new view.
-    await vi.waitFor(() => expect(fake.actions).toHaveLength(2));
+    await eventually(() => expect(fake.actions).toHaveLength(2));
     await m.settle();
     expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
       ["body", { kind: "input", text: "one\ntwo" }],
@@ -175,7 +176,7 @@ describe("a package's one-line field", () => {
     await m.view.user.keyboard("ld-pad");
     await m.settle();
     await m.view.user.press(m.view.getByRole("button", { name: /Save/u }));
-    await vi.waitFor(() => expect(fake.actions).toHaveLength(2));
+    await eventually(() => expect(fake.actions).toHaveLength(2));
     await m.settle();
     expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
       ["name", { kind: "input", text: "ld-pad" }],
@@ -247,13 +248,13 @@ describe("a form of a one-line and a multi-line field", () => {
     await m.view.user.press(m.view.getByRole("button", { name: /Save/u }));
     // Save sends the name, waits for its new view, sends the notes, waits again, then presses.
     const answer = async (): Promise<void> => {
-      await vi.waitFor(() => expect(held).not.toEqual([]));
+      await eventually(() => expect(held).not.toEqual([]));
       held.shift()?.();
       await m.settle();
     };
     await answer();
     await answer();
-    await vi.waitFor(() => expect(fake.actions).toHaveLength(3));
+    await eventually(() => expect(fake.actions).toHaveLength(3));
     await m.settle();
     expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
       ["name", { kind: "input", text: "ld-pad" }],
@@ -295,7 +296,7 @@ describe("a form of a one-line and a multi-line field", () => {
     await m.settle();
     expect(m.view.frame()).toContain("kept");
     await m.view.user.press(m.view.getByRole("button", { name: /Save/u }));
-    await vi.waitFor(() => expect(fake.actions).toHaveLength(2));
+    await eventually(() => expect(fake.actions).toHaveLength(2));
     await m.settle();
     expect(fake.actions.map(({ nodeId, value }) => [nodeId, value])).toEqual([
       ["notes", { kind: "input", text: "kept" }],

@@ -12,6 +12,7 @@ import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin
 import type { ColorScheme } from "../../../../../apps/sypi/src/theme/tokens.ts";
 import { diagnostics } from "../../../../../apps/sypi/src/diagnostics.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const catalog = buildCatalog(builtinThemes());
 const stops: (() => void)[] = [];
@@ -42,9 +43,9 @@ function open(scheme: Record<string, unknown>, initial: ColorScheme | undefined,
 describe("theme follows light/dark", () => {
   it("shows the light theme in light mode and the dark theme in dark mode", async () => {
     const light = open({ auto: true, dark: "nord", light: "daylight" }, "light");
-    await vi.waitFor(() => expect(light.app.get().themeId).toBe("daylight"));
+    await eventually(() => expect(light.app.get().themeId).toBe("daylight"));
     const dark = open({ auto: true, dark: "nord", light: "daylight" }, "dark");
-    await vi.waitFor(() => expect(dark.app.get().themeId).toBe("nord"));
+    await eventually(() => expect(dark.app.get().themeId).toBe("nord"));
   });
 
   it("leaves the chosen theme alone while off, and returns to it when turned off", async () => {
@@ -53,7 +54,7 @@ describe("theme follows light/dark", () => {
     expect(off.app.get().themeId).toBe("synthryn");
 
     const on = open({ auto: true, light: "daylight" }, "light");
-    await vi.waitFor(() => expect(on.app.get().themeId).toBe("daylight"));
+    await eventually(() => expect(on.app.get().themeId).toBe("daylight"));
     on.config.set(testConfig({ theme: { auto: false } }));
     expect(on.app.get().themeId).toBe(testConfig().theme.id);
   });
@@ -71,7 +72,7 @@ describe("theme follows light/dark", () => {
   it("keeps the current theme when the setting names a theme that does not exist", async () => {
     const report = vi.spyOn(diagnostics, "report").mockImplementation(() => undefined);
     const bad = open({ auto: true, light: "no-such-theme" }, "light");
-    await vi.waitFor(() => expect(report).toHaveBeenCalledOnce());
+    await eventually(() => expect(report).toHaveBeenCalledOnce());
     expect(bad.app.get().themeId).toBe("synthryn");
   });
 });

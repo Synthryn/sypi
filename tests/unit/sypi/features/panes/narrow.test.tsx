@@ -1,5 +1,6 @@
-import { vi, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { folder, mount, PROBE, script } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const sizeOf = (frame: string): string => [...frame.matchAll(/SIZE=(\d+ \d+)/gu)].at(-1)?.[1] ?? "";
 const rowOf = (frame: string, text: string): number =>
@@ -13,7 +14,7 @@ async function open(columns: number, settings: Record<string, Record<string, unk
   );
   await t.actions.run("panes.lazygit.open");
   await t.settle();
-  await vi.waitFor(() => expect(sizeOf(t.view.frame())).not.toBe(""));
+  await eventually(() => expect(sizeOf(t.view.frame())).not.toBe(""));
   return t;
 }
 

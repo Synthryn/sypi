@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStatusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";
 import type { Sources } from "../../../../../apps/sypi/src/features/statusline/sources.ts";
 import { mountShell } from "../../shell/testing.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const sources: Sources = {
   git: async () => ({
@@ -47,7 +48,7 @@ async function bar(mode: string, statusline: Record<string, unknown>): Promise<s
     ...state,
     runtime: { profile: "Default", workspace: `${homedir()}/work/app` },
   }));
-  await vi.waitFor(async () => {
+  await eventually(async () => {
     await mounted?.settle();
     expect(mounted?.view.frame()).toContain("\u2191");
   });
@@ -101,7 +102,7 @@ describe("the default statusline is the same in every interface", () => {
         ...state,
         runtime: { profile: "Default", workspace: `${homedir()}/work/app`, model: "acme/fast-1" },
       }));
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await mounted?.settle();
         expect(row()).toContain("\u2191");
       });
@@ -150,7 +151,7 @@ describe("context and host read alike in every interface", () => {
           .frame()
           .split("\n")
           .find((line) => line.includes("18%")) ?? "";
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await mounted?.settle();
         expect(row()).toContain("mbp+build-host");
       });

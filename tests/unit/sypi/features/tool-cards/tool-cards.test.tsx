@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { onFrame } from "../../../../../apps/sypi/src/state/frame.ts";
 import { configWith } from "../testing.tsx";
 import { mount, numbered, rowWith, toggle, unmountCards } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 afterEach(async () => {
   vi.useRealTimers();
@@ -33,7 +34,7 @@ describe("tool cards", () => {
     await moving.settle();
     expect(rowWith(moving.view.frame(), "run a")).toContain("\u25d0");
     vi.advanceTimersByTime(1);
-    await vi.waitFor(() => expect(rowWith(moving.view.frame(), "run a")).toContain("\u25d3"));
+    await eventually(() => expect(rowWith(moving.view.frame(), "run a")).toContain("\u25d3"));
     await unmountCards();
     const still = await mount([run], { ...spinner, progress: { reduceMotion: true } });
     vi.advanceTimersByTime(1200);

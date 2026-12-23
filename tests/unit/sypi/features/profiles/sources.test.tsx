@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { mountProfiles, testAdmin } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 type Mounted = Awaited<ReturnType<typeof mountProfiles>>;
 
@@ -54,24 +55,18 @@ const down = (n: number): string => "{ArrowDown}".repeat(n);
 /** Open Find other tools and search `folder`, or the home and the project when it is left out. */
 async function openSheet(m: Mounted, folder = ""): Promise<void> {
   await m.actions.run("profile.pick");
-  await vi.waitFor(
-    async () => {
-      await m.settle();
-      expect(m.frame()).toContain("Instructions");
-    },
-    { timeout: 10_000 },
-  );
+  await eventually(async () => {
+    await m.settle();
+    expect(m.frame()).toContain("Instructions");
+  });
   await m.keys("o");
   await m.view.user.keyboard(folder);
   await m.keys("{Enter}");
   // The scan reads files: wait for its result, a sheet or a notice.
-  await vi.waitFor(
-    async () => {
-      await m.settle();
-      expect(m.frame()).toMatch(/Found in other tools|No other tool/u);
-    },
-    { timeout: 10_000 },
-  );
+  await eventually(async () => {
+    await m.settle();
+    expect(m.frame()).toMatch(/Found in other tools|No other tool/u);
+  });
 }
 
 describe("import sheet from other tools", () => {

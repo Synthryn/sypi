@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { addressesModelWrites } from "../../../../apps/sypi/src/config/domains/addresses.ts";
 import {
   editsModelFormats,
@@ -32,6 +32,7 @@ import {
   runtimePolicy,
   type CatalogSource,
 } from "../../../../apps/sypi/src/runtime/policy.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const fixedCatalog = (entries: readonly SettingCatalogEntry[]): CatalogSource => ({
   read: () => entries,
@@ -143,7 +144,7 @@ it("tells the person when the runtime refuses the policy, and sends it again on 
     Object.values(client.get().entities.blocks)
       .map((block) => block.text)
       .join("\n");
-  await vi.waitFor(() => {
+  await eventually(() => {
     client.flush();
     expect(said()).toContain("policy locked");
   });
@@ -221,7 +222,7 @@ it("sends one policy at a time, and the latest change once the one in flight set
   bump();
   expect(sent).toHaveLength(1);
   replies[0]?.({ ok: true });
-  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  await eventually(() => expect(sent).toHaveLength(2));
   expect(sent[1]?.childParallel).toBe(first + 2);
   replies[1]?.({ ok: true });
   stop();
@@ -317,13 +318,13 @@ function follow(reply: (policy: RuntimePolicy) => PolicyResult = () => ({ ok: tr
 
 it("sends the catalog whole once, then only the values that changed, in a small frame", async () => {
   const { sent, change, stop } = follow();
-  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  await eventually(() => expect(sent).toHaveLength(1));
   const whole = sent[0]?.addresses;
   expect(whole?.settingCatalog?.entries).toHaveLength(3000);
   expect(whole?.settingValues).toBeUndefined();
 
   change("bulk.s5", "w");
-  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  await eventually(() => expect(sent).toHaveLength(2));
   const delta = sent[1]?.addresses;
   expect(delta?.settingCatalog).toBeUndefined();
   expect(delta?.settingValues).toEqual({
@@ -337,7 +338,7 @@ it("sends the catalog whole once, then only the values that changed, in a small 
 
 it("sends nothing when neither the policy nor a value changed", async () => {
   const { sent, config, stop } = follow();
-  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  await eventually(() => expect(sent).toHaveLength(1));
   config.set((c) => ({ ...c }));
   await Promise.resolve();
   expect(sent).toHaveLength(1);
@@ -350,10 +351,10 @@ it("sends the whole catalog again, without a notice, when the runtime says it la
     stale = false;
     return { ok: true, catalogStale: true };
   });
-  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  await eventually(() => expect(sent).toHaveLength(1));
   stale = true;
   change("bulk.s1", "x");
-  await vi.waitFor(() => expect(sent).toHaveLength(3));
+  await eventually(() => expect(sent).toHaveLength(3));
   expect(sent[1]?.addresses.settingValues).toBeDefined();
   expect(sent[2]?.addresses.settingCatalog?.entries).toHaveLength(3000);
   expect(sent[2]?.addresses.settingCatalog?.entries.find((e) => e.id === "bulk.s1")?.value).toBe(
@@ -369,22 +370,22 @@ it("keeps a refused delta unacknowledged, so the next push still carries that va
   const { sent, change, stop } = follow(() =>
     refuse ? { ok: false, reason: "no" } : { ok: true },
   );
-  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  await eventually(() => expect(sent).toHaveLength(1));
   refuse = true;
   change("bulk.s2", "y");
-  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  await eventually(() => expect(sent).toHaveLength(2));
   refuse = false;
   change("bulk.s3", "z");
-  await vi.waitFor(() => expect(sent).toHaveLength(3));
+  await eventually(() => expect(sent).toHaveLength(3));
   expect(sent[2]?.addresses.settingValues?.values).toEqual({ "bulk.s2": "y", "bulk.s3": "z" });
   stop();
 });
 
 it("sends the whole catalog and policy again to a runtime attached with nothing changed", async () => {
   const { sent, attach, stop } = follow();
-  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  await eventually(() => expect(sent).toHaveLength(1));
   attach();
-  await vi.waitFor(() => expect(sent).toHaveLength(2));
+  await eventually(() => expect(sent).toHaveLength(2));
   expect(sent[1]?.addresses.settingCatalog?.entries).toHaveLength(3000);
   expect(sent[1]?.childParallel).toBe(sent[0]?.childParallel);
   stop();

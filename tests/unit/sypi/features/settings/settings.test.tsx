@@ -1,7 +1,8 @@
 import { writeFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { CTRL_L, CTRL_R, CTRL_S, mountSettings, pickOption, rowText } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const BACKSPACES = (n: number): string => "{Backspace}".repeat(n);
 
@@ -85,7 +86,7 @@ describe("settings page", () => {
   });
 
   it("Enter on an ordered list opens the editor: Space toggles, Shift+Down reorders, Save writes the order", async () => {
-    const m = await mountSettings({}, [], { columns: 140, rows: 30, still: true });
+    const m = await mountSettings({}, [], { columns: 140, rows: 30 });
     await m.open("edits.formats");
     await m.keys("{Enter}");
     expect(m.frame()).toContain("Turn on/off");
@@ -98,17 +99,14 @@ describe("settings page", () => {
   });
 
   it("Enter on the provider limits opens a table: Right sets a cap and Save writes it", async () => {
-    const m = await mountSettings({}, [], { columns: 140, rows: 30, still: true });
+    const m = await mountSettings();
     await m.open("providers.maxInFlightByProvider");
     await m.keys("{Enter}");
     // The provider list loads on first open.
-    await vi.waitFor(
-      async () => {
-        await m.settle();
-        expect(m.frame()).toMatch(/\bno cap\s*▌?\n/u);
-      },
-      { timeout: 10_000 },
-    );
+    await eventually(async () => {
+      await m.settle();
+      expect(m.frame()).toMatch(/\bno cap\s*▌?\n/u);
+    });
     await m.keys("{ArrowRight}");
     expect(m.frame()).toMatch(/\s1\s*▌?\n/u);
     await m.keys("{Escape}");
@@ -208,11 +206,18 @@ describe("settings page", () => {
     expect(m.config.get().palette.maxResults).toBe(16);
   });
 
-  it("picks an enum from its menu and edits text, refusing an invalid integer", async () => {
+  it("picks an enum from its menu and Save writes it", async () => {
     const m = await mountSettings();
     await m.open("layout.density");
     await pickOption(m, 1);
     expect(m.frame()).toContain("compact");
+    await m.keys(CTRL_S);
+    expect(m.read("global")).toMatch(/density = "compact"/u);
+    expect(m.config.get().density).toBe("compact");
+  });
+
+  it("edits text, refusing an invalid integer until it is fixed", async () => {
+    const m = await mountSettings();
     await m.open("palette.maxResults");
     await m.keys("{Enter}");
     await m.keys("x");
@@ -226,9 +231,7 @@ describe("settings page", () => {
     await m.keys("{Enter}");
     await m.keys(CTRL_S);
     expect(m.read("global")).toMatch(/maxResults = 12/u);
-    expect(m.read("global")).toMatch(/density = "compact"/u);
     expect(m.config.get().palette.maxResults).toBe(12);
-    expect(m.config.get().density).toBe("compact");
   });
 
   it("refuses an out-of-range integer and edits a string", async () => {
@@ -266,7 +269,7 @@ describe("settings page", () => {
   });
 
   it("keeps a row at the bottom of the list in view when its field opens under it", async () => {
-    const m = await mountSettings({}, [], { columns: 120, rows: 40, still: true });
+    const m = await mountSettings({}, [], { columns: 120, rows: 40 });
     await m.open("ui.minTargetRows");
     await m.keys("{Enter}");
     const lines = m.frame().split("\n");
@@ -317,7 +320,7 @@ describe("settings page", () => {
     expect(m.frame()).toContain("restart needed");
     await m.open("palette.title");
     writeFileSync(m.path("global"), '[palette]\ntitle = "Elsewhere"\n');
-    await vi.waitFor(() => expect(m.config.get().palette.title).toBe("Elsewhere"));
+    await eventually(() => expect(m.config.get().palette.title).toBe("Elsewhere"));
     await m.settle();
     expect(m.config.get().palette.title).toBe("Elsewhere");
     expect(m.frame()).toContain("Elsewhere");
@@ -356,7 +359,6 @@ describe("settings page", () => {
     const m = await mountSettings({ parent: "[labels]\ntitle = 'PARENT'\n" }, [], {
       columns: 260,
       rows: 40,
-      still: true,
     });
     await m.open("labels.title");
     const flat = m.frame().replace(/\s+/gu, " ");
@@ -368,7 +370,6 @@ describe("settings page", () => {
     const m = await mountSettings({ project: "[labels]\ntitle = 'OWN'\n" }, [], {
       columns: 200,
       rows: 40,
-      still: true,
     });
     await m.open("labels.title");
     expect(m.frame()).toContain("set in project settings.toml");

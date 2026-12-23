@@ -8,11 +8,18 @@ import { Settings } from "../../../../../apps/sypi/src/config/settings.ts";
 import { updateFeature } from "../../../../../apps/sypi/src/features/update/index.ts";
 import { createToastHub } from "../../../../../apps/sypi/src/features/toasts/hub.ts";
 import { createStore } from "../../../../../apps/sypi/src/state/create-store.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const NOW = 10 * 24 * 3600 * 1000;
 
 // The check starts from a timer; faking it lets "nothing happened" be asserted after it has run.
 beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+/** The check starts from a faked timer and finishes on real promises and files. */
+const soon = (check: () => void) =>
+  eventually(async () => {
+    await vi.advanceTimersByTimeAsync(50);
+    check();
+  });
 const homes: string[] = [];
 afterEach(() => {
   vi.useRealTimers();
@@ -65,7 +72,7 @@ describe("update toast", () => {
       installed: "0.5.0",
       tags: { latest: "0.5.1", next: "0.5.1-next.20261221" },
     });
-    await vi.waitFor(() => expect(shown()).toHaveLength(1));
+    await soon(() => expect(shown()).toHaveLength(1));
     expect(shown()[0]).toContain("0.5.1 (you have");
     expect(shown()[0]).toContain("pnpm run build");
     expect(settings.get(updateDefinitions.lastCheck)).toBe(NOW);
@@ -86,10 +93,10 @@ describe("update toast", () => {
   it("offers the next tag only to a nightly", async () => {
     const tags = { latest: "0.5.0", next: "0.5.1-next.20261221" };
     const release = setup({ installed: "0.5.0", tags });
-    await vi.waitFor(() => expect(release.fetchTags).toHaveBeenCalled());
+    await soon(() => expect(release.fetchTags).toHaveBeenCalled());
     expect(release.shown()).toEqual([]);
     const nightly = setup({ installed: "0.5.1-next.20261220", tags });
-    await vi.waitFor(() => expect(nightly.shown()).toHaveLength(1));
+    await soon(() => expect(nightly.shown()).toHaveLength(1));
   });
 
   it("makes no request when opted out", async () => {
@@ -103,7 +110,7 @@ describe("update toast", () => {
     await vi.runOnlyPendingTimersAsync();
     expect(offline.fetchTags).not.toHaveBeenCalled();
     const online = setup({ installed: "0.5.0", tags: { latest: "9.0.0" } });
-    await vi.waitFor(() => expect(online.fetchTags).toHaveBeenCalled());
+    await soon(() => expect(online.fetchTags).toHaveBeenCalled());
   });
 
   it("stays silent when the server cannot be reached", async () => {
@@ -122,7 +129,7 @@ describe("release notes toast", () => {
       check: false,
       seed: { "startup.lastVersion": "0.5.0" },
     });
-    await vi.waitFor(() => expect(first.shown()).toHaveLength(1));
+    await soon(() => expect(first.shown()).toHaveLength(1));
     expect(first.shown()[0]).toContain("releases/tag/v0.6.0");
     expect(first.settings.get(updateDefinitions.lastVersion)).toBe("0.6.0");
 
@@ -142,10 +149,10 @@ describe("release notes toast", () => {
       changelog: "off",
       seed: { "startup.lastVersion": "0.5.0" },
     });
-    await vi.waitFor(() => expect(off.settings.get(updateDefinitions.lastVersion)).toBe("0.6.0"));
+    await soon(() => expect(off.settings.get(updateDefinitions.lastVersion)).toBe("0.6.0"));
     expect(off.shown()).toEqual([]);
     const fresh = setup({ installed: "0.6.0", check: false });
-    await vi.waitFor(() => expect(fresh.settings.get(updateDefinitions.lastVersion)).toBe("0.6.0"));
+    await soon(() => expect(fresh.settings.get(updateDefinitions.lastVersion)).toBe("0.6.0"));
     expect(fresh.shown()).toEqual([]);
   });
 });

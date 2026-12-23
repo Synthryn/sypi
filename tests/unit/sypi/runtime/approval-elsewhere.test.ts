@@ -14,6 +14,7 @@ import {
 import { createStore } from "../../../../apps/sypi/src/state/create-store.ts";
 import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import { connectRuntime, type RuntimeSession } from "../../../../apps/sypi/src/runtime/connect.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -139,16 +140,18 @@ describe("a tool approval waiting in a session another window shows", () => {
     });
 
     expect(await second.control.send("read the notes")).toEqual({ ok: true });
-    await expect.poll(() => pending(asking).length, { timeout: 8000 }).toBe(1);
-    await expect.poll(() => pending(elsewhere).length, { timeout: 8000 }).toBe(1);
-    await expect
-      .poll(() => sent.map((notice) => [notice.event, notice.sessionId]), { timeout: 8000 })
-      .toEqual([["approval", opened.sessionId]]);
+    await eventually(() => expect(pending(asking).length).toBe(1));
+    await eventually(() => expect(pending(elsewhere).length).toBe(1));
+    await eventually(() =>
+      expect(sent.map((notice) => [notice.event, notice.sessionId])).toEqual([
+        ["approval", opened.sessionId],
+      ]),
+    );
 
     const [approval] = pending(elsewhere);
     expect(approval?.id).toBe(pending(asking)[0]?.id);
     expect(await watching.control.approve(approval?.id ?? "", "once")).toEqual({ ok: true });
-    await expect.poll(() => texts(asking), { timeout: 8000 }).toContain("All done.");
-    await expect.poll(() => pending(elsewhere), { timeout: 8000 }).toEqual([]);
+    await eventually(() => expect(texts(asking)).toContain("All done."));
+    await eventually(() => expect(pending(elsewhere)).toEqual([]));
   }, 30_000);
 });

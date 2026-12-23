@@ -1,6 +1,7 @@
 import { PassThrough } from "node:stream";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { RpcPeer } from "../../../../packages/runtime/src/acp/rpc.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 it("runs the replied hook only after the reply frame is written", async () => {
   const input = new PassThrough();
@@ -16,5 +17,5 @@ it("runs the replied hook only after the reply frame is written", async () => {
     replied: () => void events.push("replied"),
   });
   input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "m", params: {} })}\n`);
-  await vi.waitFor(() => expect(events).toEqual(["wrote true", "replied"]));
+  await eventually(() => expect(events).toEqual(["wrote true", "replied"]));
 });

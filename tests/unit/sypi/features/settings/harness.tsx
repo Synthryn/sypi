@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach } from "vitest";
+import { afterEach, expect } from "vitest";
 import { bindSettings } from "../../../../../apps/sypi/src/config/bind.ts";
 import { SETTINGS } from "../../../../../apps/sypi/src/config/definitions.ts";
 import { configFrom } from "../../../../../apps/sypi/src/config/schema.ts";
@@ -15,10 +15,9 @@ import {
   settingsFeature,
   SETTINGS_OPEN,
 } from "../../../../../apps/sypi/src/features/settings/index.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
-/** Renders a settle may take before the page counts as never settling. */
-const SETTLE_LIMIT = 5;
 afterEach(async () => {
   for (const undo of cleanups.splice(0)) await undo();
 });
@@ -62,7 +61,7 @@ export async function mountSettings(
   files: { global?: string; project?: string; other?: string; parent?: string } = {},
   /** Features that add a panel to a tab, installed after the page. */
   also: readonly Feature[] = [],
-  size: { readonly columns?: number; readonly rows?: number; readonly still?: boolean } = {},
+  size: { readonly columns?: number; readonly rows?: number } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), "sypi-settings-"));
   const home = join(root, "home");
@@ -84,10 +83,9 @@ export async function mountSettings(
     writeFileSync(parentFile, files.parent);
   }
   const settings = new Settings({ registry: SETTINGS, home, workspace, pollMs: 50 });
-  // `still`: no opening animation, so a test never meets the page mid-move.
-  const { still, ...viewport } = size;
+  // No opening animation: a test never meets the page mid-move, and no render is spent on it.
   const motion = SETTINGS.get("progress.reduceMotion");
-  if (still === true && motion !== undefined) settings.set(motion, true, "live");
+  if (motion !== undefined) settings.set(motion, true, "live");
   // The detail line and key hints are off by default (the design shows neither); most tests read them.
   const detail = SETTINGS.get("settingsUi.detail");
   const hints = SETTINGS.get("settingsUi.hints");
@@ -104,7 +102,7 @@ export async function mountSettings(
     ["transcript", "composer"],
     {
       config,
-      ...viewport,
+      ...size,
       before: ({ slots }) => {
         slots.declare("transcript", () => <span>TRANSCRIPT</span>);
         slots.declare("composer", () => <span>COMPOSER</span>);
@@ -121,19 +119,17 @@ export async function mountSettings(
   });
   /**
    * Renders until two in a row draw the same frame: rows are placed, then the selected one is
-   * scrolled into view, which can take more than one pass on a page of wrapping rows. A page that
-   * never stops changing is a fault, so it throws instead of handing a test a frame mid-move.
+   * scrolled into view, which can take more than one pass on a page of wrapping rows.
    */
   const settled = async (): Promise<void> => {
     await mounted.settle();
     let last = mounted.view.frame();
-    for (let pass = 0; pass < SETTLE_LIMIT; pass++) {
+    await eventually(async () => {
       await mounted.settle();
-      const now = mounted.view.frame();
-      if (now === last) return;
-      last = now;
-    }
-    throw new Error(`settings page still changing after ${SETTLE_LIMIT} renders`);
+      const before = last;
+      last = mounted.view.frame();
+      expect(last).toBe(before);
+    });
   };
   const open = async (id?: string): Promise<void> => {
     await mounted.actions.run(SETTINGS_OPEN, id);

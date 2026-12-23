@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CTRL_S, mountSettings, rowText } from "./harness.tsx";
 
 const open = async () => {
-  const m = await mountSettings({}, [], { columns: 150, rows: 44, still: true });
+  const m = await mountSettings({}, [], { columns: 150, rows: 44 });
   await m.open("layout.density");
   return m;
 };

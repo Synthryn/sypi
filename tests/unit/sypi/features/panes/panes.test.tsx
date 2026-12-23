@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { keyBindings } from "../../../../../apps/sypi/src/actions/defaults.ts";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { alive, folder, mount, PROBE, script, unwrapped } from "./harness.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 /** Settings that make the lazygit pane run `file`. */
 const lazygit = (file: string, extra: Record<string, unknown> = {}) => ({
@@ -21,7 +22,7 @@ describe("panes package", () => {
 
       t.panes.setEnabled(false);
       await t.settle();
-      await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5000 });
+      await eventually(() => expect(alive(pid)).toBe(false));
       expect(t.view.frame()).not.toContain("MARK-fakegit");
       expect(t.actions.get("panes.lazygit.open")).toBeUndefined();
       expect(t.actions.get("split.pick")).toBeUndefined();
@@ -30,7 +31,7 @@ describe("panes package", () => {
       await t.panes.ready();
       await t.actions.run("panes.lazygit.open");
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).toContain("MARK-fakegit"));
+      await eventually(() => expect(t.view.frame()).toContain("MARK-fakegit"));
     } finally {
       await t.view.unmount();
     }
@@ -44,7 +45,7 @@ describe("panes: lazygit", () => {
     try {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).toContain("MARK-fakegit"));
+      await eventually(() => expect(t.view.frame()).toContain("MARK-fakegit"));
       expect(unwrapped(t.view.frame())).toContain(`cwd=${t.workspace} args=`);
       expect(t.view.frame()).toContain("lazygit");
     } finally {
@@ -68,9 +69,9 @@ describe("panes: lazygit", () => {
     try {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).toContain("GC="));
+      await eventually(() => expect(t.view.frame()).toContain("GC="));
       await t.view.user.keyboard("ab{Enter}");
-      await vi.waitFor(() => expect(t.view.frame()).toContain("GOT=ab"));
+      await eventually(() => expect(t.view.frame()).toContain("GOT=ab"));
       await t.view.user.keyboard("\u001c");
       await t.settle();
       await t.view.user.keyboard("zq");
@@ -93,7 +94,7 @@ describe("panes: lazygit", () => {
       expect(alive(pid)).toBe(true);
       await t.actions.run("panes.close");
       await t.settle();
-      await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5000 });
+      await eventually(() => expect(alive(pid)).toBe(false));
       expect(t.view.frame()).not.toContain("MARK-fakegit");
     } finally {
       await t.view.unmount();
@@ -109,7 +110,7 @@ describe("panes: lazygit", () => {
       const first = await t.grandchild();
       t.client.switchSession("s2");
       await t.settle();
-      await vi.waitFor(() => expect(alive(first)).toBe(false), { timeout: 5000 });
+      await eventually(() => expect(alive(first)).toBe(false));
       expect(t.view.frame()).not.toContain("MARK-fakegit");
 
       await t.actions.run("panes.lazygit.open");
@@ -120,7 +121,7 @@ describe("panes: lazygit", () => {
         runtime: { profile: "Default", workspace: folder() },
       }));
       await t.settle();
-      await vi.waitFor(() => expect(alive(second)).toBe(false), { timeout: 5000 });
+      await eventually(() => expect(alive(second)).toBe(false));
     } finally {
       await t.view.unmount();
     }
@@ -133,7 +134,7 @@ describe("panes: lazygit", () => {
     await t.settle();
     const pid = await t.grandchild();
     await t.view.unmount();
-    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5000 });
+    await eventually(() => expect(alive(pid)).toBe(false));
   });
 
   it("opening it again focuses the open pane instead of starting a second program", async () => {
@@ -160,7 +161,7 @@ describe("panes: lazygit", () => {
       const result = await t.actions.run("panes.lazygit.open");
       await t.settle();
       expect(result).toMatchObject({ ok: false });
-      await vi.waitFor(() =>
+      await eventually(() =>
         expect(t.view.frame()).toContain("sypi-no-such-lazygit is not installed."),
       );
       expect(t.view.frame()).toContain("Try the moon.");
@@ -175,7 +176,7 @@ describe("panes: lazygit", () => {
     try {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).toContain("lazygit exited with 4"));
+      await eventually(() => expect(t.view.frame()).toContain("lazygit exited with 4"));
       t.setPanes({ exited: "gone ({code})" });
       await t.settle();
       expect(t.view.frame()).toContain("gone (4)");
@@ -192,9 +193,7 @@ describe("panes: exit", () => {
     try {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).not.toContain("full screen"), {
-        timeout: 5000,
-      });
+      await eventually(() => expect(t.view.frame()).not.toContain("full screen"));
       await t.settle();
       await t.view.user.keyboard("zq");
       await t.settle();
@@ -218,9 +217,7 @@ describe("panes: exit", () => {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
       exit();
-      await vi.waitFor(() => expect(t.view.frame()).toContain("lazygit exited with 3."), {
-        timeout: 5000,
-      });
+      await eventually(() => expect(t.view.frame()).toContain("lazygit exited with 3."));
       await t.view.user.keyboard("zq");
       await t.settle();
       expect(t.view.frame()).toContain("zq");
@@ -229,7 +226,7 @@ describe("panes: exit", () => {
       await t.settle();
       expect(t.view.frame()).not.toContain("exited with 3.");
       exit();
-      await vi.waitFor(() => expect(t.view.frame()).toContain("exited with 3."), { timeout: 5000 });
+      await eventually(() => expect(t.view.frame()).toContain("exited with 3."));
     } finally {
       await t.view.unmount();
     }
@@ -241,14 +238,19 @@ describe("panes: exit", () => {
     try {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).not.toContain("full screen"), {
-        timeout: 5000,
-      });
+      await eventually(() => expect(t.view.frame()).not.toContain("full screen"));
     } finally {
       await t.view.unmount();
     }
   });
 });
+
+/** For a test with the pane's own interval faked: it has to be moved for the program's output to be drawn. */
+const drawn = (frame: () => string, text: string) =>
+  eventually(async () => {
+    await vi.advanceTimersByTimeAsync(50);
+    expect(frame()).toContain(text);
+  });
 
 describe("panes: nvim", () => {
   it("puts the cursor on the line a path:line argument names", async () => {
@@ -257,7 +259,7 @@ describe("panes: nvim", () => {
     try {
       await t.actions.run("panes.nvim.open", "src/app.ts:42");
       await t.settle();
-      await vi.waitFor(() => expect(unwrapped(t.view.frame())).toContain("args=+42 src/app.ts"));
+      await eventually(() => expect(unwrapped(t.view.frame())).toContain("args=+42 src/app.ts"));
     } finally {
       await t.view.unmount();
     }
@@ -277,13 +279,13 @@ describe("panes: nvim", () => {
       await t.actions.run("panes.lazygit.open");
       await t.actions.run("panes.nvim.open", "src/app.ts");
       await t.settle();
-      await vi.waitFor(() => expect(unwrapped(t.view.frame())).toContain("args=src/app.ts"));
+      await drawn(() => unwrapped(t.view.frame()), "args=src/app.ts");
       expect(unwrapped(t.view.frame())).toContain("app.ts");
       // A new pane keeps asking for focus for a moment; a click after that is not taken back.
       await vi.advanceTimersByTimeAsync(1000);
       await t.view.user.press(t.view.getByRole("button", { name: "lazygit" }));
       await t.settle();
-      await vi.waitFor(() => expect(t.view.frame()).toContain("MARK-fakegit"));
+      await drawn(() => t.view.frame(), "MARK-fakegit");
       expect(t.view.frame()).not.toContain("MARK-fakenvim");
     } finally {
       vi.useRealTimers();
@@ -312,11 +314,11 @@ describe("panes: nvim", () => {
       await t.settle();
       await t.view.user.press(t.view.getByRole("button", { name: "open in nvim" }));
       await t.settle();
-      await vi.waitFor(() => expect(unwrapped(t.view.frame())).toContain("args=lib/util.ts"));
+      await eventually(() => expect(unwrapped(t.view.frame())).toContain("args=lib/util.ts"));
       await t.actions.run("panes.close");
       await t.actions.run("panes.nvim.open");
       await t.settle();
-      await vi.waitFor(() => expect(unwrapped(t.view.frame())).toContain("args=lib/util.ts"));
+      await eventually(() => expect(unwrapped(t.view.frame())).toContain("args=lib/util.ts"));
     } finally {
       await t.view.unmount();
     }
@@ -334,7 +336,7 @@ describe("panes: nvim", () => {
     try {
       await t.actions.run("panes.nvim.open", "a/b.txt");
       await t.settle();
-      await vi.waitFor(() =>
+      await eventually(() =>
         expect(unwrapped(t.view.frame())).toContain("args=-R +set number a/b.txt"),
       );
       expect(t.view.frame()).toContain("edit b.txt");

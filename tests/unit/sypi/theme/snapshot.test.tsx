@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compileTailwindSnapshot } from "@synthryn/sytui";
 import { render } from "@synthryn/sytui/testing";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { tailwindThemeCss } from "../../../../apps/sypi/src/theme/css.ts";
 import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
 import { tailwindOptions } from "../../../../apps/sypi/src/theme/snapshot.ts";
 import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const catalog = buildCatalog(builtinThemes());
 
@@ -60,7 +61,7 @@ describe("precompiled theme stylesheet", () => {
     const live = await frameOf({ theme: css });
     // A class outside the sheet is compiled off the frame and drawn on the next one.
     const view = await mountRow(warm);
-    await vi.waitFor(() => expect(view.frame()).toBe(live));
+    await eventually(() => expect(view.frame()).toBe(live));
     await view.unmount();
     expect(live).toMatch(/ left\s{3,}\s*right/u); // padding, gap and margin all took effect
   });
@@ -81,9 +82,7 @@ describe("precompiled theme stylesheet", () => {
     const paper = themeCss("paper");
     const first = await mountRow(tailwindOptions(paper, join(directory, "none"), cacheFile));
     // SyTUI saves its sheet one second after the compile.
-    await vi.waitFor(() => expect(readFileSync(cacheFile, "utf8")).toContain("gap-3"), {
-      timeout: 5000,
-    });
+    await eventually(() => expect(readFileSync(cacheFile, "utf8")).toContain("gap-3"));
     await first.unmount();
     expect(await frameOf({ theme: paper, snapshotFile: cacheFile })).toBe(
       await frameOf({ theme: paper }),

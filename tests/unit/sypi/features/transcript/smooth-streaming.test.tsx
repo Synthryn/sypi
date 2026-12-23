@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { nextReveal } from "../../../../../apps/sypi/src/features/transcript/reveal.ts";
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
 import { mountFeature } from "../testing.tsx";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const S = "s1";
 const REPLY = `${"alpha ".repeat(40)}OMEGA`;
@@ -42,13 +43,10 @@ describe("transcript.smoothStreaming", () => {
     const m = await stream({ transcript: { smoothStreaming: true } });
     try {
       expect(m.view.frame()).not.toContain("OMEGA");
-      await vi.waitFor(
-        async () => {
-          await m.settle();
-          expect(m.view.frame()).toContain("OMEGA");
-        },
-        { timeout: 4000 },
-      );
+      await eventually(async () => {
+        await m.settle();
+        expect(m.view.frame()).toContain("OMEGA");
+      });
     } finally {
       await m.view.unmount();
     }

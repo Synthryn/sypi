@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { sessionTitles } from "../../../../apps/sypi/src/runtime/session-titles.ts";
 import type { LibraryControl, LibrarySession } from "../../../../apps/sypi/src/runtime/control.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const row = (title: string | null): LibrarySession => ({
   id: "s1",
@@ -25,7 +26,7 @@ describe("the session's own title", () => {
     const library = titles.wrap({ list, update });
     titles.follow("s1");
     titles.follow("s1");
-    await vi.waitFor(() => expect(client.pending().sessions["s1"]?.title).toBe("Old work"));
+    await eventually(() => expect(client.pending().sessions["s1"]?.title).toBe("Old work"));
     expect(list).toHaveBeenCalledTimes(1);
     await library?.update(row("Old work"), { title: "Renamed" });
     expect(client.pending().sessions["s1"]?.title).toBe("Renamed");
@@ -38,6 +39,6 @@ describe("the session's own title", () => {
     titles.follow("s1");
     const list = vi.fn<LibraryControl["list"]>(() => Promise.resolve([row("Old work")]));
     titles.wrap({ list, update: vi.fn<LibraryControl["update"]>() });
-    await vi.waitFor(() => expect(client.pending().sessions["s1"]?.title).toBe("Old work"));
+    await eventually(() => expect(client.pending().sessions["s1"]?.title).toBe("Old work"));
   });
 });

@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { mountFeature } from "../testing.tsx";
 import { pluginViewsFeature } from "../../../../../apps/sypi/src/features/plugin-views/index.tsx";
@@ -7,6 +7,7 @@ import {
   fakeViews,
   holdBack,
 } from "../../../../../apps/sypi/src/features/plugin-views/testing.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 let unmount: (() => Promise<void>) | undefined;
 afterEach(async () => {
@@ -61,13 +62,10 @@ it("shows a card a package adds above the part of the panel on screen when the p
   expect(m.view.frame()).not.toContain("STAGED-CARD");
   publish(form(true));
   // The card is revealed in the frame after the one that draws it.
-  await vi.waitFor(
-    async () => {
-      await m.settle();
-      expect(m.view.frame()).toContain("STAGED-CARD");
-    },
-    { timeout: 2000 },
-  );
+  await eventually(async () => {
+    await m.settle();
+    expect(m.view.frame()).toContain("STAGED-CARD");
+  });
 });
 
 it("leaves the panel where it is when nothing new appeared", async () => {
@@ -90,7 +88,7 @@ it("shows a whole card that began in view but ran past the panel's bottom edge",
     );
   const { m, publish } = await open(30, page(false));
   publish(page(true));
-  await vi.waitFor(async () => {
+  await eventually(async () => {
     await m.settle();
     expect(m.view.frame()).toContain("CARD-LAST");
   });
