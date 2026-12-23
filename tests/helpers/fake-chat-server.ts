@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import type { Duplex } from "node:stream";
+import { eventually } from "./eventually.ts";
 
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
@@ -10,11 +11,10 @@ export interface FakeChatServer {
   /** Every JSON frame the host sent, in order. */
   readonly received: Record<string, unknown>[];
   push(frame: unknown): void;
-  /** The first frame (from `from` on) that satisfies `match`, as soon as it arrives. */
+  /** The first frame (from `from` on) that satisfies `match`; only the test's own limit ends it. */
   next(
     match: (frame: Record<string, unknown>) => boolean,
     from?: number,
-    timeoutMs?: number,
   ): Promise<Record<string, unknown>>;
   close(): Promise<void>;
 }
@@ -54,7 +54,6 @@ function decode(pending: Buffer, texts: string[]): Buffer {
 export async function fakeChatServer(): Promise<FakeChatServer> {
   const received: Record<string, unknown>[] = [];
   const sockets = new Set<Duplex>();
-  const waiters = new Set<() => void>();
   const server = createServer();
   server.on("upgrade", (request, socket: Duplex) => {
     sockets.add(socket);
@@ -70,7 +69,6 @@ export async function fakeChatServer(): Promise<FakeChatServer> {
       const texts: string[] = [];
       pending = decode(Buffer.concat([pending, chunk]), texts);
       for (const text of texts) received.push(JSON.parse(text) as Record<string, unknown>);
-      for (const wake of waiters) wake();
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -82,21 +80,13 @@ export async function fakeChatServer(): Promise<FakeChatServer> {
     push: (frame) => {
       for (const socket of sockets) socket.write(encode(JSON.stringify(frame)));
     },
-    next: (match, from = 0, timeoutMs = 10_000) =>
-      new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          waiters.delete(check);
-          reject(new Error(`no matching frame; received ${JSON.stringify(received.slice(from))}`));
-        }, timeoutMs);
-        function check() {
-          const found = received.slice(from).find(match);
-          if (!found) return;
-          clearTimeout(timer);
-          waiters.delete(check);
-          resolve(found);
+    next: (match, from = 0) =>
+      eventually(() => {
+        const found = received.slice(from).find(match);
+        if (!found) {
+          throw new Error(`no matching frame; received ${JSON.stringify(received.slice(from))}`);
         }
-        waiters.add(check);
-        check();
+        return found;
       }),
     close: () =>
       new Promise<void>((resolve) => {

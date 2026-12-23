@@ -1,4 +1,5 @@
 import { expect, vi } from "vitest";
+import { eventually } from "./eventually.ts";
 import { managedFixture } from "./plugin-management-fixture.ts";
 import { ProcessPluginHost } from "../../packages/runtime/src/plugins/process-host.ts";
 import type { PluginHostStateModel } from "../../packages/runtime/src/plugins/host-state.ts";
@@ -51,9 +52,7 @@ export async function withIdleHosts(
           hosts,
           runtime,
           allParked: () =>
-            vi.waitFor(() => expect(hosts.every((host) => host.isParked)).toBe(true), {
-              timeout: 8000,
-            }),
+            eventually(() => expect(hosts.every((host) => host.isParked)).toBe(true)),
           launches: () => {
             const spies = hosts.map((host) => vi.spyOn(internals(host), "launch"));
             return { count: () => spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0) };

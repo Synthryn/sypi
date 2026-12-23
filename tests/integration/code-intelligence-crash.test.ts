@@ -58,10 +58,14 @@ it("a killed TypeScript server fails the request it was serving and the next req
   const real = tscExecutable();
   if (!real) throw new Error("The dev-installed TypeScript compiler is missing");
   writeFileSync(join(workspace, "main.ts"), "export const answer: number = 42;\n");
-  // Records the process id of every server it starts, then becomes the compiler.
+  // Records the process id of every server it starts, then becomes the compiler. The first one
+  // stops itself before that, so it cannot answer before the test kills it.
   const wrapper = join(workspace, "tsc-wrapper.sh");
   const log = join(workspace, "pids.log");
-  writeFileSync(wrapper, `#!/bin/sh\necho $$ >> '${log}'\nexec '${real}' "$@"\n`);
+  writeFileSync(
+    wrapper,
+    `#!/bin/sh\necho $$ >> '${log}'\n[ "$(wc -l < '${log}')" -eq 1 ] && kill -STOP $$\nexec '${real}' "$@"\n`,
+  );
   chmodSync(wrapper, 0o755);
   const backend = new Backend({ workspace }, () => wrapper);
   const pids = () => readFileSync(log, "utf8").trim().split("\n").map(Number);

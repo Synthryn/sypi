@@ -24,6 +24,7 @@ import type { ControlObject } from "../../packages/protocol/src/session-contract
 import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
 import { workspaceProfileSelection } from "../../packages/runtime/src/profiles/workspace-selection.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
+import { eventually } from "./eventually.ts";
 import { fakeChatServer } from "./fake-chat-server.ts";
 import { makePluginFixtureWritable } from "./plugin-activation.ts";
 
@@ -245,13 +246,11 @@ export async function channelJourney(options: JourneyOptions) {
     return { client, peer, plugins: createPluginClient(client, portableContributionMode) };
   };
   const records: ControlObject[] = [];
-  const watchers = new Set<() => void>();
   const first = await connect();
   first.client.onFrame((frame) => {
     const notice = parseRpcEnvelope(frame);
     if (notice.kind !== "notification" || notice.method !== "runtime.plugin.channel.record") return;
     records.push(notice.params as ControlObject);
-    for (const watcher of watchers) watcher();
   });
   const { plugins } = first;
   const artifact = packageFiles(root, server.url, marker);
@@ -282,21 +281,11 @@ export async function channelJourney(options: JourneyOptions) {
     bodies,
     calls: () => calls,
     /** The first record from `from` on that satisfies `match`. */
-    record(match: (record: ControlObject) => boolean, from = 0, timeoutMs = 10_000) {
-      return new Promise<ControlObject>((done, reject) => {
-        const timer = setTimeout(
-          () => reject(new Error(`no record; have ${JSON.stringify(records.slice(from))}`)),
-          timeoutMs,
-        );
-        const check = () => {
-          const found = records.slice(from).find(match);
-          if (!found) return;
-          clearTimeout(timer);
-          watchers.delete(check);
-          done(found);
-        };
-        watchers.add(check);
-        check();
+    record(match: (record: ControlObject) => boolean, from = 0) {
+      return eventually(() => {
+        const found = records.slice(from).find(match);
+        if (!found) throw new Error(`no record; have ${JSON.stringify(records.slice(from))}`);
+        return found;
       });
     },
     async close() {
