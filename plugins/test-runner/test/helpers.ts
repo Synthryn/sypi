@@ -139,7 +139,8 @@ export function harness(
       signal: AbortSignal = new AbortController().signal,
     ): Promise<Result> =>
       (await app.invoke("occ", scope(), input as never, remainingMs, signal)) as unknown as Result,
-    command: (text: string, remainingMs = 600_000) => app.command("occ", scope(), text, remainingMs),
+    command: (text: string, remainingMs = 600_000) =>
+      app.command("occ", scope(), text, remainingMs),
     press: (nodeId: string, remainingMs = 600_000) =>
       app.action({
         instanceId: "instance",
