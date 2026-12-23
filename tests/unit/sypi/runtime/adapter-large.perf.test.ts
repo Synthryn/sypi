@@ -19,10 +19,11 @@ it("ingests a 10,000-message saved session in linear time", () => {
     const kind = i % 2 === 0 ? "user" : "assistant";
     return { id: `m${i}`, kind, status: "completed", title: kind, content: `Answer ${i}` } as const;
   });
-  const started = performance.now();
+  // This thread's CPU time: a loaded machine stretches the wall clock, not the work.
+  const started = process.threadCpuUsage();
   adapter.ingest({ profile: { label: "P" }, projection, transcript });
   client.flush();
-  const elapsed = performance.now() - started;
+  const spent = process.threadCpuUsage(started);
   expect(client.get().entities.sessions["s"]?.messageIds).toHaveLength(20_000);
-  expect(elapsed).toBeLessThan(1500);
+  expect((spent.user + spent.system) / 1000).toBeLessThan(1500);
 });

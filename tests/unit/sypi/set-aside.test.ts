@@ -1,7 +1,7 @@
 import type * as NodeFs from "node:fs";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { setAside } from "../../../apps/sypi/src/set-aside.ts";
 
@@ -53,7 +53,7 @@ it("keeps the damaged bytes and removes the file", () => {
   const aside = setAside(file);
   expect(existsSync(file)).toBe(false);
   expect(readFileSync(aside, "utf8")).toBe("damaged");
-  expect(readdirSync(join(file, ".."))).toEqual([aside.slice(aside.lastIndexOf("/") + 1)]);
+  expect(readdirSync(join(file, ".."))).toEqual([basename(aside)]);
 });
 
 it("never replaces a copy set aside earlier in the same millisecond", () => {
@@ -88,7 +88,7 @@ it("copies the damaged bytes where the filesystem has no hard links", () => {
   const aside = setAside(file);
   expect(existsSync(file)).toBe(false);
   expect(readFileSync(aside, "utf8")).toBe("damaged");
-  expect(readdirSync(join(file, ".."))).toEqual([aside.slice(aside.lastIndexOf("/") + 1)]);
+  expect(readdirSync(join(file, ".."))).toEqual([basename(aside)]);
 });
 
 it("finishes a held file a crash left behind", () => {

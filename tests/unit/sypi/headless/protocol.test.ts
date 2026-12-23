@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { io, ndjson, run, start } from "./harness.ts";
 import { eventually } from "../../../helpers/eventually.ts";
 
@@ -8,8 +8,16 @@ describe("sypi --print limits", () => {
   it("--max-time stops a run that has not finished and exits 1", async () => {
     const runtime = await start();
     const streams = io();
-    expect(await run(runtime, ["--print", "hang forever", "--max-time", "1"], streams)).toBe(1);
-    expect(streams.err).toContain("--max-time 1s");
+    // The test fires the limit once the model is asked: a short real one races the run's start-up.
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    const done = run(runtime, ["--print", "hang forever", "--max-time", "3600"], streams);
+    await eventually(() => expect(runtime.bodies).not.toHaveLength(0));
+    const limit = timers.mock.calls.find(([, ms]) => ms === 3_600_000);
+    timers.mockRestore();
+    expect(limit).toBeDefined();
+    limit?.[0]();
+    expect(await done).toBe(1);
+    expect(streams.err).toContain("--max-time 3600s");
   }, 30_000);
 
   it("--max-time leaves a run that ends in time alone", async () => {
