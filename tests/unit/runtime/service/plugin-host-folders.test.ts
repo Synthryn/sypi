@@ -152,6 +152,9 @@ it("a fenced single-writer channel host refreshes the same whichever folder show
         const { runtime } = fixture;
         const [before] = runtime.hostsOf(a);
         expect(before?.instance.profileId).toBe("profile");
+        // The host is up once it has described itself; its observer subscription may still be on
+        // the wire. Fencing then would refuse it, the worker would exit and free the writer lease.
+        await eventually(() => expect(runtime.events["subscriptions"].size).toBeGreaterThan(0));
         before?.host.fence();
         outcomes.push(
           await runtime.refresh({ retainUnchangedHosts: true }).then(
