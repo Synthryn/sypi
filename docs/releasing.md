@@ -16,9 +16,11 @@ After a stable release the nightly is `X.Y.(Z+1)-next.<YYYYMMDD>`; before any re
 
 ## Branches
 
-Changes move `dev` → `staging` → `master` through pull requests that rebase-merge, so the branches
-stay linear. `staging` and `master` take no direct pushes and need the `green gate` check. A release
-is tagged on the `master` commit after that pull request merges.
+Changes move `dev` → `staging` → `master` through pull requests. Once a pull request's
+`green gate` check passes, an admin fast-forwards the target branch to it
+(`git push origin dev:staging`), and GitHub marks the pull request merged. The branches keep the same
+commits; the merge buttons are not used, because rebase and squash create new commits. A release is tagged on the
+`master` commit after that.
 
 ## Order
 
