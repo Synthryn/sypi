@@ -264,7 +264,7 @@ describe("extension manager", () => {
 
   it("shows the runtime's reason when the list cannot be read", async () => {
     const m = await mount({
-      ...source(),
+      ...clockSource(),
       list: () => Promise.resolve({ ok: false, reason: "extensions are off" }),
     });
     expect(m.view.frame()).toContain("extensions are off");
@@ -373,7 +373,7 @@ describe("extension manager", () => {
 
   it("says Profile refreshed, not the runtime's wording, when a profile reply was superseded", async () => {
     const stale = {
-      ...source(),
+      ...clockSource(),
       install: () =>
         Promise.resolve({
           ok: false as const,

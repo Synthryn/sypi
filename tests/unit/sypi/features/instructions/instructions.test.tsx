@@ -231,8 +231,11 @@ describe("instruction preview", () => {
       /** Writes a file, waits for its change to arrive, then lets the debounce run out. */
       const write = async (name: string, content: string): Promise<void> => {
         seen.delete(name);
-        writeFileSync(join(workspace, name), content);
-        await eventually(() => expect(seen).toContain(name));
+        // Written again until seen: a watch that is still starting drops the event for good.
+        await eventually(() => {
+          writeFileSync(join(workspace, name), content);
+          expect(seen).toContain(name);
+        });
         await vi.advanceTimersByTimeAsync(1000);
         await m.settle();
       };
