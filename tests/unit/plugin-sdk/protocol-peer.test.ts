@@ -37,7 +37,11 @@ const check = (control: Control) => {
     const decoded = parsePublicRequest(encodePublicRequest("client.handshake", "request", params));
     if (decoded.method !== "client.handshake") throw new Error("expected handshake");
     const protocol = negotiatePublicHandshake(decoded.params).protocol;
-    return { decoded: protocol, expected: { major: 1, minor: 0 }, roundtrip: protocol };
+    return {
+      decoded: protocol,
+      expected: () => ({ major: 1, minor: 0 }),
+      roundtrip: () => protocol,
+    };
   }
   const frame = control.hex
     ? Buffer.from(control.hex, "hex")
@@ -47,28 +51,28 @@ const check = (control: Control) => {
     const decoded = parsePublicRequest(frame, limits);
     return {
       decoded,
-      expected: JSON.parse(control.raw ?? ""),
-      roundtrip: parsePublicRequest(
-        encodePublicRequest(decoded.method, decoded.id, decoded.params),
-      ),
+      expected: (): unknown => JSON.parse(control.raw ?? ""),
+      roundtrip: (): unknown =>
+        parsePublicRequest(encodePublicRequest(decoded.method, decoded.id, decoded.params)),
     };
   } else if (control.operation === "replay") {
     const decoded = parsePublicResult("client.session.replay", frame, "request", limits);
     return {
       decoded,
-      expected: JSON.parse(control.raw ?? "").result,
-      roundtrip: parsePublicResult(
-        "client.session.replay",
-        encodePublicResult("client.session.replay", "request", decoded),
-        "request",
-      ),
+      expected: (): unknown => JSON.parse(control.raw ?? "").result,
+      roundtrip: (): unknown =>
+        parsePublicResult(
+          "client.session.replay",
+          encodePublicResult("client.session.replay", "request", decoded),
+          "request",
+        ),
     };
   } else {
     const decoded = parsePublicFailure(frame, limits);
     return {
       decoded,
-      expected: JSON.parse(control.raw ?? ""),
-      roundtrip: parsePublicFailure(encodePublicFailure(decoded.id, decoded.error)),
+      expected: (): unknown => JSON.parse(control.raw ?? ""),
+      roundtrip: (): unknown => parsePublicFailure(encodePublicFailure(decoded.id, decoded.error)),
     };
   }
 };
@@ -85,8 +89,8 @@ it("source SDK codecs preserve the shared control corpus framing", () => {
   expect(rejected.length).toBeGreaterThan(0);
   for (const control of accepted) {
     const result = check(control);
-    expect(result.decoded, control.name).toEqual(result.expected);
-    expect(result.roundtrip, control.name).toEqual(result.decoded);
+    expect(result.decoded, control.name).toEqual(result.expected());
+    expect(result.roundtrip(), control.name).toEqual(result.decoded);
   }
   for (const control of rejected) {
     expect(() => check(control), control.name).toThrow(Error);

@@ -1,5 +1,6 @@
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { createPluginClient } from "../../../packages/client/src/plugin-client.ts";
+import { eventually } from "../../helpers/eventually.ts";
 import { pluginManagementMethods } from "../../../packages/client/src/plugins.ts";
 import { portableContributionMode } from "../../../packages/protocol/src/plugin-contribution-contract.ts";
 import {
@@ -483,20 +484,20 @@ function slowReads() {
 it("plugin client keeps a later change over a slower read, for the first read and a stale one", async () => {
   const { notify, reads, shown, errors, subscribe } = slowReads();
   const subscribed = subscribe();
-  await vi.waitFor(() => expect(reads).toHaveLength(1));
+  await eventually(() => expect(reads).toHaveLength(1));
   notify("runtime.contributions.changed");
   reads[0]?.("first read");
   await subscribed;
   expect(shown).toEqual(["changed"]);
 
   notify("runtime.contributions.stale");
-  await vi.waitFor(() => expect(reads).toHaveLength(2));
+  await eventually(() => expect(reads).toHaveLength(2));
   notify("runtime.contributions.changed");
   reads[1]?.("stale read");
   notify("runtime.contributions.stale");
-  await vi.waitFor(() => expect(reads).toHaveLength(3));
+  await eventually(() => expect(reads).toHaveLength(3));
   reads[2]?.("second stale read");
-  await vi.waitFor(() => expect(shown).toHaveLength(3));
+  await eventually(() => expect(shown).toHaveLength(3));
   expect(shown).toEqual(["changed", "changed", "second stale read"]);
   expect(errors).toEqual([]);
 });
@@ -506,22 +507,22 @@ it("plugin client keeps a later change over a slower read, for the first read an
 it("plugin client reports a failed read only when no later change overtook it", async () => {
   const { notify, reads, shown, errors, subscribe } = slowReads();
   const subscribed = subscribe();
-  await vi.waitFor(() => expect(reads).toHaveLength(1));
+  await eventually(() => expect(reads).toHaveLength(1));
   notify("runtime.contributions.stale");
-  await vi.waitFor(() => expect(reads).toHaveLength(2));
+  await eventually(() => expect(reads).toHaveLength(2));
   reads[0]?.(new Error("first read moved"));
   await subscribed;
   notify("runtime.contributions.stale");
-  await vi.waitFor(() => expect(reads).toHaveLength(3));
+  await eventually(() => expect(reads).toHaveLength(3));
   reads[1]?.(new Error("stale read moved"));
   reads[2]?.(new Error("last read failed"));
-  await vi.waitFor(() => expect(errors).toHaveLength(1));
+  await eventually(() => expect(errors).toHaveLength(1));
   expect(errors).toEqual([new Error("last read failed")]);
   expect(shown).toEqual([]);
 
   const fresh = slowReads();
   const refused = fresh.subscribe();
-  await vi.waitFor(() => expect(fresh.reads).toHaveLength(1));
+  await eventually(() => expect(fresh.reads).toHaveLength(1));
   fresh.reads[0]?.(new Error("first read failed"));
   await expect(refused).rejects.toThrow("first read failed");
 });
