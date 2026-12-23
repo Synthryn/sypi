@@ -152,24 +152,32 @@ void test("a change no test reaches widens instead of passing with zero tests", 
 
 void test("shared, protocol, CI, config, dependency and unknown paths widen", () => {
   const cases = [
-    ["packages/protocol/src/contract.ts", "export const contract = 2;\n"],
-    [".github/workflows/ci.yml", "name: CI\n"],
-    ["scripts/test.mjs", "// runner\n"],
-    ["package.json", '{"type":"module","private":true,"x":1}\n'],
-    ["vitest.base.ts", "export default {};\n"],
-    ["packages/runtime/src/permissions/grants.ts", "export const g = 1;\n"],
-    ["native/addon.rs", "fn main() {}\n"],
-    ["packages/runtime/src/blob.bin", "x\n"],
-    ["tests/fixtures/data.json", "{}\n"],
+    ["packages/protocol/src/contract.ts", "export const contract = 2;\n", "protocol or SDK"],
+    [".github/workflows/ci.yml", "name: CI\n", "CI workflow"],
+    ["scripts/test.mjs", "// runner\n", "scripts: CI"],
+    ["package.json", '{"type":"module","private":true,"x":1}\n', "dependency or toolchain"],
+    ["vitest.base.ts", "export default {};\n", "build, test or lint configuration"],
+    [
+      "packages/runtime/src/permissions/grants.ts",
+      "export const g = 1;\n",
+      "permission or security",
+    ],
+    ["native/addon.rs", "fn main() {}\n", "native or packaging"],
+    ["packages/runtime/src/blob.bin", "x\n", "unknown/shared/configuration/asset"],
+    ["tests/fixtures/data.json", "{}\n", "shared test infrastructure"],
   ];
-  for (const [path, text] of cases) {
+  for (const [path, text, why] of cases) {
     const f = fixture();
     try {
       write(f.root, path, text);
       commitAll(f.root);
       const result = plan(f.root, "HEAD~1");
       assert.equal(result.broaderQualificationRequired, true, path);
-      assert.ok(result.reasons.length > 0, path);
+      // A change no test reaches also widens, so the reason must be the rule under test.
+      assert.ok(
+        result.reasons.some((reason) => reason.includes(path) && reason.includes(why)),
+        `${path}: ${result.reasons.join("\n")}`,
+      );
     } finally {
       f.cleanup();
     }
