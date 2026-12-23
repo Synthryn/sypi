@@ -195,7 +195,7 @@ describe("effective grants", () => {
     const seen: string[] = [];
     grants.state.subscribe(() => seen.push(grants.state.get().status));
     await grants.refresh();
-    expect(seen).not.toContain("loading");
+    expect(new Set([...seen, grants.state.get().status])).toEqual(new Set(["ready"]));
   });
   it("describes what each grant allows, where, and its source", async () => {
     const m = await mount(inMemoryGrants({ profile: "main", grants: [FILE, COMMAND, GONE] }), {

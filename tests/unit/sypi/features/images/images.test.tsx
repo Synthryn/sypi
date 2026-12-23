@@ -95,6 +95,7 @@ describe("image tool results", () => {
     expect(worded.view.frame()).toContain("pic: image 1");
     await unmountCards();
     const hidden = await open([tool], { images: { caption: "" } }, true);
+    expect(hidden.view.frame()).toContain("login page");
     expect(hidden.view.frame()).not.toMatch(/160x100/u);
   });
 
@@ -196,6 +197,7 @@ describe("image cards start open", () => {
     expect(started.view.frame()).toMatch(/image 1\s+\d+x\d+\s+29\.\d KiB/u);
     await unmountCards();
     const shut = await mount([tool], { images: { startOpen: false } }, false);
+    expect(shut.view.frame()).toContain("screenshot");
     expect(shut.view.frame()).not.toMatch(/160x100/u);
   });
 });

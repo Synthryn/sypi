@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fakeSources, listed, mount, textOf, until, workspaceWithGit } from "./harness.tsx";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
 
 describe("composer prefix completion", () => {
   it("@src/ma lists workspace files, Enter inserts the mention and ignored files stay out", async () => {
@@ -15,7 +16,7 @@ describe("composer prefix completion", () => {
       await until(mounted, "@src/main.ts");
       expect(mounted.view.frame()).not.toContain("@src/model.ts");
       await mounted.view.user.keyboard("{Enter}");
-      expect(mounted.view.frame()).toContain("@src/main.ts");
+      expect(selectDraft(mounted.client.get(), "").trim()).toBe("@src/main.ts");
       expect(mounted.view.frame()).not.toContain("@src/model.ts");
       expect(mounted.sent).toEqual([]);
     } finally {
@@ -34,7 +35,7 @@ describe("composer prefix completion", () => {
       const at = (text: string): number => lines.findIndex((line) => line.includes(text));
       expect(Math.abs(at("@src/model.ts") - at("@src/main.ts"))).toBe(1);
       await mounted.view.user.press(mounted.view.getByRole("button", { name: "@src/main.ts" }));
-      expect(mounted.view.frame()).toContain("@src/main.ts");
+      expect(selectDraft(mounted.client.get(), "").trim()).toBe("@src/main.ts");
     } finally {
       await mounted.view.unmount();
       rmSync(workspace, { recursive: true });

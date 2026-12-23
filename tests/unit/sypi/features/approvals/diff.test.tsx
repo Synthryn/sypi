@@ -35,6 +35,7 @@ describe("approval dock diff for an edit", () => {
     const t = await mount({ approvals: { redactMask: "<hidden>" } });
     try {
       await t.ask("a1", withDiff(BEFORE, BEFORE.replace("1234", "9999")));
+      expect(t.view.frame()).toContain("const token");
       expect(t.view.frame()).not.toContain("sk-live");
     } finally {
       await t.view.unmount();
@@ -45,6 +46,7 @@ describe("approval dock diff for an edit", () => {
     const t = await mount({ approvals: { showDiff: false } });
     try {
       await t.ask("a1", withDiff(BEFORE, AFTER));
+      expect(t.view.frame()).toContain("Permission needed");
       expect(t.view.frame()).not.toContain("export const b = 2;");
     } finally {
       await t.view.unmount();

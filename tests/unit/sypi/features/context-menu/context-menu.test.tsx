@@ -100,6 +100,13 @@ describe("the message menu", () => {
     await m.settle();
     expect(await m.actions.run("message.retryLast")).toMatchObject({ ok: true });
     expect(m.calls["session.send"]).toEqual(["explain monads"]);
+    m.emit({ type: "run.started", sessionId: "s1", seq: m.nextSeq(), runId: "r1" });
+    await m.settle();
+    expect(await m.actions.run("message.retryLast")).toEqual({
+      ok: false,
+      reason: "A run is in progress.",
+    });
+    expect(m.calls["session.send"]).toEqual(["explain monads"]);
   });
 
   it("forks from the message the bubble ends at", async () => {

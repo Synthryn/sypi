@@ -234,12 +234,15 @@ describe("attaching images", () => {
       await shows(chip, "[img my shot.png]");
 
       await off.view.user.keyboard(paste(escaped(shot)));
-      await off.settle();
-      expect(off.view.frame()).not.toContain("[img");
-      expect(off.intake?.drafts.get()).toEqual({});
 
       await one.view.user.keyboard(paste(`${escaped(shot)} ${escaped(shot)}`));
       await shows(one, "A prompt takes at most 1 images.");
+
+      // A later paste has been read by now, so an attach from this one would show too.
+      await off.settle();
+      expect(plain(off.view.frame())).toContain("shot.png");
+      expect(off.view.frame()).not.toContain("160x100");
+      expect(off.intake?.drafts.get()).toEqual({});
     } finally {
       await chip.view.unmount();
       await off.view.unmount();

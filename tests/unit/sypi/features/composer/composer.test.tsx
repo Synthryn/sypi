@@ -85,7 +85,7 @@ describe("composer", () => {
       expect(five).toBe(empty + 4);
       expect(cardRows(frame)).toBe(empty + 7);
       expect(frame).toContain("row14");
-      expect(frame).not.toContain("row1\n");
+      expect(frame).not.toMatch(/row1\b/u);
     } finally {
       await view.unmount();
     }

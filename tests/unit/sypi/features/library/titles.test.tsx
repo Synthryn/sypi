@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { deriveTitle } from "../../../../../apps/sypi/src/features/library/auto-title.ts";
+import { LIBRARY_OPEN } from "../../../../../apps/sypi/src/features/library/index.tsx";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import {
   ALT,
@@ -79,7 +80,32 @@ describe("automatic session titles", () => {
     expect(off.updates).toEqual([{ id: "s001", change: { title: "a long fi…" } }]);
   });
 
-  it("lets a rename made while titling win", async () => {
+  it("keeps the name on screen when a rename lands while titling is still reading", async () => {
+    const recorded = new FakeRecorded();
+    let release!: (text: string) => void;
+    const reading = new Promise<string>((resolve) => (release = resolve));
+    recorded.opening = (sessionId) => {
+      recorded.openingReads.push(sessionId);
+      return reading;
+    };
+    const library = new FakeLibrary(fresh(1), recorded);
+    const m = await mountLibrary(library);
+    // Opening resolves only once titling has, so it is not awaited before the release.
+    const opened = m.actions.run(LIBRARY_OPEN);
+    await m.settle();
+    expect(recorded.openingReads).toEqual(["s001"]);
+    await m.keys(CTRL("r"));
+    await m.keys("Manual{Enter}");
+    release("automatic");
+    await opened;
+    await m.settle();
+    // The automatic name was computed and sent after the rename: the list keeps the user's.
+    expect(library.updates.map((update) => update.change.title)).toEqual(["Manual", "automatic"]);
+    expect(m.frame()).toContain("Manual");
+    expect(m.frame()).not.toContain("automatic");
+  });
+
+  it("keeps a rename made after titling, also when the library is opened again", async () => {
     const recorded = new FakeRecorded();
     recorded.openings = { s001: "automatic" };
     const library = new FakeLibrary(fresh(1), recorded);

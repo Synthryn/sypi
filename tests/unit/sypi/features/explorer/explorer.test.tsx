@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { eventually } from "../../../../helpers/eventually.ts";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { configWith, mountFeature } from "../testing.tsx";
 import { selectDraft } from "../../../../../apps/sypi/src/state/selectors.ts";
@@ -137,7 +137,7 @@ describe("the file tree", () => {
     await until(m, "README.md");
     // Closed at first: the heading is there, its files are not read.
     expect(m.view.frame()).not.toContain("note.md");
-    await m.view.user.press(m.view.getByText(new RegExp(`${added.split("/").at(-1)}/`, "u")));
+    await m.view.user.press(m.view.getByText(new RegExp(`${basename(added)}/`, "u")));
     await until(m, "note.md");
     await m.view.user.press(m.view.getByText("note.md"));
     await until(m, "Attach");
@@ -310,6 +310,7 @@ describe("settings", () => {
       configWith({ explorer: { highlightAgent: false }, progress: { reduceMotion: true } }),
     );
     await m.settle();
+    expect(frame()).toContain("README.md");
     expect(frame()).not.toContain("*");
   });
 

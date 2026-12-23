@@ -285,6 +285,7 @@ describe("context viewer", () => {
       await t.settle();
       expect(t.view.frame()).toContain("text 9");
       const plain = await mount(new FakeBlocks());
+      expect(plain.view.frame()).toContain("System and instructions");
       expect(plain.view.frame()).not.toContain("Old tool results");
     });
   });

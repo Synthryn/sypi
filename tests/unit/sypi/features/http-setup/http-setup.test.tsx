@@ -324,6 +324,7 @@ describe("guided HTTP API setup", () => {
 
   it("Escape closes the form from the masked token field as well", async () => {
     const m = await mount();
+    expect(m.view.frame()).toContain("Connect an HTTP API");
     await type(m, "{Tab}{Tab}key{Escape}");
     expect(m.view.frame()).not.toContain("Connect an HTTP API");
   });

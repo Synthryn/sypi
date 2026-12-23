@@ -143,7 +143,7 @@ describe("paths from the tree", () => {
   it("stay inside the workspace, even through a link, and never reach git's folder", () => {
     const root = project({ "a.txt": "a", "dir/b.txt": "b" }, true);
     const outside = project({ "secret.txt": "s" });
-    symlinkSync(outside, join(root, "link"));
+    symlinkSync(outside, join(root, "link"), "junction");
     mkdirSync(join(root, "real"));
     writeFileSync(join(root, "real", "f"), "");
     expect(resolveInside(root, "a.txt")).toBe(join(root, "a.txt"));

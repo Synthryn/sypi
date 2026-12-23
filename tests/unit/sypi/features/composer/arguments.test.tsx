@@ -50,9 +50,11 @@ describe("command argument completion", () => {
     try {
       await copy.view.user.keyboard("/copy ");
       await copy.settle();
+      expect(copy.view.frame()).toContain("/copy");
       expect(copy.view.frame()).not.toContain("midnight");
       await off.view.user.keyboard("/theme ");
       await off.settle();
+      expect(off.view.frame()).toContain("/theme");
       expect(off.view.frame()).not.toContain("midnight");
     } finally {
       await copy.view.unmount();

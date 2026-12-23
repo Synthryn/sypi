@@ -41,7 +41,7 @@ describe("saving a code block", () => {
 
   it("refuses names that leave the workspace, by path, by absolute path and through links", async () => {
     const { root, outside } = workspace();
-    symlinkSync(outside, join(root, "link"));
+    symlinkSync(outside, join(root, "link"), "junction");
     writeFileSync(join(outside, "target.txt"), "keep");
     symlinkSync(join(outside, "target.txt"), join(root, "file-link.txt"));
     for (const name of [

@@ -75,6 +75,7 @@ describe("the branch a fork leaves behind", () => {
     const runtime = new FakeForks();
     const m = await mount(runtime, { fork: { summarize: "never" } });
     await forkFromFirstReply(m);
+    expect(runtime.requests).toHaveLength(1);
     expect(runtime.summaries).toEqual([]);
     expect(m.texts("forked").join("\n")).not.toContain("/fork-summary");
     expect(await m.actions.run(SESSION_FORK_SUMMARY)).toMatchObject({ ok: false });

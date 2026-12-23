@@ -26,6 +26,9 @@ describe("/vim", () => {
     expect(ACTION_ICONS[VIM_TOGGLE]).toBe("keyboard");
     await m.actions.run(VIM_TOGGLE);
     expect(preset()).toBe("vim");
+    const reopened = new Settings({ registry: SETTINGS, home });
+    expect(configFrom(reopened, home).keyPresets.preset).toBe("vim");
+    reopened.close();
     await m.actions.run(VIM_TOGGLE);
     expect(preset()).toBe("default");
     unbind();

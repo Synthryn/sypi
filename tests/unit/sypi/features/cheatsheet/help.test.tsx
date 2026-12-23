@@ -22,7 +22,10 @@ it("opens help with the start steps and the other names of a command", async () 
       });
     },
   });
-  unmount = async () => m.uninstall();
+  unmount = async () => {
+    await m.view.unmount();
+    m.uninstall();
+  };
   await m.actions.run("help.open");
   await m.settle();
   const frame = m.view.frame();

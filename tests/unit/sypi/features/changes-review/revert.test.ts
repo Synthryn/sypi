@@ -34,7 +34,7 @@ function workspace() {
 
 it("writes through the resolved path when a directory on the way is a link inside the workspace", () => {
   const root = workspace();
-  symlinkSync(join(root, "real"), join(root, "link"));
+  symlinkSync(join(root, "real"), join(root, "link"), "junction");
   const plan = planRevert(root, "link/a.ts", hunk);
   expect(plan.path).toBe(join(root, "real", "a.ts"));
   writeRevert(plan);
@@ -46,7 +46,7 @@ it("refuses a directory link that leaves the workspace", () => {
   const outside = realpathSync(mkdtempSync(join(tmpdir(), "sypi-outside-")));
   temporaryRoots.push(outside);
   writeFileSync(join(outside, "a.ts"), "x\nnew\ny\n");
-  symlinkSync(outside, join(root, "out"));
+  symlinkSync(outside, join(root, "out"), "junction");
   expect(() => planRevert(root, "out/a.ts", hunk)).toThrow("outside the workspace");
   expect(readFileSync(join(outside, "a.ts"), "utf8")).toBe("x\nnew\ny\n");
 });

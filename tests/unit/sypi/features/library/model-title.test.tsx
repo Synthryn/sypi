@@ -88,12 +88,16 @@ async function mount(
     },
   );
   m.client.switchSession("live");
-  const finish = () => {
+  /** Finishes the first run without letting any time pass. */
+  const finishRun = () => {
     m.emit(
       { type: "run.started", sessionId: "live", seq: 6, runId: "r1" },
       { type: "run.finished", sessionId: "live", seq: 7, runId: "r1", status: "done" },
     );
     m.client.flush();
+  };
+  const finish = () => {
+    finishRun();
     return vi.advanceTimersByTimeAsync(120);
   };
   let runs = 1;
@@ -110,7 +114,7 @@ async function mount(
     }
     await vi.advanceTimersByTimeAsync(120);
   };
-  return { m, finish, stop, prompts };
+  return { m, finishRun, finish, stop, prompts };
 }
 
 describe("model session titles", () => {
@@ -161,11 +165,13 @@ describe("model session titles", () => {
     const model = fakeModel("hang");
     const library = new FakeLibrary(fresh());
     const t = await mount(model, "model", library);
-    t.m.client.flush();
-    const done = t.finish();
+    t.finishRun();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(model.asks).toHaveLength(1);
     // The user renames while the request is out.
     library.sessions = library.sessions.map((s) => ({ ...s, title: "Mine", revision: "1" }));
-    await done;
+    await vi.advanceTimersByTimeAsync(120);
+    expect(model.cancelled).toEqual(["title-live"]);
     expect(library.updates).toEqual([]);
     expect(library.sessions[0]?.title).toBe("Mine");
     t.stop();

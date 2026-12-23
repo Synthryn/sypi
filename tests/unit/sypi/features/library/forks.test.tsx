@@ -80,6 +80,7 @@ describe("forks in the library", () => {
     expect(frame).not.toContain("forked from");
     expect(frame).not.toContain("└");
     const order = ["005", "004", "003", "002", "001"].map((n) => frame.indexOf(`Session ${n}`));
+    expect(order).not.toContain(-1);
     expect(order).toEqual(order.toSorted((a, b) => a - b));
   });
 
@@ -94,6 +95,7 @@ describe("forks in the library", () => {
   it("keeps a fork whose parent is archived or missing on its own", async () => {
     const m = await mount(3, [link("s002", "gone", "x")]);
     const row = m.lines().find((line) => line.includes("Session 002")) ?? "";
+    expect(row).toContain("Session 002");
     expect(row).not.toContain("└");
   });
 

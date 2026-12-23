@@ -43,7 +43,9 @@ describe("approval dock diff of a secret file", () => {
 
   it("follows the secret-file globs the user sets", async () => {
     const own = { redaction: { secretFiles: ["*.ini"] } };
-    expect(await frameFor("config.ini", own)).not.toContain("plainvalue42");
+    const masked = await frameFor("config.ini", own);
+    expect(masked).toContain("NEIGHBOUR=");
+    expect(masked).not.toContain("plainvalue42");
     expect(await frameFor(".env", own)).toContain("NEIGHBOUR=plainvalue42");
   });
 

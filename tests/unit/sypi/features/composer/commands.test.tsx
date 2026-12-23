@@ -30,12 +30,12 @@ describe("composer + button", () => {
       await m.view.user.press(m.view.getByRole("button", { name: "Attach" }));
       await m.settle();
       expect(m.view.frame()).toContain("Paste image");
-      await m.view.user.hover(m.view.getByText("Select image"));
+      await m.view.user.hover(m.view.getByText("File or folder"));
       await m.settle();
       await m.view.user.keyboard("{Enter}");
       await m.settle();
       expect(m.view.frame()).not.toContain("File or folder");
-      expect(selectDraft(m.client.get(), "")).toBe("");
+      expect(selectDraft(m.client.get(), "")).toBe("@");
     } finally {
       await m.view.unmount();
     }

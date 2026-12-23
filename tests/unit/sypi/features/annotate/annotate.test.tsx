@@ -95,6 +95,7 @@ describe("annotating a message", () => {
     await m.view.user.hover(m.view.getByText("hello", { exact: false }));
     await m.actions.run("contextmenu.open");
     await m.settle();
+    expect(m.view.getByRole("menu")).toBeDefined();
     expect(m.view.queryByRole("menuitem", { name: "Annotate" })).toBeNull();
     expect(selectDraft(m.client.get(), "s1")).toBe("");
   });

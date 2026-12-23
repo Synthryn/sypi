@@ -202,6 +202,7 @@ describe("question card settings", () => {
     const t = await mount({ ask: { showKeys: false, showCountdown: false } });
     try {
       await t.ask("q1", PACKAGE_MANAGER, Date.now() + 90_000);
+      expect(t.view.frame()).toContain("Which package manager");
       expect(t.view.frame()).not.toContain("Esc");
       expect(t.view.frame()).not.toContain("Answers itself");
     } finally {

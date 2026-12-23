@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { REVEAL_ACTION } from "../../../../../apps/sypi/src/features/transcript/index.ts";
 import { mountMenu, unmountMenu } from "./harness.tsx";
+import { configWith } from "../testing.tsx";
 import type { PinStorage } from "../../../../../apps/sypi/src/features/context-menu/pins.ts";
 
 afterEach(unmountMenu);
@@ -57,6 +58,7 @@ describe("pins that survive a restart", () => {
     const m = await mountMenu({ pins: file });
     await openPins(m);
     expect(m.view.frame()).not.toContain("elsewhere");
+    expect(m.view.frame()).toContain("No messages are pinned in this session");
   });
 
   it("ignores a file that is not a list of pins", async () => {
@@ -74,11 +76,18 @@ describe("pins that survive a restart", () => {
     m.say("assistant-2", "assistant", "fresh answer");
     await m.settle();
     await openPins(m);
+    expect(m.view.frame()).toContain("No messages are pinned in this session");
     expect(m.view.frame()).not.toContain("from before");
     await m.view.user.keyboard("{Escape}");
     await pin(m, "fresh answer");
     expect(file.writes).toBe(0);
     expect(file.text).toBe(kept);
+    m.config.set(configWith({ progress: { reduceMotion: true } }));
+    // A user message: a second assistant message would share the first one's menu.
+    m.say("user-3", "user", "later question");
+    await m.settle();
+    await pin(m, "later question");
+    expect(file.text).toContain("later question");
   });
 });
 

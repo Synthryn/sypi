@@ -137,7 +137,7 @@ describe("intent line", () => {
     await settle();
     expect(view.frame()).toContain("Call subagents delegate  \u00b7  0.0s");
     expect(view.frame()).not.toContain("mcp-tool");
-    config.set(configWith({ intent: { hiddenTools: "" } }));
+    config.set(configWith({ ...EXACT, intent: { hiddenTools: "" } }));
     await settle();
     expect(view.frame()).toContain("mcp-tool 0.0s");
   });

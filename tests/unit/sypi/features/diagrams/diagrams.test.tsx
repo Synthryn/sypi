@@ -116,6 +116,7 @@ describe("diagram blocks", () => {
     const t = await mount({ diagrams: { dotPath: dot.program } }, false);
     await t.settle();
     expect(t.view.frame()).toContain("digraph G { a -> b }");
+    expect(t.view.frame()).not.toContain("drawing");
     expect(t.view.frame()).not.toContain("not drawn");
     expect(dot.runs()).toBe(0);
   });
@@ -159,6 +160,7 @@ describe("diagram blocks", () => {
     );
     await t.settle();
     expect(t.view.frame()).toContain("a -> b;");
+    expect(t.view.frame()).not.toContain("drawing");
     expect(dot.runs()).toBe(0);
   });
 
