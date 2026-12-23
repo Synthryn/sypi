@@ -186,6 +186,8 @@ it.each([false, true])(
       }
       return "Retained review";
     });
+    // The clock is fixed, so the ledger's deadline timer must be too: journal work may be slow.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const ledger = new PluginEffectLedger(
       {
         current() {
@@ -223,6 +225,7 @@ it.each([false, true])(
         reason: revoke ? "not-authorized" : null,
       });
     } finally {
+      vi.useRealTimers();
       database.close();
       await journal.close();
       rmSync(root, { recursive: true, force: true });
@@ -1013,6 +1016,8 @@ it("inherit profile effect waits for original profile consent and revocation fen
     },
   });
   const port = new DesktopPort();
+  // The clock is fixed, so the ledger's deadline timer must be too: consent writes may be slow.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const ledger = new PluginEffectLedger(
     {
       current(occurrence) {
@@ -1133,6 +1138,7 @@ it("inherit profile effect waits for original profile consent and revocation fen
     expect(await fenced).toMatchObject({ status: "refused", effects: "none" });
     expect(port.submitted).toEqual([desktop, desktop, desktop]);
   } finally {
+    vi.useRealTimers();
     database.close();
     await journal.close();
     rmSync(root, { recursive: true, force: true });
@@ -1311,6 +1317,7 @@ it("an approval nobody answers ends at the occurrence deadline with the reason, 
 });
 
 it("a denied approval reports the refusal", async () => {
+  vi.useFakeTimers();
   const ledger = consentLedger(() => Promise.reject(new EffectRefusal("not-authorized")));
   expect(await consentRun(ledger, 5000, 100)).toMatchObject({
     status: "refused",
