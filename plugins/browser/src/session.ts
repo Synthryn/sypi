@@ -57,6 +57,8 @@ export class BrowserSession {
   private creating = false;
   private readonly arrivals: Params[] = [];
   private readonly own = new Set<string>();
+  /** DevTools sessions of pop-ups being closed: every request they make is refused. */
+  private readonly popups = new Set<string>();
   private blocked: string[] = [];
   private gate: Gate | undefined;
   engineName = "";
@@ -365,6 +367,7 @@ export class BrowserSession {
     this.allowed.clear();
     this.own.clear();
     this.arrivals.length = 0;
+    this.popups.clear();
     this.blocked = [];
     return was;
   }
@@ -441,7 +444,7 @@ export class BrowserSession {
   }
   /**
    * A paused target is resumed when this session made it (or it is no page). A pop-up is resumed only
-   * with every request held (its opener waits for it to start) and is closed at once, never loaded.
+   * with every request refused (its opener waits for it to start) and is closed at once, never loaded.
    */
   private settle(cdp: Cdp, params: Params): void {
     const info = params["targetInfo"] as { targetId: string; type: string; url?: string };
@@ -452,6 +455,7 @@ export class BrowserSession {
       return;
     }
     this.blocked.push((info.url || "about:blank").slice(0, 200));
+    this.popups.add(session);
     cdp
       .send("Fetch.enable", { patterns: [{ urlPattern: "*" }] }, session)
       .then(resume)
@@ -478,6 +482,7 @@ export class BrowserSession {
       this.cdp = cdp;
       // A tab the person detached (or closed) is no longer this session's.
       cdp.on("Target.detachedFromTarget", (params) => {
+        this.popups.delete(String(params["sessionId"]));
         const gone = [...this.tabs.values()].find((tab) => tab.sessionId === params["sessionId"]);
         if (!gone) return;
         this.tabs.delete(gone.id);
@@ -486,6 +491,16 @@ export class BrowserSession {
       cdp.on("Fetch.requestPaused", (params, session) => {
         const tab = [...this.tabs.values()].find((item) => item.sessionId === session);
         if (tab) void this.decide(cdp, tab, params);
+        // A pop-up's request has to be refused here: left held, closing the pop-up lets it through,
+        // and a noopener pop-up does not even answer its resume until the request is settled.
+        else if (session && this.popups.has(session))
+          cdp
+            .send(
+              "Fetch.failRequest",
+              { requestId: params["requestId"], errorReason: "BlockedByClient" },
+              session,
+            )
+            .catch(() => undefined);
       });
       // New windows (target=_blank, window.open) attach paused, so they can be closed before they load.
       cdp.on("Target.attachedToTarget", (params, session) => {
