@@ -55,11 +55,21 @@ const installCompiler = (stateDirectory: string) => {
   symlinkSync(exe, join(lib, "tsc"));
 };
 
-const serverPids = () =>
-  execFileSync("ps", ["-axo", "pid=,command="], { encoding: "utf8", timeout: 5000 })
+// Only this test's own descendants: other test files run the same compiler at the same time.
+const serverPids = () => {
+  const rows = execFileSync("ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8" })
     .split("\n")
-    .filter((line) => line.endsWith("/tsc --lsp --stdio"))
-    .map((line) => Number(line.trim().split(/\s/u)[0]));
+    .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line))
+    .filter((row) => row !== null);
+  const parents = new Map(rows.map(([, pid, ppid]) => [Number(pid), Number(ppid)]));
+  const own = (pid: number): boolean => {
+    const parent = parents.get(pid);
+    return parent === process.pid || (parent !== undefined && parent > 1 && own(parent));
+  };
+  return rows
+    .filter(([, pid, , command]) => command?.endsWith("/tsc --lsp --stdio") && own(Number(pid)))
+    .map(([, pid]) => Number(pid));
+};
 
 it("installed language tools require separate consent, propose managed edits, and disable reaps the lazy server", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "sypi-code-")));
