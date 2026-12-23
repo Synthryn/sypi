@@ -239,7 +239,7 @@ it("stops a benchmark that outlives its per-run timeout and discards the change"
   );
   expect(results[1]).toMatchObject({ metric: null, kept: false, note: "timed out after 1s" });
   expect(limits).toEqual([1000, 1000]);
-}, 15_000);
+});
 
 it("refuses to change the user's checkout or branch, and allows the same operation in the worktree", async () => {
   const t = fixture();
@@ -410,7 +410,7 @@ const c = spawn("sleep", ["60"], {stdio: "ignore"}); writeFileSync(${JSON.string
   };
   while (alive()) await delay(20);
   expect(alive()).toBe(false);
-}, 15_000);
+});
 
 it("an interrupted benchmark that never started kills nothing else", async () => {
   const t = fixture();

@@ -79,4 +79,4 @@ it("a window's plugin configuration revision is its folder's", async () => {
       }
     });
   });
-}, 30_000);
+});

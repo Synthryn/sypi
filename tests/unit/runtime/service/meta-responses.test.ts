@@ -288,4 +288,4 @@ it("private Meta profile keeps stateless tool replay and terminal receipts", asy
     }
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});

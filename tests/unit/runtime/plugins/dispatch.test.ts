@@ -219,7 +219,7 @@ it("declared command dispatch preserves owner while stale and undeclared calls r
     makePluginFixtureWritable(root);
     await rm(root, { recursive: true, force: true });
   }
-}, 10000);
+});
 
 it.each([
   ["historyId", "run"],

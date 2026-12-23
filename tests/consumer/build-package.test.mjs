@@ -160,7 +160,7 @@ function responsesStreamEvent(type, fields) {
 
 void test(
   "PTY owner reaps a child that refuses graceful shutdown",
-  { timeout: 24_000 },
+  { timeout: 60_000 },
   async () => {
     const childSource = `
     process.on("SIGINT", () => {});
@@ -183,7 +183,7 @@ void test(
     let ownerKilled = false;
     let resolveReady;
     let rejectReady;
-    const deadline = Date.now() + 22_000;
+    const deadline = Date.now() + 58_000;
     const ready = new Promise((resolveReadiness, reject) => {
       resolveReady = resolveReadiness;
       rejectReady = reject;
@@ -268,7 +268,7 @@ void test("private pack admits a profile from its runtime closure", async () => 
   try {
     execFileSync("tar", ["-xzf", packedArchive, "-C", scratch], {
       stdio: "pipe",
-      timeout: 10_000,
+      timeout: 60_000,
     });
     assert.ok(existsSync(join(packageRoot, "dist/apps/sypi/src/main.js")));
     assert.ok(existsSync(join(packageRoot, "dist/packages/client/src/session.js")));
@@ -343,7 +343,7 @@ void test("private pack admits a profile from its runtime closure", async () => 
           ])}) await import(${JSON.stringify(pathToFileURL(packageRoot + "/dist/").href)} + path);
         `,
       ],
-      { encoding: "utf8", timeout: 10_000 },
+      { encoding: "utf8", timeout: 60_000 },
     );
     assert.equal(headlessProbe.error, undefined);
     assert.equal(headlessProbe.status, 0, headlessProbe.stderr);
@@ -441,7 +441,7 @@ void test("private pack retrieves retained file reads without reopening the prod
   try {
     execFileSync("tar", ["-xzf", packedArchive, "-C", scratch], {
       stdio: "pipe",
-      timeout: 10_000,
+      timeout: 60_000,
     });
 
     fs.promises.open = async function (...args) {
@@ -795,7 +795,7 @@ void test("private package discovers declared skill metadata with its runtime YA
   try {
     execFileSync("tar", ["-xzf", packedArchive, "-C", scratch], {
       stdio: "pipe",
-      timeout: 10_000,
+      timeout: 60_000,
     });
 
     const packageManifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
@@ -860,7 +860,7 @@ void test("private package installs its commands and launches the client", async
   const archiveFiles = execFileSync("tar", ["-tzf", packedArchive], {
     encoding: "utf8",
     stdio: "pipe",
-    timeout: 5_000,
+    timeout: 60_000,
   })
     .trim()
     .split(/\r?\n/u);
@@ -920,7 +920,7 @@ void test("private package installs its commands and launches the client", async
         prefix,
         packedArchive,
       ],
-      { cwd: scratch, env: installEnvironment, stdio: "pipe", timeout: 40_000 },
+      { cwd: scratch, env: installEnvironment, stdio: "pipe", timeout: 60_000 },
     );
 
     const packageManifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
@@ -967,7 +967,7 @@ void test("private package installs its commands and launches the client", async
     const refused = spawnSync(
       join(binDirectory, "sypi"),
       ["--bogus", "--state-directory", stateDirectory, "--workspace", workspaceDirectory],
-      { cwd: workspaceDirectory, env: installEnvironment, encoding: "utf8", timeout: 10_000 },
+      { cwd: workspaceDirectory, env: installEnvironment, encoding: "utf8", timeout: 60_000 },
     );
     assert.equal(refused.error, undefined, refused.error?.message);
     assert.equal(refused.status, 2);
@@ -1019,7 +1019,7 @@ void test("private package installs its commands and launches the client", async
         diagnostic = (diagnostic + chunk).slice(-8_192);
       });
       try {
-        const deadline = Date.now() + 20_000;
+        const deadline = Date.now() + 60_000;
         while (!terminalText(output).includes("Explain how the fixture works.")) {
           assert.ok(
             Date.now() < deadline,
@@ -1030,7 +1030,7 @@ void test("private package installs its commands and launches the client", async
         client.stdin.end();
         const status = await Promise.race([
           exited,
-          new Promise((resolveWait) => setTimeout(resolveWait, 15_000, "timeout")),
+          new Promise((resolveWait) => setTimeout(resolveWait, 60_000, "timeout")),
         ]);
         assert.equal(status, 0, `the installed client did not exit cleanly: ${diagnostic}`);
       } finally {

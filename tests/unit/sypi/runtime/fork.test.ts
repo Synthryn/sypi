@@ -188,7 +188,7 @@ describe("forking a session against a real runtime", () => {
     await ask(held, first, "fourth question", "answer 4");
     expect(held.requests.at(-1)).toContain("second question");
     expect(held.requests.at(-1)).not.toContain("third question");
-  }, 40_000);
+  });
 
   it("forks from the last finished reply when no message is named", async () => {
     const held = await start();
@@ -198,7 +198,7 @@ describe("forking a session against a real runtime", () => {
     const forked = await held.session.control.fork?.fork({ name: "Fork", excerptChars: 40 });
     if (forked === undefined || !forked.ok) throw new Error(JSON.stringify(forked));
     expect(textsOf(held.client, forked.sessionId)).toEqual(["only question", "answer 1"]);
-  }, 30_000);
+  });
 
   it("refuses while a run is active and keeps no half-made session behind", async () => {
     const held = await start();
@@ -217,7 +217,7 @@ describe("forking a session against a real runtime", () => {
     release();
     await eventually(() => expect(textsOf(held.client, first)).toContain("answer 2"));
     expect((await held.session.control.library?.list())?.length).toBe(before);
-  }, 30_000);
+  });
 
   it("refuses a message that is not part of the session and leaves no profile behind", async () => {
     const held = await start();
@@ -232,5 +232,5 @@ describe("forking a session against a real runtime", () => {
     expect(refused).toEqual({ ok: false, reason: "that message is not part of this session" });
     expect(held.session.sessionId).toBe(first);
     expect(await held.session.control.fork?.links()).toEqual([]);
-  }, 30_000);
+  });
 });

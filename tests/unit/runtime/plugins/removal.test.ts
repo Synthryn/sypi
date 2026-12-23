@@ -262,7 +262,7 @@ it("failed startup releases its empty lease and permits uninstall without restar
   } finally {
     await f.cleanup();
   }
-}, 10000);
+});
 
 it("remove fences late callback before cleanup and preserves completed history", async () => {
   const f = await fixture();
@@ -315,7 +315,7 @@ it("remove fences late callback before cleanup and preserves completed history",
   } finally {
     await f.cleanup();
   }
-}, 10000);
+});
 
 it("crashed plugin leaves unknown effect and retires only its own resources", async () => {
   const f = await fixture();
@@ -372,7 +372,7 @@ it("crashed plugin leaves unknown effect and retires only its own resources", as
   } finally {
     await f.cleanup();
   }
-}, 10000);
+});
 
 it("repeated disable enable swap keeps exactly one active generation", async () => {
   const f = await fixture();
@@ -434,7 +434,7 @@ it("repeated disable enable swap keeps exactly one active generation", async () 
   } finally {
     await f.cleanup();
   }
-}, 10000);
+});
 
 it("stale draft retains readiness child resources until removed activation settles", async () => {
   const f = await fixture();
@@ -505,7 +505,7 @@ it("stale draft retains readiness child resources until removed activation settl
   } finally {
     await f.cleanup();
   }
-}, 10000);
+});
 
 it("dependency withdrawal preserves a readable graph until dependents are removed", async () => {
   const f = await fixture();
@@ -591,7 +591,7 @@ it("dependency withdrawal preserves a readable graph until dependents are remove
   } finally {
     await f.cleanup();
   }
-}, 10000);
+});
 
 it("removal serializes a freshly approved activation until old hosts retire", async () => {
   const f = await fixture();
@@ -630,7 +630,7 @@ it("removal serializes a freshly approved activation until old hosts retire", as
   } finally {
     await f.cleanup();
   }
-}, 10000);
+});
 
 it("uninstall protects a prepared installation reference until it is interrupted", async () => {
   const f = await fixture();
@@ -653,4 +653,4 @@ it("uninstall protects a prepared installation reference until it is interrupted
   } finally {
     await f.cleanup();
   }
-}, 10000);
+});

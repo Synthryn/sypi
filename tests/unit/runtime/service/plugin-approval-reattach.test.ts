@@ -173,7 +173,7 @@ it("a client that attaches while a package tool waits for approval is asked it a
     true,
     true,
   );
-}, 60000);
+});
 
 /** A package tool waits for approval, the only client leaves, and `check` watches the runtime. */
 async function leaveWhileWaiting(
@@ -271,7 +271,7 @@ it("a package tool waiting for approval outlives the client and the idle timeout
     await vi.advanceTimersByTimeAsync(1);
     expect(await state()).toBe("idle");
   });
-}, 60000);
+});
 
 it("a client that returns inside the unattended window is shown the pending approval again", async () => {
   await leaveWhileWaiting(1500, async ({ state, original, connect }) => {
@@ -288,11 +288,11 @@ it("a client that returns inside the unattended window is shown the pending appr
       await second.close();
     }
   });
-}, 60000);
+});
 
 it("a window of 0 waits for the approval for ever", async () => {
   await leaveWhileWaiting(0, async ({ state }) => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(await state()).toBe("alive");
   });
-}, 60000);
+});

@@ -204,7 +204,7 @@ it("withholds a 3-or-fewer-character env value a stdio server echoes, only in th
   } finally {
     await h.close();
   }
-}, 20_000);
+});
 
 it("masks the diagnostic of an unknown outcome", async () => {
   const h = await harness();
@@ -226,4 +226,4 @@ it("masks the diagnostic of an unknown outcome", async () => {
   } finally {
     await h.close();
   }
-}, 20_000);
+});

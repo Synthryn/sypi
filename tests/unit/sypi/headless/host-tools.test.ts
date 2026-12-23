@@ -33,7 +33,7 @@ describe("sypi --mode ndjson host tools", () => {
     expect(runtime.bodies.join("")).not.toContain("lookup");
     session.input.end();
     await session.finished;
-  }, 60_000);
+  });
 
   it("sends the model's call to the host and the host's result back to the model", async () => {
     const runtime = await start({
@@ -68,7 +68,7 @@ describe("sypi --mode ndjson host tools", () => {
     expect(runtime.bodies.at(-1)).toContain("a hairstyle");
     session.input.end();
     expect(await session.finished).toBe(0);
-  }, 60_000);
+  });
 
   it("refuses a result without `result` and a partial result that is not an object", async () => {
     const runtime = await start({ hostTools: true });
@@ -80,7 +80,7 @@ describe("sypi --mode ndjson host tools", () => {
     await session.next({ type: "error", id: "y" });
     session.input.end();
     await session.finished;
-  }, 60_000);
+  });
 
   it("names the tool the runtime refuses", async () => {
     const runtime = await start({ hostTools: true });
@@ -91,7 +91,7 @@ describe("sypi --mode ndjson host tools", () => {
     expect(refusal["message"]).toContain('"command"');
     session.input.end();
     await session.finished;
-  }, 60_000);
+  });
 
   it("fails a call at once when the host's input ends before it answers", async () => {
     const runtime = await start({
@@ -107,7 +107,7 @@ describe("sypi --mode ndjson host tools", () => {
     session.input.end();
     expect(await session.finished).toBe(0);
     expect(runtime.bodies.at(-1)).toContain("closed its input");
-  }, 60_000);
+  });
 
   it("asks the caller before a host tool runs, and a denial never reaches the host", async () => {
     const runtime = await start({
@@ -128,5 +128,5 @@ describe("sypi --mode ndjson host tools", () => {
     expect(session.events.some((e) => e["type"] === "host_tool_call")).toBe(false);
     session.input.end();
     await session.finished;
-  }, 60_000);
+  });
 });

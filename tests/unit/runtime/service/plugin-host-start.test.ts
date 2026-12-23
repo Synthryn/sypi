@@ -35,4 +35,4 @@ it("a package whose restart fails several times in a row still comes back", asyn
       spy.mockRestore();
     }
   });
-}, 30_000);
+});

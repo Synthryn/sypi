@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
 import { replayEventProjection } from "../../packages/protocol/src/event-projection.ts";
@@ -28,7 +28,6 @@ import { notification, object, result } from "../helpers/service-provider-rpc.ts
 // Every test starts a real runtime and installs the goal package, then drives turns through it:
 // 1.5-6 s alone (the refusal test also holds a fixed 1.5 s window in which no prompt may show),
 // so the 5 s default measures the machine. The work is a fixed count of turns; 20 s bounds it.
-vi.setConfig({ testTimeout: 20_000 });
 
 type Block = { text: string } | { tool: string; input: object };
 /** What the fixture model does with request number `n` (1-based). */

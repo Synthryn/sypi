@@ -192,4 +192,4 @@ it("a read in an added root asks, names its root, offers no lasting consent and 
     await application.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 30_000);
+});

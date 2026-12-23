@@ -36,7 +36,7 @@ describe("switching the served session against a real runtime", () => {
       "third question",
       "answer 3",
     ]);
-  }, 30_000);
+  });
 
   it("refuses to leave a session while a run is active, then switches once it ended", async () => {
     const held = await startOfflineRuntime(cleanup);
@@ -61,5 +61,5 @@ describe("switching the served session against a real runtime", () => {
         sessionId: first,
       });
     });
-  }, 30_000);
+  });
 });

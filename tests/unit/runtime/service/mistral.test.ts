@@ -437,4 +437,4 @@ it("mistral service preserves selected identity and bounded tool output", async 
     await application?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 15_000);
+});

@@ -403,4 +403,4 @@ it("private NVIDIA hosted runtime preserves selection streaming receipts and rep
     await application?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 15_000);
+});

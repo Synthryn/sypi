@@ -167,4 +167,4 @@ it("installs the packaged plugin, reviews a git skill and writes it only after c
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 30000);
+});

@@ -207,7 +207,7 @@ it("two sessions of one profile keep their own models across a restart", async (
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("a model chosen in a session with no message is still there after a restart", async () => {
   const f = await fixture();
@@ -230,7 +230,7 @@ it("a model chosen in a session with no message is still there after a restart",
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("a later message in another session wins over an earlier model choice in an empty one", async () => {
   const f = await fixture();
@@ -249,7 +249,7 @@ it("a later message in another session wins over an earlier model choice in an e
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("a session keeps the directory it first worked in, with its model, across a restart", async () => {
   const f = await fixture();
@@ -271,7 +271,7 @@ it("a session keeps the directory it first worked in, with its model, across a r
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("a damaged model in a session's state leaves its directory readable", () => {
   expect(
@@ -302,7 +302,7 @@ it("an admitted message keeps the model it was admitted under", async () => {
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("a session whose account is gone is refused with a reason, never served by another", async () => {
   const f = await fixture();
@@ -333,7 +333,7 @@ it("a session whose account is gone is refused with a reason, never served by an
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("saving the profile leaves a session's model alone, and saving as default changes only new sessions", async () => {
   const f = await fixture();
@@ -362,4 +362,4 @@ it("saving the profile leaves a session's model alone, and saving as default cha
   } finally {
     await f.close();
   }
-}, 60_000);
+});

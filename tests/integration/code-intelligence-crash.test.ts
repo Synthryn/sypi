@@ -88,4 +88,4 @@ it("a killed TypeScript server fails the request it was serving and the next req
     await backend.dispose();
     rmSync(workspace, { recursive: true, force: true });
   }
-}, 60_000);
+});

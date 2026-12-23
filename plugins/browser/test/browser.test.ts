@@ -417,7 +417,7 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 60000);
+});
 
 it("package settings and inputs are validated before any host effect", async () => {
   expect(() => configuration({ destinations: { "a.test": { destinationId: "x" } } })).toThrow(

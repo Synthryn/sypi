@@ -24,13 +24,13 @@ void test("CI TAP guard counts executed cases rather than successful module load
       const result = spawnSync(
         process.execPath,
         ["--test", "--test-reporter=tap", "--test-concurrency=1", file],
-        { encoding: "utf8", timeout: 10000, env },
+        { encoding: "utf8", timeout: 60_000, env },
       );
       assert.ifError(result.error);
       const checked = spawnSync(process.execPath, [guard.pathname, String(expected), file], {
         input: result.stdout,
         encoding: "utf8",
-        timeout: 10000,
+        timeout: 60_000,
       });
       assert.ifError(checked.error);
       assert.equal(checked.status === 0, passes, `${checked.stderr}\n${result.stdout}`);

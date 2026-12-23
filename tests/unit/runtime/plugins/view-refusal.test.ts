@@ -154,7 +154,7 @@ it("a view with a duplicate node id is refused alone: named, reported, earlier v
           method: "host.effect.admit",
           execute: true,
           params: {
-            remainingMs: 1000,
+            remainingMs: 60_000,
             effect: {
               kind: "presentation.publish",
               registrationId: record.registrationId,
@@ -212,7 +212,7 @@ it("a view with a duplicate node id is refused alone: named, reported, earlier v
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 15000);
+});
 
 it("names what is wrong with a view's tree: depth, size and children, and passes a good view", () => {
   expect(viewViolation({ method: "host.effect.execute" }, mode)).toBeUndefined();

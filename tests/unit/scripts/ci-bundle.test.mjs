@@ -365,7 +365,7 @@ void test("prepared ordinary closure excludes bundled dependencies and native ar
         cwd: directory,
         env: { ...process.env, RUNNER_TEMP: directory },
         encoding: "utf8",
-        timeout: 30000,
+        timeout: 60_000,
       },
     );
     assert.equal(result.status, 0, result.stderr);

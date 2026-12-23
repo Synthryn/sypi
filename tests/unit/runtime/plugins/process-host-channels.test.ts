@@ -81,7 +81,7 @@ it("a package's channel frames reach the host and the host's replies reach the p
         conversation: "D1",
         text: "done",
         occurrenceId: "o1",
-        remainingMs: 1000,
+        remainingMs: 60_000,
       },
     });
     await eventually(() => expect(frames.length).toBe(2));
@@ -94,7 +94,7 @@ it("a package's channel frames reach the host and the host's replies reach the p
     await host.completed;
     await rm(root, { recursive: true, force: true });
   }
-}, 8000);
+});
 
 it("a channel frame naming another instance ends the package and is never routed", async () => {
   const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-channel-spoof-"));
@@ -108,4 +108,4 @@ it("a channel frame naming another instance ends the package and is never routed
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-}, 8000);
+});

@@ -65,15 +65,20 @@ async function run(backend: EffectBackend, effect: PluginHostEffectSpec) {
     permissionMode: "declared",
     requestedCapabilities: [capability],
     permissionCeiling: [capability],
-    deadline: performance.now() + 10_000,
+    deadline: performance.now() + 60_000,
   };
   const ledger = new PluginEffectLedger(
     { current: () => ({ epoch: 0, allowed: true }) },
     { [effect.kind]: backend },
   );
   const occurrenceId = ledger.issue(input);
-  const action = ledger.admit({ instanceId: "instance", occurrenceId, remainingMs: 5000, effect });
-  return ledger.execute({ ...action, remainingMs: 5000 });
+  const action = ledger.admit({
+    instanceId: "instance",
+    occurrenceId,
+    remainingMs: 60_000,
+    effect,
+  });
+  return ledger.execute({ ...action, remainingMs: 60_000 });
 }
 
 const register = (jobId: string, stoppable = true, takesInput = false) =>

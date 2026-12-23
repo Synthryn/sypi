@@ -170,7 +170,7 @@ it("a removal made while a session switch starts hosts waits for them instead of
       });
     },
   );
-}, 60000);
+});
 
 it("a review made while another window's switch starts hosts waits for them and stays approvable", async () => {
   await duringSessionSwitch(
@@ -184,7 +184,7 @@ it("a review made while another window's switch starts hosts waits for them and 
       expect(await installedIds(plugins)).toEqual(["managed", "other-package"]);
     },
   );
-}, 60000);
+});
 
 it("a restart made while another window's switch starts hosts waits for them instead of being refused", async () => {
   await duringSessionSwitch(
@@ -197,7 +197,7 @@ it("a restart made while another window's switch starts hosts waits for them ins
       expect((await plugins.listPlugins()).packages.map(({ state }) => state)).toEqual(["active"]);
     },
   );
-}, 60000);
+});
 
 it("disabling made while another window's switch starts hosts waits for them instead of being refused", async () => {
   await duringSessionSwitch(
@@ -210,7 +210,7 @@ it("disabling made while another window's switch starts hosts waits for them ins
       expect((await plugins.listPlugins()).packages.map(({ enabled }) => enabled)).toEqual([false]);
     },
   );
-}, 60000);
+});
 
 it("a removal refused for a busy activation changes nothing and succeeds once it frees", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
@@ -235,7 +235,7 @@ it("a removal refused for a busy activation changes nothing and succeeds once it
       remaining: [],
     });
   });
-}, 30000);
+});
 
 it("an approval refused for a busy activation keeps its review open", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
@@ -246,7 +246,7 @@ it("an approval refused for a busy activation keeps its review open", async () =
     await management.approve("user", review.reviewId);
     await commandBarrier(runtime.dispatcher);
   });
-}, 30000);
+});
 
 it("an approval refused because the plugins changed still spends its review", async () => {
   await managedFixture(async ({ management, artifactPath, sha256, replacement }) => {
@@ -263,7 +263,7 @@ it("an approval refused because the plugins changed still spends its review", as
       "This review is no longer open; review the plugin again.",
     );
   });
-}, 30000);
+});
 
 it("a removal made while a crash recovery restarts the host waits for it instead of being refused", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
@@ -302,7 +302,7 @@ it("a removal made while a crash recovery restarts the host waits for it instead
       started.mockRestore();
     }
   });
-}, 60000);
+});
 
 it("a refresh that waited behind another window's join plans again against the joined hosts", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
@@ -350,7 +350,7 @@ it("a refresh that waited behind another window's join plans again against the j
       wait.mockRestore();
     }
   });
-}, 30000);
+});
 
 it("session hosts refused a turn retry once per wait bound and start once the turn frees", async () => {
   const bound = 40;
@@ -421,7 +421,7 @@ it("session hosts refused a turn retry once per wait bound and start once the tu
       }
     });
   }, true);
-}, 20000);
+});
 
 it("a removal whose drain ends while another pass holds activation takes the turn after it", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
@@ -462,7 +462,7 @@ it("a removal whose drain ends while another pass holds activation takes the tur
       probe.mockRestore();
     }
   });
-}, 30000);
+});
 
 it("a refresh whose graph moved on three waits plans again each time and settles once it stops", async () => {
   await managedFixture(
@@ -510,4 +510,4 @@ it("a refresh whose graph moved on three waits plans again each time and settles
       }
     },
   );
-}, 30000);
+});

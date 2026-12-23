@@ -35,44 +35,37 @@ it.skipIf(process.platform !== "linux")(
       expect(threads(process.pid) - before.threads).toBeLessThanOrEqual(1);
     });
   },
-  30000,
 );
 
 // A host that is not Node runs as its own process behind a session anchor.
-it.skipIf(process.platform !== "linux")(
-  "a session anchor runs at three threads",
-  async () => {
-    const stateRoot = mkdtempSync(join(tmpdir(), "anchor-threads-"));
-    const before = new Set(children(process.pid));
-    const session = startOwnedSession({
-      executable: realpathSync("/bin/sleep"),
-      argv: ["30"],
-      cwd: stateRoot,
-      env: {},
-      deadlineMs: 30000,
-      cleanupBudgetMs: 1000,
-      terminationGraceMs: 150,
-      maxStdoutBytes: 0,
-      maxStderrBytes: 4096,
-      maxPendingStdinBytes: 131072,
-      registry: join(stateRoot, "registry"),
-      onStdout: () => {},
-    });
-    try {
-      let anchors: number[] = [];
-      // The test timeout bounds an anchor that never appears.
-      while (anchors.length === 0) {
-        await new Promise((done) => setTimeout(done, 10));
-        anchors = children(process.pid).filter(
-          (pid) => !before.has(pid) && children(pid).length > 0,
-        );
-      }
-      expect(anchors).toHaveLength(1);
-      expect(threads(anchors[0] as number)).toBeLessThanOrEqual(3);
-    } finally {
-      await session.stop();
-      rmSync(stateRoot, { recursive: true, force: true });
+it.skipIf(process.platform !== "linux")("a session anchor runs at three threads", async () => {
+  const stateRoot = mkdtempSync(join(tmpdir(), "anchor-threads-"));
+  const before = new Set(children(process.pid));
+  const session = startOwnedSession({
+    executable: realpathSync("/bin/sleep"),
+    argv: ["30"],
+    cwd: stateRoot,
+    env: {},
+    deadlineMs: 30000,
+    cleanupBudgetMs: 1000,
+    terminationGraceMs: 150,
+    maxStdoutBytes: 0,
+    maxStderrBytes: 4096,
+    maxPendingStdinBytes: 131072,
+    registry: join(stateRoot, "registry"),
+    onStdout: () => {},
+  });
+  try {
+    let anchors: number[] = [];
+    // The test timeout bounds an anchor that never appears.
+    while (anchors.length === 0) {
+      await new Promise((done) => setTimeout(done, 10));
+      anchors = children(process.pid).filter((pid) => !before.has(pid) && children(pid).length > 0);
     }
-  },
-  30000,
-);
+    expect(anchors).toHaveLength(1);
+    expect(threads(anchors[0] as number)).toBeLessThanOrEqual(3);
+  } finally {
+    await session.stop();
+    rmSync(stateRoot, { recursive: true, force: true });
+  }
+});

@@ -260,7 +260,7 @@ describe("with a fake DevTools engine", () => {
     } finally {
       await r.session.close();
     }
-  }, 30000);
+  });
 });
 
 describe("with a fake DevTools engine: consent scope", () => {
@@ -302,7 +302,7 @@ describe("with a fake DevTools engine: consent scope", () => {
     } finally {
       await r.session.close();
     }
-  }, 30000);
+  });
   it("does not ask again after an allow-for-session open", async () => {
     const { r, clicks } = rigFor("session");
     try {
@@ -314,7 +314,7 @@ describe("with a fake DevTools engine: consent scope", () => {
     } finally {
       await r.session.close();
     }
-  }, 30000);
+  });
 });
 
 describe("with a fake DevTools engine: hostile pages", () => {
@@ -376,7 +376,7 @@ describe("with a fake DevTools engine: hostile pages", () => {
     } finally {
       await r.session.close();
     }
-  }, 30000);
+  });
   it("asks about the page's current host, not the one it was opened on", async () => {
     const commands = launch();
     const r = rig(join(root, "fake-hostile"), host);
@@ -393,7 +393,7 @@ describe("with a fake DevTools engine: hostile pages", () => {
     } finally {
       await r.session.close();
     }
-  }, 30000);
+  });
 });
 
 const engine = detectEngine(undefined, process.env["PATH"]);
@@ -429,7 +429,7 @@ describe.skipIf(!engine)("with a locally installed browser", () => {
     } finally {
       await r.session.close();
     }
-  }, 60000);
+  });
   it("never loads a new window opened by a click", async () => {
     const r = rig(engine?.executable ?? "", host);
     const send = vi.spyOn(Cdp.prototype, "send");
@@ -467,5 +467,5 @@ describe.skipIf(!engine)("with a locally installed browser", () => {
       send.mockRestore();
       await r.session.close();
     }
-  }, 60000);
+  });
 });

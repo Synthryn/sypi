@@ -65,7 +65,7 @@ function gitResult(repo, args, env = repo.env) {
     encoding: "utf8",
     env,
     maxBuffer: 1_000_000,
-    timeout: 10_000,
+    timeout: 60_000,
   });
   if (result.error) throw result.error;
   return result;
@@ -88,7 +88,7 @@ function history(repo, args, env = repo.env) {
     encoding: "utf8",
     env,
     maxBuffer: 100_000,
-    timeout: 10_000,
+    timeout: 60_000,
   });
 }
 

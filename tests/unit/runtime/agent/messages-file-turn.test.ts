@@ -1427,7 +1427,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
     await openedJournal.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 it("stopped Messages text continues in the next message without settling unknown effects", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-stopped-messages-text-"));

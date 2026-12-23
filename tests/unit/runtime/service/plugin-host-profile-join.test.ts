@@ -81,7 +81,7 @@ it("a second profile shown in A starts its single-writer host beside the first p
     },
     { hostedIn: (_b, a) => a, state: single },
   );
-}, 60000);
+});
 
 it("a failed profile join stops only the joining host in the shared folder", async () => {
   await twoFolders(
@@ -110,7 +110,7 @@ it("a failed profile join stops only the joining host in the shared folder", asy
     },
     { hostedIn: (_b, a) => a, state: single },
   );
-}, 60000);
+});
 
 it("a parked writer stays selected while another profile joins and wakes as the same instance", async () => {
   await twoFolders(
@@ -140,7 +140,7 @@ it("a parked writer stays selected while another profile joins and wakes as the 
     },
     { hostedIn: (_b, a) => a, state: single, build: "build-1" },
   );
-}, 60000);
+});
 
 it("a shown profile enabling a writer another profile runs joins; disabling it stops only its host", async () => {
   await twoFolders(
@@ -175,7 +175,7 @@ it("a shown profile enabling a writer another profile runs joins; disabling it s
     },
     { hostedIn: (_b, a) => a, state: single },
   );
-}, 60000);
+});
 
 it("copying a profile in a second window starts the copy's writer without waiting on the first's lease", async () => {
   await managedFixture(async ({ replacement, workspace }) => {
@@ -246,4 +246,4 @@ it("copying a profile in a second window starts the copy's writer without waitin
       }
     });
   }, true);
-}, 60000);
+});

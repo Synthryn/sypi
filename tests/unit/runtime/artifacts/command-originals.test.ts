@@ -247,7 +247,6 @@ it.each(["preview", "range"] as const)(
       rmSync(root, { recursive: true, force: true });
     }
   },
-  30000,
 );
 
 it("pages an over-cap command output by line from its stored original without rerunning it", async () => {
@@ -348,4 +347,4 @@ it("pages an over-cap command output by line from its stored original without re
     await application.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 30000);
+});

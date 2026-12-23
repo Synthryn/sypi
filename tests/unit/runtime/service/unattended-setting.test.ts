@@ -60,4 +60,4 @@ it("saving the unattended setting saves it alone and leaves other draft edits un
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-}, 30_000);
+});

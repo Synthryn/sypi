@@ -470,7 +470,6 @@ it.each(["parallel", "limits", "depth"] as const)(
       await f.close();
     }
   },
-  20000,
 );
 
 it("application child falls back to the next model on a provider limit, in a fresh admission", async () => {
@@ -500,7 +499,7 @@ it("application child falls back to the next model on a provider limit, in a fre
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 it("application refuses a role exceeding parent offers beside permitted parallel controls", async () => {
   const f = await fixture("authority");
@@ -513,7 +512,7 @@ it("application refuses a role exceeding parent offers beside permitted parallel
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 it("application admits the parent while a role's model is gone, refusing only that child", async () => {
   const f = await fixture("unbound");
@@ -526,7 +525,7 @@ it("application admits the parent while a role's model is gone, refusing only th
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 it("application parent Stop cascades to both children without replay", async () => {
   const f = await fixture();
@@ -555,7 +554,7 @@ it("application parent Stop cascades to both children without replay", async () 
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 it("application single connection answers child consent during plugin drain", async () => {
   const f = await fixture("drain-consent", true);
@@ -620,7 +619,7 @@ it("application single connection answers child consent during plugin drain", as
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 /** The error part of a response, which must be the same for another window's child and an unknown one. */
 function refusal(envelope: ReturnType<typeof parseRpcEnvelope>) {
@@ -673,7 +672,7 @@ it("another folder's window cannot see, read, stop or revive this window's subag
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 it("a window that does not show the subagent's tree cannot steer it; the owner's window can, up to the rate limit", async () => {
   const f = await fixture();
@@ -721,4 +720,4 @@ it("a window that does not show the subagent's tree cannot steer it; the owner's
   } finally {
     await f.close();
   }
-}, 20000);
+});

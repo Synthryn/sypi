@@ -389,7 +389,7 @@ it("public client reads edits and approves commands under policy without replay"
     await application?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("public client reopens a closed intent store with an unknown command effect without replay", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-interrupted-command-"));
@@ -547,7 +547,7 @@ it("public client reopens a closed intent store with an unknown command effect w
     await application?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("repeated reconnect during a running turn and approval never duplicates submission, approval, effect or transcript", async () => {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-reconnect-chaos-")));
@@ -733,4 +733,4 @@ it("repeated reconnect during a running turn and approval never duplicates submi
     await application?.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 20_000);
+});

@@ -142,7 +142,7 @@ it("a session with its own model sends after its profile's default model went aw
   expect(refused.ok).toBe(false);
   const id = shown[0]?.slice(1).split(":")[0];
   expect(shown).toEqual([`+${id}:lost`, `-${id}`]);
-}, 60000);
+});
 
 it("a send after another window switched the profile says so and names the profile", async () => {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-prompts-")));
@@ -193,4 +193,4 @@ it("a send after another window switched the profile says so and names the profi
   expect(shown).toEqual([`+${id}:stale`, `-${id}`]);
   expect(profileId).toBe(fallback?.id);
   expect(requests).toEqual([]);
-}, 60000);
+});

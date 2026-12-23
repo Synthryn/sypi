@@ -477,7 +477,7 @@ it("installed workflow hooks compose in user order and last replacement wins", a
   } finally {
     await f.close();
   }
-}, 40_000);
+});
 
 it("a message hook reads the provider's stored replies but cannot rewrite them", async () => {
   const f = await fixture();
@@ -506,7 +506,7 @@ it("a message hook reads the provider's stored replies but cannot rewrite them",
   } finally {
     await f.close();
   }
-}, 40_000);
+});
 
 it("installed extension loops compose request transforms and refuse failed or authority-changing hooks", async () => {
   const f = await fixture(true);
@@ -576,7 +576,7 @@ it("installed extension loops compose request transforms and refuse failed or au
   } finally {
     await f.close();
   }
-}, 40_000);
+});
 
 it("a failed request transform fences both admitted and new loop child effects", async () => {
   const f = await fixture(true);
@@ -628,7 +628,7 @@ it("a failed request transform fences both admitted and new loop child effects",
     detach();
     await f.close();
   }
-}, 40_000);
+});
 
 it("installed official workflows disclose measured active and inactive marginal calls", async () => {
   const f = await fixture();
@@ -735,7 +735,7 @@ it("installed official workflows disclose measured active and inactive marginal 
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("a turn a package submits is never kept going by a turn-end controller; the user's turn is", async () => {
   const f = await fixture();
@@ -760,4 +760,4 @@ it("a turn a package submits is never kept going by a turn-end controller; the u
   } finally {
     await f.close();
   }
-}, 60_000);
+});

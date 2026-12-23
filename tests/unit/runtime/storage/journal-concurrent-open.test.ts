@@ -21,5 +21,4 @@ it.each([1, 2, 3, 4, 5])(
       rmSync(root, { recursive: true, force: true });
     }
   },
-  60_000,
 );

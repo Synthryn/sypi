@@ -84,7 +84,7 @@ it("a user's review, enable and approve wait out an automatic crash recovery", a
       started.mockRestore();
     }
   });
-}, 60000);
+});
 
 it("another plugin's crash recovery does not restart the old version an update drained", async () => {
   await managedFixture(
@@ -170,7 +170,7 @@ it("another plugin's crash recovery does not restart the old version an update d
       }
     },
   );
-}, 60000);
+});
 
 it("the old version an update restored after a refused archive restarts when it crashes", async () => {
   await managedFixture(async ({ management, artifactPath, sha256, replacement }) => {
@@ -203,7 +203,7 @@ it("the old version an update restored after a refused archive restarts when it 
       started.mockRestore();
     }
   });
-}, 60000);
+});
 
 it("a crash recovery kept from the turn past its wait bound spends one try and restarts after", async () => {
   await managedFixture(
@@ -271,4 +271,4 @@ it("a crash recovery kept from the turn past its wait bound spends one try and r
     undefined,
     { activationWaitMs: 40 },
   );
-}, 60000);
+});

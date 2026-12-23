@@ -336,7 +336,7 @@ it("provider usage receipts preserve known outcomes across restart and storage g
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("reported spend survives receipt storage without turning missing or invalid costs into zero", () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-spend-"));

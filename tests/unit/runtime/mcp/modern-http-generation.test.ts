@@ -496,7 +496,7 @@ it("fences late discovery after revocation or abort without listing or exposing 
     expect("error" in result).toBe(action !== "control");
     expect(cancelled).toBe(action === "control" ? 0 : 1);
   }
-}, 2_000);
+});
 
 it("ignores request-related SSE notifications before discovery and tool-list completed responses", async () => {
   const calls: string[] = [];
@@ -535,4 +535,4 @@ it("ignores request-related SSE notifications before discovery and tool-list com
   expect(generation.toolsSupported).toBe(true);
   expect(generation.tools.map((tool) => tool["name"])).toEqual(["lookup"]);
   expect(generation.serverInfo).toEqual({ name: "local-server", version: "1" });
-}, 2_000);
+});

@@ -84,7 +84,7 @@ it("a run from another folder uses a host started there, which stops when its wi
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("a chat channel package keeps its one launch-folder host while another folder's windows open and close", async () => {
   const hosts = watchHosts();
@@ -110,7 +110,7 @@ it("a chat channel package keeps its one launch-folder host while another folder
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("a window opening a folder while its host stops gets a new host there", async () => {
   const stopping = gate<void>();
@@ -142,4 +142,4 @@ it("a window opening a folder while its host stops gets a new host there", async
     await held.close();
     await f.close();
   }
-}, 60_000);
+});

@@ -183,4 +183,4 @@ it("installs through review, reads under consent, edits only after approval and 
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 40000);
+});

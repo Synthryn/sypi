@@ -67,7 +67,7 @@ describe("handing a session off against a real runtime", () => {
       sessionId: first,
     });
     expect(textsOf(held.client, first)).toEqual(["first question", "answer 1"]);
-  }, 40_000);
+  });
 
   it("refuses while a run is active and leaves no half-made session behind", async () => {
     const held = await startOfflineRuntime(cleanup);
@@ -86,5 +86,5 @@ describe("handing a session off against a real runtime", () => {
     await eventually(() => expect(textsOf(held.client, first)).toContain("answer 2"));
     expect((await held.session.control.library?.list())?.length).toBe(before);
     expect(await held.session.control.fork?.links()).toEqual([]);
-  }, 30_000);
+  });
 });

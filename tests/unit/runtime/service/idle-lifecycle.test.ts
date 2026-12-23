@@ -82,7 +82,7 @@ test("idle shutdown waits for attached clients and retained work, then stops aft
     await runtime.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 10_000);
+});
 
 test("only a window keeps the runtime from idling: a model connection alone does not", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-idle-window-"));
@@ -127,7 +127,7 @@ test("only a window keeps the runtime from idling: a model connection alone does
     await runtime.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 10_000);
+});
 
 test("the default idle deadline reclaims only after 30 seconds", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-idle-default-"));
@@ -201,4 +201,4 @@ test("retire refuses while another client is attached, then exits the runtime as
     await runtime.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 10_000);
+});

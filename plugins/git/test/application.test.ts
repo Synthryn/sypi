@@ -375,4 +375,4 @@ it("installs, lets the model read the repo, stages a checklist, previews and com
     rmSync(root, { recursive: true, force: true });
     repo.remove();
   }
-}, 60000);
+});

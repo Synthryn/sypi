@@ -227,4 +227,4 @@ it("installs, previews and, only after approval, writes redacted Markdown and HT
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 30000);
+});

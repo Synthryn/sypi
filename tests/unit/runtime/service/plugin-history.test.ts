@@ -319,5 +319,4 @@ it.each([1, 35])(
       rmSync(root, { recursive: true, force: true });
     }
   },
-  10000,
 );

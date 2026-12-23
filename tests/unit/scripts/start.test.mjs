@@ -47,7 +47,7 @@ function runStart(root, args, launcher = join(scripts, "start.mjs")) {
   writeFileSync(join(legacy, "journal.sqlite"), "journal", { mode: 0o600 });
   return spawnSync(process.execPath, [launcher, ...args], {
     encoding: "utf8",
-    timeout: 20_000,
+    timeout: 60_000,
     input: "",
     env: { ...process.env, SYPI_HOME: join(root, "home"), XDG_STATE_HOME: join(root, "xdg") },
   });
@@ -115,7 +115,7 @@ void test("the published entry's shebang caps the client's young generation", ()
     });
     const result = spawnSync(probe, {
       encoding: "utf8",
-      timeout: 20_000,
+      timeout: 60_000,
       env: { ...process.env, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` },
     });
     assert.equal(result.status, 0, result.stderr);
@@ -135,7 +135,7 @@ void test("`pnpm run start` caps the client's young generation", () =>
     const flags = words.slice(0, words.indexOf("scripts/start.mjs"));
     const result = spawnSync(process.execPath, [...flags, launcher], {
       encoding: "utf8",
-      timeout: 20_000,
+      timeout: 60_000,
       input: "",
       env: { ...process.env, SYPI_HOME: join(root, "home"), XDG_STATE_HOME: join(root, "xdg") },
     });

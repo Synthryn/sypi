@@ -40,7 +40,7 @@ it("modern negotiated listening invalidates scoped caches and closes on disable"
         maxReceivedFrames: 300,
         maxReceivedBytes: 400_000,
         maxActiveRequests: 1,
-        maxLifetimeMs: 10_000,
+        maxLifetimeMs: 60_000,
       },
     });
     const scope = {
@@ -139,4 +139,4 @@ it("modern negotiated listening invalidates scoped caches and closes on disable"
     controller.abort();
     await peer.close();
   }
-}, 6000);
+});

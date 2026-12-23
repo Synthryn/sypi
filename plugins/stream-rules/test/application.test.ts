@@ -36,7 +36,7 @@ it("remind: a reply mentioning a TODO reminds the model on its next request, and
   } finally {
     await app.close();
   }
-}, 60000);
+});
 
 it("stop: a reply with a secret-like string ends the turn before anything goes on to the model", async () => {
   const app = await rulesApp({
@@ -56,7 +56,7 @@ it("stop: a reply with a secret-like string ends the turn before anything goes o
   } finally {
     await app.close();
   }
-}, 60000);
+});
 
 it("hold: an edit outside src/ is refused, the model is told to ask, and the file stays as it was", async () => {
   const script: Script = (raw) =>
@@ -91,7 +91,7 @@ it("hold: an edit outside src/ is refused, the model is told to ask, and the fil
   } finally {
     await app.close();
   }
-}, 60000);
+});
 
 it("stop on a call: the call does not run and the turn ends instead of going on", async () => {
   const app = await rulesApp({
@@ -119,7 +119,7 @@ it("stop on a call: the call does not run and the turn ends instead of going on"
   } finally {
     await app.close();
   }
-}, 60000);
+});
 
 it("invalid settings are named by /rules and block nothing", async () => {
   const app = await rulesApp({
@@ -133,4 +133,4 @@ it("invalid settings are named by /rules and block nothing", async () => {
   } finally {
     await app.close();
   }
-}, 60000);
+});

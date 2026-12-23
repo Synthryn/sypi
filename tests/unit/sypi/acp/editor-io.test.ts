@@ -30,7 +30,7 @@ describe("sypi --acp: files the agent writes", () => {
     expect(readFileSync(file, "utf8")).toBe("FROM THE AGENT");
     expect(e.writes).toEqual([{ path: file, content: "FROM THE AGENT" }]);
     await e.close();
-  }, 60_000);
+  });
 
   it.each([
     { when: "without the write capability", fs: missing, read: true, write: false },
@@ -112,7 +112,7 @@ describe("sypi --acp: questions the agent asks", () => {
     expect(picked).toContain("teal");
     expect(picked).not.toContain("crimson");
     await e.close();
-  }, 60_000);
+  });
 
   it.each([
     { answer: "dismisses", choose: () => undefined },
@@ -153,5 +153,5 @@ describe("sypi --acp: questions the agent asks", () => {
     expect(result).toContain("crimson");
     expect(result).not.toContain("teal");
     await e.close();
-  }, 60_000);
+  });
 });

@@ -163,7 +163,7 @@ it("current HTTP context selection supports resource and prompt only servers wit
   } finally {
     await f.close();
   }
-}, 6000);
+});
 
 it("current HTTP context completion rejects input-required and remains explicitly refreshable", async () => {
   let complete = false;
@@ -211,7 +211,7 @@ it("current HTTP context completion rejects input-required and remains explicitl
   } finally {
     await f.close();
   }
-}, 6000);
+});
 
 it("explicit profile prompt mappings require invocation consent and never auto expand", async () => {
   let gets = 0;
@@ -272,7 +272,7 @@ it("explicit profile prompt mappings require invocation consent and never auto e
   } finally {
     await f.close();
   }
-}, 6000);
+});
 
 it("subscribe-only connections listen without browsing and retire when disabled", async () => {
   const f = await configured(listed, { resources: { subscribe: true }, prompts: {} });
@@ -295,4 +295,4 @@ it("subscribe-only connections listen without browsing and retire when disabled"
   } finally {
     await f.close();
   }
-}, 6000);
+});

@@ -169,7 +169,7 @@ it("transform hooks of a parked host wake it once and apply the real result", as
     expect(tool).toMatchObject({ kind: "read", path: "redirected.txt" });
     expect(launch).toHaveBeenCalledTimes(1);
   });
-}, 60000);
+});
 
 it("a gate whose host cannot be woken refuses the call and a message hook stops the request", async () => {
   await withParkedHooks(async ({ host, admit, parked }) => {
@@ -189,7 +189,7 @@ it("a gate whose host cannot be woken refuses the call and a message hook stops 
       new RequestTransformRefusal("message.before_request", "failed"),
     );
   });
-}, 60000);
+});
 
 /** The wake takes `ms` of clock time before the worker starts, as a slow machine would. */
 function slowWake(host: ProcessPluginHost, ms: number) {
@@ -220,7 +220,7 @@ it("a gate still waiting for the wake when its deadline passes refuses the call 
     ).rejects.toMatchObject({ phase: "tool.before_effect", reason: "failed" });
     wake();
   });
-}, 60000);
+});
 
 const holdInput = {
   phase: "model.before_request",
@@ -268,7 +268,7 @@ it("wake time is spent from the hook's own deadline, not added to it", async () 
     });
     expect((await outcome).status).not.toBe("completed");
   });
-}, 60000);
+});
 
 it("a wake that outlasts the hook's whole deadline ends the call without sending it", async () => {
   await withParkedHooks(async ({ host, dispatcher, reference, admit, parked }) => {
@@ -289,7 +289,7 @@ it("a wake that outlasts the hook's whole deadline ends the call without sending
     const tagged = await transformRequestMessages(admit("tag"), "request", messages);
     expect(tagged.messages[0]?.text).toBe("hi\n[message-tag]");
   });
-}, 60000);
+});
 
 it("time spent validating a call does not expire it before it is sent", async () => {
   await withParkedHooks(async ({ host, admit, parked }) => {
@@ -316,7 +316,7 @@ it("time spent validating a call does not expire it before it is sent", async ()
     const sent = await transformRequestMessages(run, "request", messages);
     expect(sent.messages[0]?.text).toBe("hi\n[message-tag]");
   });
-}, 60000);
+});
 
 it("a refused send fails the call plainly, holds nothing and leaves the host serving", async () => {
   await withParkedHooks(async ({ host, dispatcher, reference, admit, parked }) => {
@@ -350,7 +350,7 @@ it("a refused send fails the call plainly, holds nothing and leaves the host ser
     const tagged = await transformRequestMessages(admit("tag"), "request", messages);
     expect(tagged.messages[0]?.text).toBe("hi\n[message-tag]");
   });
-}, 60000);
+});
 
 it("a kept wake that comes due while its package is parked wakes it and runs the command", async () => {
   await withParkedHooks(async ({ host, dispatcher, parked }) => {
@@ -412,4 +412,4 @@ it("a kept wake that comes due while its package is parked wakes it and runs the
       rmSync(dir, { recursive: true, force: true });
     }
   });
-}, 60000);
+});

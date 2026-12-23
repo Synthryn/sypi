@@ -117,7 +117,7 @@ it("current HTTP selection uses request-local metadata and discloses excluded si
   } finally {
     await f.close();
   }
-}, 6000);
+});
 
 it("current HTTP refresh publishes fresh bindings and preserves a busy invocation", async () => {
   let lists = 0;
@@ -165,7 +165,7 @@ it("current HTTP refresh publishes fresh bindings and preserves a busy invocatio
   } finally {
     await f.close();
   }
-}, 6000);
+});
 
 it("failed current refresh withdraws stale generation until fresh explicit discovery", async () => {
   const supported = [version];
@@ -201,7 +201,7 @@ it("failed current refresh withdraws stale generation until fresh explicit disco
   } finally {
     await f.close();
   }
-}, 6000);
+});
 
 it("current version mismatch and unsupported stdio refuse without fallback or launch", async () => {
   const f = await configured({ supportedVersions: ["2025-11-25"] });
@@ -231,7 +231,7 @@ it("current version mismatch and unsupported stdio refuse without fallback or la
   } finally {
     await f.close();
   }
-}, 6000);
+});
 
 it("current HTTP accepts absent completion tags and supplies request-local client identity", async () => {
   const f = await configured({ omitResultType: true, requireClientInfo: true });
@@ -254,7 +254,7 @@ it("current HTTP accepts absent completion tags and supplies request-local clien
   } finally {
     await f.close();
   }
-}, 6000);
+});
 
 it("current HTTP null completion tag remains unknown without replay", async () => {
   const f = await configured({ toolResultType: null });
@@ -276,7 +276,7 @@ it("current HTTP null completion tag remains unknown without replay", async () =
   } finally {
     await f.close();
   }
-}, 6000);
+});
 
 it("gives a server that never answers only the connect timeout the user set", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-budget-"));
@@ -321,7 +321,7 @@ it("gives a server that never answers only the connect timeout the user set", as
     await new Promise((resolve) => silent.close(resolve));
     rmSync(root, { recursive: true, force: true });
   }
-}, 8000);
+});
 
 it("a server's tool filter keeps hidden tools from selection and reports them", async () => {
   const other: ControlObject = { ...safe, name: "lookup-other" };
@@ -351,4 +351,4 @@ it("a server's tool filter keeps hidden tools from selection and reports them", 
   } finally {
     await f.close();
   }
-}, 6000);
+});

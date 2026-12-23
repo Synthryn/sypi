@@ -18,14 +18,14 @@ describe("sypi --print limits", () => {
     limit?.[0]();
     expect(await done).toBe(1);
     expect(streams.err).toContain("--max-time 3600s");
-  }, 30_000);
+  });
 
   it("--max-time leaves a run that ends in time alone", async () => {
     const runtime = await start();
     const streams = io();
     expect(await run(runtime, ["--print", "hello", "--max-time", "3600"], streams)).toBe(0);
     expect(streams.out).toBe("answer 1\n");
-  }, 30_000);
+  });
 });
 
 describe("sypi --mode ndjson protocol 1", () => {
@@ -47,7 +47,7 @@ describe("sypi --mode ndjson protocol 1", () => {
     session.input.end();
     await session.finished;
     expect(existsSync(join(runtime.workspace, "crit.txt"))).toBe(false);
-  }, 60_000);
+  });
   it("lists the protocol and every command in the ready frame", async () => {
     const runtime = await start();
     const session = ndjson(runtime);
@@ -73,7 +73,7 @@ describe("sypi --mode ndjson protocol 1", () => {
     );
     session.input.end();
     expect(await session.finished).toBe(0);
-  }, 30_000);
+  });
 
   it("answers each query command with the request id, and an unknown one with an error carrying it", async () => {
     const runtime = await start();
@@ -107,7 +107,7 @@ describe("sypi --mode ndjson protocol 1", () => {
     await session.next({ type: "error", message: "id must be a string or a number" });
     session.input.end();
     expect(await session.finished).toBe(0);
-  }, 60_000);
+  });
 
   it("runs a follow_up when idle and refuses steer when no run is active", async () => {
     const runtime = await start();
@@ -126,7 +126,7 @@ describe("sypi --mode ndjson protocol 1", () => {
         .map((e) => e["text"])
         .join(""),
     ).toContain("answer 1");
-  }, 60_000);
+  });
 
   it("refuses prompt during a run, queues steer, and abort_and_prompt continues with the new message", async () => {
     const runtime = await start();

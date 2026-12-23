@@ -176,4 +176,4 @@ it("private profile catalog remains usable above 128 summaries", async () => {
     await application?.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 15000);
+});

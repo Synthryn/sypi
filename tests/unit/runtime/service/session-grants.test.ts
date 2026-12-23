@@ -216,4 +216,4 @@ it("revoking the profile's command grant stops command runs in every session of 
     await application.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 60_000);
+});

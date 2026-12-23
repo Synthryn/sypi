@@ -60,7 +60,7 @@ it("a model call reaches only the declaring connection, beside the MCP tools, an
   } finally {
     await h.close();
   }
-}, 30_000);
+});
 
 it("a turn abort sends one cancel to the host and ignores its late result", async () => {
   const h = await startHost((n, _body, signal) =>
@@ -91,7 +91,7 @@ it("a turn abort sends one cancel to the host and ignores its late result", asyn
   } finally {
     await h.close();
   }
-}, 30_000);
+});
 
 it("closing the host connection mid-call fails the call at once as an error the model reads", async () => {
   const h = await startHost(scripted("host_lookup"));
@@ -105,7 +105,7 @@ it("closing the host connection mid-call fails the call at once as an error the 
   } finally {
     await h.close();
   }
-}, 30_000);
+});
 
 it("refuses a bad tool list with a message naming the tool and registers nothing", async () => {
   const h = await startHost((_n) => modelReply(undefined));
@@ -137,7 +137,7 @@ it("refuses a bad tool list with a message naming the tool and registers nothing
   } finally {
     await h.close();
   }
-}, 30_000);
+});
 
 it("names each connection's tools with its own owner token", async () => {
   const h = await startHost((_n) => modelReply(undefined));
@@ -151,7 +151,7 @@ it("names each connection's tools with its own owner token", async () => {
   } finally {
     await h.close();
   }
-}, 30_000);
+});
 
 it("a new list replaces the connection's earlier one", async () => {
   const h = await startHost((_n) => modelReply(undefined));
@@ -166,7 +166,7 @@ it("a new list replaces the connection's earlier one", async () => {
   } finally {
     await h.close();
   }
-}, 30_000);
+});
 
 it("a queued run keeps the tools it was admitted with when the host later replaces them", async () => {
   const held = gate<void>();
@@ -189,7 +189,7 @@ it("a queued run keeps the tools it was admitted with when the host later replac
     held.resolve();
     await h.close();
   }
-}, 30_000);
+});
 
 it("a queued run whose host has disconnected fails the call at once with the reason", async () => {
   const held = gate<void>();
@@ -210,7 +210,7 @@ it("a queued run whose host has disconnected fails the call at once with the rea
     held.resolve();
     await h.close();
   }
-}, 30_000);
+});
 
 it("a resumed queue row never picks up tools a live connection offers now", async () => {
   const held = gate<void>();
@@ -245,4 +245,4 @@ it("a resumed queue row never picks up tools a live connection offers now", asyn
     held.resolve();
     await h.close();
   }
-}, 30_000);
+});

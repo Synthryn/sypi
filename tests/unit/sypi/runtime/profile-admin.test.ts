@@ -35,7 +35,7 @@ beforeAll(async () => {
     await connection.close();
     await app.close();
   };
-}, 60_000);
+});
 afterAll(async () => {
   await close();
   rmSync(root, { recursive: true, force: true });
@@ -95,7 +95,7 @@ describe("profile administration over the private peer", () => {
     expect(cycle.ok).toBe(false);
 
     ok(await admin.editor.discard(other.profile.id));
-  }, 60_000);
+  });
 
   it("copies a draft with its unsaved edits, deletes, and keeps equal names apart by id", async () => {
     const made = ok(await admin.editor.create("Source"));
@@ -112,7 +112,7 @@ describe("profile administration over the private peer", () => {
     expect(ok(await admin.editor.list()).profiles.some((p) => p.id === copy.profile.id)).toBe(
       false,
     );
-  }, 60_000);
+  });
 
   it("lists, confirms and revokes a starter's grants for the profile it made", async () => {
     const started = ok(await admin.grants.start("Starter profile", "General"));
@@ -131,7 +131,7 @@ describe("profile administration over the private peer", () => {
     expect((await admin.grants.revoke(stale, first)).ok).toBe(false);
     const revoked = ok(await admin.grants.revoke(confirmed.view, first));
     expect(revoked.view.grants.find((g) => g.id === first.id)?.status).toBe("revoked");
-  }, 60_000);
+  });
 
   it("creates, edits and deletes network destinations, and says why a bad one is refused", async () => {
     const base = {
@@ -161,7 +161,7 @@ describe("profile administration over the private peer", () => {
       reason: expect.stringContaining("invalid destination"),
     });
     expect(ok(await admin.destinations.remove("alerts")).destinations).toEqual([]);
-  }, 60_000);
+  });
 
   it("previews an export with its warnings, and an import of an outside file as disabled copies", async () => {
     const file = join(root, "servers.json");
@@ -188,5 +188,5 @@ describe("profile administration over the private peer", () => {
     expect(made.value.profile.name).toBe("Imported");
     const missing = await admin.transfer.previewImport(join(root, "nope.md"));
     expect(missing).toMatchObject({ ok: false });
-  }, 60_000);
+  });
 });

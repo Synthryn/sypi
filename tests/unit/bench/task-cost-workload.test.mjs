@@ -11,7 +11,7 @@ import {
 
 void test(
   "packed coding attempts retain known stale refusal and approved edit costs",
-  { timeout: 10000 },
+  { timeout: 60_000 },
   async () => {
     const packedRoot = realpathSync(process.env["SYPI_PACKED_ROOT"]);
     const artifactParent = externalDirectory(process.env["SYPI_TASK_COST_DIRECTORY"], packedRoot);

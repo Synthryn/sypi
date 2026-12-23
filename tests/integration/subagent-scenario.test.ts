@@ -97,7 +97,7 @@ it("the scripted provider spawns three children through the subagents package an
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 60_000);
+});
 
 /**
  * A fresh profile that only names a model gets the subagents package's default roles when the
@@ -159,4 +159,4 @@ it("approving the subagents package gives a fresh profile default roles on its o
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 60_000);
+});

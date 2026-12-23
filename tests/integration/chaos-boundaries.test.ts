@@ -209,7 +209,6 @@ it.each(["result-receipt", "original-enospc", "cancel-original-enospc"] as const
       rmSync(root, { recursive: true, force: true });
     }
   },
-  15_000,
 );
 
 it("failed install staging leaves the old generation active, callable and durably selected", async () => {
@@ -292,7 +291,7 @@ it("failed install staging leaves the old generation active, callable and durabl
       }
     },
   );
-}, 15_000);
+});
 
 it("interrupted migration readiness reopens only the usable old generation and releases its fence", async () => {
   await managedFixture(
@@ -360,7 +359,7 @@ it("interrupted migration readiness reopens only the usable old generation and r
       expect(readPrivateJson(path, 4096)).toEqual({ oldFormat: "usable" });
     },
   );
-}, 15_000);
+});
 
 it("unavailable credentials refuse startup and live resolution without changing accounts or stored bytes", async () => {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-cred-")));
@@ -411,7 +410,7 @@ it("unavailable credentials refuse startup and live resolution without changing 
     chmodSync(store.path, 0o600);
     rmSync(root, { recursive: true, force: true });
   }
-}, 15_000);
+});
 
 it("SQLite admission write refusal preserves earlier transcript and recovers without partial admission", async () => {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-journal-full-")));
@@ -463,4 +462,4 @@ it("SQLite admission write refusal preserves earlier transcript and recovers wit
     await journal.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 15_000);
+});

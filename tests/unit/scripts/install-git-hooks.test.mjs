@@ -68,7 +68,7 @@ function fixture({ git = true, global, local } = {}) {
           env: { ...env, ...extraEnv },
           encoding: "utf8",
           stdio: ["ignore", "pipe", "pipe"],
-          timeout: 20_000,
+          timeout: 60_000,
         },
       );
     },

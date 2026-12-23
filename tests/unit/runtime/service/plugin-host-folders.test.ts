@@ -59,7 +59,7 @@ it("runs one host per folder, each told its own workspace", async () => {
       "profile",
     ]);
   });
-}, 60000);
+});
 
 it("keeps one launch-folder host for a channel package however many folders run", async () => {
   await twoFolders(true, async ({ a, b, started, fixture }) => {
@@ -67,7 +67,7 @@ it("keeps one launch-folder host for a channel package however many folders run"
     expect(fixture.runtime.hostsOf(a)).toHaveLength(1);
     expect(fixture.runtime.hostsOf(b)).toEqual([]);
   });
-}, 60000);
+});
 
 it("starts a channel package's launch-folder host for a profile shown only in B, until B lets go", async () => {
   await twoFolders(
@@ -90,7 +90,7 @@ it("starts a channel package's launch-folder host for a profile shown only in B,
     },
     { hostedIn: (b) => b },
   );
-}, 60000);
+});
 
 it("keeps a single-writer channel host while only B shows its profile as another plugin starts and stops", async () => {
   await twoFolders(
@@ -119,7 +119,7 @@ it("keeps a single-writer channel host while only B shows its profile as another
     },
     { hostedIn: (b) => b, state: { schema: 1, concurrentGenerationWrites: false } },
   );
-}, 60000);
+});
 
 // An explicit refresh restarts concurrent writers and keeps a single writer, wherever its profile shows.
 for (const [name, state, restarts] of [
@@ -141,7 +141,7 @@ for (const [name, state, restarts] of [
       },
       { hostedIn: (b) => b, ...(state ? { state } : {}) },
     );
-  }, 60000);
+  });
 
 it("a fenced single-writer channel host refreshes the same whichever folder shows its profile", async () => {
   const outcomes: unknown[] = [];
@@ -173,7 +173,7 @@ it("a fenced single-writer channel host refreshes the same whichever folder show
     );
   expect(outcomes).toHaveLength(2);
   expect(outcomes[1]).toEqual(outcomes[0]);
-}, 60000);
+});
 
 it("grants cover the folder they were given in, channel hosts included", async () => {
   await twoFolders(false, async ({ a, b, fixture }) => {
@@ -246,7 +246,7 @@ it("counts crashes per folder, so two folders' crashes never add up to a halt", 
       expect(fixture.runtime.hostsOf(b)).toHaveLength(1);
     });
   });
-}, 60000);
+});
 
 it("releasing one folder keeps another folder's halt", async () => {
   await twoFolders(false, async ({ a, b, started, fixture }) => {
@@ -282,7 +282,7 @@ it("releases one folder's hosts and leaves the other folder and held hosts", asy
     },
     { holdsHost: (instanceId) => held.has(instanceId) },
   );
-}, 60000);
+});
 
 it("releasing one folder keeps another folder's pending restart", async () => {
   await twoFolders(false, async ({ a, b, started, fixture }) => {
@@ -294,7 +294,7 @@ it("releasing one folder keeps another folder's pending restart", async () => {
       expect(started.slice(before).map((item) => item.workspace)).toContain(a),
     );
   });
-}, 60000);
+});
 
 it("keeps a host that holds itself up through its folder's release", async () => {
   await twoFolders(false, async ({ b, fixture }) => {
@@ -308,7 +308,7 @@ it("keeps a host that holds itself up through its folder's release", async () =>
     await runtime.releaseFolder(b);
     expect(runtime.hostsOf(b)).toEqual([]);
   });
-}, 60000);
+});
 
 it("discovers only what the folder's own host owns", async () => {
   await twoFolders(false, async ({ a, b, fixture }) => {
@@ -326,7 +326,7 @@ it("discovers only what the folder's own host owns", async () => {
     await fixture.runtime.releaseFolder(b);
     expect(owners(b)).toEqual([]);
   });
-}, 60000);
+});
 
 // What a refresh expects to run agrees with what it starts: a package held back in a folder counts
 // as neither running there nor replacing a writer there, so even an explicit refresh keeps a single
@@ -353,7 +353,7 @@ for (const [name, state, retained] of [
       },
       state ? { state } : {},
     );
-  }, 60000);
+  });
 
 it("a package owed a host in a folder free to run it reads failed while another folder waits on its question", async () => {
   await twoFolders(false, async ({ a, b, fixture }) => {
@@ -375,7 +375,7 @@ it("a package owed a host in a folder free to run it reads failed while another 
       remaining: ["no active host"],
     });
   });
-}, 60000);
+});
 
 it("a channel package kept to one folder waits on the question for its launch-folder host, asked from any folder", async () => {
   await twoFolders(true, async ({ a, b, fixture }) => {
@@ -387,4 +387,4 @@ it("a channel package kept to one folder waits on the question for its launch-fo
         refused: false,
       });
   });
-}, 60000);
+});

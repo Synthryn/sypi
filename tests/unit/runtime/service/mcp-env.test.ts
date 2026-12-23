@@ -149,4 +149,4 @@ it("a stdio MCP server is started with its stored secret environment, which neve
     await application.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 30000);
+});

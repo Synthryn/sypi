@@ -32,7 +32,7 @@ describe("sypi --mode ndjson host commands", () => {
     );
     session.input.end();
     await session.finished;
-  }, 30_000);
+  });
 
   it("mirrors the queue, removes a queued message and refuses an unknown one", async () => {
     const session = ndjson(await start());
@@ -64,7 +64,7 @@ describe("sypi --mode ndjson host commands", () => {
     session.input.send({ type: "abort" });
     session.input.end();
     await session.finished;
-  }, 60_000);
+  });
 
   it("names the session, pages history, reports children and package commands", async () => {
     const session = ndjson(await start());
@@ -99,7 +99,7 @@ describe("sypi --mode ndjson host commands", () => {
     });
     session.input.end();
     await session.finished;
-  }, 60_000);
+  });
 
   it("runs the user's shell and answers a side question as an event", async () => {
     const runtime = await start();
@@ -111,5 +111,5 @@ describe("sypi --mode ndjson host commands", () => {
     await session.next({ type: "btw_answer", askId: side["askId"] });
     session.input.end();
     await session.finished;
-  }, 60_000);
+  });
 });

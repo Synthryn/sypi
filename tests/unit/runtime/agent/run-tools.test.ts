@@ -371,4 +371,4 @@ it("a turn journals todos, emits intents (model and derived) and times a long co
     await journal.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 30_000);
+});

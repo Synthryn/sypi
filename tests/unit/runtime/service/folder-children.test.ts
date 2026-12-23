@@ -28,7 +28,7 @@ it("an agent started from a window in another folder works in that folder, not t
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("an agent asked for its own copy from another folder works in a copy of that folder", async () => {
   const f = await fixture();
@@ -66,7 +66,7 @@ it("an agent asked for its own copy from another folder works in a copy of that 
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("an agent started from another folder is offered that folder's agent files, not the launch folder's", async () => {
   const f = await fixture();
@@ -82,7 +82,7 @@ it("an agent started from another folder is offered that folder's agent files, n
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("with copies turned off, an agent asked for its own copy is refused and the agent is told why", async () => {
   const f = await fixture({ isolation: false });
@@ -94,7 +94,7 @@ it("with copies turned off, an agent asked for its own copy is refused and the a
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("an agent started from another folder reads that folder's files, not the launch folder's", async () => {
   const f = await fixture();
@@ -113,7 +113,7 @@ it("an agent started from another folder reads that folder's files, not the laun
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("an agent started from another folder reads under the grants kept for that folder", async () => {
   const f = await fixture();
@@ -133,7 +133,7 @@ it("an agent started from another folder reads under the grants kept for that fo
   } finally {
     await f.close();
   }
-}, 60_000);
+});
 
 it("an agent started from another folder asks as that folder's own agent and can be allowed for the session", async () => {
   const f = await fixture();
@@ -147,4 +147,4 @@ it("an agent started from another folder asks as that folder's own agent and can
   } finally {
     await f.close();
   }
-}, 60_000);
+});

@@ -276,8 +276,8 @@ await new Promise(() => {});
 
 it("recovered submission preserves completed sibling without replay", async () => {
   expect(await verifyRecoveredSubmission(true)).toEqual({ exists: true, text: "a\nb\n" });
-}, 30_000);
+});
 
 it("recovered pending admission cannot recreate execution authority", async () => {
   expect(await verifyRecoveredSubmission(false)).toEqual({ exists: false, text: null });
-}, 30_000);
+});

@@ -44,7 +44,7 @@ it("a server in another folder asks that folder's window to share its folders", 
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("connecting a server in another folder moves only that folder's next selection", async () => {
   const fixture = await httpRevisionFixture("2025-11-25");
@@ -73,7 +73,7 @@ it("connecting a server in another folder moves only that folder's next selectio
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a window in another folder pages and picks the context of servers connected there", async () => {
   const fixture = await httpRevisionFixture("2025-11-25", {
@@ -122,7 +122,7 @@ it("a window in another folder pages and picks the context of servers connected 
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a server started in another folder runs there, under the commands kept for that folder", async () => {
   await withFolders(async ({ folders, window, commandAsked }) => {
@@ -162,7 +162,7 @@ it("a server started in another folder runs there, under the commands kept for t
     await b.rpc("client.mcp.connection.connect", { profileId, serverId: "local" });
     await expect(statusOf(b, "local")).resolves.toBe("connected");
   });
-}, 30_000);
+});
 
 // A server question opens with its approval id and every window hears it; the answer echoed
 // back carries the decision.
@@ -252,7 +252,7 @@ it("reading a server's context always in another folder is kept for that folder 
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("calling a server's tool always in another folder is kept for that folder's runs alone", async () => {
   const fixture = await httpRevisionFixture("2025-11-25");
@@ -280,7 +280,7 @@ it("calling a server's tool always in another folder is kept for that folder's r
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("revoking a command grant, and only that, stops a stdio server until its next use", async () => {
   await withFolders(async ({ folders, window, commandAsked, keep }) => {
@@ -335,4 +335,4 @@ it("revoking a command grant, and only that, stops a stdio server until its next
     await expect(next).resolves.toBe("completed");
     await expect(statusOf(a, "local")).resolves.toBe("connected");
   });
-}, 30_000);
+});

@@ -506,7 +506,6 @@ it.each(["revoke", "foreign-grant"] as const)(
       rmSync(root, { recursive: true, force: true });
     }
   },
-  20000,
 );
 
 it.each(["core", "fallback", "provider", "stale-core", "reselect", "inherited-reselect"] as const)(

@@ -1111,7 +1111,6 @@ it.each(["permissions", "symlink", "bind-before-listen"] as const)(
       rmSync(root, { recursive: true, force: true });
     }
   },
-  15000,
 );
 
 it("a replacement endpoint drops a crashed predecessor's folder before any client is admitted", async () => {

@@ -119,7 +119,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     session.input.send({ type: "stop" });
     session.input.end();
     await session.finished;
-  }, 60_000);
+  });
 
   it("refuses 'always' by name and leaves the prompt waiting", async () => {
     const rig = withPrompts(await start());
@@ -136,7 +136,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     expect(rig.decided).toEqual([]);
     session.input.end();
     await session.finished;
-  }, 60_000);
+  });
 
   it("ignores a prompt for another run, and a host tool's prompt", async () => {
     const rig = withPrompts(await start());
@@ -150,7 +150,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     expect(session.events.filter((event) => event["type"] === "approval_request")).toHaveLength(1);
     session.input.end();
     await session.finished;
-  }, 60_000);
+  });
 
   it("ignores a prompt for a run the session had before this prompt, --allow or not", async () => {
     const rig = withPrompts(await start());
@@ -171,7 +171,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     session.input.send({ type: "stop" });
     session.input.end();
     await session.finished;
-  }, 60_000);
+  });
 
   it("reports an --allow answer the runtime refused, then denies and stops", async () => {
     const rig = withPrompts(await start(), true);
@@ -189,7 +189,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     await session.next({ type: "done", ok: false });
     session.input.end();
     expect(await session.finished).toBe(1);
-  }, 60_000);
+  });
 
   it("approves up front what --allow names, without asking the caller", async () => {
     const rig = withPrompts(await start());
@@ -202,7 +202,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     session.input.send({ type: "stop" });
     session.input.end();
     await session.finished;
-  }, 60_000);
+  });
 
   it("denies and stops when the caller's input has ended", async () => {
     const rig = withPrompts(await start());
@@ -214,7 +214,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     await eventually(() => expect(rig.decided).toEqual([["late", false]]));
     await session.next({ type: "done", ok: false });
     await session.finished;
-  }, 60_000);
+  });
 
   it("denies and stops on a prompt that arrives after the caller's input has ended", async () => {
     const rig = withPrompts(await start());
@@ -229,7 +229,7 @@ describe("sypi --mode ndjson MCP consent", () => {
     await eventually(() => expect(rig.decided).toEqual([["late", false]]));
     await session.next({ type: "done", ok: false });
     await session.finished;
-  }, 60_000);
+  });
 });
 
 describe("sypi --print MCP consent", () => {
@@ -244,7 +244,7 @@ describe("sypi --print MCP consent", () => {
     expect(streams.err).toContain(
       'MCP tool "search" on server "sha256:docs" needs approval; headless runs never approve for you: allow it once with --allow search',
     );
-  }, 60_000);
+  });
 
   it("leaves alone a prompt for a run the continued session already had", async () => {
     const rig = withPrompts(await start());
@@ -266,7 +266,7 @@ describe("sypi --print MCP consent", () => {
     await finished;
     expect(rig.decided).toEqual([]);
     expect(streams.err).not.toContain("needs approval");
-  }, 60_000);
+  });
 
   it("fails naming the tool when the runtime refuses an --allow answer", async () => {
     const rig = withPrompts(await start(), true);
@@ -280,7 +280,7 @@ describe("sypi --print MCP consent", () => {
       ["p1", false],
     ]);
     expect(streams.err).toContain('approval for MCP tool "search" failed: the prompt is gone');
-  }, 60_000);
+  });
 
   it("lets --allow approve it", async () => {
     const rig = withPrompts(await start());
@@ -298,5 +298,5 @@ describe("sypi --print MCP consent", () => {
     endRun();
     await finished;
     expect(streams.err).not.toContain("needs approval");
-  }, 60_000);
+  });
 });

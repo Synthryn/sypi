@@ -244,7 +244,6 @@ it.each(["admission", "approval", "result"])(
       rmSync(root, { recursive: true, force: true });
     }
   },
-  25000,
 );
 
 it("SIGKILL during staged migration retains the old generation and writer fence", async () => {
@@ -290,4 +289,4 @@ it("SIGKILL during staged migration retains the old generation and writer fence"
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 25000);
+});

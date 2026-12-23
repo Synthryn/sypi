@@ -51,7 +51,7 @@ it("a host with a hold stays up, and parks once the hold is released", async () 
     expect((await release(host, id))?.result?.status).toBe("released");
     await park([host]);
   });
-}, 60000);
+});
 
 it("with two holds the host parks only after both are released", async () => {
   await withIdleHosts(async ({ hosts }) => {
@@ -64,7 +64,7 @@ it("with two holds the host parks only after both are released", async () => {
     await park([host]);
     expect(host.isParked).toBe(true);
   });
-}, 60000);
+});
 
 it("releasing twice or an unknown hold is harmless and does not cancel another hold", async () => {
   await withIdleHosts(async ({ hosts }) => {
@@ -83,7 +83,7 @@ it("releasing twice or an unknown hold is harmless and does not cancel another h
     await hold(host);
     await expectStaysUp(host);
   });
-}, 60000);
+});
 
 it("a crash clears holds, and a late release of an old hold leaves the new worker's hold alone", async () => {
   await withIdleHosts(async ({ hosts, runtime }) => {
@@ -121,7 +121,7 @@ it("takes any number of holds, lists each reason while open, and parks only once
     expect((await runtime.resources())[0]?.holds).toBeUndefined();
     await park([host]);
   });
-}, 60000);
+});
 
 it("answers a release even with every plugin request slot taken, so the host can still park", async () => {
   await withIdleHosts(async ({ hosts }) => {
@@ -139,4 +139,4 @@ it("answers a release even with every plugin request slot taken, so the host can
     for (let index = 0; index < 6; index++) model.settlePeerRequest(false);
     await park([host]);
   });
-}, 60000);
+});

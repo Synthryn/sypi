@@ -795,7 +795,6 @@ it.each([
       rmSync(temporary, { recursive: true, force: true });
     }
   },
-  20_000,
 );
 
 it("contributor sidecar failure preserves effects while live Skill revocation stops continuation", async () => {
@@ -896,4 +895,4 @@ it("contributor sidecar failure preserves effects while live Skill revocation st
     await application?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 10_000);
+});

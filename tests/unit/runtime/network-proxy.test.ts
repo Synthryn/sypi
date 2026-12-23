@@ -347,7 +347,7 @@ it("tunnels a plugin network request to the checked address and refuses a privat
   };
   const context = {
     signal: new AbortController().signal,
-    deadline: performance.now() + 5000,
+    deadline: performance.now() + 60_000,
     assertCurrent() {},
   } as EffectBackendContext;
   const send = async (resolver: typeof public8) => {

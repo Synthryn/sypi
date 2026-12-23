@@ -50,7 +50,7 @@ it("a profile chosen in another folder is where that folder's windows start, bef
     expect(profileOf((await window("window-a-next", folders.a)).opened)).toBe(launchProfile);
     expect(profileOf((await window("window-b-next", folders.b)).opened)).toBe(chosen);
   });
-}, 30_000);
+});
 
 it("a window opening another folder returns to that folder's chat, though a newer chat of the profile is in the launch folder", async () => {
   await withFolders(async ({ folders, window }) => {
@@ -65,7 +65,7 @@ it("a window opening another folder returns to that folder's chat, though a newe
     const again = await window("window-b-again", folders.b);
     expect(sessionOf(again.opened)).toBe(older);
   });
-}, 30_000);
+});
 
 it("a window's profile editor gives it a send token for its own chat, though a launch-folder window entered one later", async () => {
   await withFolders(async ({ folders, window }) => {
@@ -76,7 +76,7 @@ it("a window's profile editor gives it a send token for its own chat, though a l
     Object.assign(b.opened, { selectionRevision: view["selectionRevision"] });
     await expect(b.run("read:f.txt")).resolves.toBe("completed");
   });
-}, 30_000);
+});
 
 it("a chat made in another folder belongs to it after a restart, though nothing ran in it", async () => {
   await withFolders(async ({ folders, window, restart }) => {
@@ -92,7 +92,7 @@ it("a chat made in another folder belongs to it after a restart, though nothing 
     const opened = await later.rpc("client.session.open", { sessionId });
     expect(opened["session"]).toMatchObject({ id: sessionId, cwd: folders.b });
   });
-}, 30_000);
+});
 
 it("a chat from before folders were recorded is offered in every folder until one takes it up", async () => {
   await withFolders(async ({ folders, window, restart }) => {
@@ -128,7 +128,7 @@ it("a chat from before folders were recorded is offered in every folder until on
       `That chat works in ${folders.b}. Open SyPi in that folder to continue it.`,
     );
   });
-}, 30_000);
+});
 
 it("a window lists, opens and changes only its folder's chats", async () => {
   await withFolders(async ({ folders, window }) => {
@@ -153,7 +153,7 @@ it("a window lists, opens and changes only its folder's chats", async () => {
     expect(sessionOf(opened)).toBe(inA);
     expect(await listed(other)).toEqual([inA]);
   });
-}, 30_000);
+});
 
 it("a run queued in another folder is refused after a restart once that path leads to a different folder", async () => {
   await withFolders(async (f) => {
@@ -186,7 +186,7 @@ it("a run queued in another folder is refused after a restart once that path lea
     expect(f.model.asked).toBe(asked);
     expect(f.results.join("")).not.toContain("g of folder");
   });
-}, 60_000);
+});
 
 it("a run queued in a folder since removed shows in the launch folder, which can only remove it", async () => {
   await withFolders(async (f) => {
@@ -219,4 +219,4 @@ it("a run queued in a folder since removed shows in the launch folder, which can
     expect(await held()).toMatchObject({ state: "removed" });
     expect(f.model.asked).toBe(asked);
   });
-}, 60_000);
+});

@@ -474,4 +474,4 @@ it("a Together turn keeps its starting selection, refuses the ungranted edit and
     await application?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 15_000);
+});

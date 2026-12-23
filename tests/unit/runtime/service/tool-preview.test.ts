@@ -67,4 +67,4 @@ it("tool preview lists the built-in tools with their definition cost and no prov
     await application.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 10_000);
+});

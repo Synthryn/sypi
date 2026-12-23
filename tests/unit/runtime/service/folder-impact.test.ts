@@ -54,7 +54,7 @@ it("servers connected in a folder make its windows' install impact unobservable,
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a Skill selected for one folder's project counts in that folder's install impact only", async () => {
   await withFolders(async ({ folders, window }) => {
@@ -80,7 +80,7 @@ it("a Skill selected for one folder's project counts in that folder's install im
     });
     await expect(impact(a)).resolves.toMatchObject({ status: "estimated" });
   });
-}, 30_000);
+});
 
 it("a command grant kept for one folder lets its windows' install impact count commands", async () => {
   await withFolders(
@@ -123,4 +123,4 @@ it("a command grant kept for one folder lets its windows' install impact count c
       ],
     },
   );
-}, 30_000);
+});

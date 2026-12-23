@@ -95,7 +95,7 @@ it("review discloses the download without fetching; approval provisions exactly 
     false,
     { provisioner: env.provisioner, catalog: env.catalog },
   );
-}, 20_000);
+});
 
 it("a download that does not match the pin refuses the install and leaves nothing activated", async () => {
   const env = setup(archive("tampered"), archive("#!/bin/sh\necho pinned\n"));
@@ -118,7 +118,7 @@ it("a download that does not match the pin refuses the install and leaves nothin
     false,
     { provisioner: env.provisioner, catalog: env.catalog },
   );
-}, 20_000);
+});
 
 it("a managed runtime with no pin is disclosed as unavailable and approval is refused", async () => {
   const env = setup(archive("x"));
@@ -145,4 +145,4 @@ it("a managed runtime with no pin is disclosed as unavailable and approval is re
     false,
     { provisioner: env.provisioner, catalog: env.catalog },
   );
-}, 20_000);
+});

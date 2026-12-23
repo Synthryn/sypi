@@ -20,7 +20,7 @@ const corpus = fileURLToPath(
 // Runs only when selected by name: Rust is not a prerequisite for the default Vitest and CI runs.
 void test(
   "Rust peer preserves the shared corpus and registers invokes cancels and fails through ProcessPluginHost",
-  { timeout: 20000 },
+  { timeout: 60_000 },
   async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "sypi-rust-peer-")));
     const executable = join(root, "peer");

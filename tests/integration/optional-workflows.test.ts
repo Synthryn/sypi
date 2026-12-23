@@ -283,4 +283,4 @@ it("one admitted optional composition preserves run ownership", async () => {
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 40000);
+});

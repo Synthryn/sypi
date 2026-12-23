@@ -159,4 +159,4 @@ it("installed original reader preserves 8192 bytes and command provenance within
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 15000);
+});

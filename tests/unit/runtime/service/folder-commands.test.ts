@@ -38,7 +38,7 @@ it("a command runs in the folder of the window that sent it, and its approval ma
     await expect(b.run("run:marker")).resolves.toBe("completed");
     expect(readFileSync(join(folders.b, "marker.txt"), "utf8")).toBe("ran");
   });
-}, 30_000);
+});
 
 it("a command kept for another folder is kept for that folder, not the launch folder", async () => {
   await withFolders(async ({ folders, commandAsked, window }) => {
@@ -60,7 +60,7 @@ it("a command kept for another folder is kept for that folder, not the launch fo
     expect(existsSync(join(folders.a, "there.txt"))).toBe(false);
     await expect(askedOrDone(b.run("run:there"))).resolves.toBe("done");
   });
-}, 30_000);
+});
 
 it("a command kept for the launch folder asks again in another; one kept for every folder does not", async () => {
   await withFolders(async ({ folders, commandAsked, window }) => {
@@ -85,7 +85,7 @@ it("a command kept for the launch folder asks again in another; one kept for eve
     await expect(askedOrDone(b.run("run:everywhere"))).resolves.toBe("done");
     expect(readFileSync(join(folders.b, "everywhere.txt"), "utf8")).toBe("ran");
   });
-}, 30_000);
+});
 
 const source = (requireUserApproval: boolean) => [
   {
@@ -111,7 +111,7 @@ it("a configured command source changed since another launch is refused in that 
     },
     { commandGrants: source(false) },
   );
-}, 30_000);
+});
 
 /** Moves the configured source into a grant kept for the window's folder. */
 async function migrate(window: Window, folder: string) {
@@ -155,7 +155,7 @@ it("a configured command source is moved into a grant kept for the folder of the
     },
     { commandGrants: source(false) },
   );
-}, 30_000);
+});
 
 it("a configured command source revoked from one window cannot be moved in another folder already open", async () => {
   await withFolders(
@@ -170,7 +170,7 @@ it("a configured command source revoked from one window cannot be moved in anoth
     },
     { commandGrants: source(false) },
   );
-}, 30_000);
+});
 
 it("a configured command source revoked from one window cannot be moved in a folder opened later", async () => {
   await withFolders(
@@ -184,7 +184,7 @@ it("a configured command source revoked from one window cannot be moved in a fol
     },
     { commandGrants: source(false) },
   );
-}, 30_000);
+});
 
 it("a configured command source revoked from one window cannot be moved in a folder that recorded it in an earlier launch", async () => {
   await withFolders(
@@ -200,7 +200,7 @@ it("a configured command source revoked from one window cannot be moved in a fol
     },
     { commandGrants: source(false) },
   );
-}, 30_000);
+});
 
 it("a configured command source is moved in each folder on its own, and shown as moved there", async () => {
   await withFolders(
@@ -220,7 +220,7 @@ it("a configured command source is moved in each folder on its own, and shown as
     },
     { commandGrants: source(false) },
   );
-}, 30_000);
+});
 
 /** Revokes the source from /A or not, starts again, and moves it in /B, opened only now. */
 async function moveAfterRelaunch(revoke: boolean) {
@@ -243,13 +243,13 @@ it("a configured command source revoked from one window stays revoked in every f
   await expect(moveAfterRelaunch(true)).rejects.toThrow(
     "legacy migration changed or could not commit",
   );
-}, 30_000);
+});
 
 it("a configured command source not revoked can still be moved in another folder after a relaunch", async () => {
   await expect(moveAfterRelaunch(false)).resolves.toMatchObject({
     legacySources: [expect.objectContaining({ sourceId: "node-here", status: "migrated" })],
   });
-}, 30_000);
+});
 
 it("a shell line typed in a window runs in its folder, under the grants kept for that folder", async () => {
   await withFolders(async ({ folders, commandAsked, window }) => {
@@ -274,7 +274,7 @@ it("a shell line typed in a window runs in its folder, under the grants kept for
     });
     await eventually(() => expect(existsSync(join(folders.b, "shell.txt"))).toBe(true));
   });
-}, 30_000);
+});
 
 it("a command run in another folder shows its output, and keeps its original, in that window", async () => {
   await withFolders(async ({ folders, commandAsked, window }) => {
@@ -294,7 +294,7 @@ it("a command run in another folder shows its output, and keeps its original, in
       b.rpc("client.session.original.get", { submissionId: "window-b-2", effectId: "run-0" }),
     ).resolves.toMatchObject({ status: "available", origin: { action: { cwd: folders.b } } });
   });
-}, 30_000);
+});
 
 it("an edit and a search run in another folder show their result, and keep their originals, for that folder", async () => {
   await withFolders(async ({ folders, window }) => {
@@ -314,4 +314,4 @@ it("an edit and a search run in another folder show their result, and keep their
       b.rpc("client.session.original.get", (search?.["original"] ?? {}) as ControlObject),
     ).resolves.toMatchObject({ status: "available" });
   });
-}, 30_000);
+});

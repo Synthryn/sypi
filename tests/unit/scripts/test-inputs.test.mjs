@@ -73,7 +73,7 @@ function run(root, ...args) {
   return spawnSync(process.execPath, [SCRIPT, join(root, "out.json"), ...args], {
     cwd: root,
     encoding: "utf8",
-    timeout: 30_000,
+    timeout: 60_000,
   });
 }
 

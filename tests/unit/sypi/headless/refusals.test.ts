@@ -37,7 +37,7 @@ describe("sypi --print refusals", () => {
     } finally {
       setCommandSafety({ deny: [] });
     }
-  }, 60_000);
+  });
 
   it("keeps exit 0 for a command that ran and exited non-zero: only a refused call fails the run", async () => {
     const runtime = await start({ command: ["/bin/sh", "-c", "exit 3"] });
@@ -49,7 +49,7 @@ describe("sypi --print refusals", () => {
     expect(result.toolCalls).toHaveLength(1);
     expect(result.toolCalls[0]?.["name"]).toBe("command");
     expect(result.toolCalls[0]).not.toHaveProperty("refused");
-  }, 60_000);
+  });
 });
 
 // Answers every approval once and returns the tool_finished events of one prompt.

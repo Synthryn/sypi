@@ -47,7 +47,7 @@ it("with voice replies on the model is asked to speak, the call goes through con
   }
   await eventually(() => expect(!alive(pid)).toBe(true));
   engine.remove();
-}, 60000);
+});
 
 it("with voice replies off nothing is added to requests, and the tool is still offered", async () => {
   const engine = fakeEngine("say", { seconds: 5 });
@@ -67,4 +67,4 @@ it("with voice replies off nothing is added to requests, and the tool is still o
     await app.close();
     engine.remove();
   }
-}, 60000);
+});

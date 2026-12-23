@@ -105,4 +105,4 @@ it("unavailable owned-group census cannot certify successful cleanup", async () 
   }
   const pid = Number(ownedPid);
   await eventually(() => expect(() => process.kill(-pid, 0)).toThrow("ESRCH"));
-}, 6_000);
+});

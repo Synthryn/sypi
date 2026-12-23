@@ -207,7 +207,7 @@ it("keeps the text before each tool call, in order, across turns and a reopened 
   } finally {
     await reopened.close();
   }
-}, 40_000);
+});
 
 it("shows the text and tool calls a running turn has already produced, in order", async () => {
   const dirs = workspaces();
@@ -232,4 +232,4 @@ it("shows the text and tool calls a running turn has already produced, in order"
     release();
     await run.close();
   }
-}, 40_000);
+});

@@ -76,7 +76,7 @@ it("three sequential installs and repeated enable save refreshes retire drained 
       }
     },
   );
-}, 15000);
+});
 
 it("names a refused plugin by its display name", async () => {
   await managedFixture(async ({ management, replacement }) => {
@@ -91,7 +91,7 @@ it("names a refused plugin by its display name", async () => {
       "Named Helper was removed; review it again before turning it on.",
     );
   });
-}, 30000);
+});
 
 it("runs every enabled plugin when a profile enables more than 64", async () => {
   await managedFixture(
@@ -170,7 +170,7 @@ it("reports JS memory and recent CPU for a running thread package and nothing fo
     await management.setEnabled("fixture", "managed", "project", false);
     expect(await runtime.resources()).toEqual([]);
   });
-}, 30000);
+});
 
 it("a restart that recommits the same packages keeps a pending review approvable", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256, replacement }) => {
@@ -197,7 +197,7 @@ it("a restart that recommits the same packages keeps a pending review approvable
       "Plugins changed since you reviewed; review again.",
     );
   });
-}, 30000);
+});
 
 it("an in-place update of another package voids a pending review", async () => {
   await managedFixture(async ({ management, replacement }) => {
@@ -215,7 +215,7 @@ it("an in-place update of another package voids a pending review", async () => {
       "Plugins changed since you reviewed; review again.",
     );
   });
-}, 30000);
+});
 
 it("install review approval activates once and new admissions use the new generation", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {
@@ -443,7 +443,7 @@ it("installing another package leaves a running unrelated host untouched", async
       }
     },
   );
-}, 30000);
+});
 
 it("removal without uninstall retains bytes for explicit subsequent uninstall", async () => {
   await managedFixture(async ({ management, artifactPath, sha256 }) => {
@@ -890,7 +890,7 @@ it("installation review cannot authorize a graph approved during impact inspecti
       inspection.mockRestore();
     }
   });
-}, 15000);
+});
 
 it("install review reports live profile command collisions and refuses changed registry consent", async () => {
   await managedFixture(
@@ -1113,7 +1113,6 @@ it.each([true, false])(
       }
     });
   },
-  15000,
 );
 
 it.each([false, true])(
@@ -1355,4 +1354,4 @@ it("installation review refuses edited selected Skill snapshots and accepts fres
       await application.close();
     }
   });
-}, 15000);
+});

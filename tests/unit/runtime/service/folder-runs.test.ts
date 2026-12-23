@@ -23,7 +23,7 @@ it("a run reads the folder of the window that sent it; the launch folder's windo
       expect.stringContaining("text of folder a"),
     ]);
   });
-}, 30_000);
+});
 
 it("a run creates a file in the folder of the window that sent it, once allowed there", async () => {
   await withFolders(async ({ folders, results, asked, window }) => {
@@ -34,7 +34,7 @@ it("a run creates a file in the folder of the window that sent it, once allowed 
     expect(existsSync(join(folders.a, "made.txt"))).toBe(false);
     expect(results).toHaveLength(1);
   });
-}, 30_000);
+});
 
 it("a read kept for another folder is kept there, not for the launch folder", async () => {
   await withFolders(async ({ folders, asked, keep, window }) => {
@@ -47,7 +47,7 @@ it("a read kept for another folder is kept there, not for the launch folder", as
     await expect(a.run("read:f.txt")).resolves.toBe("completed");
     expect([...asked.values()]).toEqual([join(folders.b, "f.txt"), join(folders.a, "f.txt")]);
   });
-}, 30_000);
+});
 
 it("a file attached in a window is read from that window's folder", async () => {
   await withFolders(async ({ folders, results, window }) => {
@@ -56,7 +56,7 @@ it("a file attached in a window is read from that window's folder", async () => 
     expect(results.join("")).toContain("text of folder b");
     expect(results.join("")).not.toContain("text of folder a");
   });
-}, 30_000);
+});
 
 it("a directory added in a window is added to its folder alone", async () => {
   await withFolders(async ({ folders, results, asked, window }) => {
@@ -81,7 +81,7 @@ it("a directory added in a window is added to its folder alone", async () => {
     expect(asked.size).toBe(1);
     expect(results.at(-1)).toContain("denied");
   });
-}, 30_000);
+});
 
 it("a window's own address link reads its folder; the launch folder's read grant does not reach another", async () => {
   await withFolders(
@@ -106,7 +106,7 @@ it("a window's own address link reads its folder; the launch folder's read grant
     },
     { readGrant: (folders) => folders.a },
   );
-}, 30_000);
+});
 
 it("a window's address link reads its own folder when a read grant covers both", async () => {
   await withFolders(
@@ -127,7 +127,7 @@ it("a window's address link reads its own folder when a read grant covers both",
     },
     { readGrant: (folders) => dirname(folders.a) },
   );
-}, 30_000);
+});
 
 it("a session records the folder of the window that first ran in it as its directory", async () => {
   await withFolders(async ({ folders, window }) => {
@@ -141,7 +141,7 @@ it("a session records the folder of the window that first ran in it as its direc
       (later.opened["session"] as ControlObject)["id"],
     );
   });
-}, 30_000);
+});
 
 it("an agent provider's session opens in the folder of the window that sent the run", async () => {
   const opened: string[] = [];
@@ -163,7 +163,7 @@ it("an agent provider's session opens in the folder of the window that sent the 
     },
     { agent },
   );
-}, 30_000);
+});
 
 it("revoking a folder's file grant refuses a write waiting in that folder", async () => {
   await withFolders(async ({ folders, asked, keep, window }) => {
@@ -177,7 +177,7 @@ it("revoking a folder's file grant refuses a write waiting in that folder", asyn
     await expect(finished).resolves.toBe("completed");
     expect(existsSync(join(folders.b, "held.txt"))).toBe(false);
   });
-}, 30_000);
+});
 
 it("a run queued in a window runs in that window's folder after the window closes", async () => {
   await withFolders(async (f) => {
@@ -196,7 +196,7 @@ it("a run queued in a window runs in that window's folder after the window close
     await eventually(() => expect(f.results.join("")).toContain("g of folder b"));
     expect(f.results.join("")).not.toContain("g of folder a");
   });
-}, 60_000);
+});
 
 it("a run queued in another folder resumes in that folder after a restart", async () => {
   await withFolders(async (f) => {
@@ -239,7 +239,7 @@ it("a run queued in another folder resumes in that folder after a restart", asyn
     await eventually(() => expect(f.results.join("")).toContain("g of folder b"));
     expect(f.results.join("")).not.toContain("g of folder a");
   });
-}, 60_000);
+});
 
 it("a message from another session wakes a session shown in another folder, and its turn reads that folder", async () => {
   await withFolders(async ({ folders, asked, window }) => {
@@ -259,7 +259,7 @@ it("a message from another session wakes a session shown in another folder, and 
     ).resolves.toBe("completed");
     await eventually(() => expect([...asked.values()]).toEqual([join(folders.b, "f.txt")]));
   });
-}, 30_000);
+});
 
 it("a new chat in another folder shows that folder before its first run", async () => {
   await withFolders(async ({ folders, window }) => {
@@ -269,7 +269,7 @@ it("a new chat in another folder shows that folder before its first run", async 
     await b.rpc("client.session.create", { profileId });
     expect((await b.rpc("client.runtime.open"))["session"]).toMatchObject({ cwd: folders.b });
   });
-}, 30_000);
+});
 
 it("a message from the launch folder wakes a session in the folder its first run worked in", async () => {
   await withFolders(async ({ folders, asked, window }) => {
@@ -300,4 +300,4 @@ it("a message from the launch folder wakes a session in the folder its first run
     expect(b.notices.some((notice) => woken.test(notice))).toBe(true);
     expect(a.notices.some((notice) => woken.test(notice))).toBe(false);
   });
-}, 30_000);
+});

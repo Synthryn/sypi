@@ -64,7 +64,7 @@ setInterval(() => {}, 1000);
     runtime.kill("SIGKILL");
     rmSync(root, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 /** Stands in for an anchor: its own process group, and the marker in its command line. */
 const leader = (): number => {
@@ -101,7 +101,7 @@ it("a new runtime reaps a host whose runtime is gone, and leaves one whose runti
     }
     rmSync(root, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("a job a killed runtime left running is reaped by the next runtime, and a reused pid is not", async () => {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-job-reap-")));
@@ -153,4 +153,4 @@ setInterval(() => {}, 1000);
     }
     rmSync(root, { recursive: true, force: true });
   }
-}, 20_000);
+});

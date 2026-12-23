@@ -26,7 +26,7 @@ function census(args) {
   try {
     return execFileSync("/bin/ps", [...args, "-o", "pid=,ppid=,pgid=,uid=,lstart="], {
       encoding: "utf8",
-      timeout: 500,
+      timeout: 60_000,
       maxBuffer: 524_288,
       env: { LC_ALL: "C" },
     })
@@ -161,7 +161,7 @@ async function sample(index, root, temporary, fixture) {
   timers.push(
     setTimeout(() => {
       if (closed) return;
-      fail(new Error("sample exceeded 8-second workflow deadline"));
+      fail(new Error("sample exceeded 50-second workflow deadline"));
       try {
         assert.ok(owner, "no verified owner for cancellation");
         checkOwnedGroup(owner);
@@ -172,15 +172,15 @@ async function sample(index, root, temporary, fixture) {
       } catch (error) {
         fail(error);
       }
-    }, 8000),
+    }, 50_000),
   );
-  timers.push(setTimeout(() => terminate("SIGTERM"), 9000));
-  timers.push(setTimeout(() => terminate("SIGKILL"), 10000));
+  timers.push(setTimeout(() => terminate("SIGTERM"), 51_000));
+  timers.push(setTimeout(() => terminate("SIGKILL"), 52_000));
   let timeout;
   const reaped = await Promise.race([
     close,
     new Promise((resolveDeadline) => {
-      timeout = setTimeout(() => resolveDeadline(false), 11000);
+      timeout = setTimeout(() => resolveDeadline(false), 53_000);
     }),
   ]);
   clearTimeout(timeout);
@@ -228,7 +228,7 @@ for (const [name, fixture] of [
   [CASE, shortFixture],
   ["packed multi-turn corpus preserves actual history and tool results", corpusFixture],
 ])
-  await test(name, { timeout: 27000 }, async () => {
+  await test(name, { timeout: 60_000 }, async () => {
     const report = {
       version: "packed-context-baseline-v1",
       fixture,

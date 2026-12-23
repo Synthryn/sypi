@@ -320,7 +320,7 @@ it("observer cannot reopen a settled run or reenter a held transition", async ()
       },
     });
   });
-}, 10000);
+});
 
 it("scoped event ordering closes overflow without blocking another session", async () => {
   await fixture(async ({ start, events, event, effect }) => {
@@ -355,7 +355,7 @@ it("scoped event ordering closes overflow without blocking another session", asy
       },
     });
   });
-}, 10000);
+});
 
 function observations(result: PluginInvocationResult) {
   const output = result.output;

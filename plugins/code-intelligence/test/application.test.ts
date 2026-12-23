@@ -526,4 +526,4 @@ it("installed language tools require separate consent, propose managed edits, an
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 30000);
+});

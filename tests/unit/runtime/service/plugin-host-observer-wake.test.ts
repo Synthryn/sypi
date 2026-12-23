@@ -154,7 +154,7 @@ it("events committed while parked wake the host once and arrive once, in order",
       expect(subscriptions()).toBe(kept);
     },
   );
-}, 60000);
+});
 
 it("a subscription that reaches a parking host is kept, and its events still wake the host", async () => {
   await withParkedObserver(
@@ -168,7 +168,7 @@ it("a subscription that reaches a parking host is kept, and its events still wak
     },
     { parkAtRegistration: true },
   );
-}, 60000);
+});
 
 it("a kept observer the woken worker never renewed is closed at the next park", async () => {
   await withParkedObserver(async ({ publish, subscriptions, parkAgain }) => {
@@ -178,7 +178,7 @@ it("a kept observer the woken worker never renewed is closed at the next park", 
     // Nothing is left to wake for.
     publish("late");
   });
-}, 60000);
+});
 
 it("a failed wake drops the queued events visibly and later events do no harm", async () => {
   await withParkedObserver(async ({ hosts, publish, subscriptions }) => {
@@ -202,4 +202,4 @@ it("a failed wake drops the queued events visibly and later events do no harm", 
       stderr.mockRestore();
     }
   });
-}, 60000);
+});

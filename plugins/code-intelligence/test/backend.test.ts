@@ -228,7 +228,7 @@ describe("TypeScript through the native compiler's language server", () => {
     } finally {
       await done(made);
     }
-  }, 60_000);
+  });
 
   it("searches symbols across the folder's files without a tsconfig", async () => {
     const made = fixture(false);
@@ -237,7 +237,7 @@ describe("TypeScript through the native compiler's language server", () => {
     } finally {
       await done(made);
     }
-  }, 60_000);
+  });
 
   it.each([true, false])(
     "checks the whole workspace without naming a file (tsconfig: %s)",
@@ -280,7 +280,7 @@ describe("TypeScript through the native compiler's language server", () => {
     } finally {
       await done(made);
     }
-  }, 60_000);
+  });
 
   it("fails at once with the download instruction and starts nothing when there is no compiler", async () => {
     const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sypi-code-notsc-")));

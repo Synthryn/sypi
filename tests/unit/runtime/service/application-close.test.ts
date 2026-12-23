@@ -74,7 +74,7 @@ it("closes cleanly and stops its journal worker when its state folder was remove
   rmSync(stateDirectory, { recursive: true, force: true });
   await expect(application.close()).resolves.toBeUndefined();
   expect(liveWorkers()).toEqual([]);
-}, 60_000);
+});
 
 it("still stops its journal worker when a teardown step fails, and reports that failure", async () => {
   const { application } = await start();
@@ -86,4 +86,4 @@ it("still stops its journal worker when a teardown step fails, and reports that 
   expect(closed).toBeInstanceOf(AggregateError);
   expect((closed as AggregateError).errors.map(String)).toEqual(["Error: warmers would not stop"]);
   expect(liveWorkers()).toEqual([]);
-}, 60_000);
+});

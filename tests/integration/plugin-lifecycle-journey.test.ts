@@ -374,4 +374,4 @@ it("preserves admitted generation and late state through update, profile switch 
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 30000);
+});

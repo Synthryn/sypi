@@ -75,7 +75,7 @@ it("a plugin approved in one folder keeps its permissions in another folder", as
       await inWindow(state, elsewhere, works);
     });
   });
-}, 30000);
+});
 
 it("a plugin kept to one folder asks once in another and works there once given permission", async () => {
   await managedFixture(async ({ artifactPath, sha256, workspace }) => {
@@ -117,7 +117,7 @@ it("a plugin kept to one folder asks once in another and works there once given 
       });
     });
   });
-}, 60000);
+});
 
 it("a refused plugin stays off in other folders, works in its own and can be allowed from the Plugins page", async () => {
   await managedFixture(async ({ artifactPath, sha256, workspace }) => {
@@ -160,7 +160,7 @@ it("a refused plugin stays off in other folders, works in its own and can be all
       });
     });
   });
-}, 60000);
+});
 
 it("a question closed without an answer stores nothing, and the next window asks once", async () => {
   await managedFixture(async ({ artifactPath, sha256, workspace }) => {
@@ -177,7 +177,7 @@ it("a question closed without an answer stores nothing, and the next window asks
       });
     });
   });
-}, 60000);
+});
 
 it("a plugin switched off in a folder waiting on its question reads disabled, not needs-permission", async () => {
   await managedFixture(async ({ artifactPath, sha256, workspace }) => {
@@ -206,4 +206,4 @@ it("a plugin switched off in a folder waiting on its question reads disabled, no
       });
     });
   });
-}, 60000);
+});

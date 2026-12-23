@@ -297,7 +297,7 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
           maxReceivedFrames: 128,
           maxReceivedBytes: 2_000_000,
           maxActiveRequests: 8,
-          maxLifetimeMs: 1_000,
+          maxLifetimeMs: 60_000,
         },
         fetch: async (_endpoint, init) => {
           if (typeof init?.body !== "string") throw new Error("missing MCP body");
@@ -763,4 +763,4 @@ it("runtime peer binds selected MCP tools to admitted execution", async () => {
     await journal.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});

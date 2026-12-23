@@ -14,8 +14,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
-const TIMEOUT_MS = 15_000;
-const CHILD_TIMEOUT_MS = 5_000;
+const TIMEOUT_MS = 60_000;
+const CHILD_TIMEOUT_MS = 60_000;
 const MAX_OUTPUT = 32 * 1024;
 const ORIGINAL_DENIED_BYTES = Buffer.from("preserve-denied-bytes\n");
 

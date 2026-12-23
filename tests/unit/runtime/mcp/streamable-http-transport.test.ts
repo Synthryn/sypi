@@ -32,7 +32,7 @@ const LIMITS: StatelessHttpTransportLimits = {
   maxReceivedFrames: 128,
   maxReceivedBytes: 2_000_000,
   maxActiveRequests: 8,
-  maxLifetimeMs: 10_000,
+  maxLifetimeMs: 60_000,
 };
 const INIT_RESULT = {
   protocolVersion: "2025-11-25",
@@ -260,7 +260,7 @@ it("a live notification listener preserves selections until graceful EOF retires
   } finally {
     catalogue.disable();
   }
-}, 1000);
+});
 
 it("anonymous loopback HTTP transport fences revoked and closed work", async () => {
   let fetchCalls = 0;

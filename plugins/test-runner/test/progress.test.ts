@@ -47,7 +47,7 @@ describe("a run that takes a while", () => {
     expect(app.published.length).toBeGreaterThanOrEqual(3);
     // The last publish is the finished run.
     expect(app.panelText()).toMatch(/^✓ node: 3 passed/u);
-  }, 20_000);
+  });
 
   it("a longer progressSeconds means no refresh before the run ends, so no panel at all for the tool", async () => {
     fakeTime();
@@ -59,7 +59,7 @@ describe("a run that takes a while", () => {
     release(slow);
     await call;
     expect(calm.published).toHaveLength(0);
-  }, 20_000);
+  });
 
   it("a call that cannot wait long enough says the run is going and a second call waits for it", async () => {
     fakeTime();
@@ -73,7 +73,7 @@ describe("a run that takes a while", () => {
     release(slow);
     const second = await app.invoke({});
     expect([second["running"], second["passed"]]).toEqual([false, 3]);
-  }, 20_000);
+  });
 
   it("refuses a different run while one is going", async () => {
     const app = harness(slow);
@@ -82,7 +82,7 @@ describe("a run that takes a while", () => {
     expect(other["summary"]).toMatch(/^Not run: A run is already going \(all tests\)/u);
     release(slow);
     expect((await first)["passed"]).toBe(3);
-  }, 20_000);
+  });
 
   it("kills a run that outlives timeoutSeconds and says so", async () => {
     const app = harness(slow, { timeoutSeconds: 1 });
@@ -91,7 +91,7 @@ describe("a run that takes a while", () => {
     expect(result["summary"]).toMatch(/\(timed out\)$/u);
     expect(result["text"]).toContain("Timed out after 1 s");
     expect(result["meta"].exit).toBe("timed out");
-  }, 20_000);
+  });
 
   it("stops when the call is cancelled", async () => {
     const app = harness(slow);
@@ -103,7 +103,7 @@ describe("a run that takes a while", () => {
     const result = await call;
     expect(result["summary"]).toMatch(/\(stopped\)$/u);
     expect(app.store.last()?.cancelled).toBe(true);
-  }, 20_000);
+  });
 });
 
 describe("progress counts", () => {
@@ -124,7 +124,7 @@ describe("progress counts", () => {
     } finally {
       grouped.remove();
     }
-  }, 20_000);
+  });
 });
 
 describe("the panel", () => {
@@ -146,7 +146,7 @@ describe("the panel", () => {
       "✓ node: 3 passed in " + /\d+\.\d+ s/u.exec(app.panelText())?.[0],
     );
     expect(app.panelText()).toContain("[Run all tests]");
-  }, 20_000);
+  });
 
   it("Stop ends the run and the panel says so", async () => {
     fakeTime();
@@ -159,7 +159,7 @@ describe("the panel", () => {
     expect(stopped.status).toBe("Stopped the run.");
     expect(app.panelText()).toContain("✗ node: 2 passed");
     expect(app.panelText()).toContain("Stopped before it finished.");
-  }, 20_000);
+  });
 
   it("shows the last run with failures and buttons to rerun them, a file or one test", async () => {
     const fail = makeWorkspace({ "calc.test.js": CALC, "green.test.js": GREEN });
@@ -188,7 +188,7 @@ describe("the panel", () => {
     } finally {
       fail.remove();
     }
-  }, 30_000);
+  });
 
   it("panelFailures, panelHistory and panelDetailLines change what is drawn", async () => {
     const fail = makeWorkspace({ "calc.test.js": CALC });
@@ -210,5 +210,5 @@ describe("the panel", () => {
     } finally {
       fail.remove();
     }
-  }, 30_000);
+  });
 });

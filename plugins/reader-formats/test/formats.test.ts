@@ -210,16 +210,16 @@ describe("sqlite cancellation", () => {
     const abort = new AbortController();
     setTimeout(() => abort.abort(), 300);
     // The deadline is past the test's timeout: only the abort can settle this.
-    await expect(querySqlite({ file, sql, limit: 5 }, entry, 20000, abort.signal)).rejects.toThrow(
-      "cancelled",
-    );
+    await expect(
+      querySqlite({ file, sql, limit: 5 }, entry, 120_000, abort.signal),
+    ).rejects.toThrow("cancelled");
     // A signal that is already aborted never starts the child; a live one changes nothing.
     await expect(
       querySqlite({ file, sql: "SELECT 1", limit: 1 }, entry, 60_000, AbortSignal.abort()),
     ).rejects.toThrow(/abort/iu);
     const live = new AbortController();
     expect(
-      (await querySqlite({ file, sql: "SELECT 1 AS one", limit: 5 }, entry, 5000, live.signal))
+      (await querySqlite({ file, sql: "SELECT 1 AS one", limit: 5 }, entry, 60_000, live.signal))
         .rows,
     ).toEqual([["1"]]);
   });

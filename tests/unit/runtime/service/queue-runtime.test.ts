@@ -343,7 +343,7 @@ it("queue snapshots bound retired rows without dropping pending work or replay i
     await f.close();
   }
   // Dozens of submit-and-remove round trips against a real runtime outlast the default timeout.
-}, 20_000);
+});
 
 it("a follower behind the retired rows still learns that the running turn completed", async () => {
   const f = await fixture();
@@ -381,7 +381,7 @@ it("a follower behind the retired rows still learns that the running turn comple
     await f.close();
   }
   // Dozens of submit-and-remove round trips against a real runtime outlast the default timeout.
-}, 20_000);
+});
 
 it.each([0, 2])(
   "new submission after Stop continues context without resuming %i paused entries",
@@ -1057,7 +1057,7 @@ it("full lifecycle capacity refuses before commit and removal permits another ad
     await f.close();
   }
   // 128 admissions, each persisting a row, outlast the default timeout.
-}, 20_000);
+});
 
 it("a stop holds only its own session's queue: a new session sends, and resume releases only that session", async () => {
   const f = await fixture();
@@ -1117,4 +1117,4 @@ it("a stop holds only its own session's queue: a new session sends, and resume r
   } finally {
     await f.close();
   }
-}, 15_000);
+});

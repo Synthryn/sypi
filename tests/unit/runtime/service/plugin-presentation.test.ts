@@ -381,7 +381,7 @@ it("portable action consumes current attachment binding and fences replaced view
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 10000);
+});
 it.each(["refresh", "drain"] as const)(
   "retained loop interactions respect %s admission",
   async (mode) => {
@@ -613,7 +613,6 @@ it.each(["refresh", "drain"] as const)(
       true,
     );
   },
-  15000,
 );
 
 it("disable withdraws commands views and observers before acknowledgement", async () => {

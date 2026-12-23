@@ -50,4 +50,4 @@ it("an isolated agent's command approval reaches the client, runs once in the co
   } finally {
     await f.close();
   }
-}, 60_000);
+});

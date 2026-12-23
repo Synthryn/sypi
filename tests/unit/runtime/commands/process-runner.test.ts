@@ -223,7 +223,7 @@ it("owned command cancellation preserves output and unrelated processes", async 
       await closed;
     }
   }
-}, 10_000);
+});
 
 it("owned command cancellation escalates ignored SIGTERM to SIGKILL", async () => {
   const permitted = await runOwnedCommand({
@@ -289,7 +289,7 @@ it("owned command cancellation escalates ignored SIGTERM to SIGKILL", async () =
     const groups = execFileSync("/bin/ps", ["-axo", "pgid="], { encoding: "utf8" });
     expect(groups.split("\n").map((pgid) => Number(pgid.trim()))).not.toContain(ownedPid);
   }
-}, 8_000);
+});
 
 it("owned session pipes stdin and reports exit promptly", async () => {
   const liveFixture = fileURLToPath(
@@ -316,7 +316,7 @@ it("owned session pipes stdin and reports exit promptly", async () => {
   } finally {
     await session.stop();
   }
-}, 5000);
+});
 
 async function reconcileDescendant(pid: number | undefined, signal: AbortSignal): Promise<void> {
   expect(pid, "descendant readiness must identify cleanup ownership").toBeDefined();
@@ -379,7 +379,7 @@ it("descendant surviving leader exit retains a live anchor through escalation", 
     observer.mockRestore();
     await reconcileDescendant(descendant, testSignal);
   }
-}, 5000);
+});
 
 it("closed stdio does not shorten owned-group termination grace", async ({ signal }) => {
   let descendant: number | undefined;
@@ -417,7 +417,7 @@ it("closed stdio does not shorten owned-group termination grace", async ({ signa
     observer.mockRestore();
     await reconcileDescendant(descendant, signal);
   }
-}, 5000);
+});
 
 it("pending stdin bytes are bounded and recover before EOF", async () => {
   let ready!: (pid: number) => void;
@@ -457,7 +457,7 @@ it("pending stdin bytes are bounded and recover before EOF", async () => {
   } finally {
     await session.stop();
   }
-}, 5000);
+});
 
 it("anchor exits after runtime death despite plugin Node startup options", async ({ signal }) => {
   const runtime = spawn(
@@ -518,7 +518,7 @@ it("anchor exits after runtime death despite plugin Node startup options", async
   }
   expect(members(), "independent process-group reconciliation").toEqual([]);
   if (failures.length) throw new AggregateError(failures, "parent-death regression failed");
-}, 5000);
+});
 
 it("anchor-mediated spawn failure preserves diagnostic without anchor signal", async () => {
   const root = await mkdtemp(join(cwd, "sypi-spawn-"));
@@ -546,7 +546,7 @@ it("anchor-mediated spawn failure preserves diagnostic without anchor signal", a
     expect((await session.stop()).cleanup.status).toBe("complete");
     await rm(root, { recursive: true, force: true });
   }
-}, 4000);
+});
 
 it("session delivers Node-reserved cmd env entries unchanged", async () => {
   const session = startOwnedSession({
@@ -568,7 +568,7 @@ it("session delivers Node-reserved cmd env entries unchanged", async () => {
   } finally {
     expect((await session.stop()).cleanup.status).toBe("complete");
   }
-}, 4000);
+});
 
 it("session refuses oversized bootstrap env before spawning and permits bounded delivery", async () => {
   const input = {
@@ -607,7 +607,7 @@ it("session refuses oversized bootstrap env before spawning and permits bounded 
   } finally {
     expect((await permitted.stop()).cleanup.status).toBe("complete");
   }
-}, 5000);
+});
 
 it("bootstrap send failures retire the owned anchor", async () => {
   for (const asynchronous of [false, true]) {
@@ -633,7 +633,7 @@ it("bootstrap send failures retire the owned anchor", async () => {
       expect((await session.stop()).cleanup.status).toBe("complete");
     }
   }
-}, 5000);
+});
 
 it.each(["exit-before-deadline", "exit-at-deadline", "deadline-first", "cancel-first"] as const)(
   "owned session settles once with labeled partial output: %s",
@@ -765,5 +765,4 @@ it.each(["exit-before-deadline", "exit-at-deadline", "deadline-first", "cancel-f
       }
     }
   },
-  6_000,
 );

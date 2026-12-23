@@ -39,4 +39,4 @@ it("an approval copies the selected generation and parses receipts a fixed numbe
       expect(counts).toEqual(Array.from({ length: 8 }, () => counts[0]));
     },
   );
-}, 60000);
+});

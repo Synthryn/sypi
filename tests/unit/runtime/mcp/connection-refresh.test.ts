@@ -124,7 +124,7 @@ it("explicit discovery refresh refuses old schema bindings and permits fresh sel
   } finally {
     await fixture.close();
   }
-}, 6000);
+});
 
 it("busy discovery refresh preserves the active real tool call and its binding", async () => {
   const fixture = await controlledCatalogue("static");
@@ -159,4 +159,4 @@ it("busy discovery refresh preserves the active real tool call and its binding",
   } finally {
     await fixture.close();
   }
-}, 6000);
+});

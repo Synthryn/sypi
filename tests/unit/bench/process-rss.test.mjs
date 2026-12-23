@@ -29,7 +29,7 @@ const ownership = (role, identity) =>
 
 await test(
   "owned startup process census measures both live participants and refuses incomplete identities",
-  { timeout: 20_000 },
+  { timeout: 60_000 },
   async (t) => {
     holdObserverClock(t);
     const runtime = spawnChild(true);
@@ -74,7 +74,7 @@ await test(
 
 await test(
   "owned process RSS preserves identity and refuses stale observations",
-  { timeout: 20_000 },
+  { timeout: 60_000 },
   async (t) => {
     holdObserverClock(t);
     assert.notEqual(process.platform, "win32", "requires POSIX process groups");

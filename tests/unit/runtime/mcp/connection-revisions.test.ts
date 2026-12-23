@@ -117,7 +117,6 @@ it.each(revisions)(
       await fixture.close();
     }
   },
-  6000,
 );
 
 it("configured revision mismatch refuses rather than silently downgrading", async () => {
@@ -144,7 +143,7 @@ it("configured revision mismatch refuses rather than silently downgrading", asyn
   } finally {
     await fixture.close();
   }
-}, 6000);
+});
 
 it("configured legacy SSE remains on the selected anonymous loopback boundary", async () => {
   const peer = await httpRevisionFixture("2024-11-05");
@@ -196,7 +195,7 @@ it("configured legacy SSE remains on the selected anonymous loopback boundary", 
     await fixture.close();
     await peer.close();
   }
-}, 6000);
+});
 
 it("changing configured era fences old bindings until an explicit matching connection", async () => {
   const fixture = configuredRuntime();
@@ -270,7 +269,7 @@ it("changing configured era fences old bindings until an explicit matching conne
   } finally {
     await fixture.close();
   }
-}, 6000);
+});
 
 const fetchWithCa =
   (ca?: Buffer) =>
@@ -487,4 +486,4 @@ it("remote HTTPS uses origin-bound credentials and fences auth failures redirect
     ]);
     rmSync(root, { recursive: true, force: true });
   }
-}, 10000);
+});

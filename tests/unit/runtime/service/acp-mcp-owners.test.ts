@@ -38,7 +38,7 @@ it("another connection in the same folder can neither detach nor replace a sessi
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("overlapping attaches for one session leave nothing behind after a detach", async () => {
   const first = await httpRevisionFixture("2024-11-05");
@@ -60,7 +60,7 @@ it("overlapping attaches for one session leave nothing behind after a detach", a
     await first.close();
     await second.close();
   }
-}, 30_000);
+});
 
 it("attaching again closes the servers of the attach before it", async () => {
   const fixture = await httpRevisionFixture("2024-11-05");
@@ -76,7 +76,7 @@ it("attaching again closes the servers of the attach before it", async () => {
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("an attach takes a bounded number of servers and says the limit", async () => {
   await withFolders(async ({ folders, window }) => {
@@ -96,7 +96,7 @@ it("an attach takes a bounded number of servers and says the limit", async () =>
       }),
     ).rejects.toThrow(/at most 16 servers, got 17/);
   });
-}, 30_000);
+});
 
 it("a stdio server the attach does not approve starts no process", async () => {
   await withFolders(async ({ folders, window }) => {
@@ -119,7 +119,7 @@ it("a stdio server the attach does not approve starts no process", async () => {
     expect(result["connected"]).toEqual([]);
     expect(existsSync(started)).toBe(false);
   });
-}, 30_000);
+});
 
 const created = async (shown: Window) =>
   (
@@ -155,7 +155,7 @@ it("a connection cannot attach servers to a session it does not show, and the an
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a connection that merely shows or activates a session may not attach to it", async () => {
   const fixture = await httpRevisionFixture("2024-11-05");
@@ -176,7 +176,7 @@ it("a connection that merely shows or activates a session may not attach to it",
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a question from a session's server appears in that session, not in the newest window", async () => {
   const fixture = await httpRevisionFixture("2024-11-05");
@@ -199,4 +199,4 @@ it("a question from a session's server appears in that session, not in the newes
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});

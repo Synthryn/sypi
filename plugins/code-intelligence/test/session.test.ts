@@ -147,5 +147,5 @@ describe("TypeScript edits follow the saved file", () => {
       await backend.dispose();
       rmSync(workspace, { recursive: true, force: true });
     }
-  }, 60_000);
+  });
 });

@@ -65,7 +65,7 @@ describe("the live agent sessions", () => {
     } finally {
       runtime.closeAll();
     }
-  }, 30_000);
+  });
 
   it("keeps the fifth session alive when four others are busy", async () => {
     const runtime = installed({ steps: [{ untilCancelled: true }] });
@@ -89,7 +89,7 @@ describe("the live agent sessions", () => {
     } finally {
       runtime.closeAll();
     }
-  }, 30_000);
+  });
 
   it("does not close a session another handout races with before its prompt starts", async () => {
     const runtime = installed({ steps: [{ untilCancelled: true }] });
@@ -115,5 +115,5 @@ describe("the live agent sessions", () => {
     } finally {
       runtime.closeAll();
     }
-  }, 30_000);
+  });
 });

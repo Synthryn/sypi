@@ -39,7 +39,7 @@ it("session/close disconnects the session's servers from the runtime while the e
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a closed session asks again before it starts the same stdio command", async () => {
   await withMode("all", async (args, root) => {
@@ -64,4 +64,4 @@ it("a closed session asks again before it starts the same stdio command", async 
     await eventually(() => expect(asked()).toBe(2));
     await e.close();
   });
-}, 30_000);
+});

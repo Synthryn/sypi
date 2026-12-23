@@ -48,4 +48,4 @@ it("a routed channel message cannot spend a saved reset, though a person's submi
     await j.close();
     vi.unstubAllGlobals();
   }
-}, 30_000);
+});

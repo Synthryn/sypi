@@ -24,4 +24,4 @@ it("install, update and removal each show up in the next review, never a stale m
     await management.remove("fixture", "alpha", "cancel", true);
     expect(await versions()).toEqual({ probe: "0.1.1" });
   });
-}, 60000);
+});

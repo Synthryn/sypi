@@ -164,7 +164,7 @@ describe("reattaching while a run waits for an approval", () => {
     expect(await second.control.approve(approval?.id ?? "", "once")).toEqual({ ok: true });
     await eventually(() => expect(texts(after)).toContain("All done."));
     expect(pending(after)).toEqual([]);
-  }, 30_000);
+  });
 });
 
 describe("an approval the first read missed", () => {
@@ -180,5 +180,5 @@ describe("an approval the first read missed", () => {
     const [approval] = pending(client);
     expect(await session.control.approve(approval?.id ?? "", "once")).toEqual({ ok: true });
     await eventually(() => expect(texts(client)).toContain("All done."));
-  }, 30_000);
+  });
 });

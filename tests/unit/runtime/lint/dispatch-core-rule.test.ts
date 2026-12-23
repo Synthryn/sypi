@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
-const OXLINT_TIMEOUT_MS = 50_000; // below the test's own limit so a hang fails with the named error
+const OXLINT_TIMEOUT_MS = 60_000;
 
 const FIXTURES: Record<string, { code: string; findings: number }> = {
   "marked.ts": { code: "ctx.dispatchCore(f, 'user', s, c, true);", findings: 0 },

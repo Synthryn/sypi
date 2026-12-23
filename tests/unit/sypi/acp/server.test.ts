@@ -48,7 +48,7 @@ describe("sypi --acp", () => {
     expect(result.agentInfo.name).toBe("sypi");
     await expect(e.call("nope/nothing", {})).rejects.toThrow(/not supported/);
     expect(await e.close()).toBe(0);
-  }, 30_000);
+  });
 
   it("streams a prompt's answer as updates and ends the turn", async () => {
     const runtime = await start();
@@ -70,7 +70,7 @@ describe("sypi --acp", () => {
       e.call("session/new", { cwd: join(e.workspace(), "..", "elsewhere") }),
     ).rejects.toThrow(/works in/);
     await e.close();
-  }, 30_000);
+  });
 
   it("asks the editor before running a command: allow runs it, deny and a dismissed dialog do not", async () => {
     const runtime = await start();
@@ -129,7 +129,7 @@ describe("sypi --acp", () => {
       stopReason: "end_turn",
     });
     await e.close();
-  }, 60_000);
+  });
 
   it("lists, loads (replaying the history), resumes, forks and closes sessions", async () => {
     const runtime = await start();
@@ -215,7 +215,7 @@ describe("sypi --acp", () => {
       e.call("session/prompt", { sessionId, prompt: [{ type: "video" }] }),
     ).rejects.toThrow(/not supported/);
     await e.close();
-  }, 60_000);
+  });
 
   it("reads a linked file from disk when the editor offers no file access", async () => {
     const runtime = await start();
@@ -233,7 +233,7 @@ describe("sypi --acp", () => {
     });
     expect(runtime.bodies.at(-1)).toContain("DISK CONTENT");
     await e.close();
-  }, 60_000);
+  });
 
   it("offers models and effort as options, and sends pictures only to a model that can see", async () => {
     const runtime = await start();
@@ -289,7 +289,7 @@ describe("sypi --acp", () => {
     expect(await e.call("session/prompt", withPicture)).toEqual({ stopReason: "end_turn" });
     expect(runtime.bodies.at(-1)).toContain("data:image/png;base64");
     await e.close();
-  }, 60_000);
+  });
 
   it("does not start when acp.enabled is off, and starts with it on", async () => {
     const runtime = await start();
@@ -303,5 +303,5 @@ describe("sypi --acp", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  }, 30_000);
+  });
 });

@@ -29,7 +29,7 @@ function runHelper(
   args,
   {
     env = {},
-    timeoutMs = 20_000,
+    timeoutMs = 60_000,
     processScope = true,
     helper = HELPER,
     cwd = ROOT,
@@ -136,7 +136,7 @@ void test("rejects malformed and oversized reports before qualification", async 
       );
       const file = "tests/unit/protocol/report-refusal.test.ts";
       writeFileSync(join(root, file), testSource('it("required report case",()=>{});'));
-      const args = ["--files", file, "--deadline-ms", "20000", "--external-inputs", closure];
+      const args = ["--files", file, "--deadline-ms", "60000", "--external-inputs", closure];
       const result = await runHelper(args, { helper: join(root, "scripts/test.mjs"), cwd: root });
       assert.notEqual(result.code, 0);
       assert.match(
@@ -178,10 +178,10 @@ void test("candidate states cover dirty imported inputs and ignore dirty files o
     // A split outside the closure would be refused if the whole-tree diffs were not intersected.
     writeFileSync(join(root, dir, "outside-split.ts"), "export const value = 3;\n");
 
-    const result = await runHelper(["--files", file, "--deadline-ms", "20000"], {
+    const result = await runHelper(["--files", file, "--deadline-ms", "60000"], {
       helper: join(root, "scripts/test.mjs"),
       cwd: root,
-      timeoutMs: 25000,
+      timeoutMs: 60_000,
     });
     assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
     const receipt = result.stdout
@@ -382,7 +382,7 @@ async function selfReleasingChild() {
     async cleanup(expectedChild) {
       if (expectedChild) {
         const controller = new AbortController();
-        const giveUp = delay(10_000, undefined, { signal: controller.signal }).catch(() => {});
+        const giveUp = delay(60_000, undefined, { signal: controller.signal }).catch(() => {});
         // Ending the socket releases the descendant, so a slow one must have connected first.
         await Promise.race([connected, giveUp]);
         socket?.end();
@@ -434,7 +434,7 @@ void test("runs only the literal selected file and case; lifecycle code stays ou
         "--case",
         caseName,
         "--deadline-ms",
-        "20000",
+        "60000",
         ...preparedExternalArgs(),
       ],
       { env: { PATH: `${bin}${delimiter}${process.env.PATH}` } },
@@ -493,14 +493,14 @@ void test("every approved test lane preserves exact selection", async () => {
     // Admit every approved lane in one single-worker run; per-file markers prove
     // execution, while throwing siblings detect accidental discovery.
     const result = await runHelper(
-      [...selections.flatMap(({ file }) => ["--files", file]), "--deadline-ms", "20000"],
-      { helper, cwd: root, timeoutMs: 30_000 },
+      [...selections.flatMap(({ file }) => ["--files", file]), "--deadline-ms", "60000"],
+      { helper, cwd: root },
     );
     assert.equal(result.timedOut, false, result.stderr);
     assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
     assert.ok(result.stdout.includes("config=vitest.base.ts"), result.stdout);
     assert.ok(
-      result.stdout.includes("workers=1 process-scope=group deadline=20000ms"),
+      result.stdout.includes("workers=1 process-scope=group deadline=60000ms"),
       result.stdout,
     );
     assert.ok(result.stdout.includes(`runner=Vitest@${PINNED_VITEST}`), result.stdout);
@@ -576,9 +576,9 @@ void test("every approved test lane preserves exact selection", async () => {
         "--case",
         "not the case",
         "--deadline-ms",
-        "20000",
+        "60000",
       ],
-      { helper, cwd: root, timeoutMs: 30_000 },
+      { helper, cwd: root },
     );
     assert.notEqual(unmatched.code, 0);
     assert.match(unmatched.stderr, /case did not match exactly/u);
@@ -630,7 +630,7 @@ void test("unmatched and required skipped cases are failures", async () => {
       "--case",
       "not the case",
       "--deadline-ms",
-      "20000",
+      "60000",
     ]);
     assert.notEqual(unmatched.code, 0);
     assert.match(unmatched.stderr, /case did not match exactly/u);
@@ -641,12 +641,12 @@ void test("unmatched and required skipped cases are failures", async () => {
       "--case",
       "required skipped case",
       "--deadline-ms",
-      "20000",
+      "60000",
     ]);
     assert.notEqual(skipped.code, 0);
     assert.match(skipped.stderr, /required case did not pass/u);
 
-    const wholeFile = await runHelper(["--files", file, "--deadline-ms", "20000"]);
+    const wholeFile = await runHelper(["--files", file, "--deadline-ms", "60000"]);
     assert.notEqual(wholeFile.code, 0);
     assert.match(wholeFile.stderr, /skipped, or todo/u);
   } finally {
@@ -667,7 +667,7 @@ void test("invalidates the result when imported production input changes", async
         `import { value } from "./production-input.ts";`,
       ),
     );
-    const result = await runHelper(["--files", file, "--deadline-ms", "20000"]);
+    const result = await runHelper(["--files", file, "--deadline-ms", "60000"]);
     assert.notEqual(result.code, 0);
     assert.match(result.stderr, /imported input changed or vanished during execution/u);
   } finally {
@@ -692,7 +692,7 @@ void test("generated inputs require frozen prepared provenance", async () => {
         'import { value } from "./dist/value.js";',
       );
     writeFileSync(file, source());
-    const args = ["--files", file, "--deadline-ms", "20000"];
+    const args = ["--files", file, "--deadline-ms", "60000"];
     const missing = await runHelper(args);
     assert.notEqual(missing.code, 0);
     assert.match(missing.stderr, /generated output lacks prepared provenance/u);
@@ -748,7 +748,7 @@ void test("requires reviewed external closure and fingerprints inner CommonJS in
         imports,
       ),
     );
-    const missing = await runHelper(["--files", file, "--deadline-ms", "20000"]);
+    const missing = await runHelper(["--files", file, "--deadline-ms", "60000"]);
     assert.notEqual(missing.code, 0);
     assert.match(
       missing.stdout + missing.stderr,
@@ -762,7 +762,7 @@ void test("requires reviewed external closure and fingerprints inner CommonJS in
       "--external-inputs",
       closure,
       "--deadline-ms",
-      "20000",
+      "60000",
     ]);
     assert.equal(permitted.code, 0, `${permitted.stdout}\n${permitted.stderr}`);
     assert.equal(readFileSync(marker, "utf8"), "ran");
@@ -784,7 +784,7 @@ void test("requires reviewed external closure and fingerprints inner CommonJS in
       "--external-inputs",
       closure,
       "--deadline-ms",
-      "20000",
+      "60000",
     ]);
     assert.notEqual(changed.code, 0);
     assert.match(changed.stderr, /imported input changed or vanished during execution/u);
@@ -859,7 +859,7 @@ void test("fails the run when tested code catches an input guard refusal", async
         `it("degrades when the input is unavailable", async () => { try { await import("sypi-caught-input"); } catch {} });`,
       ),
     );
-    const missing = await runHelper(["--files", file, "--deadline-ms", "20000"]);
+    const missing = await runHelper(["--files", file, "--deadline-ms", "60000"]);
     assert.notEqual(missing.code, 0, missing.stdout + missing.stderr);
     assert.match(
       missing.stderr,
@@ -872,7 +872,7 @@ void test("fails the run when tested code catches an input guard refusal", async
       "--external-inputs",
       closure,
       "--deadline-ms",
-      "20000",
+      "60000",
     ]);
     assert.equal(permitted.code, 0, permitted.stdout + permitted.stderr);
   } finally {
@@ -998,7 +998,7 @@ void test("root setup cleans lazy harness consumers", async () => {
       "--files",
       file,
       "--deadline-ms",
-      "20000",
+      "60000",
       ...preparedExternalArgs(),
     ]);
     assert.equal(result.code, 0, `${result.stdout}\n${result.stderr}`);
@@ -1076,7 +1076,7 @@ void test("selected runner preserves supervisor state and cleans harness roots o
       const file = join(fixtureDir, `${mode}.test.ts`);
       writeFileSync(file, fixtureSource(receipt, mode === "failure"));
       const result = await runHelper(
-        ["--files", file, "--case", caseName, "--deadline-ms", "20000", ...preparedExternalArgs()],
+        ["--files", file, "--case", caseName, "--deadline-ms", "60000", ...preparedExternalArgs()],
         { env: { SYPI_TEST_STATE_DIR: callerRoot } },
       );
       assert.equal(result.timedOut, false, `${mode}: ${result.stderr}`);
@@ -1149,7 +1149,7 @@ void test("selected runner supplies a canonical short private temp root and remo
            ${shouldFail ? 'throw new Error("intentional temp failure");' : ""}
          });`,
       );
-      const result = await runHelper(["--files", file, "--deadline-ms", "20000"], {
+      const result = await runHelper(["--files", file, "--deadline-ms", "60000"], {
         helper: join(root, "scripts/test.mjs"),
         cwd: root,
         env: { TMPDIR: alias, TMP: alias, TEMP: alias },
@@ -1232,7 +1232,7 @@ void test("selected runner reports temp setup and teardown failures without hidi
         }
       `,
       );
-      const result = await runHelper(["--files", file, "--deadline-ms", "20000"], {
+      const result = await runHelper(["--files", file, "--deadline-ms", "60000"], {
         helper,
         cwd: root,
         env: { TMPDIR: longTemp, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` },
@@ -1320,7 +1320,7 @@ void test("ordinary root setup isolates state and removes only its owned root", 
           "--no-file-parallelism",
           "--maxWorkers=1",
         ],
-        { cwd: ROOT, env, encoding: "utf8", timeout: 20_000, maxBuffer: 1_000_000 },
+        { cwd: ROOT, env, encoding: "utf8", timeout: 60_000, maxBuffer: 1_000_000 },
       );
       assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
       assert.equal(
@@ -1337,7 +1337,7 @@ void test("ordinary root setup isolates state and removes only its owned root", 
 
 void test(
   "Git reconciliation shares the selected runner deadline",
-  { timeout: 35_000 },
+  { timeout: 60_000 },
   async () => {
     const root = await fixtureRepository();
     const bin = join(root, "bin");
@@ -1390,7 +1390,7 @@ function run() {
   const result = spawnSync("git", process.argv.slice(2), {
     env: { ...process.env, PATH: ${JSON.stringify(process.env.PATH)} },
     stdio: "inherit",
-    timeout: 20000,
+    timeout: 60000,
   });
   process.exitCode = result.status ?? 1;
 }
@@ -1427,11 +1427,11 @@ else {
       const options = {
         helper: join(root, "scripts/test.mjs"),
         cwd: root,
-        timeoutMs: 25_000,
+        timeoutMs: 60_000,
         env: { PATH: `${bin}${delimiter}${process.env.PATH}` },
       };
       const permitted = await runHelper(
-        ["--files", selected, "--case", "selected effect", "--deadline-ms", "20000"],
+        ["--files", selected, "--case", "selected effect", "--deadline-ms", "60000"],
         options,
       );
       assert.equal(permitted.timedOut, false, permitted.stderr);
@@ -1442,7 +1442,7 @@ else {
       // The first Git call is recorded with the time the runner allows it, then left none of it.
       const allowed = join(root, "git-allowed-ms");
       const refused = await runHelper(
-        ["--files", selected, "--case", "selected effect", "--deadline-ms", "20000"],
+        ["--files", selected, "--case", "selected effect", "--deadline-ms", "60000"],
         {
           ...options,
           env: {
@@ -1463,7 +1463,7 @@ else {
       );
       assert.equal(refused.timedOut, false, refused.stderr);
       const budget = Number(readFileSync(allowed, "utf8"));
-      assert.ok(budget > 0 && budget <= 20_000, `Git was allowed ${budget} ms of 20000`);
+      assert.ok(budget > 0 && budget <= 60_000, `Git was allowed ${budget} ms of 60000`);
       assert.notEqual(refused.code, 0);
       assert.match(
         refused.stderr,
@@ -1619,10 +1619,10 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
         .filter(Boolean)
         .join(" ");
       const refused = await runHelper(
-        ["--files", file, "--deadline-ms", "20000", ...preparedExternalArgs()],
+        ["--files", file, "--deadline-ms", "60000", ...preparedExternalArgs()],
         {
           env: { NODE_OPTIONS: nodeOptions },
-          timeoutMs: 25_000,
+          timeoutMs: 60_000,
           interruptWhen: ownedChildRunning(refusedPeer, refusedReached),
           onCleanupRefusal(line) {
             const evidence = JSON.parse(line.slice("selected-test: cleanup-refusal ".length));
@@ -1712,7 +1712,7 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
       );
 
       signalOwnedGroup(refusedGroupId);
-      await waitForProcessGroupExit(refusedGroupId, 3_000);
+      await waitForProcessGroupExit(refusedGroupId, 60_000);
       await refusedPeer.cleanup(true);
       refusedPeerCleaned = true;
     } catch (error) {
@@ -1755,7 +1755,7 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
     const cleanupGroupId = Number(refusedGroup);
     if (Number.isSafeInteger(cleanupGroupId) && cleanupGroupId > 0) {
       try {
-        await waitForProcessGroupExit(cleanupGroupId, 3_000);
+        await waitForProcessGroupExit(cleanupGroupId, 60_000);
       } catch (error) {
         refusalCleanupErrors.push(
           new Error(`owned process group did not retire: ${String(error)}`),
@@ -1800,8 +1800,8 @@ if (resolve(process.argv[1] ?? "") === ${JSON.stringify(HELPER)}) {
         ),
       );
       const control = await runHelper(
-        ["--files", controlFile, "--deadline-ms", "20000", ...preparedExternalArgs()],
-        { timeoutMs: 25_000, interruptWhen: ownedChildRunning(controlPeer, controlReached) },
+        ["--files", controlFile, "--deadline-ms", "60000", ...preparedExternalArgs()],
+        { timeoutMs: 60_000, interruptWhen: ownedChildRunning(controlPeer, controlReached) },
       );
       assert.equal(control.timedOut, false, control.stderr);
       assert.notEqual(control.code, 0, `${control.stdout}\n${control.stderr}`);

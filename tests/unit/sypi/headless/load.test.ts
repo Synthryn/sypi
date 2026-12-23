@@ -38,7 +38,7 @@ registerHooks({ resolve(specifier, context, next) {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 60_000);
+  });
 });
 
 describe("headless arguments", () => {

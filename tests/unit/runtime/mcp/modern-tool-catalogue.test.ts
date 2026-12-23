@@ -82,7 +82,7 @@ async function fixture(
       maxReceivedFrames: 300,
       maxReceivedBytes: 400_000,
       maxActiveRequests: 1,
-      maxLifetimeMs: 10_000,
+      maxLifetimeMs: 60_000,
     },
     fetch: async (_endpoint, init) => {
       if (typeof init.body !== "string") throw new Error("Missing captured request");

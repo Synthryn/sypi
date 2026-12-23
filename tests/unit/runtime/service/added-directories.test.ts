@@ -123,7 +123,7 @@ it("added directories belong to the workspace: every session there, never anothe
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-}, 40_000);
+});
 
 it("refuses the workspace and SyPi's state, allows broad roots with a warning, drops swapped roots", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-added-refuse-"));
@@ -194,7 +194,7 @@ it("refuses the workspace and SyPi's state, allows broad roots with a warning, d
     await application.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 it("keeps the directories user-only: an agent-side principal is refused", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-added-principal-"));
@@ -232,4 +232,4 @@ it("keeps the directories user-only: an agent-side principal is refused", async 
     await application.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 30_000);
+});

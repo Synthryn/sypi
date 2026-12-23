@@ -116,7 +116,7 @@ it("two clients with the same profile and configuration spawn one process", asyn
   } finally {
     await f.close();
   }
-}, 10_000);
+});
 
 it("revocation stops the profile's stdio process even while another client holds it", async () => {
   const f = setup();
@@ -139,7 +139,7 @@ it("revocation stops the profile's stdio process even while another client holds
   } finally {
     await f.close();
   }
-}, 10_000);
+});
 
 it("another profile or a changed configuration spawns a separate process; the old one drains", async () => {
   const f = setup();
@@ -164,7 +164,7 @@ it("another profile or a changed configuration spawns a separate process; the ol
   } finally {
     await f.close();
   }
-}, 15_000);
+});
 
 it("the last release stops the process after the idle window, and a reopen before it reuses it", async () => {
   const f = setup(1);
@@ -192,7 +192,7 @@ it("the last release stops the process after the idle window, and a reopen befor
     vi.useRealTimers();
     await f.close();
   }
-}, 15_000);
+});
 
 it("with sharing off every client spawns its own process and a disconnect stops it", async () => {
   const f = setup();
@@ -208,7 +208,7 @@ it("with sharing off every client spawns its own process and a disconnect stops 
   } finally {
     await f.close();
   }
-}, 10_000);
+});
 
 it("after the creator lets go, the remaining holder keeps its authority and answers server requests", async () => {
   const f = setup();
@@ -251,7 +251,7 @@ it("after the creator lets go, the remaining holder keeps its authority and answ
   } finally {
     await f.close();
   }
-}, 10_000);
+});
 
 it("a kept process stops as soon as its server is disabled or its stored values change", async () => {
   const f = setup(5);
@@ -278,4 +278,4 @@ it("a kept process stops as soon as its server is disabled or its stored values 
   } finally {
     await f.close();
   }
-}, 10_000);
+});

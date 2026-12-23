@@ -239,4 +239,4 @@ it("installs through review and approval, then reads archive, SQLite and JSON in
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 40000);
+});

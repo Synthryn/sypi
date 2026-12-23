@@ -66,7 +66,7 @@ async function submit(backend: EffectBackend, title = "notice", body = "body", b
     permissionMode: "declared",
     requestedCapabilities: ["desktop.submit"],
     permissionCeiling: ["desktop.submit"],
-    deadline: performance.now() + 10000,
+    deadline: performance.now() + 60_000,
   };
   const ledger = new PluginEffectLedger(
     { current: () => ({ epoch: 0, allowed: true }) },
@@ -87,10 +87,10 @@ async function submit(backend: EffectBackend, title = "notice", body = "body", b
   const action = ledger.admit({
     instanceId: "instance",
     occurrenceId,
-    remainingMs: 5000,
+    remainingMs: 60_000,
     effect: { kind: "desktop.submit", title, body },
   });
-  return ledger.execute({ ...action, remainingMs: 5000 });
+  return ledger.execute({ ...action, remainingMs: 60_000 });
 }
 
 it("desktop submission distinguishes submitted unavailable failed and unknown", async () => {

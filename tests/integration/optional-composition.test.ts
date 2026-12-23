@@ -47,71 +47,64 @@ const CROSS_PACKAGE_JOURNEYS: ReadonlySet<string> = new Set([
   "subagents/test/application.test.ts:notifications", // a child's alert reaching the notifications command
 ]);
 
-it(
-  "every official package is independently installable and absent from the core closure",
-  { timeout: 30_000 },
-  () => {
-    expect(catalog.length).toBeGreaterThan(0);
-    const core = [
-      ...sourceFiles(resolve("packages")),
-      ...sourceFiles(resolve("apps", "sypi", "src")),
-    ].map((path) => [path, readFileSync(path, "utf8")] as const);
-    const ids = catalog.map(({ id }) => id);
-    const coreNames = new Map<string, string[]>();
-    const reference = /from\s+["'][^"']*plugins\/([a-z0-9-]+)\/|local:sypi-([a-z0-9-]+)(?![\w-])/gu;
-    for (const [path, text] of core)
-      for (const match of text.matchAll(reference)) {
-        const id = match[1] ?? match[2] ?? "";
-        coreNames.set(id, [...(coreNames.get(id) ?? []), path.slice(resolve(".").length + 1)]);
-      }
-    for (const entry of catalog) {
-      const manifest: {
-        identity: { origin: string; id: string; version: string };
-        dependencies: unknown[];
-        clientSurfaces?: { module?: string };
-      } = JSON.parse(readFileSync(resolve("plugins", entry.id, "sypi-plugin.json"), "utf8"));
-      expect(manifest.identity).toMatchObject({
-        origin: entry.origin,
-        id: entry.id,
-        version: entry.version,
-      });
-      // No package depends on another: any subset of the families installs on its own.
-      expect(manifest.dependencies).toEqual([]);
-      const sources = sourceFiles(resolve("plugins", entry.id), true);
-      const others = ids.filter((id) => id !== entry.id);
-      expect(others.length).toBeGreaterThan(0);
-      // A package whose code is a bundled client module ships a manifest only.
-      expect(
-        manifest.clientSurfaces?.module !== undefined ||
-          sourceFiles(resolve("plugins", entry.id)).length > 0,
-      ).toBe(true);
-      // Tests count too: a file that reaches into another package's folder is not independent.
-      const names = others.join("|"); // ids are [a-z0-9-], literal in a pattern
-      const foreign = new RegExp(`plugins/(${names})/|sypi-(${names})(?![\\w-])`, "gu");
-      const reached: string[] = [];
-      for (const path of sources) {
-        const text = readFileSync(path, "utf8");
-        const found = new Set(
-          [...text.matchAll(foreign)].map((match) => match[1] ?? match[2] ?? ""),
-        );
-        for (const match of text.matchAll(relativeSpecifier)) {
-          const target = resolve(dirname(path), match[1] ?? "");
-          for (const id of others)
-            if (target.startsWith(resolve("plugins", id) + sep)) found.add(id);
-        }
-        const file = path.slice(resolve("plugins").length + 1);
-        for (const id of found)
-          if (!CROSS_PACKAGE_JOURNEYS.has(`${file}:${id}`)) reached.push(`${file}:${id}`);
-      }
-      expect(reached).toEqual([]);
-      expect(coreNames.get(entry.id) ?? []).toEqual([]);
-      const artifact = resolve(".cache", "catalog", `sypi-${entry.id}-${entry.version}.tgz`);
-      expect(`sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`).toBe(
-        entry.artifactSha256,
-      );
+it("every official package is independently installable and absent from the core closure", () => {
+  expect(catalog.length).toBeGreaterThan(0);
+  const core = [
+    ...sourceFiles(resolve("packages")),
+    ...sourceFiles(resolve("apps", "sypi", "src")),
+  ].map((path) => [path, readFileSync(path, "utf8")] as const);
+  const ids = catalog.map(({ id }) => id);
+  const coreNames = new Map<string, string[]>();
+  const reference = /from\s+["'][^"']*plugins\/([a-z0-9-]+)\/|local:sypi-([a-z0-9-]+)(?![\w-])/gu;
+  for (const [path, text] of core)
+    for (const match of text.matchAll(reference)) {
+      const id = match[1] ?? match[2] ?? "";
+      coreNames.set(id, [...(coreNames.get(id) ?? []), path.slice(resolve(".").length + 1)]);
     }
-  },
-);
+  for (const entry of catalog) {
+    const manifest: {
+      identity: { origin: string; id: string; version: string };
+      dependencies: unknown[];
+      clientSurfaces?: { module?: string };
+    } = JSON.parse(readFileSync(resolve("plugins", entry.id, "sypi-plugin.json"), "utf8"));
+    expect(manifest.identity).toMatchObject({
+      origin: entry.origin,
+      id: entry.id,
+      version: entry.version,
+    });
+    // No package depends on another: any subset of the families installs on its own.
+    expect(manifest.dependencies).toEqual([]);
+    const sources = sourceFiles(resolve("plugins", entry.id), true);
+    const others = ids.filter((id) => id !== entry.id);
+    expect(others.length).toBeGreaterThan(0);
+    // A package whose code is a bundled client module ships a manifest only.
+    expect(
+      manifest.clientSurfaces?.module !== undefined ||
+        sourceFiles(resolve("plugins", entry.id)).length > 0,
+    ).toBe(true);
+    // Tests count too: a file that reaches into another package's folder is not independent.
+    const names = others.join("|"); // ids are [a-z0-9-], literal in a pattern
+    const foreign = new RegExp(`plugins/(${names})/|sypi-(${names})(?![\\w-])`, "gu");
+    const reached: string[] = [];
+    for (const path of sources) {
+      const text = readFileSync(path, "utf8");
+      const found = new Set([...text.matchAll(foreign)].map((match) => match[1] ?? match[2] ?? ""));
+      for (const match of text.matchAll(relativeSpecifier)) {
+        const target = resolve(dirname(path), match[1] ?? "");
+        for (const id of others) if (target.startsWith(resolve("plugins", id) + sep)) found.add(id);
+      }
+      const file = path.slice(resolve("plugins").length + 1);
+      for (const id of found)
+        if (!CROSS_PACKAGE_JOURNEYS.has(`${file}:${id}`)) reached.push(`${file}:${id}`);
+    }
+    expect(reached).toEqual([]);
+    expect(coreNames.get(entry.id) ?? []).toEqual([]);
+    const artifact = resolve(".cache", "catalog", `sypi-${entry.id}-${entry.version}.tgz`);
+    expect(`sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`).toBe(
+      entry.artifactSha256,
+    );
+  }
+});
 
 // "<path under apps/sypi/src>:<id>" entries the scan below accepts.
 // Ordinary words and the client's own ids: the literal is not a package reference.
@@ -222,7 +215,7 @@ it("the client names no official package id as a string literal", () => {
   expect(hits).toEqual([]);
 });
 
-it("one selected capability remains independently removable", { timeout: 30_000 }, async () => {
+it("one selected capability remains independently removable", async () => {
   const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-composition-family-")));
   const stateDirectory = join(root, "state");
   const workspaceDirectory = join(root, "workspace");

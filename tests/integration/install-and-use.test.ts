@@ -259,4 +259,4 @@ it("a pinned catalog package installs live without network, refuses changed byte
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 40000);
+});

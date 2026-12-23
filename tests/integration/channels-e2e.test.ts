@@ -50,7 +50,7 @@ it("a listed sender's message runs a turn in the routed profile and the reply co
   } finally {
     await j.close();
   }
-}, 30_000);
+});
 
 it("an unlisted sender starts no turn and the refusal is recorded without the message text", async () => {
   const j = await channelJourney({ respond: () => modelReply({ type: "text", text: "ok" }) });
@@ -69,7 +69,7 @@ it("an unlisted sender starts no turn and the refusal is recorded without the me
   } finally {
     await j.close();
   }
-}, 30_000);
+});
 
 it("a command approval is answered once from the channel by an approver; a non-approver and a replay are refused", async () => {
   const node = realpathSync(process.execPath);
@@ -126,7 +126,7 @@ it("a command approval is answered once from the channel by an approver; a non-a
   } finally {
     await j.close();
   }
-}, 40_000);
+});
 
 it("a wake due while no client is attached runs its command; a client attaching later sees the result", async () => {
   const j = await channelJourney({ respond: () => modelReply({ type: "text", text: "unused" }) });
@@ -207,7 +207,7 @@ it("a wake due while no client is attached runs its command; a client attaching 
     await stopWakes();
     await j.close();
   }
-}, 40_000);
+});
 
 it("senders listed after the package is installed open its link on the next saved settings", async () => {
   const j = await channelJourney({
@@ -242,7 +242,7 @@ it("senders listed after the package is installed open its link on the next save
   } finally {
     await j.close();
   }
-}, 30_000);
+});
 
 it("quitting and relaunching with the package installed starts the runtime and reopens its link", async () => {
   const j = await channelJourney({
@@ -257,7 +257,7 @@ it("quitting and relaunching with the package installed starts the runtime and r
   } finally {
     await j.close();
   }
-}, 40_000);
+});
 
 it("a channel message for a session that works in another folder runs its turn in that folder", async () => {
   const j = await channelJourney({
@@ -292,7 +292,7 @@ it("a channel message for a session that works in another folder runs its turn i
   } finally {
     await j.close();
   }
-}, 30_000);
+});
 
 it("a channel message reaches its profile's chat when only another folder's window shows that profile", async () => {
   const j = await channelJourney({
@@ -311,4 +311,4 @@ it("a channel message reaches its profile's chat when only another folder's wind
   } finally {
     await j.close();
   }
-}, 30_000);
+});

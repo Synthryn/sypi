@@ -671,7 +671,6 @@ it.each([false, true])(
       }
     }
   },
-  20000,
 );
 
 it("managed delegate runs only the chosen child and records its handoff for the next request", async () => {
@@ -730,7 +729,7 @@ it("managed delegate runs only the chosen child and records its handoff for the 
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 it("model tool requires consent and cannot invoke command-only delegation", async () => {
   const f = await fixture();
@@ -772,7 +771,7 @@ it("model tool requires consent and cannot invoke command-only delegation", asyn
     spy.mockRestore();
     await f.close();
   }
-}, 20000);
+});
 
 it("delegate Stop cascades and restart retains stopped children without resume", async () => {
   const f = await fixture({ block: true });
@@ -798,7 +797,7 @@ it("delegate Stop cascades and restart retains stopped children without resume",
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 it("delayed delegate retains the exact role binding captured before an edit", async () => {
   const f = await fixture({ delayed: true, executeCommand: true });
@@ -843,7 +842,7 @@ it("delayed delegate retains the exact role binding captured before an edit", as
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 it("cancelling delegate during root promotion joins the exact stopped execution", async () => {
   const f = await fixture({ block: true, cancelOnAdmission: true });
@@ -865,7 +864,7 @@ it("cancelling delegate during root promotion joins the exact stopped execution"
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 it("cancel-removal retires an active delegation without treating cancellation as cleanup failure", async () => {
   const f = await fixture({ block: true });
@@ -888,7 +887,7 @@ it("cancel-removal retires an active delegation without treating cancellation as
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 it("cancel-removal retains a delegation whose family retirement is unknown", async () => {
   const f = await fixture({ block: true });
@@ -934,7 +933,7 @@ it("cancel-removal retains a delegation whose family retirement is unknown", asy
     rmSync(work, { recursive: true, force: true });
     await f.close();
   }
-}, 20000);
+});
 
 it("unrelated package activates despite invalid code-intelligence configuration", async () => {
   const f = await fixture({ invalidCodeConfig: true });
@@ -946,7 +945,7 @@ it("unrelated package activates despite invalid code-intelligence configuration"
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 it("disable reports unresolved process cleanup instead of clean disabled status", async () => {
   const f = await fixture();
@@ -979,7 +978,7 @@ it("disable reports unresolved process cleanup instead of clean disabled status"
     stopping.mockRestore();
     await f.close();
   }
-}, 20000);
+});
 
 it("disabling during delegate waits for the admitted child before switching", async () => {
   const f = await fixture({ block: true });
@@ -1019,7 +1018,7 @@ it("disabling during delegate waits for the admitted child before switching", as
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 it("packed core omits subagents code and package dependencies", () => {
   const entries: string[] = [];
@@ -1070,7 +1069,7 @@ it("one call runs several children through a pool bounded by the active limit", 
   } finally {
     await f.close();
   }
-}, 30000);
+});
 
 it("Stop cancels every child of a parallel call and starts no more", async () => {
   const f = await fixture({
@@ -1095,7 +1094,7 @@ it("Stop cancels every child of a parallel call and starts no more", async () =>
   } finally {
     await f.close();
   }
-}, 30000);
+});
 
 it("an isolated child needs a git workspace and works in its own worktree there", async () => {
   const plain = await fixture({
@@ -1126,7 +1125,7 @@ it("an isolated child needs a git workspace and works in its own worktree there"
   } finally {
     await repo.close();
   }
-}, 30000);
+});
 
 it("applying a child that does not exist is a plain tool error and the session goes on", async () => {
   const f = await fixture({
@@ -1147,7 +1146,7 @@ it("applying a child that does not exist is a plain tool error and the session g
   } finally {
     await f.close();
   }
-}, 20000);
+});
 
 const detachedDelegation = {
   delegation: "balanced",
@@ -1213,4 +1212,4 @@ it("closing the runtime stops a running detached worker and records how it ended
     process.off("unhandledRejection", collectRejection);
     await f.close();
   }
-}, 30000);
+});

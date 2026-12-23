@@ -343,4 +343,4 @@ it("installed request transforms shape the sent request and run the transformed 
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 30_000);
+});

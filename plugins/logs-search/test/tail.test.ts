@@ -15,7 +15,7 @@ const file = {
 
 it("a tail is a host job: it returns the matching first lines, reports new ones, and ends when stopped", async () => {
   const box = project();
-  const found = app(box, file);
+  const found = app(box, { ...file, followPreviewSeconds: 30 });
   const result = await found.call("logs.tail", { source: "app", query: "refused" });
   expect(result).toMatchObject({ status: "following", job: "c1", type: "tail" });
   expect(result.text.split("\n").filter(Boolean)).toHaveLength(3);
@@ -46,6 +46,7 @@ it("a tail is a host job: it returns the matching first lines, reports new ones,
 it("a tail hides secrets and filters by level; docker follows with the engine's own follow flag", async () => {
   const box = project({ "logs/s.log": "ERROR token=abc123 leaked\nINFO ok\n" });
   const found = app(box, {
+    followPreviewSeconds: 30,
     sources: [
       { name: "s", kind: "file", target: "logs/s.log" },
       { name: "api", kind: "docker", target: "api-1" },

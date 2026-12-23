@@ -287,4 +287,4 @@ it("installs, stays closed until the user approves a host in /ssh, then the mode
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 60000);
+});

@@ -70,7 +70,7 @@ it("owned stdio negotiates and calls a real MCP peer before draining cleanup", a
       detachedDescendants: "not_certified",
     });
   }
-}, 5000);
+});
 
 it("owned stdio retains a complete final frame after peer exit", async () => {
   const frame = {
@@ -106,7 +106,7 @@ it("owned stdio retains a complete final frame after peer exit", async () => {
     transport.close();
     await transport.completed;
   }
-}, 5000);
+});
 
 it("owned stdio refuses nonprotocol output and completes owned cleanup", async () => {
   const transport = openMcpStdioTransport({
@@ -136,4 +136,4 @@ it("owned stdio refuses nonprotocol output and completes owned cleanup", async (
     transport.close();
     await transport.completed;
   }
-}, 5000);
+});

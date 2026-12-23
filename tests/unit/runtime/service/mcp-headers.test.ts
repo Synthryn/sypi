@@ -107,4 +107,4 @@ it("a remote MCP server's header values stay in the vault, and follow the declar
     await application.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 30000);
+});

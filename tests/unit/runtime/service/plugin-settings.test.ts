@@ -146,4 +146,4 @@ it("trusted package settings preserve guarded drafts profile isolation and saved
     await application?.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 15000);
+});

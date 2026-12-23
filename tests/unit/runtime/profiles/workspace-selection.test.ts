@@ -94,4 +94,4 @@ it("reopens the last valid profile per workspace and visibly falls back without 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-}, 20_000);
+});

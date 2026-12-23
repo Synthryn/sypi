@@ -78,7 +78,7 @@ test("a restarted runtime sweeps a crashed child's worktrees and offers the unse
     await runtime.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 const childWork = {
   worktreeBase: "",
@@ -139,7 +139,7 @@ test("the first policy naming a copies folder sweeps it at start", async () => {
   } finally {
     await run.close();
   }
-}, 20_000);
+});
 
 test("a later policy naming another copies folder does not sweep it mid-session", async () => {
   const run = await withAbandonedCopy();
@@ -151,7 +151,7 @@ test("a later policy naming another copies folder does not sweep it mid-session"
   } finally {
     await run.close();
   }
-}, 20_000);
+});
 
 test("a crashed child's worktree of another folder is offered once a window opens in that folder", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-leftover-"));
@@ -201,4 +201,4 @@ test("a crashed child's worktree of another folder is offered once a window open
     await runtime.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 20_000);
+});

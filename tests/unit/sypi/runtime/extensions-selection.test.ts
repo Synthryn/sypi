@@ -133,7 +133,7 @@ it("a session keeps sending after a package is installed or removed through the 
   expect(await send()).toEqual({ ok: true });
   expect(await source.remove("clock")).toEqual({ ok: true });
   expect(await send()).toEqual({ ok: true });
-}, 60000);
+});
 
 it("a send after a package changed behind the client's back reads the selection again and goes", async () => {
   const { plugins, send, archive } = await world();
@@ -143,4 +143,4 @@ it("a send after a package changed behind the client's back reads the selection 
   const reviewed = await plugins.reviewPlugin(archive, sha256);
   await plugins.approvePlugin(reviewed.reviewId);
   expect(await send()).toEqual({ ok: true });
-}, 60000);
+});

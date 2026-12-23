@@ -603,7 +603,7 @@ it("revoking an active command grant preserves partial receipts and prevents rep
       rmSync(temporary, { recursive: true, force: true });
     }
   }
-}, 30_000);
+});
 
 it("admitted command modes bind decisions and execution", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-execution-"));
@@ -1345,7 +1345,7 @@ it("admitted command modes bind decisions and execution", async () => {
       }
     }
   }
-}, 30_000);
+});
 
 it("revoking a grant stops a queued command, and changed argv is never covered", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-consent-"));

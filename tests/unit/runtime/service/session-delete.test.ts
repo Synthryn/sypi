@@ -52,4 +52,4 @@ it("deletes a saved session over the wire but refuses the open one", async () =>
   } finally {
     await f.close();
   }
-}, 20000);
+});

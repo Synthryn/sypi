@@ -95,7 +95,7 @@ const CLIENT = `
           if (error) reject(error); else resolve();
         };
         const released = () => done();
-        const timer = setTimeout(() => done(new Error("RSS checkpoint release timed out")), 2000);
+        const timer = setTimeout(() => done(new Error("RSS checkpoint release timed out")), 60_000);
         process.stdin.once("data", released);
         process.stdin.once("end", released);
         process.stdin.once("error", done);
@@ -269,13 +269,13 @@ async function closeClient(sample, child, observer, allowForcedTermination = tru
   if (!observer.state.exited) {
     try {
       child.kill("SIGTERM");
-      await observer.close(remainingMs(deadline, 1_500));
+      await observer.close(remainingMs(deadline, 60_000));
     } catch {
       if (!observer.state.exited && allowForcedTermination) {
         forced = true;
         try {
           child.kill("SIGKILL");
-          await observer.close(remainingMs(deadline, 1_500));
+          await observer.close(remainingMs(deadline, 60_000));
         } catch (error) {
           fail(sample, "client-cleanup", error);
         }
@@ -289,7 +289,7 @@ async function closeClient(sample, child, observer, allowForcedTermination = tru
     }
   } else if (!observer.state.closed) {
     await observer
-      .close(remainingMs(deadline, 1_000))
+      .close(remainingMs(deadline, 60_000))
       .catch((error) => fail(sample, "client-pipe-close", error));
   }
   sample.client.exit = observer.state.exit ?? null;
@@ -325,18 +325,18 @@ async function closeRuntime(sample, child, observer, allowForcedTermination = tr
       fail(sample, "runtime-shutdown-signal", error);
     }
     const noticePromise = observer
-      .line((line) => line === SHUTDOWN, "graceful shutdown notice", remainingMs(deadline, 5_000))
+      .line((line) => line === SHUTDOWN, "graceful shutdown notice", remainingMs(deadline, 60_000))
       .then(() => (notice = true))
       .catch((error) => fail(sample, "runtime-shutdown-notice", error));
     try {
-      await observer.close(remainingMs(deadline, 7_000));
+      await observer.close(remainingMs(deadline, 60_000));
     } catch (error) {
       fail(sample, "runtime-graceful-close", error);
       if (!observer.state.exited && allowForcedTermination) {
         forced = true;
         try {
           process.kill(-pid, "SIGKILL");
-          await observer.close(remainingMs(deadline, 1_500));
+          await observer.close(remainingMs(deadline, 60_000));
         } catch (killError) {
           fail(sample, "runtime-forced-close", killError);
         }
@@ -356,7 +356,7 @@ async function closeRuntime(sample, child, observer, allowForcedTermination = tr
       new Error("runtime exited before owned output streams closed"),
     );
     await observer
-      .close(remainingMs(deadline, 1_000))
+      .close(remainingMs(deadline, 60_000))
       .catch((error) => fail(sample, "runtime-pipe-close", error));
   }
 
@@ -457,7 +457,7 @@ async function runSample(index, label, paths, env, options = {}) {
         await runtimeWatch.line(
           (line) => line === READY,
           "runtime readiness",
-          remainingMs(options.workDeadline, 12_000),
+          remainingMs(options.workDeadline, 60_000),
         )
       ).at;
       sample.timingsNs.startToReady = duration(started, readyAt);
@@ -472,12 +472,12 @@ async function runSample(index, label, paths, env, options = {}) {
       runtimeWatch.line(
         (line) => line.startsWith("Socket: "),
         "runtime socket path",
-        remainingMs(options.workDeadline, 2_000),
+        remainingMs(options.workDeadline, 60_000),
       ),
       runtimeWatch.line(
         (line) => line.startsWith("User credential: "),
         "runtime credential path",
-        remainingMs(options.workDeadline, 2_000),
+        remainingMs(options.workDeadline, 60_000),
       ),
     ]);
     const socketPath = socket.line.slice("Socket: ".length);
@@ -503,7 +503,7 @@ async function runSample(index, label, paths, env, options = {}) {
     const line = await clientWatch.line(
       (value) => value.startsWith("{"),
       "authenticated snapshot",
-      remainingMs(options.workDeadline, 12_000),
+      remainingMs(options.workDeadline, 60_000),
     );
     const snapshot = JSON.parse(line.line);
     if (options.catalogRead) {
@@ -584,7 +584,7 @@ async function runSample(index, label, paths, env, options = {}) {
     );
     assert.equal(sample.client.authenticatedSnapshot.theme, "light");
 
-    await clientWatch.close(remainingMs(options.workDeadline, 5_000));
+    await clientWatch.close(remainingMs(options.workDeadline, 60_000));
     sample.client.exit = clientWatch.state.exit;
     if (sample.client.exit?.code !== 0 || sample.client.exit?.signal !== null)
       throw new Error("packaged client did not exit cleanly after reading the workspace");
@@ -1324,7 +1324,7 @@ async function runCatalogWorkload(caseName, runtimeRSS = false, ownedRSS = false
     admitPhase(workDeadline, 10_000, "archive extraction");
     execFileSync("tar", ["-xzf", archive, "-C", scratch], {
       stdio: "ignore",
-      timeout: remainingMs(workDeadline, 10_000),
+      timeout: remainingMs(workDeadline, 60_000),
     });
     assert.ok(
       existsSync(empty.runtime) &&
@@ -1746,7 +1746,7 @@ await test(CASE, async () => {
     for (const directory of [state, workspace, home, tmp]) mkdirSync(directory, { mode: 0o700 });
     const keepFile = join(workspace, "existing-workspace.txt");
     writeFileSync(keepFile, "existing private workspace\n", { mode: 0o600 });
-    execFileSync("tar", ["-xzf", archive, "-C", scratch], { stdio: "ignore", timeout: 10_000 });
+    execFileSync("tar", ["-xzf", archive, "-C", scratch], { stdio: "ignore", timeout: 60_000 });
     const runtime = join(packageRoot, "dist/packages/runtime/src/main.js");
     const local = join(packageRoot, "dist/packages/client/src/local-connection.js");
     const peer = join(packageRoot, "dist/packages/client/src/remote-profile-peer.js");

@@ -17,5 +17,5 @@ describe("sypi --acp updates", () => {
     await e.call("session/prompt", { sessionId, prompt: words("hello") });
     expect(e.text()).toBe("answer 1");
     expect(await e.close()).toBe(0);
-  }, 60_000);
+  });
 });

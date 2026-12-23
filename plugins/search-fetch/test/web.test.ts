@@ -514,7 +514,7 @@ it("installed web tools enforce per-tool and destination consent, round trip, an
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 20000);
+});
 it("unconfigured search and unknown fetch options refuse before host effects", async () => {
   const requests: string[] = [];
   const request = (async (method: string) => {

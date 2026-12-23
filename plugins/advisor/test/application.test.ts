@@ -47,7 +47,7 @@ it("the model consults the advisor with a bounded, redacted summary; the per-tur
   } finally {
     await app.close();
   }
-}, 60000);
+});
 
 it("/advisor reports, switches auto mode, asks on demand and hands the advice to the main agent", async () => {
   const app = await advisorApp({
@@ -77,7 +77,7 @@ it("/advisor reports, switches auto mode, asks on demand and hands the advice to
   } finally {
     await app.close();
   }
-}, 60000);
+});
 
 it("auto mode holds a risky change until the advisor was consulted, then lets it proceed", async () => {
   const script: Script = (raw, body) => {
@@ -119,4 +119,4 @@ it("auto mode holds a risky change until the advisor was consulted, then lets it
   } finally {
     await app.close();
   }
-}, 60000);
+});

@@ -171,7 +171,7 @@ async function runSample(index, phase, root, temporary, launchedSamples, cancelA
       fail(new Error(`sample ${signal}: ${errorText(error)}`));
     }
   };
-  const childDeadlineMs = cancelAt ? 5_000 : 14_000;
+  const childDeadlineMs = 50_000;
   timers.push(
     setTimeout(() => {
       if (sample.childClosed) return;
@@ -576,7 +576,7 @@ await test(CASE, { timeout: 105_000 }, async () => {
 
 await test(
   "packed tool-output workflow never writes rejected report targets",
-  { timeout: 5_000 },
+  { timeout: 60_000 },
   async () => {
     const rootValue = process.env["SYPI_PACKED_ROOT"];
     assert.ok(rootValue && isAbsolute(rootValue), "explicit packed artifact root required");

@@ -140,4 +140,4 @@ it("rule files reach the preview and the next request, follow the setting, and a
     await application?.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 10_000);
+});

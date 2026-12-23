@@ -113,5 +113,4 @@ it.each([
     const second = await launch(root);
     expect(await second.models.current()).toBe(chosen.model);
   },
-  60_000,
 );

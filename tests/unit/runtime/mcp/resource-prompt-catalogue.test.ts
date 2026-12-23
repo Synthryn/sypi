@@ -549,7 +549,7 @@ it("one MCP actor preserves tool bindings while resource and prompt generations 
   } finally {
     catalogue.disable();
   }
-}, 6000);
+});
 
 it("a context-only legacy MCP server never needs synthetic tool capability", async () => {
   const transport = new FramedTransport();
@@ -591,7 +591,7 @@ it("a context-only legacy MCP server never needs synthetic tool capability", asy
   } finally {
     catalogue.disable();
   }
-}, 6000);
+});
 
 it("legacy resource subscriptions invalidate generations and retire on disable", async () => {
   const transport = new FramedTransport();
@@ -647,4 +647,4 @@ it("legacy resource subscriptions invalidate generations and retire on disable",
   } finally {
     catalogue.disable();
   }
-}, 6000);
+});

@@ -311,7 +311,6 @@ it.each(["none", "policy", "persistent"] as const)(
       rmSync(temporary, { recursive: true, force: true });
     }
   },
-  20_000,
 );
 it("command mode persistence remains bound to the requested profile during a switch", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-command-mode-owner-"));
@@ -2497,7 +2496,7 @@ it("selected Skills retain admitted bytes and live file authority", async () => 
     await journal.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("live Skill settings govern future admissions without rewriting captured work", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-live-skill-settings-"));
@@ -2839,7 +2838,7 @@ it("live Skill settings govern future admissions without rewriting captured work
     await closeRuntimeApplication(applicationB);
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it.each(["responses", "messages", "generate-content"] as const)(
   "admitted %s requests publish only transient reported usage",
@@ -3148,7 +3147,6 @@ it.each(["responses", "messages", "generate-content"] as const)(
       rmSync(temporary, { recursive: true, force: true });
     }
   },
-  15_000,
 );
 
 it("private runtime rejects an invalid provider before creating any state", async () => {
@@ -3204,7 +3202,7 @@ it("private runtime rejects an invalid provider before creating any state", asyn
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
-}, 15_000);
+});
 
 function capturedFileToolResult(
   requests: readonly CapturedRequest[],
@@ -3762,7 +3760,7 @@ it("private file grant revocation is user-owned and isolates admitted work", asy
     await closeRuntimeApplication(otherApplication);
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 it("deleting an active profile preserves fallback stopped text after late settlement", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-delete-active-display-"));
@@ -3965,7 +3963,7 @@ it("deleting an active profile preserves fallback stopped text after late settle
     await application?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it.each(["responses", "messages", "generate-content"] as const)(
   "targeted Stop halts native %s turns and preserves completed effects",
@@ -4570,7 +4568,6 @@ it.each(["responses", "messages", "generate-content"] as const)(
       rmSync(temporary, { recursive: true, force: true });
     }
   },
-  20_000,
 );
 
 it("private detach policy preserves work ownership across user reconnect", async () => {
@@ -4977,7 +4974,7 @@ it("private profile copies and save conflicts survive runtime reopen", async () 
     await closeRuntime(reopenedClient, undefined, undefined, reopenedApplication);
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("an attached client with no edits follows a profile saved by a second client", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-follow-"));
@@ -5020,7 +5017,7 @@ it("an attached client with no edits follows a profile saved by a second client"
     await closeRuntime(client, secondClient, undefined, application);
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("profile rename drafts preserve identity and concurrent edits", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-rename-"));
@@ -5201,7 +5198,7 @@ it("profile rename drafts preserve identity and concurrent edits", async () => {
     await closeRuntimeApplication(reopenedApplication);
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("optional appearance settings remain user owned and save explicitly", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-appearance-settings-"));
@@ -5469,7 +5466,7 @@ it("optional appearance settings remain user owned and save explicitly", async (
     await closeRuntimeApplication(reopenedApplication);
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("instructions draft mutations remain bound to the user", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-instructions-"));
@@ -5902,7 +5899,7 @@ it("configured auth inheritance preserves binding authority and section isolatio
     await closeRuntime(reopenedClient, undefined, reopenedNotifications, reopenedApplication);
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("plugin configuration source controls preserve opaque values and identity", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-plugin-inheritance-"));
@@ -6219,7 +6216,7 @@ it("plugin configuration source controls preserve opaque values and identity", a
     await closeRuntime(reopenedClient, undefined, undefined, reopenedApplication);
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("next message destination matches configured admission without hidden requests", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-next-destination-"));
@@ -6427,7 +6424,7 @@ it("next message destination matches configured admission without hidden request
     await closeRuntimeApplication(application);
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("private profile binding selection preserves admitted requests and saved choices", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-profile-provider-selection-"));
@@ -6859,7 +6856,7 @@ it("private profile binding selection preserves admitted requests and saved choi
     await closeRuntimeApplication(reopenedApplication);
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("private Google and Chat bindings continue plaintext history without replay or fallback", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-google-chat-history-"));
@@ -7002,7 +6999,7 @@ it("private Google and Chat bindings continue plaintext history without replay o
     await closeRuntimeApplication(application);
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("private runtime names an unbound model and a rejected key instead of a generic failure", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-actionable-failure-"));
@@ -7123,7 +7120,7 @@ it("private runtime names an unbound model and a rejected key instead of a gener
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 it("private runtime reopen surfaces interrupted work without replay or approval revival", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-interrupted-reopen-"));
@@ -7490,7 +7487,7 @@ it("private runtime reopen surfaces interrupted work without replay or approval 
   }
   // Fresh work adds enqueue/start records alongside admission, result, and terminal records.
   expect(finalJournalSequence).toBe((BigInt(seededLastSequence) + 5n).toString());
-}, 20_000);
+});
 function eventHistoryIdentity(value: unknown): EventHistoryIdentity {
   const fields = object(value);
   const runtimeId = fields["runtimeId"];
@@ -7868,7 +7865,7 @@ it("profile switches preserve admitted work and approval targets", async () => {
     journalSpy.mockRestore();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 15_000);
+});
 
 it("two clients submit in committed order without overlapping foreground turns", async () => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-queue-"));
@@ -8004,4 +8001,4 @@ it("two clients submit in committed order without overlapping foreground turns",
     await closeRuntimeApplication(application);
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 15_000);
+});

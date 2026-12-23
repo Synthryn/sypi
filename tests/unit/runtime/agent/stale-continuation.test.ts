@@ -629,4 +629,4 @@ it("native tool loops continue stale results without replaying completed sibling
       retainedContent: "external update\n",
     });
   }
-}, 20_000);
+});

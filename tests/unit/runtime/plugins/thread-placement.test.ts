@@ -202,7 +202,7 @@ it("a throw, a rejection or an out-of-memory heap ends only that plugin's thread
   });
   await healthy.session.write(Buffer.from("alive\n"));
   expect(await healthy.line(/echo:(\w+)/)).toBe("alive");
-}, 20000);
+});
 
 const sleeper = `
   import { spawn } from "node:child_process";

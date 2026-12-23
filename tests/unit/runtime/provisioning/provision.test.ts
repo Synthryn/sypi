@@ -479,7 +479,7 @@ describe("script adapter", () => {
       await expect(provisioner.provision(p, approve(p))).rejects.toThrow(pattern);
     }
     expect(readdirSync(root)).toEqual([]);
-  }, 30_000);
+  });
 });
 
 describe("plan validation and disclosure", () => {

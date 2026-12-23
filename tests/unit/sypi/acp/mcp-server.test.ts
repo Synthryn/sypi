@@ -42,7 +42,7 @@ it("a held command approval does not hold up the session/new reply", async () =>
     await eventually(() => expect(e.text()).toContain("you refused its command"));
     await e.close();
   });
-}, 30_000);
+});
 
 it("a server that fails to attach after the reply becomes a notice in the session", async () => {
   await withMode("remote", async (config, root) => {
@@ -56,7 +56,7 @@ it("a server that fails to attach after the reply becomes a notice in the sessio
     await eventually(() => expect(e.text()).toContain('MCP server "dead" was not connected'));
     await e.close();
   });
-}, 30_000);
+});
 
 it("two session/new calls back to back both get their editor servers attached", async () => {
   const fixture = await httpRevisionFixture("2024-11-05");
@@ -86,7 +86,7 @@ it("two session/new calls back to back both get their editor servers attached", 
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a fresh connection that session/loads the session the window shows gets its servers attached", async () => {
   await withMode("remote", async (config, root) => {
@@ -110,4 +110,4 @@ it("a fresh connection that session/loads the session the window shows gets its 
     await second.close();
     await first.close();
   });
-}, 30_000);
+});

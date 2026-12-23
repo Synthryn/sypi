@@ -153,7 +153,7 @@ describe("snapshot refs", () => {
     } finally {
       await r.session.close();
     }
-  }, 30000);
+  });
 });
 
 describe("console", () => {
@@ -194,7 +194,7 @@ describe("console", () => {
     } finally {
       await small.session.close();
     }
-  }, 30000);
+  });
 });
 
 describe("attaching to the person's browser", () => {
@@ -249,7 +249,7 @@ describe("attaching to the person's browser", () => {
       await r.session.close();
       child.kill();
     }
-  }, 30000);
+  });
   it("does nothing when the person declines the attach", async () => {
     const { child, probe, r } = await attachRig();
     try {
@@ -260,7 +260,7 @@ describe("attaching to the person's browser", () => {
       await r.session.close();
       child.kill();
     }
-  }, 30000);
+  });
 });
 
 describe("allowedHosts", () => {
@@ -300,7 +300,7 @@ describe("allowedHosts", () => {
     } finally {
       await both.session.close();
     }
-  }, 60000);
+  });
   it("never skips the address check: a listed host that resolves inside the machine or LAN is refused", async () => {
     for (const host of ["rebound", "meta", "lan", "mapped"]) {
       const name = `${host}.example.test:4101`;
@@ -324,7 +324,7 @@ describe("allowedHosts", () => {
     } finally {
       await ok.session.close();
     }
-  }, 60000);
+  });
   it("refuses entries that are addresses or localhost, and accepts host names", () => {
     for (const bad of [
       "127.0.0.1:9222",
@@ -387,7 +387,7 @@ describe("file uploads", () => {
     } finally {
       await denied.session.close();
     }
-  }, 30000);
+  });
 });
 
 describe("JavaScript dialogs", () => {
@@ -421,7 +421,7 @@ describe("JavaScript dialogs", () => {
     } finally {
       await r.session.close();
     }
-  }, 30000);
+  });
 });
 
 describe("frames and drag", () => {
@@ -466,7 +466,7 @@ describe("frames and drag", () => {
     } finally {
       await r.session.close();
     }
-  }, 30000);
+  });
 });
 
 describe("downloads, viewport, screenshots, freezing and the window mode", () => {
@@ -492,7 +492,7 @@ describe("downloads, viewport, screenshots, freezing and the window mode", () =>
     } finally {
       await allowed.session.close();
     }
-  }, 30000);
+  });
   it("emulates a phone viewport, validates sizes and resets to the desktop size", async () => {
     const r = rig();
     try {
@@ -526,7 +526,7 @@ describe("downloads, viewport, screenshots, freezing and the window mode", () =>
     } finally {
       await r.session.close();
     }
-  }, 30000);
+  });
   it("also saves screenshots to screenshotDir, and refuses a relative folder outside the workspace", async () => {
     const dir = join(root, "shots");
     const r = rig({ screenshotDir: dir });
@@ -544,7 +544,7 @@ describe("downloads, viewport, screenshots, freezing and the window mode", () =>
     } finally {
       await escape.session.close();
     }
-  }, 30000);
+  });
   it("freezes tabs on request and wakes them on the next call", async () => {
     const r = rig();
     try {
@@ -558,7 +558,7 @@ describe("downloads, viewport, screenshots, freezing and the window mode", () =>
     } finally {
       await r.session.close();
     }
-  }, 30000);
+  });
   it("/browser toggles visible and headless, and rejects other words", async () => {
     const r = rig();
     try {

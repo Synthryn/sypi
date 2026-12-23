@@ -61,7 +61,7 @@ it("a session's servers are the tools of that session's runs in its own folder o
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a server whose tool declaration echoes its own header value does not connect", async () => {
   const secret = "s3cret-header-value";
@@ -91,7 +91,7 @@ it("a server whose tool declaration echoes its own header value does not connect
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a session's servers are never saved to the profile", async () => {
   const fixture = await httpRevisionFixture("2025-11-25");
@@ -109,7 +109,7 @@ it("a session's servers are never saved to the profile", async () => {
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a session's servers are gone after detach and after the connection that attached them ends", async () => {
   const fixture = await httpRevisionFixture("2024-11-05");
@@ -130,7 +130,7 @@ it("a session's servers are gone after detach and after the connection that atta
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a failed server is reported by name and the others still connect", async () => {
   const fixture = await httpRevisionFixture("2025-11-25");
@@ -155,7 +155,7 @@ it("a failed server is reported by name and the others still connect", async () 
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("calling a session server's tool still asks for consent each call", async () => {
   const fixture = await httpRevisionFixture("2025-11-25");
@@ -180,7 +180,7 @@ it("calling a session server's tool still asks for consent each call", async () 
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("an approved stdio server starts in the session's folder under that folder's command approval", async () => {
   await withFolders(async ({ folders, window, commandAsked }) => {
@@ -207,7 +207,7 @@ it("an approved stdio server starts in the session's folder under that folder's 
     await expect(attached).resolves.toEqual({ connected: ["local"], failed: [] });
     await b.rpc("client.acp.mcp.detach", { sessionId: sessionOf(b) });
   });
-}, 60_000);
+});
 
 it("a stdio server the editor's person did not approve is refused before any command is asked", async () => {
   await withFolders(async ({ folders, window }) => {
@@ -221,7 +221,7 @@ it("a stdio server the editor's person did not approve is refused before any com
     expect(result["connected"]).toEqual([]);
     expect(JSON.stringify(result["failed"])).toContain("stdio");
   });
-}, 30_000);
+});
 
 it("a command allowed for one ACP session is asked again for another session's server", async () => {
   await withFolders(async ({ folders, window, commandAsked }) => {
@@ -264,4 +264,4 @@ it("a command allowed for one ACP session is asked again for another session's s
     await first.rpc("client.acp.mcp.detach", { sessionId: one });
     await second.rpc("client.acp.mcp.detach", { sessionId: two });
   });
-}, 60_000);
+});

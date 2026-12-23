@@ -59,7 +59,7 @@ it("an empty census listing cannot certify a live group empty or skip the final 
     groupEmpty: null,
     signalSent: "SIGKILL",
   });
-}, 8_000);
+});
 
 it("a census that lists nothing at first is retried and a later real listing certifies the group empty", async () => {
   census.empty = 2;
@@ -80,4 +80,4 @@ it("a census that lists nothing at first is retried and a later real listing cer
   expect(unconsumed).toBe(0);
   expect(result.status).toBe("exited");
   expect(result.cleanup).toMatchObject({ status: "complete", groupEmpty: true });
-}, 8_000);
+});

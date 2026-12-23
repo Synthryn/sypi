@@ -126,7 +126,7 @@ it("sends the configured headers and refuses a reply that echoes a secret", asyn
         maxReceivedFrames: 16,
         maxReceivedBytes: 100_000,
         maxActiveRequests: 2,
-        maxLifetimeMs: 10_000,
+        maxLifetimeMs: 60_000,
       },
     });
     await transport.send(encodeRpcRequest("ping", "1"));

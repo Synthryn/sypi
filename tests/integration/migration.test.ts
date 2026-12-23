@@ -257,4 +257,4 @@ it("an independent import supports a provider-backed coding task while subscript
     await application?.close().catch(() => undefined);
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 30_000);
+});

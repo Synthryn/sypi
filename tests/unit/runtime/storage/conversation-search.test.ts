@@ -156,7 +156,7 @@ it("saved message search pages authoritative text across recorded identities", a
     await journal.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 20_000);
+});
 
 it("saved message search cursors bind scope query purpose and reader", async () => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-message-search-cursors-"));

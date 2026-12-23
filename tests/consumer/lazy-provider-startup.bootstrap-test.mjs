@@ -227,7 +227,7 @@ async function submitObservedTurn({
   }
 }
 
-void test(CASE_NAME, { timeout: 20_000 }, async (t) => {
+void test(CASE_NAME, { timeout: 60_000 }, async (t) => {
   assert.equal(process.version, "v22.23.2", "use the prepared Node 22.23.2 runtime");
   assert.ok(existsSync(join(DIST, "packages/runtime/src/main.js")), "build the candidate first");
 
@@ -705,7 +705,7 @@ void test("interactive client import does not load headless startup or history m
   `,
       join(DIST, "apps/sypi/src/main.js"),
     ],
-    { cwd: ROOT, timeout: 15_000, encoding: "utf8" },
+    { cwd: ROOT, timeout: 60_000, encoding: "utf8" },
   );
   assert.equal(refused.status, 2, refused.stderr);
   assert.match(refused.stderr, /unknown flag "--refused-option"/u);

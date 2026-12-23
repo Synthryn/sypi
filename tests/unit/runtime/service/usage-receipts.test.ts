@@ -473,7 +473,6 @@ it.each([
       rmSync(temporary, { recursive: true, force: true });
     }
   },
-  20_000,
 );
 
 it("saved usage and history reopen across client instances of the same user", async () => {
@@ -664,4 +663,4 @@ it("saved usage and history reopen across client instances of the same user", as
     await application?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 15_000);
+});

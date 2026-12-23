@@ -752,7 +752,7 @@ it("trusted profile Enable and install approval persist independently across pro
       }
     });
   }, true);
-}, 15000);
+});
 
 it("project Enable retains the originating profile across an overlapping switch", async () => {
   await managedFixture(async ({ artifactPath, sha256, workspace }) => {
@@ -1076,7 +1076,7 @@ it("profile refresh retains pending parent tools and child bindings while retiri
     true,
     true,
   );
-}, 15000);
+});
 
 it("production admission retains frozen tools while another profile enables before queue transfer", async () => {
   await managedFixture(
@@ -1387,7 +1387,7 @@ it("production admission retains frozen tools while another profile enables befo
     false,
     true,
   );
-}, 15000);
+});
 it.each(["drain", "cancel"] as const)(
   "public client controls a draining non-concurrent update (%s)",
   async (mode) => {
@@ -1541,5 +1541,4 @@ it.each(["drain", "cancel"] as const)(
       },
     );
   },
-  15000,
 );

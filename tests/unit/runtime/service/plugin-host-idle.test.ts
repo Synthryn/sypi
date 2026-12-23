@@ -47,7 +47,7 @@ it("an idle host parks without a crash, and two concurrent uses wake it once", a
     expect(hosts).toHaveLength(before);
     expect(hosts.filter((host) => host.isParked)).toHaveLength(hosts.length - 1);
   });
-}, 60000);
+});
 
 /** Ends the idle window of every host once it has nothing else to do. */
 async function idleChecks(hosts: ProcessPluginHost[]) {
@@ -69,7 +69,7 @@ it("a host never parks while the service holds it, nor when the setting is 0", a
     await idleChecks(hosts);
     expect(hosts.some(asleep)).toBe(false);
   });
-}, 60000);
+});
 
 it("a quiet host still parks after a real idle window, liveness pings included", async () => {
   await withIdleHosts({ minutes: () => 1 }, async ({ hosts, allParked }) => {
@@ -102,7 +102,7 @@ it("a quiet host still parks after a real idle window, liveness pings included",
       bytes: 0,
     });
   });
-}, 60000);
+});
 
 it("a park attempt while a woken plugin registers does nothing", async () => {
   await withIdleHosts({ minutes: () => 1 }, async ({ hosts }) => {
@@ -132,7 +132,7 @@ it("a park attempt while a woken plugin registers does nothing", async () => {
     // The idle timer may park the host again afterwards; only that attempt must not have stopped it.
     expect(stopped).toBe(false);
   });
-}, 60000);
+});
 
 it("a park attempt while a call is being delivered does nothing", async () => {
   await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime }) => {
@@ -152,7 +152,7 @@ it("a park attempt while a call is being delivered does nothing", async () => {
     expect(attempted).toBeGreaterThan(0);
     expect(stopped).toBe(false);
   });
-}, 60000);
+});
 
 it("a park right after a woken plugin describes leaves nothing behind", async () => {
   await withIdleHosts({ minutes: () => 1 }, async ({ hosts }) => {
@@ -170,7 +170,7 @@ it("a park right after a woken plugin describes leaves nothing behind", async ()
     await park([host]);
     expect(host.isParked).toBe(true);
   });
-}, 60000);
+});
 
 it("a woken plugin that describes other contributions than were reviewed fails to wake", async () => {
   await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime }) => {
@@ -186,7 +186,7 @@ it("a woken plugin that describes other contributions than were reviewed fails t
       /plugin managed could not be woken: its contributions changed since they were reviewed/,
     );
   });
-}, 60000);
+});
 
 it("a failed wake is an error naming the plugin", async () => {
   await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime }) => {
@@ -199,7 +199,7 @@ it("a failed wake is an error naming the plugin", async () => {
       /plugin managed could not be woken: spawn refused/,
     );
   });
-}, 60000);
+});
 
 /** A runtime freeze (sleep, SIGSTOP) as the host sees it: the monotonic clock jumps while nothing runs. */
 async function withFrozenClock(
@@ -269,7 +269,7 @@ it("a healthy host survives a runtime freeze that outlasts its ping deadline", a
     expect(live.core.failed).toBeFalsy();
     expect(wakes.count()).toBe(0);
   });
-}, 60000);
+});
 
 it("a dead host is still failed once its ping deadline passes in awake time", async () => {
   await withFrozenClock(async ({ host, skip }) => {
@@ -285,7 +285,7 @@ it("a dead host is still failed once its ping deadline passes in awake time", as
     }
     expect(live.core.failed).toBeTruthy();
   });
-}, 60000);
+});
 
 it("without a freeze, an unanswered ping still fails the host at its deadline", async () => {
   await withFrozenClock(async ({ host, skip }) => {
@@ -302,7 +302,7 @@ it("without a freeze, an unanswered ping still fails the host at its deadline", 
     idle(host).tick();
     expect(live.core.failed).toBeTruthy();
   });
-}, 60000);
+});
 
 it("a parked host woken after a long gap serves its first call", async () => {
   await withFrozenClock(async ({ runtime, skip, launches, hosts }) => {
@@ -313,7 +313,7 @@ it("a parked host woken after a long gap serves its first call", async () => {
     expect(wakes.count()).toBe(1);
     expect(hosts.every((host) => !internals(host).live.core.failed)).toBe(true);
   });
-}, 60000);
+});
 
 it("a sleep does not count toward the idle stop, and awake time still ends the window", async () => {
   await withFrozenClock(async ({ host, skip, setMinutes }) => {
@@ -335,4 +335,4 @@ it("a sleep does not count toward the idle stop, and awake time still ends the w
     awake(2);
     expect(asleep(host)).toBe(true);
   });
-}, 60000);
+});

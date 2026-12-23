@@ -153,5 +153,5 @@ describe("a tool approval waiting in a session another window shows", () => {
     expect(await watching.control.approve(approval?.id ?? "", "once")).toEqual({ ok: true });
     await eventually(() => expect(texts(asking)).toContain("All done."));
     await eventually(() => expect(pending(elsewhere)).toEqual([]));
-  }, 30_000);
+  });
 });

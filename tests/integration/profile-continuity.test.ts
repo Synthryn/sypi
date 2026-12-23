@@ -233,4 +233,4 @@ it("keeps old work on its recorded profile and admits the next selection while i
       }
     }
   }
-}, 15_000);
+});

@@ -42,7 +42,7 @@ describe.each(Object.entries(failures))("a run that fails with %s", (_name, { fe
     expect(runtime.bodies).not.toHaveLength(0);
     expect(`${streams.out}${streams.err}`).not.toContain(KEY);
     expect(streams.out.includes("[redacted]")).toBe(shown);
-  }, 30_000);
+  });
 
   it("keeps the key out of ndjson", async () => {
     const runtime = await start({ apiKey: KEY, fetcher });
@@ -55,7 +55,7 @@ describe.each(Object.entries(failures))("a run that fails with %s", (_name, { fe
     expect(runtime.bodies).not.toHaveLength(0);
     expect(JSON.stringify(session.events)).not.toContain(KEY);
     expect(JSON.stringify(session.events).includes("[redacted]")).toBe(shown);
-  }, 30_000);
+  });
 
   it("keeps the key out of acp", async () => {
     const runtime = await start({ apiKey: KEY, fetcher });
@@ -74,7 +74,7 @@ describe.each(Object.entries(failures))("a run that fails with %s", (_name, { fe
     await e.close();
     expect(runtime.bodies).not.toHaveLength(0);
     expect(`${answer}${JSON.stringify(e.updates)}${e.stderr.join("")}`).not.toContain(KEY);
-  }, 30_000);
+  });
 });
 
 afterEach(() => void vi.unstubAllGlobals());
@@ -110,4 +110,4 @@ it("lists signed-in accounts for sign-out without their key", async () => {
       "provider",
     ]);
   expect(JSON.stringify(listed)).not.toContain(KEY);
-}, 30_000);
+});

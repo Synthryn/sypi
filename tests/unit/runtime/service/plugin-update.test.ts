@@ -503,7 +503,7 @@ it("unrelated enablement retains a non-concurrent executable and its lifetime wr
       observations.mockRestore();
     }
   });
-}, 15000);
+});
 
 it("a retained writer withdrawn during readiness cannot start an unfenced replacement", async () => {
   await managedFixture(async ({ management, runtime, profiles, replacement }) => {
@@ -1184,7 +1184,6 @@ it.each([
       started.mockRestore();
     }
   },
-  15000,
 );
 it("same-digest reapproval cannot cancel work admitted afterward", async () => {
   await managedFixture(async ({ management, runtime, profiles, artifactPath, sha256 }) => {

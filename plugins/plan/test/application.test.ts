@@ -537,7 +537,6 @@ it.each(["allow-once", "always-workspace"] as const)(
       rmSync(root, { recursive: true, force: true });
     }
   },
-  20000,
 );
 
 it("packed core excludes the optional plan package", () => {

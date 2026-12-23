@@ -218,7 +218,7 @@ it("trusted profile transfer persists copies without activating bindings", async
     await application?.close();
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 15_000);
+});
 
 function findProfilesDirectory(directory: string): string | undefined {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {

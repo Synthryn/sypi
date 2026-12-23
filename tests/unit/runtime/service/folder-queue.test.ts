@@ -82,7 +82,7 @@ it("one folder's single controller leaves another folder first come, first serve
     Object.assign(a.opened, await a.rpc("client.runtime.open"));
     await expect(a.run("attach: from a")).resolves.toBe("completed");
   });
-}, 30_000);
+});
 
 function fromFolderA(pushed: unknown): boolean {
   return JSON.stringify(pushed).includes("attach: queued in a");
@@ -130,7 +130,7 @@ it("a window sees only its folder's messages, finished ones too, and approvals",
     expect(inSnapshots.length).toBeGreaterThan(0);
     expect([...queues, ...inSnapshots].filter(fromFolderA)).toEqual([]);
   });
-}, 30_000);
+});
 
 it("another folder's queued message reads as unknown to remove or resume, and stays queued", async () => {
   await withFolders(async (f) => {
@@ -156,7 +156,7 @@ it("another folder's queued message reads as unknown to remove or resume, and st
       expect((await rows(a)).get("attach: queued in a")).toMatchObject({ state: "completed" }),
     );
   });
-}, 30_000);
+});
 
 it("continuing lifts only the window's folder's holds, and a held folder can be continued from a new window", async () => {
   await withFolders(async (f) => {
@@ -187,7 +187,7 @@ it("continuing lifts only the window's folder's holds, and a held folder can be 
     );
     expect(await held(again)).toEqual([]);
   });
-}, 30_000);
+});
 
 it("a turn whose outcome is unknown holds its session until its own folder continues it", async () => {
   await withFolders(async (f) => {
@@ -212,7 +212,7 @@ it("a turn whose outcome is unknown holds its session until its own folder conti
     expect(transcript.at(-1)).toMatchObject({ title: "session cannot continue" });
     expect(await held(a)).toEqual([]);
   });
-}, 30_000);
+});
 
 it("a selection taken in one folder is stale in another", async () => {
   await withFolders(async ({ folders, window }) => {
@@ -230,4 +230,4 @@ it("a selection taken in one folder is stale in another", async () => {
     expect(stale).toEqual(await submit("never-offered"));
     expect(stale["status"]).not.toBe("admitted");
   });
-}, 30_000);
+});

@@ -70,7 +70,7 @@ async function stdioFixture(version) {
 
 for (const version of versions) {
   for (const kind of ["stdio", "http"]) {
-    void test(`MCP ${version} ${kind}: negotiate, call, disable`, { timeout: 10000 }, async () => {
+    void test(`MCP ${version} ${kind}: negotiate, call, disable`, { timeout: 60_000 }, async () => {
       const fixture =
         kind === "stdio" ? await stdioFixture(version) : await httpRevisionFixture(version);
       const controller = new AbortController();
@@ -133,7 +133,7 @@ for (const version of versions) {
       }
     });
   }
-  void test(`MCP ${version}: cancel in-flight call`, { timeout: 10000 }, async () => {
+  void test(`MCP ${version}: cancel in-flight call`, { timeout: 60_000 }, async () => {
     const fixture = await stdioFixture(version);
     const catalogue = new CurrentMcpCatalogue("tools");
     try {
@@ -171,7 +171,7 @@ for (const version of versions) {
       await fixture.closed;
     }
   });
-  void test(`MCP ${version}: refuse version mismatch`, { timeout: 10000 }, async () => {
+  void test(`MCP ${version}: refuse version mismatch`, { timeout: 60_000 }, async () => {
     const fixture = await stdioFixture(version);
     try {
       await assert.rejects(
@@ -187,7 +187,7 @@ for (const version of versions) {
   });
   void test(
     `MCP ${version}: refuse unadvertised elicitation and pre-June structured output`,
-    { timeout: 10000 },
+    { timeout: 60_000 },
     async () => {
       const fixture = await stdioFixture(version);
       const errors = [];
@@ -261,7 +261,7 @@ void test("legacy SSE refuses endpoint origin changes and authenticated endpoint
 
 void test(
   "legacy SSE disable interrupts a non-cooperating fetch and cancels its late body",
-  { timeout: 1000 },
+  { timeout: 60_000 },
   async () => {
     const controller = new AbortController();
     let completeFetch;

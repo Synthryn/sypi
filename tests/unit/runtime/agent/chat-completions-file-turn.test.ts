@@ -5469,7 +5469,7 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
     await journal?.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 type ChatMcpPrivacyMode =
   | "permit"

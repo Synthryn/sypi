@@ -935,7 +935,7 @@ it.each(["permit", "arguments", "identity", "revocation", "schema"] as const)(
             maxReceivedFrames: 128,
             maxReceivedBytes: 400_000,
             maxActiveRequests: 1,
-            maxLifetimeMs: 10_000,
+            maxLifetimeMs: 60_000,
           },
           fetch: async (_endpoint, init) => {
             if (typeof init.body !== "string") throw new Error("missing MCP request body");

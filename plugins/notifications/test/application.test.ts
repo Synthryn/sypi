@@ -291,4 +291,4 @@ it("installed notifications consent to a host destination, dedup real approval p
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 20000);
+});

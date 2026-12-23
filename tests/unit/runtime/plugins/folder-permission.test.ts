@@ -125,7 +125,7 @@ it("asks once however often the plugin is looked at while its question is open",
     expect(folders.awaits(v1, a, "profile")).toBe(false);
     expect(asked).toHaveLength(1);
   });
-}, 30000);
+});
 
 it("a question closed unanswered stores nothing and the next look asks again, once", async () => {
   await keptToA(async ({ gate: folders, asked, grantsInB, keep }) => {
@@ -145,7 +145,7 @@ it("a question closed unanswered stores nothing and the next look asks again, on
     expect(await grantsInB()).toEqual([]);
     expect(asked).toHaveLength(2);
   });
-}, 30000);
+});
 
 it("a refusal is tied to the plugin version: another version kept to A asks B afresh", async () => {
   await keptToA(async ({ gate: folders, asked, keep }) => {
@@ -165,7 +165,7 @@ it("a refusal is tied to the plugin version: another version kept to A asks B af
     expect(folders.awaits(v2, b, "profile")).toBe(true);
     expect(asked.map(({ request }) => request.digest)).toEqual([v1.sha256, v2.sha256]);
   });
-}, 30000);
+});
 
 it("an allow whose every-folder grant is revoked later lets the plugin start without asking again", async () => {
   await keptToA(async ({ gate: folders, asked, grantsInB, revokeInB, keep }) => {
@@ -181,4 +181,4 @@ it("an allow whose every-folder grant is revoked later lets the plugin start wit
     expect(folders.status(v1, b, "profile")).toBeUndefined();
     expect(asked).toHaveLength(1);
   });
-}, 30000);
+});

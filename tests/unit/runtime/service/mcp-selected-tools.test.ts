@@ -149,458 +149,447 @@ it.each([
   { mode: "reflection", calls: 1, requests: 1, outcome: "completed", terminal: "failed" },
   { mode: "stop", calls: 1, requests: 2, outcome: "completed", terminal: "stopped" },
   { mode: "detach", calls: 1, requests: 2, outcome: "completed", terminal: undefined },
-] as const)(
-  "private application forwards admission-bound MCP tools: $mode",
-  async (expected) => {
-    const previousHome = process.env["HOME"];
-    const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-mcp-"));
-    const home = join(temporary, "home");
-    mkdirSync(home, { mode: 0o700 });
-    process.env["HOME"] = home;
-    try {
-      const { mode } = expected;
-      const stateDirectory = join(temporary, mode);
-      const workspaceDirectory = join(stateDirectory, "workspace");
-      mkdirSync(workspaceDirectory, { recursive: true, mode: 0o700 });
-      let current = true;
-      let calls = 0;
-      const methods: string[] = [];
-      const invocations: { method: string; params: unknown }[] = [];
-      const secret = "synthetic-private-mcp-provider-secret";
-      const generation =
-        mode === "none"
-          ? undefined
-          : await prepareModernHttpGeneration({
-              protocolVersion: "2026-07-28",
-              endpoint: "http://127.0.0.1:43123/mcp",
-              clientInfo: { name: "SyPi", version: "test" },
-              signal: new AbortController().signal,
-              isCurrentAuthority: () => current,
-              limits: {
-                maxResponseBytes: 1_000_000,
-                maxSseEventBytes: 1_000_000,
-                maxSseLineBytes: 500_000,
-                maxQueuedFrames: 16,
-                maxQueuedBytes: 2_000_000,
-                maxReceivedFrames: 128,
-                maxReceivedBytes: 2_000_000,
-                maxActiveRequests: 8,
-                maxLifetimeMs: 60 * 60_000,
-              },
-              fetch: async (_endpoint, init) => {
-                if (typeof init.body !== "string") throw new Error("missing MCP request");
-                const request = parseRpcEnvelope(new TextEncoder().encode(init.body));
-                if (request.kind !== "request") throw new Error("unexpected MCP frame");
-                methods.push(request.method);
-                let value: ControlObject;
-                if (request.method === "server/discover")
-                  value = {
-                    resultType: "complete",
-                    supportedVersions: ["2026-07-28"],
-                    capabilities: { tools: {} },
-                  };
-                else if (request.method === "tools/list")
-                  value = {
-                    resultType: "complete",
-                    tools: [{ name: "lookup", inputSchema: { type: "object" } }],
-                  };
-                else {
-                  invocations.push({ method: request.method, params: request.params });
-                  calls++;
-                  value = {
-                    resultType: "complete",
-                    content: [
-                      {
-                        type: "text",
-                        text: mode === "reflection" ? secret : "known private lookup result",
-                      },
-                    ],
-                  };
-                }
-                return new Response(
-                  JSON.stringify({ jsonrpc: "2.0", id: request.id, result: value }),
-                  { headers: { "content-type": "application/json" } },
-                );
-              },
-            });
-      const catalogue =
-        generation &&
-        new ModernToolCatalogue(generation, {
-          source: "selected-server",
-          context: "workspace",
-          account: "synthetic",
-          version: "1",
-          generation: "captured-generation",
-          serverIdentity: "endpoint-43123-config-1-account-synthetic",
-          enabled: true,
-          signal: new AbortController().signal,
-          isCurrentAuthority: () => current,
-        });
-      const requests: string[] = [];
-      const notices: ControlObject[] = [];
-      let selected: SelectionContext | undefined;
-      const contexts: SelectionContext[] = [];
-      const authorityInputs: {
-        execution: SelectionContext["execution"];
-        scope: SelectionContext["scope"];
-      }[] = [];
-      let selections = 0;
-      const { promise: continuation, resolve: continued } = deferred<void>();
-      const { promise: gate, resolve: release } = deferred<void>();
-      const { promise: terminalNotice, resolve: terminal } = deferred<ControlObject>();
-      const approvalReplies: Promise<ControlObject>[] = [];
-      let application: PrivateRuntimeApplication | undefined;
-      let client: PrivateLocalConnection | undefined;
-      let control: PrivateLocalConnection | undefined;
-      let unsubscribe: (() => void) | undefined;
-      let restoreSavedView: (() => void) | undefined;
-      const { promise: persisted, resolve: saved } = deferred<void>();
-      const options: PrivateRuntimeApplicationOptions = {
-        stateDirectory,
-        workspaceDirectory,
-        provider: {
-          kind: "responses",
-          label: "Synthetic",
-          credentialReference: "synthetic-credential",
-          modelReference: "synthetic-model",
-          selection: { accountId: "synthetic-account", apiKey: secret, model: "synthetic-model" },
-          fetcher: async (_input, init) => {
-            if (typeof init?.body !== "string") throw new Error("missing provider request");
-            requests.push(init.body);
-            expect(init.body).not.toContain(secret);
-            if (requests.length === 1) {
-              if (mode === "revoked") current = false;
-              return providerResponse(mode !== "none");
-            }
-            expect(requests.length).toBe(2);
-            continued();
-            if (mode === "stop" || mode === "detach") {
-              const signal = init.signal;
-              if (!signal) throw new Error("missing owner cancellation signal");
-              if (mode === "stop") {
-                const { promise: aborted, resolve: onAbort } = deferred<void>();
-                if (signal.aborted) onAbort();
-                else signal.addEventListener("abort", () => onAbort(), { once: true });
-                await Promise.race([gate, aborted]);
-                if (signal.aborted) throw new Error("provider stopped by original owner");
-              }
-              await gate;
-            }
-            return providerResponse(false);
-          },
-        },
-        ...(mode === "none"
-          ? {}
-          : {
-              selectMcpTools: (context: SelectionContext) => {
-                selections++;
-                selected = context;
-                contexts.push(context);
-                const entry = catalogue?.entries?.[0];
-                if (!catalogue || !entry) throw new Error("missing captured tool");
-                return [
-                  {
-                    alias: "selected_lookup",
-                    catalogue,
-                    entry: mode === "foreign" ? { ...entry } : entry,
-                    execution:
-                      mode === "stale"
-                        ? { ...context.execution, configRevision: "stale" }
-                        : context.execution,
-                    authorizeInvocation: (input) => {
-                      authorityInputs.push({ execution: input.execution, scope: input.scope });
-                      return mode !== "no-authority";
+] as const)("private application forwards admission-bound MCP tools: $mode", async (expected) => {
+  const previousHome = process.env["HOME"];
+  const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-mcp-"));
+  const home = join(temporary, "home");
+  mkdirSync(home, { mode: 0o700 });
+  process.env["HOME"] = home;
+  try {
+    const { mode } = expected;
+    const stateDirectory = join(temporary, mode);
+    const workspaceDirectory = join(stateDirectory, "workspace");
+    mkdirSync(workspaceDirectory, { recursive: true, mode: 0o700 });
+    let current = true;
+    let calls = 0;
+    const methods: string[] = [];
+    const invocations: { method: string; params: unknown }[] = [];
+    const secret = "synthetic-private-mcp-provider-secret";
+    const generation =
+      mode === "none"
+        ? undefined
+        : await prepareModernHttpGeneration({
+            protocolVersion: "2026-07-28",
+            endpoint: "http://127.0.0.1:43123/mcp",
+            clientInfo: { name: "SyPi", version: "test" },
+            signal: new AbortController().signal,
+            isCurrentAuthority: () => current,
+            limits: {
+              maxResponseBytes: 1_000_000,
+              maxSseEventBytes: 1_000_000,
+              maxSseLineBytes: 500_000,
+              maxQueuedFrames: 16,
+              maxQueuedBytes: 2_000_000,
+              maxReceivedFrames: 128,
+              maxReceivedBytes: 2_000_000,
+              maxActiveRequests: 8,
+              maxLifetimeMs: 60 * 60_000,
+            },
+            fetch: async (_endpoint, init) => {
+              if (typeof init.body !== "string") throw new Error("missing MCP request");
+              const request = parseRpcEnvelope(new TextEncoder().encode(init.body));
+              if (request.kind !== "request") throw new Error("unexpected MCP frame");
+              methods.push(request.method);
+              let value: ControlObject;
+              if (request.method === "server/discover")
+                value = {
+                  resultType: "complete",
+                  supportedVersions: ["2026-07-28"],
+                  capabilities: { tools: {} },
+                };
+              else if (request.method === "tools/list")
+                value = {
+                  resultType: "complete",
+                  tools: [{ name: "lookup", inputSchema: { type: "object" } }],
+                };
+              else {
+                invocations.push({ method: request.method, params: request.params });
+                calls++;
+                value = {
+                  resultType: "complete",
+                  content: [
+                    {
+                      type: "text",
+                      text: mode === "reflection" ? secret : "known private lookup result",
                     },
+                  ],
+                };
+              }
+              return new Response(
+                JSON.stringify({ jsonrpc: "2.0", id: request.id, result: value }),
+                { headers: { "content-type": "application/json" } },
+              );
+            },
+          });
+    const catalogue =
+      generation &&
+      new ModernToolCatalogue(generation, {
+        source: "selected-server",
+        context: "workspace",
+        account: "synthetic",
+        version: "1",
+        generation: "captured-generation",
+        serverIdentity: "endpoint-43123-config-1-account-synthetic",
+        enabled: true,
+        signal: new AbortController().signal,
+        isCurrentAuthority: () => current,
+      });
+    const requests: string[] = [];
+    const notices: ControlObject[] = [];
+    let selected: SelectionContext | undefined;
+    const contexts: SelectionContext[] = [];
+    const authorityInputs: {
+      execution: SelectionContext["execution"];
+      scope: SelectionContext["scope"];
+    }[] = [];
+    let selections = 0;
+    const { promise: continuation, resolve: continued } = deferred<void>();
+    const { promise: gate, resolve: release } = deferred<void>();
+    const { promise: terminalNotice, resolve: terminal } = deferred<ControlObject>();
+    const approvalReplies: Promise<ControlObject>[] = [];
+    let application: PrivateRuntimeApplication | undefined;
+    let client: PrivateLocalConnection | undefined;
+    let control: PrivateLocalConnection | undefined;
+    let unsubscribe: (() => void) | undefined;
+    let restoreSavedView: (() => void) | undefined;
+    const { promise: persisted, resolve: saved } = deferred<void>();
+    const options: PrivateRuntimeApplicationOptions = {
+      stateDirectory,
+      workspaceDirectory,
+      provider: {
+        kind: "responses",
+        label: "Synthetic",
+        credentialReference: "synthetic-credential",
+        modelReference: "synthetic-model",
+        selection: { accountId: "synthetic-account", apiKey: secret, model: "synthetic-model" },
+        fetcher: async (_input, init) => {
+          if (typeof init?.body !== "string") throw new Error("missing provider request");
+          requests.push(init.body);
+          expect(init.body).not.toContain(secret);
+          if (requests.length === 1) {
+            if (mode === "revoked") current = false;
+            return providerResponse(mode !== "none");
+          }
+          expect(requests.length).toBe(2);
+          continued();
+          if (mode === "stop" || mode === "detach") {
+            const signal = init.signal;
+            if (!signal) throw new Error("missing owner cancellation signal");
+            if (mode === "stop") {
+              const { promise: aborted, resolve: onAbort } = deferred<void>();
+              if (signal.aborted) onAbort();
+              else signal.addEventListener("abort", () => onAbort(), { once: true });
+              await Promise.race([gate, aborted]);
+              if (signal.aborted) throw new Error("provider stopped by original owner");
+            }
+            await gate;
+          }
+          return providerResponse(false);
+        },
+      },
+      ...(mode === "none"
+        ? {}
+        : {
+            selectMcpTools: (context: SelectionContext) => {
+              selections++;
+              selected = context;
+              contexts.push(context);
+              const entry = catalogue?.entries?.[0];
+              if (!catalogue || !entry) throw new Error("missing captured tool");
+              return [
+                {
+                  alias: "selected_lookup",
+                  catalogue,
+                  entry: mode === "foreign" ? { ...entry } : entry,
+                  execution:
+                    mode === "stale"
+                      ? { ...context.execution, configRevision: "stale" }
+                      : context.execution,
+                  authorizeInvocation: (input) => {
+                    authorityInputs.push({ execution: input.execution, scope: input.scope });
+                    return mode !== "no-authority";
                   },
-                ];
-              },
-            }),
-      };
-      try {
-        const starting = startPrivateRuntimeApplication(options);
-        Reflect.set(options, "selectMcpTools", () => {
-          throw new Error("mutated constructor selector ran");
-        });
-        application = await starting;
-        client = await connectPrivateLocalService({
-          socketPath: application.socketPath,
-          credentialPath: application.credentialPaths.user,
-          clientInstanceId: "mcp-client",
-        });
-        control = await connectPrivateLocalService({
-          socketPath: application.socketPath,
-          credentialPath: application.credentialPaths.user,
-        });
-        unsubscribe = client.onFrame((frame) => {
-          const envelope = parseRpcEnvelope(frame);
-          if (envelope.kind !== "notification") return;
-          const params = object(envelope.params);
-          notices.push(params);
-          if (envelope.method === "runtime.mcp.approval.pending" && control) {
-            approvalReplies.push(
-              control
-                .sendFrame(
-                  encodeRpcRequest("client.mcp.approval.decide", `consent-${mode}`, {
-                    approval: params,
-                    decision: "allow-once",
-                  }),
-                )
-                .then(result),
-            );
-          }
-          if (envelope.method === "runtime.session.terminal") terminal(params);
-        });
-        const opened = result(
-          await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
-        );
-        const viewExecution = execution(opened);
-        const submissionId = `private-mcp-${mode}`;
-        const params = {
-          sequenceId: submissionId,
-          selectionRevision: object(opened)["selectionRevision"],
-          payload: { text: "Use the selected lookup." },
-        };
-        for (const extra of [{ selectMcpTools: [] }, { options: { selectMcpTools: [] } }]) {
-          const refused = parseRpcEnvelope(
-            await client.sendFrame(
-              encodeRpcRequest("client.session.submit", `malicious-${Object.keys(extra)[0]}`, {
-                ...params,
-                ...extra,
-              }),
-            ),
+                },
+              ];
+            },
+          }),
+    };
+    try {
+      const starting = startPrivateRuntimeApplication(options);
+      Reflect.set(options, "selectMcpTools", () => {
+        throw new Error("mutated constructor selector ran");
+      });
+      application = await starting;
+      client = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+        clientInstanceId: "mcp-client",
+      });
+      control = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.user,
+      });
+      unsubscribe = client.onFrame((frame) => {
+        const envelope = parseRpcEnvelope(frame);
+        if (envelope.kind !== "notification") return;
+        const params = object(envelope.params);
+        notices.push(params);
+        if (envelope.method === "runtime.mcp.approval.pending" && control) {
+          approvalReplies.push(
+            control
+              .sendFrame(
+                encodeRpcRequest("client.mcp.approval.decide", `consent-${mode}`, {
+                  approval: params,
+                  decision: "allow-once",
+                }),
+              )
+              .then(result),
           );
-          expect(refused).toMatchObject({ kind: "response", error: expect.any(Object) });
         }
-        expect(selections).toBe(0);
-        expect(requests).toEqual([]);
-        const modelClient = await connectPrivateLocalService({
-          socketPath: application.socketPath,
-          credentialPath: application.credentialPaths.model,
-        });
-        try {
-          expect(
-            parseRpcEnvelope(
-              await modelClient.sendFrame(
-                encodeRpcRequest("client.session.submit", "untrusted-submit", params),
-              ),
-            ),
-          ).toMatchObject({ kind: "response", error: { code: -32001 } });
-        } finally {
-          await modelClient.close();
-        }
-        expect(selections).toBe(0);
-        expect(requests).toEqual([]);
-        if (mode === "detach") {
-          const save: unknown = Object.getOwnPropertyDescriptor(
-            SessionViewStore.prototype,
-            "saveSessionView",
-          )?.value;
-          if (typeof save !== "function")
-            throw new Error("missing session view persistence method");
-          const observer = vi
-            .spyOn(SessionViewStore.prototype, "saveSessionView")
-            .mockImplementation(function (this: SessionViewStore, input) {
-              const outcome: unknown = Reflect.apply(save, this, [input]);
-              if (outcome !== "saved" && outcome !== "conflict")
-                throw new Error("unexpected session view persistence outcome");
-              if (input.submissionId === submissionId && outcome === "saved") saved();
-              return outcome;
-            });
-          restoreSavedView = () => observer.mockRestore();
-        }
-        const surviving = control;
-        const submitted = client.sendFrame(
-          encodeRpcRequest("client.session.submit", "submit", params),
+        if (envelope.method === "runtime.session.terminal") terminal(params);
+      });
+      const opened = result(
+        await client.sendFrame(encodeRpcRequest("client.runtime.open", "open", {})),
+      );
+      const viewExecution = execution(opened);
+      const submissionId = `private-mcp-${mode}`;
+      const params = {
+        sequenceId: submissionId,
+        selectionRevision: object(opened)["selectionRevision"],
+        payload: { text: "Use the selected lookup." },
+      };
+      for (const extra of [{ selectMcpTools: [] }, { options: { selectMcpTools: [] } }]) {
+        const refused = parseRpcEnvelope(
+          await client.sendFrame(
+            encodeRpcRequest("client.session.submit", `malicious-${Object.keys(extra)[0]}`, {
+              ...params,
+              ...extra,
+            }),
+          ),
         );
-        // Keep a disconnect rejection observed while the controlled continuation is held.
-        void submitted.catch(() => undefined);
-        let stopAcknowledgment: ControlObject | undefined;
-        let submissionAcknowledgment: ControlObject | undefined;
-        let observedTerminal: ControlObject | undefined;
-        let replayAcknowledgment: ControlObject | undefined;
-        if (mode === "stop" || mode === "detach") {
-          await continuation;
-          if (!selected) throw new Error("missing admitted Stop identity");
-          if (mode === "stop") {
-            const target = {
-              identity: { ...selected.scope.identity },
-              submissionId,
-              execution: { ...selected.execution },
-            };
-            stopAcknowledgment = result(
-              await control.sendFrame(encodeRpcRequest("client.session.stop", "stop", target)),
-            );
-          } else {
-            submissionAcknowledgment = result(await submitted);
-            await client.close();
-            release();
-          }
-        }
-        if (mode === "detach") {
-          await persisted;
+        expect(refused).toMatchObject({ kind: "response", error: expect.any(Object) });
+      }
+      expect(selections).toBe(0);
+      expect(requests).toEqual([]);
+      const modelClient = await connectPrivateLocalService({
+        socketPath: application.socketPath,
+        credentialPath: application.credentialPaths.model,
+      });
+      try {
+        expect(
+          parseRpcEnvelope(
+            await modelClient.sendFrame(
+              encodeRpcRequest("client.session.submit", "untrusted-submit", params),
+            ),
+          ),
+        ).toMatchObject({ kind: "response", error: { code: -32001 } });
+      } finally {
+        await modelClient.close();
+      }
+      expect(selections).toBe(0);
+      expect(requests).toEqual([]);
+      if (mode === "detach") {
+        const save: unknown = Object.getOwnPropertyDescriptor(
+          SessionViewStore.prototype,
+          "saveSessionView",
+        )?.value;
+        if (typeof save !== "function") throw new Error("missing session view persistence method");
+        const observer = vi
+          .spyOn(SessionViewStore.prototype, "saveSessionView")
+          .mockImplementation(function (this: SessionViewStore, input) {
+            const outcome: unknown = Reflect.apply(save, this, [input]);
+            if (outcome !== "saved" && outcome !== "conflict")
+              throw new Error("unexpected session view persistence outcome");
+            if (input.submissionId === submissionId && outcome === "saved") saved();
+            return outcome;
+          });
+        restoreSavedView = () => observer.mockRestore();
+      }
+      const surviving = control;
+      const submitted = client.sendFrame(
+        encodeRpcRequest("client.session.submit", "submit", params),
+      );
+      // Keep a disconnect rejection observed while the controlled continuation is held.
+      void submitted.catch(() => undefined);
+      let stopAcknowledgment: ControlObject | undefined;
+      let submissionAcknowledgment: ControlObject | undefined;
+      let observedTerminal: ControlObject | undefined;
+      let replayAcknowledgment: ControlObject | undefined;
+      if (mode === "stop" || mode === "detach") {
+        await continuation;
+        if (!selected) throw new Error("missing admitted Stop identity");
+        if (mode === "stop") {
+          const target = {
+            identity: { ...selected.scope.identity },
+            submissionId,
+            execution: { ...selected.execution },
+          };
+          stopAcknowledgment = result(
+            await control.sendFrame(encodeRpcRequest("client.session.stop", "stop", target)),
+          );
         } else {
           submissionAcknowledgment = result(await submitted);
-          observedTerminal = await terminalNotice;
-          const replaySnapshot = result(
-            await client.sendFrame(encodeRpcRequest("client.runtime.open", "replay-open", {})),
-          );
-          replayAcknowledgment = result(
-            await client.sendFrame(
-              encodeRpcRequest("client.session.submit", "repeat", {
-                ...params,
-                selectionRevision: object(replaySnapshot)["selectionRevision"],
-              }),
-            ),
-          );
-        }
-        await Promise.all(approvalReplies);
-        expect(stopAcknowledgment?.["status"]).toBe(mode === "stop" ? "pending" : undefined);
-        // Queue admission acknowledges the durable enqueue before detached work settles.
-        expect(submissionAcknowledgment?.["status"]).toBe("admitted");
-        expect(observedTerminal?.["status"]).toBe(expected.terminal);
-        expect(replayAcknowledgment?.["status"]).toBe(mode === "detach" ? undefined : "admitted");
-        let survivingSnapshot: ControlObject = {};
-        let opens = 0;
-        // Saving precedes terminal publication, so a detached run is read until it shows done.
-        await eventually(async () => {
-          survivingSnapshot = result(
-            await surviving.sendFrame(
-              encodeRpcRequest("client.runtime.open", `surviving-open-${opens++}`, {}),
-            ),
-          );
-          if (mode !== "detach") return;
-          const frame = survivingSnapshot["frame"];
-          if (typeof frame !== "string") throw new Error("missing surviving session frame");
-          const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-          expect(object(projection["state"])["submissions"]).toContainEqual(
-            expect.objectContaining({ submissionId, terminal: "completed" }),
-          );
-        });
-        expect(JSON.stringify(survivingSnapshot)).not.toContain(secret);
-        let observedIdentity: unknown;
-        let observedSubmissions: unknown;
-        let observedTranscript: unknown;
-        if (mode === "reflection" || mode === "detach") {
-          if (!selected) throw new Error("missing original admitted identity");
-          const frame = survivingSnapshot["frame"];
-          if (typeof frame !== "string") throw new Error("missing surviving session frame");
-          const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
-          observedIdentity = projection["identity"];
-          observedSubmissions = object(projection["state"])["submissions"];
-          observedTranscript = survivingSnapshot["transcript"];
-        }
-        const inspectSaved = mode === "reflection" || mode === "detach";
-        const savedSubmission = expect.objectContaining({
-          submissionId,
-          execution: selected?.execution,
-          terminal: mode === "detach" ? "completed" : "failed",
-        });
-        expect(observedIdentity).toEqual(inspectSaved ? selected?.scope.identity : undefined);
-        expect(
-          Array.isArray(observedSubmissions)
-            ? observedSubmissions.filter((value) => object(value)["submissionId"] === submissionId)
-            : [],
-        ).toEqual(inspectSaved ? [savedSubmission] : []);
-        expect(
-          Array.isArray(observedTranscript)
-            ? observedTranscript.filter(
-                (value) => object(value)["id"] === `assistant-${submissionId}`,
-              )
-            : [],
-        ).toEqual(
-          inspectSaved
-            ? [
-                {
-                  id: `assistant-${submissionId}`,
-                  kind: "assistant",
-                  status: mode === "detach" ? "completed" : "failed",
-                  title: mode === "detach" ? "assistant" : "saved run status",
-                  content:
-                    mode === "detach"
-                      ? "Lookup handled."
-                      : "The reply was cut off, so what it did is not certain. Nothing was replayed; check the workspace, then send the message again to retry.",
-                },
-              ]
-            : [],
-        );
-        expect(selections).toBe(mode === "none" ? 0 : 1);
-        expect(calls).toBe(expected.calls);
-        expect(requests).toHaveLength(expected.requests);
-        expect(invocations).toEqual(
-          Array.from({ length: expected.calls }, () => ({
-            method: "tools/call",
-            params: expect.objectContaining({ name: "lookup", arguments: {} }),
-          })),
-        );
-        expect(methods).toEqual(
-          mode === "none"
-            ? []
-            : [
-                "server/discover",
-                "tools/list",
-                ...Array.from({ length: calls }, () => "tools/call"),
-              ],
-        );
-        expect(requests[0]?.includes("selected_lookup")).toBe(
-          mode !== "none" && mode !== "foreign",
-        );
-        expect(requests.at(1)?.includes("known private lookup result") ?? false).toBe(
-          ["permit", "stop", "detach"].includes(mode),
-        );
-        expect(JSON.stringify(notices)).not.toContain(secret);
-        expect(selected?.execution.runId).not.toBe(viewExecution["runId"]);
-        expect(contexts).toHaveLength(mode === "none" ? 0 : 1);
-        // test-lint-allow vacuous-universal: contexts.length is asserted above and is 0 when mode is none.
-        for (const context of contexts) {
-          expect(Object.keys(context).toSorted()).toEqual(["execution", "scope"]);
-          expect(Object.isFrozen(context)).toBe(true);
-          expect(Object.isFrozen(context.execution)).toBe(true);
-          expect(Object.isFrozen(context.scope)).toBe(true);
-          expect(Object.isFrozen(context.scope.identity)).toBe(true);
-          expect(JSON.stringify(context)).not.toContain(secret);
-          expect(context.scope.submissionId).toBe(submissionId);
-          expect(context.scope.clientId).toBe("mcp-client");
-          expect(context.execution.profileId).toBe(viewExecution["profileId"]);
-        }
-        // Every completed invocation is authorized once its result is projected.
-        expect(authorityInputs.length > 0 || expected.outcome !== "completed").toBe(true);
-        // test-lint-allow vacuous-universal: non-empty is asserted above for completed invocations; the other modes never reach authorization.
-        for (const input of authorityInputs) {
-          expect(input.execution).toEqual(selected?.execution);
-          expect(input.scope).toEqual(selected?.scope);
-        }
-        let receipt: Awaited<ReturnType<OpenJournal["readSubmission"]>> = undefined;
-        if (selected) {
-          const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
-          try {
-            receipt = await journal.readSubmission(selected.scope);
-          } finally {
-            await journal.close();
-          }
-        }
-        expect(receipt === undefined).toBe(mode === "none");
-        expect(receipt?.effects.find((effect) => effect.effectId === "lookup-call")?.outcome).toBe(
-          expected.outcome,
-        );
-      } finally {
-        restoreSavedView?.();
-        release();
-        unsubscribe?.();
-        await client?.close();
-        await control?.close();
-        if (application) {
-          await application.waitForActiveDispatches();
-          await application.close();
+          await client.close();
+          release();
         }
       }
+      if (mode === "detach") {
+        await persisted;
+      } else {
+        submissionAcknowledgment = result(await submitted);
+        observedTerminal = await terminalNotice;
+        const replaySnapshot = result(
+          await client.sendFrame(encodeRpcRequest("client.runtime.open", "replay-open", {})),
+        );
+        replayAcknowledgment = result(
+          await client.sendFrame(
+            encodeRpcRequest("client.session.submit", "repeat", {
+              ...params,
+              selectionRevision: object(replaySnapshot)["selectionRevision"],
+            }),
+          ),
+        );
+      }
+      await Promise.all(approvalReplies);
+      expect(stopAcknowledgment?.["status"]).toBe(mode === "stop" ? "pending" : undefined);
+      // Queue admission acknowledges the durable enqueue before detached work settles.
+      expect(submissionAcknowledgment?.["status"]).toBe("admitted");
+      expect(observedTerminal?.["status"]).toBe(expected.terminal);
+      expect(replayAcknowledgment?.["status"]).toBe(mode === "detach" ? undefined : "admitted");
+      let survivingSnapshot: ControlObject = {};
+      let opens = 0;
+      // Saving precedes terminal publication, so a detached run is read until it shows done.
+      await eventually(async () => {
+        survivingSnapshot = result(
+          await surviving.sendFrame(
+            encodeRpcRequest("client.runtime.open", `surviving-open-${opens++}`, {}),
+          ),
+        );
+        if (mode !== "detach") return;
+        const frame = survivingSnapshot["frame"];
+        if (typeof frame !== "string") throw new Error("missing surviving session frame");
+        const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
+        expect(object(projection["state"])["submissions"]).toContainEqual(
+          expect.objectContaining({ submissionId, terminal: "completed" }),
+        );
+      });
+      expect(JSON.stringify(survivingSnapshot)).not.toContain(secret);
+      let observedIdentity: unknown;
+      let observedSubmissions: unknown;
+      let observedTranscript: unknown;
+      if (mode === "reflection" || mode === "detach") {
+        if (!selected) throw new Error("missing original admitted identity");
+        const frame = survivingSnapshot["frame"];
+        if (typeof frame !== "string") throw new Error("missing surviving session frame");
+        const projection = object(parseControlFrame(new TextEncoder().encode(frame)).value);
+        observedIdentity = projection["identity"];
+        observedSubmissions = object(projection["state"])["submissions"];
+        observedTranscript = survivingSnapshot["transcript"];
+      }
+      const inspectSaved = mode === "reflection" || mode === "detach";
+      const savedSubmission = expect.objectContaining({
+        submissionId,
+        execution: selected?.execution,
+        terminal: mode === "detach" ? "completed" : "failed",
+      });
+      expect(observedIdentity).toEqual(inspectSaved ? selected?.scope.identity : undefined);
+      expect(
+        Array.isArray(observedSubmissions)
+          ? observedSubmissions.filter((value) => object(value)["submissionId"] === submissionId)
+          : [],
+      ).toEqual(inspectSaved ? [savedSubmission] : []);
+      expect(
+        Array.isArray(observedTranscript)
+          ? observedTranscript.filter(
+              (value) => object(value)["id"] === `assistant-${submissionId}`,
+            )
+          : [],
+      ).toEqual(
+        inspectSaved
+          ? [
+              {
+                id: `assistant-${submissionId}`,
+                kind: "assistant",
+                status: mode === "detach" ? "completed" : "failed",
+                title: mode === "detach" ? "assistant" : "saved run status",
+                content:
+                  mode === "detach"
+                    ? "Lookup handled."
+                    : "The reply was cut off, so what it did is not certain. Nothing was replayed; check the workspace, then send the message again to retry.",
+              },
+            ]
+          : [],
+      );
+      expect(selections).toBe(mode === "none" ? 0 : 1);
+      expect(calls).toBe(expected.calls);
+      expect(requests).toHaveLength(expected.requests);
+      expect(invocations).toEqual(
+        Array.from({ length: expected.calls }, () => ({
+          method: "tools/call",
+          params: expect.objectContaining({ name: "lookup", arguments: {} }),
+        })),
+      );
+      expect(methods).toEqual(
+        mode === "none"
+          ? []
+          : ["server/discover", "tools/list", ...Array.from({ length: calls }, () => "tools/call")],
+      );
+      expect(requests[0]?.includes("selected_lookup")).toBe(mode !== "none" && mode !== "foreign");
+      expect(requests.at(1)?.includes("known private lookup result") ?? false).toBe(
+        ["permit", "stop", "detach"].includes(mode),
+      );
+      expect(JSON.stringify(notices)).not.toContain(secret);
+      expect(selected?.execution.runId).not.toBe(viewExecution["runId"]);
+      expect(contexts).toHaveLength(mode === "none" ? 0 : 1);
+      // test-lint-allow vacuous-universal: contexts.length is asserted above and is 0 when mode is none.
+      for (const context of contexts) {
+        expect(Object.keys(context).toSorted()).toEqual(["execution", "scope"]);
+        expect(Object.isFrozen(context)).toBe(true);
+        expect(Object.isFrozen(context.execution)).toBe(true);
+        expect(Object.isFrozen(context.scope)).toBe(true);
+        expect(Object.isFrozen(context.scope.identity)).toBe(true);
+        expect(JSON.stringify(context)).not.toContain(secret);
+        expect(context.scope.submissionId).toBe(submissionId);
+        expect(context.scope.clientId).toBe("mcp-client");
+        expect(context.execution.profileId).toBe(viewExecution["profileId"]);
+      }
+      // Every completed invocation is authorized once its result is projected.
+      expect(authorityInputs.length > 0 || expected.outcome !== "completed").toBe(true);
+      // test-lint-allow vacuous-universal: non-empty is asserted above for completed invocations; the other modes never reach authorization.
+      for (const input of authorityInputs) {
+        expect(input.execution).toEqual(selected?.execution);
+        expect(input.scope).toEqual(selected?.scope);
+      }
+      let receipt: Awaited<ReturnType<OpenJournal["readSubmission"]>> = undefined;
+      if (selected) {
+        const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+        try {
+          receipt = await journal.readSubmission(selected.scope);
+        } finally {
+          await journal.close();
+        }
+      }
+      expect(receipt === undefined).toBe(mode === "none");
+      expect(receipt?.effects.find((effect) => effect.effectId === "lookup-call")?.outcome).toBe(
+        expected.outcome,
+      );
     } finally {
-      if (previousHome === undefined) delete process.env["HOME"];
-      else process.env["HOME"] = previousHome;
-      rmSync(temporary, { recursive: true, force: true });
+      restoreSavedView?.();
+      release();
+      unsubscribe?.();
+      await client?.close();
+      await control?.close();
+      if (application) {
+        await application.waitForActiveDispatches();
+        await application.close();
+      }
     }
-  },
-  20_000,
-);
+  } finally {
+    if (previousHome === undefined) delete process.env["HOME"];
+    else process.env["HOME"] = previousHome;
+    rmSync(temporary, { recursive: true, force: true });
+  }
+});
 
 it("selected MCP tool asks for original profile consent and persistent revoke blocks the next call", async () => {
   const previousHome = process.env["HOME"];
@@ -817,4 +806,4 @@ it("selected MCP tool asks for original profile consent and persistent revoke bl
     else process.env["HOME"] = previousHome;
     rmSync(root, { recursive: true, force: true });
   }
-}, 15_000);
+});

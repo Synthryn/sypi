@@ -30,4 +30,4 @@ it("installs a package left off without ever enabling it for the profile, and en
     false,
     true,
   );
-}, 30000);
+});

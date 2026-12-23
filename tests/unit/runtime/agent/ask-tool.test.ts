@@ -240,7 +240,7 @@ it("pauses the turn on a question and resumes with the answer as the tool result
       expect(tools.asks.answer(question.askId, { selected: ["pnpm"], text: "" })).toBe("unknown");
     },
   );
-}, 30_000);
+});
 
 it("refuses answers that do not fit the question and keeps waiting", async () => {
   await withRun(
@@ -258,7 +258,7 @@ it("refuses answers that do not fit the question and keeps waiting", async () =>
       });
     },
   );
-}, 30_000);
+});
 
 it("reports a skip as a skip", async () => {
   await withRun(
@@ -272,7 +272,7 @@ it("reports a skip as a skip", async () => {
       });
     },
   );
-}, 30_000);
+});
 
 it("answers with the recommended option when the question times out", async () => {
   await withRun(
@@ -291,7 +291,7 @@ it("answers with the recommended option when the question times out", async () =
     },
     [ask({ timeoutSeconds: 1 })],
   );
-}, 30_000);
+});
 
 it("uses the user's default timeout when the model gives none", async () => {
   await withRun(
@@ -302,7 +302,7 @@ it("uses the user's default timeout when the model gives none", async () => {
       expect(resultOf(await running)).toMatchObject({ value: { outcome: "timed-out" } });
     },
   );
-}, 30_000);
+});
 
 it("cancels the question when the run is stopped", async () => {
   await withRun(
@@ -320,7 +320,7 @@ it("cancels the question when the run is stopped", async () => {
       expect(tools.asks.answer(askId, null)).toBe("unknown");
     },
   );
-}, 30_000);
+});
 
 it("does not offer the tool when the user turned it off", async () => {
   await withRun(
@@ -332,7 +332,7 @@ it("does not offer the tool when the user turned it off", async () => {
     },
     [{ type: "text", text: "no question needed" }],
   );
-}, 30_000);
+});
 
 it("normalises what the model sends and refuses what cannot be asked", () => {
   const base = {

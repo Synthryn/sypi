@@ -76,4 +76,4 @@ it("a package's job reports reach the host between calls, a stop reaches the pac
     await host.completed;
     await rm(root, { recursive: true, force: true });
   }
-}, 8000);
+});

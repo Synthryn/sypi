@@ -309,7 +309,7 @@ it("MCP resource and prompt reads require distinct private-user consent and reta
     await f.close();
     await wire.close();
   }
-}, 8000);
+});
 
 it("MCP context cancellation and lost responses do not replay or retarget", async () => {
   let reads = 0;
@@ -409,4 +409,4 @@ it("MCP context cancellation and lost responses do not replay or retarget", asyn
     await f.close();
     await wire.close();
   }
-}, 8000);
+});

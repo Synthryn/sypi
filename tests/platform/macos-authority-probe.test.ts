@@ -90,7 +90,7 @@ it.skipIf(process.env["SYPI_MACOS_AUTHORITY_PROBE"] === undefined)(
 
     const result = spawnSync(executable, [], {
       encoding: "buffer",
-      timeout: 15_000,
+      timeout: 60_000,
       maxBuffer: 32 * 1024,
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],

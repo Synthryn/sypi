@@ -14,7 +14,7 @@ describe("sypi --print", () => {
     expect(streams.out).toBe("answer 1\n");
     expect(streams.err).toBe("");
     expect(runtime.bodies[0]).toContain("hello there");
-  }, 30_000);
+  });
 
   it("appends piped stdin to the prompt", async () => {
     const runtime = await start();
@@ -22,7 +22,7 @@ describe("sypi --print", () => {
     expect(await run(runtime, ["--print", "review this"], streams)).toBe(0);
     expect(runtime.bodies[0]).toContain("review this");
     expect(runtime.bodies[0]).toContain("+++ b/file");
-  }, 30_000);
+  });
 
   it("joins the prompt words and the piped text with one blank line", async () => {
     const runtime = await start();
@@ -33,13 +33,13 @@ describe("sypi --print", () => {
     const blank = await start();
     expect(await run(blank, ["--print", "fix", "it"], io("  \n"))).toBe(0);
     expect(blank.bodies[0]).toContain('"fix it"');
-  }, 30_000);
+  });
 
   it("takes the whole prompt from piped stdin when no words follow --print", async () => {
     const runtime = await start();
     expect(await run(runtime, ["--print"], io("fix it\n"))).toBe(0);
     expect(runtime.bodies[0]).toContain("fix it");
-  }, 30_000);
+  });
 
   it("fails with a usage reason when there is no prompt at all", async () => {
     const runtime = await start();
@@ -62,7 +62,7 @@ describe("sypi --print", () => {
       toolCalls: [],
     });
     expect(result["usage"]).toMatchObject({ requests: expect.any(Number) });
-  }, 30_000);
+  });
 
   it("never approves: a tool that needs approval fails the run and names the way to allow it", async () => {
     const runtime = await start();
@@ -73,7 +73,7 @@ describe("sypi --print", () => {
     expect(streams.out).not.toContain("All done.");
     // The run was stopped, so the model never saw a tool result.
     expect(runtime.bodies.some((body) => body.includes('"role":"tool"'))).toBe(false);
-  }, 30_000);
+  });
 
   it("lets a tool named with --allow run once", async () => {
     const runtime = await start();
@@ -89,7 +89,7 @@ describe("sypi --print", () => {
     const again = io();
     expect(await run(runtime, ["--print", "please run it"], again)).toBe(1);
     expect(again.err).toContain("approval needed");
-  }, 60_000);
+  });
 
   it("names every argument of the command it refuses to approve, however long", async () => {
     const name = `${"long-name-".repeat(10)}end.txt`;
@@ -100,7 +100,7 @@ describe("sypi --print", () => {
     const streams = io();
     expect(await run(runtime, ["--print", "please run it"], streams)).toBe(1);
     expect(streams.err).toContain(name);
-  }, 60_000);
+  });
 
   it("lets --allow read list the workspace root, then runs the command --allow command gave", async () => {
     const steps = [
@@ -125,7 +125,7 @@ describe("sypi --print", () => {
       "command:done",
     ]);
     expect(existsSync(join(runtime.workspace, "listed.txt"))).toBe(true);
-  }, 60_000);
+  });
 
   it("refuses a critical command even under --allow command, and names why", async () => {
     const shapes: readonly (readonly [string, string])[] = [
@@ -169,7 +169,7 @@ describe("sypi --print", () => {
     expect(streams.err).toContain("critical command refused");
     expect(streams.err).toContain("writes directly to a device");
     expect(existsSync(join(runtime.workspace, "crit.txt"))).toBe(false);
-  }, 60_000);
+  });
 
   it("fails the run when the runtime refuses an approval that --allow gave", async () => {
     const runtime = await start();
@@ -187,7 +187,7 @@ describe("sypi --print", () => {
       await runHeadless(["--print", "please run it", "--allow", "command"], streams, {}, refusing),
     ).toBe(1);
     expect(streams.err).toContain("approval store down");
-  }, 60_000);
+  });
 
   it("--continue last adds to the previous session", async () => {
     const runtime = await start();
@@ -205,7 +205,7 @@ describe("sypi --print", () => {
     const unknown = io();
     expect(await run(runtime, ["--print", "x", "--continue=nope"], unknown)).toBe(1);
     expect(unknown.err).toContain('no session "nope"');
-  }, 60_000);
+  });
 });
 
 describe("sypi --mode ndjson", () => {
@@ -258,7 +258,7 @@ describe("sypi --mode ndjson", () => {
         .map((e) => e["text"])
         .join(""),
     ).toContain("All done.");
-  }, 60_000);
+  });
 
   it("refuses an approval answer it did not raise, and EOF denies the one it did", async () => {
     const runtime = await start();
@@ -292,7 +292,7 @@ describe("sypi --mode ndjson", () => {
     input.end();
     expect(await finished).toBe(0);
     expect(events.find((e) => e["type"] === "done")).toMatchObject({ ok: false });
-  }, 60_000);
+  });
 
   it("reports a malformed line without ending the run", async () => {
     const runtime = await start();
@@ -309,5 +309,5 @@ describe("sypi --mode ndjson", () => {
     input.end();
     expect(await finished).toBe(0);
     expect(out.join("")).toContain('"type":"error"');
-  }, 30_000);
+  });
 });

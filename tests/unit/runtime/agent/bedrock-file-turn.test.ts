@@ -1390,7 +1390,7 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
     await journal.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 it("stopping the Bedrock tool phase keeps paired history for the next message", async () => {
   // The run stops between two reads, so they must run one after the other.

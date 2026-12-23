@@ -68,7 +68,7 @@ it("prompt: a hook's output is given to the model on that turn's request, and /h
   } finally {
     await app.close();
   }
-}, 60000);
+});
 
 it("post-tool: the output of a hook run after a command reaches the model's next request", async () => {
   const app = await hooksApp({
@@ -90,7 +90,7 @@ it("post-tool: the output of a hook run after a command reaches the model's next
   } finally {
     await app.close();
   }
-}, 60000);
+});
 
 it("pre-tool: a hook that exits 2 refuses the call with its message and the file stays as it was", async () => {
   const app = await hooksApp({
@@ -123,7 +123,7 @@ it("pre-tool: a hook that exits 2 refuses the call with its message and the file
   } finally {
     await app.close();
   }
-}, 60000);
+});
 
 it("a hook without its grant never runs; /hooks shows the grant to add", async () => {
   const stray = hook("frozen", "pre-tool", "process.exit(2)", {}, ["README.md"]);
@@ -142,7 +142,7 @@ it("a hook without its grant never runs; /hooks shows the grant to add", async (
   } finally {
     await app.close();
   }
-}, 60000);
+});
 
 it("invalid settings are named by /hooks and block nothing", async () => {
   const app = await hooksApp({
@@ -155,7 +155,7 @@ it("invalid settings are named by /hooks and block nothing", async () => {
   } finally {
     await app.close();
   }
-}, 60000);
+});
 
 const readA = { type: "tool_use", id: "read-2", name: "read", input: { path: "a.txt" } };
 const readsThenAnswers: Script = (raw) =>
@@ -175,7 +175,7 @@ it("post-tool: a read completes like any call, so a hook matching it runs and fe
   } finally {
     await app.close();
   }
-}, 60000);
+});
 
 /** A hook that fails (exit 1, saying why) every time it runs. */
 const failing = (extra: Record<string, unknown> = {}) =>
@@ -216,7 +216,7 @@ it("turn-end: a failing hook set to deny keeps the agent working, says so in the
     await app.close();
     rmSync(marker, { force: true });
   }
-}, 60000);
+});
 
 it("turn-end: a hook that never passes cannot hold the turn open past the continuation limit", async () => {
   const app = await hooksApp({ parent: fixesWhenTold, settings: { hooks: [failing()] } });
@@ -228,7 +228,7 @@ it("turn-end: a hook that never passes cannot hold the turn open past the contin
   } finally {
     await app.close();
   }
-}, 60000);
+});
 
 it("turn-end: without failure deny a failing hook never keeps the agent working", async () => {
   const app = await hooksApp({
@@ -241,4 +241,4 @@ it("turn-end: without failure deny a failing hook never keeps the agent working"
   } finally {
     await app.close();
   }
-}, 60000);
+});

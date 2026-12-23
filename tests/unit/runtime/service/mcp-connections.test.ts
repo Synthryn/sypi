@@ -280,7 +280,7 @@ it("configured stdio MCP preserves command and tool approval without a model-sco
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 12000);
+});
 
 it("explicit anonymous loopback MCP connection stays profile scoped and saving never sends traffic", async () => {
   const fixture = await httpRevisionFixture("2025-11-25");
@@ -336,7 +336,7 @@ it("explicit anonymous loopback MCP connection stays profile scoped and saving n
     await fixture.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 10000);
+});
 
 it("MCP disconnect reports interrupted command effects without replaying on reenable", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-interruption-"));
@@ -418,7 +418,7 @@ it("MCP disconnect reports interrupted command effects without replaying on reen
     for (const client of clients) await client.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 8000);
+});
 
 it("canceling a pending MCP command keeps another profile connected", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-pending-"));
@@ -510,7 +510,7 @@ it("canceling a pending MCP command keeps another profile connected", async () =
     await client?.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 8000);
+});
 
 async function pendingMcpFixture() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-owner-"));
@@ -591,7 +591,7 @@ it("pending MCP startup retires on client-close without launching a server", asy
   } finally {
     await fixture.close();
   }
-}, 8000);
+});
 
 it("pending MCP startup retires on runtime-shutdown without launching a server", async () => {
   const fixture = await pendingMcpFixture();
@@ -605,7 +605,7 @@ it("pending MCP startup retires on runtime-shutdown without launching a server",
   } finally {
     await fixture.close();
   }
-}, 8000);
+});
 
 it("a connected stdio MCP server outlives the command time limit and still stops", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-mcp-long-lived-"));
@@ -680,4 +680,4 @@ it("a connected stdio MCP server outlives the command time limit and still stops
     vi.useRealTimers();
     rmSync(root, { recursive: true, force: true });
   }
-}, 8000);
+});

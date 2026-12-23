@@ -60,7 +60,7 @@ it("an attach whose connection closes while the folder's owners are pending conn
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("an attach is judged by the window as of its arrival, not after the owners are built", async () => {
   const fixture = await httpRevisionFixture("2024-11-05");
@@ -89,7 +89,7 @@ it("an attach is judged by the window as of its arrival, not after the owners ar
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("an attach is refused by what the connection had opened on arrival, not after the owners are built", async () => {
   const fixture = await httpRevisionFixture("2024-11-05");
@@ -127,7 +127,7 @@ it("an attach is refused by what the connection had opened on arrival, not after
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a connection's opened sessions are gone when it closes, so an old id is refused", async () => {
   const fixture = await httpRevisionFixture("2024-11-05");
@@ -159,4 +159,4 @@ it("a connection's opened sessions are gone when it closes, so an old id is refu
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});

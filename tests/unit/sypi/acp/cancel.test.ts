@@ -31,5 +31,5 @@ describe("sypi --acp cancel", () => {
     ).toEqual({ stopReason: "cancelled" });
     expect(runtime.bodies.some((b) => b.includes("cancel me early"))).toBe(false);
     await e.close();
-  }, 60_000);
+  });
 });

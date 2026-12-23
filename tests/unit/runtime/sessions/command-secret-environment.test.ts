@@ -152,4 +152,4 @@ it("stored MCP environment values reach only the spawn", async () => {
     }
     rmSync(temporary, { recursive: true, force: true });
   }
-}, 30_000);
+});

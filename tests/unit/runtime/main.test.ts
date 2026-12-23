@@ -304,7 +304,7 @@ it("private runtime CLI sends the selected Skills and no others", async () => {
   const messages = JSON.stringify(selected["messages"]);
   expect(messages).not.toContain(skillBodies.unused);
   expect(messages).not.toContain("private metadata");
-}, 20_000);
+});
 
 it("private runtime CLI sends no Skill instructions when none are configured", async () => {
   const unconfigured = await providerRequest({});
@@ -312,7 +312,7 @@ it("private runtime CLI sends no Skill instructions when none are configured", a
   expect(messages).not.toContain(skillBodies.reader);
   expect(messages).not.toContain(skillBodies.helper);
   expect(messages).not.toContain(skillBodies.unused);
-}, 20_000);
+});
 
 it("private runtime CLI Skill selection replaces shared defaults", async () => {
   const replaced = await providerRequest({
@@ -323,7 +323,7 @@ it("private runtime CLI Skill selection replaces shared defaults", async () => {
   const messages = JSON.stringify(replaced["messages"]);
   expect(messages).not.toContain(skillBodies.helper);
   expect(messages).not.toContain(skillBodies.unused);
-}, 20_000);
+});
 
 it("private runtime CLI Skill selection supports none", async () => {
   const none = await providerRequest({ extraArgs: ["--no-skills"], sharedDefault: true });
@@ -331,7 +331,7 @@ it("private runtime CLI Skill selection supports none", async () => {
   expect(messages).not.toContain(skillBodies.reader);
   expect(messages).not.toContain(skillBodies.helper);
   expect(messages).not.toContain(skillBodies.unused);
-}, 20_000);
+});
 
 it("private runtime CLI refuses an invalid Skill ID", async () => {
   const { workspace, state } = cliDirectories();
@@ -351,4 +351,4 @@ it("private runtime CLI refuses an invalid Skill ID", async () => {
   });
   expect(await cli.closed).toEqual({ code: 1, signal: null });
   expect(stderr).toContain("--skill requires a valid Skill ID");
-}, 20_000);
+});

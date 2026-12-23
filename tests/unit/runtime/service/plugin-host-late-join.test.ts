@@ -80,7 +80,7 @@ it("a single-writer package starts in a folder opened after another folder's hos
     },
     { hostedIn: (_b, a) => a, state: single },
   );
-}, 60000);
+});
 
 it("a concurrent package in the same graph joins the late folder beside the single writer", async () => {
   await twoFolders(
@@ -101,7 +101,7 @@ it("a concurrent package in the same graph joins the late folder beside the sing
     },
     { hostedIn: (_b, a) => a, state: single, mixed: true },
   );
-}, 60000);
+});
 
 it("a lease taken before the join keeps its view while a fresh read sees the late folder", async () => {
   await twoFolders(
@@ -125,7 +125,7 @@ it("a lease taken before the join keeps its view while a fresh read sees the lat
     },
     { hostedIn: (_b, a) => a, state: single },
   );
-}, 60000);
+});
 
 it("a failed join stops the late folder's hosts, forgets its bindings and leaves A running", async () => {
   await twoFolders(
@@ -155,7 +155,7 @@ it("a failed join stops the late folder's hosts, forgets its bindings and leaves
     },
     { hostedIn: (_b, a) => a, state: single },
   );
-}, 60000);
+});
 
 it("a joined folder starts cold once, then comes back from its record and wakes on first use", async () => {
   await twoFolders(
@@ -183,7 +183,7 @@ it("a joined folder starts cold once, then comes back from its record and wakes 
     },
     { hostedIn: (_b, a) => a, state: single, build: "build-1" },
   );
-}, 60000);
+});
 
 it("a migration under way when B opens sends B through selection: no join, no host started", async () => {
   await twoFolders(
@@ -208,7 +208,7 @@ it("a migration under way when B opens sends B through selection: no join, no ho
     },
     { hostedIn: (_b, a) => a, state: single },
   );
-}, 60000);
+});
 
 it("clients told of a change after a join can list the late folder's contributions", async () => {
   await twoFolders(
@@ -237,7 +237,7 @@ it("clients told of a change after a join can list the late folder's contributio
     },
     { hostedIn: (_b, a) => a, state: single, build: "build-1" },
   );
-}, 60000);
+});
 
 it("a parked host in A stays selected while B joins and wakes as the same instance", async () => {
   await twoFolders(
@@ -268,4 +268,4 @@ it("a parked host in A stays selected while B joins and wakes as the same instan
     },
     { hostedIn: (_b, a) => a, state: single, build: "build-1" },
   );
-}, 60000);
+});

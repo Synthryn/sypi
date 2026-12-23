@@ -41,7 +41,7 @@ process.exit(${JSON.stringify(exits)}[prior] ?? 0);
     const result = spawnSync(process.execPath, [join(root, "scripts/test-unit.mjs"), ...args], {
       cwd: root,
       encoding: "utf8",
-      timeout: 10000,
+      timeout: 60_000,
       env:
         workers === undefined
           ? Object.fromEntries(

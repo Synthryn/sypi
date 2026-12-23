@@ -155,7 +155,7 @@ it("seeds the mockup's sessions into the runtime's catalogue, newest first", asy
     await client.close();
     await app.close();
   }
-}, 60_000);
+});
 
 /** The state the mockup's status line and queue card show comes from the runtime's own paths (see `createMockupState`). */
 it("restarts into a suspended queued message, two running jobs and a profile named default", async () => {
@@ -238,4 +238,4 @@ it("restarts into a suspended queued message, two running jobs and a profile nam
     await client.close();
     await app.close();
   }
-}, 60_000);
+});

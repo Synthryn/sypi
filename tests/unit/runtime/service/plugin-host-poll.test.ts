@@ -36,7 +36,7 @@ it("a package that is starting after install or enable is never reported as fail
     await poll;
     expect(seen).toEqual([]);
   });
-}, 60000);
+});
 
 it("an enabled declarative package has no host and still reports active", async () => {
   await managedFixture(async ({ management, profiles, replacement }) => {
@@ -56,4 +56,4 @@ it("an enabled declarative package has no host and still reports active", async 
       management.list().packages.find((item) => item.binding.manifest.identity.id === "plain"),
     ).toMatchObject({ enabled: true, state: "active", remaining: [] });
   });
-}, 60000);
+});

@@ -70,7 +70,7 @@ it("a woken plugin registers though another plugin left the registry since it wa
     expect(await invoke(runtime, "after-retirement")).toMatchObject({ status: "completed" });
     expect(moved).toBe(1);
   });
-}, 60000);
+});
 
 it("a woken plugin whose own registration was retired while it booted fails to wake", async () => {
   await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime }) => {
@@ -84,7 +84,7 @@ it("a woken plugin whose own registration was retired while it booted fails to w
     await expect(commandBarrier(runtime.dispatcher)).rejects.toThrow(WAKE_FAILED);
     expect(retired).toBeGreaterThan(0);
   });
-}, 60000);
+});
 
 it("a woken plugin presenting a revision it was never given fails to wake", async () => {
   await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime }) => {
@@ -107,7 +107,7 @@ it("a woken plugin presenting a revision it was never given fails to wake", asyn
       /could not be woken: its contributions changed since they were reviewed/u,
     );
   });
-}, 60000);
+});
 
 it("only the first description may present the start revision after the registry moved", async () => {
   let held = false;
@@ -149,7 +149,7 @@ it("only the first description may present the start revision after the registry
       "host.contributions.describe",
     );
   });
-}, 60000);
+});
 
 it("a call that arrives while a woken plugin still registers waits for it", async () => {
   await withIdleHosts({ minutes: () => 1 }, async ({ hosts, runtime }) => {
@@ -168,4 +168,4 @@ it("a call that arrives while a woken plugin still registers waits for it", asyn
     if (!late) throw new Error("no call arrived during the wake");
     expect(await late).toMatchObject({ status: "completed" });
   });
-}, 60000);
+});

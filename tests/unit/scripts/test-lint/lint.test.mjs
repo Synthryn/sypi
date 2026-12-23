@@ -29,7 +29,7 @@ function run(args) {
   const result = spawnSync(process.execPath, [join(directory, "run.mjs"), ...args], {
     cwd: root,
     encoding: "utf8",
-    timeout: 10000,
+    timeout: 60_000,
   });
   assert.ifError(result.error);
   assert.equal(result.signal, null);
@@ -60,7 +60,7 @@ void test("blocks real AST findings and ignores a parent warning policy flag", (
       "json",
       file,
     ],
-    { cwd: root, encoding: "utf8", timeout: 10000 },
+    { cwd: root, encoding: "utf8", timeout: 60_000 },
   );
   assert.ifError(required.error);
   assert.equal(required.status, 1, required.stderr);
@@ -109,7 +109,7 @@ void test("respects assertion aliases, test scopes, and configured helper semant
       "json",
       file,
     ],
-    { cwd: root, encoding: "utf8", timeout: 10000 },
+    { cwd: root, encoding: "utf8", timeout: 60_000 },
   );
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
@@ -348,7 +348,7 @@ void test("invalid rule options and throwing plugins stay blocking through the w
   const invoke = () =>
     spawnSync(process.execPath, [join(directoryCopy, "run.mjs"), file], {
       encoding: "utf8",
-      timeout: 10000,
+      timeout: 60_000,
     });
   const invalid = invoke();
   assert.ifError(invalid.error);
@@ -379,7 +379,7 @@ void test("default discovery respects Git ignores and skips dot directories", (t
     copyFileSync(join(directory, file), join(tooling, file));
   symlinkSync(join(root, "node_modules"), join(temporary, "node_modules"), "dir");
   const git = (args) => {
-    const result = spawnSync("git", args, { cwd: temporary, encoding: "utf8", timeout: 10000 });
+    const result = spawnSync("git", args, { cwd: temporary, encoding: "utf8", timeout: 60_000 });
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
   };
@@ -395,7 +395,7 @@ void test("default discovery respects Git ignores and skips dot directories", (t
   const result = spawnSync(process.execPath, [join(tooling, "run.mjs")], {
     cwd: temporary,
     encoding: "utf8",
-    timeout: 10000,
+    timeout: 60_000,
   });
   assert.ifError(result.error);
   assert.equal(result.status, 1, result.stdout + result.stderr);

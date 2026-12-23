@@ -32,7 +32,7 @@ function runCommitMessage(message) {
   try {
     const file = join(dir, "MESSAGE");
     writeFileSync(file, message);
-    return spawnSync(process.execPath, [COMMIT_MSG, file], { encoding: "utf8", timeout: 10_000 });
+    return spawnSync(process.execPath, [COMMIT_MSG, file], { encoding: "utf8", timeout: 60_000 });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -91,7 +91,7 @@ function initHookRepo(dir) {
 }
 
 function preCommit(cwd, env = process.env) {
-  return spawnSync("sh", [PRE_COMMIT], { cwd, encoding: "utf8", env, timeout: 35_000 });
+  return spawnSync("sh", [PRE_COMMIT], { cwd, encoding: "utf8", env, timeout: 60_000 });
 }
 
 void test("commit-msg accepts Conventional Commit subjects and checks only the subject", () => {

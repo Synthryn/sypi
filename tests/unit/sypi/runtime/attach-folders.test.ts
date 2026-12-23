@@ -161,7 +161,7 @@ it("a runtime serving one folder is attached for another without a replacement, 
   await inFirst.reopen();
   await expect(inFirst.run("A new explicit request.")).resolves.toBe("completed");
   expect(vi.mocked(fork)).toHaveBeenCalledOnce();
-}, 30_000);
+});
 
 it("a folder a stopped runtime from before shared runtimes recorded does not hold a launch for another folder", async () => {
   // What such a runtime leaves behind: the one folder it worked in, with nothing listening.
@@ -177,4 +177,4 @@ it("a folder a stopped runtime from before shared runtimes recorded does not hol
   expect(asked).toEqual([edited, edited]);
   expect(readFileSync(edited, "utf8")).toBe("after approved edit\n");
   expect(readFileSync(join(first, "allowed", "notes.txt"), "utf8")).toBe("before\n");
-}, 30_000);
+});

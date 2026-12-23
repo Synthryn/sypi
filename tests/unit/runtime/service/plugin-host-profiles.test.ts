@@ -65,7 +65,7 @@ it("only the hosted profile runs plugin hosts; moving the selection moves them",
       started.mockRestore();
     }
   });
-}, 30000);
+});
 
 it("a finished command holds no generation lease until its deadline", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
@@ -96,7 +96,7 @@ it("a finished command holds no generation lease until its deadline", async () =
         .leases.filter(({ purpose }) => purpose === "resource"),
     ).toEqual([]);
   });
-}, 30000);
+});
 
 // A leaked host per hop shows after one; three prove a chain of copies of copies.
 const HOPS = 3;
@@ -271,7 +271,7 @@ it("two sessions of one profile share its plugin host, and leaving one does not 
       }
     });
   });
-}, 60000);
+});
 
 const crash = (host: ProcessPluginHost) =>
   (host as unknown as { session: { stop(): Promise<unknown> } }).session.stop();
@@ -334,7 +334,7 @@ it("a plugin whose process died is started again, and stays retryable after repe
       started.mockRestore();
     }
   });
-}, 60000);
+});
 
 it("a crash restart leaves other halted packages down until they are restarted themselves", async () => {
   await managedFixture(
@@ -407,7 +407,7 @@ it("a crash restart leaves other halted packages down until they are restarted t
       }
     },
   );
-}, 60000);
+});
 
 it("disabling one plugin is not blocked by another single-writer plugin a profile without a host also enables", async () => {
   await managedFixture(async ({ management, runtime, profiles, hosting, replacement }) => {
@@ -431,4 +431,4 @@ it("disabling one plugin is not blocked by another single-writer plugin a profil
     await runtime.refresh({ retainUnchangedHosts: true });
     expect(commands(runtime, "profile").length).toBeGreaterThan(0);
   });
-}, 60000);
+});

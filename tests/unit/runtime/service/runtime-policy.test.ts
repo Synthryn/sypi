@@ -914,7 +914,7 @@ it("reads the workspace MCP file only when allowed, and saves a server only afte
     error: "the file is not valid JSON",
     candidates: [],
   });
-}, 30000);
+});
 
 it("marks a session private from its own connection's policy, not from the last connection that set one", async () => {
   const run = await start();

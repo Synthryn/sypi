@@ -107,8 +107,8 @@ syncBuiltinESMExports();
 
 it("a runtime signalled before it is ready exits and takes its plugin host with it", async () => {
   expect(await endStalledRuntime((child) => child.kill("SIGTERM"))).toBe(false);
-}, 60_000);
+});
 
 it("a runtime whose launching client vanishes before it is ready exits and takes its plugin host with it", async () => {
   expect(await endStalledRuntime((child) => child.disconnect())).toBe(false);
-}, 60_000);
+});

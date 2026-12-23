@@ -5,7 +5,7 @@ import { eventually } from "../../../tests/helpers/eventually.ts";
 afterEach(cleanup);
 
 it("a followed log is registered as a host job, returns its first lines, and reports output and the stop", async () => {
-  const box = app(project());
+  const box = app(project(), { followPreviewSeconds: 30 });
   const result = await box.call("containers.logs", { name: "web", follow: true });
   expect(result).toMatchObject({ status: "following", job: "c1" });
   expect(result.text).toContain("line one");

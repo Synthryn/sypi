@@ -112,7 +112,7 @@ it("supervised peer becomes ready and retires owned work without blocking anothe
     expect((await healthy.shutdown()).cleanup.status).toBe("complete");
     expect(healthy.stateDirectory).toBe(hung.stateDirectory);
   });
-}, 5000);
+});
 
 it("malformed peer output fails closed and settles in-flight invocation as unknown", async () => {
   await peers(async (start) => {
@@ -120,7 +120,7 @@ it("malformed peer output fails closed and settles in-flight invocation as unkno
     expect(await host.invoke("bad", scope, handler, "go")).toEqual({ status: "unknown" });
     expect((await host.completed).cleanup.status).toBe("complete");
   });
-}, 5000);
+});
 
 it("crashed peer reports failure and retires only its own process group", async () => {
   await peers(async (start) => {
@@ -134,7 +134,7 @@ it("crashed peer reports failure and retires only its own process group", async 
       output: 42,
     });
   });
-}, 5000);
+});
 
 it("cancelled invocation is fenced against late reply", async () => {
   await peers(async (start) => {
@@ -147,7 +147,7 @@ it("cancelled invocation is fenced against late reply", async () => {
       output: "ok",
     });
   });
-}, 5000);
+});
 
 it("a process plugin's resources are read from its whole process group", async () => {
   await peers(async (start) => {
@@ -155,7 +155,7 @@ it("a process plugin's resources are read from its whole process group", async (
     expect(host.pid).toBeGreaterThan(0);
     expect(await host.usage()).toEqual({ groups: [host.pid] });
   });
-}, 5000);
+});
 
 it("python peer registers invokes and cancels through the same host", async () => {
   await peers(async (start) => {
@@ -169,7 +169,7 @@ it("python peer registers invokes and cancels through the same host", async () =
     expect(await cancelled).toEqual({ status: "cancelled", effects: "none" });
     expect((await host.shutdown()).cleanup.status).toBe("complete");
   });
-}, 5000);
+});
 
 it("wire saturation refuses atomically and capacity recovers", async () => {
   await peers(async (start) => {
@@ -187,7 +187,7 @@ it("wire saturation refuses atomically and capacity recovers", async () => {
     });
     expect((await host.shutdown()).cleanup.status).toBe("complete");
   });
-}, 5000);
+});
 
 it("byte saturation refuses without stranding admission and the permitted invocation completes", async () => {
   await peers(async (start) => {
@@ -203,7 +203,7 @@ it("byte saturation refuses without stranding admission and the permitted invoca
     });
     expect((await host.shutdown()).cleanup.status).toBe("complete");
   });
-}, 5000);
+});
 
 it("reentrant validation samples capacity after the nested invocation and leaves refused identity reusable", async () => {
   let host: ProcessPluginHost;
@@ -233,7 +233,7 @@ it("reentrant validation samples capacity after the nested invocation and leaves
       output: "recovered",
     });
   }, reentrant);
-}, 5000);
+});
 
 it("construction failure releases shared admission", async () => {
   await peers(async (start) => {
@@ -246,7 +246,7 @@ it("construction failure releases shared admission", async () => {
     });
     expect((await healthy.shutdown()).cleanup.status).toBe("complete");
   });
-}, 5000);
+});
 
 it("not-started failure releases shared admission", async () => {
   await peers(async (start) => {
@@ -259,7 +259,7 @@ it("not-started failure releases shared admission", async () => {
     });
     expect((await healthy.shutdown()).cleanup.status).toBe("complete");
   });
-}, 5000);
+});
 
 it("a settled host stops polling at the busy rate and a new call is checked promptly again", async () => {
   await peers(async (start) => {
@@ -276,7 +276,7 @@ it("a settled host stops polling at the busy rate and a new call is checked prom
       spy.mockRestore();
     }
   });
-}, 8000);
+});
 
 it("draining preserves pending work across ticks and explicit failure cancels", async () => {
   await peers(async (start) => {
@@ -293,7 +293,7 @@ it("draining preserves pending work across ticks and explicit failure cancels", 
     expect((await stopped).cleanup.status).toBe("complete");
     expect(await draining).toBe(await stopped);
   });
-}, 5000);
+});
 
 it("wall-clock reversal does not corrupt invocation or failure handling", async () => {
   await peers(async (start) => {
@@ -312,7 +312,7 @@ it("wall-clock reversal does not corrupt invocation or failure handling", async 
       clock.mockRestore();
     }
   });
-}, 5000);
+});
 
 it("bidirectional effects complete with 64-byte identifiers and reserved cancellation capacity", async () => {
   const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-duplex-"));
@@ -448,7 +448,7 @@ it("bidirectional effects complete with 64-byte identifiers and reserved cancell
     expect(result?.cleanup.status).toBe("complete");
     await rm(root, { recursive: true, force: true });
   }
-}, 5000);
+});
 
 it("process host advertises no routes without occurrence capture", async () => {
   const root = await mkdtemp(join(realpathSync(tmpdir()), "sypi-capabilities-"));
@@ -503,4 +503,4 @@ it("process host advertises no routes without occurrence capture", async () => {
     expect((await host?.shutdown("failed"))?.cleanup.status).toBe("complete");
     await rm(root, { recursive: true, force: true });
   }
-}, 5000);
+});

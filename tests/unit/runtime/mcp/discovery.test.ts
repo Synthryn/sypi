@@ -104,7 +104,7 @@ it("legacy profiles publish all tools; pinned profiles publish only exact pinned
       await f.close();
     }
   }
-}, 6000);
+});
 
 it("on-demand publishes only search until a bounded match, without authorizing unpublished calls", async () => {
   const f = await configured({ strategy: "on-demand" });
@@ -182,7 +182,7 @@ it("on-demand publishes only search until a bounded match, without authorizing u
   } finally {
     await f.close();
   }
-}, 6000);
+});
 
 it("discovery settings reject invalid strategies, pins and extra fields", () => {
   const server = {

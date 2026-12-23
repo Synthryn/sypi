@@ -141,7 +141,7 @@ it("an open panel keeps the host from parking; closing it lets the host park", a
     started.mockRestore();
     holds.mockRestore();
   }
-}, 60000);
+});
 
 const instanceNamed = (instanceId: string) => ({ instanceId, profileId: "profile" });
 const item = (kind: "panel" | "notification", instanceId: string) =>

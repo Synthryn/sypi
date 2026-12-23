@@ -46,7 +46,7 @@ it("a server saved for one folder's project is listed and connected in that fold
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 // "%40" spells the "@" of an address, which the fixture's model decodes.
 it("a run sees the servers connected in its own folder, not the launch folder's", async () => {
@@ -64,7 +64,7 @@ it("a run sees the servers connected in its own folder, not the launch folder's"
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a run in another folder starts that folder's idle-stopped servers again", async () => {
   const fixture = await httpRevisionFixture("2024-11-05");
@@ -95,7 +95,7 @@ it("a run in another folder starts that folder's idle-stopped servers again", as
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a run is given the instructions of the servers connected in its own folder", async () => {
   const fixture = await httpRevisionFixture("2025-11-25", { instructions: "Guidance of b-only." });
@@ -114,7 +114,7 @@ it("a run is given the instructions of the servers connected in its own folder",
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a folder's project file is read from that folder and its servers saved for that folder", async () => {
   const fixture = await httpRevisionFixture("2024-11-05");
@@ -156,7 +156,7 @@ it("a folder's project file is read from that folder and its servers saved for t
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("a server connected in another folder is given that folder and its added directories as roots, and only it hears of a change", async () => {
   // An HTTP server can ask the client a question unprompted only over the 2024-11-05 event stream.
@@ -198,7 +198,7 @@ it("a server connected in another folder is given that folder and its added dire
   } finally {
     await Promise.all([inA.close(), inB.close()]);
   }
-}, 30_000);
+});
 
 it("closing a folder's last window closes that folder's servers, and reopening it connects again", async () => {
   const [inA, inB] = await Promise.all([
@@ -246,7 +246,7 @@ it("closing a folder's last window closes that folder's servers, and reopening i
   } finally {
     await Promise.all([inA.close(), inB.close()]);
   }
-}, 30_000);
+});
 
 it("a profile server changed in one window drops its connection in every open folder", async () => {
   const fixture = await httpRevisionFixture("2024-11-05");
@@ -279,7 +279,7 @@ it("a profile server changed in one window drops its connection in every open fo
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("opening a window in another folder connects nothing there until that window asks", async () => {
   const fixture = await httpRevisionFixture("2025-11-25");
@@ -297,7 +297,7 @@ it("opening a window in another folder connects nothing there until that window 
   } finally {
     await fixture.close();
   }
-}, 30_000);
+});
 
 it("an agent started from a window in another folder reads that folder's MCP resources", async () => {
   const fixture = await httpRevisionFixture("2025-11-25");
@@ -338,4 +338,4 @@ it("an agent started from a window in another folder reads that folder's MCP res
     await f.close();
     await fixture.close();
   }
-}, 60_000);
+});

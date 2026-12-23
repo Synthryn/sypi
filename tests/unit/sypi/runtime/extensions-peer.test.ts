@@ -162,7 +162,7 @@ describe("extension manager over a real runtime", () => {
     expect(await source.remove("clock")).toEqual({ ok: true });
     await eventually(() => expect(toolNames(surface)).toEqual([]));
     expect(await installedClock(source)).toBeUndefined();
-  }, 30000);
+  });
 
   it("tells the connection after each change that went through, so the next send uses the new revision", async () => {
     const refreshed = vi.fn<() => Promise<void>>(() => Promise.resolve());
@@ -176,7 +176,7 @@ describe("extension manager over a real runtime", () => {
     expect(refreshed).toHaveBeenCalledTimes(2);
     expect((await source.setEnabled("nothing-here", true)).ok).toBe(false);
     expect(refreshed).toHaveBeenCalledTimes(2);
-  }, 30000);
+  });
 
   it("applies the person's enable scope", async () => {
     let policy: ExtensionPolicy = POLICY;
@@ -193,7 +193,7 @@ describe("extension manager over a real runtime", () => {
     policy = { ...POLICY, enableScope: "global" };
     await source.setEnabled("clock", false);
     expect(await scopes()).toEqual({ global: false, project: false });
-  }, 30000);
+  });
 
   it("refuses a review token that was already used or that the runtime no longer knows", async () => {
     const { source, plugins, root } = await world();
@@ -204,7 +204,7 @@ describe("extension manager over a real runtime", () => {
     expect(await source.install(reviewed.review.token)).toEqual({ ok: true });
     expect(await source.install(reviewed.review.token)).toMatchObject({ ok: false });
     await expect(plugins.approvePlugin(reviewed.review.token)).rejects.toThrow(Error);
-  }, 30000);
+  });
 
   it("says why a change was refused when the person can act on it, and keeps other failures generic", async () => {
     const { source, plugins, root } = await world();
@@ -228,7 +228,7 @@ describe("extension manager over a real runtime", () => {
       ok: false,
       reason: "private runtime request failed without changing caller authority",
     });
-  }, 30000);
+  });
 
   it("warns that data may stay migrated when an update's migration fails, without naming where it lives", async () => {
     const { source, plugins, root } = await world();
@@ -254,7 +254,7 @@ describe("extension manager over a real runtime", () => {
       "A plugin's data may have been migrated and was not rolled back; the previous version may not read it.",
     );
     expect(refusal).not.toContain(root);
-  }, 30000);
+  });
 
   it("refuses an archive whose bytes changed after the review, and installs nothing", async () => {
     const { source, root } = await world();
@@ -266,7 +266,7 @@ describe("extension manager over a real runtime", () => {
     const result = await source.install(reviewed.review.token);
     expect(result.ok).toBe(false);
     expect(await installedClock(source)).toBeUndefined();
-  }, 30000);
+  });
 
   it("an update is reviewed against the installed version and replaces it", async () => {
     const { source, root } = await world();
@@ -279,7 +279,7 @@ describe("extension manager over a real runtime", () => {
     expect(next.review).toMatchObject({ installedVersion: "1.0.0", details: { version: "1.0.1" } });
     expect(await source.install(next.review.token)).toEqual({ ok: true });
     expect(await installedClock(source)).toMatchObject({ version: "1.0.1" });
-  }, 30000);
+  });
 });
 
 /** A checkout whose catalog pins the clock package (built where the catalog build puts it unless `built` is false). */
@@ -335,7 +335,7 @@ describe("extension catalog", () => {
         source: { kind: "catalog", id: "clock" },
       }),
     );
-  }, 30000);
+  });
 
   it("refuses an archive that does not match the digest the catalog pins, with how to rebuild it", async () => {
     const { source } = await pinnedCheckout({ built: true, pin: `sha256:${"1".repeat(64)}` });
@@ -343,7 +343,7 @@ describe("extension catalog", () => {
       ok: false,
       reason: expect.stringMatching(/pins.*node scripts\/catalog\.mjs --package clock/u),
     });
-  }, 30000);
+  });
 
   it("never downloads: a catalog package that is not built here is refused with what to run", async () => {
     const { source } = await pinnedCheckout({ built: false });
@@ -351,7 +351,7 @@ describe("extension catalog", () => {
       ok: false,
       reason: expect.stringContaining("nothing is downloaded"),
     });
-  }, 30000);
+  });
 
   it("reviews a package folder of a checkout that holds its archive", async () => {
     const { source, root } = await world();
@@ -369,7 +369,7 @@ describe("extension catalog", () => {
       ok: false,
       reason: expect.stringContaining("no packaged archive"),
     });
-  }, 30000);
+  });
 
   it("says why the runtime refuses the archive a folder holds, and which archive it read", async () => {
     const { source, root } = await world();
@@ -388,5 +388,5 @@ describe("extension catalog", () => {
     expect(result).not.toMatchObject({
       reason: expect.stringContaining("without changing caller authority"),
     });
-  }, 30000);
+  });
 });

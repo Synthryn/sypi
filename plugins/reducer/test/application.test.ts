@@ -406,7 +406,7 @@ it("explicit reducer cancellation settles an ordinary core provider without anot
   } finally {
     await f.close();
   }
-}, 15000);
+});
 
 it("active Stop reaches a running result hook process and prevents the next provider request", async () => {
   const f = await fixture("projection");
@@ -429,7 +429,7 @@ it("active Stop reaches a running result hook process and prevents the next prov
   } finally {
     await f.close();
   }
-}, 15000);
+});
 
 it("manual Resume restores frozen reducer policy and original reader across edits and a profile switch", async () => {
   const f = await fixture("resume");
@@ -497,4 +497,4 @@ it("manual Resume restores frozen reducer policy and original reader across edit
   } finally {
     await f.close();
   }
-}, 20000);
+});

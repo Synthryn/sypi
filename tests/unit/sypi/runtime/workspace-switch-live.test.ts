@@ -172,5 +172,5 @@ describe("/cd between two real runtimes", () => {
     await switched.control.send("hello three");
     await eventually(() => expect(switched.subscription.pauses.get()).toHaveLength(1));
     expect(switched.subscription.pauses.get()[0]).toMatchObject({ provider: "groq" });
-  }, 45_000);
+  });
 });

@@ -104,7 +104,7 @@ function fixture(t) {
     let output = "";
     pty.stdout.setEncoding("latin1").on("data", (chunk) => (output += chunk));
     assert.ok(
-      await until(() => output.includes("\n"), 10_000),
+      await until(() => output.includes("\n"), 60_000),
       "the pseudo-terminal did not start",
     );
     const pid = Number(output.slice(0, output.indexOf("\n")));
@@ -136,7 +136,7 @@ void describe("client closing signals", { concurrency: true }, () => {
     await sleep(50);
     if (alive(client.pid)) process.kill(client.pid, "SIGTERM");
     assert.ok(
-      await until(() => !alive(client.pid), 30_000),
+      await until(() => !alive(client.pid), 60_000),
       "the client outlived SIGHUP and SIGTERM",
     );
     assert.ok(
@@ -144,7 +144,7 @@ void describe("client closing signals", { concurrency: true }, () => {
       "the alternate screen was not left",
     );
     assert.ok(
-      await until(() => !alive(runtime), RUNTIME_IDLE_EXIT_MS + 10_000),
+      await until(() => !alive(runtime), RUNTIME_IDLE_EXIT_MS + 25_000),
       "the runtime kept running with no client attached",
     );
   });
@@ -156,7 +156,7 @@ void describe("client closing signals", { concurrency: true }, () => {
     const runtimes = runtimesOf(stateDirectory);
     assert.equal(runtimes.length, 1, "the second client started its own runtime");
     process.kill(first.pid, "SIGTERM");
-    assert.ok(await until(() => !alive(first.pid), 30_000), "the client outlived SIGTERM");
+    assert.ok(await until(() => !alive(first.pid), 60_000), "the client outlived SIGTERM");
     await sleep(RUNTIME_IDLE_EXIT_MS + 5_000);
     assert.ok(alive(runtimes[0]), "the runtime left while a client was attached");
     assert.ok(alive(second.pid), "the other client closed");

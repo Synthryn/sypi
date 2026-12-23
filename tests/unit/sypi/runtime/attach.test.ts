@@ -110,7 +110,7 @@ process.send({ kind: "runtime-failed", message: \`new space \${space.space_size}
     );
     const size = Number(/new space (\d+)/u.exec(failure)?.[1]);
     expect(size, failure).toBeLessThanOrEqual(4 * 1024 * 1024);
-  }, 20_000);
+  });
 
   it("attaches to a live runtime, which serves every folder", async () => {
     await listen();

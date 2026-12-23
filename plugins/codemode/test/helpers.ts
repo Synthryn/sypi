@@ -36,7 +36,7 @@ export function run(
   return runProgram({
     code,
     tools: TOOLS,
-    deadline: Date.now() + 5000,
+    deadline: Date.now() + 60_000,
     cancelled: () => false,
     maxToolCalls: 20,
     maxOutputBytes: 4000,

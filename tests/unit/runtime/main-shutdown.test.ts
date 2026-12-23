@@ -119,7 +119,7 @@ it("SIGTERM with an unanswered approval stops the runtime and frees its socket",
     }
     rmSync(root, { recursive: true, force: true });
   }
-}, 40_000);
+});
 
 const EXITED = { exit: { code: 0, signal: null }, socketLeft: false };
 // A value no other timer uses, so HOLD_FIRST_IDLE can recognise the runtime's idle timer.
@@ -186,7 +186,7 @@ const submit = (started: Started, opened: Record<string, unknown>) =>
 
 it("a runtime nobody is attached to and nothing is running in exits on its idle timeout", async () => {
   expect(await idleRuntime(["--fixture-provider"], async () => undefined)).toEqual(EXITED);
-}, 30_000);
+});
 
 it("a runtime started with --background outlives its idle timeout and leaves only when signalled", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-background-"));
@@ -209,7 +209,7 @@ it("a runtime started with --background outlives its idle timeout and leaves onl
     await started.closed;
     rmSync(root, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 it("a runtime whose state folder was removed still exits on SIGTERM", async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-state-gone-"));
@@ -229,7 +229,7 @@ it("a runtime whose state folder was removed still exits on SIGTERM", async () =
     await started.closed;
     rmSync(root, { recursive: true, force: true });
   }
-}, 30_000);
+});
 
 it("a runtime whose last client leaves a run waiting for approval exits on its idle timeout", async () => {
   expect(
@@ -239,7 +239,7 @@ it("a runtime whose last client leaves a run waiting for approval exits on its i
       await pending;
     }),
   ).toEqual(EXITED);
-}, 30_000);
+});
 
 it("a runtime whose last client leaves right after submitting, before any approval, still exits on its idle timeout", async () => {
   expect(
@@ -247,7 +247,7 @@ it("a runtime whose last client leaves right after submitting, before any approv
       await submit(started, opened);
     }),
   ).toEqual(EXITED);
-}, 30_000);
+});
 
 it("a runtime exits on its idle timeout with a background command still running", async () => {
   const node = realpathSync(process.execPath);
@@ -288,4 +288,4 @@ it("a runtime exits on its idle timeout with a background command still running"
       },
     ),
   ).toEqual(EXITED);
-}, 60_000);
+});

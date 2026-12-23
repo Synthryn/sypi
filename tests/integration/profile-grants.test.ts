@@ -507,4 +507,4 @@ it("profile grants persist across restart and revoke fences the next exact dispa
     await stop();
     rmSync(root, { recursive: true, force: true });
   }
-}, 30_000);
+});
