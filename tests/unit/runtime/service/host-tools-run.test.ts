@@ -84,6 +84,10 @@ it("a turn abort sends one cancel to the host and ignores its late result", asyn
     ).toEqual({ settled: false });
     expect(named(h.hostFrames, CANCEL)).toHaveLength(1);
     expect(named(h.otherFrames, CANCEL)).toEqual([]);
+    // Frames are ordered per connection: after this reply, any cancel sent to `other` has arrived.
+    result(await call(h.other, "client.runtime.open", {}));
+    expect(named(h.otherFrames, CANCEL)).toEqual([]);
+    expect(calls(h.otherFrames)).toEqual([]);
   } finally {
     await h.close();
   }

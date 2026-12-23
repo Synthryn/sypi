@@ -49,25 +49,27 @@ it("a package settings change with an edited draft open keeps slash commands wor
         if (!peer.setPluginEnabled) throw new Error("plugin management unavailable");
         await peer.setPluginEnabled("fixture", "managed", "profile", false);
         await peer.setPluginEnabled("fixture", "managed", "profile", true);
-        await eventually(() =>
+        // The last replacement may still predate the toggles, and a stale revision is refused
+        // without admitting anything; ask until the current one has arrived.
+        await eventually(async () => {
+          const latest = replacements.at(-1);
+          const record = latest?.snapshot.records.find((r) => r.descriptor.kind === "command");
+          if (!latest || !record) throw new Error("command missing");
           expect(
-            replacements.at(-1)?.snapshot.records.some((r) => r.descriptor.kind === "command"),
-          ).toBe(true),
-        );
+            await plugins.invokePluginCommand({
+              attachmentId: "attachment",
+              command: {
+                registrationId: record.registrationId,
+                expectedRevision: record.revision,
+              },
+              profileId,
+              expectedConfigRevision: latest.snapshot.configRevision,
+              submissionId: "after-settings-change",
+              arguments: null,
+            }),
+          ).toMatchObject({ status: "admitted" });
+        });
         expect(repairs).toEqual([]);
-        const latest = replacements.at(-1);
-        const record = latest?.snapshot.records.find((r) => r.descriptor.kind === "command");
-        if (!latest || !record) throw new Error("command missing");
-        expect(
-          await plugins.invokePluginCommand({
-            attachmentId: "attachment",
-            command: { registrationId: record.registrationId, expectedRevision: record.revision },
-            profileId,
-            expectedConfigRevision: latest.snapshot.configRevision,
-            submissionId: "after-settings-change",
-            arguments: null,
-          }),
-        ).toMatchObject({ status: "admitted" });
       } finally {
         await detach?.();
         await connection.close();

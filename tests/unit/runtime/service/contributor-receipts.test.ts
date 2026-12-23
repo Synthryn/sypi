@@ -813,17 +813,17 @@ it("contributor sidecar failure preserves effects while live Skill revocation st
   writeFileSync(join(stateDirectory, "contributor-receipts"), "unavailable", { mode: 0o600 });
   let requests = 0;
   let control: PrivateLocalConnection | undefined;
+  let revoked: ControlObject | undefined;
   const fetcher: typeof fetch = async () => {
     requests++;
     if (requests === 1) return providerResponse("responses", 2);
     if (requests !== 2) throw new Error("provider continued after revocation");
-    expect(
-      result(
-        await rpc(required(control, "revocation control"), "client.file.grant.revoke", {
-          grantId: "files",
-        }),
-      ),
-    ).toEqual({ revoked: true });
+    // Asserted outside: a failure thrown here would only fail the turn, which is expected.
+    revoked = result(
+      await rpc(required(control, "revocation control"), "client.file.grant.revoke", {
+        grantId: "files",
+      }),
+    );
     return providerResponse("responses", 1);
   };
   let application: PrivateRuntimeApplication | undefined;
@@ -887,6 +887,7 @@ it("contributor sidecar failure preserves effects while live Skill revocation st
       expect(readback.requests).toHaveLength(1);
       expect(readback.requests[0]).toMatchObject({ status: "unavailable", contributors: [] });
     }
+    expect(revoked).toEqual({ revoked: true });
     expect(requests).toBe(2);
     expect(readFileSync(join(workspaceDirectory, "allowed/note.txt"), "utf8")).toBe(initial);
   } finally {

@@ -183,11 +183,13 @@ it("a server connected in another folder is given that folder and its added dire
         b.rpc("client.workspace.directories", { action: "add", path: realpathSync(added) }),
       ).resolves.toMatchObject({ ok: true });
       await eventually(() => expect(changed(inB.messages)).toBe(true));
-      expect(changed(inA.messages)).toBe(false);
       await expect(roots(inB)).resolves.toEqual([
         expect.objectContaining({ uri: pathToFileURL(folders.b).href }),
         expect.objectContaining({ uri: pathToFileURL(realpathSync(added)).href }),
       ]);
+      // A question answered over A's own connection comes after anything A was told before it.
+      await expect(roots(inA)).resolves.toHaveLength(1);
+      expect(changed(inA.messages)).toBe(false);
       // Stopping the runtime closes every folder's connections, not just the launch folder's.
       expect([inA.streams, inB.streams]).toEqual([1, 1]);
       await restart(folders.a);
@@ -226,6 +228,8 @@ it("closing a folder's last window closes that folder's servers, and reopening i
         serverId: "b-only",
       });
       await busy.close();
+      // A later request is answered only after the runtime has seen the window go.
+      await listed(a);
       expect([inA.streams, inB.streams]).toEqual([1, 1]);
       answer();
       model.until = undefined;

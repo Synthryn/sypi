@@ -295,7 +295,8 @@ it("a refused plugin reconciliation does not fail starting or selecting a sessio
         if (copy.status !== "copied") throw new Error("copy missing");
         const selected = await peer.selectProfile(copy.profile.id);
         expect(selected.runtime.profile.id).toBe(copy.profile.id);
-        expect(start).toHaveBeenCalled();
+        // The hosts are started in the background, after the selection has already answered.
+        await eventually(() => expect(start).toHaveBeenCalled());
       } finally {
         start.mockRestore();
         await connection.close();
@@ -1505,16 +1506,19 @@ it.each(["drain", "cancel"] as const)(
             settled = true;
             return undefined;
           });
-          await Promise.resolve();
-          expect(mode === "drain" && settled).toBe(false);
+          let settledWhileHeld = false;
           if (mode === "drain") {
-            await oldHost.invoke(
-              "release-update",
-              scope,
-              { id: "status", inputContract: "json-v1", outputContract: "json-v1" },
-              { arguments: { releaseEffect: "update" } },
-            );
+            const status = { id: "status", inputContract: "json-v1", outputContract: "json-v1" };
+            // A full host round trip: a settle that did not wait for the held work would be done.
+            await oldHost.invoke("probe-update", scope, status, {
+              arguments: { effectBarrier: "update" },
+            });
+            settledWhileHeld = settled;
+            await oldHost.invoke("release-update", scope, status, {
+              arguments: { releaseEffect: "update" },
+            });
           }
+          expect(settledWhileHeld).toBe(false);
           await eventually(() =>
             expect(
               activationFinished,

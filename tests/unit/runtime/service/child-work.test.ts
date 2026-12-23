@@ -664,6 +664,8 @@ it("another folder's window cannot see, read, stop or revive this window's subag
     expect(await f.rpc("client.child.revive", { childRunId: first as string })).toEqual({
       status: "ok",
     });
+    // A reply on the other window's own connection: every push sent before it has arrived.
+    await other.call("client.queue.snapshot");
     expect(other.pushes.length).toBeGreaterThan(0);
     expect(JSON.stringify(other.pushes)).not.toContain(first as string);
     expect(JSON.stringify(other.pushes)).not.toContain(second as string);
