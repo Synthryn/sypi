@@ -1,6 +1,28 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import type * as Search from "../../../../../apps/sypi/src/features/find-bar/search.ts";
 import { FIND_OPEN } from "../../../../../apps/sypi/src/features/find-bar/index.tsx";
 import { live, mountFind, StoredHistory } from "./find-fixture.tsx";
+
+/** Texts the matcher walked: the work a search does, whatever the machine's speed. */
+const scanned = vi.hoisted(() => ({ texts: 0 }));
+vi.mock("../../../../../apps/sypi/src/features/find-bar/search.ts", async (original) => {
+  const real = await original<typeof Search>();
+  return {
+    ...real,
+    compile: (...args: Parameters<typeof real.compile>) => {
+      const matcher = real.compile(...args);
+      return (
+        matcher && {
+          ...matcher,
+          ranges: (text: string) => {
+            scanned.texts += 1;
+            return matcher.ranges(text);
+          },
+        }
+      );
+    },
+  };
+});
 
 let mounted: Awaited<ReturnType<typeof mountFind>> | undefined;
 afterEach(async () => {
@@ -8,7 +30,7 @@ afterEach(async () => {
   mounted = undefined;
 });
 
-it("opens, searches while typing, steps and closes a 10,000-message session within a loose budget", async () => {
+it("opens, searches while typing and steps through 10,000 messages without re-reading them", async () => {
   const t = await mountFind(new StoredHistory(0), 0);
   mounted = t;
   t.client.push(
@@ -20,20 +42,16 @@ it("opens, searches while typing, steps and closes a 10,000-message session with
   await t.settle();
   await t.actions.run(FIND_OPEN);
   await t.settle();
-  const typed: number[] = [];
   for (const letter of "banana") {
-    const at = performance.now();
     await t.view.user.keyboard(letter);
     await t.settle();
-    typed.push(performance.now() - at);
   }
   expect(t.view.frame()).toContain("4 of 4");
-  const step = performance.now();
   await t.view.user.keyboard("{Enter}");
   await t.settle();
-  const stepped = performance.now() - step;
   expect(t.view.frame()).toContain("1 of 4");
-  // Loose bounds: only a search that re-reads every message on every keystroke would exceed them.
-  expect(typed.reduce((a, b) => a + b, 0) / typed.length).toBeLessThan(1000);
-  expect(stepped).toBeLessThan(2000);
+  // "b" and "ba" may each walk every message; re-reading all of them per keystroke would be 60,000.
+  // The rest of the room is for the highlights the transcript draws on screen.
+  expect(scanned.texts).toBeGreaterThanOrEqual(10_000);
+  expect(scanned.texts).toBeLessThan(30_000);
 });
