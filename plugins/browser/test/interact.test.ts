@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Cdp } from "../src/cdp.ts";
 import { BrowserConsumer, configuration } from "../src/consumer.ts";
 import { detectEngine } from "../src/engine.ts";
 import { BrowserSession } from "../src/session.ts";
@@ -348,13 +349,16 @@ describe("with a fake DevTools engine: hostile pages", () => {
         note: string;
       };
       expect(clicked.note).toMatch(/Blocked 1 pop-up window/u);
-      const sent = commands();
+      // The pop-up is handled beside the click, so its last command may reach the engine later.
       // Its own page is resumed; the pop-up has every request held, is resumed, then closed.
-      expect(
-        sent
-          .filter((c) => c.sessionId === "SP" || c.params?.["targetId"] === "TP")
-          .map((c) => c.method),
-      ).toEqual(["Fetch.enable", "Runtime.runIfWaitingForDebugger", "Target.closeTarget"]);
+      await eventually(() =>
+        expect(
+          commands()
+            .filter((c) => c.sessionId === "SP" || c.params?.["targetId"] === "TP")
+            .map((c) => c.method),
+        ).toEqual(["Fetch.enable", "Runtime.runIfWaitingForDebugger", "Target.closeTarget"]),
+      );
+      const sent = commands();
       expect(sent.filter((c) => c.method === "Target.closeTarget")).toHaveLength(1);
       expect(sent.find((c) => c.sessionId === "A1")?.method).toBe(
         "Runtime.runIfWaitingForDebugger",
@@ -428,6 +432,7 @@ describe.skipIf(!engine)("with a locally installed browser", () => {
   }, 60000);
   it("never loads a new window opened by a click", async () => {
     const r = rig(engine?.executable ?? "", host);
+    const send = vi.spyOn(Cdp.prototype, "send");
     try {
       await r.consumer.invoke("o", "browser.open", { url: `http://${host}/pop` });
       const notes: string[] = [];
@@ -437,17 +442,29 @@ describe.skipIf(!engine)("with a locally installed browser", () => {
         };
         notes.push(result.note);
       }
-      // The block is reported on a later call than the click that caused it; scroll until it is.
+      // Both pop-ups may be reported by one call ("Blocked 2") or by two. A report is handed out
+      // once, so every note is kept and the counts are summed.
+      const blocked = () =>
+        [...notes.join(" ").matchAll(/Blocked (\d+) pop-up window/gu)].reduce(
+          (sum, [, count]) => sum + Number(count),
+          0,
+        );
       await eventually(async () => {
         const last = (await r.consumer.invoke("o", "browser.scroll", { to: "bottom" })) as {
           note: string;
         };
-        expect([...notes, last.note].join(" ").match(/Blocked 1 pop-up window/gu)).toHaveLength(2);
         notes.push(last.note);
+        expect(blocked()).toBe(2);
       });
+      // The report comes when a pop-up attaches; only its closing proves it never got to load.
+      const closes = () =>
+        send.mock.results.filter((_, at) => send.mock.calls[at]?.[0] === "Target.closeTarget");
+      await eventually(() => expect(closes()).toHaveLength(2));
+      await Promise.all(closes().map((closed) => closed.value));
       expect(hits).toEqual([]);
       expect(r.session.list()).toHaveLength(1);
     } finally {
+      send.mockRestore();
       await r.session.close();
     }
   }, 60000);
