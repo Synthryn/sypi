@@ -25,7 +25,6 @@ const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const RUNTIME_PACKAGES = [
   "eventsource-parser",
   "react",
-  "react-reconciler",
   "smol-toml",
   "@synthryn/sytui",
   "tar",

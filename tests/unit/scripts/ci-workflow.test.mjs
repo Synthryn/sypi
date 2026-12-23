@@ -7,42 +7,6 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { downloadBundle } from "../../../scripts/ci-bundle.mjs";
-
-const packageNames = ["sytui"];
-
-function makeBundleFixture() {
-  const packages = packageNames.map((name) => ({
-    archive: "packages/" + name + "-0.0.0.tgz",
-    bytes: Buffer.byteLength("fixture archive"),
-  }));
-  const manifest = Buffer.from(JSON.stringify({ packages }));
-  return {
-    packages,
-    manifest,
-    digest: createHash("sha256").update(manifest).digest("hex"),
-  };
-}
-
-function makeGithubRelease(bundle, tag = "sytui-2026.10.14") {
-  const files = [
-    { name: "manifest.json", bytes: bundle.manifest.byteLength },
-    ...bundle.packages.map((entry) => ({
-      name: entry.archive.slice("packages/".length),
-      bytes: entry.bytes,
-    })),
-  ];
-  return {
-    tag_name: tag,
-    draft: false,
-    assets: files.map((file, index) => ({
-      id: index + 1,
-      name: file.name,
-      size: file.bytes,
-      state: "uploaded",
-    })),
-  };
-}
 
 function findNamed(workflow, job, name) {
   return workflow.jobs[job].steps.find((step) => step.name === name);
@@ -51,70 +15,6 @@ function findNamed(workflow, job, name) {
 function findRun(workflow, job, command) {
   return workflow.jobs[job].steps.find((step) => step.run === command);
 }
-
-const REGISTRY = "https://registry.example";
-const PACKAGE_PATH = "/api/packages/Synthryn/generic/sytui-sdk/pinned/";
-
-void test("refuses untrusted SDK locations before transmitting credentials", async () => {
-  for (const [url, origin = REGISTRY] of [
-    ["https://example.com/"],
-    ["https://user:pass@registry.example" + PACKAGE_PATH],
-    [REGISTRY + PACKAGE_PATH + "?token=x"],
-    [REGISTRY + PACKAGE_PATH + "#x"],
-    [REGISTRY + "/api/packages/Other/generic/sytui-sdk/v1/"],
-    [REGISTRY + PACKAGE_PATH, ""],
-    [REGISTRY + PACKAGE_PATH, "https://other.example"],
-    [REGISTRY + PACKAGE_PATH, REGISTRY + "/"],
-    [REGISTRY + ":8443" + PACKAGE_PATH],
-    ["http://registry.example" + PACKAGE_PATH],
-    ["http://registry.example" + PACKAGE_PATH, "http://registry.example"],
-    ["https://api.github.com/repos/Other/sytui/releases/tags/v1"],
-    ["https://api.github.com/repos/Synthryn/sypi/releases/tags/v1"],
-    ["https://api.github.com/repos/Synthryn/sytui/releases/tags/v1?token=x"],
-  ]) {
-    await assert.rejects(
-      downloadBundle(
-        "unused",
-        url,
-        "synthetic",
-        () => assert.fail("network must not run"),
-        undefined,
-        origin,
-      ),
-      /SDK bundle (?:URL must not|requires)/u,
-      url + " " + origin,
-    );
-  }
-  // Unset: GitHub releases only.
-  await assert.rejects(
-    downloadBundle("unused", REGISTRY + PACKAGE_PATH, "synthetic", () =>
-      assert.fail("network must not run"),
-    ),
-    /SDK bundle requires/u,
-  );
-});
-
-void test("refuses a changed Forgejo manifest and disables authenticated redirects", async () => {
-  let calls = 0;
-  await assert.rejects(
-    downloadBundle(
-      "unused",
-      REGISTRY + PACKAGE_PATH,
-      "synthetic",
-      async (url, options) => {
-        calls++;
-        assert.equal(url.href, REGISTRY + PACKAGE_PATH + "manifest.json");
-        assert.equal(options.redirect, "error");
-        assert.equal(options.headers.Authorization, "Bearer synthetic");
-        return new Response("{}");
-      },
-      undefined,
-      REGISTRY,
-    ),
-    /manifest does not match/,
-  );
-  assert.equal(calls, 1);
-});
 
 // Workflow hygiene: exercise parsed configuration, not YAML spelling.
 void test("the workflow retains bounded Linux checks", () => {
@@ -206,7 +106,10 @@ void test("the workflow retains bounded Linux checks", () => {
     findNamed(github, "check", "verify fixed branch tier routing").run,
     "timeout --signal=TERM 240s node --test --test-concurrency=1 --test-timeout=300000 tests/unit/scripts/ci-tier.test.mjs tests/unit/scripts/install-git-hooks.test.mjs tests/unit/scripts/affected-tests.test.mjs tests/unit/scripts/ci-profiles.test.mjs tests/unit/scripts/ci-test-summary.test.mjs tests/unit/scripts/start.test.mjs tests/unit/scripts/catalog-drift.test.mjs",
   );
-  assert.ok(findNamed(github, "check", "prepare the pinned private SDK bundle").run);
+  assert.equal(
+    findNamed(github, "check", "prepare pinned dependencies").run,
+    "node scripts/setup.mjs",
+  );
   assert.equal(findRun(github, "check", "pnpm run check").run, "pnpm run check");
   assert.match(github.jobs.package.if, /needs[.]check[.]outputs[.]tier != 'dev'/u);
   for (const name of [
@@ -455,168 +358,4 @@ void test("PR concurrency groups do not collide after a cross-base retarget", ()
   assert.match(group, /inputs[.]tier/u);
   assert.ok(group.includes(baseRef));
   assert.notEqual(group.replace(baseRef, "staging"), group.replace(baseRef, "dev"));
-});
-
-void test("downloads an authenticated pinned Forgejo bundle into a new directory", async () => {
-  const bundle = makeBundleFixture();
-  const directory = await mkdtemp(join(tmpdir(), "sypi-ci-bundle-"));
-  const paths = [];
-  try {
-    await downloadBundle(
-      directory,
-      REGISTRY + PACKAGE_PATH,
-      "synthetic",
-      async (url, options) => {
-        assert.equal(options.headers.Authorization, "Bearer synthetic");
-        assert.equal(options.redirect, "error");
-        paths.push(url.pathname);
-        return new Response(
-          url.pathname.endsWith("manifest.json") ? bundle.manifest : "fixture archive",
-        );
-      },
-      bundle.digest,
-      REGISTRY,
-    );
-    assert.deepEqual(paths, [
-      PACKAGE_PATH + "manifest.json",
-      ...bundle.packages.map((entry) => PACKAGE_PATH + entry.archive.slice("packages/".length)),
-    ]);
-    assert.equal(
-      await readFile(join(directory, "manifest.json"), "utf8"),
-      bundle.manifest.toString("utf8"),
-    );
-    assert.equal(
-      await readFile(join(directory, "manifest.json.sha256"), "utf8"),
-      bundle.digest + "  manifest.json\n",
-    );
-    assert.ok(bundle.packages.length > 0, "bundle lists packages");
-    for (const entry of bundle.packages) {
-      assert.equal(await readFile(join(directory, entry.archive), "utf8"), "fixture archive");
-    }
-
-    await assert.rejects(
-      downloadBundle(
-        join(directory, "oversized"),
-        REGISTRY + PACKAGE_PATH,
-        "synthetic",
-        async (url) =>
-          new Response(
-            url.pathname.endsWith("manifest.json") ? bundle.manifest : "oversized fixture archive",
-          ),
-        bundle.digest,
-        REGISTRY,
-      ),
-      /exceeds pinned size/,
-    );
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
-
-void test("downloads private GitHub release assets without forwarding API credentials", async () => {
-  const bundle = makeBundleFixture();
-  const tag = "sytui-2026.10.14";
-  const releaseUrl = "https://api.github.com/repos/Synthryn/sytui/releases/tags/" + tag;
-  const release = makeGithubRelease(bundle, tag);
-  const directory = await mkdtemp(join(tmpdir(), "sypi-ci-github-bundle-"));
-  const requests = [];
-  const files = new Map(release.assets.map((asset) => [asset.id, asset]));
-  try {
-    await downloadBundle(
-      directory,
-      releaseUrl,
-      "synthetic",
-      async (url, options) => {
-        requests.push({ url: url.href, options });
-        if (url.href === releaseUrl) {
-          assert.equal(options.redirect, "error");
-          assert.equal(options.headers.Authorization, "Bearer synthetic");
-          assert.equal(options.headers.Accept, "application/vnd.github+json");
-          assert.equal(options.headers["X-GitHub-Api-Version"], "2022-11-28");
-          return new Response(JSON.stringify(release));
-        }
-
-        if (url.origin === "https://api.github.com") {
-          assert.equal(options.redirect, "manual");
-          assert.equal(options.headers.Authorization, "Bearer synthetic");
-          assert.equal(options.headers.Accept, "application/octet-stream");
-          const id = Number(url.pathname.split("/").at(-1));
-          assert.ok(files.has(id));
-          return new Response(null, {
-            status: 302,
-            headers: {
-              location:
-                "https://release-assets.githubusercontent.com/github-production-release-asset/" +
-                id +
-                "/fixture?sig=synthetic",
-            },
-          });
-        }
-
-        assert.equal(url.origin, "https://release-assets.githubusercontent.com");
-        assert.equal(url.pathname.startsWith("/github-production-release-asset/"), true);
-        assert.equal(options.headers.Authorization, undefined);
-        assert.equal(options.redirect, "error");
-        const id = Number(url.pathname.split("/").at(-2));
-        const asset = files.get(id);
-        assert.ok(asset);
-        return new Response(asset.name === "manifest.json" ? bundle.manifest : "fixture archive");
-      },
-      bundle.digest,
-    );
-
-    assert.equal(requests.length, 1 + release.assets.length * 2);
-    assert.equal(
-      await readFile(join(directory, "manifest.json"), "utf8"),
-      bundle.manifest.toString("utf8"),
-    );
-    assert.equal(
-      await readFile(join(directory, "manifest.json.sha256"), "utf8"),
-      bundle.digest + "  manifest.json\n",
-    );
-    assert.ok(bundle.packages.length > 0, "bundle lists packages");
-    for (const entry of bundle.packages) {
-      assert.equal(await readFile(join(directory, entry.archive), "utf8"), "fixture archive");
-    }
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
-
-void test("rejects untrusted GitHub asset redirects before making a second request", async () => {
-  const bundle = makeBundleFixture();
-  const tag = "sytui-2026.10.14";
-  const releaseUrl = "https://api.github.com/repos/Synthryn/sytui/releases/tags/" + tag;
-  const release = makeGithubRelease(bundle, tag);
-  const directory = await mkdtemp(join(tmpdir(), "sypi-ci-github-redirect-"));
-  let assetRedirects = 0;
-  let cdnRequests = 0;
-  try {
-    await assert.rejects(
-      downloadBundle(
-        directory,
-        releaseUrl,
-        "synthetic",
-        async (url, options) => {
-          if (url.href === releaseUrl) return new Response(JSON.stringify(release));
-          if (url.origin === "https://api.github.com") {
-            assetRedirects++;
-            assert.equal(options.headers.Authorization, "Bearer synthetic");
-            return new Response(null, {
-              status: 302,
-              headers: { location: "https://attacker.example/collect" },
-            });
-          }
-          cdnRequests++;
-          assert.fail("untrusted redirect destination must not be requested");
-        },
-        bundle.digest,
-      ),
-      /outside the approved release CDN path/,
-    );
-    assert.equal(assetRedirects, 1);
-    assert.equal(cdnRequests, 0);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
 });

@@ -7,21 +7,31 @@ or starts it, and can be closed while work keeps running. Every surface is a set
 
 ## Build from source
 
-Requirements: Node.js 22.22.3+, 24.15+ or 26 (with SQLite 3.51.3 or newer), pnpm, and a prepared SyTUI bundle
-(the client depends on the single `sytui` package, pinned in the root `package.json`).
+Requirements: Node.js 22.22.3+, 24.15+ or 26 (with SQLite 3.51.3 or newer) and pnpm. SyTUI comes
+from npm: the client depends on `@synthryn/sytui`, pinned to an exact version in the root
+`package.json`.
 
 ```sh
-node scripts/setup.mjs --sytui-bundle /path/to/qualified-sytui-bundle
+node scripts/setup.mjs
 pnpm run build
 pnpm run start
 ```
 
-- `setup` verifies the bundle, copies the pinned archives into the ignored `.cache/`, and
-  installs `node_modules` exactly as `pnpm-lock.yaml` says (on the pinned SyTUI, without
-  packages an older install left behind). It builds nothing.
+- `setup` installs `node_modules` exactly as `pnpm-lock.yaml` says (without packages an older
+  install left behind) and the plugins' typecheck dependencies. It builds nothing.
 - `build` compiles the runtime and the client.
 - `start` (`node scripts/start.mjs`) opens the client in the directory you ran it from. Startup
   never builds, installs or runs checks.
+
+To try a local SyTUI build, run `pnpm run bundle:local <directory>` in a built SyTUI checkout
+(the directory must not exist yet), then in SyPi:
+
+```sh
+node scripts/setup.mjs --sytui-bundle <directory>
+```
+
+It unpacks that build over the installed package. Run `node scripts/setup.mjs` without the option
+to go back to the npm release.
 
 ## Client options
 

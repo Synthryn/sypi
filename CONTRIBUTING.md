@@ -4,16 +4,14 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md), not in a publ
 
 ## Setup
 
-You need a supported Node.js release (see `engines` in `package.json`), pnpm, and the pinned SyTUI
-archive bundle that the client depends on.
+You need a supported Node.js release (see `engines` in `package.json`) and pnpm.
 
 ```sh
-node scripts/setup.mjs --sytui-bundle /path/to/sytui-bundle
+node scripts/setup.mjs
 pnpm run build
 ```
 
-`setup` verifies the bundle and runs `pnpm install` from the lockfile, so run it before any other
-pnpm command. See [docs/development.md](docs/development.md) for details.
+`setup` runs `pnpm install` from the lockfile and prepares the plugin typecheck dependencies. See [docs/development.md](docs/development.md) for details.
 
 ## Develop
 

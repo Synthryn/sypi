@@ -2,7 +2,7 @@
 // Stages what npm publishes (app, plugin SDK, plugin packages) in .cache/release, packs it, then
 // installs the app tarball into a throwaway prefix and runs it. It never publishes.
 //
-//   node scripts/release-pack.mjs                 dry run: the pinned local SyTUI archive stands in
+//   node scripts/release-pack.mjs                 dry run: the SyTUI version package.json already pins
 //   node scripts/release-pack.mjs --release       depend on the published @synthryn/sytui
 //   node scripts/release-pack.mjs --pin <version> point package.json at @synthryn/sytui <version>
 //   --no-build                                    pack the dist/ and archives already built
@@ -307,11 +307,8 @@ async function main(args) {
   if (!args.includes("--no-build")) run("pnpm", ["run", "build"]);
 
   const [key, published] = sytuiDependency(root.dependencies, root.version);
-  // A dry run keeps the `file:` archive the checkout already installs, as an absolute path.
-  const current = root.dependencies[key];
-  if (!release && !current.startsWith("file:"))
-    throw new Error(`dry run needs a local SyTUI archive, found ${current}`);
-  const sytui = release ? published : `file:${resolve(ROOT, current.slice("file:".length))}`;
+  // A dry run keeps the dependency the checkout already installs.
+  const sytui = release ? published : root.dependencies[key];
   // The nightly builds a local version-bump commit; it names the branch commit it started from.
   const commit = process.env.SYPI_COMMIT || capture("git", ["rev-parse", "HEAD"]).trim();
 

@@ -131,14 +131,8 @@ jobs:
             fi
           fi
           printf 'tier=%s\n' "$tier" >> "$GITHUB_OUTPUT"
-      - name: prepare the pinned private SDK bundle
-        env:
-          SYTUI_BUNDLE_URL: ${{ vars.SYTUI_BUNDLE_URL }}
-          SYTUI_BUNDLE_TOKEN: ${{ secrets.SYTUI_BUNDLE_TOKEN }}
-        run: |
-          node scripts/ci-bundle.mjs "$RUNNER_TEMP/sytui-bundle"
-          node scripts/setup.mjs --sytui-bundle "$RUNNER_TEMP/sytui-bundle"
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: prepare pinned dependencies
+        run: node scripts/setup.mjs
       - name: record changed-path classification
         # Advisory receipt only: it can report broad or full but never narrows or skips a gate.
         env:
@@ -234,13 +228,7 @@ jobs:
           # The build checks package sources against their pinned catalog commit.
           fetch-depth: 0
       - name: prepare clean pinned dependencies
-        env:
-          SYTUI_BUNDLE_URL: ${{ vars.SYTUI_BUNDLE_URL }}
-          SYTUI_BUNDLE_TOKEN: ${{ secrets.SYTUI_BUNDLE_TOKEN }}
-        run: |
-          node scripts/ci-bundle.mjs "$RUNNER_TEMP/sytui-unit-bundle"
-          node scripts/setup.mjs --sytui-bundle "$RUNNER_TEMP/sytui-unit-bundle"
-          pnpm install --frozen-lockfile --ignore-scripts
+        run: node scripts/setup.mjs
       - name: build private package
         run: pnpm run build
       # The catalog installs and builds every package itself.
@@ -313,13 +301,7 @@ jobs:
           # The build checks package sources against their pinned catalog commit.
           fetch-depth: 0
       - name: prepare clean pinned dependencies
-        env:
-          SYTUI_BUNDLE_URL: ${{ vars.SYTUI_BUNDLE_URL }}
-          SYTUI_BUNDLE_TOKEN: ${{ secrets.SYTUI_BUNDLE_TOKEN }}
-        run: |
-          node scripts/ci-bundle.mjs "$RUNNER_TEMP/sytui-node-bundle"
-          node scripts/setup.mjs --sytui-bundle "$RUNNER_TEMP/sytui-node-bundle"
-          pnpm install --frozen-lockfile --ignore-scripts
+        run: node scripts/setup.mjs
       # Every tracked *.test.mjs except those listed in scripts/test-unit.mjs as needing prepared inputs.
       - name: run every self-contained node:test file
         run: timeout --signal=TERM --kill-after=10s 480s node scripts/test-unit.mjs --node
@@ -392,13 +374,7 @@ jobs:
         with:
           persist-credentials: false
       - name: prepare clean pinned dependencies
-        env:
-          SYTUI_BUNDLE_URL: ${{ vars.SYTUI_BUNDLE_URL }}
-          SYTUI_BUNDLE_TOKEN: ${{ secrets.SYTUI_BUNDLE_TOKEN }}
-        run: |
-          node scripts/ci-bundle.mjs "$RUNNER_TEMP/sytui-compat-bundle"
-          node scripts/setup.mjs --sytui-bundle "$RUNNER_TEMP/sytui-compat-bundle"
-          pnpm install --frozen-lockfile --ignore-scripts
+        run: node scripts/setup.mjs
       - name: run the runtime, journal and embedding tests
         run: >-
           timeout --signal=TERM --kill-after=10s 480s pnpm exec vitest run --config vitest.base.ts
@@ -492,13 +468,7 @@ jobs:
           # The build checks package sources against their pinned catalog commit.
           fetch-depth: 0
       - name: prepare clean pinned dependencies
-        env:
-          SYTUI_BUNDLE_URL: ${{ vars.SYTUI_BUNDLE_URL }}
-          SYTUI_BUNDLE_TOKEN: ${{ secrets.SYTUI_BUNDLE_TOKEN }}
-        run: |
-          node scripts/ci-bundle.mjs "$RUNNER_TEMP/sytui-package-bundle"
-          node scripts/setup.mjs --sytui-bundle "$RUNNER_TEMP/sytui-package-bundle"
-          pnpm install --frozen-lockfile --ignore-scripts
+        run: node scripts/setup.mjs
       - name: build private package
         run: pnpm run build
       - name: prepare the notifications local SDK and archive
