@@ -113,8 +113,11 @@ test("only a window keeps the runtime from idling: a model connection alone does
     await vi.advanceTimersByTimeAsync(100);
     assert.equal(idle, false, "an open window keeps the runtime");
     await window.close();
-    await vi.advanceTimersByTimeAsync(100);
-    assert.equal(idle, true, "the model connection left open does not keep it");
+    // The idle timer is armed only once the runtime notices the detach.
+    await eventually(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+      assert.equal(idle, true, "the model connection left open does not keep it");
+    });
     await idlePromise;
   } finally {
     vi.useRealTimers();
@@ -176,7 +179,10 @@ test("retire refuses while another client is attached, then exits the runtime as
     const busy = await createExitPeer(first).retire();
     assert.equal(busy.status, "busy");
     await second.close();
-    assert.deepEqual(await createExitPeer(first).retire(), { status: "retiring" });
+    // Retire stays busy until the runtime notices the second client's detach.
+    await eventually(async () =>
+      assert.deepEqual(await createExitPeer(first).retire(), { status: "retiring" }),
+    );
     await vi.advanceTimersByTimeAsync(20);
     assert.equal(idle, false, "an attached client keeps the runtime until it detaches");
     await first.close();

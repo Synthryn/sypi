@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { eventually } from "../../../helpers/eventually.ts";
 import {
   connectPrivateLocalService,
@@ -661,10 +661,13 @@ it("a connected stdio MCP server outlives the command time limit and still stops
         argv: [fixture, "2025-11-25", join(workspaceDirectory, "starts.txt"), "ignore-eof"],
       },
     });
+    // The deadline timer must be a controllable one; the clock still runs for everything else.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     await peer.connectMcpServer(id, "long-lived");
-    // Longer than the time limit, which a connected server is not held to.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    expect(await peer.listMcpConnections(id)).toMatchObject([
+    // Past the time limit, which a connected server is not held to.
+    await vi.advanceTimersByTimeAsync(1000);
+    // Only a live server can answer: an expired limit has already signalled it by now.
+    expect(await peer.refreshMcpTools(id, "long-lived")).toMatchObject([
       { status: "connected", commandOutcome: "running", tools: 1 },
     ]);
     // Disconnect resolves only once the server's process group is gone.
@@ -674,6 +677,7 @@ it("a connected stdio MCP server outlives the command time limit and still stops
   } finally {
     await application?.close();
     for (const client of clients) await client.close();
+    vi.useRealTimers();
     rmSync(root, { recursive: true, force: true });
   }
 }, 8000);

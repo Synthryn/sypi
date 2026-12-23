@@ -49,6 +49,7 @@ import {
   runtimeBuild,
 } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import { writePrivateJsonAtomic } from "../../../../packages/runtime/src/storage/private-files.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 function nextFrame(socket: Socket): Promise<Uint8Array> {
   return new Promise((resolveFrame, rejectFrame) => {
@@ -178,7 +179,8 @@ it("private user saved notice channel survives dispatch and expires with connect
       fullQueue.mockRestore();
     }
     await user.close();
-    expect(sendNotice?.(frame)).toBe(false);
+    // The client's close can finish before the service has read the disconnect.
+    await eventually(() => expect(sendNotice?.(frame)).toBe(false));
     rejectRegistration = false;
     const last = await connectPrivateLocalService({
       socketPath: service.socketPath,

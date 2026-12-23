@@ -168,7 +168,6 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
       client,
       "runtime.session.terminal",
       (notice) => object(notice.params)["submissionId"] === successfulSubmissionId,
-      8_000,
     ).then((notice) => object(notice.params));
     void successfulTerminal.catch(() => undefined);
     const successfulSubmit = await client.sendFrame(
@@ -205,7 +204,6 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
       client,
       "runtime.session.terminal",
       (notice) => object(notice.params)["submissionId"] === submissionId,
-      8_000,
     ).then((notice) => object(notice.params));
     void terminal.catch(() => undefined);
     const submitted = await client.sendFrame(

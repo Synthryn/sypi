@@ -225,6 +225,10 @@ it("a repeated Groq submission id does not call the provider again", async () =>
   expect(JSON.stringify(await journalProbe.readSubmission(scope))).toBe(
     JSON.stringify(beforeDuplicateEntry),
   );
+  // A wrongly redispatched duplicate runs in order before the next turn, so that turn settles it.
+  await turn("groq-after-duplicate", "Run after the duplicate.");
+  expect(requests).toHaveLength(2);
+  expect(terminals).toHaveLength(2);
 });
 
 it("a Groq follow-up replays the reasoning history under the same account binding", async () => {

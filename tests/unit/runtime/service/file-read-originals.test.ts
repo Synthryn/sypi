@@ -471,8 +471,12 @@ it("private user gets no original for a receipt that does not match what was sto
     }).capture(intent.effect, { operation: storedOperation, result: storedResult });
     if (completed) await openedJournal.recordResult(fixtureScope, "fixture", "completed");
   };
-  const operation = object(captured["operation"]);
+  // The captured consent id is bound to effect "read-once"; under another effect only a configured
+  // grant id applies, so without it every case below would be refused for that reason alone.
+  const operation: ControlObject = { ...object(captured["operation"]), grantId: "read" };
   const forSubmission = (id: string) => ({ ...operation, journalSubmissionId: id });
+  await synthetic("matching", forSubmission("matching"));
+  expect(await readOriginal("matching", "fixture")).toMatchObject({ status: "available" });
   await synthetic("unfinished", forSubmission("unfinished"), forSubmission("unfinished"), false);
   expect(await readOriginal("unfinished", "fixture")).toEqual({ status: "unavailable" });
   await synthetic("tampered", forSubmission("tampered"), {
