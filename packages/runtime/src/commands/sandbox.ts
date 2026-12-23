@@ -1,7 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { deniedFolders } from "../tools/denied-paths.ts";
 
 /**
@@ -23,6 +32,8 @@ export interface SandboxHost {
   readonly exists: (path: string) => boolean;
   readonly real: (path: string) => string;
   readonly mkdir: (path: string) => void;
+  /** Creates an empty file; an existing path is an error. */
+  readonly create: (path: string) => void;
 }
 
 const MAC_TOOL = "/usr/bin/sandbox-exec";
@@ -51,6 +62,7 @@ export const systemHost: SandboxHost = {
   exists: existsSync,
   real: realpathSync,
   mkdir: (path) => void mkdirSync(path, { recursive: true }),
+  create: (path) => closeSync(openSync(path, "wx")),
 };
 
 let mode: SandboxMode = "off";
@@ -112,7 +124,8 @@ function writableFolders(root: string, on: SandboxHost = host, withRoot: boolean
  * Names inside a git directory that git runs as programs (hooks, or config such as core.fsmonitor
  * and core.pager) or that say which repository git is looking at (`commondir`, `gitdir`).
  */
-const GIT_EXEC_VECTORS = ["hooks", "config", "config.worktree", "commondir", "gitdir"];
+const WORKTREE_CONFIG = "config.worktree";
+const GIT_EXEC_VECTORS = ["hooks", "config", WORKTREE_CONFIG, "commondir", "gitdir"];
 
 interface GitAccess {
   /** The repository's git directories, parents first: git must write here (index, objects, refs). */
@@ -235,7 +248,7 @@ function gitAccess(root: string, on: SandboxHost = host): GitAccess {
               if (!isDirectory(folder)) continue;
               pinned.push(folder);
               readOnly.push(
-                ...["commondir", "gitdir", "config.worktree"].map((n) => join(folder, n)),
+                ...["commondir", "gitdir", WORKTREE_CONFIG].map((n) => join(folder, n)),
               );
             }
           }
@@ -361,6 +374,19 @@ export interface SandboxedCommand {
   readonly argv: readonly string[];
 }
 
+/** A mount point cannot be renamed. Parents go first: a later bind covers the mounts below it. */
+const mountedPins = (pinned: readonly string[]) => pinned.toSorted((a, b) => a.length - b.length);
+
+/** Where this user may not write, a sandboxed command cannot create the file either. */
+function createUnlessReadOnly(path: string, on: SandboxHost): void {
+  try {
+    on.create(path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "EACCES" && code !== "EPERM" && code !== "EROFS") throw error;
+  }
+}
+
 /**
  * The command wrapped for the sandbox, with `root` (the workspace, or an isolated copy) as the
  * writable root. Unchanged when the mode is off; callers check `sandboxRefusal` first.
@@ -383,8 +409,12 @@ export function sandboxed(
   const folders = [...new Set([...writableFolders(root, on, !readonly), ...(git?.writable ?? [])])];
   const hidden = hiddenPaths(on);
   const blockNetwork = net === "block";
-  if (name === "bwrap")
+  if (name === "bwrap") {
     for (const hooks of git?.ensure ?? []) if (!on.exists(hooks)) on.mkdir(hooks);
+    // An empty one changes nothing for git, and only an existing path can be bound read-only.
+    for (const path of git?.readOnly ?? [])
+      if (basename(path) === WORKTREE_CONFIG && !on.exists(path)) createUnlessReadOnly(path, on);
+  }
   const prefix =
     name === "sandbox-exec"
       ? [
@@ -396,7 +426,7 @@ export function sandboxed(
             blockNetwork,
           }),
         ]
-      : bwrapArguments(folders, command.cwd, {
+      : bwrapArguments([...folders, ...mountedPins(git?.pinned ?? [])], command.cwd, {
           readOnly: (git?.readOnly ?? []).filter((path) => on.exists(path)),
           hidden,
           blockNetwork,

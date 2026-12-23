@@ -53,7 +53,7 @@ async function run(root: string, executable: string, argv: string[]) {
 }
 
 const write = (root: string, target: string) =>
-  run(root, "/bin/sh", ["-c", 'echo hi > "$1"', "sh", target]);
+  run(root, realpathSync("/bin/sh"), ["-c", 'echo hi > "$1"', "sh", target]);
 
 it.runIf(available)("workspace mode writes inside the workspace and nowhere else", async () => {
   const workspace = fresh();
@@ -81,6 +81,7 @@ const host = (platform: NodeJS.Platform, tools: Record<string, string>): Sandbox
   exists: () => true,
   real: (path) => path,
   mkdir: () => {},
+  create: () => {},
 });
 
 it("refuses commands when the platform tool is missing, and not when it is present or off", () => {
