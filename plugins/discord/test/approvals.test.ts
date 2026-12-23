@@ -49,7 +49,9 @@ describe("approvals from Discord", () => {
     press(r, "111", "other_button:a1:guess");
     press(r, "111", "sypi_approve");
     r.server.push(dispatch("INTERACTION_CREATE", { type: 2, id: "i1", token: "tok" }));
-    await eventually(() => expect(refused(r) === 1).toBe(true));
+    // A non-approver press sent last: once it is refused too, every frame above has been handled.
+    press(r, "222", card.components?.[0]?.components[0]?.custom_id ?? "");
+    await eventually(() => expect(refused(r) === 2).toBe(true));
     expect(r.decisions).toEqual([]);
     r.finish?.();
   });

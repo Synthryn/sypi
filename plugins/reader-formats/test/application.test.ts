@@ -233,6 +233,9 @@ it("installs through review and approval, then reads archive, SQLite and JSON in
     });
     expect(approvals).toEqual(expect.arrayContaining(["archive.list", "sqlite.query"]));
   } finally {
+    // Open hosts and journal files would outlive the test and can block removing the folder.
+    await runtime.close();
+    await journal.close();
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }

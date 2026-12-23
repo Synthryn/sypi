@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginHostInstance, PluginHostScope } from "@synthryn/sypi/sdk/host";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 import { argvOf, runCheck, type Check } from "../src/check.ts";
 import { Loop } from "../src/engine.ts";
 import { Host, type Request } from "../src/host.ts";
@@ -23,6 +24,8 @@ interface Behaviour {
   checks?: boolean[];
   /** Milliseconds each model run takes on the fake clock. */
   runMs?: number;
+  /** Use the engine's own timer instead of the fake clock. */
+  realWait?: boolean;
 }
 
 function app(b: Behaviour = {}) {
@@ -77,10 +80,12 @@ function app(b: Behaviour = {}) {
     check,
     dir,
     () => now,
-    async (ms) => {
-      waits.push(ms / 1000);
-      now += ms;
-    },
+    b.realWait
+      ? undefined
+      : async (ms) => {
+          waits.push(ms / 1000);
+          now += ms;
+        },
   );
   const signal = new AbortController();
   return {
@@ -200,7 +205,13 @@ it("runs a real check: exit 0 passes, exit 1 fails, a hang is stopped, a missing
     false,
   );
   // The shell's `;` is only an argument: nothing after it runs.
-  expect((await runCheck(["true", ";", "false"], tmpdir(), 1000, signal)).passed).toBe(true);
+  // The deadline is held: only the child's own exit can answer, however slow it is.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    expect((await runCheck(["true", ";", "false"], tmpdir(), 1000, signal)).passed).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("compacts between runs only when asked, never after the last one", async () => {
@@ -251,8 +262,11 @@ it("a word like 5mins is part of the prompt, not an interval", async () => {
 
 it("an interrupt during the wait ends the loop", async () => {
   const controller = new AbortController();
-  const t = app({ settings: { maxRuns: 5 } });
+  const t = app({ settings: { maxRuns: 5 }, realWait: true });
+  const timers = vi.spyOn(globalThis, "setTimeout");
+  onTestFinished(() => timers.mockRestore());
   const done = t.run("1m poll", controller.signal);
+  await eventually(() => expect(timers).toHaveBeenCalledWith(expect.any(Function), 60_000));
   controller.abort();
-  expect(await done).toMatch(/interrupted/);
+  expect(await done).toMatch(/after 1 runs: interrupted/);
 });

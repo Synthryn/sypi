@@ -1,5 +1,5 @@
 import { chmodSync } from "node:fs";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, onTestFinished } from "vitest";
 import { app, cleanup, fakeCommand, project, repository } from "./helpers.ts";
 import { eventually } from "../../../tests/helpers/eventually.ts";
 
@@ -167,8 +167,10 @@ it("a failing command shows its exit code and last output in the panel; a second
   expect(box.texts().join("\n")).toContain("exited with code 3");
   expect(box.texts().join("\n")).toContain("boom: tests broke");
   const slow = project({});
-  const sleepy = fakeCommand(slow, "slow", 5);
+  // Sleeps far past the test: only the stop below ends it, however late the second press lands.
+  const sleepy = fakeCommand(slow, "slow", 600);
   const second = app(slow, { command: [sleepy] });
+  onTestFinished(() => second.jobs.shutdown());
   await second.press("run");
   await second.press("run");
   expect(second.texts().join("\n")).toContain("already running");

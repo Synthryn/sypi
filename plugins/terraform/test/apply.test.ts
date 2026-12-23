@@ -150,6 +150,8 @@ it("an apply that outlasts the host's deadline keeps running as a job: one at a 
   expect(result.status).toBe("running");
   expect(result.job).not.toBe("");
   expect(result.summary).toContain("Jobs tray");
+  // The call may give up before the shell is running: it has logged and is interruptible once ready.
+  await eventually(() => expect(existsSync(join(box.root, "infra", "ready"))).toBe(true));
   const second = await on.call("tf.apply", { digest });
   expect(second.text).toContain("already running");
   expect(box.applies()).toHaveLength(1);

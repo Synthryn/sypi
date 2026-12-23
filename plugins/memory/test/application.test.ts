@@ -197,18 +197,18 @@ async function memoryApp() {
       (entry) => entry.descriptor.kind === "command" && entry.descriptor.name === name,
     );
     if (!record) throw new Error(`${name} command missing`);
-    const before = calls.mock.results.length;
-    expect(
-      await peer.invokePluginCommand({
-        attachmentId: PANEL,
-        command: { registrationId: record.registrationId, expectedRevision: record.revision },
-        profileId: "profile",
-        expectedConfigRevision: current.snapshot.configRevision,
-        submissionId: `memory-${++serial}`,
-        arguments: text === undefined ? null : { text },
-      }),
-    ).toMatchObject({ status: "admitted" });
-    const pending = calls.mock.results[before]?.value;
+    const admitted = await peer.invokePluginCommand({
+      attachmentId: PANEL,
+      command: { registrationId: record.registrationId, expectedRevision: record.revision },
+      profileId: "profile",
+      expectedConfigRevision: current.snapshot.configRevision,
+      submissionId: `memory-${++serial}`,
+      arguments: text === undefined ? null : { text },
+    });
+    expect(admitted).toMatchObject({ status: "admitted" });
+    // Observer invocations of the finished run share the spy; take the command's own by its id.
+    const at = calls.mock.calls.findIndex(([id]) => id === admitted.invocationId);
+    const pending = calls.mock.results[at]?.value;
     if (!(pending instanceof Promise)) throw new Error("Missing process invocation");
     const settled = await pending;
     expect(settled).toMatchObject({ status: "completed" });

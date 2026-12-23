@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { CALC, GREEN, harness, makeWorkspace } from "./helpers.ts";
 
 const ws = makeWorkspace({ "calc.test.js": CALC });
@@ -29,8 +29,10 @@ describe("tests.run with node:test", () => {
   });
 
   it("narrows to a file, then to a name, and refuses what is not in the workspace", async () => {
-    ws.write("green.test.js", GREEN);
-    const app = harness(ws);
+    // Its own project: a second test file in the shared one would change the other tests' counts.
+    const two = makeWorkspace({ "calc.test.js": CALC, "green.test.js": GREEN });
+    onTestFinished(() => two.remove());
+    const app = harness(two);
     const file = await app.invoke({ file: "green.test.js" });
     expect([file["passed"], file["failed"]]).toEqual([2, 0]);
     expect(file["ok"]).toBe(true);

@@ -4,7 +4,6 @@ import type { PluginManifest } from "../../../packages/protocol/src/schemas/plug
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -33,6 +32,7 @@ import { ProcessPluginHost } from "../../../packages/runtime/src/plugins/process
 import { encodeRpcRequest, parseRpcEnvelope } from "../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../packages/protocol/src/session-contract.ts";
 import { notification, object } from "../../../tests/helpers/service-provider-rpc.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 import { makePluginFixtureWritable } from "../../../tests/helpers/plugin-activation.ts";
 import { confirmReadConsent } from "../../../tests/fixtures/private-read-consent.ts";
 
@@ -420,8 +420,10 @@ it("active Stop reaches a running result hook process and prevents the next prov
     await f.invoked.promise;
     await f.stop();
     await terminal;
-    expect(existsSync(f.marker)).toBe(true);
-    const cancelled = JSON.parse(readFileSync(f.marker, "utf8")) as { reference: unknown };
+    // The hook process writes the marker on its own time; retry until the file is whole.
+    const cancelled = await eventually(
+      () => JSON.parse(readFileSync(f.marker, "utf8")) as { reference: unknown },
+    );
     expect(cancelled.reference).toEqual({ submissionId: "active", effectId: "read-original" });
     expect(f.requests).toHaveLength(1);
   } finally {

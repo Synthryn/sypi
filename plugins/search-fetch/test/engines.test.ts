@@ -492,12 +492,13 @@ it("recency becomes each engine's freshness filter and is refused when unknown",
   await search(c, { engine: "tavily", recency: "month" });
   const before = Date.now();
   await search(c, { engine: "exa", recency: "day" });
+  const after = Date.now();
   await search(c, { engine: "duckduckgo", recency: "year" });
   expect(web.seen[0]?.search).toContain("time_range=week");
   expect(JSON.parse(web.seen[1]?.body ?? "")).toMatchObject({ time_range: "month" });
   const since = Date.parse(JSON.parse(web.seen[2]?.body ?? "")["startPublishedDate"]);
-  expect(before - since).toBeGreaterThanOrEqual(86_400_000 - 1000);
-  expect(before - since).toBeLessThan(86_400_000 + 60_000);
+  expect(since).toBeGreaterThanOrEqual(before - 86_400_000);
+  expect(since).toBeLessThanOrEqual(after - 86_400_000);
   expect(web.seen[3]?.search).toContain("df=y");
   const k = consumer(keyed());
   web.seen.length = 0;

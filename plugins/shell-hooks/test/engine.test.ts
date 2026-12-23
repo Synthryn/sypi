@@ -1,5 +1,5 @@
 import { setImmediate } from "node:timers/promises";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { PluginObserverInput, PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { grantOf, settings } from "../src/config.ts";
@@ -236,6 +236,7 @@ describe("prompt", () => {
     });
     await engine.handle("o", prompt("m1", "hi"));
     const text = instructions(await engine.handle("o", request("r1")))[0] ?? "";
+    expect(text).toContain("x".repeat(50));
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(150);
   });
 });
@@ -267,6 +268,9 @@ describe("post-tool", () => {
   });
 
   it("the next request waits for the hook, up to settleMs", async () => {
+    // The settle window must not run out while a busy machine delivers the hook.
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
     const { engine } = setup([lint], () => done("late finding"));
     await engine.handle("o", tool("c1", "src/a.ts"));
     const next = engine.handle("o", request("r1"));

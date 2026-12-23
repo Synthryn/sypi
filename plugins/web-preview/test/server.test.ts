@@ -5,6 +5,7 @@ import { configuration } from "../src/config.ts";
 import { detectServer, Refusal, words } from "../src/detect.ts";
 import { DevServer, listening, type Start } from "../src/server.ts";
 import { app, cleanup, freePort, signal } from "./helpers.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 afterEach(cleanup);
 
@@ -80,7 +81,8 @@ describe("DevServer", () => {
     expect(server.port).toBe(port);
     expect(server.url).toBe(`http://localhost:${port}`);
     expect(server.lines).toContain("Local:   http://localhost:" + port + "/");
-    expect(server.errors).toEqual(["warning: an Error went to stderr"]);
+    // stderr is another pipe: it can arrive after the port already answers.
+    await eventually(() => expect(server.errors).toEqual(["warning: an Error went to stderr"]));
     expect(await listening(port)).toBe(true);
     await server.stop();
     expect(server.phase).toBe("stopped");

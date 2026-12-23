@@ -193,7 +193,12 @@ it("saves, lists, runs and deletes requests; a run notes what changed since the 
   );
   const list = await t.call("http.saved.list", {});
   expect(list["rows"]).toEqual([
-    ["thing", "GET", "{{root}}thing", expect.stringMatching(/^500 · \d+ ms · \d+s ago$/u)],
+    [
+      "thing",
+      "GET",
+      "{{root}}thing",
+      expect.stringMatching(/^500 · (?:\d+ ms|\d+\.\d s) · \d+s ago$/u),
+    ],
   ]);
   expect(list["meta"]).toEqual([
     { key: "● dev", value: expect.stringContaining("root=http://127.0.0.1:") },

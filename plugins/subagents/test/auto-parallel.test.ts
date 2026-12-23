@@ -85,10 +85,19 @@ it("items sharing a file stay in one group, even when they do not name each othe
 
 it("groups run as parallel helpers within the cap, and one failing does not stop the other", async () => {
   const starts: Record<string, unknown>[] = [];
-  const host = hostWith({ active: 2, queued: 4 }, starts);
+  const healthy = hostWith({ active: 2, queued: 4 }, starts);
+  const host: DelegateHost = {
+    ...healthy,
+    effect: async (occurrence, spec) => {
+      if ("task" in spec && spec.task.includes("fix a")) throw new Error("no capacity");
+      return healthy.effect(occurrence, spec);
+    },
+  };
   const text = await delegate(host, "occ", scope, "inv", parseTasks(input, true), () => false);
-  expect(starts).toHaveLength(2);
+  expect(starts).toHaveLength(1);
   expect(text).toContain("Delegated 2 tasks, up to 2 at once");
+  expect(text).toContain("[1/2 general: failed] no capacity");
+  expect(text).toContain("[2/2 General: completed]\n[Untrusted child result]\nok");
 });
 
 it("more groups than the host's active plus queued limit is refused before any helper starts", async () => {

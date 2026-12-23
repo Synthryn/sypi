@@ -1,7 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 import { bounded, environment, runCommand, verdictOf } from "../src/run.ts";
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 const node = (script: string, timeoutMs = 60_000, stdin = "") =>
   runCommand({
@@ -24,12 +31,19 @@ describe("runCommand", () => {
   });
 
   it("kills a command that runs past its timeout, children included", async () => {
-    // It returns only once every holder of the pipes is gone, the grandchild included.
-    const result = await node(
-      "require('node:child_process').spawn('sleep',['30'],{stdio:'inherit'});setInterval(()=>{},1000)",
+    const directory = mkdtempSync(join(tmpdir(), "sypi-hook-kill-"));
+    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    const ready = join(directory, "ready");
+    // The timeout fires only once the grandchild exists, however slowly node starts.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    // It returns only once every holder of the pipes is gone, and `sleep` outlasts the test limit.
+    const running = node(
+      `require('node:child_process').spawn('sleep',['600'],{stdio:'inherit'}).on('spawn',()=>require('node:fs').writeFileSync(${JSON.stringify(ready)},''));setInterval(()=>{},1000)`,
       300,
     );
-    expect(result).toMatchObject({ exit: null, timedOut: true });
+    await eventually(() => expect(existsSync(ready)).toBe(true));
+    vi.advanceTimersByTime(300);
+    expect(await running).toMatchObject({ exit: null, timedOut: true });
   });
 
   it("reports a program that does not exist", async () => {

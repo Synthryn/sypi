@@ -219,7 +219,12 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
       });
       await finished;
     };
-    const lastResult = () => JSON.stringify(withoutRequestContext(requests.at(-1)?.messages));
+    // Only the tool result: the whole history holds the cell's own code, which names the same data.
+    const lastResult = () =>
+      JSON.stringify(
+        (withoutRequestContext(requests.at(-1)?.messages) as { content: unknown }[]).at(-1)
+          ?.content,
+      );
 
     expect(await command()).toContain("not running");
 
@@ -244,7 +249,7 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
     kernelPid = Number(/pid (\d+)/u.exec(running)?.[1]);
     expect(alive(kernelPid)).toBe(true);
     await turn("Run again");
-    expect(lastResult()).toContain("2");
+    expect(lastResult()).toContain('\\"text\\":\\"2\\"');
     expect(await panel()).toContain("2 cells");
 
     await turn("Run plot");

@@ -101,9 +101,11 @@ describe("what is scanned", () => {
     const { report } = scan(
       { maxFileBytes: 1024 },
       {},
-      { "big.ts": `eval(x)\n${"// pad\n".repeat(400)}` },
+      { "big.ts": `eval(x)\n${"// pad\n".repeat(400)}`, "blob.ts": "eval(x)\n\u0000" },
     );
     expect(at(report, "big.ts")).toEqual([]);
+    expect(at(report, "blob.ts")).toEqual([]);
+    expect(report.skipped).toBeGreaterThanOrEqual(2);
     expect(report.scannedFiles).toBeGreaterThan(0);
   });
 

@@ -183,10 +183,15 @@ describe("/preview", () => {
   it("shows the recent log and the error lines, as many as the settings say", async () => {
     const box = await app({ logLines: 1, errorLines: 1 });
     await command(box);
+    await eventually(() => expect(box.preview.server.errors).not.toEqual([]));
+    await command(box);
     const log = flat(panel(box)).find((node) => node.nodeId === "log-text");
     expect(log).toMatchObject({ kind: "code" });
     expect((log as { text: string }).text.split("\n")).toHaveLength(1);
     const wide = await app({ logLines: 10 });
+    await command(wide);
+    // The panel is drawn when the port answers, which can be before stderr was read: draw it again.
+    await eventually(() => expect(wide.preview.server.errors).not.toEqual([]));
     await command(wide);
     const all = flat(panel(wide)).find((node) => node.nodeId === "log-text") as { text: string };
     expect(all.text).toContain("starting dev server");

@@ -1,3 +1,4 @@
+import { join, sep } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { app, cleanup, fixture, workspace } from "./helpers.ts";
 
@@ -135,7 +136,7 @@ it("a configured remote spec is fetched through the host's network effect, saved
     url: remote.url,
     body: "",
   });
-  expect(String(request?.["saveTo"]).startsWith(`${root}/.openapi-cache/`)).toBe(true);
+  expect(String(request?.["saveTo"]).startsWith(join(root, ".openapi-cache") + sep)).toBe(true);
   box.effects.length = 0;
   await box.call("openapi_search", { spec: "shop" });
   expect(box.effects.filter((effect) => effect.kind === "network.request")).toHaveLength(0);

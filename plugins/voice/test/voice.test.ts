@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { PluginHostObserveParams, PluginHostScope } from "@synthryn/sypi/sdk/host";
 import type { PluginTransformInput } from "@synthryn/sypi/sdk/hooks";
 import { settings } from "../src/config.ts";
@@ -175,8 +175,10 @@ it("the model tool speaks, returns a speech card, and reports a problem instead 
 
 it("approval announcements follow the package setting, and the phrase is a setting", async () => {
   const t = setup({});
+  // A started engine logs later: only the call to the speaker shows that nothing was said.
+  const speak = vi.spyOn(t.speaker, "speak");
   await t.voice.observe(observe("approval.waiting", "pending", "a1"));
-  expect(t.engine.lines()).toEqual([]);
+  expect(speak).not.toHaveBeenCalled();
   const next = t.change({ autoApprovals: true, approvalPhrase: "Please look." }, "c2");
   const event = observe("approval.waiting", "pending", "a2");
   await t.voice.observe({
@@ -195,12 +197,11 @@ it("a session switch overrides the package setting, and a failed run speaks its 
   await eventually(() => expect(t.engine.lines().includes("STDIN All done.")).toBe(true));
   await t.voice.observe(observe("run.settled", "failed", null));
   await eventually(() => expect(t.engine.lines().includes("STDIN That broke.")).toBe(true));
-  const count = t.engine.pids().length;
+  const speak = vi.spyOn(t.speaker, "speak");
   await t.voice.observe(observe("run.settled", "cancelled", null));
-  expect(t.engine.pids()).toHaveLength(count);
   await t.say("voice", "finished off");
   await t.voice.observe(observe("run.settled", "completed", null));
-  expect(t.engine.pids()).toHaveLength(count);
+  expect(speak).not.toHaveBeenCalled();
 });
 
 const committed = (text: string) =>
@@ -271,9 +272,10 @@ it("a session switched off reads no message aloud, whatever speakMode says", asy
     fakeEngine("say", { seconds: 0.2 }),
   );
   await yielded.say("voice", "finished off");
+  const speak = vi.spyOn(yielded.speaker, "speak");
   await yielded.voice.observe(committed("Muted."));
   await yielded.voice.observe(observe("run.settled", "completed", null));
-  expect(yielded.engine.pids()).toHaveLength(0);
+  expect(speak).not.toHaveBeenCalled();
 });
 
 it("an approval is announced once however often the host repeats the event", async () => {

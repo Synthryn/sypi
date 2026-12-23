@@ -10,6 +10,9 @@ const start = (root: string, config: unknown = null) => {
   return created;
 };
 afterEach(() => live.splice(0).forEach((item) => item.consumer.jobs.shutdown()));
+/** Until the first job is over, however long a loaded machine takes to run it. */
+const ended = (run: ReturnType<typeof app>) =>
+  eventually(() => expect(["exited", "stopped"]).toContain(run.consumer.jobs.get("t1")?.status));
 
 const PROJECT = {
   Makefile: "## Build everything\nok:\nfail:\nslow:\n",
@@ -78,7 +81,7 @@ describe("running from the panel", () => {
     await eventually(() => expect(run.consumer.jobs.get("t1")?.stdout.length !== 0).toBe(true));
     await run.press("stop:t1");
     expect(run.texts()).toContain("Stopping slow (t1).");
-    await run.consumer.jobs.wait("t1", 3000);
+    await ended(run);
     await run.press("refresh");
     expect(run.groups()).not.toContain("Running (1)");
     expect(run.texts().join("\n")).toContain("slow  ·  stopped");
@@ -87,7 +90,7 @@ describe("running from the panel", () => {
     const run = start(project(PROJECT));
     await run.command();
     await run.press("run:make:fail");
-    await run.consumer.jobs.wait("t1", 3000);
+    await ended(run);
     await run.press("refresh");
     expect(run.texts().some((text) => /^fail {2}·.*exit 3 · [\d.]+ s$/.test(text))).toBe(true);
     expect(run.texts()).toContain("boom");
@@ -97,7 +100,7 @@ describe("running from the panel", () => {
     const run = start(project({ Makefile: "noisy:\n" }), { tailLines: 3 });
     await run.command();
     await run.press("run:make:noisy");
-    await run.consumer.jobs.wait("t1", 3000);
+    await ended(run);
     await run.press("refresh");
     expect(run.texts().at(-1)).toBe("line 397\nline 398\nline 399");
     run.nextConfig({ tailLines: 5 });

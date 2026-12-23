@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -138,9 +138,11 @@ describe("hard stop", () => {
     expect(f.calls).toEqual([]);
 
     const controller = new AbortController();
-    const pending = run(["/bin/sleep", "30"], { timeoutMs: 60_000, signal: controller.signal });
+    const sleeper = [process.execPath, "-e", "setTimeout(() => {}, 30_000)"];
+    const pending = run(sleeper, { timeoutMs: 60_000, signal: controller.signal });
     setTimeout(() => controller.abort(), 50);
-    expect(await pending).toMatchObject({ aborted: true });
+    // A null code means it was killed: a runner that only reports the abort exits 0.
+    expect(await pending).toMatchObject({ aborted: true, timedOut: false, code: null });
   });
 });
 
@@ -319,7 +321,7 @@ describe("screenshot", () => {
       mimeType: "image/jpeg",
       data: jpeg.toString("base64"),
     });
-    expect(existsSync(join(d, answer.path ?? "x"))).toBe(false);
+    expect(readdirSync(d)).toEqual([]);
   });
 });
 

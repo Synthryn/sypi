@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   research,
   type Children,
@@ -60,6 +60,8 @@ const options = (children: Children, extra: Partial<Options> = {}): Options => (
   ...extra,
 });
 const never = () => new Promise<never>(() => {});
+// The budget timer runs on a fake clock, so only a test that advances it can spend the budget.
+beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
 afterEach(() => vi.useRealTimers());
 
 describe("research", () => {
@@ -181,7 +183,6 @@ describe("time budget and stopping", () => {
       if (task.includes("Fast?")) return finding("Quick [1].", "https://x.test/fast");
       return never();
     });
-    vi.useFakeTimers();
     const running = research(options(children, { budgetMs: 150, breadth: 4 }));
     await vi.advanceTimersByTimeAsync(200);
     const result = await running;

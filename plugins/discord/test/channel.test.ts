@@ -114,9 +114,11 @@ describe("Gateway link", () => {
   });
 
   it("delivers nothing and opens nothing when no user is listed", async () => {
+    const woke = vi.spyOn(DiscordChannel.prototype, "wake");
     const r = await startRig({ settings: {} });
     r.hub.attach(instance);
-    expect(r.server.connections()).toBe(0);
+    // The hub asks for a link from inside attach, so no call here means none is coming.
+    expect(woke).not.toHaveBeenCalled();
   });
 });
 

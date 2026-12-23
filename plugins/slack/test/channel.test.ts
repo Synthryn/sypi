@@ -28,6 +28,8 @@ interface Rig {
   readonly delivered: string[];
   readonly decisions: [string, string][];
   readonly errors: unknown[];
+  /** What the host asked of the package, in order. */
+  readonly notices: ChannelNotice["method"][];
   /** The text the next routed message is answered with. */
   answer: string;
   /** While true a routed message's turn stays open (waiting for an approval) until `finish` runs. */
@@ -69,6 +71,7 @@ async function startRig(
   const channel = new SlackChannel(h.host, toHost);
   const failed = (error: unknown) => void full.errors.push(error);
   const notify = (_id: string, notice: ChannelNotice) => {
+    full.notices.push(notice.method);
     if (notice.method === "plugin.channel.wake") channel.wake(notice.params).catch(failed);
     else if (notice.method === "plugin.channel.reply") channel.reply(notice.params).catch(failed);
     else if (notice.method === "plugin.channel.approval")
@@ -87,6 +90,7 @@ async function startRig(
     delivered: [],
     decisions: [],
     errors: [],
+    notices: [],
     answer: "done",
     hold: false,
     finish: undefined,
@@ -262,7 +266,7 @@ describe("messages in", () => {
     const r = await startRig({ settings: {} });
     // Attaching decides synchronously whether to wake the package; with no listed sender it does not.
     r.hub.attach(instance);
-    expect(r.h.calls("apps.connections.open")).toEqual([]);
+    expect(r.notices).toEqual([]);
     expect(r.server.connections()).toBe(0);
   });
 
@@ -324,13 +328,24 @@ describe("approvals from Slack", () => {
   it("a forged value, a wrong button or a malformed press settles nothing", async () => {
     const r = await startRig();
     await connect(r);
-    press(r, "U1", "sypi_approve", "not json");
-    press(r, "U1", "sypi_approve", JSON.stringify(["a1", "guess"]));
-    press(r, "U1", "other_button", JSON.stringify(["a1", "guess"]));
-    await eventually(() =>
-      expect(r.records.some((entry) => entry.event === "approval-refused")).toBe(true),
-    );
-    expect(r.decisions).toEqual([]);
+    r.hold = true;
+    r.server.push(dm("U1", "write the file"));
+    await eventually(() => expect(r.delivered.length === 1).toBe(true));
+    r.hub.offerApproval({ submissionId: "s1", approvalId: "a1", summary: "create notes.md" });
+    await eventually(() => expect(posts(r).length === 1).toBe(true));
+    const blocks = JSON.parse(posts(r)[0]?.params["blocks"] ?? "[]") as {
+      elements?: { value: string }[];
+    }[];
+    const value = blocks[1]?.elements?.[0]?.value ?? "";
+    // Each would deny if it got through; the real Approve behind them is the ordered marker.
+    press(r, "U1", "sypi_deny", "not json");
+    press(r, "U1", "sypi_deny", JSON.stringify(["a1", "guess"]));
+    press(r, "U1", "other_button", value);
+    press(r, "U1", "sypi_approve", value);
+    await eventually(() => expect(r.decisions.length).toBeGreaterThan(0));
+    expect(r.decisions).toEqual([["a1", "approve"]]);
+    expect(r.records.filter((entry) => entry.event === "approval-refused")).toHaveLength(1);
+    r.finish?.();
   });
 
   it("takes where a press came from from Slack, not from the button", async () => {
