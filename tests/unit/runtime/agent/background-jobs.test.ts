@@ -606,7 +606,13 @@ it("keeps a call's own time limit instead of moving it to the background", async
     ],
     async ({ tools, turn, sessionKey }) => {
       const result = await turn();
-      expect(result.toolResults[0]?.result).not.toMatchObject({ status: "started" });
+      // Stopped by its own limit in the foreground: not moved to a job, and not refused unrun.
+      expect(result.toolResults[0]?.result).toMatchObject({
+        status: "reconcile",
+        operation: "command",
+        reason: "outcome-unknown",
+        partial: { stdout: "" },
+      });
       expect(tools.jobs.list(sessionKey)).toEqual([]);
     },
   );
