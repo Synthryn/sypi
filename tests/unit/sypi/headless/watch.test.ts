@@ -3,6 +3,7 @@ import { replayEventProjection } from "../../../../packages/protocol/src/event-p
 import { createRuntimeAdapter } from "../../../../apps/sypi/src/runtime/adapter.ts";
 import { createClientStore } from "../../../../apps/sypi/src/state/client-store.ts";
 import { watchRun, type HeadlessEvent } from "../../../../apps/sypi/src/headless/watch.ts";
+import { eventually } from "../../../helpers/eventually.ts";
 
 const execution = (runId: string) => ({
   profileId: "p",
@@ -104,6 +105,50 @@ describe("watchRun runs", () => {
     client.push({ type: "run.finished", sessionId: "s1", seq: 3, runId: "mine", status: "done" });
     client.flush();
     expect(events).toEqual([{ type: "done", ok: true, awaitingAsyncWork: false, runs: 1 }]);
+  });
+});
+
+/** A watched run whose one tool call has ended with its outcome not yet known. */
+const unknownCall = (readback?: () => Promise<void>) => {
+  const client = createClientStore({ schedule: () => () => undefined });
+  let seq = 0;
+  const push = (event: Record<string, unknown>) =>
+    client.push({ sessionId: "s", seq: ++seq, ...event } as never);
+  push({ type: "session.opened", title: "S" });
+  client.switchSession("s");
+  const finished: string[] = [];
+  watchRun(
+    client,
+    (event) => {
+      if (event.type === "tool_finished") finished.push(event.status);
+      if (event.type === "done") finished.push("end of run");
+    },
+    readback,
+  );
+  push({ type: "run.started", runId: "sub" });
+  push({ type: "message.started", messageId: "m", role: "assistant" });
+  push({ type: "toolcall.started", messageId: "m", toolCallId: "t", name: "command", input: "" });
+  push({ type: "toolcall.finished", toolCallId: "t", ok: false, unknown: true });
+  client.flush();
+  return { client, push, finished };
+};
+
+describe("watchRun tool calls", () => {
+  it("reports a call once when its result follows an unknown outcome", () => {
+    const { client, push, finished } = unknownCall();
+    push({ type: "toolcall.finished", toolCallId: "t", ok: true });
+    client.flush();
+    push({ type: "run.finished", runId: "sub", status: "done" });
+    client.flush();
+    expect(finished).toEqual(["done", "end of run"]);
+  });
+
+  it("reports an outcome that stays unknown once the run has ended and been read back", async () => {
+    const { client, push, finished } = unknownCall(async () => undefined);
+    push({ type: "run.finished", runId: "sub", status: "done" });
+    client.flush();
+    expect(finished).toEqual([]);
+    await eventually(() => expect(finished).toEqual(["unknown", "end of run"]));
   });
 });
 

@@ -103,6 +103,7 @@ export function watchRun(
       (run) => !knownRuns.has(run.id) && run.sessionId === sessionId,
     );
     for (const run of runs) ownRuns.add(run.id);
+    const isRunning = runs.length === 0 || runs.some((run) => run.status === "running");
     const replies = session.messageIds.flatMap((messageId) => {
       const message = entities.messages[messageId];
       return message === undefined || message.role !== "assistant" ? [] : [message];
@@ -145,6 +146,10 @@ export function watchRun(
         const call = entities.toolCalls[callId];
         if (call === undefined) continue;
         const was = toolState.get(call.id);
+        // Until the run has ended and been read back, an unknown outcome may still get its result.
+        const isPending =
+          call.status === "unknown" && was !== "unknown" && (isRunning || !readBack);
+        const status = isPending ? "running" : call.status;
         if (was === undefined) {
           emit({ type: "tool_started", id: call.id, name: call.name, input: call.input });
         }
@@ -158,18 +163,18 @@ export function watchRun(
           });
         }
         shown.set(call.id, call.output.length);
-        if (call.status !== "running" && call.status !== was) {
+        if (status !== "running" && status !== was) {
           emit({
             type: "tool_finished",
             id: call.id,
             name: call.name,
-            status: call.status,
+            status,
             ...(call.refused === true ? { refused: true } : {}),
             ...(call.exitCode === undefined ? {} : { exitCode: call.exitCode }),
             output: call.output,
           });
         }
-        toolState.set(call.id, call.status);
+        toolState.set(call.id, status);
       }
     }
     for (const approval of Object.values(entities.approvals)) {
@@ -202,7 +207,7 @@ export function watchRun(
         ...(ask.origin === undefined ? {} : { origin: ask.origin }),
       });
     }
-    if (runs.length === 0 || runs.some((run) => run.status === "running")) return;
+    if (isRunning) return;
     const failure = session.messageIds
       .map((id) => entities.messages[id])
       .find((message) => message?.failure !== undefined && !knownMessages.has(message.id));
