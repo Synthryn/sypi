@@ -51,6 +51,8 @@ it("overlapping attaches for one session leave nothing behind after a detach", a
         attach(b, id, first.endpoint, "first"),
         attach(b, id, second.endpoint, "second"),
       ]);
+      // Without a live server first, "nothing left after detach" would hold for two failed attaches.
+      await eventually(() => expect(first.streams + second.streams).toBe(1));
       await b.rpc("client.acp.mcp.detach", { sessionId: id });
       await eventually(() => expect([first.streams, second.streams]).toEqual([0, 0]));
     });

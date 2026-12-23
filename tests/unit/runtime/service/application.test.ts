@@ -4642,8 +4642,13 @@ it("private detach policy preserves work ownership across user reconnect", async
     );
     void defaultSubmission.catch(() => undefined);
     await defaultResponse.stream.ready;
+    // The server handles a disconnect in one synchronous step; wait for it before judging abort.
+    const disconnects = vi.spyOn(HostToolRegistry.prototype, "connectionClosed");
+    const seen = (count: number) =>
+      eventually(() => expect(disconnects).toHaveBeenCalledTimes(count));
     await defaultUser.close();
     defaultUser = undefined;
+    await seen(1);
     expect(defaultResponse.stream.signalAborted).toBe(false);
 
     defaultReconnect = await connectPrivateLocalService({
@@ -4708,10 +4713,7 @@ it("private detach policy preserves work ownership across user reconnect", async
     void reconnectSubmission.catch(() => undefined);
     await stopResponse.stream.ready;
 
-    // The server handles a disconnect in one synchronous step, which starts here.
-    const disconnects = vi.spyOn(HostToolRegistry.prototype, "connectionClosed");
-    const seen = (count: number) =>
-      eventually(() => expect(disconnects).toHaveBeenCalledTimes(count));
+    disconnects.mockClear();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     fakeTimers = true;
     await stopUserA.close();

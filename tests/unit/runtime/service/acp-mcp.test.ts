@@ -98,7 +98,10 @@ it("a session's servers are never saved to the profile", async () => {
   try {
     await withFolders(async ({ folders, window }) => {
       const b = await ownSession(await window("window-b", folders.b));
-      await attach(b, sessionOf(b), fixture.endpoint);
+      await expect(attach(b, sessionOf(b), fixture.endpoint)).resolves.toEqual({
+        connected: ["acp-srv"],
+        failed: [],
+      });
       const settings = await b.rpc("client.mcp.settings.get", { profileId: profileOf(b) });
       expect(JSON.stringify(settings)).not.toContain("acp-srv");
       await expect(listed(b)).resolves.toEqual([]);
