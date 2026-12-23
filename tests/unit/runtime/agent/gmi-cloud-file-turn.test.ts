@@ -301,7 +301,7 @@ it("GMI Cloud streaming tools preserve authority and native pairing", async () =
     const foreignAccount = await admit(runtime, "gmi-foreign-account", "session-gmi-read-and-deny");
     const beforeForeignCall = requests.length;
     const foreignAccountTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: foreignAccount,
+      admitted: await startAdmitted(journal, foreignAccount),
       selection: { ...selection, accountId: "another-gmi-account" },
       service: "gmi-cloud",
       journal,
@@ -317,7 +317,7 @@ it("GMI Cloud streaming tools preserve authority and native pairing", async () =
       "session-gmi-read-and-deny",
     );
     const foreignProviderTurn = await runAdmittedChatCompletionsFileLoop({
-      admitted: foreignProvider,
+      admitted: await startAdmitted(journal, foreignProvider),
       selection,
       service: "openai",
       journal,

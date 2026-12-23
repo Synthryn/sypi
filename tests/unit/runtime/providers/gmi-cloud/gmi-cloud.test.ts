@@ -201,11 +201,13 @@ it("GMI context overflow stays failed without shortening or retrying; default st
   });
   expect(sends).toBe(1);
   expect(JSON.stringify(body)).toBe(original);
-  await requestChatCompletions({ selection, body }, async (input, init) => {
+  const openai = await requestChatCompletions({ selection, body }, async (input, init) => {
     expect(requestUrl(input)).toBe("https://api.openai.com/v1/chat/completions");
     expect(JSON.parse(requestBody(init?.body))).not.toHaveProperty(
       "context_length_exceeded_behavior",
     );
     return stream([chunk({ content: "OK" }, "stop")]);
   });
+  // A failed expectation inside the fetcher is caught by the request; only the outcome shows it.
+  expect(openai).toMatchObject({ status: "completed", text: "OK" });
 });

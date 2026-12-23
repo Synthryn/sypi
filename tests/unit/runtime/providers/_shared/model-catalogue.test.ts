@@ -11,6 +11,9 @@ const catalogue = (ids: readonly string[]) =>
   );
 const read = (fetcher: typeof fetch, signal = new AbortController().signal) =>
   readReportedModels(key, [key, "other-dummy-key"], fetcher, signal);
+/** A valid body padded past the 1 MiB cap, so only the cap can refuse it. */
+const oversized = async (valid: Response) =>
+  new Response((await valid.text()) + " ".repeat(1_048_576), valid);
 
 const nativePage = (family: "messages" | "generate-content", ids: string[], next?: string) =>
   new Response(
@@ -105,7 +108,7 @@ it("native catalogue failures never become partial success or credential disclos
         ),
       ),
       new Response(new Uint8Array([0xff])),
-      new Response("x".repeat(1_048_576)),
+      await oversized(nativePage(family, [family === "messages" ? "native-b" : "models/native-b"])),
       new Response(key, { status: 302 }),
       new Response(key, { status: 401 }),
       changed,
@@ -241,7 +244,7 @@ it("refuses malformed duplicate oversized and credential-reflecting catalogues",
     catalogue(["other-dummy-key"]),
     catalogue(["unsafe identifier"]),
     catalogue(Array.from({ length: 2049 }, (_, index) => `model-${index}`)),
-    new Response("x".repeat(1_048_577)),
+    await oversized(catalogue(["safe"])),
     new Response("not JSON"),
     new Response(JSON.stringify({ object: "list", data: [{ id: "missing-model-kind" }] })),
   ])

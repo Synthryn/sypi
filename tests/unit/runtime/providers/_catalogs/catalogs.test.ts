@@ -72,7 +72,11 @@ const input = (patch: Partial<ResolveModelsInput> = {}): ResolveModelsInput => (
 });
 const bucket = (ids: string[]): CatalogBucket =>
   Object.fromEntries(ids.map((id) => [id, { name: id }]));
-const big = (mib: number) => new Response(JSON.stringify({ pad: "x".repeat(mib * 1024 * 1024) }));
+// A valid catalog apart from its size, so only the size cap can reject it.
+const big = (mib: number, catalog: object) =>
+  new Response(JSON.stringify({ ...catalog, pad: "x".repeat(mib * 1024 * 1024) }));
+const BIG_MODELS_DEV = { anthropic: { models: { "claude-big": { name: "Big" } } } };
+const BIG_OPENROUTER = { data: [{ id: "anthropic/claude-big", name: "Big" }] };
 const opus = (models: ProviderModelInfo[]) => models.find((m) => m.id === "claude-opus-4-6");
 
 describe("field cascade", () => {
@@ -297,7 +301,7 @@ describe("cache", () => {
     ["corrupt JSON", () => new Response("{ not json")],
     ["a wrong top-level shape", () => new Response(JSON.stringify([1, 2, 3]))],
     ["an empty catalog", () => new Response("{}")],
-    ["an oversize body", () => big(17)],
+    ["an oversize body", () => big(17, BIG_MODELS_DEV)],
   ];
   it.each(rejects)(
     "keeps the old cache when the download is %s, then accepts a valid one",
@@ -394,7 +398,9 @@ describe("cache", () => {
   });
 
   it("rejects a models.dev body over 16 MiB and an OpenRouter body over 4 MiB", async () => {
-    const rec = recorder((url) => (url === URLS["models.dev"] ? big(17) : big(5)));
+    const rec = recorder((url) =>
+      url === URLS["models.dev"] ? big(17, BIG_MODELS_DEV) : big(5, BIG_OPENROUTER),
+    );
     const c = createModelCatalogs({ stateDirectory: stateDirectory(), fetcher: rec.fetcher });
     const models = await c.resolve(
       input({ listed: undefined, sources: ["provider", "models.dev", "openrouter"] }),
