@@ -191,6 +191,7 @@ async function runSample(index, phase, root, temporary, launchedSamples, cancelA
   let timeout;
   const reaped = await Promise.race([
     closePromise,
+    // oxlint-disable-next-line test-quality/no-real-sleep -- a hung benchmark child gives no event, so only a deadline ends the sample
     new Promise((resolve) => {
       timeout = setTimeout(() => resolve(false), childDeadlineMs + 5_000);
     }),
@@ -570,39 +571,35 @@ async function runWorkload(outputPath) {
   assert.equal(report.samples.length, report.selection.repeats);
 }
 
-await test(CASE, { timeout: 105_000 }, async () => {
+await test(CASE, async () => {
   await runWorkload(process.env["SYPI_TOOL_OUTPUT_REPORT"]);
 });
 
-await test(
-  "packed tool-output workflow never writes rejected report targets",
-  { timeout: 60_000 },
-  async () => {
-    const rootValue = process.env["SYPI_PACKED_ROOT"];
-    assert.ok(rootValue && isAbsolute(rootValue), "explicit packed artifact root required");
-    const root = realpathSync(rootValue);
-    for (const [directory, reason] of [
-      [checkoutRoot, "raw report must be outside owning checkout"],
-      [root, "raw report must be outside packed artifact"],
-    ]) {
-      const target = join(directory, `sypi-rejected-report-${process.pid}.json`);
-      assert.equal(existsSync(target), false, "rejection control target must be new");
-      try {
-        await assert.rejects(runWorkload(target), (error) => {
-          assert.ok(
-            error.actual?.some((message) => message.startsWith(reason)),
-            "wrong rejection boundary",
-          );
-          return true;
-        });
-        assert.equal(
-          existsSync(target),
-          false,
-          "rejected report target was written during failure cleanup",
+await test("packed tool-output workflow never writes rejected report targets", async () => {
+  const rootValue = process.env["SYPI_PACKED_ROOT"];
+  assert.ok(rootValue && isAbsolute(rootValue), "explicit packed artifact root required");
+  const root = realpathSync(rootValue);
+  for (const [directory, reason] of [
+    [checkoutRoot, "raw report must be outside owning checkout"],
+    [root, "raw report must be outside packed artifact"],
+  ]) {
+    const target = join(directory, `sypi-rejected-report-${process.pid}.json`);
+    assert.equal(existsSync(target), false, "rejection control target must be new");
+    try {
+      await assert.rejects(runWorkload(target), (error) => {
+        assert.ok(
+          error.actual?.some((message) => message.startsWith(reason)),
+          "wrong rejection boundary",
         );
-      } finally {
-        if (existsSync(target)) rmSync(target);
-      }
+        return true;
+      });
+      assert.equal(
+        existsSync(target),
+        false,
+        "rejected report target was written during failure cleanup",
+      );
+    } finally {
+      if (existsSync(target)) rmSync(target);
     }
-  },
-);
+  }
+});

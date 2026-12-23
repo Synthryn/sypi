@@ -178,7 +178,7 @@ function directoryBytes(directory) {
   );
 }
 
-void test(CASE_NAME, { timeout: 120_000 }, async () => {
+void test(CASE_NAME, async () => {
   assert.equal(process.version, "v22.23.2", "run with the prepared Node 22.23.2 executable");
   const baselineArchive = requiredArchive("SYPI_BASELINE_ARCHIVE", "SYPI_BASELINE_ARCHIVE_SHA256");
   const currentArchive = requiredArchive("SYPI_CURRENT_ARCHIVE", "SYPI_CURRENT_ARCHIVE_SHA256");

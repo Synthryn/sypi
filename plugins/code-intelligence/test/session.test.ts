@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { Backend } from "../src/backend.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 interface WorkspaceEdit {
   documentChanges: { textDocument: { uri: string; version: number | null } }[];
@@ -52,7 +53,7 @@ describe("external language server edits are bound to the document versions they
       ) as Promise<WorkspaceEdit>;
     const received = async () => {
       const marker = join(control, "received.json");
-      while (!existsSync(marker)) await new Promise((resolve) => setTimeout(resolve, 10));
+      await eventually(() => expect(existsSync(marker), "rename request received").toBe(true));
       return JSON.parse(readFileSync(marker, "utf8")) as { pid: number; version: number };
     };
     return {

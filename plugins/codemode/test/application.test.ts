@@ -261,4 +261,4 @@ it("runs a program whose nested calls are approved like direct ones, hides its o
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 120000);
+});

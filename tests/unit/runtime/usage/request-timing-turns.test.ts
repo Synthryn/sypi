@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
-import { expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
@@ -114,14 +114,16 @@ async function turnOf(
   }
 }
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+// Only the reply body moves the clock, so every time below is exact.
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
+afterEach(() => void vi.useRealTimers());
 
-/** A reply whose body arrives only after `wait` ms, so the first token is later than the send. */
+/** A reply whose body arrives `wait` ms after the send, so the first token is later than it. */
 function slow(wait: number, bytes: Uint8Array, contentType: string): Response {
   return new Response(
     new ReadableStream<Uint8Array>({
-      async start(controller) {
-        await sleep(wait);
+      start(controller) {
+        vi.setSystemTime(Date.now() + wait);
         controller.enqueue(bytes);
         controller.close();
       },
@@ -140,12 +142,10 @@ function expectAttempts(seen: readonly UsageObservation[]): void {
   expect(failed?.firstTokenAtMs).toBeUndefined();
   // The retry is timed from its own send, never from the failed attempt's.
   expect(answered?.startedAtMs).toBeGreaterThanOrEqual(failed?.finishedAtMs ?? Infinity);
-  expect((answered?.startedAtMs ?? 0) - (failed?.startedAtMs ?? 0)).toBeGreaterThanOrEqual(
-    DELAY_MS - 5,
-  );
+  expect((answered?.startedAtMs ?? 0) - (failed?.startedAtMs ?? 0)).toBe(DELAY_MS);
   const first = answered?.firstTokenAtMs;
   expect(first).toBeDefined();
-  expect((first ?? 0) - (answered?.startedAtMs ?? 0)).toBeGreaterThanOrEqual(DELAY_MS - 5);
+  expect((first ?? 0) - (answered?.startedAtMs ?? 0)).toBe(DELAY_MS);
   expect(first).toBeLessThanOrEqual(answered?.finishedAtMs ?? 0);
 }
 

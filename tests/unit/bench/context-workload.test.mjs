@@ -179,6 +179,7 @@ async function sample(index, root, temporary, fixture) {
   let timeout;
   const reaped = await Promise.race([
     close,
+    // oxlint-disable-next-line test-quality/no-real-sleep -- a hung benchmark child gives no event, so only a deadline ends the sample
     new Promise((resolveDeadline) => {
       timeout = setTimeout(() => resolveDeadline(false), 53_000);
     }),
@@ -228,7 +229,7 @@ for (const [name, fixture] of [
   [CASE, shortFixture],
   ["packed multi-turn corpus preserves actual history and tool results", corpusFixture],
 ])
-  await test(name, { timeout: 60_000 }, async () => {
+  await test(name, async () => {
     const report = {
       version: "packed-context-baseline-v1",
       fixture,

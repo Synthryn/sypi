@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   configuration,
   NetworkEffectError,
@@ -288,21 +288,34 @@ it("pageBytes, defaultResults, timeoutSeconds and the SearXNG options change the
 });
 
 it("minIntervalMs spaces engine requests apart", async () => {
-  const c = consumer(
+  let admitted = 0;
+  const host = hostOver({ caps: { searxng: 49152 } });
+  const watched = (async (method: string, params: unknown) => {
+    if (method === "host.effect.admit") admitted++;
+    return (host as (m: string, p: unknown) => Promise<unknown>)(method, params);
+  }) as unknown as typeof host;
+  const c = new WebConsumer(
+    "i",
+    watched,
     configuration({
       search: { minIntervalMs: 300, engines: { searxng: dest("searxng", "/searxng") } },
     }),
   );
-  // Measured from before the first request: a slow reply cannot shrink these gaps.
-  const start = Date.now();
-  const times: number[] = [];
-  for (let n = 0; n < 3; n += 1) {
-    await search(c, {});
-    times.push(Date.now());
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  try {
+    // Past any request an earlier test made, so the first one here is not held back.
+    await vi.advanceTimersByTimeAsync(300);
+    const all = Promise.all([search(c, {}), search(c, {}), search(c, {})]);
+    for (const sent of [1, 2]) {
+      await vi.advanceTimersByTimeAsync(299);
+      expect(admitted).toBe(sent);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(admitted).toBe(sent + 1);
+    }
+    await all;
+  } finally {
+    vi.useRealTimers();
   }
-  const [, b = 0, d = 0] = times;
-  expect(b - start).toBeGreaterThanOrEqual(280);
-  expect(d - start).toBeGreaterThanOrEqual(580);
 });
 
 it("paging, result count, timeout and SearXNG settings are range-checked", () => {
@@ -490,15 +503,18 @@ it("recency becomes each engine's freshness filter and is refused when unknown",
   web.seen.length = 0;
   await search(c, { engine: "searxng", recency: "week" });
   await search(c, { engine: "tavily", recency: "month" });
-  const before = Date.now();
-  await search(c, { engine: "exa", recency: "day" });
-  const after = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const now = Date.now();
+  try {
+    await search(c, { engine: "exa", recency: "day" });
+  } finally {
+    vi.useRealTimers();
+  }
   await search(c, { engine: "duckduckgo", recency: "year" });
   expect(web.seen[0]?.search).toContain("time_range=week");
   expect(JSON.parse(web.seen[1]?.body ?? "")).toMatchObject({ time_range: "month" });
   const since = Date.parse(JSON.parse(web.seen[2]?.body ?? "")["startPublishedDate"]);
-  expect(since).toBeGreaterThanOrEqual(before - 86_400_000);
-  expect(since).toBeLessThanOrEqual(after - 86_400_000);
+  expect(since).toBe(now - 86_400_000);
   expect(web.seen[3]?.search).toContain("df=y");
   const k = consumer(keyed());
   web.seen.length = 0;

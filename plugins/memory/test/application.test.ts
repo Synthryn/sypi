@@ -266,4 +266,4 @@ it("auto-recall puts the matching memory in the model's request and shows a chip
   } finally {
     await app.close();
   }
-}, 90000);
+});

@@ -70,7 +70,7 @@ function harness({
         log.peak = Math.max(log.peak, log.live);
         const task = (spec as { task: string }).task;
         const path = /of (\S+)\. Read/u.exec(task)?.[1] ?? "";
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        await new Promise(setImmediate);
         log.live--;
         const old = files.get(path) ?? "";
         const answer = JSON.stringify({ edits: [{ oldText: old, newText: `${old} // fixed` }] });

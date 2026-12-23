@@ -8,7 +8,7 @@ describe("workspaceDirectories", () => {
     const control = workspaceDirectories({
       workspaceDirectories: async (action, path) => {
         expect(++running).toBe(1);
-        await new Promise((resolve) => setTimeout(resolve, 1));
+        await new Promise((resolve) => setImmediate(resolve));
         running--;
         calls.push(`${action}:${path ?? ""}`);
         return action === "remove"

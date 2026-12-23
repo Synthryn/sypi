@@ -14,6 +14,7 @@ import { Changes } from "../src/changes.ts";
 import { EditedFiles } from "../src/check.ts";
 import { DEFAULT_LIMITS, type Limits } from "../src/limits.ts";
 import { ToolNotes } from "../src/tool-notes.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 import type { PluginRunScope } from "@synthryn/sypi/sdk/hooks";
 
 let workspace = "";
@@ -167,17 +168,12 @@ it("the watcher runs only while a check is on and hears a real file write", asyn
     changes.sync(true);
     expect(changes.running).toBe(true);
     const before = Date.now() - 1;
-    const heard = async (): Promise<string[]> => {
-      for (let tries = 0; changes.running; tries++) {
-        // A watcher needs a moment to be live, so the file is rewritten until it is heard.
-        writeFileSync(join(workspace, "live.ts"), `x${String(tries)}\n`);
-        const found = changes.within(before, Date.now() + 1000);
-        if (found.includes(join(workspace, "live.ts"))) return found;
-        await new Promise((done) => setTimeout(done, 50));
-      }
-      return [];
-    };
-    expect(await heard()).toContain(join(workspace, "live.ts"));
+    // A watcher needs a moment to be live, so the file is rewritten until it is heard.
+    let tries = 0;
+    await eventually(() => {
+      writeFileSync(join(workspace, "live.ts"), `x${String(tries++)}\n`);
+      expect(changes.within(before, Date.now() + 1000)).toContain(join(workspace, "live.ts"));
+    });
     changes.sync(false);
     expect(changes.running).toBe(false);
   } finally {
@@ -355,17 +351,16 @@ it("without a native recursive watcher, top-level files and folders (also new on
   const before = Date.now() - 1;
   // A watcher needs a moment to be live and a new folder is adopted when its creation is heard,
   // so the files are rewritten until every wanted one is heard.
-  const heard = async (wanted: string[], later = false): Promise<string[]> => {
-    for (let tries = 0; changes.running; tries++) {
+  let tries = 0;
+  const heard = (wanted: string[], later = false): Promise<string[]> =>
+    eventually(() => {
       if (later) mkdirSync(join(dir, "later"), { recursive: true });
       for (const file of [...wanted, join(dir, "node_modules", "dep.ts")])
-        writeFileSync(file, `x${String(tries)}\n`, { flag: "w" });
-      await new Promise((done) => setTimeout(done, 50));
+        writeFileSync(file, `x${String(tries++)}\n`, { flag: "w" });
       const found = changes.within(before, Date.now() + 1000);
-      if (wanted.every((file) => found.includes(file))) return found;
-    }
-    return [];
-  };
+      expect(found).toEqual(expect.arrayContaining(wanted));
+      return found;
+    });
   try {
     changes.sync(true);
     const found = await heard([join(dir, "top.ts"), join(dir, "src", "deep.ts")]);

@@ -19,6 +19,7 @@ import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
 import { builtinThemes } from "../../../../../apps/sypi/src/theme/themes/builtin.ts";
 import { applyIconPack } from "../../../../../apps/sypi/src/theme/icons/apply.ts";
 import { BUILTIN_ICON_PACKS } from "../../../../../apps/sypi/src/theme/icons/packs.ts";
+import { eventually } from "../../../../helpers/eventually.ts";
 
 const catalog = buildCatalog(builtinThemes());
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -51,10 +52,11 @@ async function mountApp() {
     await view.unmount();
   });
   // The fixture plays in real time; the read card arrives with the todos or after them.
-  while (!view.frame().includes("Todos") || !view.frame().includes("\u25b8 \u2261 read")) {
+  await eventually(async () => {
     await view.user.advanceTime(20);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+    expect(view.frame(), "the todos").toContain("Todos");
+    expect(view.frame(), "the read card").toContain("\u25b8 \u2261 read");
+  });
   return { view, configStore };
 }
 

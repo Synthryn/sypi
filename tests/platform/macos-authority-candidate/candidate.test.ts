@@ -189,5 +189,6 @@ it.skipIf(!existsSync(rootPath))(
     });
     expect(Reflect.get(result, "generation")).toBe(Reflect.get(pending, "generation"));
   },
+  // oxlint-disable-next-line test-quality/no-timeout-override -- a human operator must approve a native prompt; only the deadline ends an unanswered one
   95_000,
 );

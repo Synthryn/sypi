@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import type { ReactElement } from "react";
 import { render } from "@synthryn/sytui/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -42,9 +41,16 @@ const watch = (directory: string): ThemeWatch => {
 };
 const aurora = (name = "Aurora") =>
   JSON.stringify({ id: "aurora", name, extends: builtinThemes()[0]?.id });
-const until = async (done: () => boolean): Promise<void> => {
-  while (!done()) await sleep(10);
-};
+/** Resolves on the catalog reload after which `done` holds. */
+const until = (live: ThemeWatch, done: () => boolean): Promise<void> =>
+  new Promise((resolve) => {
+    if (done()) return resolve();
+    const unsubscribe = live.catalog.subscribe(() => {
+      if (!done()) return;
+      unsubscribe();
+      resolve();
+    });
+  });
 
 afterEach(() => {
   for (const made of watches.splice(0)) made.stop();
@@ -60,19 +66,21 @@ describe("the live theme catalog", () => {
     expect(live.catalog.get("aurora")).toBeUndefined();
 
     writeFileSync(join(directory, "aurora.json"), aurora());
-    await until(() => live.catalog.get("aurora") !== undefined);
+    await until(live, () => live.catalog.get("aurora") !== undefined);
     expect(live.catalog.get("aurora")?.name).toBe("Aurora");
     expect(live.catalog.themes.map((theme) => theme.id)).toContain("aurora");
 
     writeFileSync(join(directory, "aurora.json"), aurora("Aurora Borealis"));
-    await until(() => live.catalog.get("aurora")?.name === "Aurora Borealis");
+    await until(live, () => live.catalog.get("aurora")?.name === "Aurora Borealis");
 
     writeFileSync(join(directory, "broken.json"), "{ not json");
-    await until(() => live.catalog.problems.some((problem) => problem.includes("broken.json")));
+    await until(live, () =>
+      live.catalog.problems.some((problem) => problem.includes("broken.json")),
+    );
     expect(live.catalog.get("aurora")).toBeDefined();
 
     rmSync(join(directory, "aurora.json"));
-    await until(() => live.catalog.get("aurora") === undefined);
+    await until(live, () => live.catalog.get("aurora") === undefined);
     expect(notified).toBeGreaterThanOrEqual(4);
   });
 
@@ -123,7 +131,7 @@ describe("applying a theme installed while the app runs", () => {
       expect(view.frame()).toContain(`theme-now:${first.name}`);
 
       writeFileSync(join(directory, "aurora.json"), aurora());
-      await until(() => live.catalog.get("aurora") !== undefined);
+      await until(live, () => live.catalog.get("aurora") !== undefined);
       await view.rerender(app);
       expect(view.frame()).toContain("theme-now:Aurora");
       expect(await actions.run("theme.set", "aurora")).toMatchObject({ ok: true });

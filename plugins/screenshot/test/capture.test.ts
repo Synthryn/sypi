@@ -1,8 +1,14 @@
 import { existsSync, readdirSync } from "node:fs";
-import { afterEach, expect, it } from "vitest";
+import type * as Timers from "node:timers/promises";
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterEach, expect, it, vi } from "vitest";
 import { app, cleanup, machine } from "./helpers.ts";
 import { eventually } from "../../../tests/helpers/eventually.ts";
 
+vi.mock("node:timers/promises", async (original) => {
+  const real = await original<typeof Timers>();
+  return { ...real, setTimeout: vi.fn<typeof real.setTimeout>(real.setTimeout) };
+});
 afterEach(cleanup);
 
 const files = (box: { data: string }) => (existsSync(box.data) ? readdirSync(box.data) : []);
@@ -94,9 +100,17 @@ it("with no capture tool at all the result explains what to install and where ca
 it("a delay waits before the tool runs; a stop during it captures nothing", async () => {
   const box = machine();
   const shots = app(box);
-  const started = Date.now();
-  await shots.call({ mode: "screen", delaySeconds: 1 });
-  expect(Date.now() - started).toBeGreaterThanOrEqual(950);
+  const delay = Promise.withResolvers<void>();
+  const asked = Promise.withResolvers<number | undefined>();
+  vi.mocked(sleep).mockImplementationOnce((ms) => {
+    asked.resolve(ms);
+    return delay.promise;
+  });
+  const delayed = shots.call({ mode: "screen", delaySeconds: 1 });
+  expect(await asked.promise).toBe(1000);
+  expect(box.calls()).toEqual([]);
+  delay.resolve();
+  await delayed;
   const stop = new AbortController();
   const waiting = shots.call({ mode: "screen", delaySeconds: 5 }, stop.signal);
   stop.abort();

@@ -38,7 +38,7 @@ export async function pickOption(
   for (let step = 0; step < steps; step++) await m.keys("{ArrowDown}");
   await m.keys("{Enter}");
   // The page scrolls the row back into view a tick after the menu hands the focus back.
-  await new Promise((done) => setTimeout(done, 20));
+  await new Promise((done) => setTimeout(done, 0));
   await m.keys("");
 }
 

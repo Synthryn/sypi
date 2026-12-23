@@ -160,5 +160,5 @@ describe("sypi --mode ndjson protocol 1", () => {
         .map((e) => e["text"])
         .join(""),
     ).toContain("All done.");
-  }, 90_000);
+  });
 });

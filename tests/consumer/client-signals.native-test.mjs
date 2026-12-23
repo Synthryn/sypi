@@ -51,13 +51,12 @@ const alive = (pid) => {
   }
 };
 
-async function until(check, ms) {
-  const end = Date.now() + ms;
+/** Waits for `check` to hold; a process that is not our child, and its files, raise no event. */
+async function until(check) {
   while (!check()) {
-    if (Date.now() > end) return false;
+    // oxlint-disable-next-line test-quality/no-real-sleep -- polls process and file state that nothing reports, with no private deadline
     await sleep(50);
   }
-  return true;
 }
 
 /** Runtime processes serving this state directory, by command line, since the runtime is not the client's child. */
@@ -103,23 +102,18 @@ function fixture(t) {
     );
     let output = "";
     pty.stdout.setEncoding("latin1").on("data", (chunk) => (output += chunk));
-    assert.ok(
-      await until(() => output.includes("\n"), 60_000),
-      "the pseudo-terminal did not start",
-    );
+    // Waits for the pseudo-terminal to start.
+    await until(() => output.includes("\n"));
     const pid = Number(output.slice(0, output.indexOf("\n")));
     owned.add(pid);
     // The launcher removes its starting record once the runtime reported ready; a runtime abandoned
     // before then leaves at once, which would prove nothing about the idle exit.
     const starting = join(stateDirectory, "runtime-starting.pid");
-    assert.ok(
-      await until(
-        () =>
-          runtimesOf(stateDirectory).length > 0 && !existsSync(starting) && output.length > 4096,
-        30_000,
-      ),
-      "the client did not draw and attach a runtime",
+    // Waits for the client to draw and a runtime to be ready.
+    await until(
+      () => runtimesOf(stateDirectory).length > 0 && !existsSync(starting) && output.length > 4096,
     );
+    // oxlint-disable-next-line test-quality/no-real-sleep -- nothing outside the client reports that it finished attaching to the runtime
     await sleep(1_000);
     return { pid, output: () => output };
   };
@@ -133,20 +127,17 @@ void describe("client closing signals", { concurrency: true }, () => {
     const [runtime] = runtimesOf(stateDirectory);
     const drawn = client.output().length;
     process.kill(client.pid, "SIGHUP");
+    // oxlint-disable-next-line test-quality/no-real-sleep -- the gap between a terminal's SIGHUP and the SIGTERM after it is the input under test
     await sleep(50);
     if (alive(client.pid)) process.kill(client.pid, "SIGTERM");
-    assert.ok(
-      await until(() => !alive(client.pid), 60_000),
-      "the client outlived SIGHUP and SIGTERM",
-    );
+    // Hangs here if the client outlives SIGHUP and SIGTERM.
+    await until(() => !alive(client.pid));
     assert.ok(
       client.output().slice(drawn).includes("\u001b[?1049l"),
       "the alternate screen was not left",
     );
-    assert.ok(
-      await until(() => !alive(runtime), RUNTIME_IDLE_EXIT_MS + 25_000),
-      "the runtime kept running with no client attached",
-    );
+    // Hangs here if the runtime keeps running with no client attached.
+    await until(() => !alive(runtime));
   });
 
   void it("the runtime stays while another client is still attached", async (t) => {
@@ -156,7 +147,9 @@ void describe("client closing signals", { concurrency: true }, () => {
     const runtimes = runtimesOf(stateDirectory);
     assert.equal(runtimes.length, 1, "the second client started its own runtime");
     process.kill(first.pid, "SIGTERM");
-    assert.ok(await until(() => !alive(first.pid), 60_000), "the client outlived SIGTERM");
+    // Hangs here if the client outlives SIGTERM.
+    await until(() => !alive(first.pid));
+    // oxlint-disable-next-line test-quality/no-real-sleep -- the real runtime's idle-exit window has to pass to show it stayed
     await sleep(RUNTIME_IDLE_EXIT_MS + 5_000);
     assert.ok(alive(runtimes[0]), "the runtime left while a client was attached");
     assert.ok(alive(second.pid), "the other client closed");

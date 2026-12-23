@@ -145,7 +145,7 @@ describe("bridge grants", () => {
       { ...on, bridgeConcurrency: 2 },
       async () => {
         peak = Math.max(peak, ++now);
-        await new Promise((go) => setTimeout(go, 10));
+        await new Promise(setImmediate);
         now--;
         return { status: "completed", value: { text: "x" } };
       },

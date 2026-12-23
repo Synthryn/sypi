@@ -1,6 +1,5 @@
 import {
   chmodSync,
-  existsSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -12,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
+import { eventually } from "../helpers/eventually.ts";
 import { Backend } from "../../plugins/code-intelligence/src/backend.ts";
 import { tscExecutable } from "../../plugins/code-intelligence/src/tsc-binary.ts";
 
@@ -74,8 +74,9 @@ it("a killed TypeScript server fails the request it was serving and the next req
     const failing = backend
       .invoke("hover", { file: "main.ts", position: 14 }, signal)
       .catch((error: unknown) => error);
-    while (!existsSync(log) || statSync(log).size === 0)
-      await new Promise((resolve) => setTimeout(resolve, 5));
+    await eventually(() =>
+      expect(statSync(log).size, "first server start logged").toBeGreaterThan(0),
+    );
     process.kill(pids()[0] as number, "SIGKILL");
     expect(await failing).toMatchObject({ message: expect.stringContaining("exited") });
     expect(await backend.invoke("hover", { file: "main.ts", position: 14 }, signal)).toMatchObject({

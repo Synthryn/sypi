@@ -158,11 +158,8 @@ function responsesStreamEvent(type, fields) {
   return `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
 }
 
-void test(
-  "PTY owner reaps a child that refuses graceful shutdown",
-  { timeout: 60_000 },
-  async () => {
-    const childSource = `
+void test("PTY owner reaps a child that refuses graceful shutdown", async () => {
+  const childSource = `
     process.on("SIGINT", () => {});
     process.on("SIGTERM", () => {});
     // Its terminal closes with the owner: without this a killed test would leave it running.
@@ -171,90 +168,89 @@ void test(
     process.stdout.write("SYPI_CHILD_READY\\n");
     setInterval(() => {}, 1_000);
   `;
-    const owner = spawn("python3", ["-c", ptySupervisor, process.execPath, "-e", childSource], {
-      stdio: ["pipe", "pipe", "pipe"],
+  const owner = spawn("python3", ["-c", ptySupervisor, process.execPath, "-e", childSource], {
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  const lines = createInterface({ input: owner.stderr });
+  let startup;
+  let reaped;
+  let output = "";
+  let diagnostic = "";
+  let closed;
+  let ownerKilled = false;
+  let resolveReady;
+  let rejectReady;
+  const deadline = Date.now() + 58_000;
+  const ready = new Promise((resolveReadiness, reject) => {
+    resolveReady = resolveReadiness;
+    rejectReady = reject;
+  });
+  const exited = new Promise((resolveExit) => {
+    owner.once("error", rejectReady);
+    owner.once("close", (code, signal) => {
+      closed = { code, signal };
+      rejectReady(new Error(`PTY owner closed before readiness: ${diagnostic}`));
+      resolveExit(closed);
     });
-    const lines = createInterface({ input: owner.stderr });
-    let startup;
-    let reaped;
-    let output = "";
-    let diagnostic = "";
-    let closed;
-    let ownerKilled = false;
-    let resolveReady;
-    let rejectReady;
-    const deadline = Date.now() + 58_000;
-    const ready = new Promise((resolveReadiness, reject) => {
-      resolveReady = resolveReadiness;
-      rejectReady = reject;
-    });
-    const exited = new Promise((resolveExit) => {
-      owner.once("error", rejectReady);
-      owner.once("close", (code, signal) => {
-        closed = { code, signal };
-        rejectReady(new Error(`PTY owner closed before readiness: ${diagnostic}`));
-        resolveExit(closed);
-      });
-    });
-    lines.on("line", (line) => {
-      if (line.startsWith("SYPI_PTY_START "))
-        startup = JSON.parse(line.slice("SYPI_PTY_START ".length));
-      else if (line.startsWith("SYPI_PTY_REAPED "))
-        reaped = JSON.parse(line.slice("SYPI_PTY_REAPED ".length));
-      else diagnostic = (diagnostic + line + "\n").slice(-8_192);
-    });
-    owner.stdout.setEncoding("utf8");
-    owner.stdout.on("data", (chunk) => {
-      output = (output + chunk).slice(-8_192);
-      if (output.includes("SYPI_CHILD_READY")) resolveReady();
-    });
-    async function within(promise, milliseconds, message) {
-      let timer;
-      try {
-        return await Promise.race([
-          promise,
-          new Promise((_, reject) => {
-            timer = setTimeout(
-              () => reject(new Error(message)),
-              Math.max(0, Math.min(milliseconds, deadline - Date.now())),
-            );
-          }),
-        ]);
-      } finally {
-        clearTimeout(timer);
-      }
-    }
+  });
+  lines.on("line", (line) => {
+    if (line.startsWith("SYPI_PTY_START "))
+      startup = JSON.parse(line.slice("SYPI_PTY_START ".length));
+    else if (line.startsWith("SYPI_PTY_REAPED "))
+      reaped = JSON.parse(line.slice("SYPI_PTY_REAPED ".length));
+    else diagnostic = (diagnostic + line + "\n").slice(-8_192);
+  });
+  owner.stdout.setEncoding("utf8");
+  owner.stdout.on("data", (chunk) => {
+    output = (output + chunk).slice(-8_192);
+    if (output.includes("SYPI_CHILD_READY")) resolveReady();
+  });
+  async function within(promise, milliseconds, message) {
+    let timer;
     try {
-      // Only the overall deadline bounds readiness and reaping: a loaded machine starts them late.
-      await within(ready, Infinity, "controlled child did not become ready");
-      owner.stdin.end();
-      const result = await within(exited, Infinity, "PTY owner did not reap resistant child");
-      assert.ok(startup, "PTY startup ownership missing");
-      assert.deepEqual(reaped, {
-        clientPid: startup.clientPid,
-        status: -9,
-        forced: true,
-        terminalRestored: true,
-      });
-      assert.deepEqual(result, { code: 1, signal: null }, diagnostic);
+      return await Promise.race([
+        promise,
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(message)),
+            Math.max(0, Math.min(milliseconds, deadline - Date.now())),
+          );
+        }),
+      ]);
     } finally {
-      if (!closed) {
-        if (!owner.stdin.destroyed && !owner.stdin.writableEnded) owner.stdin.end();
-        await within(exited, 9_000, "PTY owner cleanup incomplete").catch(() => undefined);
-      }
-      if (!closed) {
-        ownerKilled = true;
-        owner.kill("SIGKILL");
-        await within(exited, 1_000, "PTY owner remains after kill").catch(() => undefined);
-      }
-      lines.close();
-      assert.ok(
-        closed && reaped && !ownerKilled,
-        "child cleanup unknown; retain process reservation",
-      );
+      clearTimeout(timer);
     }
-  },
-);
+  }
+  try {
+    // Only the overall deadline bounds readiness and reaping: a loaded machine starts them late.
+    await within(ready, Infinity, "controlled child did not become ready");
+    owner.stdin.end();
+    const result = await within(exited, Infinity, "PTY owner did not reap resistant child");
+    assert.ok(startup, "PTY startup ownership missing");
+    assert.deepEqual(reaped, {
+      clientPid: startup.clientPid,
+      status: -9,
+      forced: true,
+      terminalRestored: true,
+    });
+    assert.deepEqual(result, { code: 1, signal: null }, diagnostic);
+  } finally {
+    if (!closed) {
+      if (!owner.stdin.destroyed && !owner.stdin.writableEnded) owner.stdin.end();
+      await within(exited, 9_000, "PTY owner cleanup incomplete").catch(() => undefined);
+    }
+    if (!closed) {
+      ownerKilled = true;
+      owner.kill("SIGKILL");
+      await within(exited, 1_000, "PTY owner remains after kill").catch(() => undefined);
+    }
+    lines.close();
+    assert.ok(
+      closed && reaped && !ownerKilled,
+      "child cleanup unknown; retain process reservation",
+    );
+  }
+});
 
 void test("private pack admits a profile from its runtime closure", async () => {
   const archive = process.env["SYPI_PACKED_PACKAGE"];
@@ -1019,19 +1015,18 @@ void test("private package installs its commands and launches the client", async
         diagnostic = (diagnostic + chunk).slice(-8_192);
       });
       try {
-        const deadline = Date.now() + 60_000;
-        while (!terminalText(output).includes("Explain how the fixture works.")) {
-          assert.ok(
-            Date.now() < deadline,
-            `the installed client drew no conversation: ${diagnostic}`,
+        await new Promise((drawn, reject) => {
+          const look = () => {
+            if (terminalText(output).includes("Explain how the fixture works.")) drawn();
+          };
+          client.stdout.on("data", look);
+          client.once("close", () =>
+            reject(new Error(`the installed client drew no conversation: ${diagnostic}`)),
           );
-          await new Promise((resolveWait) => setTimeout(resolveWait, 100));
-        }
+          look();
+        });
         client.stdin.end();
-        const status = await Promise.race([
-          exited,
-          new Promise((resolveWait) => setTimeout(resolveWait, 60_000, "timeout")),
-        ]);
+        const status = await exited;
         assert.equal(status, 0, `the installed client did not exit cleanly: ${diagnostic}`);
       } finally {
         client.kill("SIGKILL");

@@ -86,11 +86,14 @@ async function finishedCalls(runtime: Awaited<ReturnType<typeof start>>) {
 }
 
 describe("sypi --mode ndjson refusals", () => {
-  it("marks a refused call's tool_finished as refused, and a command that exited non-zero not", async () => {
+  it("does not mark a command that exited non-zero as refused", async () => {
     const exited = await finishedCalls(await start({ command: ["/bin/sh", "-c", "exit 3"] }));
     expect(exited).toHaveLength(1);
     expect(exited[0]).toMatchObject({ name: "command" });
     expect(exited[0]).not.toHaveProperty("refused");
+  });
+
+  it("marks a refused call's tool_finished as refused", async () => {
     const denying = await start({
       command: ["/usr/bin/touch"],
       fetcher: (body) =>
@@ -108,5 +111,5 @@ describe("sypi --mode ndjson refusals", () => {
     } finally {
       setCommandSafety({ deny: [] });
     }
-  }, 90_000);
+  });
 });

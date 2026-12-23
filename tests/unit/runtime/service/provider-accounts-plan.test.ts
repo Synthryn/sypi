@@ -106,11 +106,11 @@ describe("plan provider accounts", () => {
     sign(box, "kimi-code", FAR);
     await send(box);
     const [first] = box.accounts.pause.pauses();
-    expect(Date.parse(first?.resetsAt ?? "") - Date.now()).toBe(30_000);
+    expect(Date.parse(first?.resetsAt ?? "")).toBe(Date.now() + 30_000);
     box.accounts.pause.resume(first?.key ?? "");
     await send(box);
     const [second] = box.accounts.pause.pauses();
-    expect(Date.parse(second?.resetsAt ?? "") - Date.now()).toBe(7_000);
+    expect(Date.parse(second?.resetsAt ?? "")).toBe(Date.now() + 7_000);
     box.accounts.pause.resume(second?.key ?? "");
   });
 });

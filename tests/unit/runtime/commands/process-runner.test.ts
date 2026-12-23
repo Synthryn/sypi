@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
-import { setTimeout as delay } from "node:timers/promises";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import {
   runOwnedCommand,
   startOwnedSession,
@@ -318,20 +318,17 @@ it("owned session pipes stdin and reports exit promptly", async () => {
   }
 });
 
-async function reconcileDescendant(pid: number | undefined, signal: AbortSignal): Promise<void> {
+async function reconcileDescendant(pid: number | undefined): Promise<void> {
   expect(pid, "descendant readiness must identify cleanup ownership").toBeDefined();
   const alive = () =>
     execFileSync("/bin/ps", ["-axo", "pid="], { encoding: "utf8" })
       .split("\n")
       .some((line) => Number(line.trim()) === pid);
   // The test timeout fails a descendant that outlives its owner.
-  while (alive() && !signal.aborted) await delay(20);
-  expect(alive(), "owned descendant cleanup incomplete").toBe(false);
+  await eventually(() => expect(alive(), "owned descendant cleanup incomplete").toBe(false));
 }
 
-it("descendant surviving leader exit retains a live anchor through escalation", async ({
-  signal: testSignal,
-}) => {
+it("descendant surviving leader exit retains a live anchor through escalation", async () => {
   const liveFixture = fileURLToPath(
     new URL("../../../fixtures/protocol-peer/live-peer.mjs", import.meta.url),
   );
@@ -377,11 +374,11 @@ it("descendant surviving leader exit retains a live anchor through escalation", 
   } finally {
     await session.stop();
     observer.mockRestore();
-    await reconcileDescendant(descendant, testSignal);
+    await reconcileDescendant(descendant);
   }
 });
 
-it("closed stdio does not shorten owned-group termination grace", async ({ signal }) => {
+it("closed stdio does not shorten owned-group termination grace", async () => {
   let descendant: number | undefined;
   const sent = new Map<string, number>();
   const kill = process.kill.bind(process);
@@ -411,11 +408,12 @@ it("closed stdio does not shorten owned-group termination grace", async ({ signa
     expect((await session.exited).code).toBe(0);
     const result = await session.completed;
     expect(result.cleanup.status).toBe("complete");
+    // oxlint-disable-next-line test-quality/no-wall-clock-assertion -- lower bound on the real grace, on the clock the runner uses; load only widens it
     expect(sent.get("SIGKILL")).toBeGreaterThanOrEqual((sent.get("SIGTERM") ?? Infinity) + 300);
   } finally {
     await session.stop();
     observer.mockRestore();
-    await reconcileDescendant(descendant, signal);
+    await reconcileDescendant(descendant);
   }
 });
 
@@ -459,7 +457,7 @@ it("pending stdin bytes are bounded and recover before EOF", async () => {
   }
 });
 
-it("anchor exits after runtime death despite plugin Node startup options", async ({ signal }) => {
+it("anchor exits after runtime death despite plugin Node startup options", async () => {
   const runtime = spawn(
     node,
     [
@@ -489,8 +487,7 @@ it("anchor exits after runtime death despite plugin Node startup options", async
     expect(members()).toContain(anchor);
     runtime.kill("SIGKILL");
     // Wait for the exit itself; the test timeout fails an anchor that outlives its runtime.
-    while (members().includes(anchor) && !signal.aborted) await delay(20);
-    expect(members()).not.toContain(anchor);
+    await eventually(() => expect(members(), "anchor outlived its runtime").not.toContain(anchor));
   } catch (error) {
     failures.push(error);
   } finally {
@@ -510,7 +507,9 @@ it("anchor exits after runtime death despite plugin Node startup options", async
           if ((error as NodeJS.ErrnoException).code !== "ESRCH") failures.push(error);
         }
       }
-      while (members().length && !signal.aborted) await delay(20);
+      await eventually(() => {
+        if (members().length) throw new Error("process group survived SIGKILL");
+      });
     }
     if (runtime.exitCode === null && runtime.signalCode === null) await once(runtime, "close");
     runtime.stdout?.destroy();

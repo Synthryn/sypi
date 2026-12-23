@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
+import { eventually } from "../helpers/eventually.ts";
 import { startPrivateRuntimeApplication } from "../../packages/runtime/src/service/application.ts";
 import { openPrivateProfileStore } from "../../packages/runtime/src/profiles/private-store.ts";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
@@ -235,21 +236,24 @@ it("one admitted optional composition preserves run ownership", async () => {
     await peer.selectProfile("plain");
     // Plan's request hooks bind it to the held run, so a drain waits for that run to finish.
     const removing = plugins.removePlugin("local:sypi-plan", "plan", "drain", true);
-    const early = await Promise.race([
-      removing.then(() => "settled"),
-      new Promise<string>((wake) => setTimeout(() => wake("waiting"), 300)),
-    ]);
+    let early = "waiting";
+    void removing.then(
+      () => (early = "settled"),
+      () => (early = "settled"),
+    );
+    // A round trip through the same runtime: a removal that did not wait would have replied first.
+    await rpc("client.runtime.open", {});
     expect(early).toBe("waiting");
     release?.();
     expect(await terminal).toMatchObject({ params: { status: "completed" } });
     // The terminal notice precedes the lease release by a scheduling turn; removal is repeatable
     // and completes once the run's generation lease is gone.
     let settled = await removing;
-    while (settled.status === "removal-incomplete") {
-      await new Promise((wake) => setTimeout(wake, 25));
-      settled = await plugins.removePlugin("local:sypi-plan", "plan", "drain", true);
-    }
-    expect(settled).toMatchObject({ status: "removed", remaining: [] });
+    await eventually(async () => {
+      if (settled.status === "removal-incomplete")
+        settled = await plugins.removePlugin("local:sypi-plan", "plan", "drain", true);
+      expect(settled).toMatchObject({ status: "removed", remaining: [] });
+    });
     await peer.discardDraft("plain");
     await peer.loadDraft("plain");
     await complete();

@@ -123,10 +123,20 @@ describe("generated values and the seed", () => {
 describe("latency and errors", () => {
   it("delays every answer by latencyMs, and changing the setting applies to the running server", async () => {
     const box = await started({ latencyMs: 200 });
-    const began = performance.now();
-    await box.call("/v1/health");
-    expect(performance.now() - began).toBeGreaterThanOrEqual(190);
-    expect(delay).toHaveBeenLastCalledWith(200);
+    const latency = Promise.withResolvers<void>();
+    const asked = Promise.withResolvers<number | undefined>();
+    vi.mocked(delay).mockImplementationOnce((ms) => {
+      asked.resolve(ms);
+      return latency.promise;
+    });
+    let answered = false;
+    const answer = box.call("/v1/health").then(() => (answered = true));
+    expect(await asked.promise).toBe(200);
+    // A full request on another server: an answer that did not wait would be in by now.
+    await (await started()).call("/v1/health");
+    expect(answered).toBe(false);
+    latency.resolve();
+    await answer;
     box.set({ latencyMs: 0 });
     await box.tool("mock.requests");
     vi.mocked(delay).mockClear();

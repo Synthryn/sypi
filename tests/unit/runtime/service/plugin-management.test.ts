@@ -152,7 +152,7 @@ it("runs every enabled plugin when a profile enables more than 64", async () => 
       expect(new Set(commands.map((record) => record.package.id))).toEqual(new Set(packageIds));
     },
   );
-}, 90000);
+});
 
 it("reports JS memory and recent CPU for a running thread package and nothing for a stopped one", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256, profiles }) => {

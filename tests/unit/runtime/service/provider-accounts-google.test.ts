@@ -159,7 +159,7 @@ describe("sign-in catalogue and pause", () => {
     await send(box, "google-gemini-cli", "gemini-2.5-pro");
     const [pause] = box.accounts.pause.pauses();
     expect(pause?.key).toContain("google-gemini-cli");
-    expect(Date.parse(pause?.resetsAt ?? "") - Date.now()).toBeGreaterThan(30_000);
+    expect(Date.parse(pause?.resetsAt ?? "")).toBeGreaterThan(Date.now() + 30_000);
     vi.useRealTimers();
   });
 });

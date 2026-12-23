@@ -192,19 +192,25 @@ it("grants cover the folder they were given in, channel hosts included", async (
     expect(held(a).length).toBeGreaterThan(0);
     expect(held(b)).toEqual([]);
   });
+});
+
+it("a launch-folder grant covers a channel host for another folder", async () => {
   await twoFolders(true, async ({ b, fixture }) => {
     // A channel package is one launch-folder host, so a launch-folder grant covers it for B too.
     expect(fixture.runtime.permissions({ profileId: "profile", workspaceIdentity: b })).toContain(
       "channel",
     );
   });
+});
+
+it("a grant for another folder does not authorize the launch-folder channel host", async () => {
   await twoFolders(true, async ({ a, b, fixture }) => {
     await moveGrants(fixture, b);
     // A grant for B alone does not authorize the launch-folder host, however it is asked.
     for (const workspaceIdentity of [a, b])
       expect(fixture.runtime.permissions({ profileId: "profile", workspaceIdentity })).toEqual([]);
   });
-}, 180000);
+});
 
 /** Crashes the package's host in a folder until its restart budget is spent and it halts. */
 async function exhaust(folder: string, started: Started[]) {
@@ -228,7 +234,7 @@ it("halts a crashing package in one folder only", async () => {
     expect(aHosts).toHaveLength(1);
     expect(aHosts[0]?.host).toBe(started.find((item) => item.workspace === a)?.host);
   });
-}, 120000);
+});
 
 it("counts crashes per folder, so two folders' crashes never add up to a halt", async () => {
   await twoFolders(false, async ({ a, b, started, fixture }) => {
@@ -258,7 +264,7 @@ it("releasing one folder keeps another folder's halt", async () => {
     // A's halt reason is still what the list reports, not a fallback.
     expect(fixture.management.list().packages[0]?.remaining).toEqual(halt);
   });
-}, 120000);
+});
 
 it("releases one folder's hosts and leaves the other folder and held hosts", async () => {
   const held = new Set<string>();

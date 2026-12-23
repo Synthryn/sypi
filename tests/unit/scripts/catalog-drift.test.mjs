@@ -83,8 +83,9 @@ test("parallel packs stay within the limit and report refusals in catalog order"
     async (entry) => {
       running++;
       peak = Math.max(peak, running);
-      // Earlier packages take longest, so they finish after the later ones.
-      await new Promise((done) => setTimeout(done, (ids.length - ids.indexOf(entry.id)) * 5));
+      // Earlier packages take the most turns, so they finish after the later ones.
+      for (let turns = ids.length - ids.indexOf(entry.id); turns > 0; turns--)
+        await new Promise(setImmediate);
       running--;
       if (entry.id !== "c") throw new PinRefusal("archive", "differs", `repack ${entry.id}`);
     },

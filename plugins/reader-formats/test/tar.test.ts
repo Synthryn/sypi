@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setImmediate as turn } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { scanTar, type TarEntry } from "../src/tar.ts";
 import { tarHeader } from "./fixtures.ts";
@@ -37,7 +37,7 @@ const endless = (): Readable =>
       yield tarHeader("big", 1024 ** 3);
       for (;;) {
         yield Buffer.alloc(65536);
-        await sleep(2);
+        await turn();
       }
     })(),
   );

@@ -127,29 +127,26 @@ describe("sypi --print", () => {
     expect(existsSync(join(runtime.workspace, "listed.txt"))).toBe(true);
   });
 
-  it("refuses a critical command even under --allow command, and names why", async () => {
-    const shapes: readonly (readonly [string, string])[] = [
-      ["dd if=/dev/zero of=/dev/null bs=1 count=1; touch crit.txt", "writes directly to a device"],
-      ["git push --force ./x main; touch crit.txt", "force-pushes git history"],
-    ];
-    for (const [script, why] of shapes) {
-      const runtime = await start({ command: ["/bin/sh", "-c", script] });
-      const streams = io();
-      expect(await run(runtime, ["--print", "please run it", "--allow", "command"], streams)).toBe(
-        1,
-      );
-      expect(streams.err).toContain("critical command refused");
-      expect(streams.err).toContain(why);
-      expect(existsSync(join(runtime.workspace, "crit.txt"))).toBe(false);
-    }
-    // Control: an ordinary dd into a file is not critical and --allow runs it.
+  it.each([
+    ["dd if=/dev/zero of=/dev/null bs=1 count=1; touch crit.txt", "writes directly to a device"],
+    ["git push --force ./x main; touch crit.txt", "force-pushes git history"],
+  ])("refuses a critical command even under --allow command: %s", async (script, why) => {
+    const runtime = await start({ command: ["/bin/sh", "-c", script] });
+    const streams = io();
+    expect(await run(runtime, ["--print", "please run it", "--allow", "command"], streams)).toBe(1);
+    expect(streams.err).toContain("critical command refused");
+    expect(streams.err).toContain(why);
+    expect(existsSync(join(runtime.workspace, "crit.txt"))).toBe(false);
+  });
+
+  it("runs an ordinary dd into a file under --allow command: it is not critical", async () => {
     const plain = await start({
       command: ["/bin/sh", "-c", "dd if=/dev/zero of=out.bin bs=1 count=1"],
     });
     const streams = io();
     expect(await run(plain, ["--print", "please run it", "--allow", "command"], streams)).toBe(0);
     expect(existsSync(join(plain.workspace, "out.bin"))).toBe(true);
-  }, 90_000);
+  });
 
   it("refuses a critical command sent with the workspace's absolute path as its directory", async () => {
     const script = "dd if=/dev/zero of=/dev/null bs=1 count=1; touch crit.txt";

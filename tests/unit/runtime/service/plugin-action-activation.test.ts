@@ -357,7 +357,11 @@ it("session hosts refused a turn retry once per wait bound and start once the tu
   await managedFixture(async (fixture) => {
     await withShortStateDirectory("sypi-pact-", async (appState) => {
       const holds = vi.spyOn(PluginGenerationRegistry.prototype, "holdActivation");
-      const waitedAt: number[] = [];
+      let waited = 0;
+      // Equal-length timers fire in creation order: a wait's probe has fired before the next wait
+      // starts only if the first spent its whole bound queued.
+      let probeFired = true;
+      const spent: boolean[] = [];
       const retried = gate();
       const waiting: (this: PluginGenerationRegistry) => Promise<() => void> = Reflect.get(
         PluginGenerationRegistry.prototype,
@@ -365,8 +369,10 @@ it("session hosts refused a turn retry once per wait bound and start once the tu
       );
       const waits = vi.spyOn(PluginGenerationRegistry.prototype, "waitActivation");
       waits.mockImplementation(function (this: PluginGenerationRegistry) {
-        waitedAt.push(performance.now());
-        if (waitedAt.length === 4) retried.open();
+        spent.push(probeFired);
+        probeFired = false;
+        setTimeout(() => (probeFired = true), bound);
+        if (++waited === 4) retried.open();
         return waiting.call(this);
       });
       const start = vi.spyOn(ProcessPluginHost, "start");
@@ -397,7 +403,9 @@ it("session hosts refused a turn retry once per wait bound and start once the tu
         const copied = await peer.saveDraftAsCopy(original, "Copy");
         if (copied.status !== "copied") throw new Error("copy missing");
         const release = registry.holdActivation();
-        waitedAt.length = 0;
+        waited = 0;
+        spent.length = 0;
+        probeFired = true;
         try {
           const switcher = createRemoteProfilePeer(second);
           await switcher.openWorkspace();
@@ -407,9 +415,7 @@ it("session hosts refused a turn retry once per wait bound and start once the tu
           release();
         }
         // Every retry spent a whole bound queued first: a refusal never loops straight back.
-        const gaps = waitedAt.slice(1, 4).map((at, index) => at - (waitedAt[index] ?? at));
-        expect(gaps).toHaveLength(3);
-        for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(bound - 2);
+        expect(spent.slice(1, 4)).toEqual([true, true, true]);
         await eventually(() => expect(start).toHaveBeenCalledTimes(2));
       } finally {
         waits.mockRestore();

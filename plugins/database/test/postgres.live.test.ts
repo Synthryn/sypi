@@ -55,7 +55,7 @@ beforeAll(() => {
        INSERT INTO people (name, bio) SELECT 'person ' || g, CASE WHEN g % 2 = 0 THEN '' END FROM generate_series(1, 60) g;
        INSERT INTO people (name, bio) VALUES ('Quote, "Comma"', E'two\\nlines');
        INSERT INTO pets (owner, species) VALUES (1, 'cat'), (1, 'dog')`);
-}, 90000);
+});
 afterAll(() => {
   if (installed)
     spawnSync(programs.pg_ctl, ["-D", join(dir, "data"), "-m", "immediate", "stop"], {

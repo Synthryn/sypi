@@ -87,7 +87,7 @@ it("plan mode holds edits, takes the plan as a card, and an approved plan is pin
   } finally {
     await app.close();
   }
-}, 90000);
+});
 
 it("revise sends the plan back with the feedback; cancel leaves plan mode", async () => {
   const app = await planApp(planner());
@@ -105,7 +105,7 @@ it("revise sends the plan back with the feedback; cancel leaves plan mode", asyn
   } finally {
     await app.close();
   }
-}, 90000);
+});
 
 it("the agent cannot submit a plan while plan mode is off", async () => {
   const app = await planApp(planner());
@@ -117,7 +117,7 @@ it("the agent cannot submit a plan while plan mode is off", async () => {
   } finally {
     await app.close();
   }
-}, 90000);
+});
 
 it("a held edit does not poison the session: the next message in plan mode runs normally", async () => {
   const app = await planApp(planner());
@@ -138,4 +138,4 @@ it("a held edit does not poison the session: the next message in plan mode runs 
   } finally {
     await app.close();
   }
-}, 90000);
+});

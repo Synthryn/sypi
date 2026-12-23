@@ -1,7 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:http";
 import { dirname, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, expect, it } from "vitest";
 import { DebugSession } from "../src/session.ts";
 import { alive, FIXTURE, nodeAttach, nodeSpec } from "./helpers.ts";
@@ -70,7 +69,9 @@ it("pauses a running program and its program dies with the adapter", async () =>
   expect(session.state).toBe("running");
   // Paused before its own code runs, a program has no `process` yet: wait for its first line.
   let printed = "";
-  while (!(printed += session.takeOutput(2000).text).includes("loop started")) await delay(10);
+  await eventually(() =>
+    expect((printed += session.takeOutput(2000).text)).toContain("loop started"),
+  );
   await session.pause(60_000);
   expect(session.stop?.reason).toBe("pause");
   const pid = Number((await session.evaluate("process.pid", undefined)).value);

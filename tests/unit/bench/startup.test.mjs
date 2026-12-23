@@ -123,6 +123,7 @@ async function settleBefore(operation, deadline) {
   try {
     return await Promise.race([
       settled,
+      // oxlint-disable-next-line test-quality/no-real-sleep -- a hung benchmark child gives no event, so only a deadline ends the sample
       new Promise((resolve) => {
         timer = setTimeout(() => resolve({ status: "timeout" }), Number(remaining / 1_000_000n));
       }),
@@ -238,6 +239,7 @@ async function waitForGroupExit(pid, ms) {
   while (true) {
     const status = groupState(pid);
     if (status !== "present" || now() >= deadline) return { status, at: now() };
+    // oxlint-disable-next-line test-quality/no-real-sleep -- a benchmarked process group emits no exit event; the caller's measured deadline bounds the poll
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }
@@ -1646,13 +1648,9 @@ async function runCatalogWorkload(caseName, runtimeRSS = false, ownedRSS = false
   }
 }
 
-await test(CATALOG_CASE, { timeout: 160_000 }, () => runCatalogWorkload(CATALOG_CASE));
-await test(OWNED_RSS_CATALOG_CASE, { timeout: 160_000 }, () =>
-  runCatalogWorkload(OWNED_RSS_CATALOG_CASE, false, true),
-);
-await test(RSS_CATALOG_CASE, { timeout: 160_000 }, () =>
-  runCatalogWorkload(RSS_CATALOG_CASE, true),
-);
+await test(CATALOG_CASE, () => runCatalogWorkload(CATALOG_CASE));
+await test(OWNED_RSS_CATALOG_CASE, () => runCatalogWorkload(OWNED_RSS_CATALOG_CASE, false, true));
+await test(RSS_CATALOG_CASE, () => runCatalogWorkload(RSS_CATALOG_CASE, true));
 
 function outputDirectory(value) {
   assert.ok(

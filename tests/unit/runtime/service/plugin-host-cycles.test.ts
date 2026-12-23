@@ -39,7 +39,7 @@ it("a host that dies while its restart is publishing is still restarted or repor
       started.mockRestore();
     }
   });
-}, 120000);
+});
 
 it("a user's review, enable and approve wait out an automatic crash recovery", async () => {
   await managedFixture(async ({ management, runtime, artifactPath, sha256 }) => {
@@ -218,19 +218,23 @@ it("a crash recovery kept from the turn past its wait bound spends one try and r
       const registry = runtime.generations;
       const waitTurn = registry.waitActivation.bind(registry);
       const outcomes: string[] = [];
-      const refusedAfter: number[] = [];
+      const waitedOutBound: boolean[] = [];
       const starvation: { refused?: () => void } = {};
       const wait = vi.spyOn(registry, "waitActivation").mockImplementation(async () => {
-        const queued = performance.now();
+        // Equal-length timers fire in creation order: this one has fired if the whole bound passed.
+        let elapsed = false;
+        const probe = setTimeout(() => (elapsed = true), 40);
         try {
           const release = await waitTurn();
           outcomes.push("turn");
           return release;
         } catch (error) {
           outcomes.push(String(error));
-          refusedAfter.push(performance.now() - queued);
+          waitedOutBound.push(elapsed);
           starvation.refused?.();
           throw error;
+        } finally {
+          clearTimeout(probe);
         }
       });
       try {
@@ -255,7 +259,7 @@ it("a crash recovery kept from the turn past its wait bound spends one try and r
         expect(outcomes).toEqual([expect.stringContaining("starting or restarting"), "turn"]);
         expect(hosts.length).toBe(before + 1);
         // The one refused try waited out the whole bound rather than retrying at once.
-        expect(refusedAfter[0]).toBeGreaterThanOrEqual(39);
+        expect(waitedOutBound).toEqual([true]);
       } finally {
         wait.mockRestore();
         started.mockRestore();

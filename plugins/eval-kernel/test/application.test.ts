@@ -297,4 +297,4 @@ it("installs, asks consent showing the code, keeps state, returns a table and an
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 90000);
+});

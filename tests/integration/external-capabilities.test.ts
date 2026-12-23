@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "vitest";
+import { eventually } from "../helpers/eventually.ts";
 import { httpRevisionFixture } from "../fixtures/mcp-revisions.mjs";
 import { reply } from "../fixtures/private-provider.ts";
 import { notification, object } from "../helpers/service-provider-rpc.ts";
@@ -283,14 +284,13 @@ it("external capabilities compose across compaction and recovery without re-exec
         const pending = owner.invokeMcpContext?.(target);
         assert(pending);
         if (decision === undefined) return { target, outcome: await pending, prompted: false };
-        const early = pending.then((outcome) => ({ outcome }));
-        while (approvals.length === seen) {
-          const settled = await Promise.race([
-            early,
-            new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 10)),
-          ]);
-          if (settled) return { target, outcome: settled.outcome, prompted: false };
-        }
+        let early: { outcome: Awaited<typeof pending> } | undefined;
+        void pending.then(
+          (outcome) => (early = { outcome }),
+          () => {},
+        );
+        await eventually(() => assert(early || approvals.length > seen, "approval or outcome"));
+        if (approvals.length === seen) return { target, outcome: await pending, prompted: false };
         const approval = approvals[seen];
         assert(approval);
         const displayed = await owner.getMcpContextApprovalOffers?.(approval);
@@ -511,4 +511,4 @@ it("external capabilities compose across compaction and recovery without re-exec
     rmSync(root, { recursive: true, force: true });
   }
   assert.equal(sentinelRequests, 0);
-}, 90000);
+});

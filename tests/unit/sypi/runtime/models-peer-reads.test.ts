@@ -30,7 +30,7 @@ function supersedingRuntime() {
       state.reads += 1;
       const refuse = state.fail;
       state.fail = false;
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await new Promise((resolve) => setImmediate(resolve));
       if (refuse) throw new Error("the runtime is not reachable");
       if (mine !== issued) throw new Error("profile reply superseded; explicit readback required");
       return {

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import type { ActivityEvent } from "../../../../packages/protocol/src/event-contract.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
@@ -275,14 +275,14 @@ it("reports a skip as a skip", async () => {
 });
 
 it("answers with the recommended option when the question times out", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => void vi.useRealTimers());
   await withRun(
     () => undefined,
     async ({ turn, asked, events }) => {
       const running = turn();
       const question = await asked();
-      expect((question.deadline ?? Number.POSITIVE_INFINITY) - Date.now()).toBeLessThanOrEqual(
-        1000,
-      );
+      expect(question.deadline).toBe(Date.now() + 1000);
       const finished = await running;
       expect(resultOf(finished)).toMatchObject({
         value: { outcome: "timed-out", selected: ["pnpm"], text: null },

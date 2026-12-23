@@ -243,247 +243,235 @@ function barrier() {
   return { promise, resolve };
 }
 
-void test(
-  "known stopped Responses text permits explicit continuation without replay",
-  { timeout: 80000 },
-  async (t) => {
-    let stopAfterReceipt;
-    const f = await fixture(t, async ({ scope, effectId, outcome, receipt, journal }) => {
-      if (!stopAfterReceipt) return;
-      assert.equal(outcome, "completed");
-      assert.equal(effectId, requestId);
-      assert.equal(receipt.created, true);
-      const stored = await journal.readSubmission(scope);
-      assert.equal(stored.effects.length, 1);
-      assert.equal(stored.effects[0].outcome, "completed");
-      stopAfterReceipt.abort();
-    });
-    for (const [index, text, nativeCall] of [
-      [0, "retained before Stop", false],
-      [1, "", false],
-      [2, "not a settled native continuation", true],
-    ]) {
-      const controller = f.controller();
-      const admitted = await f.admit(`known-${index}`, "original user request");
-      let requests = 0;
-      const input = {
-        admitted,
-        signal: controller.signal,
-        fetcher: async (url, init) => {
-          requests++;
-          assert.deepEqual(bodyOf(url, init).input, [
-            { role: "user", content: "original user request" },
-          ]);
-          return completed(text, nativeCall);
-        },
-      };
-      stopAfterReceipt = controller;
-      const oldPromise = f.run(input);
-      const stopped = await oldPromise;
-      stopAfterReceipt = undefined;
-      assert.equal(controller.signal.aborted, true);
-      assert.equal(stopped.status, "stopped");
-      assert.equal(stopped.toolResults.length, 0);
-      assert.equal(f.run(input), oldPromise);
-      const previous = await f.journal.readSubmission(admitted.admission.scope);
-      const next = await f.admit(`known-${index}`, "continue explicitly");
-      assert.notEqual(next.admission.scope.submissionId, admitted.admission.scope.submissionId);
-      let nextRequests = 0;
-      const continued = await f.run({
-        admitted: next,
-        fetcher: async (url, init) => {
-          nextRequests++;
-          assert.deepEqual(bodyOf(url, init).input, [
-            { role: "user", content: "original user request" },
-            ...(text.length > 0 ? [{ role: "assistant", content: text }] : []),
-            { role: "user", content: "continue explicitly" },
-          ]);
-          return completed("continued safely");
-        },
-      });
-      assert.equal(continued.status, "completed");
-      assert.equal(continued.text, "continued safely");
-      assert.equal(nextRequests, 1);
-      assert.equal(requests, 1);
-      assert.deepEqual(await f.journal.readSubmission(admitted.admission.scope), previous);
-      const other = await f.admit(`known-${index}`, "different binding", "client-other");
-      let otherRequests = 0;
-      const crossBinding = await f.run({
-        admitted: other,
-        selection: { ...selection, accountId: "other-account" },
-        fetcher: async () => {
-          otherRequests++;
-          return completed("other binding reply");
-        },
-      });
-      // Retained text stays bound to the account that received it; nothing retained, nothing bound.
-      if (text.length > 0) {
-        assert.equal(crossBinding.status, "context-unavailable");
-        assert.equal(otherRequests, 0);
-      } else {
-        assert.equal(crossBinding.status, "completed");
-        assert.equal(otherRequests, 1);
-      }
-    }
-  },
-);
-
-void test(
-  "unknown stopped Responses keeps its receipt and continues without replay",
-  { timeout: 80000 },
-  async (t) => {
-    const f = await fixture(t);
+void test("known stopped Responses text permits explicit continuation without replay", async (t) => {
+  let stopAfterReceipt;
+  const f = await fixture(t, async ({ scope, effectId, outcome, receipt, journal }) => {
+    if (!stopAfterReceipt) return;
+    assert.equal(outcome, "completed");
+    assert.equal(effectId, requestId);
+    assert.equal(receipt.created, true);
+    const stored = await journal.readSubmission(scope);
+    assert.equal(stored.effects.length, 1);
+    assert.equal(stored.effects[0].outcome, "completed");
+    stopAfterReceipt.abort();
+  });
+  for (const [index, text, nativeCall] of [
+    [0, "retained before Stop", false],
+    [1, "", false],
+    [2, "not a settled native continuation", true],
+  ]) {
     const controller = f.controller();
-    const progressed = barrier();
-    const admitted = await f.admit("unknown", "original unknown user request");
+    const admitted = await f.admit(`known-${index}`, "original user request");
     let requests = 0;
     const input = {
       admitted,
       signal: controller.signal,
-      onProgress: (text) => {
-        if (text === "partial unknown reply") progressed.resolve();
-      },
       fetcher: async (url, init) => {
         requests++;
-        bodyOf(url, init);
-        const stream = new ReadableStream({
-          start(streamController) {
-            streamController.enqueue(
-              new TextEncoder().encode(
-                event("response.output_item.added", {
-                  response_id: "unknown-response",
-                  output_index: 0,
-                  item: { id: "unknown-message", type: "message", role: "assistant", content: [] },
-                }) +
-                  event("response.output_text.delta", {
-                    response_id: "unknown-response",
-                    output_index: 0,
-                    content_index: 0,
-                    item_id: "unknown-message",
-                    delta: "partial unknown reply",
-                  }),
-              ),
-            );
-            init.signal.addEventListener(
-              "abort",
-              () => streamController.error(new Error("Interrupted held provider stream")),
-              { once: true },
-            );
-          },
-        });
-        return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+        assert.deepEqual(bodyOf(url, init).input, [
+          { role: "user", content: "original user request" },
+        ]);
+        return completed(text, nativeCall);
       },
     };
+    stopAfterReceipt = controller;
     const oldPromise = f.run(input);
-    await progressed.promise;
-    controller.abort();
     const stopped = await oldPromise;
+    stopAfterReceipt = undefined;
+    assert.equal(controller.signal.aborted, true);
     assert.equal(stopped.status, "stopped");
-    assert.equal(stopped.responses[0].status, "unknown");
-    assert.equal(stopped.responses[0].text, "partial unknown reply");
-    const previous = await f.journal.readSubmission(admitted.admission.scope);
-    assert.equal(previous.recovery, "outcome-unknown");
-    assert.equal(previous.effects.length, 1);
-    assert.equal(previous.effects[0].outcome, null);
+    assert.equal(stopped.toolResults.length, 0);
     assert.equal(f.run(input), oldPromise);
-    const next = await f.admit("unknown", "do not replay");
+    const previous = await f.journal.readSubmission(admitted.admission.scope);
+    const next = await f.admit(`known-${index}`, "continue explicitly");
+    assert.notEqual(next.admission.scope.submissionId, admitted.admission.scope.submissionId);
     let nextRequests = 0;
     const continued = await f.run({
       admitted: next,
       fetcher: async (url, init) => {
         nextRequests++;
         assert.deepEqual(bodyOf(url, init).input, [
-          { role: "user", content: "original unknown user request" },
-          { role: "assistant", content: "partial unknown reply" },
-          { role: "user", content: "do not replay" },
+          { role: "user", content: "original user request" },
+          ...(text.length > 0 ? [{ role: "assistant", content: text }] : []),
+          { role: "user", content: "continue explicitly" },
         ]);
-        return completed("continued after Stop");
+        return completed("continued safely");
       },
     });
     assert.equal(continued.status, "completed");
+    assert.equal(continued.text, "continued safely");
     assert.equal(nextRequests, 1);
-    assert.deepEqual(await f.journal.readSubmission(admitted.admission.scope), previous);
     assert.equal(requests, 1);
-    for (const [sessionId, historyId] of [
-      ["independent", "history-a"],
-      ["unknown", "history-other"],
-    ]) {
-      const independent = await f.admit(
-        sessionId,
-        "independent user request",
-        "independent-client",
-        historyId,
-      );
-      const control = await f.run({
-        admitted: independent,
-        fetcher: async (url, init) => {
-          assert.deepEqual(bodyOf(url, init).input, [
-            { role: "user", content: "independent user request" },
-          ]);
-          return completed("independent reply");
-        },
-      });
-      assert.equal(control.status, "completed");
-      assert.equal(control.text, "independent reply");
-    }
-  },
-);
-
-void test(
-  "stopped display projection reads only original owned records",
-  { timeout: 80000 },
-  async (t) => {
-    let controller;
-    const f = await fixture(t, async ({ outcome }) => {
-      assert.equal(outcome, "completed");
-      controller.abort();
-    });
-    controller = f.controller();
-    const admitted = await f.admit("display", "original display request");
-    const stopped = await f.run({
-      admitted,
-      signal: controller.signal,
-      fetcher: async (url, init) => {
-        bodyOf(url, init);
-        return completed("original stopped display text");
+    assert.deepEqual(await f.journal.readSubmission(admitted.admission.scope), previous);
+    const other = await f.admit(`known-${index}`, "different binding", "client-other");
+    let otherRequests = 0;
+    const crossBinding = await f.run({
+      admitted: other,
+      selection: { ...selection, accountId: "other-account" },
+      fetcher: async () => {
+        otherRequests++;
+        return completed("other binding reply");
       },
     });
-    assert.equal(stopped.status, "stopped");
-    const scope = { ...admitted.admission.scope, profileId: admitted.admission.profileId };
-    const before = await f.journal.readSubmission(admitted.admission.scope);
-    const sequence = await f.journal.lastSequence();
+    // Retained text stays bound to the account that received it; nothing retained, nothing bound.
+    if (text.length > 0) {
+      assert.equal(crossBinding.status, "context-unavailable");
+      assert.equal(otherRequests, 0);
+    } else {
+      assert.equal(crossBinding.status, "completed");
+      assert.equal(otherRequests, 1);
+    }
+  }
+});
+
+void test("unknown stopped Responses keeps its receipt and continues without replay", async (t) => {
+  const f = await fixture(t);
+  const controller = f.controller();
+  const progressed = barrier();
+  const admitted = await f.admit("unknown", "original unknown user request");
+  let requests = 0;
+  const input = {
+    admitted,
+    signal: controller.signal,
+    onProgress: (text) => {
+      if (text === "partial unknown reply") progressed.resolve();
+    },
+    fetcher: async (url, init) => {
+      requests++;
+      bodyOf(url, init);
+      const stream = new ReadableStream({
+        start(streamController) {
+          streamController.enqueue(
+            new TextEncoder().encode(
+              event("response.output_item.added", {
+                response_id: "unknown-response",
+                output_index: 0,
+                item: { id: "unknown-message", type: "message", role: "assistant", content: [] },
+              }) +
+                event("response.output_text.delta", {
+                  response_id: "unknown-response",
+                  output_index: 0,
+                  content_index: 0,
+                  item_id: "unknown-message",
+                  delta: "partial unknown reply",
+                }),
+            ),
+          );
+          init.signal.addEventListener(
+            "abort",
+            () => streamController.error(new Error("Interrupted held provider stream")),
+            { once: true },
+          );
+        },
+      });
+      return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+    },
+  };
+  const oldPromise = f.run(input);
+  await progressed.promise;
+  controller.abort();
+  const stopped = await oldPromise;
+  assert.equal(stopped.status, "stopped");
+  assert.equal(stopped.responses[0].status, "unknown");
+  assert.equal(stopped.responses[0].text, "partial unknown reply");
+  const previous = await f.journal.readSubmission(admitted.admission.scope);
+  assert.equal(previous.recovery, "outcome-unknown");
+  assert.equal(previous.effects.length, 1);
+  assert.equal(previous.effects[0].outcome, null);
+  assert.equal(f.run(input), oldPromise);
+  const next = await f.admit("unknown", "do not replay");
+  let nextRequests = 0;
+  const continued = await f.run({
+    admitted: next,
+    fetcher: async (url, init) => {
+      nextRequests++;
+      assert.deepEqual(bodyOf(url, init).input, [
+        { role: "user", content: "original unknown user request" },
+        { role: "assistant", content: "partial unknown reply" },
+        { role: "user", content: "do not replay" },
+      ]);
+      return completed("continued after Stop");
+    },
+  });
+  assert.equal(continued.status, "completed");
+  assert.equal(nextRequests, 1);
+  assert.deepEqual(await f.journal.readSubmission(admitted.admission.scope), previous);
+  assert.equal(requests, 1);
+  for (const [sessionId, historyId] of [
+    ["independent", "history-a"],
+    ["unknown", "history-other"],
+  ]) {
+    const independent = await f.admit(
+      sessionId,
+      "independent user request",
+      "independent-client",
+      historyId,
+    );
+    const control = await f.run({
+      admitted: independent,
+      fetcher: async (url, init) => {
+        assert.deepEqual(bodyOf(url, init).input, [
+          { role: "user", content: "independent user request" },
+        ]);
+        return completed("independent reply");
+      },
+    });
+    assert.equal(control.status, "completed");
+    assert.equal(control.text, "independent reply");
+  }
+});
+
+void test("stopped display projection reads only original owned records", async (t) => {
+  let controller;
+  const f = await fixture(t, async ({ outcome }) => {
+    assert.equal(outcome, "completed");
+    controller.abort();
+  });
+  controller = f.controller();
+  const admitted = await f.admit("display", "original display request");
+  const stopped = await f.run({
+    admitted,
+    signal: controller.signal,
+    fetcher: async (url, init) => {
+      bodyOf(url, init);
+      return completed("original stopped display text");
+    },
+  });
+  assert.equal(stopped.status, "stopped");
+  const scope = { ...admitted.admission.scope, profileId: admitted.admission.profileId };
+  const before = await f.journal.readSubmission(admitted.admission.scope);
+  const sequence = await f.journal.lastSequence();
+  assert.equal(
+    await f.journal.conversation.readLatestAssistantText(scope),
+    "original stopped display text",
+  );
+  assert.equal(
+    await f.journal.conversation.readLatestAssistantText({ ...scope, clientId: "other-client" }),
+    undefined,
+  );
+  assert.equal(
+    await f.journal.conversation.readLatestAssistantText({
+      ...scope,
+      submissionId: "other-submission",
+    }),
+    undefined,
+  );
+  await assert.rejects(
+    f.journal.conversation.readLatestAssistantText({ ...scope, profileId: "other-profile" }),
+  );
+  assert.equal(await f.journal.lastSequence(), sequence);
+  assert.deepEqual(await f.journal.readSubmission(admitted.admission.scope), before);
+  await f.journal.close();
+  const { openJournal } = await compiled(runtimeRoot, "storage/journal.js");
+  const reopened = await openJournal(f.databasePath);
+  try {
     assert.equal(
-      await f.journal.conversation.readLatestAssistantText(scope),
+      await reopened.conversation.readLatestAssistantText(scope),
       "original stopped display text",
     );
-    assert.equal(
-      await f.journal.conversation.readLatestAssistantText({ ...scope, clientId: "other-client" }),
-      undefined,
-    );
-    assert.equal(
-      await f.journal.conversation.readLatestAssistantText({
-        ...scope,
-        submissionId: "other-submission",
-      }),
-      undefined,
-    );
-    await assert.rejects(
-      f.journal.conversation.readLatestAssistantText({ ...scope, profileId: "other-profile" }),
-    );
-    assert.equal(await f.journal.lastSequence(), sequence);
-    assert.deepEqual(await f.journal.readSubmission(admitted.admission.scope), before);
-    await f.journal.close();
-    const { openJournal } = await compiled(runtimeRoot, "storage/journal.js");
-    const reopened = await openJournal(f.databasePath);
-    try {
-      assert.equal(
-        await reopened.conversation.readLatestAssistantText(scope),
-        "original stopped display text",
-      );
-      assert.equal(await reopened.lastSequence(), sequence);
-      assert.deepEqual(await reopened.readSubmission(admitted.admission.scope), before);
-    } finally {
-      await reopened.close();
-    }
-  },
-);
+    assert.equal(await reopened.lastSequence(), sequence);
+    assert.deepEqual(await reopened.readSubmission(admitted.admission.scope), before);
+  } finally {
+    await reopened.close();
+  }
+});

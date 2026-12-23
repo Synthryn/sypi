@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Backend, configuration, type Input } from "../src/backend.ts";
 import { TSC_MISSING } from "../src/tsc-binary.ts";
 import { DEFAULT_LIMITS } from "../src/limits.ts";
+import { eventually } from "../../../tests/helpers/eventually.ts";
 
 it("configured external stdio server responds, and cancellation kills a pending request process", async () => {
   const workspace = realpathSync(mkdtempSync(join(tmpdir(), "sypi-code-cancel-")));
@@ -29,14 +30,7 @@ it("configured external stdio server responds, and cancellation kills a pending 
       .invoke("references", { language: "rust", file: "main.rs", position: 3 }, controller.signal)
       .catch((error: unknown) => error);
     // Poll: fs.watch can drop events under heavy host load; the marker file is the authority.
-    let pids: number[] | undefined;
-    while (!pids) {
-      try {
-        pids = JSON.parse(readFileSync(marker, "utf8")) as number[];
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-    }
+    const pids = await eventually(() => JSON.parse(readFileSync(marker, "utf8")) as number[]);
     expect(pids).toHaveLength(2);
     expect(pids.every((pid) => pid > 0)).toBe(true);
     controller.abort();
@@ -198,7 +192,6 @@ describe("TypeScript through the native compiler's language server", () => {
         await done(made);
       }
     },
-    60_000,
   );
 
   it("renames across files, searches symbols in the file's project and moves a file", async () => {
@@ -261,7 +254,6 @@ describe("TypeScript through the native compiler's language server", () => {
         await done(made);
       }
     },
-    60_000,
   );
 
   it("organizes imports through a code action and refuses refactors plainly", async () => {

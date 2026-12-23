@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "vitest";
+import { eventually } from "../helpers/eventually.ts";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createRemoteProfilePeer } from "../../packages/client/src/remote-profile-peer.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../packages/protocol/src/rpc-envelope.ts";
@@ -227,11 +228,11 @@ it("an independent import supports a provider-backed coding task while subscript
     );
     void submitted.catch(() => undefined);
     for (const operation of ["read", "edit"]) {
-      let approval = (await controlPeer.openWorkspace()).pendingApproval;
-      while (!approval) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-        approval = (await controlPeer.openWorkspace()).pendingApproval;
-      }
+      const approval = await eventually(async () => {
+        const pending = (await controlPeer.openWorkspace()).pendingApproval;
+        assert.ok(pending, `${operation} approval is pending`);
+        return pending;
+      });
       assert.equal(approval.operation, operation);
       assert.equal(readFileSync(notes, "utf8"), before, "the edit waits for its approval");
       await controlPeer.decideApproval(approval, "allow-once");

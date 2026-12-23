@@ -95,6 +95,9 @@ describe("home dashboard sessions", () => {
       run: (id) => void resumed.push(id),
     });
     expect(await t.actions.run("home.focus")).toEqual({ ok: true });
+    // A key sent before the focus move is drawn is refused.
+    await t.settle();
+    expect(t.focused(), "the newest card holds focus").not.toBeNull();
     await t.view.user.keyboard("{Enter}");
     expect(resumed).toEqual(["s3"]);
   });

@@ -1,10 +1,11 @@
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 import { EventEmitter, once } from "node:events";
-import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
 import { PluginGenerationRegistry } from "../../../../packages/runtime/src/plugins/generations.ts";
 import { createPluginRuntime } from "../../../../packages/runtime/src/plugins/runtime.ts";
@@ -45,7 +46,9 @@ it("closing during a migration waits for the child to finish and leaves the data
       });
       const review = await management.review("user", update.artifactPath, update.sha256);
       const approval = management.approve("user", review.reviewId, "profile");
-      while (!existsSync(join(directory, "migration-ready"))) await delay(25);
+      await eventually(() =>
+        expect(existsSync(join(directory, "migration-ready")), "migration child ready").toBe(true),
+      );
       let closed = 0;
       const first = runtime.close().then(() => closed++);
       const second = runtime.close().then(() => closed++);

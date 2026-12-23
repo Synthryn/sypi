@@ -36,23 +36,19 @@ describe("sypi --acp: files the agent writes", () => {
     { when: "without the write capability", fs: missing, read: true, write: false },
     { when: "with a buffer of its own", fs: () => "UNSAVED EDITS", read: true, write: true },
     { when: "with reading turned off", fs: undefined, read: false, write: true },
-  ])(
-    "leaves the editor alone $when",
-    async ({ fs, read, write }) => {
-      const runtime = await start({ files: true });
-      const e = await editor(runtime, {
-        ...(fs === undefined ? {} : { fs }),
-        write: true,
-        permission: allow,
-      });
-      await init(e, read, write);
-      await prompt(e, await newSession(e));
-      expect(existsSync(join(e.workspace(), "made.txt"))).toBe(true);
-      expect(e.writes).toEqual([]);
-      await e.close();
-    },
-    60_000,
-  );
+  ])("leaves the editor alone $when", async ({ fs, read, write }) => {
+    const runtime = await start({ files: true });
+    const e = await editor(runtime, {
+      ...(fs === undefined ? {} : { fs }),
+      write: true,
+      permission: allow,
+    });
+    await init(e, read, write);
+    await prompt(e, await newSession(e));
+    expect(existsSync(join(e.workspace(), "made.txt"))).toBe(true);
+    expect(e.writes).toEqual([]);
+    await e.close();
+  });
 });
 
 const changed = async (buffer: string) => {
@@ -117,26 +113,22 @@ describe("sypi --acp: questions the agent asks", () => {
   it.each([
     { answer: "dismisses", choose: () => undefined },
     { answer: "skips", choose: () => "Skip" },
-  ])(
-    "skips a question the editor $answer",
-    async ({ choose }) => {
-      const runtime = await start();
-      const e = await editor(runtime, { permission: asked(choose) });
-      await init(e);
-      expect(
-        await e.call("session/prompt", {
-          sessionId: await newSession(e),
-          prompt: words("please ask me"),
-        }),
-      ).toEqual({ stopReason: "end_turn" });
-      expect(e.permissions).toHaveLength(1);
-      const result = toolResult(runtime.bodies);
-      expect(result).not.toContain("teal");
-      expect(result).toMatch(/skip/iu);
-      await e.close();
-    },
-    60_000,
-  );
+  ])("skips a question the editor $answer", async ({ choose }) => {
+    const runtime = await start();
+    const e = await editor(runtime, { permission: asked(choose) });
+    await init(e);
+    expect(
+      await e.call("session/prompt", {
+        sessionId: await newSession(e),
+        prompt: words("please ask me"),
+      }),
+    ).toEqual({ stopReason: "end_turn" });
+    expect(e.permissions).toHaveLength(1);
+    const result = toolResult(runtime.bodies);
+    expect(result).not.toContain("teal");
+    expect(result).toMatch(/skip/iu);
+    await e.close();
+  });
 
   it("asks about each option of a multiple-choice question", async () => {
     const runtime = await start();

@@ -1,5 +1,6 @@
 import {
   copyFileSync,
+  fstatSync,
   readdirSync,
   mkdirSync,
   mkdtempSync,
@@ -35,8 +36,17 @@ const layout = (zip: Buffer) => {
   return { wideEnd, locator: zip.length - 22 - 20, directory, extra: directory + 46 + 7 };
 };
 
-const openFiles = (): number => readdirSync("/dev/fd").length;
-const settle = () => new Promise((done) => setTimeout(done, 100));
+/** Descriptors this process holds on any of `paths`. */
+const heldOpen = (paths: string[]): number => {
+  const inodes = new Set(paths.map((path) => statSync(path).ino));
+  return readdirSync("/dev/fd").filter((fd) => {
+    try {
+      return inodes.has(fstatSync(Number(fd)).ino);
+    } catch {
+      return false; // the listing's own descriptor is already closed
+    }
+  }).length;
+};
 
 let root: string;
 let ctx: Context;
@@ -320,8 +330,6 @@ describe("@reader-formats closes the file when a read stops early", () => {
     writeFileSync(join(ctx.workspace, "noise.txt"), noise.toString("base64"));
     await create({ cwd: ctx.workspace, file: tarPath, portable: true }, ["noise.txt"]);
     writeFileSync(join(ctx.workspace, "noise.tgz"), gzipSync(readFileSync(tarPath)));
-    await settle();
-    const before = openFiles();
     for (const [file, entry] of [
       ["noise.zip", "n.txt"],
       ["noise.tgz", "noise.txt"],
@@ -331,7 +339,8 @@ describe("@reader-formats closes the file when a read stops early", () => {
         const member = await readMember(path, statSync(path).size, entry, 10);
         expect(member.more).toBe(true);
       }
-    await eventually(() => expect(openFiles()).toBeLessThanOrEqual(before));
+    const archives = ["noise.zip", "noise.tgz"].map((name) => join(ctx.workspace, name));
+    await eventually(() => expect(heldOpen(archives)).toBe(0));
   });
 });
 

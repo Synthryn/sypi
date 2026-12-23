@@ -24,6 +24,9 @@ const entry = (key: string, vision: boolean) => ({
   pricing: null,
 });
 
+const results = (updates: readonly Record<string, unknown>[]) =>
+  updates.filter((u) => u["sessionUpdate"] === "tool_call_update" && u["status"] !== undefined);
+
 describe("sypi --acp", () => {
   it("refuses everything before initialize, then serves; advertises what it supports", async () => {
     const runtime = await start();
@@ -72,14 +75,11 @@ describe("sypi --acp", () => {
     await e.close();
   });
 
-  it("asks the editor before running a command: allow runs it, deny and a dismissed dialog do not", async () => {
+  it("asks the editor before running a command, and allow runs it", async () => {
     const runtime = await start();
-    let answer: Permission = allow;
-    const e = await editor(runtime, { permission: (p) => answer(p) });
+    const e = await editor(runtime, { permission: allow });
     await init(e);
-    // Each prompt gets a session of its own: the scripted model only asks to run a command in a fresh one.
-    let sessionId = await newSession(e);
-
+    const sessionId = await newSession(e);
     expect(await e.call("session/prompt", { sessionId, prompt: words("please run it") })).toEqual({
       stopReason: "end_turn",
     });
@@ -88,27 +88,30 @@ describe("sypi --acp", () => {
       sessionId,
       toolCall: { kind: "execute", status: "pending" },
     });
-    const results = (from: number) =>
-      e.updates
-        .slice(from)
-        .filter((u) => u["sessionUpdate"] === "tool_call_update" && u["status"] !== undefined);
-    expect(results(0)).toHaveLength(1);
-    expect(results(0)[0]).toMatchObject({ status: "completed", rawOutput: "ran\n" });
+    expect(results(e.updates)).toHaveLength(1);
+    expect(results(e.updates)[0]).toMatchObject({ status: "completed", rawOutput: "ran\n" });
     expect(e.text()).toContain("All done.");
-    const allowed = e.updates.length;
-
-    answer = deny;
-    sessionId = await newSession(e);
-    await e.call("session/prompt", { sessionId, prompt: words("please run it") });
-    answer = () => ({ outcome: { outcome: "cancelled" } });
-    sessionId = await newSession(e);
-    await e.call("session/prompt", { sessionId, prompt: words("please run it") });
-    expect(e.permissions).toHaveLength(3);
-    const later = results(allowed);
-    expect(later).toHaveLength(2);
-    for (const result of later) expect(result["status"]).toBe("failed");
     await e.close();
-  }, 90_000);
+  });
+
+  it.each([
+    { answer: "a denial", permission: deny },
+    {
+      answer: "a dismissed dialog",
+      permission: (): ReturnType<Permission> => ({ outcome: { outcome: "cancelled" } }),
+    },
+  ])("does not run the command after $answer", async ({ permission }) => {
+    const runtime = await start();
+    const e = await editor(runtime, { permission });
+    await init(e);
+    await e.call("session/prompt", {
+      sessionId: await newSession(e),
+      prompt: words("please run it"),
+    });
+    expect(e.permissions).toHaveLength(1);
+    expect(results(e.updates).map((result) => result["status"])).toEqual(["failed"]);
+    await e.close();
+  });
 
   it("cancels a prompt that is running", async () => {
     const runtime = await start();
@@ -131,7 +134,7 @@ describe("sypi --acp", () => {
     await e.close();
   });
 
-  it("lists, loads (replaying the history), resumes, forks and closes sessions", async () => {
+  it("lists, loads (replaying the history) and resumes sessions", async () => {
     const runtime = await start();
     const e = await editor(runtime);
     await init(e);
@@ -166,7 +169,15 @@ describe("sypi --acp", () => {
     expect(e.updates.length).toBe(mark);
     await e.call("session/prompt", { sessionId: first, prompt: words("and now") });
     expect(runtime.bodies.at(-1)).toContain("blue door");
+    await e.close();
+  });
 
+  it("forks and closes sessions, and refuses unknown ones", async () => {
+    const runtime = await start();
+    const e = await editor(runtime);
+    await init(e);
+    const first = await newSession(e);
+    await e.call("session/prompt", { sessionId: first, prompt: words("remember the blue door") });
     const forked = await e.call<{ sessionId: string }>("session/fork", {
       sessionId: first,
       cwd: e.workspace(),
@@ -180,7 +191,7 @@ describe("sypi --acp", () => {
       e.call("session/load", { sessionId: "no-such", cwd: e.workspace() }),
     ).rejects.toThrow(/no session/);
     await e.close();
-  }, 90_000);
+  });
 
   it("takes embedded resources and linked files, and refuses audio", async () => {
     const runtime = await start();

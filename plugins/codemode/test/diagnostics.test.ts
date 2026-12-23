@@ -147,9 +147,12 @@ describe("limits", () => {
     let active = 0,
       peak = 0,
       done = 0;
+    // The first calls are held until the cap is full, then one more turn lets any excess arrive.
+    const full = Promise.withResolvers<void>();
     const handler = async () => {
       peak = Math.max(peak, ++active);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      if (active === 2) setImmediate(full.resolve);
+      await full.promise;
       active--;
       done++;
       return ok(1);

@@ -291,4 +291,4 @@ it("debugs a program through the runtime: consent, breakpoint, stack, variables,
     makePluginFixtureWritable(root);
     rmSync(root, { recursive: true, force: true });
   }
-}, 90000);
+});

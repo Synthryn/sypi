@@ -186,13 +186,19 @@ describe("panes: lazygit", () => {
   });
 });
 
+/** Runs until the test writes `<program>.go`. */
+const UNTIL_TOLD = 'until [ -e "$0.go" ]; do sleep 0.02; done; ';
+
 describe("panes: exit", () => {
   it("closes a pane whose program quit cleanly and focus goes back to the composer", async () => {
     const bin = folder();
-    const t = await mount(lazygit(script(bin, "fakegit", "sleep 1; exit 0")));
+    const program = script(bin, "fakegit", UNTIL_TOLD + "exit 0");
+    const t = await mount(lazygit(program));
     try {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
+      await eventually(() => expect(t.view.frame()).toContain("full screen"));
+      writeFileSync(`${program}.go`, "");
       await eventually(() => expect(t.view.frame()).not.toContain("full screen"));
       await t.settle();
       await t.view.user.keyboard("zq");
@@ -234,10 +240,13 @@ describe("panes: exit", () => {
 
   it("closes a failed exit too when the setting says close", async () => {
     const bin = folder();
-    const t = await mount(lazygit(script(bin, "fakegit", "sleep 1; exit 5"), { onExit: "close" }));
+    const program = script(bin, "fakegit", UNTIL_TOLD + "exit 5");
+    const t = await mount(lazygit(program, { onExit: "close" }));
     try {
       await t.actions.run("panes.lazygit.open");
       await t.settle();
+      await eventually(() => expect(t.view.frame()).toContain("full screen"));
+      writeFileSync(`${program}.go`, "");
       await eventually(() => expect(t.view.frame()).not.toContain("full screen"));
     } finally {
       await t.view.unmount();

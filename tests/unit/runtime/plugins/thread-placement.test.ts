@@ -299,6 +299,7 @@ it("a thread reports its own heap and CPU time and its children's groups, and no
   expect(usage?.thread?.heapBytes).toBeGreaterThan(32 * 1_048_576);
   expect(usage?.thread?.cpuSeconds).toBeGreaterThan(0);
   // One thread cannot use more CPU time than the wall time it has run.
+  // oxlint-disable-next-line test-quality/no-wall-clock-assertion -- the wall time is the physical bound on the reported CPU seconds; load only loosens it
   expect(usage?.thread?.cpuSeconds).toBeLessThan((performance.now() - started) / 1000 + 0.1);
   await session.stop();
   expect(await session.usage?.()).toBeUndefined();

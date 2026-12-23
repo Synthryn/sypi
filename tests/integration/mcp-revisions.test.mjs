@@ -70,7 +70,7 @@ async function stdioFixture(version) {
 
 for (const version of versions) {
   for (const kind of ["stdio", "http"]) {
-    void test(`MCP ${version} ${kind}: negotiate, call, disable`, { timeout: 60_000 }, async () => {
+    void test(`MCP ${version} ${kind}: negotiate, call, disable`, async () => {
       const fixture =
         kind === "stdio" ? await stdioFixture(version) : await httpRevisionFixture(version);
       const controller = new AbortController();
@@ -133,7 +133,7 @@ for (const version of versions) {
       }
     });
   }
-  void test(`MCP ${version}: cancel in-flight call`, { timeout: 60_000 }, async () => {
+  void test(`MCP ${version}: cancel in-flight call`, async () => {
     const fixture = await stdioFixture(version);
     const catalogue = new CurrentMcpCatalogue("tools");
     try {
@@ -171,7 +171,7 @@ for (const version of versions) {
       await fixture.closed;
     }
   });
-  void test(`MCP ${version}: refuse version mismatch`, { timeout: 60_000 }, async () => {
+  void test(`MCP ${version}: refuse version mismatch`, async () => {
     const fixture = await stdioFixture(version);
     try {
       await assert.rejects(
@@ -185,54 +185,50 @@ for (const version of versions) {
       await fixture.closed;
     }
   });
-  void test(
-    `MCP ${version}: refuse unadvertised elicitation and pre-June structured output`,
-    { timeout: 60_000 },
-    async () => {
-      const fixture = await stdioFixture(version);
-      const errors = [];
-      const catalogue = new CurrentMcpCatalogue("tools", {
-        onError: (error) => errors.push(error.message),
+  void test(`MCP ${version}: refuse unadvertised elicitation and pre-June structured output`, async () => {
+    const fixture = await stdioFixture(version);
+    const errors = [];
+    const catalogue = new CurrentMcpCatalogue("tools", {
+      onError: (error) => errors.push(error.message),
+    });
+    try {
+      const [entry] = await catalogue.enable({
+        source: "fixture",
+        context: "test",
+        account: "anonymous",
+        version: "1",
+        generation: 1,
+        enabled: true,
+        protocolVersion: version,
+        signal: new AbortController().signal,
+        isCurrentAuthority: () => true,
+        createTransport: () => fixture.transport,
       });
-      try {
-        const [entry] = await catalogue.enable({
-          source: "fixture",
-          context: "test",
-          account: "anonymous",
-          version: "1",
-          generation: 1,
-          enabled: true,
-          protocolVersion: version,
-          signal: new AbortController().signal,
-          isCurrentAuthority: () => true,
-          createTransport: () => fixture.transport,
-        });
-        const result = await catalogue.invokeTool({
-          entry,
-          arguments: { elicit: true },
-          authorizeInvocation: () => true,
-        });
-        assert.equal(result.status, "completed");
-        const refusal = fixture.sent.find((message) => message.id === "elicitation");
-        assert.equal(refusal.error.code, -32601);
-        assert.ok(refusal.error.message.includes("elicitation/create"));
-        if (["2024-11-05", "2025-03-26"].includes(version)) {
-          assert.deepEqual(
-            await catalogue.invokeTool({
-              entry,
-              arguments: { forceStructured: true },
-              authorizeInvocation: () => true,
-            }),
-            { status: "unknown" },
-          );
-          assert.ok(errors.some((error) => error.includes("requires revision 2025-06-18")));
-        }
-      } finally {
-        catalogue.disable();
-        await fixture.closed;
+      const result = await catalogue.invokeTool({
+        entry,
+        arguments: { elicit: true },
+        authorizeInvocation: () => true,
+      });
+      assert.equal(result.status, "completed");
+      const refusal = fixture.sent.find((message) => message.id === "elicitation");
+      assert.equal(refusal.error.code, -32601);
+      assert.ok(refusal.error.message.includes("elicitation/create"));
+      if (["2024-11-05", "2025-03-26"].includes(version)) {
+        assert.deepEqual(
+          await catalogue.invokeTool({
+            entry,
+            arguments: { forceStructured: true },
+            authorizeInvocation: () => true,
+          }),
+          { status: "unknown" },
+        );
+        assert.ok(errors.some((error) => error.includes("requires revision 2025-06-18")));
       }
-    },
-  );
+    } finally {
+      catalogue.disable();
+      await fixture.closed;
+    }
+  });
 }
 
 void test("legacy SSE refuses endpoint origin changes and authenticated endpoints", async () => {
@@ -259,41 +255,37 @@ void test("legacy SSE refuses endpoint origin changes and authenticated endpoint
   }
 });
 
-void test(
-  "legacy SSE disable interrupts a non-cooperating fetch and cancels its late body",
-  { timeout: 60_000 },
-  async () => {
-    const controller = new AbortController();
-    let completeFetch;
-    let cancelled;
-    const bodyCancelled = new Promise((resolve) => {
-      cancelled = resolve;
-    });
-    const opening = createLegacySseTransport({
-      protocolVersion: "2024-11-05",
-      endpoint: "http://127.0.0.1:43123/sse",
-      fetch: () =>
-        new Promise((resolve) => {
-          completeFetch = resolve;
-        }),
-      signal: controller.signal,
-      isCurrentAuthority: () => true,
-      limits,
-    });
-    controller.abort();
-    await assert.rejects(opening, /abort/i);
-    completeFetch(
-      new Response(
-        new ReadableStream({
-          cancel() {
-            cancelled();
-          },
-        }),
-        {
-          headers: { "content-type": "text/event-stream" },
+void test("legacy SSE disable interrupts a non-cooperating fetch and cancels its late body", async () => {
+  const controller = new AbortController();
+  let completeFetch;
+  let cancelled;
+  const bodyCancelled = new Promise((resolve) => {
+    cancelled = resolve;
+  });
+  const opening = createLegacySseTransport({
+    protocolVersion: "2024-11-05",
+    endpoint: "http://127.0.0.1:43123/sse",
+    fetch: () =>
+      new Promise((resolve) => {
+        completeFetch = resolve;
+      }),
+    signal: controller.signal,
+    isCurrentAuthority: () => true,
+    limits,
+  });
+  controller.abort();
+  await assert.rejects(opening, /abort/i);
+  completeFetch(
+    new Response(
+      new ReadableStream({
+        cancel() {
+          cancelled();
         },
-      ),
-    );
-    await bodyCancelled;
-  },
-);
+      }),
+      {
+        headers: { "content-type": "text/event-stream" },
+      },
+    ),
+  );
+  await bodyCancelled;
+});

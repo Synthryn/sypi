@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
+import { eventually } from "../helpers/eventually.ts";
 import { connectPrivateLocalService } from "../../packages/client/src/local-connection.ts";
 import { createPluginClient } from "../../packages/client/src/plugin-client.ts";
 import { replayEventProjection } from "../../packages/protocol/src/event-projection.ts";
@@ -260,13 +261,12 @@ async function harness(script: Script, tokensPerRequest: number | undefined, sta
       .filter((ask) => typeof ask["question"] === "string" && ask["question"].startsWith("Allow "));
   };
   /** Waits for a consent prompt; the test's timeout bounds a prompt that never shows. */
-  const prompt = async () => {
-    for (;;) {
+  const prompt = () =>
+    eventually(async () => {
       const [waiting] = await prompts();
-      if (waiting) return waiting;
-      await new Promise((wake) => setTimeout(wake, 20));
-    }
-  };
+      if (!waiting) throw new Error("no consent prompt is showing");
+      return waiting;
+    });
   const answer = (ask: ControlObject, label: string) =>
     rpc("client.ask.answer", {
       askId: ask["askId"],
@@ -281,7 +281,7 @@ async function harness(script: Script, tokensPerRequest: number | undefined, sta
     await invokeGoal(text, true);
     // The runtime sends the outcome only to a caller that stays subscribed, so watch the saved
     // goal move instead; the host asks for consent when the command settles just after.
-    while (JSON.stringify(saved()) === before) await new Promise((wake) => setTimeout(wake, 10));
+    await eventually(() => expect(JSON.stringify(saved()), "saved goal moved").not.toBe(before));
     const asked = await prompt();
     // The runtime arms the allowance before the answer's reply reaches this client.
     if (reply !== undefined) await answer(asked, reply);
@@ -310,7 +310,7 @@ async function harness(script: Script, tokensPerRequest: number | undefined, sta
   };
   /** Waits for the saved goal to reach `status`; the package saves from observers, just after a turn ends. */
   const reaches = async (status: string) => {
-    while (saved()?.status !== status) await new Promise((wake) => setTimeout(wake, 10));
+    await eventually(() => expect(saved()?.status).toBe(status));
     return saved();
   };
   return {

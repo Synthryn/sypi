@@ -103,7 +103,7 @@ it("a crash clears holds, and a late release of an old hold leaves the new worke
     await release(fresh, stale);
     await expectStaysUp(fresh);
   });
-}, 90000);
+});
 
 it("takes any number of holds, lists each reason while open, and parks only once all are released", async () => {
   await withIdleHosts(async ({ hosts, runtime }) => {

@@ -2,6 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { eventually } from "../../../helpers/eventually.ts";
 import { startOwnedSession } from "../../../../packages/runtime/src/commands/process-runner.ts";
 import { managedFixture } from "../../../helpers/plugin-management-fixture.ts";
 
@@ -56,13 +57,13 @@ it.skipIf(process.platform !== "linux")("a session anchor runs at three threads"
     onStdout: () => {},
   });
   try {
-    let anchors: number[] = [];
-    // The test timeout bounds an anchor that never appears.
-    while (anchors.length === 0) {
-      await new Promise((done) => setTimeout(done, 10));
-      anchors = children(process.pid).filter((pid) => !before.has(pid) && children(pid).length > 0);
-    }
-    expect(anchors).toHaveLength(1);
+    const anchors = await eventually(() => {
+      const found = children(process.pid).filter(
+        (pid) => !before.has(pid) && children(pid).length > 0,
+      );
+      expect(found, "session anchor with its child").toHaveLength(1);
+      return found;
+    });
     expect(threads(anchors[0] as number)).toBeLessThanOrEqual(3);
   } finally {
     await session.stop();

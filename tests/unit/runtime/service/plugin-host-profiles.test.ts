@@ -214,7 +214,7 @@ it("new sessions keep one host per package and the plugin approvals of their pro
       }
     });
   });
-}, 120000);
+});
 
 it("two sessions of one profile share its plugin host, and leaving one does not retire it", async () => {
   await managedFixture(async ({ workspace, artifactPath, sha256 }) => {

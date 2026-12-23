@@ -141,7 +141,7 @@ function assertSample(sample) {
   assert.match(sample.provider.handlerElapsedNs, /^\d+$/u);
 }
 
-await test(CASE, { timeout: 100_000 }, async () => {
+await test(CASE, async () => {
   const root = realpathSync(requiredPath("SYPI_PACKED_ROOT"));
   const manifestPath = realpathSync(requiredPath("SYPI_HISTORY_INPUTS"));
   const reportPath = requiredPath("SYPI_HISTORY_REPORT");
