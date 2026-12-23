@@ -100,9 +100,8 @@ it("carried provider items that do not fit the window give way to a local summar
     expect(await first(`Establish previous conversation. `)).toMatchObject({ status: "completed" });
     expect(await first("Newest stays verbatim.")).toMatchObject({ status: "completed" });
     expect(f.compactCalls()).toHaveLength(1);
-    const mid = await f.start("account-a", { nativeCompaction: "on" }, 40_000);
     for (let i = 0; i < 2; i++)
-      expect(await mid(older.slice(0, 4_000))).toMatchObject({ status: "completed" });
+      expect(await first(older.slice(0, 4_000))).toMatchObject({ status: "completed" });
     f.mode.compact = "refuse";
     const second = await f.start("account-a", { nativeCompaction: "on" }, 28_000);
     const summariesBefore = f.summaries().length;

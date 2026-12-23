@@ -3,7 +3,7 @@ import { identityOf, readyExecutionOf } from "./ready-snapshot.fixture.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -14,11 +14,8 @@ import {
   type RpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import type { ControlObject } from "../../../../packages/protocol/src/session-contract.ts";
-import { openJournal, type OpenJournal } from "../../../../packages/runtime/src/storage/journal.ts";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeApplication,
-} from "../../../../packages/runtime/src/service/application.ts";
+import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
 
 interface CapturedRequest {
@@ -77,12 +74,14 @@ function captureRequest(
   };
 }
 
-it("private groq selection preserves ownership and non-replay", async () => {
+/** A runtime bound to the private Groq selection, mutated by its caller after startup. */
+async function startGroq() {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-groq-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory, { mode: 0o700 });
+  onTestFinished(() => rmSync(temporary, { recursive: true, force: true }));
 
   const requests: CapturedRequest[] = [];
   const selectedFetcher: typeof fetch = async (input, init) => {
@@ -104,158 +103,166 @@ it("private groq selection preserves ownership and non-replay", async () => {
     fetcher: selectedFetcher,
   } satisfies PrivateRuntimeProvider;
 
-  let application: PrivateRuntimeApplication | undefined;
-  let client: PrivateLocalConnection | undefined;
+  const application = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory,
+    provider,
+  });
+  onTestFinished(async () => {
+    await application.waitForActiveDispatches();
+    await application.close();
+  });
+  Reflect.set(provider, "service", "openai");
+  Reflect.set(provider, "groq", { reasoningFormat: "hidden", includeReasoning: false });
+  Reflect.set(provider, "fetcher", async () => {
+    throw new Error("mutated bootstrap fetcher must not be used");
+  });
+  Reflect.set(provider.selection, "accountId", "mutated-account");
+  Reflect.set(provider.selection, "apiKey", "mutated-key");
+  Reflect.set(provider.selection, "model", "mutated-model");
+
+  const client = await connectPrivateLocalService({
+    clientInstanceId: "private-user",
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+  });
+  onTestFinished(() => client.close());
   const terminals: unknown[] = [];
-  let journalProbe: OpenJournal | undefined;
-  try {
-    application = await startPrivateRuntimeApplication({
-      stateDirectory,
-      workspaceDirectory,
-      provider,
-    });
-    Reflect.set(provider, "service", "openai");
-    Reflect.set(provider, "groq", { reasoningFormat: "hidden", includeReasoning: false });
-    Reflect.set(provider, "fetcher", async () => {
-      throw new Error("mutated bootstrap fetcher must not be used");
-    });
-    Reflect.set(provider.selection, "accountId", "mutated-account");
-    Reflect.set(provider.selection, "apiKey", "mutated-key");
-    Reflect.set(provider.selection, "model", "mutated-model");
-
-    client = await connectPrivateLocalService({
-      clientInstanceId: "private-user",
-      socketPath: application.socketPath,
-      credentialPath: application.credentialPaths.user,
-    });
-    client.onFrame((frame) => {
-      const parsed = parseRpcEnvelope(frame);
-      if (parsed.kind === "notification" && parsed.method === "runtime.session.terminal")
-        terminals.push(parsed);
-    });
-    const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    readyExecutionOf(opened);
-    const identity = identityOf(opened);
-    const profileId = object(opened["profile"])["id"];
-    if (typeof profileId !== "string") throw new Error("runtime profile id was missing");
-
-    const override = await rpc(client, "client.session.submit", {
-      sequenceId: "groq-untrusted-override",
-      payload: { text: "Attempt to replace the trusted provider." },
-      selectionRevision: opened["selectionRevision"],
-      provider: "deepseek",
-      accountId: "untrusted-account",
-    });
-    expect(override).toMatchObject({ kind: "response", error: { code: -32602 } });
-    expect(requests).toHaveLength(0);
-
-    const terminalPromise = notification(client, "runtime.session.terminal");
+  client.onFrame((frame) => {
+    const parsed = parseRpcEnvelope(frame);
+    if (parsed.kind === "notification" && parsed.method === "runtime.session.terminal")
+      terminals.push(parsed);
+  });
+  const opened = object(result(await rpc(client, "client.runtime.open", {})));
+  const open = async () => object(result(await rpc(client, "client.runtime.open", {})));
+  /** Submits one turn and resolves with its terminal notification. */
+  const turn = async (sequenceId: string, text: string) => {
+    const { selectionRevision } = await open();
+    const terminal = notification(client, "runtime.session.terminal");
     expect(
       result(
         await rpc(client, "client.session.submit", {
-          sequenceId: "groq-owned-selection",
-          payload: { text: "Use the private configured provider." },
-          selectionRevision: opened["selectionRevision"],
+          sequenceId,
+          payload: { text },
+          selectionRevision,
         }),
       ),
     ).toMatchObject({ status: "admitted" });
-    const terminal = await terminalPromise;
-    expect(terminal).toMatchObject({
-      method: "runtime.session.terminal",
-      params: { status: "completed", text: "Groq answer." },
-    });
-    expect(JSON.stringify(terminal.params)).not.toContain("Private reasoning");
-    expect(JSON.stringify(terminal.params)).not.toContain("synthetic-groq-key-17");
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.url).toBe("https://api.groq.com/openai/v1/chat/completions");
-    expect(requests[0]?.headers.get("authorization")).toBe("Bearer synthetic-groq-key-17");
-    expect(requests[0]?.body).toMatchObject({
-      model: "qwen/qwen3.8-27b",
-      reasoning_format: "parsed",
-      reasoning_effort: "low",
-    });
-    expect(requests[0]?.body).not.toHaveProperty("stream_options");
-    expect(requests[0]?.body).not.toHaveProperty("accountId");
+    return terminal;
+  };
+  const journal = async () => {
+    const probe = await openJournal(join(stateDirectory, "journal.sqlite"));
+    onTestFinished(() => probe.close());
+    return probe;
+  };
+  return { client, requests, terminals, opened, open, turn, journal };
+}
 
-    const next = object(result(await rpc(client, "client.runtime.open", {})));
-    journalProbe = await openJournal(join(stateDirectory, "journal.sqlite"));
-    const scope = {
-      identity,
-      clientId: "private-user",
-      submissionId: "groq-owned-selection",
-    };
-    const beforeDuplicateSequence = await journalProbe.lastSequence();
-    const beforeDuplicateEntry = await journalProbe.readSubmission(scope);
-    expect(beforeDuplicateEntry?.effects).toHaveLength(1);
-    expect(beforeDuplicateEntry?.effects).toMatchObject([
-      {
-        effectId: "__sypi_chat_completions_file_loop_round_1__",
-        outcome: "completed",
-      },
-    ]);
-    const duplicate = result(
-      await rpc(client, "client.session.submit", {
-        sequenceId: "groq-owned-selection",
-        payload: { text: "Use the private configured provider." },
-        selectionRevision: next["selectionRevision"],
-      }),
-    );
-    expect(duplicate).toMatchObject({ status: "admitted" });
-    expect(requests).toHaveLength(1);
-    expect(terminals).toHaveLength(1);
-    expect(await journalProbe.lastSequence()).toBe(beforeDuplicateSequence);
-    expect(JSON.stringify(await journalProbe.readSubmission(scope))).toBe(
-      JSON.stringify(beforeDuplicateEntry),
-    );
-    await journalProbe.close();
-    journalProbe = undefined;
+it("a private Groq turn uses the owned selection and refuses client overrides", async () => {
+  const { client, requests, opened, turn } = await startGroq();
+  readyExecutionOf(opened);
 
-    const laterTerminalPromise = notification(client, "runtime.session.terminal");
-    expect(
-      result(
-        await rpc(client, "client.session.submit", {
-          sequenceId: "groq-later-selection",
-          payload: { text: "Continue with the same private Groq account." },
-          selectionRevision: next["selectionRevision"],
-        }),
-      ),
-    ).toMatchObject({ status: "admitted" });
-    expect(await laterTerminalPromise).toMatchObject({
-      params: { status: "completed", text: "Groq answer." },
-    });
-    expect(requests).toHaveLength(2);
-    const laterMessages = requests[1]?.body["messages"];
-    if (!Array.isArray(laterMessages)) throw new Error("later Groq request omitted its history");
-    expect(laterMessages.find((message) => object(message)["role"] === "assistant")).toMatchObject({
-      role: "assistant",
-      reasoning: "Private reasoning stays out of the display.",
-    });
+  const override = await rpc(client, "client.session.submit", {
+    sequenceId: "groq-untrusted-override",
+    payload: { text: "Attempt to replace the trusted provider." },
+    selectionRevision: opened["selectionRevision"],
+    provider: "deepseek",
+    accountId: "untrusted-account",
+  });
+  expect(override).toMatchObject({ kind: "response", error: { code: -32602 } });
+  expect(requests).toHaveLength(0);
 
-    journalProbe = await openJournal(join(stateDirectory, "journal.sqlite"));
-    const laterScope = { ...scope, submissionId: "groq-later-selection" };
-    const requestCut = await journalProbe.conversation.readRequestCut(
-      { ...laterScope, profileId },
-      "__sypi_chat_completions_file_loop_round_1__",
-    );
-    const assistant = requestCut?.records.find((record) => record.kind === "assistant-message");
-    expect(requestCut).toMatchObject({
+  const terminal = await turn("groq-owned-selection", "Use the private configured provider.");
+  expect(terminal).toMatchObject({
+    method: "runtime.session.terminal",
+    params: { status: "completed", text: "Groq answer." },
+  });
+  expect(JSON.stringify(terminal.params)).not.toContain("Private reasoning");
+  expect(JSON.stringify(terminal.params)).not.toContain("synthetic-groq-key-17");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.url).toBe("https://api.groq.com/openai/v1/chat/completions");
+  expect(requests[0]?.headers.get("authorization")).toBe("Bearer synthetic-groq-key-17");
+  expect(requests[0]?.body).toMatchObject({
+    model: "qwen/qwen3.8-27b",
+    reasoning_format: "parsed",
+    reasoning_effort: "low",
+  });
+  expect(requests[0]?.body).not.toHaveProperty("stream_options");
+  expect(requests[0]?.body).not.toHaveProperty("accountId");
+});
+
+it("a repeated Groq submission id does not call the provider again", async () => {
+  const { client, requests, terminals, opened, open, turn, journal } = await startGroq();
+  await turn("groq-owned-selection", "Use the private configured provider.");
+  expect(requests).toHaveLength(1);
+
+  const journalProbe = await journal();
+  const scope = {
+    identity: identityOf(opened),
+    clientId: "private-user",
+    submissionId: "groq-owned-selection",
+  };
+  const beforeDuplicateSequence = await journalProbe.lastSequence();
+  const beforeDuplicateEntry = await journalProbe.readSubmission(scope);
+  expect(beforeDuplicateEntry?.effects).toHaveLength(1);
+  expect(beforeDuplicateEntry?.effects).toMatchObject([
+    {
+      effectId: "__sypi_chat_completions_file_loop_round_1__",
+      outcome: "completed",
+    },
+  ]);
+  const duplicate = result(
+    await rpc(client, "client.session.submit", {
+      sequenceId: "groq-owned-selection",
+      payload: { text: "Use the private configured provider." },
+      selectionRevision: (await open())["selectionRevision"],
+    }),
+  );
+  expect(duplicate).toMatchObject({ status: "admitted" });
+  expect(requests).toHaveLength(1);
+  expect(terminals).toHaveLength(1);
+  expect(await journalProbe.lastSequence()).toBe(beforeDuplicateSequence);
+  expect(JSON.stringify(await journalProbe.readSubmission(scope))).toBe(
+    JSON.stringify(beforeDuplicateEntry),
+  );
+});
+
+it("a Groq follow-up replays the reasoning history under the same account binding", async () => {
+  const { requests, opened, turn, journal } = await startGroq();
+  const profileId = object(opened["profile"])["id"];
+  if (typeof profileId !== "string") throw new Error("runtime profile id was missing");
+  await turn("groq-owned-selection", "Use the private configured provider.");
+  expect(
+    await turn("groq-later-selection", "Continue with the same private Groq account."),
+  ).toMatchObject({ params: { status: "completed", text: "Groq answer." } });
+  expect(requests).toHaveLength(2);
+  const laterMessages = requests[1]?.body["messages"];
+  if (!Array.isArray(laterMessages)) throw new Error("later Groq request omitted its history");
+  expect(laterMessages.find((message) => object(message)["role"] === "assistant")).toMatchObject({
+    role: "assistant",
+    reasoning: "Private reasoning stays out of the display.",
+  });
+
+  const journalProbe = await journal();
+  const laterScope = {
+    identity: identityOf(opened),
+    clientId: "private-user",
+    submissionId: "groq-later-selection",
+  };
+  const requestCut = await journalProbe.conversation.readRequestCut(
+    { ...laterScope, profileId },
+    "__sypi_chat_completions_file_loop_round_1__",
+  );
+  const assistant = requestCut?.records.find((record) => record.kind === "assistant-message");
+  expect(requestCut).toMatchObject({
+    providerId: "groq-chat-completions",
+    accountBindingId: "groq-account-17",
+  });
+  expect(assistant).toMatchObject({
+    provider: {
       providerId: "groq-chat-completions",
       accountBindingId: "groq-account-17",
-    });
-    expect(assistant).toMatchObject({
-      provider: {
-        providerId: "groq-chat-completions",
-        accountBindingId: "groq-account-17",
-        opaque: { reasoning: "Private reasoning stays out of the display." },
-      },
-    });
-  } finally {
-    await client?.close();
-    await journalProbe?.close();
-    if (application) {
-      await application.waitForActiveDispatches();
-      await application.close();
-    }
-    rmSync(temporary, { recursive: true, force: true });
-  }
+      opaque: { reasoning: "Private reasoning stays out of the display." },
+    },
+  });
 });

@@ -3,7 +3,7 @@ import { withoutRequestContext } from "../../../helpers/request-context.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import {
   connectPrivateLocalService,
   type PrivateLocalConnection,
@@ -16,11 +16,8 @@ import {
   parseControlFrame,
   type ControlObject,
 } from "../../../../packages/protocol/src/session-contract.ts";
-import { openJournal, type OpenJournal } from "../../../../packages/runtime/src/storage/journal.ts";
-import {
-  startPrivateRuntimeApplication,
-  type PrivateRuntimeApplication,
-} from "../../../../packages/runtime/src/service/application.ts";
+import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
+import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
 
 const selectedAccount = "moonshot-private-account";
@@ -76,12 +73,14 @@ function completion(
   );
 }
 
-it("private Moonshot profile preserves configured history and does not replay", async () => {
+/** A runtime bound to the private Moonshot profile, mutated by its caller after startup. */
+async function startMoonshot() {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-private-moonshot-"));
   const stateDirectory = join(temporary, "state");
   const workspaceDirectory = join(temporary, "workspace");
   mkdirSync(stateDirectory, { mode: 0o700 });
   mkdirSync(workspaceDirectory, { mode: 0o700 });
+  onTestFinished(() => rmSync(temporary, { recursive: true, force: true }));
 
   const mutableSelection = {
     accountId: selectedAccount,
@@ -130,144 +129,138 @@ it("private Moonshot profile preserves configured history and does not replay", 
     }) satisfies typeof fetch,
   };
   const provider: PrivateRuntimeProvider = rawProvider;
-  let application: PrivateRuntimeApplication | undefined;
-  let client: PrivateLocalConnection | undefined;
-  let journal: OpenJournal | undefined;
-  try {
-    application = await startPrivateRuntimeApplication({
-      stateDirectory,
-      workspaceDirectory,
-      provider,
-    });
+  const application = await startPrivateRuntimeApplication({
+    stateDirectory,
+    workspaceDirectory,
+    provider,
+  });
+  onTestFinished(async () => {
+    await application.waitForActiveDispatches();
+    await application.close();
+  });
+  mutableSelection.accountId = "later-account";
+  mutableSelection.apiKey = "later-key";
+  mutableSelection.model = "kimi-k3";
+  mutableSettings.thinking = { type: "disabled", keep: null };
+  mutableSettings.maxCompletionTokens = 4_096;
+  mutableSettings.responseMode = "sse";
+  mutableSettings.cacheWriteTtl = "5m";
+  Reflect.set(rawProvider, "service", "openai");
 
-    mutableSelection.accountId = "later-account";
-    mutableSelection.apiKey = "later-key";
-    mutableSelection.model = "kimi-k3";
-    mutableSettings.thinking = { type: "disabled", keep: null };
-    mutableSettings.maxCompletionTokens = 4_096;
-    mutableSettings.responseMode = "sse";
-    mutableSettings.cacheWriteTtl = "5m";
-    Reflect.set(rawProvider, "service", "openai");
-
-    client = await connectPrivateLocalService({
-      clientInstanceId: "private-user",
-      socketPath: application.socketPath,
-      credentialPath: application.credentialPaths.user,
-    });
-    const opened = object(result(await rpc(client, "client.runtime.open", {})));
-    expect(opened).toMatchObject({
-      providerLabel: "Moonshot personal",
-      nextDestination: { status: "configured", family: "chat-completions", model: selectedModel },
-    });
-
-    const attemptedOverride = await rpc(client, "client.session.submit", {
-      sequenceId: "moonshot-client-override",
-      payload: { text: firstMessage },
-      selectionRevision: opened["selectionRevision"],
-      provider: "responses",
-      service: "openai",
-      accountId: "untrusted-account",
-    });
-    expect(attemptedOverride).toMatchObject({
-      kind: "response",
-      error: { code: -32602 },
-    });
-    expect(requests).toHaveLength(0);
-
-    let terminalPromise = notification(client, "runtime.session.terminal");
-    let submissionPromise = client.sendFrame(
-      encodeRpcRequest("client.session.submit", "moonshot-private-submit-one", {
-        sequenceId: "moonshot-private-sequence-one",
-        payload: { text: firstMessage },
-        selectionRevision: opened["selectionRevision"],
+  const client = await connectPrivateLocalService({
+    clientInstanceId: "private-user",
+    socketPath: application.socketPath,
+    credentialPath: application.credentialPaths.user,
+  });
+  onTestFinished(() => client.close());
+  const open = async () => object(result(await rpc(client, "client.runtime.open", {})));
+  const submit = async (sequenceId: string, text: string) => {
+    const { selectionRevision } = await open();
+    const terminal = notification(client, "runtime.session.terminal");
+    const submission = client.sendFrame(
+      encodeRpcRequest("client.session.submit", `${sequenceId}-rpc`, {
+        sequenceId,
+        payload: { text },
+        selectionRevision,
       }),
     );
-    const firstTerminal = await terminalPromise;
-    expect(firstTerminal.params).toMatchObject({
-      submissionId: "moonshot-private-sequence-one",
+    expect((await terminal).params).toMatchObject({
+      submissionId: sequenceId,
       status: "completed",
-      text: "First answer.",
     });
-    expect(result(parseRpcEnvelope(await submissionPromise))).toMatchObject({ status: "admitted" });
+    expect(result(parseRpcEnvelope(await submission))).toMatchObject({ status: "admitted" });
+    return (await terminal).params;
+  };
+  return { stateDirectory, client, requests, open, submit };
+}
 
-    const afterFirst = object(result(await rpc(client, "client.runtime.open", {})));
-    terminalPromise = notification(client, "runtime.session.terminal");
-    submissionPromise = client.sendFrame(
-      encodeRpcRequest("client.session.submit", "moonshot-private-submit-two", {
-        sequenceId: "moonshot-private-sequence-two",
-        payload: { text: followupMessage },
-        selectionRevision: afterFirst["selectionRevision"],
-      }),
-    );
-    const secondTerminal = await terminalPromise;
-    expect(secondTerminal.params).toMatchObject({
-      submissionId: "moonshot-private-sequence-two",
-      status: "completed",
-      text: "Second answer.",
-    });
-    expect(result(parseRpcEnvelope(await submissionPromise))).toMatchObject({ status: "admitted" });
+it("a private Moonshot profile preserves configured history across turns", async () => {
+  const { client, requests, open, submit } = await startMoonshot();
+  const opened = await open();
+  expect(opened).toMatchObject({
+    providerLabel: "Moonshot personal",
+    nextDestination: { status: "configured", family: "chat-completions", model: selectedModel },
+  });
 
-    expect(requests).toHaveLength(2);
-    expect(requests.map(({ url }) => url)).toEqual([
-      "https://api.moonshot.ai/v1/chat/completions",
-      "https://api.moonshot.ai/v1/chat/completions",
-    ]);
-    expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${selectedApiKey}`);
-    expect(requests.map(({ body }) => body)).toMatchObject([
-      {
-        model: selectedModel,
-        stream: false,
-        thinking: { type: "enabled", keep: "all" },
-        max_completion_tokens: 16_384,
-        prompt_cache_options: { mode: "implicit", ttl: "1h" },
-      },
-      {
-        model: selectedModel,
-        stream: false,
-        thinking: { type: "enabled", keep: "all" },
-        max_completion_tokens: 16_384,
-        prompt_cache_options: { mode: "implicit", ttl: "1h" },
-      },
-    ]);
-    const secondMessages = withoutRequestContext(requests[1]?.body["messages"]);
-    if (!Array.isArray(secondMessages)) throw new Error("Moonshot follow-up omitted history");
-    expect(secondMessages).toMatchObject([
-      { role: "system" },
-      { role: "user", content: firstMessage },
-      { role: "assistant", content: "First answer.", reasoning_content: "First reasoning." },
-      { role: "user", content: followupMessage },
-    ]);
-    expect(JSON.stringify(requests)).not.toContain(selectedApiKey);
+  const attemptedOverride = await rpc(client, "client.session.submit", {
+    sequenceId: "moonshot-client-override",
+    payload: { text: firstMessage },
+    selectionRevision: opened["selectionRevision"],
+    provider: "responses",
+    service: "openai",
+    accountId: "untrusted-account",
+  });
+  expect(attemptedOverride).toMatchObject({
+    kind: "response",
+    error: { code: -32602 },
+  });
+  expect(requests).toHaveLength(0);
 
-    const beforeReplay = object(result(await rpc(client, "client.runtime.open", {})));
-    const beforeReplayFrame = beforeReplay["frame"];
-    if (typeof beforeReplayFrame !== "string") throw new Error("snapshot omitted its frame");
-    const beforeProjection = object(
-      parseControlFrame(new TextEncoder().encode(beforeReplayFrame)).value,
-    );
-    journal = await openJournal(join(stateDirectory, "journal.sqlite"));
-    const beforeSequence = await journal.lastSequence();
-    const duplicate = await rpc(client, "client.session.submit", {
-      sequenceId: "moonshot-private-sequence-two",
-      payload: { text: followupMessage },
-      selectionRevision: beforeReplay["selectionRevision"],
-    });
-    expect(result(duplicate)).toMatchObject({ status: "admitted" });
-    const afterReplay = object(result(await rpc(client, "client.runtime.open", {})));
-    const afterReplayFrame = afterReplay["frame"];
-    if (typeof afterReplayFrame !== "string") throw new Error("snapshot omitted its frame");
-    expect(parseControlFrame(new TextEncoder().encode(afterReplayFrame)).value).toEqual(
-      beforeProjection,
-    );
-    expect(await journal.lastSequence()).toBe(beforeSequence);
-    expect(requests).toHaveLength(2);
-  } finally {
-    await client?.close().catch(() => undefined);
-    await journal?.close();
-    if (application) {
-      await application.waitForActiveDispatches();
-      await application.close();
-    }
-    rmSync(temporary, { recursive: true, force: true });
-  }
+  expect(await submit("moonshot-private-sequence-one", firstMessage)).toMatchObject({
+    text: "First answer.",
+  });
+  expect(await submit("moonshot-private-sequence-two", followupMessage)).toMatchObject({
+    text: "Second answer.",
+  });
+
+  expect(requests).toHaveLength(2);
+  expect(requests.map(({ url }) => url)).toEqual([
+    "https://api.moonshot.ai/v1/chat/completions",
+    "https://api.moonshot.ai/v1/chat/completions",
+  ]);
+  expect(requests[0]?.headers.get("authorization")).toBe(`Bearer ${selectedApiKey}`);
+  expect(requests.map(({ body }) => body)).toMatchObject([
+    {
+      model: selectedModel,
+      stream: false,
+      thinking: { type: "enabled", keep: "all" },
+      max_completion_tokens: 16_384,
+      prompt_cache_options: { mode: "implicit", ttl: "1h" },
+    },
+    {
+      model: selectedModel,
+      stream: false,
+      thinking: { type: "enabled", keep: "all" },
+      max_completion_tokens: 16_384,
+      prompt_cache_options: { mode: "implicit", ttl: "1h" },
+    },
+  ]);
+  const secondMessages = withoutRequestContext(requests[1]?.body["messages"]);
+  if (!Array.isArray(secondMessages)) throw new Error("Moonshot follow-up omitted history");
+  expect(secondMessages).toMatchObject([
+    { role: "system" },
+    { role: "user", content: firstMessage },
+    { role: "assistant", content: "First answer.", reasoning_content: "First reasoning." },
+    { role: "user", content: followupMessage },
+  ]);
+  expect(JSON.stringify(requests)).not.toContain(selectedApiKey);
+});
+
+it("a replayed Moonshot submission changes nothing and calls no provider", async () => {
+  const { stateDirectory, client, requests, open, submit } = await startMoonshot();
+  await submit("moonshot-private-sequence-one", firstMessage);
+
+  const beforeReplay = object(result(await rpc(client, "client.runtime.open", {})));
+  const beforeReplayFrame = beforeReplay["frame"];
+  if (typeof beforeReplayFrame !== "string") throw new Error("snapshot omitted its frame");
+  const beforeProjection = object(
+    parseControlFrame(new TextEncoder().encode(beforeReplayFrame)).value,
+  );
+  const journal = await openJournal(join(stateDirectory, "journal.sqlite"));
+  onTestFinished(() => journal.close());
+  const beforeSequence = await journal.lastSequence();
+  const duplicate = await rpc(client, "client.session.submit", {
+    sequenceId: "moonshot-private-sequence-one",
+    payload: { text: firstMessage },
+    selectionRevision: beforeReplay["selectionRevision"],
+  });
+  expect(result(duplicate)).toMatchObject({ status: "admitted" });
+  const afterReplay = object(result(await rpc(client, "client.runtime.open", {})));
+  const afterReplayFrame = afterReplay["frame"];
+  if (typeof afterReplayFrame !== "string") throw new Error("snapshot omitted its frame");
+  expect(parseControlFrame(new TextEncoder().encode(afterReplayFrame)).value).toEqual(
+    beforeProjection,
+  );
+  expect(await journal.lastSequence()).toBe(beforeSequence);
+  expect(requests).toHaveLength(1);
 });
