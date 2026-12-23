@@ -14,6 +14,12 @@ SyPi and SyTUI share one version. Every manifest in both repositories carries it
 After a stable release the nightly is `X.Y.(Z+1)-next.<YYYYMMDD>`; before any release it is
 `0.1.0-alpha.0.next.<YYYYMMDD>`.
 
+## Branches
+
+Changes move `dev` → `staging` → `master` through pull requests that rebase-merge, so the branches
+stay linear. `staging` and `master` take no direct pushes and need the `green gate` check. A release
+is tagged on the `master` commit after that pull request merges.
+
 ## Order
 
 Publish SyTUI version V first. Then SyPi pins `@synthryn/sytui` at exactly V and publishes V.
