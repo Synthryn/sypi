@@ -139,6 +139,16 @@ server.on("upgrade", (request, socket) => {
           }
         }
         return send({ id, result: {} });
+      case "Runtime.runIfWaitingForDebugger":
+        send({ id, result: {} });
+        // A resumed pop-up asks for its document, reported by the browser-wide gate (no session).
+        return (
+          sessionId === "SP" &&
+          send({
+            method: "Fetch.requestPaused",
+            params: { requestId: "PP", frameId: "TP", request: { url: `${url}/away` } },
+          })
+        );
       case "Page.handleJavaScriptDialog":
         send({ id, result: {} });
         if (dialogHold !== undefined) send({ id: dialogHold, result: {} });
@@ -216,6 +226,7 @@ server.on("upgrade", (request, socket) => {
         return held !== undefined && loaded(held);
       case "Fetch.failRequest":
         send({ id, result: {} });
+        if (params.requestId === "PP") return;
         return send({
           id: held,
           result: { frameId: "F1", errorText: "net::ERR_BLOCKED_BY_CLIENT" },

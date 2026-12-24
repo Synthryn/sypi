@@ -67,9 +67,10 @@ lists, switches and closes them. `click`, `type`, `select` and `scroll` accept
   call, so the next action asks again. A refusal stops the action. A navigation the action starts is
   waited for, and a document from a host not yet approved prompts like a redirect would.
   `scroll` and `wait` change nothing and ask nothing beyond the tool's own consent.
-- New windows (`target=_blank`, `window.open`) are never opened: the engine pauses them
-  as they appear, every request is held and the window is closed, and the next
-  `click`/`type`/`select`/`scroll` result says how many were blocked.
+- In the browser this package starts, new windows (`target=_blank`, `window.open`) never
+  load: every document they ask for is refused, the window is closed, and the next
+  `click`/`type`/`select`/`scroll` result says how many were blocked. In a browser you run
+  yourself (attach or relay) they are not blocked.
 - `browser.eval` is approved on **every call**, whatever was allowed before. The engine
   itself rejects expressions with side effects (it evaluates with side-effect checking
   on), and results that are not plain JSON are refused.

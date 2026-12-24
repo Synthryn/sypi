@@ -320,7 +320,8 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
     const profileDirectory =
       launch?.args?.find((arg) => arg.startsWith("--user-data-dir="))?.slice(16) ?? "";
     expect(existsSync(profileDirectory)).toBe(true);
-    expect(calls("Fetch.enable")).toHaveLength(1);
+    // The browser-wide pop-up gate and the tab's destination gate.
+    expect(calls("Fetch.enable")).toHaveLength(2);
 
     expect(await tool(tools, "read").invoke({})).toMatchObject({
       status: "completed",

@@ -57,7 +57,8 @@ export class BrowserSession {
   private creating = false;
   private readonly arrivals: Params[] = [];
   private readonly own = new Set<string>();
-  /** DevTools sessions of pop-ups being closed: every request they make is refused. */
+  /** Target ids (= main frame ids) of pop-ups: every document they ask for is refused. Kept while
+   * the engine runs, since a request can be reported after its window is gone. */
   private readonly popups = new Set<string>();
   private blocked: string[] = [];
   private gate: Gate | undefined;
@@ -424,7 +425,8 @@ export class BrowserSession {
         ],
         ["Page.setDownloadBehavior", { behavior: "deny" }],
         ["Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] }],
-        // In the person's browser only windows opened by a page of this session are caught.
+        // shortcut: Chrome (159) does not hand a tab's pop-ups to its page session, so in a browser
+        // the person runs they are not blocked; that needs the browser-wide gate on their browser.
         ...(this.attached && this.key !== "relay"
           ? ([
               [
@@ -443,25 +445,21 @@ export class BrowserSession {
     return tab;
   }
   /**
-   * A paused target is resumed when this session made it (or it is no page). A pop-up is resumed only
-   * with every request refused (its opener waits for it to start) and is closed at once, never loaded.
+   * A paused target is resumed when this session made it (or it is no page). A pop-up is resumed
+   * (its opener waits for it to start) and closed at once; the browser-wide gate (see start) refuses
+   * whatever it asks for meanwhile, so neither command has to win a race.
    */
   private settle(cdp: Cdp, params: Params): void {
     const info = params["targetInfo"] as { targetId: string; type: string; url?: string };
-    const session = String(params["sessionId"]);
-    const resume = () => cdp.send("Runtime.runIfWaitingForDebugger", {}, session);
-    if (this.own.has(info.targetId) || info.type !== "page") {
-      resume().catch(() => undefined);
-      return;
+    const popup = !this.own.has(info.targetId) && info.type === "page";
+    if (popup) {
+      this.blocked.push((info.url || "about:blank").slice(0, 200));
+      this.popups.add(info.targetId);
     }
-    this.blocked.push((info.url || "about:blank").slice(0, 200));
-    this.popups.add(session);
     cdp
-      .send("Fetch.enable", { patterns: [{ urlPattern: "*" }] }, session)
-      .then(resume)
-      .catch(() => undefined)
-      .then(() => cdp.send("Target.closeTarget", { targetId: info.targetId }))
+      .send("Runtime.runIfWaitingForDebugger", {}, String(params["sessionId"]))
       .catch(() => undefined);
+    if (popup) cdp.send("Target.closeTarget", { targetId: info.targetId }).catch(() => undefined);
   }
   private async start(source: Source): Promise<void> {
     await this.close();
@@ -482,7 +480,6 @@ export class BrowserSession {
       this.cdp = cdp;
       // A tab the person detached (or closed) is no longer this session's.
       cdp.on("Target.detachedFromTarget", (params) => {
-        this.popups.delete(String(params["sessionId"]));
         const gone = [...this.tabs.values()].find((tab) => tab.sessionId === params["sessionId"]);
         if (!gone) return;
         this.tabs.delete(gone.id);
@@ -491,18 +488,18 @@ export class BrowserSession {
       cdp.on("Fetch.requestPaused", (params, session) => {
         const tab = [...this.tabs.values()].find((item) => item.sessionId === session);
         if (tab) void this.decide(cdp, tab, params);
-        // A pop-up's request has to be refused here: left held, closing the pop-up lets it through,
-        // and a noopener pop-up does not even answer its resume until the request is settled.
-        else if (session && this.popups.has(session))
+        // No session: the browser-wide gate. Tabs are also judged by their own gate above.
+        else if (session === undefined) {
+          const popup = this.popups.has(String(params["frameId"]));
           cdp
-            .send(
-              "Fetch.failRequest",
-              { requestId: params["requestId"], errorReason: "BlockedByClient" },
-              session,
-            )
+            .send(popup ? "Fetch.failRequest" : "Fetch.continueRequest", {
+              requestId: params["requestId"],
+              ...(popup ? { errorReason: "BlockedByClient" } : {}),
+            })
             .catch(() => undefined);
+        }
       });
-      // New windows (target=_blank, window.open) attach paused, so they can be closed before they load.
+      // New windows (target=_blank, window.open) attach paused, so they are known before they navigate.
       cdp.on("Target.attachedToTarget", (params, session) => {
         if (params["waitingForDebugger"] !== true) return;
         // The person's own windows are not this session's to close.
@@ -513,12 +510,23 @@ export class BrowserSession {
           this.arrivals.push(params);
         else this.settle(cdp, params);
       });
-      if (!this.attached)
+      if (!this.attached) {
+        // Why a pop-up cannot load, however our commands are scheduled: a request matched by
+        // Fetch.enable is paused until the client continues, fails or fulfills it, or disables the
+        // domain. Enabled on the browser itself, closing a window does not disable it (enabled on
+        // the pop-up's own session it did, and closing released the held request). And
+        // waitForDebuggerOnStart pauses a new target, so its id is here before it can ask.
+        // https://chromedevtools.github.io/devtools-protocol/tot/Fetch/#method-enable
+        // https://chromedevtools.github.io/devtools-protocol/tot/Target/#method-setAutoAttach
+        await cdp.send("Fetch.enable", {
+          patterns: [{ urlPattern: "*", resourceType: "Document" }],
+        });
         await cdp.send("Target.setAutoAttach", {
           autoAttach: true,
           waitForDebuggerOnStart: true,
           flatten: true,
         });
+      }
       this.engineName =
         source.kind === "launch"
           ? source.engine.name

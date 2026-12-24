@@ -350,15 +350,25 @@ describe("with a fake DevTools engine: hostile pages", () => {
       };
       expect(clicked.note).toMatch(/Blocked 1 pop-up window/u);
       // The pop-up is handled beside the click, so its last command may reach the engine later.
-      // Its own page is resumed; the pop-up has every request held, is resumed, then closed.
+      // Its own page is resumed; the pop-up is resumed, closed, and its document refused.
       await eventually(() =>
         expect(
           commands()
             .filter((c) => c.sessionId === "SP" || c.params?.["targetId"] === "TP")
             .map((c) => c.method),
-        ).toEqual(["Fetch.enable", "Runtime.runIfWaitingForDebugger", "Target.closeTarget"]),
+        ).toEqual(["Runtime.runIfWaitingForDebugger", "Target.closeTarget"]),
+      );
+      await eventually(() =>
+        expect(commands().find((c) => c.params?.["requestId"] === "PP")?.method).toBe(
+          "Fetch.failRequest",
+        ),
       );
       const sent = commands();
+      // The gate is browser-wide (no session), so closing the pop-up cannot release what it holds,
+      // and it is in place before any new window can attach.
+      const gate = sent.findIndex((c) => c.method === "Fetch.enable" && c.sessionId === undefined);
+      expect(gate).toBeGreaterThan(-1);
+      expect(gate).toBeLessThan(sent.findIndex((c) => c.method === "Target.setAutoAttach"));
       expect(sent.filter((c) => c.method === "Target.closeTarget")).toHaveLength(1);
       expect(sent.find((c) => c.sessionId === "A1")?.method).toBe(
         "Runtime.runIfWaitingForDebugger",
