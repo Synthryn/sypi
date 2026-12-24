@@ -216,7 +216,8 @@ export function SearchField({
           // Handled here: the sheet's own dismiss must not close it a second time.
           event.stopPropagation();
           onEscape();
-        } else if (value === "") event.target.blur();
+          // An Escape the page already used (close a prompt, drop a capture) keeps the focus here.
+        } else if (value === "" && !event.defaultPrevented) event.target.blur();
       }}
       className="flex flex-col w-full"
     >
