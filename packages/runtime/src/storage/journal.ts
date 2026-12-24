@@ -22,6 +22,7 @@ import type { CompactionStore, CompactionCheckpoint, CompactionAttempt } from ".
 import type { GrantStore, AuthoritySnapshot, ConsentReceipt } from "../permissions/grants.ts";
 import { randomBytes } from "node:crypto";
 import { Worker } from "node:worker_threads";
+import { disableWasmCodeGcOnNode24 } from "../wasm-code-gc.ts";
 import { isAbsolute, resolve } from "node:path";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { type ControlValue } from "../../../protocol/src/session-contract.ts";
@@ -342,6 +343,7 @@ export async function openJournal(databasePath: string): Promise<PrivateJournal>
     throw new TypeError("journal database path must be an absolute file path");
   }
 
+  disableWasmCodeGcOnNode24();
   const worker = new Worker(new URL("./journal-worker.ts", import.meta.url), {
     workerData: { kind: "sypi-journal-candidate", databasePath: resolve(databasePath) },
   });

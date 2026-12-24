@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
+import { disableWasmCodeGcOnNode24 } from "../wasm-code-gc.ts";
 import type { OwnedCommandCleanup, OwnedCommandResult } from "../commands/process-runner.ts";
 import { registerSession, sessionRegistryDirectory } from "../commands/session-registry.ts";
 import {
@@ -93,6 +94,7 @@ function startThread(
   settings: Required<ThreadPlacementOptions>,
 ): PlacedSession {
   const registry = sessionRegistryDirectory(launch.stateRoot);
+  disableWasmCodeGcOnNode24();
   const worker = new Worker(bootstrap, {
     argv: [...argv],
     workerData: { cwd: launch.cwd },
