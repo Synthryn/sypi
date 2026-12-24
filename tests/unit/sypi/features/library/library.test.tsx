@@ -120,7 +120,10 @@ describe("session library", () => {
     await m.keys("{Escape}");
     expect(m.frame()).not.toContain("opening it switches");
     expect(m.frame()).toContain("3 of 3");
-    await m.keys("{Enter}{Enter}");
+    await m.keys("{Enter}");
+    // The confirmation is drawn before the second Enter, as a person reads it first.
+    expect(m.frame()).toContain("opening it switches");
+    await m.keys("{Enter}");
     expect(m.client.get().activeSessionId).toBe("s002");
   });
 

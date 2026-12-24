@@ -86,12 +86,13 @@ it("the path field grows to the configured number of rows", async () => {
     const m = await open(undefined, { extensions: { fieldMaxLines } });
     await m.view.user.press(m.view.getByRole("button", { name: /^Install from path…$/u }));
     await m.settle();
-    await m.view.user.keyboard("a".repeat(300));
+    // "~" is nowhere else on the page, so a wrapped row counts however short the caret row is.
+    await m.view.user.keyboard("~".repeat(300));
     await m.settle();
     return m.view
       .frame()
       .split("\n")
-      .filter((line) => /a{10}/u.test(line)).length;
+      .filter((line) => line.includes("~")).length;
   };
   expect(await rows(1)).toBe(1);
   await mounted?.stop();
