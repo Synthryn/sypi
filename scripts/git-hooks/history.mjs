@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { subjectProblem } from "./subject.mjs";
 
-const COMMIT_MSG = fileURLToPath(new URL("./commit-msg", import.meta.url));
 const ROUTING_ENV = [
   "GIT_DIR",
   "GIT_WORK_TREE",
@@ -22,7 +21,8 @@ function git(repo, args, allowedStatuses = [0]) {
   const result = spawnSync("git", ["--no-replace-objects", "-C", repo, ...args], {
     encoding: "utf8",
     env: { ...process.env, GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" },
-    maxBuffer: 1_000_000,
+    // A first promotion can span thousands of commits.
+    maxBuffer: 256 * 1024 * 1024,
   });
   if (result.error) fail(`cannot run git ${args[0]}: ${result.error.message}`);
   if (!allowedStatuses.includes(result.status)) {
@@ -101,24 +101,9 @@ function commitRecords(repo, base, candidate) {
 }
 
 function validateSubjects(records) {
-  const directory = mkdtempSync(join(tmpdir(), "sypi-history-"));
-  const messageFile = join(directory, "MESSAGE");
-  try {
-    for (const { oid, subject } of records) {
-      writeFileSync(messageFile, `${subject}\n`);
-      const result = spawnSync(process.execPath, [COMMIT_MSG, messageFile], {
-        encoding: "utf8",
-        env: process.env,
-        maxBuffer: 100_000,
-      });
-      if (result.error || result.status !== 0) {
-        fail(
-          `commit ${oid} has an invalid ticket subject: ${(result.stderr || result.error?.message || "rejected").trim()}`,
-        );
-      }
-    }
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
+  for (const { oid, subject } of records) {
+    const problem = subjectProblem(subject);
+    if (problem) fail(`commit ${oid} has an invalid ticket subject: commit-msg: ${problem}`);
   }
 }
 
