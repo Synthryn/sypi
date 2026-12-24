@@ -26,6 +26,8 @@ commits; the merge buttons are not used, because rebase and squash create new co
 
 Publish SyTUI version V first. Then SyPi pins `@synthryn/sytui` at exactly V and publishes V.
 
+The Homebrew tap follows a release after a day because Homebrew enforces a one-day npm cooldown.
+
 ## Commands
 
 ```sh

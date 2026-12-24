@@ -18,7 +18,7 @@ function findRun(workflow, job, command) {
 
 void test("release workflows never restore a cache", () => {
   const parse = createRequire(import.meta.url)("yaml").parse;
-  for (const name of ["publish", "release", "nightly"]) {
+  for (const name of ["publish", "release", "nightly", "homebrew"]) {
     const workflow = parse(
       readFileSync(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), "utf8"),
     );

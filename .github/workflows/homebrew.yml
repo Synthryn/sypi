@@ -1,0 +1,57 @@
+name: Homebrew
+
+# Moves the tap Synthryn/homebrew-tap to the newest SyPi release, prereleases included, once it is a
+# day old: Homebrew installs with npm --min-release-age=1, so a younger one fails with ETARGET.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 8 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sypi-homebrew
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tap:
+    name: Update the tap
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.23.2"
+      - name: check out the Homebrew tap
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Synthryn/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+      - name: see whether the newest release is due
+        id: due
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          node scripts/homebrew-due.mjs "${tag#v}" homebrew-tap/Formula/sypi.rb
+      - name: update the formula
+        if: steps.due.outputs.sha256
+        env:
+          VERSION: ${{ steps.due.outputs.version }}
+          SHA256: ${{ steps.due.outputs.sha256 }}
+        run: |
+          cd homebrew-tap
+          node ../scripts/homebrew-formula.mjs "$VERSION" "$SHA256"
+          git add Formula/sypi.rb
+          git diff --cached --quiet && exit 0
+          git -c user.name=sypi-release -c user.email=release@invalid commit -m "sypi $VERSION"
+          git push

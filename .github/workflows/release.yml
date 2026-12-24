@@ -1,7 +1,7 @@
 name: Release
 
-# A v* tag publishes a release: npm dist-tag latest (publish.yml), then the GitHub release and
-# the Homebrew formula.
+# A v* tag publishes a release: npm dist-tag latest (publish.yml), then the GitHub release.
+# homebrew.yml moves the tap a day later.
 on:
   push:
     tags: ["v*"]
@@ -22,7 +22,7 @@ jobs:
     secrets: inherit
 
   release:
-    name: GitHub release and Homebrew
+    name: GitHub release
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -49,25 +49,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A rerun continues to the tap.
+          # A rerun keeps the release already made.
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && exit 0
           flags=()
           [[ "$VERSION" != *-* ]] || flags=(--prerelease)
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
-      - name: check out the Homebrew tap
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: Synthryn/homebrew-tap
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          path: homebrew-tap
-      - name: update the formula
-        env:
-          SHA256: ${{ needs.publish.outputs.sha256 }}
-        run: |
-          cd homebrew-tap
-          node ../scripts/homebrew-formula.mjs "$VERSION" "$SHA256"
-          git add Formula/sypi.rb
-          git diff --cached --quiet && exit 0
-          git -c user.name=sypi-release -c user.email=release@invalid commit -m "sypi $VERSION"
-          git push
