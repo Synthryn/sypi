@@ -140,21 +140,22 @@ export class Inspector {
 
   async evaluate(args: Args) {
     const expression = text(args["expression"], "expression");
-    // While paused the global evaluate would wait for the program to resume, so use the top frame.
-    const target = this.paused ? { frameId: args["frameId"] ?? 1 } : {};
-    const result = this.paused
-      ? await this.send<Evaluated>("Debugger.evaluateOnCallFrame", {
-          callFrameId: this.frame(target).callFrameId,
-          expression,
-          objectGroup: GROUP,
-          generatePreview: true,
-        })
-      : await this.send<Evaluated>("Runtime.evaluate", {
-          expression,
-          objectGroup: GROUP,
-          generatePreview: true,
-          replMode: true,
-        });
+    // No frameId means the global scope (DAP). Not replMode while paused: it answers through a
+    // promise, which cannot settle until the program resumes.
+    const result =
+      this.paused && args["frameId"] !== undefined
+        ? await this.send<Evaluated>("Debugger.evaluateOnCallFrame", {
+            callFrameId: this.frame(args).callFrameId,
+            expression,
+            objectGroup: GROUP,
+            generatePreview: true,
+          })
+        : await this.send<Evaluated>("Runtime.evaluate", {
+            expression,
+            objectGroup: GROUP,
+            generatePreview: true,
+            replMode: !this.paused,
+          });
     if (result.exceptionDetails)
       throw new Failure(
         result.exceptionDetails.exception?.description?.split("\n")[0] ??

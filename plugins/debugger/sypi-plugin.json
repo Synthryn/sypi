@@ -920,7 +920,7 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 2000000000,
-            "description": "Frame id from debug.stack or a stop report; the top frame when omitted"
+            "description": "Frame id from debug.stack or a stop report; the top frame when omitted, or the global scope when that frame is inside Node"
           }
         },
         "required": ["expression"],

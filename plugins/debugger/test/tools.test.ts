@@ -134,3 +134,15 @@ it("hideInternalFrames decides whether Node.js internals appear in the stack tab
   expect(all.rows.some((row) => row[2]?.startsWith("node:"))).toBe(true);
   expect(all.rows.length).toBeGreaterThan(hidden.rows.length);
 });
+
+it("evaluate finds globals when the program is stopped inside Node.js", async () => {
+  const dir = scratch("internal");
+  // Node throws this from its own argument check, whose frame cannot see `process`.
+  writeFileSync(join(dir, "bad.cjs"), "process.nextTick(1);\n");
+  const c = { ...call(), workspace: dir };
+  c.session.exceptions = "uncaught";
+  await runTool("debug.launch", { program: "bad.cjs" }, c);
+  expect((await c.session.stack(1)).frames[0]?.source).toMatch(/^node:/u);
+  const out = await runTool("debug.evaluate", { expression: "typeof process.pid" }, c);
+  expect(out.summary).toContain("number");
+});

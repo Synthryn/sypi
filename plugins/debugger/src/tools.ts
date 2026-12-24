@@ -453,8 +453,12 @@ async function variables(args: Args, call: Call): Promise<Result> {
 async function evaluate(args: Args, call: Call): Promise<Result> {
   const expression = string(args, "expression", 4000);
   if (expression === undefined) throw new DebugError("expression is required");
-  const frameId =
-    integer(args, "frameId", 0, 2_000_000_000) ?? (await call.session.stack(1)).frames[0]?.id;
+  let frameId = integer(args, "frameId", 0, 2_000_000_000);
+  if (frameId === undefined) {
+    const top = (await call.session.stack(1)).frames[0];
+    // A pause of an idle program lands inside Node.js, where V8 can hide globals such as `process`.
+    if (!top?.source.startsWith("node:")) frameId = top?.id;
+  }
   const done = await call.session.evaluate(expression, frameId);
   const printed = outputText(call.session, call.config);
   return result(call.session, true, `${expression} = ${done.value}`, {
