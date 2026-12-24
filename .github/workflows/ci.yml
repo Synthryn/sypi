@@ -131,6 +131,12 @@ jobs:
             fi
           fi
           printf 'tier=%s\n' "$tier" >> "$GITHUB_OUTPUT"
+      - name: locate the pnpm store
+        run: echo "PNPM_STORE=$(pnpm store path)" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: prepare pinned dependencies
         run: node scripts/setup.mjs
       - name: record changed-path classification
@@ -227,6 +233,12 @@ jobs:
           persist-credentials: false
           # The build checks package sources against their pinned catalog commit.
           fetch-depth: 0
+      - name: locate the pnpm store
+        run: echo "PNPM_STORE=$(pnpm store path)" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: prepare clean pinned dependencies
         run: node scripts/setup.mjs
       - name: build private package
@@ -300,6 +312,12 @@ jobs:
           persist-credentials: false
           # The build checks package sources against their pinned catalog commit.
           fetch-depth: 0
+      - name: locate the pnpm store
+        run: echo "PNPM_STORE=$(pnpm store path)" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: prepare clean pinned dependencies
         run: node scripts/setup.mjs
       # Every tracked *.test.mjs except those listed in scripts/test-unit.mjs as needing prepared inputs.
@@ -373,6 +391,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: locate the pnpm store
+        run: echo "PNPM_STORE=$(pnpm store path)" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: prepare clean pinned dependencies
         run: node scripts/setup.mjs
       - name: run the runtime, journal and embedding tests
@@ -467,6 +491,12 @@ jobs:
           persist-credentials: false
           # The build checks package sources against their pinned catalog commit.
           fetch-depth: 0
+      - name: locate the pnpm store
+        run: echo "PNPM_STORE=$(pnpm store path)" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: prepare clean pinned dependencies
         run: node scripts/setup.mjs
       - name: build private package

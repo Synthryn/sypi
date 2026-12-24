@@ -16,6 +16,26 @@ function findRun(workflow, job, command) {
   return workflow.jobs[job].steps.find((step) => step.run === command);
 }
 
+void test("release workflows never restore a cache", () => {
+  const parse = createRequire(import.meta.url)("yaml").parse;
+  for (const name of ["publish", "release", "nightly"]) {
+    const workflow = parse(
+      readFileSync(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), "utf8"),
+    );
+    const steps = Object.values(workflow.jobs).flatMap((job) => job.steps ?? []);
+    assert.ok(
+      steps.some((step) => step.uses?.includes("/setup-node@")),
+      `${name}.yml sets up Node`,
+    );
+    // Any branch can write a cache entry, so a restored one could reach a published package.
+    assert.deepEqual(
+      steps.filter((step) => step.uses?.includes("/cache@") || step.with?.cache),
+      [],
+      `${name}.yml must build without a cache`,
+    );
+  }
+});
+
 // Workflow hygiene: exercise parsed configuration, not YAML spelling.
 void test("the workflow retains bounded Linux checks", () => {
   const parse = createRequire(import.meta.url)("yaml").parse;
@@ -76,11 +96,18 @@ void test("the workflow retains bounded Linux checks", () => {
     assert.ok(job["timeout-minutes"] <= (job === github.jobs.unit ? 40 : 20));
     // Only the engine-range job fans out.
     if (job !== github.jobs["node-compat"]) assert.equal(job.strategy?.matrix, undefined);
-    assert.equal(
-      job.steps.some((step) => step.uses?.includes("/cache@")),
-      false,
-    );
   }
+  // Jobs may cache only the pnpm store, which pnpm checks against the lockfile's integrity hashes.
+  const caches = jobs.flatMap((job) => job.steps.filter((step) => step.uses?.includes("/cache@")));
+  assert.equal(caches.length, 5);
+  assert.deepEqual(
+    caches.filter(
+      (cache) =>
+        cache.with.path !== "${{ env.PNPM_STORE }}" ||
+        !cache.with.key.includes("hashFiles('pnpm-lock.yaml')"),
+    ),
+    [],
+  );
   for (const jobName of [
     "history",
     "check",
