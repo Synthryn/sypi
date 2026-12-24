@@ -193,7 +193,7 @@ void test("the workflow retains bounded Linux checks", () => {
     const checkout = github.jobs[jobName].steps.find((step) =>
       step.uses?.startsWith("actions/checkout@"),
     );
-    assert.equal(checkout.uses, "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683");
+    assert.equal(checkout.uses, "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1");
     assert.equal(checkout.with["persist-credentials"], false);
   }
 

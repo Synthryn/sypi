@@ -44,7 +44,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       sha256: ${{ steps.publish.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.version && 'staging' || github.ref }}
           # The catalog pins name commits, and the tag must be on master.
@@ -53,7 +53,7 @@ jobs:
       - name: require the tagged commit on master
         if: ${{ !inputs.version }}
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/master
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           registry-url: https://registry.npmjs.org
