@@ -1,7 +1,6 @@
 # Contributing to SyPi
 
-By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities as
-described in [SECURITY.md](SECURITY.md), not in a public issue.
+Report vulnerabilities as described in [SECURITY.md](SECURITY.md), not in a public issue.
 
 ## Setup
 
