@@ -84,18 +84,19 @@ void test("the workflow retains bounded Linux checks", () => {
     "package",
     "unit",
   ]);
-  // The unit job must never cut its lane steps short: their limits plus setup fit inside it.
+  // The unit job must never cut its lane step short: its limit plus setup fits inside it.
   const laneSeconds = github.jobs.unit.steps
     .map((step) => /timeout --signal=TERM --kill-after=10s (\d+)s/u.exec(step.run ?? "")?.[1])
     .filter((seconds) => seconds !== undefined)
     .reduce((sum, seconds) => sum + Number(seconds), 0);
-  assert.equal(laneSeconds, 1800);
+  assert.equal(laneSeconds, 900);
   assert.ok(github.jobs.unit["timeout-minutes"] * 60 >= laneSeconds + 300);
   for (const job of jobs) {
     assert.equal(job["runs-on"], "ubuntu-24.04");
-    assert.ok(job["timeout-minutes"] <= (job === github.jobs.unit ? 40 : 20));
-    // Only the engine-range job fans out.
-    if (job !== github.jobs["node-compat"]) assert.equal(job.strategy?.matrix, undefined);
+    assert.ok(job["timeout-minutes"] <= 20);
+    // Only the unit shards and the engine range fan out.
+    if (job !== github.jobs.unit && job !== github.jobs["node-compat"])
+      assert.equal(job.strategy?.matrix, undefined);
   }
   // Jobs may cache only the pnpm store, which pnpm checks against the lockfile's integrity hashes.
   const caches = jobs.flatMap((job) => job.steps.filter((step) => step.uses?.includes("/cache@")));

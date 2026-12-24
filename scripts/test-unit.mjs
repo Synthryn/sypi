@@ -2,14 +2,15 @@
 // Local full unit run: every Vitest file under the source roots on one machine, no selection.
 //
 //   node scripts/test-unit.mjs [VITEST ARGS...]
-//   node scripts/test-unit.mjs [--files SELECTION.json] --lane base|client|serial [--lane ...]
+//   node scripts/test-unit.mjs [--files SELECTION.json] --lane base|client|serial [--lane ...] [--shard I/N]
 //   node scripts/test-unit.mjs --node [--list]
 //
 // `--node` runs every tracked `*.test.mjs` (node:test) file except the ones that need inputs only
 // a prepared package job has; `--list` prints that selection without running it. CI runs both
 // forms (the `unit` jobs), and keeps its literal selections through scripts/test.mjs for the
 // qualification job. `--lane` runs only the named lanes of the full run, so CI can spread them
-// over jobs that together still run every lane. `--files` narrows the picked lanes to the test
+// over jobs that together still run every lane; `--shard I/N` further splits the base and client
+// lanes by test file (the two-file serial lane always runs whole). `--files` narrows the picked lanes to the test
 // files of an affected-only selection (scripts/unit-selection.mjs); a full selection changes
 // nothing, and a lane none of the files belong to does not run. Two machine facts are handled here rather than
 // left to the caller:
@@ -145,6 +146,15 @@ for (let index = argv.indexOf("--lane"); index !== -1; index = argv.indexOf("--l
   }
   pickedLanes.push(name);
 }
+let shard;
+const shardIndex = argv.indexOf("--shard");
+if (shardIndex !== -1 && pickedLanes.length > 0) {
+  [, shard] = argv.splice(shardIndex, 2);
+  if (shard === undefined) {
+    console.error("test-unit: --shard takes INDEX/COUNT");
+    process.exit(2);
+  }
+}
 let affected;
 const filesIndex = argv.indexOf("--files");
 if (filesIndex !== -1) {
@@ -213,7 +223,12 @@ const lanes = args.length
     })
       .filter(([name]) => pickedLanes.length === 0 || pickedLanes.includes(name))
       .flatMap(([name, lane]) => {
-        if (affected === undefined) return [lane];
+        // A shard of a small affected-only selection may hold no file at all.
+        const sharded = (selection) =>
+          shard === undefined || name === "serial"
+            ? selection
+            : ["--shard", shard, "--passWithNoTests", ...selection];
+        if (affected === undefined) return [{ ...lane, selection: sharded(lane.selection) }];
         const files = affected.filter((path) =>
           name === "client"
             ? inClient(path)
@@ -222,7 +237,7 @@ const lanes = args.length
               : !inClient(path) && !serialFiles.includes(path),
         );
         console.log(`test-unit: ${name} lane, affected-only: ${files.length} test files`);
-        return files.length === 0 ? [] : [{ ...lane, selection: files }];
+        return files.length === 0 ? [] : [{ ...lane, selection: sharded(files) }];
       });
 function inClient(path) {
   return path.startsWith("tests/unit/sypi/");

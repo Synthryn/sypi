@@ -121,6 +121,20 @@ void test("CI's lane split runs exactly the full run's invocations, each once", 
   assert.deepEqual(serial.calls, [full[2]]);
 });
 
+void test("a shard reaches the base and client lanes, never the serial one", () => {
+  const [base, client, serial] = run([]).calls;
+  const sharded = run(["--lane", "base", "--lane", "client", "--lane", "serial", "--shard", "2/3"]);
+  assert.equal(sharded.status, 0, sharded.output);
+  const flags = ["--shard", "2/3", "--passWithNoTests"];
+  for (const [index, whole] of [base, client].entries()) {
+    const call = sharded.calls[index];
+    const at = call.indexOf("--shard");
+    assert.deepEqual(call.slice(at, at + 3), flags);
+    assert.deepEqual(call.toSpliced(at, 3), whole);
+  }
+  assert.deepEqual(sharded.calls[2], serial);
+});
+
 void test("a picked lane's failure is the run's exit status", () => {
   const result = run(["--lane", "base", "--lane", "serial"], [0, 9]);
   assert.equal(result.calls.length, 2);

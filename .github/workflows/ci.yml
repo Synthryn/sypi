@@ -211,14 +211,31 @@ jobs:
             node scripts/ci-test-summary.mjs 22 tests/integration/mcp-revisions.test.mjs
 
   unit:
-    name: unit suite
+    name: unit suite (${{ matrix.name }})
     needs: [history]
     # A push legitimately skips history; the gate still requires its result.
     if: always()
     runs-on: ubuntu-24.04
-    # Both 900 s lane steps plus ~5 min of setup fit inside the job limit.
-    timeout-minutes: 40
-    # One job prepares the inputs once; each lane step keeps its own step limit.
+    # The 900 s test step plus ~5 min of setup fits inside the job limit.
+    timeout-minutes: 20
+    # The lanes of scripts/test-unit.mjs, split so each job stays near half its limit. Vitest shards
+    # by file, so the shards of a lane together run each of its files once.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The two serial files are never sharded, so they are listed on one job only.
+          - name: base 1/2 and serial
+            lanes: --lane base --lane serial --shard 1/2
+          - name: base 2/2
+            lanes: --lane base --shard 2/2
+          - name: client 1/3
+            lanes: --lane client --shard 1/3
+          - name: client 2/3
+            lanes: --lane client --shard 2/3
+          - name: client 3/3
+            lanes: --lane client --shard 3/3
+    # Every matrix job selects from the same commits, so their outputs are identical.
     outputs:
       scope: ${{ steps.select.outputs.scope }}
       count: ${{ steps.select.outputs.count }}
@@ -278,22 +295,13 @@ jobs:
       # update suites in their own one-worker lane; see scripts/test-unit.mjs.
       # A fixed pool: load-based sizing would read the host-wide load (this
       # job's own build and sibling jobs) and shrink the pool until the lanes overrun the step limit.
-      - name: run the base and serial unit lanes
+      - name: run the unit lanes
         env:
           SYPI_UNIT_WORKERS: "6"
         run: |
           timeout --signal=TERM --kill-after=10s 900s \
             node scripts/test-unit.mjs \
-            --files "$RUNNER_TEMP/unit-selection.json" --lane base --lane serial
-      # Runs whatever the base lanes concluded, so a failing base lane cannot hide the client's.
-      - name: run the client unit lane
-        if: (success() || failure()) && steps.select.outcome == 'success'
-        env:
-          SYPI_UNIT_WORKERS: "6"
-        run: |
-          timeout --signal=TERM --kill-after=10s 900s \
-            node scripts/test-unit.mjs \
-            --files "$RUNNER_TEMP/unit-selection.json" --lane client
+            --files "$RUNNER_TEMP/unit-selection.json" ${{ matrix.lanes }}
 
   node-tests:
     name: node:test files

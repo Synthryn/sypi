@@ -163,16 +163,34 @@ void test("only a push to dev selects affected unit tests; every other run asks 
 void test("the workflow's test steps together run every unit lane exactly once", () => {
   // The base lane covers tests/integration. A bare invocation runs every lane.
   const lanes = Object.values(workflow.jobs)
-    .flatMap((job) => job.steps ?? [])
-    .flatMap((step) => {
-      const match = /\bnode scripts\/test-unit\.mjs((?:\s+--(?:files|lane)\s+\S+)*)\s*$/u.exec(
-        (step.run ?? "").replaceAll("\\\n", " "),
-      );
+    .flatMap((job) =>
+      (job.strategy?.matrix.include ?? [{}]).flatMap((entry) =>
+        (job.steps ?? []).map((step) =>
+          (step.run ?? "")
+            .replaceAll("\\\n", " ")
+            .replaceAll("${{ matrix.lanes }}", entry.lanes ?? ""),
+        ),
+      ),
+    )
+    .flatMap((run) => {
+      const match =
+        /\bnode scripts\/test-unit\.mjs((?:\s+--(?:files|lane|shard)\s+\S+)*)\s*$/u.exec(run);
       if (!match) return [];
       const picked = [...match[1].matchAll(/--lane\s+(\S+)/gu)].map(([, name]) => name);
-      return picked.length ? picked : ["base", "client", "serial"];
+      const shard = /--shard\s+(\S+)/u.exec(match[1])?.[1] ?? "1/1";
+      // The serial lane ignores --shard.
+      return (picked.length ? picked : ["base", "client", "serial"]).map(
+        (lane) => `${lane} ${lane === "serial" ? "1/1" : shard}`,
+      );
     });
-  assert.deepEqual(lanes.toSorted(), ["base", "client", "serial"]);
+  assert.deepEqual(lanes.toSorted(), [
+    "base 1/2",
+    "base 2/2",
+    "client 1/3",
+    "client 2/3",
+    "client 3/3",
+    "serial 1/1",
+  ]);
 });
 
 void test("the gate fails unless the unit job and node:test succeed with a named unit scope", () => {
