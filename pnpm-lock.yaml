@@ -183,17 +183,14 @@ importers:
   .:
     dependencies:
       '@synthryn/sytui':
-        specifier: file:./.cache/sytui/7ce8b2592e5b5d50da70e46fe9d5a374d70a0432/packages/sytui-0.0.0.tgz
-        version: sytui@file:.cache/sytui/7ce8b2592e5b5d50da70e46fe9d5a374d70a0432/packages/sytui-0.0.0.tgz(react@19.3.0)
+        specifier: 0.1.0-alpha.1
+        version: 0.1.0-alpha.1(react@19.3.0)
       eventsource-parser:
         specifier: 3.1.0
         version: 3.1.0
       react:
         specifier: 19.3.0
         version: 19.3.0
-      react-reconciler:
-        specifier: 0.34.0
-        version: 0.34.0(react@19.3.0)
       smol-toml:
         specifier: 1.9.1
         version: 1.9.1
@@ -665,6 +662,39 @@ packages:
 
   '@swc/helpers@0.5.24':
     resolution: {integrity: sha512-6tcXo4kA8HgGO7AVmawB57RYi/piBPYVHVcO6dXjX+SZw8GoHmi262sp4v2Ha2kNP9Cx84qei27yT+fjS1lxgg==}
+
+  '@synthryn/sytui-darwin-arm64@0.1.0-alpha.1':
+    resolution: {integrity: sha512-vhCKSKfnayEi9RjXaaLUi/4S28dkCmcnyje05QRAm6NUCLxhUdSWxrYLHm6a8OKaHpzRtWgoUTXLntzEWvReDg==}
+    engines: {bun: '>=1.3 <2', node: '>=22.22.1 <23 || >=24.15.0 <25 || >=26.0.0 <27'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@synthryn/sytui-darwin-x64@0.1.0-alpha.1':
+    resolution: {integrity: sha512-2Mt+s9XnKh0FswJUGpfoOhob47F93xe+q7Z3BiohK2vUsJ32M1WMAo2KAAJ98USb+6SF7C5irEzfo5nLfTObeg==}
+    engines: {bun: '>=1.3 <2', node: '>=22.22.1 <23 || >=24.15.0 <25 || >=26.0.0 <27'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@synthryn/sytui-linux-arm64-gnu@0.1.0-alpha.1':
+    resolution: {integrity: sha512-yUO0uAP5onEOpYkb4T6FrW3FuKIR6v5LEXtX6YBusobztjP1HmnFo0PluF2GLeD5h4nlU9i6OAssgQyl39HhHw==}
+    engines: {bun: '>=1.3 <2', node: '>=22.22.1 <23 || >=24.15.0 <25 || >=26.0.0 <27'}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@synthryn/sytui-linux-x64-gnu@0.1.0-alpha.1':
+    resolution: {integrity: sha512-vVKifNdCmSIniWHvpfWoC+MDE3C1RawM8e3op/eh7EZ8DKHBdVRWht1T+CgwpjRrHt2/slQxrSvGyU76ZEcLLg==}
+    engines: {bun: '>=1.3 <2', node: '>=22.22.1 <23 || >=24.15.0 <25 || >=26.0.0 <27'}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@synthryn/sytui@0.1.0-alpha.1':
+    resolution: {integrity: sha512-CJ0ZnYw7uA6bzVUfXDZun1iAw4cK6rXbKPim15NorBq95bq2gzWeeKSxji+V0QeYedQCc7/N+viXAhGDFKS3Ew==}
+    engines: {bun: '>=1.3 <2', node: '>=22.22.1 <23 || >=24.15.0 <25 || >=26.0.0 <27'}
+    hasBin: true
+    peerDependencies:
+      react: '>=19.3.0 <20'
 
   '@tybys/wasm-util@0.10.5':
     resolution: {integrity: sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA==}
@@ -1169,14 +1199,6 @@ packages:
     resolution: {integrity: sha512-aulFJcD6YK8V1G7iRB5tigAP4TsHBZZrOV8pjV++zdUwmeV8uzbY7yn6h9MswN62adStNZFuCIx4haBnRuMDaw==}
     engines: {node: '>=18'}
 
-  sytui@file:.cache/sytui/7ce8b2592e5b5d50da70e46fe9d5a374d70a0432/packages/sytui-0.0.0.tgz:
-    resolution: {integrity: sha512-qLXkOru9Pnx0IdxO3I4yMmcirLQz30usl9ls13VXURfnGlO3RuhR2vgnWYPXBlwzwRnVK2CY+DJB6/hSCT6w0Q==, tarball: file:.cache/sytui/7ce8b2592e5b5d50da70e46fe9d5a374d70a0432/packages/sytui-0.0.0.tgz}
-    version: 0.0.0
-    engines: {bun: '>=1.3 <2', node: '>=22.22.1 <23'}
-    hasBin: true
-    peerDependencies:
-      react: '>=19.3.0 <20'
-
   tailwindcss@4.3.5:
     resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
 
@@ -1564,6 +1586,32 @@ snapshots:
   '@standard-schema/spec@1.1.0': {}
 
   '@swc/helpers@0.5.24': {}
+
+  '@synthryn/sytui-darwin-arm64@0.1.0-alpha.1':
+    optional: true
+
+  '@synthryn/sytui-darwin-x64@0.1.0-alpha.1':
+    optional: true
+
+  '@synthryn/sytui-linux-arm64-gnu@0.1.0-alpha.1':
+    optional: true
+
+  '@synthryn/sytui-linux-x64-gnu@0.1.0-alpha.1':
+    optional: true
+
+  '@synthryn/sytui@0.1.0-alpha.1(react@19.3.0)':
+    dependencies:
+      '@internationalized/date': 3.12.4
+      postcss: 8.5.33
+      react: 19.3.0
+      react-reconciler: 0.34.0(react@19.3.0)
+      react-stately: 3.51.0(react@19.3.0)
+      tailwindcss: 4.3.5
+    optionalDependencies:
+      '@synthryn/sytui-darwin-arm64': 0.1.0-alpha.1
+      '@synthryn/sytui-darwin-x64': 0.1.0-alpha.1
+      '@synthryn/sytui-linux-arm64-gnu': 0.1.0-alpha.1
+      '@synthryn/sytui-linux-x64-gnu': 0.1.0-alpha.1
 
   '@tybys/wasm-util@0.10.5':
     dependencies:
@@ -1989,15 +2037,6 @@ snapshots:
   std-env@4.3.0: {}
 
   strip-final-newline@4.0.0: {}
-
-  sytui@file:.cache/sytui/7ce8b2592e5b5d50da70e46fe9d5a374d70a0432/packages/sytui-0.0.0.tgz(react@19.3.0):
-    dependencies:
-      '@internationalized/date': 3.12.4
-      postcss: 8.5.33
-      react: 19.3.0
-      react-reconciler: 0.34.0(react@19.3.0)
-      react-stately: 3.51.0(react@19.3.0)
-      tailwindcss: 4.3.5
 
   tailwindcss@4.3.5: {}
 
