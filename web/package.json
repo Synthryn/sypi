@@ -6,7 +6,7 @@
     "dev": "vitepress dev ../docs",
     "build": "vitepress build ../docs",
     "preview": "vitepress preview ../docs",
-    "deploy": "cp ../packaging/install.sh dist/sypi/install && cp _headers dist/_headers && wrangler deploy"
+    "deploy": "cp ../packaging/install.sh dist/sypi/install && cp _headers _redirects dist/ && wrangler deploy"
   },
   "devDependencies": {
     "vitepress": "1.6.4",

@@ -1,60 +1,333 @@
-/* Synthryn brand (synthrynsite/DESIGN.md): ink and paper, indigo structure, one gemfire accent. */
-:root {
-  --vp-font-family-base: "Hanken Grotesk", system-ui, -apple-system, sans-serif;
-  --vp-font-family-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
-
-  --vp-c-bg: #f7f5f0;
-  --vp-c-bg-alt: #efedf7;
-  --vp-c-bg-soft: #efedf7;
-  --vp-c-bg-elv: #f7f5f0;
-  --vp-c-text-1: #1b1840;
-  --vp-c-text-2: #4d4b66;
-  --vp-c-divider: #e6e1d6;
-  --vp-c-gutter: #e6e1d6;
-
-  --vp-c-brand-1: #4a4499;
-  --vp-c-brand-2: #2e2a6b;
-  --vp-c-brand-3: #4a4499;
-  --vp-c-brand-soft: rgb(74 68 153 / 0.14);
-
-  /* The one gemfire element per view: the primary action. */
-  --vp-button-brand-bg: #e8623d;
-  --vp-button-brand-border: #e8623d;
-  --vp-button-brand-text: #1b1840;
-  --vp-button-brand-hover-bg: #c24f2e;
-  --vp-button-brand-hover-border: #c24f2e;
-  --vp-button-brand-hover-text: #f7f5f0;
-  --vp-button-brand-active-bg: #c24f2e;
-  --vp-button-brand-active-border: #c24f2e;
-  --vp-button-brand-active-text: #f7f5f0;
-
-  --vp-home-hero-name-color: #1b1840;
-}
-
+/* The synthryn.com look: ink, paper, one typeface and the cut crystal. Dark only. */
+:root,
 .dark {
-  --vp-c-bg: #1b1840;
-  --vp-c-bg-alt: #16133a;
-  --vp-c-bg-soft: #25215a;
-  --vp-c-bg-elv: #25215a;
-  --vp-c-text-1: #f7f5f0;
-  --vp-c-text-2: #c4c2df;
-  --vp-c-divider: #35316f;
-  --vp-c-gutter: #100e2b;
-
-  --vp-c-brand-1: #b7b4ea;
-  --vp-c-brand-2: #d2d0f5;
-  --vp-c-brand-3: #8783c9;
-  --vp-c-brand-soft: rgb(135 131 201 / 0.2);
-
-  --vp-home-hero-name-color: #f7f5f0;
+  color-scheme: dark;
+  --ink: #13112f;
+  --paper: #f7f5f0;
+  --soft: #b5b2de;
+  --seam: #0f0d28;
+  --rule: #2a2758;
+  --vp-font-family-base: "Kode Mono", ui-monospace, monospace;
+  --vp-font-family-mono: "Kode Mono", ui-monospace, monospace;
+  --vp-c-bg: var(--ink);
+  --vp-c-bg-alt: var(--seam);
+  --vp-c-bg-elv: #1b1840;
+  --vp-c-bg-soft: #1b1840;
+  --vp-sidebar-bg-color: var(--ink);
+  --vp-nav-bg-color: var(--ink);
+  --vp-local-nav-bg-color: var(--ink);
+  --vp-c-text-1: var(--paper);
+  --vp-c-text-2: var(--soft);
+  --vp-c-text-3: #8f8bc4;
+  --vp-c-divider: var(--rule);
+  --vp-c-gutter: var(--rule);
+  --vp-c-border: var(--rule);
+  --vp-c-brand-1: var(--paper);
+  --vp-c-brand-2: var(--paper);
+  --vp-c-brand-3: #4a4499;
+  --vp-c-brand-soft: #2e2a6b;
+  --vp-c-default-soft: #1f1c4a;
+  --vp-code-block-bg: var(--seam);
+  --vp-code-bg: #1f1c4a;
+  --vp-code-color: #d9d7f0;
+  --vp-sidebar-width: 280px;
+  --band: clamp(150px, 27vh, 250px);
+}
+body {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible {
+  outline: 2px solid #e8623d;
+  outline-offset: 4px;
+  border-radius: 2px;
 }
 
-h1,
-h2,
-.VPHero .name,
-.VPHero .text,
-.VPFeature .title {
-  font-family: Gloock, Georgia, "Times New Roman", serif;
+/* The crystal */
+.crystal {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(var(--band) + 64px);
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(#000 62%, transparent);
+  mask-image: linear-gradient(#000 62%, transparent);
+}
+.crystal canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#app {
+  position: relative;
+}
+.VPDoc {
+  padding-top: calc(var(--band) + 24px) !important;
+}
+.VPDoc .aside-curtain {
+  display: none;
+}
+
+/* Top bar: clear over the crystal, solid once you scroll */
+.VPNavBar,
+.VPNavBar .content-body,
+.VPNav {
+  background: transparent !important;
+  transition: background-color 0.2s;
+}
+.VPNavBar .divider,
+.VPNavBar .divider-line,
+.VPNavBarTitle .title {
+  border: 0 !important;
+  background: transparent !important;
+}
+.VPNavBar:not(.top) {
+  background: var(--ink) !important;
+}
+.VPNavBarTitle .title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.VPNavBarExtra {
+  display: none !important;
+}
+.VPNavBarMenuLink {
+  font-weight: 500;
+  font-size: 14px;
+}
+.DocSearch-Button {
+  background: transparent !important;
+}
+.VPNavBarSearch .DocSearch-Button-Placeholder {
+  color: var(--paper);
+  font-size: 14px;
+}
+.VPNavBarSearch .DocSearch-Button-Keys {
+  border-color: transparent !important;
+}
+.VPLocalNav {
+  border: 0 !important;
+}
+
+/* Side lists */
+.VPSidebar {
+  box-shadow: none !important;
+}
+.VPSidebar .curtain {
+  background: var(--ink) !important;
+}
+.VPSidebar .group + .group {
+  border-top: 0 !important;
+  padding-top: 4px !important;
+}
+.VPSidebarItem.level-0 > .item > .text {
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  color: #8f8bc4 !important;
+}
+.VPSidebarItem .link .text {
+  font-size: 14px !important;
+  line-height: 1.4 !important;
+  padding: 6px 0 !important;
+  color: var(--soft) !important;
+}
+.VPSidebarItem.level-1 .text {
   font-weight: 400 !important;
-  letter-spacing: -0.01em !important;
+}
+.VPSidebarItem .link:hover .text {
+  color: var(--paper) !important;
+}
+.VPSidebarItem.is-active > .item .link .text {
+  color: var(--paper) !important;
+  font-weight: 600 !important;
+}
+.VPDocAsideOutline .content {
+  border: 0 !important;
+}
+.VPDocAsideOutline .outline-marker {
+  display: none;
+}
+.VPDocAsideOutline .outline-title {
+  font-size: 13px;
+}
+.VPDocAsideOutline .outline-link {
+  font-size: 13px;
+}
+
+/* Article */
+.vp-doc {
+  font-size: 16px;
+}
+.vp-doc h1 {
+  font-size: clamp(32px, 5vmin, 46px);
+  line-height: 1.15;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+  margin-bottom: 20px;
+  text-wrap: balance;
+}
+.vp-doc h2 {
+  font-size: 25px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  border: 0;
+  margin: 52px 0 12px;
+  padding: 0;
+}
+.vp-doc h3 {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.vp-doc p,
+.vp-doc li {
+  line-height: 1.7;
+}
+.vp-doc a {
+  font-weight: inherit;
+  text-underline-offset: 4px;
+  text-decoration-color: #8783c9;
+}
+.vp-doc a:hover {
+  text-decoration-color: currentColor;
+}
+.vp-doc :not(pre) > code {
+  font-size: 0.92em;
+  border-radius: 3px;
+}
+.vp-doc div[class*="language-"] {
+  border-radius: 4px;
+}
+.vp-doc div[class*="language-"] > span.lang {
+  display: none;
+}
+.vp-doc table {
+  font-size: 14px;
+}
+.vp-doc tr,
+.vp-doc tr:nth-child(2n) {
+  background: transparent;
+  border-color: var(--rule);
+}
+.vp-doc th {
+  background: transparent;
+  color: var(--soft);
+  font-weight: 500;
+}
+.vp-doc th,
+.vp-doc td {
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  padding: 10px 20px 10px 0;
+}
+.VPDocFooter .pager-link {
+  border: 0 !important;
+  padding: 8px 0 !important;
+}
+.VPDocFooter .prev-next {
+  border-color: var(--rule);
+}
+.VPDocFooter .desc {
+  color: #8f8bc4;
+}
+.VPDocFooter .title {
+  color: var(--paper) !important;
+  font-size: 16px;
+}
+.VPFooter {
+  border: 0 !important;
+  background: transparent !important;
+}
+
+@media (min-width: 960px) {
+  .crystal {
+    left: var(--vp-sidebar-width);
+  }
+}
+@media (min-width: 1440px) {
+  .crystal {
+    left: calc((100vw - 1376px) / 2 + var(--vp-sidebar-width) - 32px);
+  }
+}
+@media (max-width: 959px) {
+  .crystal {
+    height: calc(var(--band) + 24px);
+  }
+  .VPDoc {
+    padding-top: 24px !important;
+  }
+  .VPLocalNav {
+    margin-top: calc(var(--band) - 40px);
+  }
+}
+
+/* Search */
+.VPLocalSearchBox {
+  --vp-local-search-highlight-bg: #4a4499;
+  --vp-local-search-highlight-text: var(--paper);
+  --vp-local-search-result-border: transparent;
+  --vp-local-search-result-selected-border: transparent;
+  --vp-local-search-result-selected-bg: #2e2a6b;
+}
+.VPLocalSearchBox mark {
+  background: #4a4499 !important;
+  color: var(--paper) !important;
+}
+.VPLocalSearchBox .search-input {
+  font-family: var(--vp-font-family-base);
+}
+.VPLocalSearchBox .result.selected {
+  background: #2e2a6b !important;
+}
+.vp-doc code,
+.vp-doc pre {
+  font-variant-ligatures: none;
+  font-feature-settings:
+    "liga" 0,
+    "calt" 0;
+}
+@media (min-width: 960px) {
+  .VPNav:has(.VPNavBar.top) ~ .VPLocalNav {
+    background: transparent;
+  }
+}
+
+/* The page outline starts beside the title, below the crystal, then follows the scroll. */
+.VPDoc .aside-container {
+  position: sticky !important;
+  top: 96px !important;
+  height: auto !important;
+  max-height: calc(100vh - 120px);
+  padding-top: 6px !important;
+  margin-top: 0 !important;
+}
+.VPDoc .aside-content {
+  min-height: 0 !important;
+  padding-bottom: 0 !important;
+}
+.VPDocAsideOutline .outline-title {
+  color: var(--paper) !important;
+  font-weight: 600;
+}
+.VPDocAsideOutline .outline-link {
+  color: #cfcdec !important;
+}
+.VPDocAsideOutline .outline-link:hover,
+.VPDocAsideOutline .outline-link.active {
+  color: var(--paper) !important;
+  font-weight: 600;
+}
+@media (min-width: 960px) {
+  .VPLocalNavOutlineDropdown > button {
+    background: var(--ink);
+    color: var(--paper) !important;
+    padding: 0 12px !important;
+    border-radius: 4px;
+  }
 }

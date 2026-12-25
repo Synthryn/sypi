@@ -117,6 +117,7 @@ export default {
   lang: "en",
   base: "/sypi/docs/",
   cleanUrls: true,
+  appearance: "force-dark",
   outDir: "../web/dist/sypi/docs",
   cacheDir: "../web/.cache",
   head: [
@@ -127,7 +128,7 @@ export default {
       "link",
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Gloock&family=Hanken+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Kode+Mono:wght@400;500;600;700&display=swap",
       },
     ],
   ],
@@ -140,11 +141,8 @@ export default {
     },
   },
   themeConfig: {
-    logo: "/logo.svg",
-    nav: [
-      { text: "Docs", link: "/getting-started" },
-      { text: "Synthryn", link: "https://synthryn.com/" },
-    ],
+    logoLink: { link: "https://synthryn.com/sypi", target: "_self" },
+    nav: [{ text: "GitHub", link: "https://github.com/Synthryn/sypi", noIcon: true }],
     sidebar,
     search: { provider: "local" },
     outline: { level: [2, 3] },
