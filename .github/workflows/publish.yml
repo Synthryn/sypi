@@ -14,9 +14,6 @@ on:
       version:
         description: Published version
         value: ${{ jobs.publish.outputs.version }}
-      sha256:
-        description: SHA-256 of the app tarball
-        value: ${{ jobs.publish.outputs.sha256 }}
 
 permissions:
   contents: read
@@ -42,7 +39,6 @@ jobs:
       id-token: write # npm provenance
     outputs:
       version: ${{ steps.version.outputs.version }}
-      sha256: ${{ steps.publish.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,12 +90,10 @@ jobs:
       - name: build, pack and smoke test
         run: node scripts/release-pack.mjs --release
       - name: publish to npm
-        id: publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           TAG: ${{ inputs.version && 'next' || 'latest' }}
         run: |
-          echo "sha256=$(sha256sum "$(head -n 1 .cache/release/publish-order.txt)" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           while read -r tarball; do
             spec=$(tar -xzOf "$tarball" package/package.json | jq -r '.name + "@" + .version')
             # A rerun continues where a failed publish stopped.

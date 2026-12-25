@@ -1,4 +1,5 @@
 // Static assets only: the docs under /sypi/docs/ and the installer at /sypi/install (see _headers).
+// The docs have no landing page: _redirects opens the first one.
 // No route and no workers.dev address: synthryn.com reaches it through a service binding.
 // The installer is an asset, not part of a script: Cloudflare's edge rejects a Worker upload whose
 // code carries a literal installer.

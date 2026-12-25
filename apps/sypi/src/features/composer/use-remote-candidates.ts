@@ -19,14 +19,16 @@ export function useRemoteCandidates(
     undefined,
   );
   // The first `@` must not wait for a walk of the workspace: list it once the composer is idle.
+  const { fileEnabled } = config;
   useEffect(() => {
+    if (!fileEnabled) return;
     const abort = new AbortController();
     const idle = setTimeout(() => void sources.paths(workspace, abort.signal).catch(() => {}), 250);
     return () => {
       clearTimeout(idle);
       abort.abort();
     };
-  }, [sources, workspace]);
+  }, [fileEnabled, sources, workspace]);
   const kind = trigger?.kind;
   const query = trigger?.query;
   const argument = trigger?.argument;

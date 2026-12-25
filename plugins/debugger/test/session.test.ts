@@ -54,6 +54,8 @@ it("stops on a conditional breakpoint, shows frames and variables, evaluates, an
     value: "21",
     type: "number",
   });
+  // Without a frame the scope is global: the frame's locals are not there.
+  expect((await session.evaluate("typeof a", undefined)).value).toContain("undefined");
 
   await session.resume("continue", 60_000);
   expect(session.state).toBe("terminated");

@@ -67,7 +67,7 @@ it("stops on an uncaught exception only when asked, naming the error", async () 
 it("pauses a running program and its program dies with the adapter", async () => {
   const session = await start(resolve(dir, "loop.js"), undefined, 1);
   expect(session.state).toBe("running");
-  // Paused before its own code runs, a program has no `process` yet: wait for its first line.
+  // Wait for its first line, so the pause interrupts the running program and not Node's start-up.
   let printed = "";
   await eventually(() =>
     expect((printed += session.takeOutput(2000).text)).toContain("loop started"),

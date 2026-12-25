@@ -179,9 +179,9 @@
       "version": "0.1.0-alpha.1",
       "provenance": "official",
       "description": "Debug programs from SyPi: breakpoints, stepping, stack, variables and evaluate",
-      "source": "https://github.com/Synthryn/sypi/tree/aa28c1b72dd8dca5a6702a69de8cc6b468f1f9d2/plugins/debugger",
-      "manifestSha256": "sha256:4182b32678c4ff33ec88dc98413991e8b41c60882ec0d96a673bcbd7b2abf78d",
-      "artifactSha256": "sha256:cf76f7d7083ec3099707a71773ac4f0a1296ef370254d3cd50fcc94763b2a2b8"
+      "source": "https://github.com/Synthryn/sypi/tree/282dc9e9636cf37647793500668e78049442fd4a/plugins/debugger",
+      "manifestSha256": "sha256:0a18c5f4c8054e59ed33cbacfc604feb77bfe8ada54270a26b8d9dea3f0c3e97",
+      "artifactSha256": "sha256:c9ea3f11f012469b33f638f443d9808807422fb68e94581277634f547dc0d246"
     },
     {
       "id": "stream-rules",
