@@ -176,7 +176,7 @@ export function DetailToggle({
 }): ReactElement {
   const { config } = useEnvironment();
   return (
-    <div className="flex flex-row">
+    <div className="flex flex-row shrink-0">
       <Button
         testId="approval-detail-toggle"
         label={open ? config.approvals.collapse : config.approvals.expand}
