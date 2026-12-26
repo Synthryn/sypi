@@ -530,6 +530,21 @@ export class ProviderAccounts {
   supportedWindow(provider: string | undefined, model: string): number | undefined {
     return this.windows.get(`${provider}\0${model}`);
   }
+  private readonly asked = new Map<string, Promise<unknown>>();
+  /** Lists a saved account's models once, so a turn knows the window though no picker was opened. */
+  async learnWindow(credentialId: string, model: string): Promise<void> {
+    const found = this.auth.store.records().find((r) => r.id === credentialId);
+    if (found === undefined) return;
+    const { provider } = found.binding;
+    if (this.supportedWindow(provider, model) !== undefined || agentProvider(provider)) return;
+    let listing = this.asked.get(credentialId);
+    if (listing === undefined) {
+      // A list that fails leaves the window unknown, as before; it is not asked for on every turn.
+      listing = this.models(credentialId, AbortSignal.timeout(5000)).catch(() => undefined);
+      this.asked.set(credentialId, listing);
+    }
+    await listing;
+  }
   /** Whether `provider` listed `model` as reading images; unlisted or unstated models are not assumed to. */
   readsImages(provider: string | undefined, model: string): boolean {
     return this.imageModels.has(`${provider}\0${model}`);

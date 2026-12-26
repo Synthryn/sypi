@@ -49,6 +49,9 @@ export function createContextControl(input: {
   readonly retentionDays: () => number;
   /** The context window the person chose for a model, when it applies. */
   readonly chosenWindow?: (provider: PrivateRuntimeProvider) => number | undefined;
+  /** The window the account's model list states, for a binding that carries none. */
+  readonly listedWindow?: (provider: PrivateRuntimeProvider) => number | undefined;
+  readonly learnWindow?: (provider: PrivateRuntimeProvider) => Promise<void>;
   /** Whether a provider listing said the model reads images. */
   readonly readsImages?: (
     model: string,
@@ -128,20 +131,32 @@ export function createContextControl(input: {
       dropped.set(sessionId, held);
     },
   });
+  const bindingFor = (model: string, admitted: NonNullable<ClientSubmitResult["admitted"]>) => {
+    const references = admitted.admission.profile.profile.sections.authReferences.values;
+    return input.providers.find(
+      (provider) =>
+        provider.credentialReference === references["credentialReference"] &&
+        provider.modelReference === references["modelReference"] &&
+        provider.selection.model === model,
+    );
+  };
   bindCompactionHost(input.journal, {
+    prepare: async (model, admitted) => {
+      const binding = bindingFor(model, admitted);
+      if (binding && (binding.contextLimits?.contextWindow ?? null) === null)
+        await input.learnWindow?.(binding);
+    },
     limits: (_provider, model, admitted) => {
-      const references = admitted.admission.profile.profile.sections.authReferences.values;
-      const binding = input.providers.find(
-        (provider) =>
-          provider.credentialReference === references["credentialReference"] &&
-          provider.modelReference === references["modelReference"] &&
-          provider.selection.model === model,
-      );
+      const binding = bindingFor(model, admitted);
       const limits = binding?.contextLimits ?? UNKNOWN_MODEL_LIMITS;
       const chosen = binding && input.chosenWindow?.(binding);
-      return chosen === undefined
+      if (chosen !== undefined)
+        return { ...limits, contextWindow: chosen, source: "context window you chose" };
+      const listed =
+        limits.contextWindow === null && binding ? input.listedWindow?.(binding) : undefined;
+      return listed === undefined
         ? limits
-        : { ...limits, contextWindow: chosen, source: "context window you chose" };
+        : { ...limits, contextWindow: listed, source: "the provider's model list" };
     },
     ...(input.readsImages && { readsImages: input.readsImages }),
     originals: originalsOf,
