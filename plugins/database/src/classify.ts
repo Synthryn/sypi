@@ -44,11 +44,42 @@ const SQLITE_PRAGMAS = new Set([
   "data_version",
 ]);
 const WRITES = /\b(insert|update|delete|merge)\b/u;
-/** Server-side functions that change things outside a transaction; the read-only mode does not cover them. */
-const SIDE_EFFECTS =
-  /\b(pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|pg_switch_wal|pg_promote|pg_create_restore_point|set_config|dblink_exec|dblink_connect|lo_import|lo_export|lo_unlink|pg_file_write|pg_file_unlink|pg_advisory_lock|load_file|sys_exec|sys_eval)\b/u;
+/** Server-side functions that change things; the read-only mode does not cover them all. */
+const SIDE_EFFECTS = new RegExp(
+  `\\b(${[
+    // Sessions and the server.
+    "pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|pg_promote",
+    "set_config|pg_notify|pg_log_backend_memory_contexts|pg_export_snapshot",
+    // WAL, backups and recovery.
+    "pg_switch_wal|pg_create_restore_point|pg_backup_start|pg_backup_stop",
+    "pg_wal_replay_pause|pg_wal_replay_resume|pg_log_standby_snapshot|pg_logical_emit_message",
+    // Replication: reading a logical slot with get_changes consumes it.
+    "pg_create_\\w*replication_slot|pg_copy_\\w*replication_slot|pg_drop_replication_slot",
+    "pg_replication_slot_advance|pg_sync_replication_slots|pg_logical_slot_get_\\w+",
+    "pg_replication_origin_(?:create|drop|advance|session_setup|session_reset|xact_setup|xact_reset)",
+    // Statistics, maintenance, sequences and locks.
+    "pg_stat_reset\\w*|pg_stat_statements_reset|brin_summarize\\w*|brin_desummarize_range",
+    "gin_clean_pending_list|pg_import_system_collations|pg_extension_config_dump",
+    "pg_stop_making_pinned_objects|pg_nextoid|binary_upgrade_\\w+|nextval|setval",
+    "pg_(?:try_)?advisory_\\w+|get_lock",
+    // Large objects, files, other servers and queries given as text.
+    "lo_creat|lo_create|lo_from_bytea|lo_put|lo_truncate(?:64)?|lowrite|lo_import|lo_export|lo_unlink",
+    "pg_read_file|pg_read_binary_file|pg_ls_\\w+|pg_stat_file|pg_file_\\w+|load_file",
+    "dblink\\w*|query_to_xml\\w*|ts_stat|ts_rewrite|sys_exec|sys_eval",
+  ].join("|")})\\b`,
+  "u",
+);
 
 const blank = (length: number) => " ".repeat(length);
+/** Marks a quoted name until the scan is done: only then are the comments after it blanked, so `"f"/**\/(` reads as a call. */
+const [OPEN, CLOSE] = ["\uE000", "\uE001"];
+const marked = (sql: string, at: number, stop: number) =>
+  `${OPEN}${sql.slice(at + 1, stop - 1).replaceAll(/\W/g, "_")}${CLOSE}`;
+/** A quoted name right before `(` is a call: keep its letters, so quoting does not hide a listed function. Lengths stay equal. */
+const resolveNames = (code: string) =>
+  code.replaceAll(/\uE000([^\uE001]*)\uE001(?=(\s*\()?)/gu, (_all, name: string, call?: string) =>
+    call === undefined ? blank(name.length + 2) : ` ${name} `,
+  );
 
 // First of two guards for db.query; the database's read-only mode is what actually stops a write.
 // Strings, quoted names and comments are blanked so words inside them never count.
@@ -67,6 +98,8 @@ function scan(sql: string, kind: Kind): string {
     }
     throw new DbError("The statement has an unterminated string, name or comment.");
   };
+  if (sql.includes(OPEN) || sql.includes(CLOSE))
+    throw new DbError("The statement contains a reserved character.");
   while (at < end) {
     const c = sql[at] as string;
     const next = sql[at + 1];
@@ -80,11 +113,13 @@ function scan(sql: string, kind: Kind): string {
       stop = until("'", escaped);
       out += blank(stop - at);
     } else if (c === '"') {
+      if (kind === "postgres" && /u&$/iu.test(sql.slice(Math.max(0, at - 2), at)))
+        throw new DbError('A U&"..." name is not allowed: it can spell any function name.');
       stop = until('"', kind === "mysql");
-      out += blank(stop - at);
+      out += marked(sql, at, stop);
     } else if (c === "`" && kind !== "postgres") {
       stop = until("`", false);
-      out += blank(stop - at);
+      out += marked(sql, at, stop);
     } else if (c === "[" && kind === "sqlite") {
       const close = sql.indexOf("]", at);
       if (close < 0) throw new DbError("The statement has an unterminated [name].");
@@ -133,7 +168,7 @@ function scan(sql: string, kind: Kind): string {
     } else out += c;
     at = stop;
   }
-  return out.toLowerCase();
+  return resolveNames(out).toLowerCase();
 }
 
 export function single(sql: string, kind: Kind): Statement {

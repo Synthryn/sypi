@@ -52,6 +52,8 @@ interface ApprovalUi {
   readonly note: { readonly approvalId: string; readonly text: string } | undefined;
   readonly sending: string | undefined;
   readonly failure: { readonly approvalId: string; readonly reason: string } | undefined;
+  /** The approval whose hidden or cut part the person asked to see; only then can it be allowed. */
+  readonly revealed: string | undefined;
 }
 
 export interface Approvals {
@@ -72,6 +74,10 @@ export interface Approvals {
   startNote(approvalId: string): void;
   setNote(text: string): void;
   cancelNote(): void;
+  /** Opens everything the card holds back about `approvalId`. */
+  reveal(approvalId: string): void;
+  /** The approval whose card the view currently cuts short, set by the view while it is drawn. */
+  readonly held: { current: string | undefined };
   /** Denies the approval whose note is open, with the typed words as the reason the model reads. */
   sendNote(): ReturnType<ActionHandler>;
   /** One action per answer: each answers the approval the dock shows now. */
@@ -96,7 +102,11 @@ export function createApprovals(deps: {
     note: undefined,
     sending: undefined,
     failure: undefined,
+    revealed: undefined,
   });
+  const held: { current: string | undefined } = { current: undefined };
+  const reveal = (approvalId: string): void =>
+    ui.set({ ...ui.get(), revealed: approvalId, failure: undefined });
   const whole = createStore<string | undefined>(undefined);
   const review = createReview();
 
@@ -118,6 +128,17 @@ export function createApprovals(deps: {
       (choice === "always" && approval.detail?.everyCall === true)
     )
       return { ok: false, reason: "this request can only be allowed once" } as const;
+    // Nothing is allowed unseen: the first try at a masked or cut request only opens it.
+    if (
+      choice !== "deny" &&
+      ui.get().revealed !== approvalId &&
+      (approval.detail?.hidden === true || held.current === approvalId)
+    ) {
+      reveal(approvalId);
+      const reason = "part of this request was hidden; look at it, then answer again";
+      ui.set({ ...ui.get(), failure: { approvalId, reason } });
+      return { ok: false, reason } as const;
+    }
     const selection = choice === "deny" ? undefined : review.selection(approvalId);
     const refusal =
       selection === undefined
@@ -137,6 +158,7 @@ export function createApprovals(deps: {
       note: result.ok ? undefined : ui.get().note,
       sending: undefined,
       failure: result.ok ? undefined : { approvalId, reason: result.reason },
+      revealed: ui.get().revealed,
     });
     return result;
   }
@@ -173,6 +195,8 @@ export function createApprovals(deps: {
 
   return {
     ui,
+    reveal,
+    held,
     startNote: (approvalId) => ui.set({ ...ui.get(), note: { approvalId, text: "" } }),
     setNote: (text) => {
       const open = ui.get().note;
@@ -194,6 +218,15 @@ export function createApprovals(deps: {
     },
   };
 }
+
+/** The rows `lines` take once a box `width` cells wide has wrapped them, estimated. */
+export const wrappedRows = (lines: readonly string[], width: number): number =>
+  lines.reduce((total, line) => total + Math.max(1, Math.ceil(line.length / width)), 0);
+
+/** Whether a part of one request's card is open: what was last pressed, else whether it was revealed. */
+export type Opened = { readonly id: string; readonly open: boolean } | undefined;
+export const isOpen = (opened: Opened, id: string, revealed: boolean): boolean =>
+  opened?.id === id ? opened.open : revealed;
 
 export const withCount = (template: string, count: number): string =>
   template.replace("{count}", String(count));

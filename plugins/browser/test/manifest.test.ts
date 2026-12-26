@@ -17,8 +17,9 @@ const consent = (id: string) =>
 it("asks for every upload call and keeps the safety settings out of an agent's reach", () => {
   expect(consent("browser.upload")?.everyCall).toBe(true);
   expect(consent("browser.eval")?.everyCall).toBe(true);
-  // Control: an ordinary page action is covered by the destination approval instead.
-  expect(consent("browser.click")?.everyCall).toBeUndefined();
+  // A click or typed text can send data out, so a saved grant must not cover it.
+  expect(consent("browser.click")?.everyCall).toBe(true);
+  expect(consent("browser.snapshot")?.everyCall).toBeUndefined();
 
   const fields = parsePluginSettings(manifest.settings) ?? [];
   expect(fields.length).toBe(manifest.settings.length);

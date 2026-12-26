@@ -134,10 +134,6 @@ queue carry over):
   hyperlinks. With them off, `chat.showLinkUrl = "auto"` writes each link's address after it.
 - `environment.textSizing` (off): `#` headings in replies draw at twice the size with Kitty's text
   sizing (OSC 66) while `chat.headingStyle` is `sized`. Kitty only, outside tmux and Mosh.
-- `environment.resizeScrollback` (`preserve` or `rebuild`): in Zen, what a width change does to
-  the conversation already written above the footer. `preserve` leaves the terminal's reflow;
-  `rebuild` clears the screen and its scrollback (earlier shell output too) and writes the last 500
-  messages again at the new width.
 - `environment.frameBudgetMs` (16, 4 to 100): target milliseconds per frame; raise it to repaint less.
 - `environment.renderer` (`auto`, `kitty`, `cell`), `environment.colorDepth` (`auto` or a cap from
   `monochrome` to `truecolor`; `NO_COLOR` always wins), `environment.locale` (empty follows the
@@ -193,6 +189,13 @@ a second, faster when it falls behind, never more than about a second late) inst
 arrives in. Only the drawing is paced: the saved and copied text is complete as received, and the reply shows
 in full the moment the run ends. Reduce motion, and a motion length (`ui.motionScale`) of 0, turn it off.
 
+## Small containers
+
+On one core or a small CPU quota, `UV_THREADPOOL_SIZE=1` and the Node flags `--v8-pool-size=1` and
+`--single-threaded-gc` can lower the slowest key-press times. SyPi does not set them: on one core
+they make the start slower, one slow file or name lookup then holds up all others, and collecting a
+large heap takes longer. Measure before keeping them.
+
 ## Agent command environment
 
 Commands the agent runs get SyPi's own `PATH`, without relative entries and directories inside the workspace, so a repository cannot choose which program a name runs (listing `PATH` in `runtime.commandEnvPass` passes it unchanged). The approval shows the full path of the program.
@@ -203,6 +206,6 @@ With `runtime.commandDirenv` on (it is off by default), the nearest `.envrc` at 
 
 ## Terminal progress and status
 
-`environment.busyIndicator` (off by default) sends the OSC 9;4 indeterminate progress sequence while a turn runs, so terminals such as Ghostty and Windows Terminal show activity in the tab or taskbar, and clears it when the turn ends. `environment.programStatus` (`auto` by default: on inside a terminal that reads it, detected from `REX_BLOCK` or `OSC7577_TOKEN`; `on` and `off` force it) reports `working`, `blocked` (an approval or question is waiting), `error`, `done` and `idle` with OSC 7501, with `msg=` (what it is doing or waiting on), `model=` and `tokens=`, and one record per live child agent carrying `id=` and `title=`. Values are percent-encoded for `%`, `:`, `=`, `;` and control bytes. Both write to the terminal device and are wrapped for tmux.
+`environment.busyIndicator` (off by default) sends OSC 9;4 progress while a turn runs, shows it paused while an approval or question waits, and clears it when the turn ends. It is sent only to terminals known to draw it: Ghostty, iTerm2, Rex, Windows Terminal, WezTerm builds after 20240203, and tmux, which passes it on when the outer terminal supports it. Kitty is left out because versions before 0.38 show every update as a popup. `environment.programStatus` (`auto` by default: on inside a terminal that reads it, detected from `REX_BLOCK` or `OSC7577_TOKEN`; `on` and `off` force it) reports `working`, `blocked` (an approval or question is waiting), `error`, `done` and `idle` with OSC 7501, with `msg=` (what it is doing or waiting on), `model=` and `tokens=`, and one record per live child agent carrying `id=` and `title=`. `msg=` and `title=` are base64 of the text without control characters; other values are percent-encoded for `%`, `:`, `=`, `;` and control bytes. Both write to the terminal device, also inside tmux, without the passthrough wrapper.
 
 When the terminal gives the process an `OSC7577_TOKEN`, the client takes it out of its environment at start, so the runtime, git and the agent's commands never see it (only `/restart` hands it to the new client). Once the open session has a message of yours (not for a private session) the client sends a signed OSC 7577 resume record (revision 0.6): `pid`, `time`, the command `sypi --resume=<id>` as `argv`, the working folder as `cwd` (both base64) and `mac`, the SHA-256 of the record and the token. The token itself is never written to the terminal. A signed `clear=1` record is sent when you quit; if the client crashes the record stays, so the terminal can offer to bring the session back. A working folder that holds control characters, or a record over 2,048 bytes, sends the clear instead.

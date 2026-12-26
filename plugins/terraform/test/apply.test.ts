@@ -84,7 +84,7 @@ it("a plan older than planMaxAgeMinutes is refused", async () => {
   expect((await on.call("tf.apply", { digest })).status).toBe("ok");
 });
 
-it("a protected workspace needs allowProtected, protectedApply never refuses even that, allow needs nothing", async () => {
+it("a protected workspace asks the user, protectedApply never refuses without asking, allow needs nothing", async () => {
   const box = project({ "infra/.terraform/environment": "production\n" });
   const on = app(box);
   const plan = await on.call("tf.plan");
@@ -92,17 +92,20 @@ it("a protected workspace needs allowProtected, protectedApply never refuses eve
   const { digest } = plan;
   const refused = await on.call("tf.apply", { digest });
   expect(refused.refused).toBe(true);
-  expect(refused.text).toContain("allowProtected: true");
-  expect(refused.text).toContain("workspace production");
+  expect(refused.text).toContain("did not confirm");
+  expect(on.asks[0]).toContain("production");
   expect(box.applies()).toEqual([]);
 
   const never = app(box, { protectedApply: "never" });
-  expect((await never.call("tf.apply", { digest, allowProtected: true })).text).toContain(
-    'protectedApply is "never"',
-  );
+  never.answer.yes = true;
+  expect((await never.call("tf.apply", { digest })).text).toContain('protectedApply is "never"');
   expect(box.applies()).toEqual([]);
 
-  const allowed = await on.call("tf.apply", { digest, allowProtected: true });
+  expect(never.asks).toEqual([]);
+  // A flag from the model cannot stand in for the user's answer.
+  expect((await on.call("tf.apply", { digest, allowProtected: true })).refused).toBe(true);
+  on.answer.yes = true;
+  const allowed = await on.call("tf.apply", { digest });
   expect(allowed).toMatchObject({ status: "ok", protected: true, workspace: "production" });
   expect(box.applies()[0]).toMatch(/^ws=production\|/u);
 });

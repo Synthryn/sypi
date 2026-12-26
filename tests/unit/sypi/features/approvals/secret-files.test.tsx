@@ -19,6 +19,9 @@ async function frameFor(
   const t = await mount(settings);
   try {
     await t.ask("a1", ask(path));
+    // A masked change is opened in full before it can be allowed; the button gives its row back.
+    const shut = t.view.queryByText("Show all");
+    if (shut !== null) await t.view.user.press(shut);
     return t.view.frame();
   } finally {
     await t.view.unmount();

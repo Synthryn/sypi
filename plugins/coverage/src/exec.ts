@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Configuration } from "./config.ts";
 
@@ -15,13 +15,21 @@ const DEFAULT_PATH = [
   "/usr/sbin",
 ];
 
-const searchPath = (config: Configuration, root: string): string[] =>
-  [
-    join(root, "node_modules/.bin"),
-    ...config.path,
-    ...(process.env["PATH"] ?? "").split(delimiter),
-    ...DEFAULT_PATH,
-  ].filter(Boolean);
+/** Not the project's own programs: a relative entry, or a `node_modules` folder inside the workspace. */
+const outsideProject = (dir: string, root: string): boolean => {
+  if (!isAbsolute(dir)) return false;
+  const inner = relative(root, dir);
+  return inner.startsWith(`..${sep}`) || !inner.split(sep).includes("node_modules");
+};
+
+// The plugin cannot ask whether the workspace is trusted, so nothing is taken from it unasked;
+// only the person's own `path` setting and a `command` written as a path reach into it.
+const searchPath = (config: Configuration, root: string): string[] => [
+  ...config.path,
+  ...[...(process.env["PATH"] ?? "").split(delimiter), ...DEFAULT_PATH].filter((dir) =>
+    outsideProject(dir, root),
+  ),
+];
 
 /** The fixed environment of a program the plugin starts: no credentials unless `passEnv` names them. */
 export function programEnv(config: Configuration, root: string): NodeJS.ProcessEnv {

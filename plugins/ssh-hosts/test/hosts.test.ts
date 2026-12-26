@@ -1,7 +1,8 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { allHosts, approvalKey, configHosts, isApproved, parseAdded } from "../src/hosts.ts";
+import { allHosts, configHosts, isApproved, parseAdded } from "../src/hosts.ts";
+import { resolveHost, scpArgs, sshArgs } from "../src/ssh.ts";
 import { applySetting, emptyState, parseState } from "../src/state.ts";
 import { scratch, settings } from "./helpers.ts";
 
@@ -124,18 +125,33 @@ describe("added hosts", () => {
 });
 
 describe("approval", () => {
-  it("is bound to the target, so a re-pointed host must be approved again", () => {
-    writeFileSync(join(root, "approval"), "Host box\n  HostName one.example.com\n");
+  // Real `ssh -G`: the point is that the approval follows what ssh itself would do.
+  it.each([
+    ["Host box\n  HostName one.example.com\n", "HostName two.example.com", undefined],
+    ["Host box\n  HostName one.example.com\n  ProxyJump jump\n", "ProxyJump other", "via jump"],
+    [
+      "Host box\n  HostName one.example.com\nMatch host one.example.com\n  ProxyCommand nc %h %p\n",
+      "ProxyCommand evil %h",
+      "proxy command: nc %h %p",
+    ],
+  ])("asks again when what ssh resolves changes: %j", async (config, changed, proxy) => {
+    const path = join(root, "approval");
     const state = emptyState();
-    state.settings = settings({ configPath: join(root, "approval") });
-    const [before] = allHosts(state);
-    if (!before) throw new Error("host missing");
+    state.settings = settings({ configPath: path, sshPath: "/usr/bin/ssh" });
+    const resolve = async () => {
+      const [host] = allHosts(state);
+      if (!host) throw new Error("host missing");
+      return resolveHost(host, state.settings);
+    };
+    writeFileSync(path, config);
+    const before = await resolve();
+    expect(before.proxy).toBe(proxy);
     expect(isApproved(state, before)).toBe(false);
-    state.approved["box"] = { at: 1, target: approvalKey(before) };
-    expect(isApproved(state, before)).toBe(true);
-    writeFileSync(join(root, "approval"), "Host box\n  HostName two.example.com\n");
-    const [after] = allHosts(state);
-    expect(after && isApproved(state, after)).toBe(false);
+    state.approved["box"] = { at: 1, target: before.approval ?? "" };
+    expect(isApproved(state, await resolve())).toBe(true);
+    const key = changed.split(" ")[0] as string;
+    writeFileSync(path, config.replace(new RegExp(`${key} .*`, "u"), changed));
+    expect(isApproved(state, await resolve())).toBe(false);
   });
 });
 
@@ -168,5 +184,53 @@ describe("settings and stored state", () => {
     expect(Object.keys(state.approved)).toEqual(["ok"]);
     expect(state.settings).toMatchObject({ connectTimeout: 10, sshPath: "ssh", maxOutput: 2000 });
     expect(state.recent).toEqual([]);
+  });
+});
+
+describe("approval of what runs on this machine", () => {
+  const box = "Host box\n  HostName one.example.com\n";
+  it.each([
+    ["KnownHostsCommand", `${box}  KnownHostsCommand /bin/true\n`, "/bin/false"],
+    ["PKCS11Provider", `${box}  PKCS11Provider /tmp/a.so\n`, "/tmp/b.so"],
+    ["Match exec", `${box}Match exec "test 1 = 2"\n  User zed\n`, '"test 1 = 3"'],
+    [
+      "LocalCommand",
+      `${box}  ProxyJump j\nHost j\n  PermitLocalCommand yes\n  LocalCommand /bin/true\n`,
+      "/bin/false",
+    ],
+  ])("asks again when %s changes", async (_key, config, next) => {
+    const path = join(root, "local-programs");
+    const state = emptyState();
+    state.settings = settings({ configPath: path, sshPath: "/usr/bin/ssh" });
+    const approve = async () => {
+      const host = allHosts(state).find((one) => one.alias === "box");
+      if (!host) throw new Error("host missing");
+      return (await resolveHost(host, state.settings)).approval;
+    };
+    writeFileSync(path, config);
+    const before = await approve();
+    expect(await approve()).toBe(before);
+    writeFileSync(
+      path,
+      config.replace(/(\/bin\/true|\/tmp\/a\.so|"test 1 = 2")(?!.*(\/bin\/true))/su, next),
+    );
+    expect(await approve()).not.toBe(before);
+  });
+});
+
+describe("LocalCommand", () => {
+  it("is turned off on every start", () => {
+    const host = {
+      alias: "box",
+      source: "config",
+      destination: "box",
+      port: null,
+      target: "box",
+    } as const;
+    for (const args of [
+      sshArgs(host, settings(), "true"),
+      scpArgs(host, settings(), "upload", "a", "b"),
+    ])
+      expect(args.join(" ")).toContain("-o PermitLocalCommand=no");
   });
 });

@@ -39,12 +39,18 @@ function matched(script: string): string[] {
     },
   };
   setCommandSafety({ splitAnd: true });
-  const claim = rememberedGrant(consent as never, {} as never, { profileId: "p" }, bin, {
-    executable: "/bin/sh",
-    argv: ["-c", script],
-    cwd: bin,
-    environment: { PATH: bin },
-  });
+  const claim = rememberedGrant(
+    consent as never,
+    { grants: [] } as never,
+    { profileId: "p" },
+    bin,
+    {
+      executable: "/bin/sh",
+      argv: ["-c", script],
+      cwd: bin,
+      environment: { PATH: bin },
+    },
+  );
   return claim === undefined ? [] : asked;
 }
 
@@ -79,7 +85,7 @@ it("does not let a grant for one program cover a workspace file the shell would 
   };
   setCommandSafety({ splitAnd: true });
   const claim = (path = [links, bin].join(":")) =>
-    rememberedGrant(consent as never, {} as never, { profileId: "p" }, workspace, {
+    rememberedGrant(consent as never, { grants: [] } as never, { profileId: "p" }, workspace, {
       executable: "/bin/sh",
       argv: ["-c", "build one && build two"],
       cwd: workspace,

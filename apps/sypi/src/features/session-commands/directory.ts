@@ -20,3 +20,11 @@ export function resolveDirectory(input: string, base: string): Directory {
     return { ok: false, reason: `${absolute} does not exist` };
   }
 }
+
+/** The physical paths of the `inputs` that are directories; adding the others is refused later. */
+export function existingDirectories(inputs: readonly string[], base: string): string[] {
+  return inputs.flatMap((input) => {
+    const found = resolveDirectory(input, base);
+    return found.ok ? [found.path] : [];
+  });
+}

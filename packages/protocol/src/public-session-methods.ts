@@ -64,6 +64,7 @@ export const methods = {
     }>,
     result: object({ snapshot: contributionSnapshot, viewBindings: array(binding) }),
   },
+  // Not served: no runtime answers this yet. A window speaks the private protocol instead.
   "client.handshake": { params: handshake, result: handshakeResult },
   "plugin.handshake": { params: handshake, result: handshakeResult },
   "client.session.open": {

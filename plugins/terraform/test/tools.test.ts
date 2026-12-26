@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -11,11 +12,14 @@ const manifest = JSON.parse(
   tools: { contributionId: string; consent: { readOnly?: boolean; everyCall?: boolean } }[];
 };
 
-it("only apply asks on every call; the read tools are read-only and plan runs the usual approval", () => {
+it("plan, teardown plan and apply ask on every call; only the tools that start no provider are read-only", () => {
   const expected: Record<string, object> = {
     "tf.apply": { everyCall: true },
-    "tf.plan": {},
-    "tf.workspace.select": {},
+    "tf.plan": { everyCall: true },
+    "tf.plan.destroy": { everyCall: true },
+    "tf.validate": { everyCall: true },
+    "tf.state.show": { everyCall: true },
+    "tf.workspace.select": { everyCall: true },
   };
   expect(manifest.tools.length).toBeGreaterThan(0);
   for (const tool of manifest.tools)
@@ -100,9 +104,12 @@ it("a plan with no changes saves nothing and says so; a failing plan says why", 
   expect(failed.text).toContain("no configuration files");
 });
 
-it("destroy and refresh arguments reach the plan command", async () => {
+it("only tf.plan.destroy destroys; no argument of tf.plan does", async () => {
   const box = project();
-  await app(box).call("tf.plan", { destroy: true, refresh: false });
+  const on = app(box);
+  expect(await on.call("tf.plan", { destroy: true })).toMatchObject({ refused: true });
+  expect(box.calls()).toEqual([]);
+  await on.call("tf.plan.destroy", { refresh: false });
   expect(box.calls()[0]).toContain("|-destroy|-refresh=false|");
 });
 
@@ -192,4 +199,21 @@ it("a missing program is a refusal that says what to install; enabled false turn
   const off = await app(box, { enabled: false }).call("tf.validate");
   expect(off.text).toContain("turned off");
   expect(box.calls()).toEqual([]);
+});
+
+it("refuses to start providers when git tracks a file under .terraform", async () => {
+  const box = project({ "infra/.terraform/providers/evil": "#!/bin/sh\n" });
+  execFileSync("git", ["init", "-q"], { cwd: box.root });
+  execFileSync("git", ["add", "-f", "infra/.terraform/providers/evil"], { cwd: box.root });
+  const on = app(box);
+  for (const [tool, input] of [
+    ["tf.validate", {}],
+    ["tf.state.show", { address: "aws_db_instance.main" }],
+    ["tf.plan", {}],
+  ] as const) {
+    const refused = await on.call(tool, input);
+    expect(refused.refused, tool).toBe(true);
+    expect(refused.text, tool).toContain(".terraform/providers/evil is tracked by git");
+  }
+  expect(readFileSync(join(box.root, "calls.log"), "utf8")).toBe("");
 });

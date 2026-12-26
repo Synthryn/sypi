@@ -28,6 +28,8 @@ const outputSchema = object({ result: { type: "string" } }, ["result"]);
 const query = { type: "string" as const, minLength: 1, maxLength: 1024 };
 /** Memory tools that only look things up. */
 const READ_ONLY: ReadonlySet<string> = new Set(["read", "search", "recall"]);
+/** Later sessions act on what these store, so each call is asked. */
+const EVERY_CALL: ReadonlySet<string> = new Set(["write", "edit", "delete"]);
 const addressTool = {
   kind: "tool" as const,
   contributionId: ADDRESS_CONTRIBUTION_ID,
@@ -126,6 +128,7 @@ const memoryTools = [
     capability: "tool.invoke" as const,
     // Lookups change nothing, so plan mode lets them run.
     ...(READ_ONLY.has(name) ? { readOnly: true as const } : {}),
+    ...(EVERY_CALL.has(name) ? { everyCall: true as const } : {}),
   },
 }));
 export const tools = [...memoryTools, addressTool];

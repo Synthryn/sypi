@@ -17,7 +17,10 @@ export interface Settings {
   readonly mapping: Readonly<Record<string, readonly string[]>>;
   /** Pick a formatter from the project's own configuration when no mapping glob matches. */
   readonly detect: boolean;
-  /** Prefer a formatter installed in the project (`node_modules/.bin`) over the one on PATH. */
+  /**
+   * Trust the project: prefer a formatter installed in it (`node_modules/.bin`) over the one on PATH,
+   * and follow a configuration that can run code.
+   */
   readonly preferLocal: boolean;
   /** Files never formatted, in the same glob form as `mapping`. */
   readonly ignore: readonly string[];
@@ -38,7 +41,8 @@ export const DEFAULTS: Settings = {
   events: FILE_EVENTS,
   mapping: {},
   detect: true,
-  preferLocal: true,
+  // Off until the person says so: a project's own programs are its code.
+  preferLocal: false,
   ignore: [
     "**/node_modules/**",
     ".git/**",

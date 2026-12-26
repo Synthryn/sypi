@@ -8,7 +8,7 @@ import type { RuntimeControl } from "../../runtime/control.ts";
 export interface PrivateSessions {
   /** The control, with every session it starts while private remembered. */
   track(control: RuntimeControl): RuntimeControl;
-  /** Erases the remembered sessions if still private; a failure comes back as text for the person. */
+  /** Erases the remembered sessions if still private; returns the line to print on exit. */
   erase(control: RuntimeControl): Promise<string | undefined>;
 }
 
@@ -20,9 +20,10 @@ export function privateSessions(isPrivate: () => boolean): PrivateSessions {
   };
   return {
     track(control) {
-      const { newSession, fork, handoff } = control;
       return new Proxy(control, {
         get(target, key) {
+          // Read now, not when wrapping: before the runtime attaches, the stand-in has none of these.
+          const { newSession, fork, handoff } = target;
           if (key === "newSession" && newSession !== undefined)
             return async (...args: Parameters<typeof newSession>) =>
               note(await newSession(...args));
@@ -56,7 +57,7 @@ export function privateSessions(isPrivate: () => boolean): PrivateSessions {
         const result = await remove({ id });
         if (!result.ok) kept ??= `private session kept: ${result.reason}`;
       }
-      return kept;
+      return kept ?? "private session erased: nothing from it was recorded";
     },
   };
 }

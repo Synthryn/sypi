@@ -28,7 +28,6 @@ export function cleanName(raw: string): string {
 export interface Request {
   readonly action: Action;
   readonly name: string;
-  readonly confirmProduction: boolean;
 }
 
 export function parseApply(args: Args): Request {
@@ -38,16 +37,10 @@ export function parseApply(args: Args): Request {
   const name = args["name"];
   if (name !== undefined && (typeof name !== "string" || name.length > 64 || name.includes("\0")))
     throw new Refusal("Invalid name");
-  const confirm = args["confirmProduction"];
-  if (confirm !== undefined && typeof confirm !== "boolean")
-    throw new Refusal("confirmProduction must be true or false");
   if (action === "create" && (name === undefined || name.trim() === ""))
     throw new Refusal("create needs a name");
-  return { action: action as Action, name: name ?? "", confirmProduction: confirm === true };
+  return { action: action as Action, name: name ?? "" };
 }
-
-const PROD_HELP =
-  "Add confirmProduction (or /migrate <action> --confirm-production) to run it anyway.";
 
 export function plan(scan: Scan, request: Request, config: Configuration, root: string): Command {
   const { kind, det } = scan;
@@ -57,10 +50,6 @@ export function plan(scan: Scan, request: Request, config: Configuration, root: 
   let args: string[] | string;
   if (request.action === "create") args = kind.create(det, cleanName(request.name));
   else {
-    if (scan.production !== "" && !request.confirmProduction)
-      throw new Refusal(
-        `Refused: the database looks like production (${scan.production}). ${PROD_HELP}`,
-      );
     if (request.action === "apply" && scan.known && pending === 0)
       throw new Refusal("Nothing is pending: every migration is applied.");
     if (request.action === "rollback" && scan.known && applied === 0)

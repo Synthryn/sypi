@@ -11,10 +11,12 @@ import {
   forMultiplexer,
   PROGRESS_ACTIVE,
   PROGRESS_CLEAR,
+  PROGRESS_PAUSED,
   STATUS_CLEAR,
   resumeClear,
   resumeRecord,
   statusRecord,
+  supportsProgress,
   supportsStatusProtocol,
   ttyWriter,
   type RunState,
@@ -89,7 +91,7 @@ function runMessage(state: ClientState, run: { state: RunState }): string | unde
 
 /**
  * Mirrors the run onto the terminal while the settings ask: the busy indicator (OSC 9;4, kept
- * alive while a turn runs, off by default), the OSC 7501 program status (on by default inside a
+ * alive while a turn runs, paused while it waits on the person, off by default), the OSC 7501 program status (on by default inside a
  * terminal that reads it; with the message, model, tokens and one record per live child agent)
  * and, when the host gave an `OSC7577_TOKEN`, the signed OSC 7577 resume record of the open session.
  * Turning one off clears what it left behind; the resume record is left for a crash and cleared
@@ -98,8 +100,10 @@ function runMessage(state: ClientState, run: { state: RunState }): string | unde
 export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
   const env = deps.env ?? process.env;
   const token = deps.token ?? resumeToken();
-  const send = (sequence: string) => deps.write(forMultiplexer(sequence, env));
-  let busy = false;
+  // tmux reads progress and status itself and passes them on; only the resume record needs wrapping.
+  const send = deps.write;
+  const sendWrapped = (sequence: string) => deps.write(forMultiplexer(sequence, env));
+  let progress: string | undefined;
   let beat: ReturnType<typeof setInterval> | undefined;
   let reported: string | undefined;
   let children = new Map<string, string>();
@@ -108,14 +112,14 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
   let tokensFor: string | undefined;
   let stopped = false;
 
-  const setBusy = (next: boolean) => {
-    if (next === busy) return;
-    busy = next;
+  const setProgress = (next: string | undefined) => {
+    if (next === progress) return;
+    progress = next;
     clearInterval(beat);
     beat = undefined;
-    send(next ? PROGRESS_ACTIVE : PROGRESS_CLEAR);
-    if (next) {
-      beat = setInterval(() => send(PROGRESS_ACTIVE), HEARTBEAT_MS);
+    send(next ?? PROGRESS_CLEAR);
+    if (next !== undefined) {
+      beat = setInterval(() => send(next), HEARTBEAT_MS);
       beat.unref();
     }
   };
@@ -146,14 +150,21 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
     const next = keep ? id : undefined;
     if (next === resumed) return;
     resumed = next;
-    if (next !== undefined) send(resumeRecord(token, next, deps.cwd ?? process.cwd()));
-    else send(resumeClear(token));
+    if (next !== undefined) sendWrapped(resumeRecord(token, next, deps.cwd ?? process.cwd()));
+    else sendWrapped(resumeClear(token));
   };
   const apply = () => {
     const { busyIndicator, programStatus } = deps.config.get().environment;
     const state = deps.client.get();
     const run = runState(state);
-    setBusy(busyIndicator && (run.state === "working" || run.state === "blocked"));
+    const bar = {
+      working: PROGRESS_ACTIVE,
+      blocked: PROGRESS_PAUSED,
+      idle: undefined,
+      done: undefined,
+      error: undefined,
+    };
+    setProgress(busyIndicator && supportsProgress(env) ? bar[run.state] : undefined);
     sendResume();
     const on =
       programStatus === "on" || (programStatus === "auto" && supportsStatusProtocol(env, token));
@@ -200,7 +211,7 @@ export function watchTerminalStatus(deps: TerminalStatusDeps): () => void {
   return () => {
     stopped = true;
     for (const stop of stops) stop();
-    setBusy(false);
+    setProgress(undefined);
     for (const id of children.keys()) send(childClear(id));
     if (reported !== undefined) send(STATUS_CLEAR);
   };

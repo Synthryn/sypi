@@ -33,6 +33,8 @@ export interface GcReport {
   readonly sessions:
     | { readonly eligible: readonly string[]; readonly archived: number }
     | undefined;
+  /** Sessions past the age limit. Absent: there is no limit. */
+  readonly expired?: { readonly eligible: number; readonly deleted: number };
 }
 
 /** The days an original is kept: the setting when set, else the retention saved from the original output view. */
@@ -79,18 +81,21 @@ async function originals(input: GcInput, journal: PrivateJournal) {
   return { eligible, removed, unreadable };
 }
 
-async function coldSessions(
+/** Unpinned, finished sessions of one library view that have not moved for `days`. */
+async function untouched(
   input: GcInput,
   journal: PrivateJournal,
   scope: ReturnType<typeof historyScope>,
+  view: "active" | "archived",
+  days: number,
 ): Promise<SessionCatalogRow[]> {
-  const cutoff = input.now - input.storage.coldArchiveAfterDays * ORIGINAL_DAY_MS;
+  const cutoff = input.now - days * ORIGINAL_DAY_MS;
   const cold: SessionCatalogRow[] = [];
   let cursor: string | undefined;
   do {
     const page = await journal.pageSessionCatalog(
       { ...scope, clientId: null },
-      { ...DEFAULT_SESSION_CATALOG_QUERY, view: "active" },
+      { ...DEFAULT_SESSION_CATALOG_QUERY, view },
       cursor,
     );
     for (const row of page.sessions) {
@@ -104,12 +109,30 @@ async function coldSessions(
   return cold;
 }
 
-/** Plans, and with `apply` carries out, the storage cleanup. Nothing is deleted without `apply`. */
-export async function runGc(input: GcInput, journal: PrivateJournal): Promise<GcReport> {
-  const scope = historyScope(input.stateDirectory);
-  const blobs = input.storage.blobs ? await originals(input, journal) : undefined;
-  if (!input.storage.archive) return { originals: blobs, sessions: undefined };
-  const cold = await coldSessions(input, journal, scope);
+async function expire(
+  input: GcInput,
+  journal: PrivateJournal,
+  scope: ReturnType<typeof historyScope>,
+): Promise<NonNullable<GcReport["expired"]>> {
+  const days = input.storage.deleteSessionsAfterDays;
+  const old = [
+    ...(await untouched(input, journal, scope, "active", days)),
+    ...(await untouched(input, journal, scope, "archived", days)),
+  ];
+  let deleted = 0;
+  if (input.apply)
+    for (const row of old)
+      if ((await journal.deleteSession(row.identity)).status === "deleted") deleted++;
+  return { eligible: old.length, deleted };
+}
+
+async function archiveCold(
+  input: GcInput,
+  journal: PrivateJournal,
+  scope: ReturnType<typeof historyScope>,
+): Promise<NonNullable<GcReport["sessions"]>> {
+  const days = input.storage.coldArchiveAfterDays;
+  const cold = await untouched(input, journal, scope, "active", days);
   let archived = 0;
   if (input.apply) {
     for (const row of cold) {
@@ -126,8 +149,16 @@ export async function runGc(input: GcInput, journal: PrivateJournal): Promise<Gc
       if (result.status === "updated") archived++;
     }
   }
-  return {
-    originals: blobs,
-    sessions: { eligible: cold.map((row) => row.identity.sessionId), archived },
-  };
+  return { eligible: cold.map((row) => row.identity.sessionId), archived };
+}
+
+/** Plans, and with `apply` carries out, the storage cleanup. Nothing is deleted without `apply`. */
+export async function runGc(input: GcInput, journal: PrivateJournal): Promise<GcReport> {
+  const scope = historyScope(input.stateDirectory);
+  const blobs = input.storage.blobs ? await originals(input, journal) : undefined;
+  // Before archiving, so what is deleted is not archived first.
+  const expired =
+    input.storage.deleteSessionsAfterDays > 0 ? await expire(input, journal, scope) : undefined;
+  const sessions = input.storage.archive ? await archiveCold(input, journal, scope) : undefined;
+  return { originals: blobs, sessions, ...(expired && { expired }) };
 }

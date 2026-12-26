@@ -3,7 +3,7 @@
 The plugin finds the migration
 tool a project uses from its files, shows the migrations in the order they run with their applied or pending
 state and the SQL (or code) of each, and creates, applies or rolls back migrations with the project's own tool,
-after you approve it. A production-looking database is refused unless you confirm.
+after you approve it. Before it changes a production-looking database it also asks you, naming the host.
 
 ## Install
 
@@ -16,12 +16,12 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 
 ## What it adds
 
-| Surface                                                          | What it does                                                                                                                                                                                                                                                                                                                   |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/migrate`                                                       | A panel: chips for the tool and the applied / pending counts, a table of the migrations (newest page first), a choice of the migration whose text is drawn as a code block (both files for up/down tools), a name field with **Create migration**, **Apply pending** and **Roll back one**, **Older** / **Newer**, **Rescan**. |
-| `/migrate apply\|rollback\|create <name> [--confirm-production]` | Hands the run to `migrations.apply` as a run of its own (no model turn): the tool's approval prompt, guard, limits and Jobs-tray entry apply.                                                                                                                                                                                  |
-| `migrations.status` (read-only)                                  | A table of `migration` and `status` (applied, pending, failed, unknown), counts, notes. `refresh` scans again.                                                                                                                                                                                                                 |
-| `migrations.apply`                                               | `action`: `apply` runs the pending migrations, `rollback` undoes the newest applied one, `create` writes a new migration called `name`. Waits up to `waitSeconds`, then keeps running as a background job.                                                                                                                     |
+| Surface                                   | What it does                                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/migrate`                                | A panel: chips for the tool and the applied / pending counts, a table of the migrations (newest page first), a choice of the migration whose text is drawn as a code block (both files for up/down tools), a name field with **Create migration**, **Apply pending** and **Roll back one**, **Older** / **Newer**, **Rescan**. |
+| `/migrate apply\|rollback\|create <name>` | Hands the run to `migrations.apply` as a run of its own (no model turn): the tool's approval prompt, guard, limits and Jobs-tray entry apply.                                                                                                                                                                                  |
+| `migrations.status`                       | A table of `migration` and `status` (applied, pending, failed, unknown), counts, notes. `refresh` scans again.                                                                                                                                                                                                                 |
+| `migrations.apply`                        | `action`: `apply` runs the pending migrations, `rollback` undoes the newest applied one, `create` writes a new migration called `name`. Waits up to `waitSeconds`, then keeps running as a background job.                                                                                                                     |
 
 The panel's buttons do not run anything: they put `/migrate apply`, `/migrate rollback` or `/migrate create <name>`
 in the message box, so every change goes through the approval prompt.
@@ -55,16 +55,16 @@ Drizzle Kit has no status command, so its migrations are listed without a state.
 
 The database address is read from the workspace's env files (`envFiles`, default `.env.local` then `.env`) under the
 variable `urlVariable` (default `DATABASE_URL`); it is passed to the tool, and the commands get no other inherited
-environment. When `guard` is `refuse` (default), **apply and rollback are refused** if the address looks like
-production unless the call carries `confirmProduction` (`/migrate apply --confirm-production`; the approval prompt shows
-it). It looks like production when it contains one of `productionPatterns` (`prod`, `prd`, `live`) or, with
+environment. When `guard` is `refuse` (default), **apply and rollback ask you first** if the address looks like
+production, naming the host; declining, or a session that cannot show the question, refuses the run. It looks like
+production when it matches one of `productionPatterns` (by default `prod`, `prd` or `live` anywhere) or, with
 `remoteIsProduction`, when its host is not this machine (`localhost`, loopback, `*.local`, `host.docker.internal`, a bare
 service name such as `db`). Creating a migration is not guarded. No address found means no guard; the status note says
 so. The address and its password are never shown: tool output and notes have them replaced by `[redacted]`.
 
 ## Consent
 
-`migrations.status` and the panel only read (the status command may connect to the database). `migrations.apply` changes
+`migrations.status` asks on every call, because the status command runs the project's own code and connects to the database; the panel runs the same command for you. `migrations.apply` changes
 the database or the project, so the host asks for each call until you grant it for the session; `/migrate apply` reaches
 it the same way. Only one migration command runs at a time.
 
@@ -89,7 +89,7 @@ Settings > Plugins tab > Package settings > Database migrations settings; every 
 | `path`                                         | `[]`                                             | Absolute folders searched for programs first.                            |
 | `guard`                                        | `refuse`                                         | `refuse` or `off`.                                                       |
 | `urlVariable` / `envFiles`                     | `DATABASE_URL` / `.env.local`, `.env`            | The variable and the files it is read from.                              |
-| `productionPatterns`                           | `prod`, `prd`, `live`                            | Pieces of the address that make it production.                           |
+| `productionPatterns`                           | `prod(uction)?`, `prd`, `live`                   | Regular expressions on the address that make it production.              |
 | `remoteIsProduction`                           | `true`                                           | A host other than this machine counts as production.                     |
 | `timeoutSeconds` / `cacheSeconds`              | 60 / 30                                          | Status command time limit; how long a scan is reused.                    |
 | `waitSeconds` / `runTimeoutSeconds`            | 60 / 600                                         | How long a call waits for a run; how long a run may take.                |

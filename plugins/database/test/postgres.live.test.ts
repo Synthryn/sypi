@@ -69,7 +69,7 @@ const start = (settings: Record<string, unknown> = {}, connection: Record<string
     psql: programs.psql,
     connections: [
       {
-        id: "live",
+        id: "local",
         kind: "postgres",
         host: dir,
         port: PORT,
@@ -160,7 +160,14 @@ describe.skipIf(!installed)("a real Postgres", () => {
     const engine = engineOf(dir, {
       psql: programs.psql,
       connections: [
-        { id: "live", kind: "postgres", host: dir, port: PORT, user: "sypi", database: "postgres" },
+        {
+          id: "local",
+          kind: "postgres",
+          host: dir,
+          port: PORT,
+          user: "sypi",
+          database: "postgres",
+        },
       ],
     });
     const window = { offset: 0, limit: 10, signal: undefined };

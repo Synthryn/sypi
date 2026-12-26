@@ -1,3 +1,4 @@
+import { showHidden } from "../../redaction/hidden-text.ts";
 import { parseCatalogEntry, type CatalogEntry } from "../catalog.ts";
 import { validatePublicHttpsUrl } from "./safe-fetch.ts";
 
@@ -31,22 +32,12 @@ const HOSTED_INDEX_LIMITS = Object.freeze({
   descriptionLength: 512,
 });
 
-const BLOCKED_RANGES: readonly (readonly [number, number])[] = [
-  [0x00, 0x1f],
-  [0x7f, 0x9f],
-  [0xad, 0xad],
-  [0x200b, 0x200f],
-  [0x2028, 0x202e],
-  [0x2060, 0x2069],
-  [0xfeff, 0xfeff],
-];
-/** Remove terminal/bidi/zero-width controls so publisher text cannot spoof or drive the TUI. */
+/** Write hidden characters out so publisher text cannot spoof or drive the TUI. */
 export function sanitizeDescription(value: string): string {
-  const visible = Array.from(value.normalize("NFKC"), (character) => {
-    const code = character.codePointAt(0) ?? 0;
-    return BLOCKED_RANGES.some(([low, high]) => code >= low && code <= high) ? " " : character;
-  }).join("");
-  return visible.replace(/\s+/gu, " ").trim().slice(0, HOSTED_INDEX_LIMITS.descriptionLength);
+  return showHidden(value.normalize("NFKC"), "\t\n\r")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .slice(0, HOSTED_INDEX_LIMITS.descriptionLength);
 }
 
 /** Canonical publisher origin: `https://host/segment[/…]`, no query, fragment or trailing slash. */

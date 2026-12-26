@@ -5,6 +5,8 @@ import {
   type PluginHostMethodMap,
   type PluginHostScope,
   clip,
+  confirmDialog,
+  expectDialogValue,
   toHostJson,
 } from "@synthryn/sypi/sdk/host";
 import { MAX_ROWS, type Card } from "./card.ts";
@@ -40,6 +42,8 @@ const TOOLS: Record<string, (call: Call, input: unknown) => Promise<Card>> = {
   "k8s.diff": diff,
   "k8s.apply": apply,
 };
+/** Longest a production question waits for its answer. */
+const DIALOG_MS = 120_000;
 export const USAGE =
   "Use /k8s, /k8s <pods|deployments|services|events|nodes|namespaces> or /k8s diff <manifest path>";
 
@@ -55,6 +59,7 @@ interface Session {
 }
 
 export class Consumer {
+  private readonly diffed = new Set<string>();
   private readonly host: Host;
   private readonly publisher: Publisher;
   private readonly sessions = new Map<string, Session>();
@@ -89,8 +94,19 @@ export class Consumer {
     return found;
   }
 
-  private call(config: Configuration, signal?: AbortSignal): Call {
-    return { config, workspace: this.workspace, signal, now: this.now };
+  private call(
+    config: Configuration,
+    signal?: AbortSignal,
+    confirm: Call["confirm"] = async () => false,
+  ): Call {
+    return {
+      config,
+      workspace: this.workspace,
+      signal,
+      now: this.now,
+      confirm,
+      diffed: this.diffed,
+    };
   }
 
   private async status(occurrenceId: string, scope: PluginHostScope, config: Configuration) {
@@ -157,7 +173,19 @@ export class Consumer {
     const run = TOOLS[tool];
     if (!run) throw new Error("Unknown handler");
     const config = await this.host.settings(occurrenceId, scope);
-    return toHostJson(await run(this.call(config, signal), input));
+    const confirm = async (title: string, message: string) => {
+      try {
+        const value = await this.host.effect(
+          occurrenceId,
+          confirmDialog(title, { message, confirmLabel: "Change", declineLabel: "Refuse" }),
+          DIALOG_MS,
+        );
+        return expectDialogValue(value).confirmed === true;
+      } catch {
+        return false;
+      }
+    };
+    return toHostJson(await run(this.call(config, signal, confirm), input));
   }
 
   /** The panel's view for the session's choices; a failure becomes a notice, not an exception. */

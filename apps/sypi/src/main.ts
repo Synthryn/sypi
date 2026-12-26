@@ -7,21 +7,26 @@
 // thousands of functions a few times each; measured about 10 ms off the start to the composer).
 // The young-generation cap must be on the command line (the heap exists before any code runs):
 // without it the start-up allocation burst leaves 32 MB of new space committed for the session.
-import { mkdirSync } from "node:fs";
-import { enableCompileCache } from "node:module";
 import { join } from "node:path";
 import { setFlagsFromString } from "node:v8";
 import { sypiHome } from "./config/home.ts";
+import { settleCompileCache, unsupportedNode, startCompileCache } from "./config/node-runtime.ts";
 import { takeResumeToken } from "./features/terminal-status/resume-token.ts";
 
+const unsupported = unsupportedNode(process.versions.node);
+if (unsupported !== undefined) {
+  process.stderr.write(unsupported);
+  process.exit(1);
+}
 takeResumeToken(); // before any child process (the runtime first) can inherit it
 setFlagsFromString("--no-lazy-feedback-allocation");
 setFlagsFromString("--no-memory-reducer"); // no heap-shrinking collections while idle
 process.env["NODE_ENV"] ??= "production";
 try {
   const cache = join(sypiHome(), "cache", "compile");
-  mkdirSync(cache, { recursive: true, mode: 0o700 }); // a first run creates the home: keep it private
-  enableCompileCache(cache);
+  startCompileCache(cache);
+  // Well after the first frame, which the flush would otherwise delay.
+  setTimeout(() => settleCompileCache(cache), 3_000).unref();
 } catch {
   // A read-only home only loses the speed-up.
 }

@@ -1,5 +1,12 @@
 import { MAX_ACTIVITY_TEXT, type ActivityEvent } from "../../../protocol/src/event-contract.ts";
-import { EMPTY_WINDOW, OutputWindow, decode, safe, type JobStream } from "./job-output.ts";
+import {
+  EMPTY_WINDOW,
+  OutputWindow,
+  decode,
+  safe,
+  type JobStream,
+  type RedactOutput,
+} from "./job-output.ts";
 import { compileWatch, LineWatch } from "./job-watch.ts";
 import { settleJobs } from "./job-wait.ts";
 import {
@@ -71,6 +78,8 @@ const DEFAULT_JOB_LIMITS: JobLimits = Object.freeze({
 export class JobManager {
   #limits: JobLimits;
   readonly #jobs = new Map<string, Job>();
+  /** The session's redactor, applied to everything read from a job. */
+  redact: RedactOutput | undefined;
   /**
    * Set by the service: leaves the notice for the session's agent. Returns whether it was taken (a
    * full inbox or a flood of messages refuses it).
@@ -235,6 +244,7 @@ export class JobManager {
           ...lines,
           ...(last ? [`(${this.limits.watchMaxLines} lines sent; no more will be)`] : []),
         ]),
+      this.redact,
     );
     return undefined;
   }
@@ -363,13 +373,13 @@ export class JobManager {
     const job = this.#own(sessionKey, jobId);
     if (!job) return undefined;
     const window = stream === undefined ? job.output : (job.streams[stream] ?? EMPTY_WINDOW);
-    const { from, bytes } = window.read(range.offset, range.limit);
-    const nextOffset = from + bytes.length;
+    const { from, to, bytes } = window.page(range.offset, range.limit, this.#growing(job));
+    const nextOffset = to;
     return {
       offset: from,
       nextOffset,
       end: window.written,
-      text: safe(decode(bytes, from === window.start, nextOffset === window.written)),
+      text: safe(decode(bytes, from === window.start, nextOffset === window.written), this.redact),
       done: job.status !== "running" && nextOffset === window.written,
     };
   }
@@ -427,8 +437,7 @@ export class JobManager {
     const timer = setTimeout(() => {
       if (job.delivered) return; // a `wait` reported it meanwhile
       const { exitCode, status } = job;
-      const bytes = job.output.tail(this.limits.tailBytes);
-      const tail = safe(decode(bytes, bytes.length === job.output.written, true));
+      const tail = this.#tail(job, this.limits.tailBytes);
       const sent = this.#tell(job, "ended", [
         `Background job ${job.jobId} (${job.label}) ${status === "exited" ? "finished" : status}${exitCode === null ? "" : ` with exit code ${exitCode}`}.`,
         ...(tail === "" ? [] : ["Last output:", tail]),
@@ -461,6 +470,20 @@ export class JobManager {
     this.#emitSoon(job);
   }
 
+  /** A running job that takes no input holds its unfinished line back; a prompt must show. */
+  #growing(job: Job): boolean {
+    return job.status === "running" && (job.external?.input ?? job.stdin) === undefined;
+  }
+
+  /** The last `bytes` of the output, redacted with the lines around the cut in view. */
+  #tail(job: Job, bytes: number): string {
+    const window = job.output;
+    const page = window.page(window.written - bytes, bytes, this.#growing(job));
+    const atStart = page.from === window.start;
+    const text = safe(decode(page.bytes, atStart, page.to === window.written), this.redact);
+    return text.slice(-bytes).replace(/^[\udc00-\udfff]/u, "");
+  }
+
   #own(sessionKey: string, jobId: string): Job | undefined {
     const job = this.#jobs.get(jobId);
     return job?.sessionKey === sessionKey ? job : undefined;
@@ -471,7 +494,6 @@ export class JobManager {
   }
 
   #snapshot(job: Job, tailBytes = this.limits.tailBytes): JobSnapshot {
-    const tail = job.output.tail(tailBytes);
     return Object.freeze({
       jobId: job.jobId,
       callId: job.callId,
@@ -482,7 +504,7 @@ export class JobManager {
       exitCode: job.exitCode,
       signal: job.signal,
       outputBytes: job.output.written,
-      tail: safe(decode(tail, tail.length === job.output.written, true)),
+      tail: this.#tail(job, tailBytes),
     });
   }
 

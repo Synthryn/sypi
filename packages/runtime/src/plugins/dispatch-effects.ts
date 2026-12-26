@@ -36,6 +36,7 @@ import type { NestedToolBackend } from "./nested-tools.ts";
 import type { PluginChildBackend } from "./child-service.ts";
 import type { PluginGenerationRegistry } from "./generations.ts";
 import { createDesktopBackend } from "./backends/desktop.ts";
+import { PUBLIC_WEB_DESTINATION, publicWebUrl } from "./backends/public-web.ts";
 import { createOpenBackend, createWriteBackend } from "./backends/workspace-files.ts";
 import { createSessionReadBackend } from "./session-reads.ts";
 import { createSessionCompactBackend, createSessionNameBackend } from "./session-control.ts";
@@ -102,6 +103,11 @@ export function pluginConsentPreparation(
       generation: occurrence.instance.generation,
       configRevision: occurrence.configRevision ?? occurrence.instance.configRevision,
     };
+    // Refused here, before anyone is asked, when the request could not be sent anyway.
+    const webUrl =
+      effect.kind === "network.request" && effect.destinationId === PUBLIC_WEB_DESTINATION
+        ? publicWebUrl(effect)
+        : undefined;
     const selector: PluginConsentTarget["target"]["selector"] = {
       family: "plugin",
       origin: occurrence.instance.package.origin,
@@ -121,7 +127,9 @@ export function pluginConsentPreparation(
                 : effect.kind === "url.open"
                   ? openableUrl(effect.url).origin
                   : effect.kind,
-      destinationId: effect.kind === "network.request" ? effect.destinationId : "none",
+      // Public-web consent covers one exact origin, never the class as a whole.
+      destinationId:
+        webUrl?.origin ?? (effect.kind === "network.request" ? effect.destinationId : "none"),
       revision:
         effect.kind === "tool.invoke"
           ? effect.revision
@@ -163,14 +171,16 @@ export function pluginConsentPreparation(
                 "This tool asks for approval on every call; no session or saved grant can cover it.",
             }
           : {}),
-        ...(effect.kind === "network.request" && networkDestination
-          ? {
-              networkDestination: networkDestination(
-                effect.destinationId,
-                effect.destinationRevision,
-              ),
-            }
-          : {}),
+        ...(webUrl
+          ? { networkDestination: `${webUrl.origin} (public web, GET, no credentials)` }
+          : effect.kind === "network.request" && networkDestination
+            ? {
+                networkDestination: networkDestination(
+                  effect.destinationId,
+                  effect.destinationRevision,
+                ),
+              }
+            : {}),
         target: {
           approvalId,
           binding,
@@ -178,7 +188,9 @@ export function pluginConsentPreparation(
           occurrenceId: context.occurrenceId,
           actionId: context.actionId,
           actionRevision: context.actionRevision,
-          operation: describe?.(effect, context) ?? JSON.stringify(effect),
+          operation: webUrl
+            ? `Read ${webUrl.href}\nAllowing for the session or always covers every address on ${webUrl.origin}; the whole address is sent to that site.`
+            : (describe?.(effect, context) ?? JSON.stringify(effect)),
           selector,
         },
       };

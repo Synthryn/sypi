@@ -85,11 +85,14 @@ function unfinishedWork(database: DatabaseSync, key: SessionKey): string | undef
  * - package permission receipts, which have no journal approval: they name a package, capability
  *   and target, never command arguments;
  * - MCP server launch and MCP context records, journaled under ids that name no chat;
- * - stored originals, usage receipts, other sessions and profiles.
+ * - usage receipts, other sessions and profiles.
+ *
+ * `erased` collects the sessions removed, whose files the caller then deletes.
  */
 export function purgeSession(
   database: DatabaseSync,
   identity: EventHistoryIdentity,
+  erased: EventHistoryIdentity[] = [],
 ): SessionDeleteResult {
   const key: SessionKey = [identity.runtimeId, identity.historyId, identity.sessionId];
   const shellHistory = shellHistoryId(identity.sessionId);
@@ -110,7 +113,10 @@ export function purgeSession(
   // block on those.
   if (others.some((other) => unrecordedEffect(database, other)))
     return { status: "refused", reason: "an action in it has no recorded result yet" };
-  for (const owned of [key, ...others]) eraseRows(database, owned);
+  for (const owned of [key, ...others]) {
+    eraseRows(database, owned);
+    erased.push({ runtimeId: owned[0], historyId: owned[1], sessionId: owned[2] });
+  }
   run(
     database,
     "DELETE FROM journal_meta WHERE key IN (?, ?)",

@@ -1,7 +1,7 @@
 import type { Configuration } from "./config.ts";
 import { commandEnv, launch } from "./exec.ts";
 import type { Entry, State } from "./files.ts";
-import { databaseTarget, productionReason, type Target } from "./guard.ts";
+import { databaseTarget, judgeTarget, type Target } from "./guard.ts";
 import { Refusal } from "./jobs.ts";
 import { ALL, kindOf, URL_ARG, type Detection, type Kind, type Migration } from "./kinds.ts";
 import { clip } from "@synthryn/sypi/sdk/host";
@@ -157,7 +157,10 @@ export class Scanner {
   private async run(config: Configuration, signal?: AbortSignal): Promise<Scan> {
     const { chosen, others } = detect(this.root, config);
     const target = databaseTarget(this.root, config);
-    const reason = target && config.guard === "refuse" ? productionReason(target.url, config) : "";
+    const reason =
+      chosen && config.guard === "refuse"
+        ? judgeTarget(this.root, chosen.kind.id, chosen.det, target, config)
+        : "";
     if (!chosen)
       return {
         kind: undefined,

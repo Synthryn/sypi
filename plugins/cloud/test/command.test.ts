@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isAllowed, isRead, matches, parse, tokenize } from "../src/command.ts";
-import { configuration } from "../src/config.ts";
+import { configuration, isProduction } from "../src/config.ts";
 
 const config = configuration({});
 const read = (line: string, settings: Record<string, unknown> = {}) =>
@@ -84,26 +84,16 @@ describe("what only reads", () => {
   it.each([
     "aws ec2 terminate-instances --instance-ids i-1",
     "aws s3 rm s3://bucket/key",
-    "aws lambda invoke --function-name x out.json",
     "gcloud compute instances delete vm-1",
     "gcloud compute ssh list",
     "gcloud compute instances list-tags x",
     "az vm delete --name x",
     "az vm run-command invoke --name x",
-    "az account get-access-token",
-    "az keyvault secret show --name x",
   ])("refuses %s", (line) => {
     expect(read(line)).toBe(false);
   });
 
-  it.each([
-    "aws ce get-cost-and-usage",
-    "aws secretsmanager get-secret-value --secret-id x",
-    "aws ssm get-parameter --name x --with-decryption",
-    "aws ssm get-parameters-by-path --path /",
-    "aws s3api get-object --bucket b --key k out",
-    "aws eks get-token --cluster-name c",
-  ])("refuses %s although it reads", (line) => {
+  it.each(["aws ce get-cost-and-usage"])("refuses %s although it reads", (line) => {
     expect(read(line)).toBe(false);
   });
 
@@ -124,4 +114,43 @@ describe("what only reads", () => {
     expect(isAllowed(configuration({ allowCommands: ["aws ec2 start-*"] }), line)).toBe(true);
     expect(isAllowed(configuration({ allowCommands: ["aws ec2 stop-*"] }), line)).toBe(false);
   });
+});
+
+describe("abbreviated flags", () => {
+  it.each([
+    "aws ec2 describe-instances --prof prod",
+    "aws ec2 describe-instances --reg=eu-west-1",
+    "aws ec2 describe-instances --endpoint http://x",
+    "aws ec2 describe-instances --p x",
+    "az vm list --sub other",
+    "az vm list --subscript=other",
+    "az vm list -sother",
+  ])("refuses %s", (line) => {
+    expect(() => parse(line)).toThrow("is not accepted");
+  });
+
+  it.each([
+    "aws ec2 describe-instances --page-size 5",
+    "aws ec2 describe-instances --region-names x",
+    "az vm list --show-details",
+  ])("accepts %s", (line) => {
+    expect(() => parse(line)).not.toThrow();
+  });
+});
+
+describe("the default production pattern", () => {
+  it.each([
+    "acmeprod",
+    "myproduction",
+    "proddb",
+    "prodeu",
+    "acme-prd",
+    "acme-live",
+    "delivery",
+    "product-dev",
+    "reproduce",
+  ])("matches %s", (name) => expect(isProduction(config, name)).toBe(true));
+  it.each(["dev-proj", "staging", "sandbox"])("leaves %s alone", (name) =>
+    expect(isProduction(config, name)).toBe(false),
+  );
 });

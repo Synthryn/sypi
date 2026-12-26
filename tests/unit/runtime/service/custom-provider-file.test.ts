@@ -284,3 +284,13 @@ it("turning it off removes the providers; a missing file is simply empty; open c
   accounts.customFile.configure(false, fresh);
   expect(() => accounts.customFile.open()).toThrow(/Turn on providers.customFile/u);
 });
+
+it("never writes a key that came from an environment variable", () => {
+  write([lab]);
+  const { accounts } = box();
+  accounts.customFile.configure(true, file);
+  const { store } = accounts.auth;
+  expect(store.records()[0]?.secret).toEqual({ type: "api-key", apiKey: "lab-secret-value-1234" });
+  expect(store.values()).toContain("lab-secret-value-1234");
+  expect(readFileSync(store.path, "utf8")).not.toContain("lab-secret-value-1234");
+});

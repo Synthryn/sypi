@@ -5,7 +5,14 @@ import {
   type PluginHostMethodMap,
   oneLine,
 } from "@synthryn/sypi/sdk/host";
-import { configuration, SETUP_HINT, type Configuration, type Destination } from "./config.ts";
+import { gunzipSync } from "node:zlib";
+import {
+  configuration,
+  PUBLIC_WEB,
+  SETUP_HINT,
+  type Configuration,
+  type Destination,
+} from "./config.ts";
 import { ENGINES, RECENCIES, type EngineId, type Hit, type Recency } from "./engines/index.ts";
 import { htmlToMarkdown, markdownAlternate } from "./markdown.ts";
 import { pageOf } from "./page.ts";
@@ -48,6 +55,17 @@ interface Response {
 /** `text/*`, JSON and XML pass through as they are; HTML becomes Markdown. */
 const TEXTUAL = /^(?:text\/|application\/(?:json|xml|xhtml\+xml|[\w.+-]*\+(?:json|xml)))/iu;
 const HTML = /^(?:text\/html|application\/xhtml\+xml)/iu;
+/** Redirects followed on the public web; each is its own request, consented like the first. */
+const REDIRECTS = 5;
+
+/** The public web is https only; a fragment is never sent. */
+function secure(href: string, base?: string): string {
+  const url = new URL(href, base);
+  if (url.protocol === "http:") url.protocol = "https:";
+  if (url.protocol !== "https:") throw new Error("Only http and https URLs can be read");
+  url.hash = "";
+  return url.href;
+}
 
 function integer(
   args: Record<string, PluginHostJson>,
@@ -97,6 +115,22 @@ export class WebConsumer {
     request: { method: "GET" | "POST"; url: string; headers: Record<string, string>; body: string },
     timeoutMs = 10000,
   ): Promise<Response & { sourceUrl: string }> {
+    const open = destination.destinationId === PUBLIC_WEB.destinationId;
+    let url = open ? secure(request.url) : request.url;
+    for (let hop = 0; ; hop++) {
+      const reply = await this.exchange(occurrenceId, destination, { ...request, url }, timeoutMs);
+      if (!("location" in reply)) return reply;
+      if (hop === REDIRECTS) throw new Error(`More than ${REDIRECTS} redirects`);
+      url = secure(reply.location, url);
+    }
+  }
+
+  private async exchange(
+    occurrenceId: string,
+    destination: Destination,
+    request: { method: "GET" | "POST"; url: string; headers: Record<string, string>; body: string },
+    timeoutMs: number,
+  ): Promise<(Response & { sourceUrl: string }) | { location: string }> {
     const effect: PluginHostEffectSpec = {
       kind: "network.request",
       destinationId: destination.destinationId,
@@ -123,9 +157,12 @@ export class WebConsumer {
     if (result.status !== "completed") throw new NetworkEffectError(result.status, result.effects);
     const value = result.value;
     if (!isRecord(value)) throw new Error("Invalid network response");
-    const { body, statusCode, bodyWithheld } = value;
+    const { body, statusCode, bodyWithheld, location } = value;
     if (typeof body !== "string" || typeof statusCode !== "number")
       throw new Error("Invalid network response");
+    // Only the public web reports where a redirect points.
+    if (statusCode >= 300 && statusCode < 400 && typeof location === "string" && location)
+      return { location };
     if (typeof bodyWithheld === "string") {
       throw new Error(
         bodyWithheld === "credential-bearing response withheld"
@@ -136,7 +173,10 @@ export class WebConsumer {
     if (statusCode < 200 || statusCode >= 300) throw new Error(`HTTP ${statusCode}`);
     return {
       sourceUrl: request.url,
-      body,
+      body:
+        value["bodyEncoding"] === "gzip-base64"
+          ? gunzipSync(Buffer.from(body, "base64"), { maxOutputLength: 1024 * 1024 }).toString()
+          : body,
       contentType: typeof value["contentType"] === "string" ? value["contentType"] : "",
       truncated: value["truncated"] === true,
     };
@@ -144,7 +184,6 @@ export class WebConsumer {
 
   /** A Markdown or plain-text body from `href`, or undefined when it is refused, missing or really HTML. */
   private async markdownFor(occurrenceId: string, href: string, origin?: string) {
-    if (!this.config.fetch) return undefined;
     try {
       if (origin !== undefined && new URL(href).origin !== origin) return undefined;
       const found = await this.send(occurrenceId, this.config.fetch, {
@@ -168,8 +207,6 @@ export class WebConsumer {
     occurrenceId: string,
     args: Record<string, PluginHostJson>,
   ): Promise<PluginHostJson> {
-    if (!this.config.fetch)
-      throw new Error("Fetch destination not configured; no default destination");
     if (typeof args["url"] !== "string" || args["url"].length > 4096)
       throw new Error("Invalid URL");
     for (const key of Object.keys(args))
@@ -179,13 +216,15 @@ export class WebConsumer {
     const url = new URL(args["url"]);
     const prefer = this.config.fetch.preferLlmsTxt;
     let source: "page" | "llms.txt" | "markdown-alternate" = "page";
+    // The document asked for, after redirects; a Markdown stand-in keeps it.
+    let at = url.href;
     // A site's own LLM-ready summary beats converting its home page.
     let page =
       prefer && url.pathname === "/" && url.search === ""
         ? await this.markdownFor(occurrenceId, new URL("/llms.txt", url).href)
         : undefined;
     if (page) source = "llms.txt";
-    else
+    else {
       page = await this.send(occurrenceId, this.config.fetch, {
         method: "GET",
         url: url.href,
@@ -195,11 +234,15 @@ export class WebConsumer {
         },
         body: "",
       });
+      at = page.sourceUrl;
+    }
     let type = page.contentType.split(";")[0]?.trim().toLowerCase() ?? "";
     if (prefer && source === "page" && isHtml(type, page.body)) {
       // The page names a Markdown twin of itself: same site only, and a failed twin changes nothing.
-      const href = markdownAlternate(page.body, url.href);
-      const twin = href ? await this.markdownFor(occurrenceId, href, url.origin) : undefined;
+      const href = markdownAlternate(page.body, page.sourceUrl);
+      const twin = href
+        ? await this.markdownFor(occurrenceId, href, new URL(page.sourceUrl).origin)
+        : undefined;
       if (twin) {
         page = twin;
         source = "markdown-alternate";
@@ -207,7 +250,7 @@ export class WebConsumer {
       }
     }
     const common = {
-      sourceUrl: url.href,
+      sourceUrl: at.slice(0, 4096),
       contentType: page.contentType,
       truncated: page.truncated,
       ...(source === "page" ? {} : { source }),
@@ -222,7 +265,7 @@ export class WebConsumer {
       };
     const html = source === "page" && isHtml(type, page.body);
     if (!html && !(type === "" || TEXTUAL.test(type))) throw new Error("Unsupported content type");
-    const article = html ? htmlToMarkdown(page.body, url.href) : undefined;
+    const article = html ? htmlToMarkdown(page.body, page.sourceUrl) : undefined;
     const slice = pageOf(article ? article.markdown : page.body, offset, maxBytes);
     return {
       ...common,

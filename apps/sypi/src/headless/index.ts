@@ -8,6 +8,8 @@ import { headlessHostTools } from "../config/domains/headless.ts";
 import { sypiHome } from "../config/home.ts";
 import { configFrom } from "../config/schema.ts";
 import { confirmSettingsReadable } from "../cli/shared-io.ts";
+import { existingDirectories } from "../features/session-commands/directory.ts";
+import { confirmFoldersTrusted } from "../config/trust.ts";
 import { formatProblem, Settings } from "../config/settings.ts";
 import { beginEarlyLaunch, runtimeAlive } from "../runtime/attach.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
@@ -44,10 +46,11 @@ export function resolveWorkspace(args: Arguments, env: NodeJS.ProcessEnv): strin
 
 /** Opens the runtime the way the TUI does (an existing one is attached, else one starts). */
 export async function openRuntime(
-  options: Pick<HeadlessOptions, "runtime"> & {
-    /** Checked values of this run's `--set` and the like. */
-    readonly settings?: ReadonlyMap<string, unknown>;
-  },
+  options: Pick<HeadlessOptions, "runtime"> &
+    Partial<Pick<HeadlessOptions, "addDirs" | "launchDirectory">> & {
+      /** Checked values of this run's `--set` and the like. */
+      readonly settings?: ReadonlyMap<string, unknown>;
+    },
   env: NodeJS.ProcessEnv,
   client: ClientStore,
 ): Promise<RuntimeSession & HostToolsGate> {
@@ -74,7 +77,13 @@ export async function openRuntime(
     process.stderr.write(`sypi: ${formatProblem(problem)}\n`);
   // Nobody can be asked here, so an unreadable file stops the run.
   await confirmSettingsReadable(settings, { interactive: false, ask: async () => "" });
-  const { runtime, extensions, handoff, privacy } = configFrom(settings, home);
+  const { runtime, extensions, handoff, privacy, projectConfig } = configFrom(settings, home);
+  // Nobody can be asked here, so an untrusted folder stops the run before the runtime starts.
+  const from = options.launchDirectory ?? workspace;
+  await confirmFoldersTrusted(projectConfig.requireTrust, home, [
+    workspace,
+    ...existingDirectories(options.addDirs ?? [], from),
+  ]);
   const hostToolsEnabled = settings.get(headlessHostTools);
   settings.close();
   const state = stateDirectoryFor(args);

@@ -31,7 +31,8 @@ node scripts/setup.mjs --sytui-bundle <directory>
 ```
 
 It unpacks that build over the installed package. Run `node scripts/setup.mjs` without the option
-to go back to the npm release.
+to go back to the npm release. A `.cache/sytui` folder left in an older checkout is no longer used
+and can be deleted.
 
 ## Client options
 
@@ -62,6 +63,9 @@ Everything lives in one private home, `~/.sypi` (override with an absolute `SYPI
 | `state/`                           | Journal, sessions, artifacts, credentials, socket and tokens |
 | `logs/`                            | Runtime logs                                                 |
 
+To back up sessions, copy `state/journal.sqlite` together with its `journal.sqlite-wal` file, or
+quit every SyPi window first so that the runtime is stopped.
+
 A project adds `<workspace>/.sypi/*.toml` for settings that belong to the project. See
 [configuration](configuration.md) for how the layers combine and reload.
 
@@ -75,7 +79,8 @@ one-time copy: `pnpm run start -- --migrate-state --dry-run` lists what would be
 
 Run `pnpm check:fast` while working and `pnpm test --files <path>` for focused tests. Client tests
 run with `node_modules/.bin/vitest run -c apps/sypi/vitest.config.ts <path>`. Timing budgets
-run with `pnpm --filter sypi-app run test:perf`. Security reporting is in
+run with `pnpm --filter sypi-app run test:perf`; the key-press budgets time SyPi's own work, not
+the terminal's drawing. Security reporting is in
 [SECURITY.md](../SECURITY.md).
 
 ## README media

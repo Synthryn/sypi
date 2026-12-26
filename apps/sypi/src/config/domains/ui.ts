@@ -18,7 +18,7 @@ const mode = choiceSetting({
   default: "full",
   options: ["full", "minimal", "zen"] as const,
   description:
-    "Full: the windowed app with header, sidebars, panes and palette. Minimal: a classic CLI coding-agent look, a plain scrolling transcript with a statusline above the prompt and a slash menu below it. Zen: Full without the sidebars, so the conversation and composer take the width. All three have the same commands, keys and plugins.",
+    "Full: the windowed app with header, sidebars, panes and palette. Minimal: still a full-screen app, drawn like a classic CLI coding agent with a plain scrolling transcript with a statusline above the prompt and a slash menu below it. Zen: Full without the sidebars, so the conversation and composer take the width. All three have the same commands, keys and plugins.",
   ui: { tab: "Appearance", group: "Interface", label: "Interface" },
 });
 const buttonSize = choiceSetting({
@@ -175,9 +175,9 @@ const launchResumeLast = boolSetting({
 
 const printOnExit = boolSetting({
   id: "ui.printOnExit",
-  default: false,
+  default: true,
   description:
-    "When the app closes, print the conversation (your messages, the replies and one line per tool call) to the terminal so it stays in the scrollback. Nothing is printed when output is not a terminal.",
+    "When the app closes, print the last 10 turns of the conversation (your messages, the replies and one line per tool call) to the terminal so they stay in the scrollback. Off leaves only the resume hint. Nothing is printed for a private session or when output is not a terminal.",
   ui: { tab: "Behaviour", group: "Quit", label: "Print transcript on exit" },
 });
 

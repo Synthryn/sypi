@@ -1,8 +1,11 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { CloudError } from "../src/config.ts";
 import { app, calls, clients, cleanup, lines, refusal, REPLIES, type Replies } from "./helpers.ts";
 
 afterEach(cleanup);
+const STS = { when: "sts get-caller-identity", out: { Account: "111122223333" } };
 const START = "aws ec2 start-instances --instance-ids i-0def";
 const start = (config: Record<string, unknown> = {}, replies: Replies = REPLIES) => {
   const { dir, paths } = clients(replies);
@@ -65,7 +68,7 @@ describe("cloud.run", () => {
   it("reports a failed change as possibly landed unless the client refused it", async () => {
     const dropped = start(
       { allowCommands: ["aws ec2 start-instances"] },
-      { aws: [{ when: "ec2 start-instances", code: 1, err: "connection reset" }] },
+      { aws: [STS, { when: "ec2 start-instances", code: 1, err: "connection reset" }] },
     );
     const unknown = await dropped
       .call("cloud.run", { command: START })
@@ -76,6 +79,7 @@ describe("cloud.run", () => {
       { allowCommands: ["aws ec2 start-instances"] },
       {
         aws: [
+          STS,
           {
             when: "ec2 start-instances",
             code: 254,
@@ -105,23 +109,44 @@ describe("cloud.run", () => {
 describe("production accounts", () => {
   const prod = { allowCommands: ["aws ec2 start-instances"], awsProfile: "prod-main" };
 
-  it("refuse a change unless the call sets allowProduction", async () => {
+  it("refuse a change unless the person confirms it", async () => {
     const h = start(prod);
-    expect(await refusal(h.call("cloud.run", { command: START }))).toContain(
-      "allowProduction: true",
-    );
+    expect(await refusal(h.call("cloud.run", { command: START }))).toContain("did not confirm");
+    expect(h.dialogs).toEqual([expect.stringContaining("prod-main")]);
     expect(lines(h.dir).filter((line) => line.includes("start-instances"))).toEqual([]);
-    await h.call("cloud.run", { command: START, allowProduction: true });
+    // The model cannot confirm for the person.
+    await refusal(h.call("cloud.run", { command: START, allowProduction: true }));
+    h.person.confirm = true;
+    await h.call("cloud.run", { command: START });
     expect(lines(h.dir).filter((line) => line.includes("start-instances"))).toHaveLength(1);
   });
 
-  it("follow productionMutations: never refuses even the flagged call, allow lifts the guard", async () => {
+  it("follow productionMutations: never asks nobody, allow lifts the guard", async () => {
     const h = start({ ...prod, productionMutations: "never" });
-    expect(await refusal(h.call("cloud.run", { command: START, allowProduction: true }))).toContain(
+    expect(await refusal(h.call("cloud.run", { command: START }))).toContain(
       'productionMutations is "never"',
     );
     h.nextConfig({ ...prod, productionMutations: "allow" });
     await h.call("cloud.run", { command: START });
+    expect(h.dialogs).toEqual([]);
+  });
+
+  it.each([
+    ["gcloud projects delete", "gcloud projects delete acme-prod"],
+    ["gcloud run services delete", "gcloud run services delete projects/acme-prod/services/api"],
+  ])("are also those the command names: %s", async (pattern, command) => {
+    const replies = {
+      gcloud: [
+        { when: "config list", out: { core: { project: "dev-proj" } } },
+        { when: "delete", out: "" },
+      ],
+    };
+    const h = start({ allowCommands: [pattern] }, replies);
+    expect(await refusal(h.call("cloud.run", { command }))).toContain("did not confirm");
+    expect(h.dialogs).toHaveLength(1);
+    expect(lines(h.dir).filter((line) => line.includes("delete"))).toEqual([]);
+    const never = start({ allowCommands: [pattern], productionMutations: "never" }, replies);
+    expect(await refusal(never.call("cloud.run", { command }))).toContain('is "never"');
   });
 
   it("follow productionPattern, also for a project learned from the client", async () => {
@@ -142,5 +167,27 @@ describe("production accounts", () => {
       productionPattern: "^never$",
     });
     await h.call("cloud.run", { command: "gcloud compute instances delete vm-1" });
+  });
+});
+
+const gcloudOn = (project: string) => [
+  { when: "config list", out: { core: { project, account: "a@x.test" } } },
+  { when: "compute instances stop", out: "stopped" },
+];
+
+describe("the target of a change", () => {
+  it("is read fresh and named to gcloud, so a switched configuration asks", async () => {
+    const { dir, paths } = clients({ gcloud: gcloudOn("dev-proj") });
+    const h = app(paths, { allowCommands: ["gcloud compute instances stop"] });
+    const command = "gcloud compute instances stop vm1";
+    await h.call("cloud.run", { command });
+    expect(calls(dir).at(-1)?.env["CLOUDSDK_CORE_PROJECT"]).toBe("dev-proj");
+    writeFileSync(
+      join(dir, "bin", "fixtures", "gcloud.json"),
+      JSON.stringify(gcloudOn("acme-prod")),
+    );
+    await refusal(h.call("cloud.run", { command }));
+    expect(h.dialogs).toHaveLength(1);
+    expect(lines(dir).filter((line) => line.includes("instances stop"))).toHaveLength(1);
   });
 });

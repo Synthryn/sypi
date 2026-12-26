@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { notRead, readStatement, single } from "../src/classify.ts";
-import type { Kind } from "../src/config.ts";
+import { PRODUCTION, type Kind } from "../src/config.ts";
 
 const kinds: Kind[] = ["sqlite", "postgres", "mysql"];
 const refused = (sql: string, kind: Kind) => {
@@ -140,5 +140,32 @@ describe("what db.execute takes", () => {
     expect(() => single("UPDATE t SET a = 1; DELETE FROM t", "postgres")).toThrow(/One statement/u);
     expect(() => single("UPDATE t SET a = 1 \\q", "postgres")).toThrow(/backslash/u);
     expect(notRead(single("UPDATE t SET a = 1", "sqlite"), "sqlite")).toContain("UPDATE");
+  });
+});
+
+describe("functions with side effects", () => {
+  it.each([
+    "SELECT pg_switch_wal()",
+    "SELECT pg_create_restore_point('x')",
+    "SELECT * FROM pg_logical_slot_get_changes('s', NULL, NULL)",
+    "SELECT pg_logical_emit_message(true, 'p', 'm')",
+    'SELECT pg_catalog."pg_promote"()',
+    "SELECT \"pg_catalog\".pg_backup_start/**/('x')",
+    "SELECT pg_wal_replay_pause ()",
+  ])("refuses %s", (sql) => {
+    expect(refused(sql, "postgres")).toContain("function");
+  });
+
+  it("still reads the functions that only look", () => {
+    expect(refused("SELECT pg_current_wal_lsn(), pg_is_in_recovery()", "postgres")).toBeUndefined();
+  });
+});
+
+describe("the production pattern", () => {
+  it.each(["acmeprod", "proddb", "myproduction", "app-prd", "live_db"])("matches %s", (name) => {
+    expect(PRODUCTION.test(name)).toBe(true);
+  });
+  it.each(["delivery", "dev", "staging"])("leaves %s alone", (name) => {
+    expect(PRODUCTION.test(name)).toBe(false);
   });
 });

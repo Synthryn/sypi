@@ -18,7 +18,7 @@ interface FetchSettings extends Destination {
   preferLlmsTxt: boolean;
 }
 export interface Configuration {
-  fetch?: FetchSettings;
+  fetch: FetchSettings;
   search?: {
     /** Results `web.search` returns when the call names no `limit`. */
     defaultResults: number;
@@ -33,6 +33,12 @@ export interface Configuration {
     engines: Partial<Record<EngineId, EngineSettings>>;
   };
 }
+
+/** The host's own destination class for public pages: https GET, consent per origin. */
+export const PUBLIC_WEB: Destination = {
+  destinationId: "host:public-web",
+  destinationRevision: "1",
+};
 
 export const SETUP_HINT =
   'search settings look like {"order":["tavily","duckduckgo"],"engines":{"duckduckgo":{"destinationId":"…","destinationRevision":"…"}}}';
@@ -131,7 +137,7 @@ function fromForm(input: Record<string, unknown>): Record<string, unknown> {
   const out = Object.fromEntries(Object.entries(input).filter(([key]) => !FORM_KEYS.includes(key)));
   const fetchDestination = named("fetch", "fetchDestination");
   const fetch = { ...fetchDestination, ...pick(FLAT_FETCH), ...(input["fetch"] as object) };
-  if (fetchDestination || input["fetch"] !== undefined) out["fetch"] = fetch;
+  if (input["fetch"] !== undefined || Object.keys(fetch).length > 0) out["fetch"] = fetch;
   const searchDestination = named("search", "searchDestination");
   if (input["search"] === undefined && !searchDestination) return out;
   const search = { ...pick(FLAT_SEARCH), ...(input["search"] as object) } as Record<
@@ -155,25 +161,29 @@ function fromForm(input: Record<string, unknown>): Record<string, unknown> {
 }
 
 export function configuration(settings: unknown): Configuration {
-  if (settings === null) return {};
-  const value = record(settings, "settings");
+  const value = settings === null ? {} : record(settings, "settings");
   only(value, ["fetch", "search", ...FORM_KEYS], "settings");
   const input = fromForm(value);
-  const config: Configuration = {};
-  if (input["fetch"] !== undefined) {
-    const { entry, destinationId, destinationRevision } = destination(input["fetch"], "fetch", [
-      "pageBytes",
-      "preferLlmsTxt",
-    ]);
+  const fetch = ((): Configuration["fetch"] => {
+    const raw = record(input["fetch"] ?? {}, "fetch");
+    // Without a destination of its own, `web.fetch` reads the public web.
+    const open = raw["destinationId"] === undefined && raw["destinationRevision"] === undefined;
+    const { entry, destinationId, destinationRevision } = destination(
+      open ? { ...raw, ...PUBLIC_WEB } : raw,
+      "fetch",
+      ["pageBytes", "preferLlmsTxt"],
+    );
     if (entry["preferLlmsTxt"] !== undefined && typeof entry["preferLlmsTxt"] !== "boolean")
       bad("fetch preferLlmsTxt must be true or false");
-    config.fetch = {
+    return {
       destinationId,
       destinationRevision,
       pageBytes: whole(entry["pageBytes"], "fetch pageBytes", 1024, 32768, 12000),
-      preferLlmsTxt: entry["preferLlmsTxt"] !== false,
+      // On the public web each extra look would be one more request to approve.
+      preferLlmsTxt: open ? entry["preferLlmsTxt"] === true : entry["preferLlmsTxt"] !== false,
     };
-  }
+  })();
+  const config: Configuration = { fetch };
   if (input["search"] !== undefined) {
     const search = record(input["search"], "search");
     only(

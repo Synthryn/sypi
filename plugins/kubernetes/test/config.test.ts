@@ -33,3 +33,16 @@ describe("settings", () => {
     expect(isProtected(configuration({ protectedContexts: "" }), "prod")).toBe(false);
   });
 });
+
+describe("the default production pattern", () => {
+  const pattern = new RegExp(DEFAULTS.protectedContexts, "iu");
+  it.each(["prodeu", "prodblue", "app-prd", "eu-live", "production", "product-dev", "reproduce"])(
+    "matches %s",
+    (name) => {
+      expect(pattern.test(name)).toBe(true);
+    },
+  );
+  it.each(["delivery", "dev", "staging"])("leaves %s alone", (name) => {
+    expect(pattern.test(name)).toBe(false);
+  });
+});

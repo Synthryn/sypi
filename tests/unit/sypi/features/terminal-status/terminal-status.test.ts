@@ -81,15 +81,54 @@ describe("terminal status", () => {
 
   it("shows busy progress for the turn, refreshes it, and clears it when the turn ends", () => {
     vi.useFakeTimers();
-    const t = rig({ busyIndicator: true, programStatus: "off" });
+    const t = rig({ busyIndicator: true, programStatus: "off" }, { TERM: "xterm-ghostty" });
     t.run("running");
     expect(t.out).toEqual(["\x1b]9;4;3\x07"]);
     vi.advanceTimersByTime(10_000);
     expect(t.out).toHaveLength(2);
     t.run("done");
-    expect(t.out.at(-1)).toBe("\x1b]9;4;0;\x07");
+    expect(t.out.at(-1)).toBe("\x1b]9;4;0\x07");
     vi.advanceTimersByTime(30_000);
     expect(t.out).toHaveLength(3);
+  });
+
+  it("pauses the progress while an approval waits and resumes it after", () => {
+    const t = rig({ busyIndicator: true, programStatus: "off" }, { WT_SESSION: "1" });
+    t.run("running");
+    t.run("running", { approvals: { a: { id: "a", sessionId: "s", status: "pending" } } });
+    t.run("running", { approvals: {} });
+    expect(t.out).toEqual(["\x1b]9;4;3\x07", "\x1b]9;4;4;100\x07", "\x1b]9;4;3\x07"]);
+  });
+
+  it.each([
+    ["Kitty, which may show a popup per update", { TERM: "xterm-kitty" }, 0],
+    ["an unknown terminal", { TERM: "xterm-256color" }, 0],
+    ["screen", { STY: "1", TERM_PROGRAM: "ghostty" }, 0],
+    [
+      "the last WezTerm release",
+      { TERM_PROGRAM: "WezTerm", TERM_PROGRAM_VERSION: "20240203-110809-5046fc22" },
+      0,
+    ],
+    [
+      "a newer WezTerm",
+      { TERM_PROGRAM: "WezTerm", TERM_PROGRAM_VERSION: "20250101-000000-abcdef01" },
+      1,
+    ],
+    ["iTerm2", { TERM_PROGRAM: "iTerm.app" }, 1],
+  ] as [string, Record<string, string>, number][])(
+    "sends progress by terminal: %s",
+    (_name, env, sent) => {
+      const t = rig({ busyIndicator: true, programStatus: "off" }, env);
+      t.run("running");
+      expect(t.out).toHaveLength(sent);
+    },
+  );
+
+  it("writes progress and status to tmux unwrapped", () => {
+    const t = rig({ busyIndicator: true, programStatus: "on" }, { TMUX: "1" });
+    t.run("running");
+    expect(t.out).toContain("\x1b]9;4;3\x07");
+    expect(t.out).toContain("\x1b]7501;state=working:app=sypi\x1b\\");
   });
 
   it("reports each OSC 7501 state change once, blocked while an approval waits", () => {
@@ -134,7 +173,7 @@ describe("terminal status", () => {
     expect(forced.out).toHaveLength(1);
   });
 
-  it("adds message, model and tokens, with values escaped", () => {
+  it("adds message, model and tokens, with the message as base64 of one clean line", () => {
     const t = rig(
       { busyIndicator: false, programStatus: "on" },
       {},
@@ -145,8 +184,9 @@ describe("terminal status", () => {
     t.run("running", {
       activity: { s: { id: "s", intent: "fix a=b; then\x1b]0;evil\x07", todos: [] } },
     });
+    const msg = Buffer.from("fix a=b; then ]0;evil").toString("base64");
     expect(t.out.at(-1)).toBe(
-      "\x1b]7501;state=working:app=sypi:msg=fix a%3Db%3B then%1B]0%3Bevil%07:model=gpt%3A5%3Dx\x1b\\",
+      `\x1b]7501;state=working:app=sypi:msg=${msg}:model=gpt%3A5%3Dx\x1b\\`,
     );
     expect(statusRecord({ state: "idle", tokens: 12.6 })).toContain(":tokens=13");
   });
@@ -170,7 +210,7 @@ describe("terminal status", () => {
       { id: "c2", name: "Done", state: "completed", model: "m" },
     ]);
     expect(t.out.at(-1)).toBe(
-      "\x1b]7501;state=working:app=sypi:id=c1:title=Reviewer:msg=read:model=m:tokens=7\x1b\\",
+      "\x1b]7501;state=working:app=sypi:id=c1:title=UmV2aWV3ZXI=:msg=cmVhZA==:model=m:tokens=7\x1b\\",
     );
     expect(t.out.filter((x) => x.includes("id=c2"))).toEqual([]);
     (children as unknown as { set(v: unknown): void }).set([]);

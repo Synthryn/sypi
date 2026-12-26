@@ -121,7 +121,7 @@ describe("resume last session", () => {
     d: { workspace: "/w", messages: 1, title: undefined, at: 1 },
   };
 
-  it("picks the newest live session that ran in this workspace, never the current one", () => {
+  it("picks the newest unarchived session that ran in this workspace", () => {
     const listed = [
       entry("a", "5"),
       entry("b", "9"),
@@ -129,9 +129,8 @@ describe("resume last session", () => {
       entry("d", "30", true),
       entry("e", "40"),
     ];
-    expect(lastSessionIn(listed, book, "/w", undefined)?.id).toBe("b");
-    expect(lastSessionIn(listed, book, "/w", "b")?.id).toBe("a");
-    expect(lastSessionIn(listed, book, "/nowhere", undefined)).toBeUndefined();
+    expect(lastSessionIn(listed, book, "/w")?.id).toBe("b");
+    expect(lastSessionIn(listed, book, "/nowhere")).toBeUndefined();
   });
 
   it("opens it only when the setting is on, and keeps the new session when the switch fails", async () => {

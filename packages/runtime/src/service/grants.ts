@@ -3,6 +3,7 @@ import { relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   matchesGrant,
+  readsDataOnly,
   validateGrantSelector,
   type AuthoritySnapshot,
   type ConsentChoice,
@@ -146,8 +147,9 @@ export function commandConsentSelectors(
     ),
   };
   const selectors: GrantSelector[] = [{ ...base, mode: "exact", argv: [...action.argv] }];
-  // Shell/interpreter payloads remain opaque; no per-position widening of code.
+  // Shell/interpreter payloads remain opaque, and a program that writes takes no widened path.
   if (
+    readsDataOnly(action.executable) &&
     !namesInterpreter(action.executable, action.argv) &&
     !action.argv.some((arg) => ["-c", "-e", "--eval", "--command"].includes(arg))
   ) {

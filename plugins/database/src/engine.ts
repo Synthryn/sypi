@@ -45,6 +45,8 @@ export interface Engine {
   write(sql: string, signal: AbortSignal | undefined): Promise<Page>;
   tables(signal?: AbortSignal): Promise<readonly TableInfo[]>;
   detail(table: string, signal?: AbortSignal): Promise<Detail>;
+  /** Whether the connected role is a superuser, whom no deny list or read-only mode can contain. */
+  superuser?(signal?: AbortSignal): Promise<boolean>;
 }
 
 export interface Context {

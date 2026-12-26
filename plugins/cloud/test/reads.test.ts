@@ -278,7 +278,7 @@ describe("cloud.query", () => {
     for (const command of [
       "aws ec2 start-instances --instance-ids i-0def",
       "aws ce get-cost-and-usage",
-      "aws ssm get-parameter --name x",
+      "aws dynamodb get-item --table-name t --key k",
     ])
       expect(await refusal(h.call("cloud.query", { command }))).toContain(
         "not on the read-only list",

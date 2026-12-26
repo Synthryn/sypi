@@ -16,7 +16,7 @@ export interface Configuration {
   readonly protectedDirs: string;
   /** Regular expression (case-insensitive) a Terraform workspace name matches to be protected. Empty: none. */
   readonly protectedWorkspaces: string;
-  /** `call`: applying in a protected place needs `allowProtected: true`; `never`: refused; `allow`: no guard. */
+  /** `call`: applying in a protected place asks the user to confirm; `never`: refused; `allow`: no guard. */
   readonly protectedApply: ProtectedApply;
   readonly planTimeoutSeconds: number;
   /** Seconds a read-only call (validate, fmt, state) may run. */
@@ -60,8 +60,8 @@ export const DEFAULTS: Configuration = {
   binary: "auto",
   path: [],
   dir: ".",
-  protectedDirs: "(^|/)(prod|production|live)(/|$)",
-  protectedWorkspaces: "^(prod|production|live)",
+  protectedDirs: "(^|[^a-z])(prod|prd|production|live)([^a-z]|$)",
+  protectedWorkspaces: "^(prod|live)|(^|[^a-z])(prod|prd|production|live)([^a-z]|$)",
   protectedApply: "call",
   planTimeoutSeconds: 300,
   readTimeoutSeconds: 60,
