@@ -18,13 +18,13 @@ export async function installForRun(
   io: Pick<Io, "out" | "err" | "ask" | "interactive"> = processIo(),
 ): Promise<() => Promise<void>> {
   if (!io.interactive) throw new Error("--plugin-dir asks before a plugin runs: use a terminal");
-  const installed: string[] = [];
+  const installed: { readonly id: string; readonly origin?: string }[] = [];
   const remove = async (): Promise<void> => {
     if (installed.length === 0) return;
     const connection = await connect();
     try {
-      for (const id of installed.splice(0)) {
-        const removed = await connection.extensions.remove(id);
+      for (const { id, ...from } of installed.splice(0)) {
+        const removed = await connection.extensions.remove(id, from);
         if (!removed.ok) io.err(`sypi: ${id} is still installed: ${removed.reason}\n`);
       }
     } finally {
@@ -46,7 +46,8 @@ export async function installForRun(
       if (!/^y(es)?$/iu.test(answer.trim())) throw new Error(`${details.id} was not approved`);
       const done = await connection.extensions.install(token);
       if (!done.ok) throw new Error(`${details.id}: ${done.reason}`);
-      installed.push(details.id);
+      const { id, origin } = details;
+      installed.push({ id, ...(origin === undefined ? {} : { origin }) });
     }
   } catch (error) {
     await remove();

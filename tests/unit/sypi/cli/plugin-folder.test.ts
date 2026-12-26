@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, it } from "vitest";
 import { run } from "../../../../apps/sypi/src/cli/plugin.ts";
@@ -40,6 +40,57 @@ it("checks a folder, listing its machine use, and names a bad field", async () =
   });
 });
 
+it("refuses a folder that could not run here", async () => {
+  await withShortStateDirectory("sypi-check-bad-", async (root) => {
+    const refusal = async (manifest?: Record<string, unknown>, files = ["dist/main.js"]) => {
+      const h = harness();
+      const folder = pluginFolder(root, manifest);
+      writeFileSync(join(folder, "package.json"), JSON.stringify({ files }));
+      expect(await run(["check", folder], h)).toBe(1);
+      return h.stderr.join("");
+    };
+    expect(await refusal(shipped, [])).toContain("entry file: dist/main.js");
+    expect(await refusal({ ...shipped, platforms: ["plan9-mips"] })).toContain("platform");
+    expect(await refusal({ ...shipped, hostProtocol: "9.x" })).toContain("host-compatibility");
+    expect(
+      await refusal({ ...shipped, machineUse: { programs: ["safe\u202Eexe.live"] } }),
+    ).toContain("machineUse.programs");
+
+    mkdirSync(join(root, "private"));
+    writeFileSync(join(root, "private/secret"), "secret");
+    symlinkSync(join(root, "private"), join(root, "plugin/linked"));
+    expect(await refusal(shipped, ["dist/main.js", "linked/secret"])).toContain("through a link");
+  });
+});
+
+it("never takes a project folder for the catalog plugin of the same name", async () => {
+  await withShortStateDirectory("sypi-shadow-", async (root) => {
+    pluginFolder(root);
+    const targets: unknown[] = [];
+    const base = inMemoryExtensions({});
+    const extensions = {
+      ...base,
+      review: (target: Parameters<typeof base.review>[0]) => {
+        targets.push(target);
+        return base.review(target);
+      },
+    };
+    const h = harness();
+    const io = {
+      ...h,
+      cwd: root,
+      extensions: () => Promise.resolve({ source: extensions, close: () => Promise.resolve() }),
+    };
+    expect(await run(["install", "plugin"], io)).toBe(1);
+    expect(h.stderr.join("")).toContain("./plugin");
+    await run(["install", "./plugin"], io);
+    expect(targets).toEqual([
+      { kind: "catalog", id: "plugin" },
+      { kind: "path", path: join(root, "plugin") },
+    ]);
+  });
+});
+
 it("the runtime reviews a packed folder, and refuses one that asks for a later SyPi", async () => {
   await withShortStateDirectory("sypi-pack-test-", async (root) => {
     const workspace = join(root, "workspace");
@@ -65,6 +116,8 @@ it("the runtime reviews a packed folder, and refuses one that asks for a later S
     };
     try {
       expect((await review()).binding.manifest.identity.id).toBe("keep-awake");
+      // The running version is a pre-release, which must not make every range fail.
+      expect((await review({ ...shipped, engines: { sypi: ">=0.0.1" } })).label).toBeTruthy();
       await expect(review({ ...shipped, engines: { sypi: ">=99.0.0" } })).rejects.toThrow(
         /needs SyPi >=99\.0\.0 .*this is SyPi \d/u,
       );
@@ -110,6 +163,23 @@ it("runs a --plugin-dir folder only when approved, and removes it afterwards", a
   expect(await installed()).toEqual(["demo"]);
   await remove();
   expect(await installed()).toEqual([]);
+});
+
+it("removes the folder's own package, not the person's plugin with the same id", async () => {
+  const base = inMemoryExtensions({ "/demo": { ...details, origin: "local:folder" } });
+  const removals: unknown[] = [];
+  const source = {
+    ...base,
+    remove: (...call: Parameters<typeof base.remove>) => {
+      removals.push(call);
+      return base.remove(...call);
+    },
+  };
+  const connect = () => Promise.resolve({ extensions: source, close: () => Promise.resolve() });
+  await (
+    await installForRun(["/demo"], connect, io("y"))
+  )();
+  expect(removals).toEqual([["demo", { origin: "local:folder" }]]);
 });
 
 it("takes a --plugin-dir SDK folder as a plugin, not as a bundle", async () => {

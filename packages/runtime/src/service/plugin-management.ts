@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { version } from "../package-version.ts";
-import { versionSatisfies } from "../plugins/manifest-values.ts";
+import { engineAccepts } from "../plugins/manifest-values.ts";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -524,7 +524,7 @@ export class PrivatePluginManagement {
     });
     if (!manifest) throw new Error("archive manifest missing");
     const wanted = manifest.engines?.sypi;
-    if (wanted !== undefined && !versionSatisfies(wanted, version()))
+    if (wanted !== undefined && !engineAccepts(wanted, version()))
       throw new Error(
         `${manifest.identity.id} needs SyPi ${wanted} (manifest field "engines.sypi"); this is SyPi ${version()}`,
       );

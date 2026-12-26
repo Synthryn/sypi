@@ -79,7 +79,8 @@ the current SDK; its complete installation-impact presentation is not qualified.
 Build the plugin first: SyPi packs the folder as it is and runs none of its scripts.
 
 - `sypi --plugin check <folder>` runs the checks an install makes and installs nothing.
-- `sypi --plugin install <folder>` packs the folder, shows the same review as an archive and asks.
+- `sypi --plugin install ./<folder>` packs the folder, prints the same review as an archive and
+  installs it. Write a folder as a path: a bare word is always a catalog id.
 - `sypi --plugin-dir <folder>` reviews the plugin, asks, uses it for one run and removes it when the
   run ends. It needs a terminal and refuses a plugin that is already installed. If SyPi is killed
   during the run, the plugin stays installed: remove it with `sypi --plugin remove <id>`.

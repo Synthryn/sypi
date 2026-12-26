@@ -92,6 +92,19 @@ describe("extensions over the runtime's plugin installer", () => {
     });
   });
 
+  it("removes the package of the named origin when two share an id", async () => {
+    const [mine] = installed({}).packages;
+    const other = {
+      ...mine,
+      binding: {
+        manifest: { ...MANIFEST, identity: { ...MANIFEST.identity, origin: "local:other" } },
+      },
+    };
+    const { source, calls } = open({ generation: "g", packages: [mine, other] });
+    await source.remove("clock", { origin: "local:other" });
+    expect(calls).toEqual([["remove", "local:other", "clock", "drain", true, false]]);
+  });
+
   it("deletes package data only when asked, else follows the person's default", async () => {
     const { source, calls } = open(installed({}));
     await source.remove("clock");

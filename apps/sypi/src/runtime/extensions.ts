@@ -163,9 +163,11 @@ interface InstallOptions {
   readonly enable?: boolean;
 }
 
-/** How a removal goes: whether the package's data goes too, and how work of the package ends. */
 export interface RemoveOptions {
-  readonly purge: boolean;
+  /** Whether the package's data goes too; without it the person's default applies. */
+  readonly purge?: boolean;
+  /** Which package, when packages of several origins share the id. */
+  readonly origin?: string;
 }
 
 export type ExtensionListing =
@@ -207,7 +209,6 @@ export interface ExtensionsSource {
   givePermission?(id: string): Promise<ControlResult>;
   /** Memory and recent CPU of the packages that are running now, by id; a stopped one is absent. */
   resources?(): Promise<readonly ExtensionResources[]>;
-  /** Without `options` the person's default (`extensions.purgeOnRemove`) applies. */
   remove(id: string, options?: RemoveOptions): Promise<ControlResult>;
   /** Settle the old version's work of an update by waiting for it or cancelling it. */
   settleUpdate?(id: string, mode: "drain" | "cancel"): Promise<ControlResult>;

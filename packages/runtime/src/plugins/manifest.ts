@@ -113,6 +113,9 @@ function qualificationInput(value: unknown): PluginManifestQualificationInput | 
   };
 }
 
+/** The plugin host protocol this runtime speaks. */
+export const HOST_PROTOCOL = "1.1.0";
+
 function qualify(
   manifests: readonly PluginManifest[],
   input: PluginManifestQualificationInput | undefined,

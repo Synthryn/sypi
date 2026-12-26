@@ -126,6 +126,14 @@ export function versionSatisfies(range: string, version: string): boolean {
   return range.split(" || ").some((comparator) => satisfiesComparator(comparator, version));
 }
 
+/**
+ * Whether the running SyPi satisfies a manifest's `engines.sypi`. A pre-release counts as the
+ * release it leads to: `0.2.0-alpha.1` already has what `>=0.2.0` asks for.
+ */
+export function engineAccepts(range: string, running: string): boolean {
+  return versionSatisfies(range, running.replace(/[-+].*$/u, ""));
+}
+
 function satisfiesComparator(range: string, version: string): boolean {
   const actual = parseVersion(version);
   if (actual === undefined) return false;

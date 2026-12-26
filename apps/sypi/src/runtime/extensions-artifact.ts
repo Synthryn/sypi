@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   readFileSync,
   rmSync,
   statSync,
@@ -132,7 +133,21 @@ export function packFolder(folder: string): {
         throw new Error(`package.json "files" leaves the folder: ${file}`);
       }
       if (!existsSync(from)) throw new Error(`${from} is missing; build the plugin first`);
+      // A linked parent folder would copy a file from elsewhere on this computer into the package.
+      if (relative(realpathSync(folder), realpathSync(from)).startsWith("..")) {
+        throw new Error(`package.json "files" leaves the folder through a link: ${file}`);
+      }
       cpSync(from, join(content, file), { recursive: true });
+    }
+    const { entry } = manifest;
+    const program =
+      entry.kind !== "process"
+        ? undefined
+        : entry.command === "node"
+          ? entry.args[0]
+          : entry.command;
+    if (program !== undefined && !existsSync(join(content, program))) {
+      throw new Error(`package.json "files" does not ship the plugin's entry file: ${program}`);
     }
     writeFileSync(
       join(content, "plugin-manifest.json"),

@@ -159,9 +159,11 @@ export function peerExtensions(
   };
   const catalogEntry = (origin: string, id: string) =>
     checkout?.catalog.packages.find((entry) => entry.id === id && entry.origin === origin);
-  const find = async (id: string) => {
+  const find = async (id: string, origin?: string) => {
     const item = (await plugins.listPlugins()).packages.find(
-      ({ binding }) => binding.manifest.identity.id === id,
+      ({ binding: { manifest } }) =>
+        manifest.identity.id === id &&
+        (origin === undefined || manifest.identity.origin === origin),
     );
     if (item === undefined) throw new Error("that extension is not installed");
     return item;
@@ -316,7 +318,7 @@ export function peerExtensions(
       }),
     remove: (id, options?: RemoveOptions) =>
       run(async () => {
-        const { binding } = await find(id);
+        const { binding } = await find(id, options?.origin);
         const { settleMode, purgeOnRemove } = deps.policy();
         const result = await plugins.removePlugin(
           binding.manifest.identity.origin,
