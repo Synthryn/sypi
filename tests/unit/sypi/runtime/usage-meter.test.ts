@@ -119,7 +119,7 @@ it("keeps OpenAI cache writes on both of its APIs", () => {
 });
 
 it("counts a context block with the runtime's bytes-per-token rule", () => {
-  expect(tokensOfText("abcdef")).toBe(estimateRequestTokensFromBytes(6).tokens);
+  expect(tokensOfText("abcdefghijkl")).toBe(estimateRequestTokensFromBytes(12).tokens);
 });
 
 const pricedCall = (costUsd: number | null) => ({
