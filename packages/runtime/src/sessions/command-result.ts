@@ -377,11 +377,12 @@ export function runResultValue(
   output: OwnedCommandResult,
   decision: CommandDecisionReceipt,
   limitMs: number,
+  redact: ((text: string) => string) | undefined,
 ): Extract<CommandToolResult, { status: "completed" }> | undefined {
   const note = endNote(output, limitMs);
   if (note === undefined || output.cleanup.status === "not_started") return undefined;
-  const stdout = sanitizeCommandOutput(output.stdout.toString("utf8"));
-  const stderr = sanitizeCommandOutput(output.stderr.toString("utf8"));
+  const stdout = sanitizeCommandOutput(output.stdout.toString("utf8"), true, redact);
+  const stderr = sanitizeCommandOutput(output.stderr.toString("utf8"), true, redact);
   return Object.freeze({
     status: "completed",
     operation: "command",

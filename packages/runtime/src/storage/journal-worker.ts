@@ -370,9 +370,11 @@ async function startWorker(databasePath: string): Promise<void> {
             break;
           case "session-delete":
             value = transaction(database, () => purgeSession(database, message.identity));
-            // The copy from before the first repair still holds the erased session.
-            if ((value as SessionDeleteResult).status === "deleted")
+            if ((value as SessionDeleteResult).status === "deleted") {
+              // The copy from before the first repair and the write-ahead log still hold it.
               rmSync(repairBackupPath(databasePath), { force: true });
+              database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+            }
             break;
           case "context-blocks":
             value = readContextBlocks(database, message.identity);

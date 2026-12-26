@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from "node:util";
+
 /** Hides the secret part of a match; `secret` is exactly the text being hidden. */
 export type Mask = (secret: string) => string;
 
@@ -10,7 +12,7 @@ const ADDRESS_PARAMETER =
   /([?&#](?:code|(?:[\w.~%-]*[_-])?(?:sig|signature))=)(?![${[])[^&#\s"'<>]+/giu;
 
 const PRIVATE_KEY =
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gu;
+  /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/gu;
 const VALUE = String.raw`(?:"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|[^\s,;&"']+)`;
 // Any scheme word (Basic, Bearer, Digest…) goes with the credential after it; spaces only, so a bare
 // scheme at the end of a line never pulls in the next line.
@@ -94,4 +96,20 @@ export function redactStructured(
   for (const pattern of [KEY_PREFIXES, JWT, LONG_HEX])
     value = value.replace(pattern, (match) => hide(match));
   return { value, changed };
+}
+
+// Every control character but tab and line feed.
+const HIDDEN_CONTROLS = /[^\P{Cc}\t\n]/gu;
+
+/**
+ * `redact(value)`, or, when a secret only shows once terminal escapes and control characters are
+ * gone (they split it, and whoever displays the text may drop them), the redaction of that text.
+ */
+export function redactJoined(value: string, redact: (text: string) => string): string {
+  const plain = stripVTControlCharacters(value).replace(HIDDEN_CONTROLS, "");
+  if (plain !== value) {
+    const joined = redact(plain);
+    if (joined !== plain) return joined;
+  }
+  return redact(value);
 }

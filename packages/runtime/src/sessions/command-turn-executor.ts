@@ -525,7 +525,7 @@ export function createCommandTurnExecutor(
       if (active.size === 0) owner.active.delete(grantId);
     }
 
-    const completed = runResultValue(processResult, inputCommand.decision, limitMs);
+    const completed = runResultValue(processResult, inputCommand.decision, limitMs, owner.redact);
     if (completed) {
       try {
         await originalStore.capture(intent.effect, {
@@ -561,8 +561,16 @@ export function createCommandTurnExecutor(
 
     // Nothing was started, so the outcome is known whatever stopped it.
     if (processResult.cleanup.status === "not_started") {
-      const stdout = sanitizeCommandOutput(processResult.stdout.toString("utf8"));
-      const stderr = sanitizeCommandOutput(processResult.stderr.toString("utf8"));
+      const stdout = sanitizeCommandOutput(
+        processResult.stdout.toString("utf8"),
+        true,
+        owner.redact,
+      );
+      const stderr = sanitizeCommandOutput(
+        processResult.stderr.toString("utf8"),
+        true,
+        owner.redact,
+      );
       const failed: CommandToolResult = Object.freeze({
         status: "failed",
         operation: "command",
@@ -588,8 +596,8 @@ export function createCommandTurnExecutor(
         };
       }
     }
-    const stdout = sanitizeCommandOutput(processResult.stdout.toString("utf8"));
-    const stderr = sanitizeCommandOutput(processResult.stderr.toString("utf8"));
+    const stdout = sanitizeCommandOutput(processResult.stdout.toString("utf8"), true, owner.redact);
+    const stderr = sanitizeCommandOutput(processResult.stderr.toString("utf8"), true, owner.redact);
     const captured = {
       stdout: stdout.text,
       stderr: stderr.text,

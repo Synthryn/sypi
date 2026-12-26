@@ -13,10 +13,11 @@ import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts
 import { harness } from "./support.ts";
 import { parseArguments } from "../../../../apps/sypi/src/runtime/launch-args.ts";
 
+const VALUES: Readonly<Record<string, string>> = { "--set": "ui.theme=x", "--max-cost": "1" };
 const sample = (flag: (typeof FLAGS)[number]): string[] =>
   flag.value === undefined
     ? [flag.flag]
-    : [flag.flag, flag.choices?.[0] ?? (flag.flag === "--set" ? "ui.theme=x" : "x")];
+    : [flag.flag, flag.choices?.[0] ?? VALUES[flag.flag] ?? "x"];
 
 describe("command-line parsing", () => {
   it("reads continue and resume as last, id or picker", () => {

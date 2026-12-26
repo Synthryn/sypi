@@ -46,6 +46,16 @@ export function describeSelector(selector: Selector, labels: GrantsConfig): stri
 export const describeScope = (grant: GrantRecord, labels: GrantsConfig): string =>
   grant.scope.kind === "workspace" ? labels.workspaceScope : labels.allScope;
 
+const day = (time: string): string => time.slice(0, 10);
+
+/** The days a grant was given and, when it has an end, stops applying. */
+export const describeDates = (grant: GrantRecord, labels: GrantsConfig): readonly string[] => [
+  fill(labels.savedLine, { date: day(grant.createdAt) }),
+  ...(grant.expiresAt === undefined
+    ? []
+    : [fill(labels.untilLine, { date: day(grant.expiresAt) })]),
+];
+
 export function describeSource(grant: GrantRecord, labels: GrantsConfig): string {
   const source = grant.source ?? "manual";
   const names: Record<string, string> = {

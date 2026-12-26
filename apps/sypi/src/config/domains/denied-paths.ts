@@ -7,7 +7,7 @@ const ENTRY = "[^,\\u0000-\\u001f]*[^,\\s\\u0000-\\u001f][^,\\u0000-\\u001f]*";
 const deniedPaths = sensitive(
   textSetting({
     id: "permissions.deniedPaths",
-    default: "",
+    default: "~/.ssh,~/.aws,~/.gnupg",
     empty: true,
     pattern: new RegExp(`^${ENTRY}(?:,${ENTRY})*$`, "u"),
     expect: "a comma-separated list of folders or globs",
@@ -25,8 +25,8 @@ const envFiles = sensitive(
     default: "ask",
     options: ["ask", "allow", "deny"] as const,
     description:
-      'What happens when the agent reads, edits or writes a dotenv file (.env, .env.<name>, <name>.env; templates ending .example, .sample, .template or .dist are not dotenv files) with the file tools. "ask" asks you each time with Yes, No, Always and Never; Always and Never are remembered by the runtime and stop the question (delete settings/env-files.json in the runtime state folder to be asked again). "allow" and "deny" never ask and win over a remembered answer. With no one to ask, the file is refused. Commands that read a .env are not covered. Read when the runtime starts.',
-    ui: { tab: "Permissions", group: "Path rules", label: "Dotenv files" },
+      'What happens when the agent reads, edits or writes a secret file (.env, .env.<name>, <name>.env, .envrc, .netrc, .npmrc, .pypirc, .git-credentials, Docker config, kubeconfig, private keys and *.pem, *.key, *.p12, *.pfx; names ending .example, .sample, .template or .dist are templates and are left alone) with the file tools. "ask" asks you each time with Yes, No, Always and Never; Always and Never are remembered by the runtime and stop the question (delete settings/env-files.json in the runtime state folder to be asked again). "allow" and "deny" never ask and win over a remembered answer. With no one to ask, the file is refused. Commands that read such a file are not covered. Read when the runtime starts.',
+    ui: { tab: "Permissions", group: "Path rules", label: "Secret files" },
     scopes: ["global"],
     hot: false,
   }),

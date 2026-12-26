@@ -94,6 +94,8 @@ export interface ApprovalDetail {
   readonly session?: true;
   /** The tool asks on every call: no session or lasting grant is offered. */
   readonly everyCall?: true;
+  /** Part of what it asks for is masked or left out: it must be revealed before it can be allowed. */
+  readonly hidden?: true;
   /** Why the runtime treats this command as critical: it asks even when every command is approved. */
   readonly critical?: string;
   /** Why the runtime offers nothing beyond allowing once (an isolated agent's commands always ask); shown as a calm note. */

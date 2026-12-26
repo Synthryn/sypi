@@ -26,6 +26,7 @@ import { Block, ToolCalls } from "./blocks.tsx";
 import { MarkedText } from "../find-bar/marked.tsx";
 import { useFound } from "../find-bar/marks.ts";
 import { useContextTarget } from "../context-menu/target.ts";
+import { showSmuggled } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 
 export interface MessageProps {
   readonly messageId: string;
@@ -223,7 +224,7 @@ export function userMessage(
 ): (props: MessageProps) => ReactElement {
   return function UserMessage({ messageId }) {
     const message = useStore(client, (s) => selectMessage(s, messageId));
-    const text = useStore(client, (s) => joinBlocks(s, messageId));
+    const text = showSmuggled(useStore(client, (s) => joinBlocks(s, messageId)));
     // A request of one block shows its matches where the block was searched.
     const only = message?.blockIds.length === 1 ? message.blockIds[0] : undefined;
     const found = useFound(only ?? "", only === undefined ? undefined : text);

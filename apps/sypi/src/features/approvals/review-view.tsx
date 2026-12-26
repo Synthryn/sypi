@@ -7,6 +7,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { KeyHints } from "../key-hints.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { Button } from "../../ui/button.tsx";
 import { DockActions } from "../../ui/dock-card.tsx";
 import { Chip, ROW_SURFACE } from "../../ui/surfaces.tsx";
@@ -22,7 +23,10 @@ interface KeyEvent {
 }
 
 const patchOf = (hunk: ShownHunk): string =>
-  [hunk.header, ...hunk.lines.map((line) => `${line.kind}${line.text}`)].join("\n");
+  [
+    hunk.header,
+    ...hunk.lines.map((line) => `${line.kind}${showForApproval(line.text, "\t")}`),
+  ].join("\n");
 
 const keyName = (event: KeyEvent): string =>
   event.key === " " ? "space" : event.key.toLowerCase();

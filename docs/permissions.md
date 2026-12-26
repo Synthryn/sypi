@@ -322,7 +322,7 @@ old tombstone. This is managed enforcement, not an OS sandbox.
 
 ## Denied paths
 
-`permissions.deniedPaths` (Settings, Grants, empty by default) is a comma-separated list of folders and
+`permissions.deniedPaths` (Settings, Grants, `~/.ssh,~/.aws,~/.gnupg` by default) is a comma-separated list of folders and
 globs the agent can never touch, whatever a grant, a remembered answer or an approval mode says.
 Like `grants.commandDeny` it is a sensitive setting: only your own files set it, so a project file
 cannot empty it. The runtime reads it at start.
@@ -351,8 +351,10 @@ cannot empty it. The runtime reads it at start.
 ## Dotenv files
 
 The file tools (read, search, edit, write, and each file in a patch set) ask before they open a
-dotenv file: `.env`, `.env.<anything>` or `<anything>.env`. Templates ending in `.example`,
-`.sample`, `.template` or `.dist` are not dotenv files and are not asked about. The card offers
+dotenv or secret file: `.env`, `.env.<anything>`, `<anything>.env`, `.envrc`, `.netrc`, `.npmrc`,
+`.pypirc`, `.git-credentials`, `.dockercfg`, `.docker/config.json`, `.kube/config`, `kubeconfig`,
+SSH private keys (`id_rsa`, `id_ed25519` and the like) and `*.pem`, `*.key`, `*.p12`, `*.pfx`.
+Names ending in `.example`, `.sample`, `.template` or `.dist` are templates and are not asked about. The card offers
 exactly four choices: **Yes** (this once), **No** (refuse this call), **Always** (allow dotenv
 files from now on) and **Never** (refuse them from now on).
 
@@ -383,6 +385,16 @@ it, and the runtime reads it at start.
 - **Which rule.** The rule with the most literal characters wins; on a tie the later entry wins
   (`*=ask,read=allow` asks for everything but `read`).
 - **Commands.** `command` keeps its own approval; `ask` adds nothing there, `deny` refuses it.
+
+## Always confirmed
+
+Some things are asked even when a saved permission would cover them:
+
+- A file tool writing under `.git/` or the SyPi settings folder, or touching a file that has a
+  second name (hard link).
+- A path pattern ("positions") permission is offered only for programs that read data, and does not
+  answer for a symlink or a path that does not exist.
+- An "any arguments" permission expires 30 days after you save it.
 
 ## Command safety
 

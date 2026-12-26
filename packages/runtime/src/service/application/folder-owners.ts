@@ -202,6 +202,7 @@ export async function commandOwnerIn(
     workspaceRoot: directory,
     originalsDirectory: join(ctx.stateDirectory, "originals"),
     registry: sessionRegistryDirectory(ctx.stateDirectory),
+    redact: (text) => ctx.redactor.text("transcript", text),
     ...(ctx.options.commandPolicy === undefined ? {} : { policy: ctx.options.commandPolicy }),
   });
   const legacySources = (await ctx.journal.grants.read(legacyProfileId)).legacySources;

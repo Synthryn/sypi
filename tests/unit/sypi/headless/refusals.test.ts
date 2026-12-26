@@ -48,7 +48,7 @@ describe("sypi --print refusals", () => {
   });
 
   it.each([
-    { name: "a dotenv file nobody allowed", path: ".env", says: "dotenv" },
+    { name: "a dotenv file nobody allowed", path: ".env", says: "may hold secrets" },
     { name: "a path on the deny list", path: "secret/key.txt", says: "write:" },
   ])("fails the run and says why when it writes $name", async ({ path, says }) => {
     const runtime = await start({

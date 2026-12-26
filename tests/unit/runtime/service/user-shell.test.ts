@@ -460,3 +460,28 @@ it("deleting a session erases the shell commands run in it", async () => {
   });
   expect(holding()).toEqual([]);
 });
+
+// Known by its format only to the session's redactor, not to the structural pass.
+const VENDOR_KEY = "AKIAQ3EGVN5XJ7TPL2MB";
+
+it("masks a key a command prints, on the card and in what the model gets", async () => {
+  const run = await start({
+    executable: "/bin/cat",
+    argv: ["key.txt"],
+    cwd: ".",
+    why: "read a file",
+  });
+  writeFileSync(join(run.workspace, "key.txt"), `id ${VENDOR_KEY}\n`);
+  await submit(run, "key-1", { text: "read the key file" });
+  const done = await run.until((snapshot) =>
+    snapshot.transcript.some((entry) => entry.tool === "command" && entry.status === "completed"),
+  );
+  await expect.poll(() => run.requests.length).toBe(2);
+  expect(run.requests[1]).toContain("id ");
+  expect(run.requests[1]).not.toContain(VENDOR_KEY);
+  expect(JSON.stringify(done.transcript)).not.toContain(VENDOR_KEY);
+  await run.call("client.session.shell", { command: "cat key.txt", addToContext: false });
+  const shown = await run.until((snapshot) => shellEntry(snapshot)?.status === "completed");
+  expect(shellEntry(shown)?.content).toContain("id ");
+  expect(shellEntry(shown)?.content).not.toContain(VENDOR_KEY);
+});
