@@ -19,6 +19,7 @@ import type {
   LifecycleEvent,
 } from "../../protocol/src/event-contract.ts";
 import type { ExecutionIdentity } from "../../protocol/src/handshake-contract.ts";
+import { withholdCredentials } from "../../runtime/src/service/credential-handover.ts";
 import { encodeRpcRequest, parseRpcEnvelope } from "../../protocol/src/rpc-envelope.ts";
 import { isRecord } from "../../protocol/src/value-guards.ts";
 
@@ -174,6 +175,7 @@ async function launchRuntime(options: StartSessionOptions): Promise<OwnedRuntime
   const stateDirectory = resolve(options.stateDirectory);
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
   const entry = fileURLToPath(options.runtimeEntry ?? defaultRuntimeEntry());
+  const handover = withholdCredentials(process.env);
   const child: ChildProcess = fork(
     entry,
     [
@@ -184,12 +186,14 @@ async function launchRuntime(options: StartSessionOptions): Promise<OwnedRuntime
       ...(options.runtimeArgs ?? []),
     ],
     {
-      stdio: ["ignore", "ignore", "pipe", "ipc"],
+      stdio: ["pipe", "ignore", "pipe", "ipc"],
+      env: handover.env,
       execArgv: entry.endsWith(".ts")
         ? ["--experimental-strip-types", "--disable-warning=ExperimentalWarning"]
         : [],
     },
   );
+  handover.send(child.stdin);
   let stderr = "";
   child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
     stderr = (stderr + chunk).slice(-2048);

@@ -457,8 +457,8 @@ macOS, program names match regardless of case.
   access to the workspace or any git directory (so `git commit` fails); commands write only in the
   temp and cache folders below. `auto` behaves as `workspace` where the platform tool exists and
   runs commands unsandboxed where it is missing or the platform is unsupported; `workspace` and
-  `readonly` refuse commands there instead. Commands can read the whole filesystem but
-  write only in the workspace (for an isolated subagent, its copy), the temp folders (the system
+  `readonly` refuse commands there instead. Commands can read the filesystem except the
+  credential folders listed in [security](security.md), but write only in the workspace (for an isolated subagent, its copy), the temp folders (the system
   temp folder, `/tmp`, `/var/tmp`, and on macOS `/private/var/folders`) and the cache folders
   `~/.cache`, `~/.npm` and, on macOS, `~/Library/Caches`. A write anywhere else fails inside the
   command. macOS uses `/usr/bin/sandbox-exec` with a generated profile; Linux uses `bwrap`
@@ -485,16 +485,20 @@ macOS, program names match regardless of case.
   replaced by an empty read-only folder with mode 000), a file cannot be written (on Linux it is
   covered by a read-only bind of `/dev/null`; a read may fail or give nothing, do not rely on
   either). Bare names that match elsewhere, glob entries, entries that appear after start
-  and isolated copies stay enforced only by the runtime's own tools. On macOS the profile also
-  denies Apple events; on Linux bwrap runs with `--new-session` and `--die-with-parent` (the
+  and isolated copies stay enforced only by the runtime's own tools. A folder that
+  holds a hidden one cannot be renamed. On macOS the profile also denies Apple events, opening apps
+  (`open`) and the Keychain, so tools that keep their login there (such as `gh`) are signed out in
+  a sandboxed command. Container engine sockets (Docker, Podman and similar) and those of
+  terminal servers (tmux, screen, Zellij, WezTerm, kitty) are closed on both systems whatever
+  `runtime.sandboxNetwork` says, so `docker` does not work in the sandbox, and tmux only with a
+  socket of its own (`tmux -S ./t.sock`). On macOS a folder above a hidden one cannot be cloned
+  (`cp -c`), and app preferences (`defaults write`) cannot be changed. On Linux bwrap runs with `--new-session` and `--die-with-parent` (the
   folder hiding needs bubblewrap 0.5 or newer). Not covered: a repository the command itself
   creates (a nested `.git` folder or gitlink that a parent `git status` recurses into, and
   a worktree it adds with `git worktree add`) is not protected, since it did not exist at start;
-  the sandbox does not hide the
-  filesystem (it is readable, including secrets in your home folder), does not restrict the
-  network, and a command can still ask a service that runs outside the sandbox to act for it (on
-  Linux, anything reachable through a mounted socket such as D-Bus or the X server; on macOS,
-  other services reachable by Mach lookup). The host's own inspection and diff of an isolated worktree refuse
+  other files in your home folder stay readable, and a command can still ask a service that runs
+  outside the sandbox and is not named here to act for it (on Linux, one reachable through another
+  mounted socket, such as the X server; on macOS, other services reachable by Mach lookup). The host's own inspection and diff of an isolated worktree refuse
   one whose common directory no longer leads back to its repository; it still trusts the
   repository's config and the worktree's `.gitattributes`. When the mode is `workspace` and the
   tool is missing (or the platform is another one), commands are refused with the reason and are

@@ -24,7 +24,7 @@ import {
   type OwnedCommandResult,
 } from "../commands/process-runner.ts";
 import type { JobManager } from "../commands/jobs.ts";
-import { sandboxed } from "../commands/sandbox.ts";
+import { sandboxed, sandboxedEnvironment } from "../commands/sandbox.ts";
 import { createHandover } from "./command-handover.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { AGENT_REQUEST_ID } from "../acp/frames.ts";
@@ -449,7 +449,7 @@ export function createCommandTurnExecutor(
       const runnerInput: OwnedCommandInput = {
         ...sandboxed(atSpawn.authorization.action, owner.workspaceRoot),
         cwd: atSpawn.authorization.action.cwd,
-        env: {
+        env: sandboxedEnvironment({
           ...(await agentCommandEnvironment(
             nonInteractiveCalls.get(inputCommand.callId),
             atSpawn.authorization.action.cwd,
@@ -459,7 +459,7 @@ export function createCommandTurnExecutor(
           ...passedCommandEnvironment(owner.workspaceRoot),
           ...atSpawn.authorization.action.environment,
           ...secrets.get(inputCommand.callId),
-        },
+        }),
         signal: handover?.signal ?? signal,
         deadlineMs:
           auto && input.jobs
