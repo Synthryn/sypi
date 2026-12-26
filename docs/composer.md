@@ -96,7 +96,9 @@ Two roots that hold a skill of the same name list both, as `<root>/<name>` (`age
 is sent with that skill's whole `SKILL.md` body and its folder (so relative paths resolve), and the
 rest of what you typed follows as your words; an unknown name is refused, nothing is sent. `$name`
 only completes the name. A session's selected skills (chosen per profile) are already part of every
-request, and the model is never given a list of the other skills, so there is no listing toggle.
+request. The model is also given the names and file places (not the descriptions) of the other skills
+in `.agents/skills`, and reads a `SKILL.md` itself when a task matches; the profile setting
+`skillList` turns this off.
 
 ### `!` shell
 
