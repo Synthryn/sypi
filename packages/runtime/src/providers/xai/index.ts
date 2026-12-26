@@ -7,7 +7,7 @@ export const xaiProvider = defineChatProvider({
   modelsUrl: "https://api.x.ai/v1/models",
   options: { service: "xai" },
   auth: { envKeys: ["XAI_API_KEY"], key: "required" },
-  defaultModel: "grok-4.6",
+  defaultModel: "grok-4.7",
   catalogs: { openrouter: "x-ai" },
   quirks: [
     "reasoning streams in delta.reasoning_content and is replayed under the same field",

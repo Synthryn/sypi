@@ -7,7 +7,7 @@ export const zenmuxProvider = defineChatProvider({
   modelsUrl: "https://zenmux.ai/api/v1/models",
   options: { service: "zenmux" },
   auth: { envKeys: ["ZENMUX_API_KEY"], key: "required" },
-  defaultModel: "anthropic/claude-sonnet-4.5",
+  defaultModel: "anthropic/claude-sonnet-5.6",
   catalogs: { "pi.dev": null, openrouter: null },
   quirks: ["an aggregator: model ids span vendors and the listing is authoritative"],
 });

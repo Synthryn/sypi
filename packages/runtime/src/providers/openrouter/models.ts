@@ -4,7 +4,7 @@ import { ProviderProbeError, probeJson } from "../_shared/probe.ts";
 import { object } from "../_shared/wire-values.ts";
 
 /** The model a new OpenRouter account starts on; its listing already names every other. */
-export const OPENROUTER_DEFAULT_MODEL = "anthropic/claude-sonnet-4.5";
+export const OPENROUTER_DEFAULT_MODEL = "anthropic/claude-sonnet-5.6";
 
 /** Every model the router serves; needs no key. */
 const MODELS_URL = "https://openrouter.ai/api/v1/models";

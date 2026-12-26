@@ -9,7 +9,7 @@ export const xaiResponsesProvider = defineNativeProvider({
   endpoint: "https://api.x.ai/v1/responses",
   modelsUrl: "https://api.x.ai/v1/models",
   auth: { envKeys: ["XAI_API_KEY"], key: "required" },
-  defaultModel: "grok-4.6",
+  defaultModel: "grok-4.7",
   catalogs: { openrouter: "x-ai" },
   quirks: [
     "function tools are sent without strict mode",

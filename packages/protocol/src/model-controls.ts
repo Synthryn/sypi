@@ -1,3 +1,4 @@
+import { anthropicFast, anthropicFullWindow, openaiRule } from "./provider-rules.ts";
 import { isRecord, oneOf } from "./value-guards.ts";
 
 /** Jobs a person may bind a model to besides the profile's own (`default`). */
@@ -75,7 +76,7 @@ export type RequestTuning = {
   /** The context window in tokens the person chose per model id; a model not named keeps the provider's own. */
   readonly contextWindows?: Readonly<Record<string, number>>;
 };
-/** Anthropic's standard window; a larger one is a beta the request has to ask for. */
+/** Anthropic's standard window before Claude 4.6; a larger one is a beta the request has to ask for. */
 export const STANDARD_CONTEXT_WINDOW = 200_000;
 /** The windows a route has: the one used when nothing is chosen and, only where it can be turned on, a larger one. */
 export interface ContextWindowPlan {
@@ -87,17 +88,20 @@ export interface ContextWindowPlan {
   readonly extended?: number;
 }
 /**
- * The windows `max` (the provider's largest, when it said) gives on a route. `longContext` is
- * Anthropic's own account, the only route that has a 1M beta: there the standard window is 200,000
- * tokens and the largest is the extended one. Everywhere else the standard window is the provider's own.
+ * The windows `max` (the provider's largest, when it said) gives on a route. `claudeModel` is the
+ * model on Anthropic's own account, the only route with a 1M beta: a model from before Claude 4.6
+ * has a standard window of 200,000 tokens there and its largest is the extended one. Everywhere
+ * else the standard window is the provider's own.
  */
 export function contextWindowPlan(
   max: number | null | undefined,
-  longContext: boolean,
+  claudeModel: string | undefined,
 ): ContextWindowPlan {
   if (max === undefined || max === null)
-    return longContext ? { standard: STANDARD_CONTEXT_WINDOW } : {};
-  return longContext && max > STANDARD_CONTEXT_WINDOW
+    return claudeModel === undefined ? {} : { standard: STANDARD_CONTEXT_WINDOW };
+  return claudeModel !== undefined &&
+    max > STANDARD_CONTEXT_WINDOW &&
+    !anthropicFullWindow(claudeModel)
     ? { max, standard: STANDARD_CONTEXT_WINDOW, extended: max }
     : { max, standard: max };
 }
@@ -150,12 +154,7 @@ export function tierProviderOf(providerId: string | undefined): TierProvider | u
     ? providerId
     : undefined;
 }
-// Vendor-documented model lists, not account entitlement; extend as vendors add models.
-const OPENAI_FLEX = /^(?:o3|o4-mini|gpt-5(?:\.\d+)?(?:-mini|-nano)?)(?:-\d{4}-\d{2}-\d{2})?$/u;
-const OPENAI_PRIORITY =
-  /^(?:o3|o4-mini|gpt-4\.1(?:-mini)?|gpt-4o(?:-mini)?|gpt-5(?:\.\d+)?(?:-codex|-mini)?)(?:-\d{4}-\d{2}-\d{2})?$/u;
 const GOOGLE_TIERED = /^(?:models\/)?gemini-(?:2\.5|3)/u;
-const ANTHROPIC_FAST = /^claude-(?:fable-5-2|mythos-5-2|opus-5-5|opus-5)(?:-\d{8})?$/u;
 
 /** The tiers a model takes at a provider, standard ones first; a tier not listed is never sent. */
 export function modelTiers(provider: TierProvider, model: string): readonly ServiceTier[] {
@@ -169,14 +168,14 @@ export function modelTiers(provider: TierProvider, model: string): readonly Serv
     return [
       { id: "auto" },
       { id: "standard_only" },
-      ...(ANTHROPIC_FAST.test(model) ? [{ id: "fast" }] : []),
+      ...(anthropicFast(model) ? [{ id: "fast", multiplier: 2 }] : []),
     ];
+  const rule = openaiRule(model);
   return [
     { id: "auto" },
     { id: "default" },
-    // Flex is billed at about half the standard price, priority at about twice it.
-    ...(OPENAI_FLEX.test(model) ? [{ id: "flex", multiplier: 0.5 }] : []),
-    ...(OPENAI_PRIORITY.test(model) ? [{ id: "priority", multiplier: 2 }] : []),
+    ...(rule?.flex ? [{ id: "flex", multiplier: 0.5 }] : []),
+    ...(rule?.priority === undefined ? [] : [{ id: "priority", multiplier: rule.priority }]),
   ];
 }
 

@@ -882,6 +882,7 @@ export class ProviderAccounts {
                 parsed["store"] = false;
                 // The plan endpoint takes no retention or tier; the API's fields would be refused.
                 delete parsed["prompt_cache_retention"];
+                delete parsed["prompt_cache_options"];
                 delete parsed["service_tier"];
                 parsed["instructions"] ??= "";
                 body = JSON.stringify(parsed);
