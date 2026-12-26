@@ -150,7 +150,7 @@ const openaiResponsesWebsockets = boolSetting({
   id: "providers.openaiResponsesWebsockets",
   default: false,
   description:
-    "Send turns to the official OpenAI Responses endpoint over one reused WebSocket, chaining each turn from the last when the history only grew. Applies only to an OpenAI API key; the conversation is not stored at OpenAI. It does not use your HTTPS_PROXY, like every other request. A second request in the session goes the usual way.",
+    "Send turns to the official OpenAI Responses endpoint over one reused WebSocket, chaining each turn from the last when the history only grew. Applies only to an OpenAI API key; the conversation is not stored at OpenAI. Unlike other requests, it does not go through the network proxy. A second request in the session goes the usual way.",
   ui: { ...requests, label: "OpenAI Responses WebSockets" },
 });
 

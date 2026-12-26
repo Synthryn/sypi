@@ -382,6 +382,8 @@ is sent again once a reply has started, so text and tool effects are never repla
 request body larger than `context.maxRequestBytes` (0 sets no limit) is not sent again after a
 dropped connection, because the size, not the network, is the likely cause; a 5xx, 529 or 429 is
 still retried at any size, and so is any other format.
+Replies arrive piece by piece, except on SiliconFlow (China), Venice, CoreWeave and Novita, which show
+the whole reply when it is finished.
 `providers.streamFirstEventTimeoutSeconds` cancels a reply that has not started within that many
 seconds of being sent (time queued for a slot does not count), and the request is retried like
 any other that failed before a reply.
@@ -391,7 +393,7 @@ reported as an error and is never sent again. The first-event wait defaults to 0
 `providers.openaiResponsesWebsockets` (off) sends OpenAI API-key Responses turns over one reused
 WebSocket per session, chaining each turn from the last when the history only grew; the conversation
 is not stored at OpenAI. A second request in the session, plan sign-in and other providers use the
-usual way. Like every request, it ignores `HTTPS_PROXY`.
+usual way. Unlike other requests, this connection does not go through the network proxy.
 `providers.maxInFlight` (2) limits model requests in flight at once; it never drops below
 `subagents.parallel`.
 

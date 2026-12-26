@@ -26,6 +26,7 @@ import {
   type UsageObservation,
 } from "../../../../packages/runtime/src/usage/reported.ts";
 import { requestChatCompletions } from "../../../../packages/runtime/src/providers/_dialects/chat-completions.ts";
+import { completionAsStream } from "../../../helpers/completion-stream.ts";
 
 function required<T>(value: T | undefined, label: string): T {
   if (value === undefined) throw new Error(`missing ${label}`);
@@ -387,30 +388,26 @@ it("incomplete adapter responses retain validated USD spend through persistence"
           body: { messages: [{ role: "user", content: "Hello" }] },
         },
         async () =>
-          new Response(
-            JSON.stringify({
-              id: "completion",
-              object: "chat.completion",
-              created: 1_800_000_000,
-              model: "test-model",
-              system_fingerprint: null,
-              choices: [
-                {
-                  index: 0,
-                  message: { role: "assistant", content: "Partial" },
-                  finish_reason: finishReason,
-                },
-              ],
-              usage: {
-                prompt_tokens: 12,
-                completion_tokens: 2,
-                total_tokens: 14,
-                cost: 0.00012,
-                private_metadata: "not retained",
+          completionAsStream({
+            id: "completion",
+            created: 1_800_000_000,
+            model: "test-model",
+            system_fingerprint: null,
+            choices: [
+              {
+                index: 0,
+                message: { role: "assistant", content: "Partial" },
+                finish_reason: finishReason,
               },
-            }),
-            { headers: { "content-type": "application/json" } },
-          ),
+            ],
+            usage: {
+              prompt_tokens: 12,
+              completion_tokens: 2,
+              total_tokens: 14,
+              cost: 0.00012,
+              private_metadata: "not retained",
+            },
+          }),
       );
       expect(result.status).toBe("incomplete");
       expect(result.usage).not.toHaveProperty("private_metadata");

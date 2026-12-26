@@ -50,6 +50,8 @@ export interface StreamState {
   openrouterMetadata?: ControlObject;
   serviceTier?: string | null;
   reasoningDetails?: readonly ControlValue[];
+  /** A router's reasoning blocks while their fragments are still arriving. */
+  streamedDetails?: Record<string, ControlValue | undefined>[];
   finishReason?: string;
   usage: ControlObject | null;
 }

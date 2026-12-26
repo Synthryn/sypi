@@ -426,15 +426,34 @@ describe.each(
   });
 });
 
-describe.each(WITHOUT_REASONING)("$id without a reasoning field", (descriptor) => {
-  it("fails closed on a reasoning delta instead of guessing", async () => {
-    for (const field of ["reasoning", "reasoning_content"]) {
-      const { fetcher } = recorder(() => streamFor(descriptor, field));
-      const result = await requestChatCompletions(requestOf(descriptor), fetcher);
-      expect(result).toMatchObject({ status: "unknown", error: { kind: "protocol" } });
-    }
-  });
-});
+// Self-hosted servers and gateways add these for thinking models, whatever the descriptor says.
+const SELF_HOSTED = ["ollama", "lm-studio", "vllm", "llama-cpp", "litellm", "custom-endpoint"];
+
+describe.each(WITHOUT_REASONING.filter(({ id }) => SELF_HOSTED.includes(id)))(
+  "$id self-hosted",
+  (descriptor) => {
+    it("reads the reasoning the server streams", async () => {
+      for (const field of ["reasoning", "reasoning_content"]) {
+        const { fetcher } = recorder(() => streamFor(descriptor, field));
+        const result = await requestChatCompletions(requestOf(descriptor), fetcher);
+        expect(result).toMatchObject({ status: "completed", reasoningContent: "Thinking." });
+      }
+    });
+  },
+);
+
+describe.each(WITHOUT_REASONING.filter(({ id }) => !SELF_HOSTED.includes(id)))(
+  "$id without a reasoning field",
+  (descriptor) => {
+    it("fails closed on a reasoning delta instead of guessing", async () => {
+      for (const field of ["reasoning", "reasoning_content"]) {
+        const { fetcher } = recorder(() => streamFor(descriptor, field));
+        const result = await requestChatCompletions(requestOf(descriptor), fetcher);
+        expect(result).toMatchObject({ status: "unknown", error: { kind: "protocol" } });
+      }
+    });
+  },
+);
 
 describe("model listings", () => {
   function listingFor(descriptor: ChatProviderDescriptor): unknown {
