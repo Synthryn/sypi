@@ -1,6 +1,6 @@
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import v8 from "node:v8";
 import vm from "node:vm";
 import { afterEach, expect, it } from "vitest";
@@ -16,15 +16,21 @@ const gc = vm.runInNewContext("gc") as () => void;
 
 const nativeFetch = globalThis.fetch;
 const proxySetting = networkProxySetting();
+const servers: Server[] = [];
 afterEach(() => {
+  for (const server of servers.splice(0)) {
+    server.closeAllConnections();
+    server.close();
+  }
   installNetworkProxy(proxySetting);
   globalThis.fetch = nativeFetch;
 });
 
-async function listen(handler: RequestListener): Promise<{ server: Server; origin: string }> {
+async function listen(handler: RequestListener): Promise<{ origin: string }> {
   const server = createServer(handler);
+  servers.push(server);
   await new Promise<void>((resolve) => void server.listen(0, "127.0.0.1", resolve));
-  return { server, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
 const viaCustomEndpoint = async (url: string, signal: AbortSignal) => {
@@ -70,8 +76,9 @@ it.each([
 ] as const)(
   "an abort still closes the connection of %s after a garbage collection",
   async (_, route, open) => {
-    let closed = false;
-    const { server, origin } = await listen((request, response) => {
+    const opened = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<void>();
+    const { origin } = await listen((request, response) => {
       request.resume();
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.flushHeaders();
@@ -79,9 +86,10 @@ it.each([
       const beat = setInterval(() => response.write(": beat\n\n"), 20);
       if (request.url === "/kiro") clearInterval(beat);
       response.on("close", () => {
-        closed = true;
         clearInterval(beat);
+        closed.resolve();
       });
+      opened.resolve();
     });
     if (route === "proxy") installNetworkProxy(origin);
     const turn = new AbortController();
@@ -91,23 +99,22 @@ it.each([
         : `${origin}/${open === viaCustomEndpoint ? "v1" : "kiro"}`;
     const drain = await open(url, turn.signal);
     const drained = drain().catch(() => undefined);
-    for (let round = 0; round < 5; round++) {
-      await sleep(60);
+    await opened.promise;
+    // Many turns: the client must take the headers and drop its own references before a collection.
+    for (let round = 0; round < 50; round++) {
+      await nextTurn();
       gc();
     }
     turn.abort();
-    await Promise.race([drained, sleep(3000)]);
-    await sleep(100);
-    const stopped = closed;
-    server.closeAllConnections();
-    server.close();
-    expect(stopped).toBe(true);
+    // Without the fix the server never sees the close, and the test times out here.
+    await expect(closed.promise).resolves.toBeUndefined();
+    await drained;
   },
 );
 
 it("hands back a 302 as a failure and never follows it", async () => {
   const paths: string[] = [];
-  const { server, origin } = await listen((request, response) => {
+  const { origin } = await listen((request, response) => {
     paths.push(request.url ?? "");
     response.writeHead(302, { location: "/elsewhere" });
     response.end();
@@ -124,7 +131,5 @@ it("hands back a 302 as a failure and never follows it", async () => {
   );
   expect(sent.status).toBe(302);
   await expect(kiro(`${origin}/kiro`).next()).rejects.toMatchObject({ status: 302 });
-  server.closeAllConnections();
-  server.close();
   expect(paths).toEqual(["/v1", "/kiro"]);
 });
