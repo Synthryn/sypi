@@ -85,6 +85,8 @@ export interface GrantRecord {
   revision: number;
   createdByConsentId: string;
   createdAt: string;
+  /** From this time on the grant no longer applies, so the command asks again. */
+  expiresAt?: string;
   source?: "manual" | "starter" | "legacy-migrated";
   revokedAt?: string;
 }
@@ -358,6 +360,17 @@ function pathMatches(selector: PathSelector, value: string, root = false): boole
   }
   return previous[parts.length] === true;
 }
+/** Programs that only read the files they are given; only these take a "positions" grant. */
+const DATA_READERS = new Set(
+  "cat head tail wc ls stat du grep diff cmp cksum md5sum sha1sum sha256sum shasum nl od strings jq".split(
+    " ",
+  ),
+);
+export function readsDataOnly(executable: string): boolean {
+  return DATA_READERS.has(executable.slice(executable.lastIndexOf("/") + 1));
+}
+/** How long a saved "any arguments" command grant applies. */
+const BROAD_GRANT_MS = 30 * 24 * 60 * 60 * 1000;
 export function matchesGrant(
   grant: GrantRecord,
   profileId: string,
@@ -369,6 +382,7 @@ export function matchesGrant(
     if (
       grant.schemaVersion !== 1 ||
       grant.status !== "active" ||
+      (grant.expiresAt !== undefined && !(Date.now() < Date.parse(grant.expiresAt))) ||
       grant.profileId !== profileId ||
       grant.family !== operation.family ||
       grant.selector.family !== operation.family ||
@@ -392,8 +406,12 @@ export function matchesGrant(
         return operation.argv.every((arg) => typeof arg === "string" && !arg.includes("\0"));
       if (selector.argv.length !== operation.argv.length) return false;
       if (selector.mode === "exact") return isDeepStrictEqual(selector.argv, operation.argv);
-      // A saved pattern over what a shell or interpreter runs would admit any code it matches.
-      if (namesInterpreter(operation.executable, operation.argv)) return false;
+      // A pattern over what a shell, interpreter or writing program is given would admit any effect.
+      if (
+        !readsDataOnly(operation.executable) ||
+        namesInterpreter(operation.executable, operation.argv)
+      )
+        return false;
       return selector.argv.every((arg, i) => {
         const value = operation.argv[i];
         return (
@@ -462,6 +480,7 @@ function checkGrantRecord(record: unknown, profileId: string): asserts record is
       text(record["id"]) &&
       text(record["createdByConsentId"]) &&
       text(record["createdAt"]) &&
+      (record["expiresAt"] === undefined || text(record["expiresAt"])) &&
       typeof record["revision"] === "number" &&
       Number.isSafeInteger(record["revision"]) &&
       record["revision"] > 0 &&
@@ -752,6 +771,10 @@ export function applyGrantCommand(database: DatabaseSync, command: GrantStoreCom
         createdByConsentId: offer.consentId,
         createdAt: command.createdAt,
         source: "manual",
+        // The broadest command grant (any arguments) is not kept for ever.
+        ...(offer.selector.family === "command" && offer.selector.mode === "program-in-folder"
+          ? { expiresAt: new Date(Date.parse(command.createdAt) + BROAD_GRANT_MS).toISOString() }
+          : {}),
       };
       database
         .prepare("INSERT INTO authority_grants_v4 VALUES (?, ?, ?)")

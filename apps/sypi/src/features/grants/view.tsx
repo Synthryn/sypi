@@ -16,7 +16,13 @@ import {
   testIdKey,
 } from "../../ui/index.ts";
 import { SheetPage } from "../sheet-page.tsx";
-import { describeName, describeScope, describeSelector, describeSource } from "./describe.ts";
+import {
+  describeDates,
+  describeName,
+  describeScope,
+  describeSelector,
+  describeSource,
+} from "./describe.ts";
 import type { Grants } from "./model.ts";
 import type { ToolSwitches } from "./tool-switches.ts";
 import { ToolsCard } from "./tools-card.tsx";
@@ -33,6 +39,7 @@ function GrantCard({
   const labels = config.grants;
   const ascii = config.appearance.ascii;
   const active = grant.status === "active";
+  const expired = grant.expiresAt !== undefined && Date.parse(grant.expiresAt) <= Date.now();
   // Permission ids differ per home: the rows are named by what they allow and where.
   const key = testIdKey(
     `${describeSelector(grant.selector, labels)} ${describeScope(grant, labels)}`,
@@ -47,12 +54,12 @@ function GrantCard({
         <span data-testid={`grants-row-${key}`} className="text-ink break-words flex-1 min-w-0">
           {describeSelector(grant.selector, labels)}
         </span>
-        <Badge tone={active ? "success" : "muted"}>
-          {active ? labels.activeLabel : labels.revokedLabel}
+        <Badge tone={active && !expired ? "success" : "muted"}>
+          {active ? (expired ? labels.expiredLabel : labels.activeLabel) : labels.revokedLabel}
         </Badge>
       </Row>
       <span className="text-subtle break-words">
-        {`${describeScope(grant, labels)}${sep}${sourceText}`}
+        {[describeScope(grant, labels), sourceText, ...describeDates(grant, labels)].join(sep)}
       </span>
       {active && onRevoke !== undefined && (
         <Row wrap gap={1}>

@@ -80,6 +80,14 @@ function setup(highRisk = false) {
 }
 
 describe("package consent requests", () => {
+  it("writes out hidden characters in what a tool is called with", () => {
+    const { consent, ask } = setup();
+    ask(approval("h1", "delegate-tool", false, { task: "safe\u202Etxt.exe" }));
+    const shown = consent.waiting()["h1"]?.arguments ?? "";
+    expect(shown).toContain("task: safe");
+    expect(shown).not.toContain("\u202E");
+  });
+
   it("says a plain tool run still asks about its changes, but not when the card shows the change", () => {
     const { consent, ask } = setup();
     ask(approval("t1"));

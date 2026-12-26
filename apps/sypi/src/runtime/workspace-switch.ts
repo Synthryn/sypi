@@ -47,6 +47,8 @@ export function withWorkspaceSwitch(options: {
   readonly initial: RuntimeSession;
   /** Attach to (starting if needed) the runtime serving `workspace`. */
   readonly open: (workspace: string) => Promise<RuntimeSession>;
+  /** Rejects when a move to `workspace` is not allowed; asked before the current runtime is left. */
+  readonly admit?: (workspace: string) => Promise<void>;
   /** Resolves once the runtime that was left has exited. */
   readonly released: () => Promise<void>;
   /**
@@ -222,6 +224,11 @@ export function withWorkspaceSwitch(options: {
     if (moving) return { ok: false, reason: "a move is already in progress" };
     moving = true;
     try {
+      try {
+        await options.admit?.(directory);
+      } catch (error) {
+        return { ok: false, reason: message(error) };
+      }
       const from = current.status.workspace;
       const left = await current.detach();
       if (!left.ok) return left;

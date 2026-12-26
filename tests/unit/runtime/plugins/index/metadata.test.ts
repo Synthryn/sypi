@@ -333,7 +333,9 @@ it("sanitises hostile descriptions and rejects origin-less or host-wide publishe
       ],
     }),
   ).toThrow("url-not-https");
-  expect(sanitizeDescription("\u001b[2JHi\u202e\u0000 there\n")).toBe("[2JHi there");
+  expect(sanitizeDescription("\u001b[2JHi\u202e\u0000 there\n")).toBe(
+    "\u27E8U+001B\u27E9[2JHi\u27E8U+202E\u27E9\u27E8U+0000\u27E9 there",
+  );
   expect(
     parseIndexSources({
       schemaVersion: 1,

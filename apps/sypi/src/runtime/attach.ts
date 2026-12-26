@@ -13,6 +13,7 @@ import {
   PrivateFileBusyError,
   type PrivateFileLease,
 } from "../../../../packages/runtime/src/storage/private-files.ts";
+import { withholdCredentials } from "../../../../packages/runtime/src/service/credential-handover.ts";
 
 export interface RuntimeEndpoint {
   readonly socketPath: string;
@@ -100,16 +101,18 @@ export async function waitForRuntimeExit(
 }
 
 function forkRuntime(entry: URL, args: readonly string[], stateDirectory: string): ChildProcess {
+  const handover = withholdCredentials(process.env);
   const child = fork(entry, [...args], {
     detached: true,
-    stdio: ["ignore", "ignore", "ignore", "ipc"],
+    stdio: ["pipe", "ignore", "ignore", "ipc"],
     // A capped young generation keeps the start-up burst from leaving 32 MB of new space committed
     // (measured ~30 MB off the idle runtime). V8's memory reducer stays on: its one idle pass gives
     // back the old space a plugin-heavy start grows (measured 427 -> 193 MB with 40 plugins).
     execArgv: ["--max-semi-space-size=1"],
     // The runtime loads the same kind of module graph: the client's compile cache saves it a quarter of its start.
-    env: { ...process.env, ...compileCacheEnvironment() },
+    env: { ...handover.env, ...compileCacheEnvironment() },
   });
+  handover.send(child.stdin);
   try {
     const record = { pid: child.pid, startedAt: Date.now() };
     writeFileSync(startingRecord(stateDirectory), JSON.stringify(record), { mode: 0o600 });

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Configuration } from "./config.ts";
 
 /** Well-known secret shapes, most specific first. Each match is the secret itself (look-arounds keep labels out). */
@@ -13,30 +14,43 @@ const PATTERNS: readonly RegExp[] = [
   /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/gu,
   /\bnpm_[A-Za-z0-9]{36}\b/gu,
   /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/gu,
-  /(?<=\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}/giu,
-  /(?<=\bBasic\s+)[A-Za-z0-9+/]{12,}={0,2}/giu,
+  // In an Authorization header anything is a credential; elsewhere the text must look like one, so
+  // "a basic understanding" stays.
+  /(?<=\b[Aa]uthorization["']?\s*[:=]\s*["']?(?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]{12,}/gu,
+  /(?<=\b[Bb]earer\s+)(?=[A-Za-z._~+/=-]*\d)[A-Za-z0-9._~+/=-]{16,}/gu,
+  /(?<=\bBasic\s+)(?=[a-z0-9+/]*[A-Z])(?=[A-Z0-9+/]*[a-z])(?=[A-Za-z+/]*\d)[A-Za-z0-9+/]{12,}={0,2}/gu,
   /(?<=:\/\/[^\s:@/]{1,128}:)[^\s@/]{3,256}(?=@)/gu,
 ];
-const PLACEHOLDER = /«secret:(\d+)»/gu;
+const PLACEHOLDER = /«secret:[0-9a-f]{12}»/gu;
+/** Stands for a secret the store has no room for; nothing turns it back into the value. */
+const WITHHELD = "«secret:withheld»";
 const MAX_SECRETS = 1024;
 
 /**
- * The secrets of one session and the placeholders standing for them. A value keeps its number for
- * the whole session, so a request repeats the same placeholder text and the provider's prompt cache holds.
+ * The secrets of one session and the placeholders standing for them. A value keeps its placeholder
+ * for the whole session, so a request repeats the same text and the provider's prompt cache holds.
+ * The placeholders are random: text that never saw one cannot name it.
  */
 export class Vault {
-  private readonly ids = new Map<string, number>();
-  private readonly values: string[] = [];
+  private readonly placeholders = new Map<string, string>();
+  private readonly values = new Map<string, string>();
+  /** Values the settings listed: hidden wherever they appear, unlike matches of a shape. */
+  private readonly listed = new Set<string>();
+  /** Whether a secret found no room in the store. */
+  full = false;
 
-  /** The placeholder for `value`; undefined once the session holds too many (the text is left alone then). */
-  private placeholder(value: string): string | undefined {
-    let id = this.ids.get(value);
-    if (id === undefined) {
-      if (this.values.length >= MAX_SECRETS) return undefined;
-      id = this.values.push(value);
-      this.ids.set(value, id);
+  private placeholder(value: string): string {
+    let placeholder = this.placeholders.get(value);
+    if (placeholder === undefined) {
+      if (this.values.size >= MAX_SECRETS) {
+        this.full = true;
+        return WITHHELD;
+      }
+      placeholder = `«secret:${randomBytes(6).toString("hex")}»`;
+      this.placeholders.set(value, placeholder);
+      this.values.set(placeholder, value);
     }
-    return `«secret:${id}»`;
+    return placeholder;
   }
 
   /** `text` with every secret replaced by its placeholder. */
@@ -46,18 +60,21 @@ export class Vault {
     for (const value of [...config.values, ...Object.values(config.environment)].toSorted(
       (a, b) => b.length - a.length,
     ))
-      if (out.includes(value)) out = out.replaceAll(value, () => this.placeholder(value) ?? value);
+      if (out.includes(value)) {
+        this.listed.add(value);
+        out = out.replaceAll(value, () => this.placeholder(value));
+      }
     if (config.detectKnown)
       for (const pattern of PATTERNS)
-        out = out.replace(pattern, (match) => this.placeholder(match) ?? match);
-    // Values seen earlier stay hidden even when a later setting no longer lists them.
-    for (const [value, id] of this.ids)
-      if (out.includes(value)) out = out.replaceAll(value, `«secret:${id}»`);
+        out = out.replace(pattern, (match) => this.placeholder(match));
+    // Listed values stay hidden even when a later setting no longer lists them.
+    for (const value of this.listed)
+      if (out.includes(value)) out = out.replaceAll(value, () => this.placeholder(value));
     return out;
   }
 
-  /** `text` with each placeholder put back as the real value; unknown numbers stay as written. */
+  /** `text` with each placeholder put back as the real value; unknown ones stay as written. */
   reveal(text: string): string {
-    return text.replace(PLACEHOLDER, (whole, id: string) => this.values[Number(id) - 1] ?? whole);
+    return text.replace(PLACEHOLDER, (placeholder) => this.values.get(placeholder) ?? placeholder);
   }
 }

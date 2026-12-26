@@ -50,11 +50,15 @@ function linkLength(el: El): number {
 function mainContent(body: El): El {
   const all: El[] = [];
   walk(body, (el) => all.push(el));
-  const largest = (elements: readonly El[]): El | undefined =>
-    elements.reduce<El | undefined>(
-      (top, el) => (!top || length(el) > length(top) ? el : top),
-      undefined,
-    );
+  const largest = (elements: readonly El[]): El | undefined => {
+    let top: El | undefined;
+    let most = -1;
+    for (const el of elements) {
+      const size = length(el);
+      if (size > most) [top, most] = [el, size];
+    }
+    return top;
+  };
   const labelled = largest(all.filter((el) => el.tag === "main" || el.attrs["role"] === "main"));
   if (labelled && length(labelled) >= 140) return labelled;
   const articles = all.filter((el) => el.tag === "article");
@@ -111,10 +115,17 @@ const quote = (body: string): string =>
     .map((line) => (line ? `> ${line}` : ">"))
     .join("\n");
 
+/** The table a row belongs to: a table inside a cell renders its own rows. */
+function tableOf(row: El): El | undefined {
+  let up = row.parent;
+  while (up && up.tag !== "table") up = up.parent;
+  return up;
+}
+
 function table(el: El, context: Context): string {
   const rows: string[][] = [];
   walk(el, (row) => {
-    if (row.tag !== "tr") return;
+    if (row.tag !== "tr" || tableOf(row) !== el) return;
     const cells = row.children.filter(
       (c): c is El => typeof c !== "string" && /^t[dh]$/u.test(c.tag),
     );

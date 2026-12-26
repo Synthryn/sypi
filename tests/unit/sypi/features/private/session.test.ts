@@ -51,7 +51,7 @@ async function run(isPrivate: boolean) {
 
 it("a private run erases the sessions it started and keeps the ones it only opened", async () => {
   const result = await run(true);
-  expect(result.message).toBeUndefined();
+  expect(result.message).toBe("private session erased: nothing from it was recorded");
   expect(result.started).toBeUndefined();
   expect(result.older).toBeDefined();
 });
@@ -60,4 +60,33 @@ it("an ordinary run keeps the session it started", async () => {
   const result = await run(false);
   expect(result.started).toBeDefined();
   expect(result.older).toBeDefined();
+});
+
+it("erases sessions started, forked and handed off after the runtime attached", async () => {
+  const saved: string[] = [];
+  const removed: string[] = [];
+  const made = async (sessionId: string) => {
+    saved.push(sessionId);
+    return { ok: true as const, sessionId };
+  };
+  // What the client wraps before the runtime attaches has none of these yet.
+  const raw: Record<string, unknown> = {};
+  const privates = privateSessions(() => true);
+  const control = privates.track(raw as unknown as RuntimeControl);
+  Object.assign(raw, {
+    newSession: () => made(saved.includes("new") ? "away" : "new"),
+    fork: { fork: () => made("forked") },
+    handoff: { start: () => made("handed-off") },
+    library: {
+      async remove({ id }: { id: string }) {
+        removed.push(id);
+        return { ok: true as const };
+      },
+    },
+  });
+  await control.newSession?.();
+  await control.fork?.fork({} as never);
+  await control.handoff?.start({} as never);
+  expect(await privates.erase(control)).toContain("nothing from it was recorded");
+  expect(removed).toEqual(["new", "forked", "handed-off"]);
 });

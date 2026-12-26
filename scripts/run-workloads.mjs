@@ -112,7 +112,7 @@ try {
     ["tests/consumer/missing-native-asset.test.mjs", current],
     ["tests/consumer/client-signals.native-test.mjs", {}],
     ["tests/consumer/client-terminal.native-test.mjs", {}],
-    ["tests/consumer/lazy-provider-startup.bootstrap-test.mjs", {}],
+    ["tests/consumer/client-import.bootstrap-test.mjs", {}],
     ["tests/consumer/stopped-context.native-test.mjs", {}],
     ["tests/consumer/rust-peer.test.mjs", {}],
   ];

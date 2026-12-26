@@ -85,7 +85,8 @@ export function planEdit(input: {
   let notice: string | undefined;
   const generated = generatedVerdict(guards, resource.path, resource.relativePath, oldText);
   if (generated) {
-    if (generated.block) return { status: "rejected", reason: `refused: ${generated.notice}` };
+    if (generated.block)
+      return { status: "rejected", reason: `refused: ${generated.notice}`, forbidden: true };
     notice = generated.notice;
   }
   if (guards.requireRead && format !== "whole" && current && oldText !== undefined) {

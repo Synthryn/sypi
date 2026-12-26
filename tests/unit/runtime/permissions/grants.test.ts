@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  readsDataOnly,
   matchesGrant,
   validateGrantSelector,
   type GrantRecord,
@@ -98,13 +99,30 @@ it("grant selectors match only their profile workspace family and exact admitted
     expect(match(command, { ...run, ...changed })).toBe(false);
   const positions: GrantSelector = {
     ...command,
+    executable: "/usr/bin/grep",
     mode: "positions",
     argv: [
       { kind: "enum", values: ["test", "check"] },
       { kind: "workspace-path", pattern: { kind: "glob", path: "src/*.ts" } },
     ],
   };
-  expect(match(positions, { ...run, argv: ["check", "src/b.ts"] })).toBe(true);
+  const read$ = { ...run, executable: "/usr/bin/grep" };
+  expect(match(positions, { ...read$, argv: ["check", "src/b.ts"] })).toBe(true);
+  // A program that may write takes no pattern.
+  expect(
+    match(
+      { ...positions, executable: command.executable },
+      { ...run, argv: ["check", "src/b.ts"] },
+    ),
+  ).toBe(false);
+  // A grant past its expiry no longer answers.
+  const exactRecord = record(command);
+  for (const [expiresAt, applies] of [
+    [new Date(Date.now() + 60_000).toISOString(), true],
+    [new Date(Date.now() - 1).toISOString(), false],
+    ["not a time", false],
+  ] as const)
+    expect(matchesGrant({ ...exactRecord, expiresAt }, "p1", "w1", run), expiresAt).toBe(applies);
   for (const argv of [
     ["remove", "src/a.ts"],
     ["check", "../a.ts"],
@@ -112,10 +130,10 @@ it("grant selectors match only their profile workspace family and exact admitted
     ["check", "src/a.ts", "extra"],
     ["check"],
   ])
-    expect(match(positions, { ...run, argv })).toBe(false);
+    expect(match(positions, { ...read$, argv })).toBe(false);
   const literal: GrantSelector = { ...positions, argv: [{ kind: "literal", value: "--safe" }] };
-  expect(match(literal, { ...run, argv: ["--safe"] })).toBe(true);
-  expect(match(literal, { ...run, argv: ["--unsafe"] })).toBe(false);
+  expect(match(literal, { ...read$, argv: ["--safe"] })).toBe(true);
+  expect(match(literal, { ...read$, argv: ["--unsafe"] })).toBe(false);
   const broad: GrantSelector = {
     family: "command",
     executable: command.executable,
@@ -283,4 +301,9 @@ it("never lets a positional pattern widen what a shell or interpreter runs", () 
     };
     expect(matchesGrant(record(selector), "p1", "w1", operation)).toBe(false);
   }
+});
+
+it("does not count rg as a program that only reads: --pre starts another", () => {
+  expect(readsDataOnly("/usr/bin/rg")).toBe(false);
+  expect(readsDataOnly("/usr/bin/grep")).toBe(true);
 });

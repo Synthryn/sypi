@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
@@ -238,4 +239,13 @@ it("refuses a damaged journal from a newer SyPi and leaves it alone", async () =
   await expect(openDatabase(file)).rejects.toThrow(/newer SyPi/u);
   expect(readFileSync(file)).toEqual(damaged);
   expect(leftovers()).toEqual([]);
+});
+
+it("keeps the recovered journal and the damaged one private", async () => {
+  await fill();
+  cutTail();
+  chmodSync(file, 0o644);
+  await turnsAfterStart();
+  for (const name of readdirSync(root).filter((entry) => entry.startsWith("journal.sqlite")))
+    expect([name, statSync(join(root, name)).mode & 0o777]).toEqual([name, 0o600]);
 });

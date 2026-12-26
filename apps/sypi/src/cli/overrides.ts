@@ -48,7 +48,7 @@ export function resolveOverrides(
 }
 
 export const APPROVE_ALL_WARNING =
-  "WARNING: approve-all means no command asks first, including commands that delete or overwrite files. Only critical commands still ask: deleting a system or home folder, wiping a disk, force-pushing or shutting down.\n";
+  "WARNING: with approve-all, a command you saved a permission for runs without asking, and so does whatever a provider's own agent asks permission for, including deleting or overwriting files. Other commands still ask, and critical ones always do: deleting a system or home folder, wiping a disk, force-pushing or shutting down.\n";
 
 export function overrideWarnings(resolved: ReadonlyMap<string, unknown>): string[] {
   return resolved.get("runtime.commandApproval") === "approve-all" ? [APPROVE_ALL_WARNING] : [];
