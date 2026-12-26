@@ -24,6 +24,7 @@ import {
   report,
   unsendableStrings,
 } from "./catalog-drift.mjs";
+import { writePluginNotices } from "./notices.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE_BASE = "https://github.com/Synthryn/sypi/tree";
@@ -199,6 +200,7 @@ async function pack(entry, artifact, log) {
   const files = [
     ...new Set([
       "package.json",
+      ...writePluginNotices(cwd),
       ...metadata.files.flatMap((file) =>
         statSync(join(cwd, file)).isDirectory()
           ? readdirSync(join(cwd, file), { recursive: true })

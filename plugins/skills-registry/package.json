@@ -30,9 +30,9 @@
   },
   "devDependencies": {
     "@synthryn/sypi": "file:../../.cache/package/synthryn-sypi-0.1.0-alpha.1.tgz",
-    "@types/node": "^26.1.1",
+    "@types/node": "26.1.1",
     "esbuild": "0.28.1",
-    "typescript": "^7.1.2"
+    "typescript": "7.1.2"
   },
   "engines": {
     "node": ">=22.22.3 <23 || >=24.15.0 <25 || >=26.0.0 <27"

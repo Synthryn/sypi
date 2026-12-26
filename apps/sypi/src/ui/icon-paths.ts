@@ -3,8 +3,8 @@ import type { IconId } from "../theme/tokens.ts";
 
 /**
  * Line drawings for the icons a graphics terminal draws as pixels, on a 24-unit grid, following Lucide
- * (https://lucide.dev, ISC licence, Copyright (c) for Lucide Contributors 2022; portions Copyright (c)
- * Cole Bemis 2013-2022 as Feather, MIT). An icon id missing here is drawn as its pack glyph.
+ * (https://lucide.dev, ISC licence; portions from Feather, MIT; both texts in ICON-LICENSES.md). An icon
+ * id missing here is drawn as its pack glyph.
  */
 type CanvasCommand = Exclude<CanvasShape["path"], string>[number];
 
