@@ -17,12 +17,11 @@ import { GraphicsProvider } from "./shell/graphics.tsx";
 import { bindSettings } from "./config/bind.ts";
 import { SETTINGS } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
-import { configFrom } from "./config/schema.ts";
 import { formatProblem } from "./config/settings.ts";
 import { beginEarlyLaunch, cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
 import { parseArguments, runtimeArguments } from "./runtime/launch-args.ts";
-import { openSettings } from "./cli/overrides.ts";
-import { confirmSettingsReadable } from "./cli/shared-io.ts";
+import { openLaunchSettings } from "./cli/launch-settings.ts";
+import { confirmFoldersTrusted } from "./config/trust.ts";
 import { loadStately } from "./ui/stately.ts";
 import { exitIfUsage } from "./cli/usage.ts";
 import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
@@ -81,11 +80,7 @@ async function main(): Promise<void> {
   const workspace = realpathSync(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
   if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
   const home = sypiHome(env);
-  const settings = openSettings(args, { home, workspace }, (error) =>
-    diagnostics.report(String(error)),
-  );
-  await confirmSettingsReadable(settings);
-  const config = configFrom(settings, home);
+  const { settings, config } = await openLaunchSettings(args, home, workspace);
   const loadingThemes = loadUserThemes(config.theme.directory); // overlaps the runtime's start; a failure later cancels it
   const state = fixture === undefined ? stateDirectoryFor(args) : undefined;
   if (state !== undefined) {
@@ -122,8 +117,10 @@ async function main(): Promise<void> {
     ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
   });
   const catalog = themes.catalog;
-  const open = (target: string): Promise<RuntimeSession> =>
-    connectRuntimeFor(
+  const open = async (target: string): Promise<RuntimeSession> => {
+    const { requireTrust } = configStore.get().projectConfig;
+    await confirmFoldersTrusted(requireTrust, home, [target]); // a switch: refused, never asked
+    return connectRuntimeFor(
       args,
       target,
       client,
@@ -132,6 +129,7 @@ async function main(): Promise<void> {
       extensionOptions(configStore),
       (entry) => systemEntryText(configStore.get().session, entry),
     );
+  };
   // The screen is drawn at once on a stand-in session; the runtime's attach finishes behind it.
   // The connection (its code, the handshake, the first snapshot) starts once the first frame is
   // painted: its work would otherwise compete with drawing the screen.

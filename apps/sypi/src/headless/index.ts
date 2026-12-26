@@ -6,6 +6,7 @@ import { headlessHostTools } from "../config/domains/headless.ts";
 import { sypiHome } from "../config/home.ts";
 import { configFrom } from "../config/schema.ts";
 import { confirmSettingsReadable } from "../cli/shared-io.ts";
+import { confirmFoldersTrusted } from "../config/trust.ts";
 import { formatProblem, Settings } from "../config/settings.ts";
 import { beginEarlyLaunch } from "../runtime/attach.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
@@ -39,7 +40,10 @@ export function resolveWorkspace(args: Arguments, env: NodeJS.ProcessEnv): strin
 
 /** Opens the runtime the way the TUI does (an existing one is attached, else one starts). */
 export async function openRuntime(
-  options: Pick<HeadlessOptions, "runtime"> & { readonly basePrompt?: string | undefined },
+  options: Pick<HeadlessOptions, "runtime"> &
+    Partial<Pick<HeadlessOptions, "addDirs" | "launchDirectory">> & {
+      readonly basePrompt?: string | undefined;
+    },
   env: NodeJS.ProcessEnv,
   client: ClientStore,
 ): Promise<RuntimeSession & HostToolsGate> {
@@ -64,7 +68,13 @@ export async function openRuntime(
     process.stderr.write(`sypi: ${formatProblem(problem)}\n`);
   // Nobody can be asked here, so an unreadable file stops the run.
   await confirmSettingsReadable(settings, { interactive: false, ask: async () => "" });
-  const { runtime, extensions, handoff } = configFrom(settings, home);
+  const { runtime, extensions, handoff, projectConfig } = configFrom(settings, home);
+  // Nobody can be asked here, so an untrusted folder stops the run before the runtime starts.
+  const from = options.launchDirectory ?? workspace;
+  await confirmFoldersTrusted(projectConfig.requireTrust, home, [
+    workspace,
+    ...(options.addDirs ?? []).map((dir) => resolve(from, dir)),
+  ]);
   const hostToolsEnabled = settings.get(headlessHostTools);
   settings.close();
   const state = stateDirectoryFor(args);
