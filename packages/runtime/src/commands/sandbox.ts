@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -16,7 +16,7 @@ import { deniedFolders } from "../tools/denied-paths.ts";
 /**
  * `workspace`: commands read broadly but write only in the workspace, temp dirs and cache dirs.
  * `readonly`: the same without the workspace and git directories. `auto`: `workspace` where the
- * platform tool exists, otherwise commands run unsandboxed.
+ * platform tool works, otherwise commands run unsandboxed (refused when the network is blocked).
  */
 export type SandboxMode = "off" | "workspace" | "readonly" | "auto";
 
@@ -34,6 +34,9 @@ export interface SandboxHost {
   readonly mkdir: (path: string) => void;
   /** Creates an empty file; an existing path is an error. */
   readonly create: (path: string) => void;
+  readonly isFolder: (path: string) => boolean;
+  /** Runs the sandbox tool once; why it could not, or undefined when it worked. */
+  readonly probe: (tool: string, argv: readonly string[]) => string | undefined;
 }
 
 const MAC_TOOL = "/usr/bin/sandbox-exec";
@@ -63,43 +66,121 @@ export const systemHost: SandboxHost = {
   real: realpathSync,
   mkdir: (path) => void mkdirSync(path, { recursive: true }),
   create: (path) => closeSync(openSync(path, "wx")),
+  isFolder: (path) => statSync(path).isDirectory(),
+  probe(tool, argv) {
+    const run = spawnSync(tool, argv, {
+      encoding: "utf8",
+      stdio: ["ignore", "ignore", "pipe"],
+      timeout: 5_000,
+    });
+    if (run.status === 0) return undefined;
+    const said = run.stderr?.trim().split("\n")[0];
+    return said || run.error?.message || `it exited with ${run.status ?? run.signal}`;
+  },
 };
 
 let mode: SandboxMode = "off";
 let network: SandboxNetwork = "allow";
 let host: SandboxHost = systemHost;
 
+export const DEFAULT_SECRET_FOLDERS = ["~/.ssh", "~/.aws", "~/.gnupg"];
+
+export interface SandboxSecrets {
+  /** Folders or files no sandboxed command reads; `~` is the home folder. */
+  readonly hiddenFolders?: readonly string[];
+  /** Keeps `~/.ssh` readable, so git can reach remotes with the user's keys. */
+  readonly gitOverSsh?: boolean;
+  /** The command deny list: entries naming a whole program make it unrunnable inside bubblewrap. */
+  readonly deny?: readonly string[];
+}
+
+let secrets: SandboxSecrets = {};
+let stateDirectory: string | undefined;
+/** Self-test results by tool and network policy; a failure's reason, or undefined. */
+const tested = new Map<string, string | undefined>();
+
 /** Installs the process-wide sandbox mode and network policy; `via` replaces the platform lookup (tests). */
 export function setSandbox(
   next: SandboxMode,
   via: SandboxHost = systemHost,
   net: SandboxNetwork = "allow",
+  kept: SandboxSecrets = {},
 ): void {
   mode = next;
   host = via;
   network = net;
+  secrets = kept;
+  tested.clear();
+}
+
+/** The runtime's state folder, which holds its access token: hidden from sandboxed commands. */
+export function setSandboxStateDirectory(path: string | undefined): void {
+  stateDirectory = path;
 }
 
 function toolName(on: SandboxHost): "sandbox-exec" | "bwrap" | undefined {
   return on.platform === "darwin" ? "sandbox-exec" : on.platform === "linux" ? "bwrap" : undefined;
 }
 
-/** Why commands cannot run while the sandbox is on; undefined when they can (and for `auto`, which runs unsandboxed instead). */
+/** Why the platform sandbox cannot be used here; found by running it, once. */
+function unusable(on: SandboxHost, net: SandboxNetwork): string | undefined {
+  const name = toolName(on);
+  if (name === undefined) return `is not supported on ${on.platform}`;
+  const tool = on.tool(name);
+  if (tool === undefined) return `needs ${name}, which is not installed`;
+  const key = `${tool} ${net}`;
+  if (!tested.has(key))
+    tested.set(
+      key,
+      on.probe(
+        tool,
+        name === "bwrap"
+          ? [...bwrapArguments([], "/", { blockNetwork: net === "block" }), "/bin/true"]
+          : ["-p", "(version 1)(allow default)", "/usr/bin/true"],
+      ),
+    );
+  const failure = tested.get(key);
+  return failure === undefined ? undefined : `cannot start ${name} here (${failure})`;
+}
+
+const remedy = (on: SandboxHost) =>
+  on.platform === "linux"
+    ? "Install bubblewrap (for example `apt install bubblewrap`) and allow user namespaces"
+    : "Restore /usr/bin/sandbox-exec";
+
+/**
+ * Why commands cannot run while the sandbox is on; undefined when they can. `auto` runs them
+ * unsandboxed instead, unless that would give a command the network the user blocked.
+ */
 export function sandboxRefusal(
   current: SandboxMode = mode,
   on: SandboxHost = host,
+  net: SandboxNetwork = network,
 ): string | undefined {
-  if (current === "off" || current === "auto") return undefined;
-  const name = toolName(on);
-  if (name === undefined)
-    return `The command sandbox (runtime.sandbox "${current}") is not supported on ${on.platform}, so commands are refused. Set runtime.sandbox to "off" or "auto" to run them unsandboxed.`;
-  if (on.tool(name) === undefined)
-    return `The command sandbox (runtime.sandbox "${current}") needs ${name}, which is not installed, so commands are refused. ${
-      name === "bwrap"
-        ? "Install bubblewrap (for example `apt install bubblewrap`)"
-        : "Restore /usr/bin/sandbox-exec"
-    }, or set runtime.sandbox to "off" or "auto" to run them unsandboxed.`;
-  return undefined;
+  if (current === "off" || (current === "auto" && net !== "block")) return undefined;
+  const reason = unusable(on, net);
+  if (reason === undefined) return undefined;
+  const blocked =
+    current === "auto"
+      ? ' and runtime.sandboxNetwork is "block", which only a sandbox can keep'
+      : "";
+  const fix = toolName(on) === undefined ? "Set" : `${remedy(on)}, or set`;
+  return `The command sandbox (runtime.sandbox "${current}") ${reason}${blocked}, so commands are refused. ${fix} runtime.sandbox to "off"${current === "auto" ? "" : ' or "auto"'} to run them unsandboxed.`;
+}
+
+/** What to tell the user when the runtime starts: commands are refused, or run without a sandbox. */
+export function sandboxNotice(
+  current: SandboxMode = mode,
+  on: SandboxHost = host,
+  net: SandboxNetwork = network,
+): string | undefined {
+  if (current === "off") return undefined;
+  const refusal = sandboxRefusal(current, on, net);
+  if (refusal !== undefined || current !== "auto") return refusal;
+  const reason = unusable(on, net);
+  return reason === undefined
+    ? undefined
+    : `Commands run without a sandbox: runtime.sandbox is "auto", but the sandbox ${reason}.`;
 }
 
 /**
@@ -304,9 +385,18 @@ export interface SandboxRules {
   readonly pinned?: readonly string[];
   /** Paths that can be neither read nor written. */
   readonly hidden?: readonly string[];
+  /** Secret folders and files: hidden like `hidden`, except for what `shown` and `shownWritable` name below them. */
+  readonly concealed?: readonly string[];
+  /** Paths below `concealed` that stay readable. */
+  readonly shown?: readonly string[];
+  /** Paths below `concealed` that stay readable and writable. */
+  readonly shownWritable?: readonly string[];
   /** No network for the command. */
   readonly blockNetwork?: boolean;
 }
+
+const below = (path: string, folder: string) =>
+  path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 
 const quoted = (path: string) => `"${path.replace(/[\\"]/gu, "\\$&")}"`;
 const subpaths = (paths: readonly string[]) =>
@@ -322,7 +412,29 @@ export function seatbeltProfile(
   folders: readonly string[],
   rules: Omit<SandboxRules, "folders"> = {},
 ): string {
-  const { readOnly = [], pinned = [], hidden = [], blockNetwork = false } = rules;
+  const {
+    readOnly = [],
+    pinned = [],
+    hidden = [],
+    concealed = [],
+    shown = [],
+    shownWritable = [],
+    blockNetwork = false,
+  } = rules;
+  const readable = [...shown, ...shownWritable];
+  // Resolving a shown path looks up each folder above it.
+  const above = unique(
+    concealed.flatMap((folder) =>
+      readable
+        .filter((path) => below(path, folder))
+        .flatMap((path) => {
+          const parents = [];
+          for (let dir = dirname(path); dir === folder || below(dir, folder); dir = dirname(dir))
+            parents.push(dir);
+          return parents;
+        }),
+    ),
+  );
   return [
     "(version 1)",
     "(allow default)",
@@ -333,6 +445,14 @@ export function seatbeltProfile(
       ` (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper")` +
       ` (regex #"^/dev/fd/")` +
       ` (regex #"^/dev/ttys[0-9]+$"))`,
+    ...(concealed.length > 0 ? [`(deny file-read* file-write* ${subpaths(concealed)})`] : []),
+    ...above.map((path) => `(allow file-read-metadata (literal ${quoted(path)}))`),
+    ...(readable.length > 0 ? [`(allow file-read* ${subpaths(readable)})`] : []),
+    ...(shownWritable.length > 0 ? [`(allow file-write* ${subpaths(shownWritable)})`] : []),
+    // A hidden folder inside a shown one stays hidden.
+    ...concealed
+      .filter((folder) => readable.some((path) => below(folder, path)))
+      .map((folder) => `(deny file-read* file-write* (subpath ${quoted(folder)}))`),
     ...(readOnly.length > 0 ? [`(deny file-write* ${subpaths(readOnly)})`] : []),
     ...pinned.map((path) => `(deny file-write* (literal ${quoted(path)}))`),
     ...(hidden.length > 0 ? [`(deny file-read* file-write* ${subpaths(hidden)})`] : []),
@@ -340,10 +460,12 @@ export function seatbeltProfile(
 }
 
 /**
- * The bubblewrap arguments: the whole filesystem read-only, `folders` writable, then read-only
- * binds over `readOnly`, and over `hidden` a read-only tmpfs with mode 000 (folder) or an
- * empty read-only file (reads give nothing, writes fail). Mounts apply in order,
- * so the later ones win. Paths that do not exist cannot be bound and are left out by the caller.
+ * The bubblewrap arguments: its own process, IPC and user namespaces and an empty /dev/shm; the
+ * whole filesystem read-only, `folders` writable, then read-only binds over `readOnly`. Each
+ * `concealed` folder becomes an empty tmpfs, with what is shown below it bound back, and each
+ * `hidden` path a mode 000 tmpfs or an empty read-only file (reads give nothing, writes fail).
+ * Mounts apply in order, so the later ones win. Paths that do not exist cannot be bound and are
+ * left out by the caller.
  */
 export function bwrapArguments(
   folders: readonly string[],
@@ -351,22 +473,50 @@ export function bwrapArguments(
   rules: Omit<SandboxRules, "folders"> & { readonly isFolder?: (path: string) => boolean } = {},
 ): string[] {
   const { readOnly = [], hidden = [], isFolder = () => true, blockNetwork = false } = rules;
+  const { concealed = [], shown = [], shownWritable = [] } = rules;
+  const covered = concealed.filter(isFolder);
+  const cover = (path: string) => [
+    "--perms",
+    // Search permission only where something below must be reached.
+    [...shown, ...shownWritable].some((one) => below(one, path)) ? "0111" : "0000",
+    "--tmpfs",
+    path,
+  ];
+  // Parents before children, so neither a cover nor a bound-back path is buried by the other.
+  const layered = [
+    ...concealed.map((path) => ({
+      path,
+      args: isFolder(path) ? cover(path) : ["--ro-bind", "/dev/null", path],
+    })),
+    ...shownWritable.map((path) => ({ path, args: ["--bind", path, path] })),
+    ...shown.map((path) => ({ path, args: ["--ro-bind", path, path] })),
+  ].toSorted((a, b) => a.path.length - b.path.length);
   return [
+    "--unshare-user-try",
+    "--unshare-pid",
+    "--unshare-ipc",
     "--ro-bind",
     "/",
     "/",
     "--dev-bind",
     "/dev",
     "/dev",
+    "--tmpfs",
+    "/dev/shm",
     "--proc",
     "/proc",
     ...folders.flatMap((path) => ["--bind", path, path]),
     ...readOnly.flatMap((path) => ["--ro-bind", path, path]),
-    ...hidden.flatMap((path) =>
-      isFolder(path)
-        ? ["--perms", "0000", "--tmpfs", path, "--remount-ro", path]
-        : ["--ro-bind", "/dev/null", path],
-    ),
+    ...layered.flatMap((mount) => mount.args),
+    // A path below a hidden folder is already gone, and nothing can be mounted in that folder.
+    ...hidden
+      .filter((path) => !hidden.some((folder) => below(path, folder)))
+      .flatMap((path) =>
+        isFolder(path)
+          ? ["--perms", "0000", "--tmpfs", path, "--remount-ro", path]
+          : ["--ro-bind", "/dev/null", path],
+      ),
+    ...covered.flatMap((path) => ["--remount-ro", path]),
     ...(blockNetwork ? ["--unshare-net"] : []),
     "--new-session",
     "--die-with-parent",
@@ -375,6 +525,83 @@ export function bwrapArguments(
     "--",
   ];
 }
+
+/** Parts of SyPi's home that commands run or read: pasted files, skills and installed plugins. */
+const SHOWN_HOME = ["scratch", "skills", "bundled-extensions", "ext", "git", "npm"];
+
+/** SyPi's home folders (the override and the default), its state folder and the secret folders. */
+function concealedPaths(on: SandboxHost): { concealed: string[]; shown: string[] } {
+  const override = process.env["SYPI_HOME"];
+  const homes = [
+    ...(override !== undefined && isAbsolute(override) ? [override] : []),
+    join(on.home, ".sypi"),
+  ];
+  const ssh = join(on.home, ".ssh");
+  const listed = (secrets.hiddenFolders ?? DEFAULT_SECRET_FOLDERS)
+    .map((path) => (path === "~" || path.startsWith("~/") ? join(on.home, path.slice(2)) : path))
+    .map((path) => resolve(path))
+    .filter((path) => secrets.gitOverSsh !== true || path !== ssh);
+  const real = (paths: string[]) =>
+    unique(paths.filter((path) => on.exists(path)).map((path) => on.real(path)));
+  return {
+    concealed: real([...homes, ...(stateDirectory ? [stateDirectory] : []), ...listed]),
+    shown: real(homes.flatMap((home) => SHOWN_HOME.map((name) => join(home, name)))),
+  };
+}
+
+/** Sockets through which a command with no network can still make a service act for it. */
+function serviceSockets(on: SandboxHost): string[] {
+  const uid = process.getuid?.();
+  const docker = process.env["DOCKER_HOST"];
+  const named = [
+    process.env["XDG_RUNTIME_DIR"],
+    uid === undefined ? undefined : `/run/user/${uid}`,
+    process.env["SSH_AUTH_SOCK"],
+    docker?.startsWith("unix://") ? docker.slice("unix://".length) : undefined,
+    "/run/docker.sock",
+    "/run/containerd/containerd.sock",
+    "/run/podman/podman.sock",
+    "/run/crio/crio.sock",
+    "/run/dbus",
+    "/run/systemd/private",
+  ];
+  return named.filter(
+    (path): path is string => path !== undefined && isAbsolute(path) && on.exists(path),
+  );
+}
+
+/** One binary that is many programs: covering it would take them all away. */
+const MULTICALL = new Set(["busybox", "coreutils", "toybox"]);
+
+/**
+ * The files of programs the deny list names outright (`curl`, not `git push`): the command check
+ * reads command text, which a script or an interpreter gets around.
+ */
+function deniedPrograms(on: SandboxHost): string[] {
+  const folders = (process.env["PATH"] ?? "")
+    .split(delimiter)
+    .concat("/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/local/bin")
+    .filter((folder) => folder.startsWith("/"));
+  const names = (secrets.deny ?? [])
+    .map((entry) => entry.split("=>")[0]?.trim() ?? "")
+    .filter((program) => program !== "" && !/\s/u.test(program));
+  const files = names.flatMap((name) =>
+    name.startsWith("/") ? [name] : folders.map((folder) => join(folder, name)),
+  );
+  return unique(
+    files
+      .filter((path) => on.exists(path))
+      .map((path) => on.real(path))
+      .filter((path) => !MULTICALL.has(basename(path))),
+  );
+}
+
+/**
+ * git's ssh, saying on failure why the keys are missing. git appends its arguments to the command,
+ * so they reach the function.
+ */
+const HIDDEN_KEY_SSH =
+  'sypi_ssh() { ssh -o BatchMode=yes "$@" || { s=$?; echo "The command sandbox hides ~/.ssh. For git over ssh with your keys, set runtime.sandboxGitOverSsh to true and restart." >&2; return $s; }; }; sypi_ssh';
 
 export interface SandboxedCommand {
   readonly executable: string;
@@ -407,9 +634,11 @@ export function sandboxed(
 ): SandboxedCommand {
   const name = toolName(on);
   const tool = current === "off" || name === undefined ? undefined : on.tool(name);
-  if (tool === undefined) {
-    if (current === "off" || current === "auto") return command;
-    throw new Error(sandboxRefusal(current, on));
+  if (current === "off") return command;
+  if (tool === undefined || unusable(on, net) !== undefined) {
+    const refusal = sandboxRefusal(current, on, net);
+    if (refusal === undefined) return command;
+    throw new Error(refusal);
   }
   const readonly = current === "readonly";
   const git = readonly ? undefined : gitAccess(root, on);
@@ -422,22 +651,50 @@ export function sandboxed(
     for (const path of git?.readOnly ?? [])
       if (basename(path) === WORKTREE_CONFIG && !on.exists(path)) createUnlessReadOnly(path, on);
   }
-  const prefix =
-    name === "sandbox-exec"
-      ? [
-          "-p",
-          seatbeltProfile(folders, {
-            readOnly: git?.readOnly ?? [],
-            pinned: git?.pinned ?? [],
-            hidden,
-            blockNetwork,
-          }),
-        ]
-      : bwrapArguments([...folders, ...mountedPins(git?.pinned ?? [])], command.cwd, {
-          readOnly: (git?.readOnly ?? []).filter((path) => on.exists(path)),
-          hidden,
-          blockNetwork,
-          isFolder: (path) => statSync(path).isDirectory(),
-        });
+  const kept = concealedPaths(on);
+  const inSecret = (path: string) => kept.concealed.some((folder) => below(path, folder));
+  const workspace = on.exists(root) ? on.real(root) : root;
+  // A workspace (and its repository) below a hidden folder stays usable.
+  const repository = git ?? (inSecret(workspace) ? gitAccess(root, on) : undefined);
+  const concealment = {
+    concealed: kept.concealed,
+    shownWritable: unique([...folders, ...(git?.pinned ?? [])]).filter(inSecret),
+    shown: unique([
+      ...kept.shown,
+      ...(readonly ? [workspace, ...(repository?.writable ?? [])] : []),
+      ...(git?.readOnly ?? []).filter((path) => on.exists(path)),
+    ]).filter(inSecret),
+  };
+  if (name === "sandbox-exec") {
+    const profile = seatbeltProfile(folders, {
+      readOnly: git?.readOnly ?? [],
+      pinned: git?.pinned ?? [],
+      hidden,
+      blockNetwork,
+      ...concealment,
+    });
+    return { executable: tool, argv: ["-p", profile, command.executable, ...command.argv] };
+  }
+  const prefix = bwrapArguments([...folders, ...mountedPins(git?.pinned ?? [])], command.cwd, {
+    readOnly: (git?.readOnly ?? []).filter((path) => on.exists(path)),
+    hidden: unique([
+      ...hidden,
+      ...(blockNetwork ? serviceSockets(on).map((path) => on.real(path)) : []),
+      ...deniedPrograms(on),
+    ]),
+    blockNetwork,
+    isFolder: on.isFolder,
+    ...concealment,
+  });
+  const ssh = join(on.home, ".ssh");
+  if (on.exists(ssh) && kept.concealed.includes(on.real(ssh)))
+    prefix.unshift(
+      "--setenv",
+      "GIT_SSH_COMMAND",
+      HIDDEN_KEY_SSH,
+      "--setenv",
+      "GIT_SSH_VARIANT",
+      "ssh",
+    );
   return { executable: tool, argv: [...prefix, command.executable, ...command.argv] };
 }

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -11,21 +11,25 @@ import {
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { setDeniedPaths } from "../../../../packages/runtime/src/tools/denied-paths.ts";
 import { runOwnedCommand } from "../../../../packages/runtime/src/commands/process-runner.ts";
 import {
   bwrapArguments,
+  sandboxNotice,
   sandboxRefusal,
   sandboxed,
   seatbeltProfile,
   setSandbox,
+  setSandboxStateDirectory,
   systemHost,
   type SandboxHost,
 } from "../../../../packages/runtime/src/commands/sandbox.ts";
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   setSandbox("off");
+  setSandboxStateDirectory(undefined);
   setDeniedPaths([], "/");
 });
 
@@ -78,10 +82,13 @@ const host = (platform: NodeJS.Platform, tools: Record<string, string>): Sandbox
   tool: (name) => tools[name],
   home: "/home/u",
   tmp: "/tmp",
-  exists: () => true,
+  // No secret folders: their mounts have their own tests.
+  exists: (path) => !/^\/home\/u\/\.(sypi|ssh|aws|gnupg)/u.test(path),
   real: (path) => path,
   mkdir: () => {},
   create: () => {},
+  isFolder: () => true,
+  probe: () => undefined,
 });
 
 it("refuses commands when the platform tool is missing, and not when it is present or off", () => {
@@ -107,7 +114,7 @@ it("wraps a command in bwrap with the workspace writable and the rest read-only"
     "/bin/ls",
     "-l",
   ]);
-  expect(wrapped.argv.slice(0, 3)).toEqual(["--ro-bind", "/", "/"]);
+  expect(wrapped.argv.join(" ")).toContain("--ro-bind / /");
   expect(wrapped.argv).toContain("--die-with-parent");
   expect(wrapped.argv).toContain("--new-session");
   expect(sandboxed(command, "/ws", "off", host("linux", {}))).toBe(command);
@@ -148,6 +155,164 @@ it("blocks the network only when asked, in both tools", () => {
   expect(seatbeltProfile(["/ws"])).not.toContain("network");
   expect(sandboxed(command, "/ws", "off", linux, "block")).toBe(command);
 });
+
+/** A Linux host where every path exists, and `files` are not folders. */
+const linuxWith = (over: Partial<SandboxHost> = {}, files: string[] = []): SandboxHost => ({
+  ...host("linux", { bwrap: "/usr/bin/bwrap" }),
+  exists: () => true,
+  isFolder: (path) => !files.includes(path),
+  ...over,
+});
+
+/** The argument list as text, and where a run of arguments starts in it. */
+function mounts(
+  on: SandboxHost,
+  cwd: string,
+  net: "allow" | "block" = "allow",
+  mode = "workspace",
+) {
+  const { argv } = sandboxed(
+    { executable: "/bin/ls", argv: [], cwd },
+    cwd,
+    mode as "workspace",
+    on,
+    net,
+  );
+  return { argv, at: (args: string) => ` ${argv.join(" ")} `.indexOf(` ${args} `) };
+}
+
+it("gives the command its own process, IPC and user namespaces and an empty /dev/shm", () => {
+  const { at } = mounts(linuxWith(), "/ws");
+  for (const flag of ["--unshare-pid", "--unshare-ipc", "--unshare-user-try", "--proc /proc"])
+    expect(at(flag)).toBeGreaterThan(-1);
+  expect(at("--tmpfs /dev/shm")).toBeGreaterThan(at("--dev-bind /dev /dev"));
+});
+
+it("covers SyPi's home, its state folder and the secret folders, showing what commands use", () => {
+  setSandboxStateDirectory("/state");
+  const { at } = mounts(linuxWith(), "/ws");
+  for (const folder of ["/home/u/.ssh", "/home/u/.aws", "/home/u/.gnupg", "/state"])
+    expect(at(`--perms 0000 --tmpfs ${folder}`)).toBeGreaterThan(-1);
+  const home = at("--perms 0111 --tmpfs /home/u/.sypi");
+  expect(home).toBeGreaterThan(-1);
+  expect(at("--ro-bind /home/u/.sypi/skills /home/u/.sypi/skills")).toBeGreaterThan(home);
+  expect(at("--remount-ro /home/u/.ssh")).toBeGreaterThan(home);
+});
+
+it("keeps a workspace usable below a hidden folder, and a hidden folder hidden inside the workspace", () => {
+  setSandbox("workspace", linuxWith(), "allow", { hiddenFolders: ["/top", "/top/ws/private"] });
+  const { at } = mounts(linuxWith(), "/top/ws");
+  const cover = at("--perms 0111 --tmpfs /top");
+  // The last bind of the workspace is the one that counts.
+  const workspace = ` ${mounts(linuxWith(), "/top/ws").argv.join(" ")} `.lastIndexOf(
+    " --bind /top/ws /top/ws ",
+  );
+  expect(cover).toBeGreaterThan(-1);
+  expect(workspace).toBeGreaterThan(cover);
+  expect(at("--perms 0000 --tmpfs /top/ws/private")).toBeGreaterThan(workspace);
+  // readonly still shows the workspace, without writes.
+  const readonly = mounts(linuxWith(), "/top/ws", "allow", "readonly");
+  expect(readonly.at("--ro-bind /top/ws /top/ws")).toBeGreaterThan(-1);
+});
+
+it("leaves ~/.ssh readable only with the git-over-ssh opt-out, and names it when git's ssh fails", () => {
+  const on = linuxWith();
+  setSandbox("workspace", on);
+  const closed = mounts(on, "/ws");
+  expect(closed.at("--tmpfs /home/u/.ssh")).toBeGreaterThan(-1);
+  const wrapper = String(closed.argv[closed.argv.indexOf("GIT_SSH_COMMAND") + 1]);
+  const said = spawnSync(
+    "/bin/sh",
+    ["-c", `ssh() { return 255; }; ${wrapper} "$@"`, "sh", "host"],
+    {
+      encoding: "utf8",
+    },
+  );
+  expect(said.status).toBe(255);
+  expect(said.stderr).toContain("runtime.sandboxGitOverSsh");
+  setSandbox("workspace", on, "allow", { gitOverSsh: true });
+  const open = mounts(on, "/ws");
+  expect(open.at("--tmpfs /home/u/.ssh")).toBe(-1);
+  expect(open.argv).not.toContain("GIT_SSH_COMMAND");
+});
+
+it("hides service sockets when the network is blocked", () => {
+  vi.stubEnv("XDG_RUNTIME_DIR", "/run/user/1000x");
+  vi.stubEnv("SSH_AUTH_SOCK", "/run/user/1000x/agent.sock");
+  const on = linuxWith({}, ["/run/docker.sock", "/run/user/1000x/agent.sock"]);
+  const blocked = mounts(on, "/ws", "block");
+  expect(blocked.at("--tmpfs /run/user/1000x")).toBeGreaterThan(-1);
+  expect(blocked.at("--ro-bind /dev/null /run/docker.sock")).toBeGreaterThan(-1);
+  // Nothing can be mounted inside a folder that is already empty and read-only.
+  expect(blocked.at("--ro-bind /dev/null /run/user/1000x/agent.sock")).toBe(-1);
+  expect(mounts(on, "/ws").at("--ro-bind /dev/null /run/docker.sock")).toBe(-1);
+});
+
+it("covers the programs the deny list names outright", () => {
+  vi.stubEnv("PATH", "/opt/bin");
+  const on = linuxWith({}, ["/opt/bin/curl", "/usr/bin/curl", "/opt/bin/git"]);
+  setSandbox("workspace", on, "allow", { deny: ["curl => no downloads", "git push"] });
+  const { at } = mounts(on, "/ws");
+  expect(at("--ro-bind /dev/null /opt/bin/curl")).toBeGreaterThan(-1);
+  expect(at("--ro-bind /dev/null /usr/bin/curl")).toBeGreaterThan(-1);
+  expect(at("/opt/bin/git")).toBe(-1);
+});
+
+it("treats a sandbox that cannot start as missing, says so, and tests it once", () => {
+  let runs = 0;
+  const broken = linuxWith({
+    probe: () => {
+      runs += 1;
+      return "bwrap: No permissions to create new namespace";
+    },
+  });
+  setSandbox("auto", broken);
+  const command = { executable: "/bin/ls", argv: [], cwd: "/ws" };
+  expect(sandboxed(command, "/ws")).toBe(command);
+  expect(sandboxNotice()).toContain("without a sandbox");
+  expect(sandboxNotice()).toContain("No permissions to create new namespace");
+  expect(runs).toBe(1);
+  expect(sandboxRefusal("workspace", broken)).toContain("No permissions");
+  expect(() => sandboxed(command, "/ws", "workspace", broken)).toThrow(/No permissions/u);
+  setSandbox("auto", linuxWith());
+  expect(sandboxNotice()).toBeUndefined();
+});
+
+it("never drops a network block: auto refuses where it cannot sandbox", () => {
+  const command = { executable: "/bin/ls", argv: [], cwd: "/ws" };
+  const bare = host("linux", {});
+  expect(() => sandboxed(command, "/ws", "auto", bare, "block")).toThrow(/sandboxNetwork/u);
+  expect(sandboxNotice("auto", bare, "block")).toContain("commands are refused");
+  expect(sandboxNotice("off", bare, "block")).toBeUndefined();
+});
+
+it.runIf(process.platform === "darwin")(
+  "hides a secret folder around the workspace but not the workspace, with the real Seatbelt",
+  async () => {
+    const top = fresh();
+    const root = join(top, "ws");
+    mkdirSync(join(root, "private"), { recursive: true });
+    writeFileSync(join(top, "key"), "fake-outer");
+    writeFileSync(join(root, "private", "key"), "fake-inner");
+    writeFileSync(join(root, "mine"), "workspace-file");
+    try {
+      setSandbox("workspace", systemHost, "allow", {
+        hiddenFolders: [top, join(root, "private")],
+      });
+      const result = await sh(
+        root,
+        `cat mine && echo ok > new && cat new; cat ../key private/key; echo x > ../key; true`,
+      );
+      const read = Buffer.from(result.stdout).toString();
+      expect(read).toContain("workspace-file");
+      expect(read).toContain("ok");
+      expect(read).not.toContain("fake-");
+      expect(readFileSync(join(top, "key"), "utf8")).toBe("fake-outer");
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  },
+);
 
 it("escapes folder names in the Seatbelt profile", () => {
   expect(seatbeltProfile(['/a"b'])).toContain('(subpath "/a\\"b")');
