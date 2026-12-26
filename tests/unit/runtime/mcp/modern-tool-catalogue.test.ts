@@ -287,7 +287,7 @@ it("rechecks delivery authority after a POST instead of projecting a revoked res
   expect(f.posts).toHaveLength(3);
 });
 
-it("rejects uncorrelated responses and bounded notification floods as unknown effects", async () => {
+it("rejects uncorrelated responses as unknown effects and reads past many progress notices", async () => {
   const wrong = await fixture(async () => response("foreign-response", completed));
   expect(await wrong.invoke()).toEqual({ status: "unknown" });
   expect(await wrong.invoke()).toEqual({ status: "denied" });
@@ -302,9 +302,8 @@ it("rejects uncorrelated responses and bounded notification floods as unknown ef
         { headers: { "content-type": "text/event-stream" } },
       ),
   );
-  expect(await flood.invoke()).toEqual({ status: "unknown" });
-  expect(await flood.invoke()).toEqual({ status: "denied" });
-  expect(flood.posts).toHaveLength(3);
+  // Notices are not reply frames; bytes bound them, so they cost the call nothing here.
+  expect(await flood.invoke()).toMatchObject({ status: "completed" });
 });
 
 it.each([

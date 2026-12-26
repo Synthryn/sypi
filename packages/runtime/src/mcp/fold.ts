@@ -8,7 +8,7 @@ const MAX_SUMMARY = 160;
 const ACTIONS = ["list", "describe", "call"] as const;
 
 const published = (member: SelectedMcpTool): boolean =>
-  member.catalogue.entries?.includes(member.entry) === true;
+  member.catalogue.stale !== true && member.catalogue.entries?.includes(member.entry) === true;
 
 /** The tools as they are, or the one tool a server of more than `threshold` tools is folded into; 0 never folds. */
 export function foldLargeMcpServer(input: {

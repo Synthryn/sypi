@@ -3,6 +3,7 @@ import {
   parseRpcEnvelope,
   type RpcEnvelope,
   type RpcId,
+  encodeRpcResponse,
 } from "../../../protocol/src/rpc-envelope.ts";
 import { isMcpHeaderToken } from "./header-names.ts";
 import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
@@ -215,6 +216,22 @@ export function checkedLimits(limits: StatelessHttpTransportLimits): StatelessHt
   return Object.freeze({ ...limits });
 }
 
+/** Fails the one request it belongs to, never the server. */
+export class McpResultTooLargeError extends RangeError {}
+
+/** The error reply a transport hands up in place of a result it could not take. */
+export function errorReplyFrame(id: RpcId, message: string): Uint8Array {
+  return encodeRpcResponse(id, { error: { code: -32000, message } });
+}
+
+/** Log and progress notices: traffic beside a reply, never part of its allowance. */
+export function isMcpNotice(message: RpcEnvelope): boolean {
+  return (
+    message.kind === "notification" &&
+    (message.method === "notifications/message" || message.method === "notifications/progress")
+  );
+}
+
 export function normalizeRpc(
   json: string,
   authentication?: McpHttpAuthentication,
@@ -256,7 +273,7 @@ export function normalizeRpc(
   }
   const frame = new TextEncoder().encode(compact + "\n");
   if (frame.byteLength > MAX_CONTROL_FRAME_BYTES) {
-    throw new RangeError("MCP HTTP response exceeded the control frame limit");
+    throw new McpResultTooLargeError("MCP HTTP response exceeded the control frame limit");
   }
   return { frame, message: parseRpcEnvelope(frame) };
 }
@@ -387,3 +404,16 @@ export function mirrorParameters(
     headers[annotation.name] = headerValue(String(value));
   }
 }
+
+/** The receive limits of every HTTP server connection. */
+export const httpLimits = (sessionMs: number) => ({
+  maxResponseBytes: 4 * 1024 * 1024,
+  maxSseEventBytes: 4 * 1024 * 1024,
+  maxSseLineBytes: 1024 * 1024,
+  maxQueuedFrames: 256,
+  maxQueuedBytes: 8 * 1024 * 1024,
+  maxReceivedFrames: 16384,
+  maxReceivedBytes: 64 * 1024 * 1024,
+  maxActiveRequests: 16,
+  maxLifetimeMs: sessionMs,
+});

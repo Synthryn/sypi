@@ -120,7 +120,9 @@ it("explicit discovery refresh refuses old schema bindings and permits fresh sel
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line) as unknown),
-    ).toEqual([{ name: "echo", arguments: { value: 42 } }]);
+    ).toEqual([
+      { name: "echo", arguments: { value: 42 }, _meta: { progressToken: expect.any(String) } },
+    ]);
   } finally {
     await fixture.close();
   }
@@ -155,7 +157,7 @@ it("busy discovery refresh preserves the active real tool call and its binding",
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line) as unknown),
-    ).toEqual([{ name: "echo", arguments: {} }]);
+    ).toEqual([{ name: "echo", arguments: {}, _meta: { progressToken: expect.any(String) } }]);
   } finally {
     await fixture.close();
   }

@@ -51,6 +51,9 @@ import {
   runAdmittedMessagesFileLoop,
 } from "../../../../packages/runtime/src/agent/messages-file-turn.ts";
 
+// Every MCP call asks for progress under a fresh token.
+const anyMeta: unknown = expect.any(Object);
+
 const identity = { runtimeId: "runtime-messages", historyId: "history-messages" };
 const execution: ExecutionIdentity = {
   profileId: "profile-messages",
@@ -1059,7 +1062,7 @@ it("Messages MCP calls preserve admitted binding without replay", async () => {
       },
     ]);
     expect(requestBodies).toHaveLength(2);
-    expect(calls).toEqual([{ name: "echo", arguments: { text: "safe" } }]);
+    expect(calls).toEqual([{ name: "echo", arguments: { text: "safe" }, _meta: anyMeta }]);
     const expectedAuthorizationInput = {
       entry,
       arguments: { text: "safe" },
