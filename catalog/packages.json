@@ -19,7 +19,7 @@
       "provenance": "official",
       "description": "Profile-local persistent memory",
       "source": "https://github.com/Synthryn/sypi/tree/aa28c1b72dd8dca5a6702a69de8cc6b468f1f9d2/plugins/memory",
-      "manifestSha256": "sha256:fedd855a52156278094ca38270875078aea39cc4d4fe07118c5e7d9770716871",
+      "manifestSha256": "sha256:fbc1d08622733a7e2133fe93bb078a18674c20b8e0eda34c5d18aed423fdf05b",
       "artifactSha256": "sha256:0b1610d3171773bbbb16833a7113abe603d735e282c42b4f71a8d9e795688d5d"
     },
     {
@@ -110,7 +110,7 @@
       "provenance": "official",
       "description": "Git tools for the model (status, diff, log, show, blame, branch) and /commit with a reviewed message",
       "source": "https://github.com/Synthryn/sypi/tree/4c45d67591f6f8b3e8763fa6a101e1018483e477/plugins/git",
-      "manifestSha256": "sha256:2bb50be05b3da8469f1d4bf2e79712a31f86e8e4439eb2c9b5e0c6f88bcbe50a",
+      "manifestSha256": "sha256:29273d47addab910a8866a2889fb260f658a06d9f849e79f78f767005b813d71",
       "artifactSha256": "sha256:edb716c4ba15e779cce29be3b11ad30579f6c3c6f6efb933aa27d43d66d7bffa"
     },
     {
@@ -120,7 +120,7 @@
       "provenance": "official",
       "description": "Read PDFs, zip/tar archives, SQLite databases and JSON files as bounded results",
       "source": "https://github.com/Synthryn/sypi/tree/aa28c1b72dd8dca5a6702a69de8cc6b468f1f9d2/plugins/reader-formats",
-      "manifestSha256": "sha256:2817b3a75966a02e2548d3e34cd743417cd3ee432b56fde278dde388ec8791f9",
+      "manifestSha256": "sha256:1004264146ed08e8e6ea428321a85a021839caff86ba7b8ec990102ce6f81171",
       "artifactSha256": "sha256:1e60ec11acd4ca11ad22601de9f32e334069997ccb1212326939605ee1cc0691"
     },
     {
@@ -130,7 +130,7 @@
       "provenance": "official",
       "description": "Run commands, read files and list directories on SSH hosts with per-host approval",
       "source": "https://github.com/Synthryn/sypi/tree/4c45d67591f6f8b3e8763fa6a101e1018483e477/plugins/ssh-hosts",
-      "manifestSha256": "sha256:0ac2b7352c2a520a0624537ba6b13b5849fc265d3bda594ef8df900a7f7f9c21",
+      "manifestSha256": "sha256:3d9dd2dccfafafb652669bdc6908bc53069ccfbb4f0defd24c3a748a70deacda",
       "artifactSha256": "sha256:cb48088592be5966feb16b339e75ead740f97450419af0623b00f23e0087d03f"
     },
     {
@@ -150,7 +150,7 @@
       "provenance": "official",
       "description": "Find, install, update and remove skills from git repos or folders, with review sheets",
       "source": "https://github.com/Synthryn/sypi/tree/4c45d67591f6f8b3e8763fa6a101e1018483e477/plugins/skills-registry",
-      "manifestSha256": "sha256:24d37dfaed6b135ae55070d7e529eafbea99c4b166092afd2f07ad669ce1a4f1",
+      "manifestSha256": "sha256:b1b7d227a679d814db1e9b52546fbd65c35ab3c2692a7cd8e92be3fbaebd667d",
       "artifactSha256": "sha256:8ba64b46edcbec60eabf788242b7fed71b581f3a00763483ac1d6677afefa091"
     },
     {
@@ -160,7 +160,7 @@
       "provenance": "official",
       "description": "Run Python or JavaScript cells in a persistent per-session kernel with tables, images and a /eval panel",
       "source": "https://github.com/Synthryn/sypi/tree/aa28c1b72dd8dca5a6702a69de8cc6b468f1f9d2/plugins/eval-kernel",
-      "manifestSha256": "sha256:7fd6b3f56cc7fd83baf025a0e7ffba835f345638dab719077b67ae4e605f706c",
+      "manifestSha256": "sha256:9635e1e14726758e7f24c6aacd5b83170c45be8ce46695ca0aefc80464d28c9e",
       "artifactSha256": "sha256:2cf6131422f8b5d8a35d0b4af0636c07123dbcc74ade79c9f824bf1bf6f95fc3"
     },
     {
@@ -170,7 +170,7 @@
       "provenance": "official",
       "description": "Scan the workspace for secrets, risky code and known-vulnerable dependencies",
       "source": "https://github.com/Synthryn/sypi/tree/4c45d67591f6f8b3e8763fa6a101e1018483e477/plugins/security-scan",
-      "manifestSha256": "sha256:68898a20be596a13ac76b9f84822efe8046d4a7a387c7cf677336572d53a210d",
+      "manifestSha256": "sha256:5a613e1da7488a97f4299ca4f0f2aefff6c4a16ce8cd7e786228f2662bcd2e7b",
       "artifactSha256": "sha256:c4902977b4e124c68afe0eaca67087ea9c881f630fe84083f9f077cd47bcd630"
     },
     {
@@ -240,7 +240,7 @@
       "provenance": "official",
       "description": "Read and edit Jupyter notebooks as In/Out cell cards with diff-previewed edits",
       "source": "https://github.com/Synthryn/sypi/tree/4c45d67591f6f8b3e8763fa6a101e1018483e477/plugins/notebook",
-      "manifestSha256": "sha256:fd86ca5cbe9051bd60de6ceca20356b9df5f6c7692f488900062831c9c8d3930",
+      "manifestSha256": "sha256:1a2635f3a38269acaa8a929575193ff7ecd33d36299330d2d7a750fbeeef8ef8",
       "artifactSha256": "sha256:a221a0eb883102c4b653ab3b9304025a08e90da643636e7991987aa0c9b41076"
     },
     {
@@ -260,7 +260,7 @@
       "provenance": "official",
       "description": "GitHub issues, pull requests (checks, review comments, diff), Actions runs, code search and releases; approval-gated writes; /pr and /runs",
       "source": "https://github.com/Synthryn/sypi/tree/4c45d67591f6f8b3e8763fa6a101e1018483e477/plugins/github",
-      "manifestSha256": "sha256:2a2142d921a32b05249d2399d7eaf7d32262078c5a2cc8f291725ececa4ad28e",
+      "manifestSha256": "sha256:7cbff2232feb74ba9c10380320c15804fc39de0524637cc9c49bdc13a0afded8",
       "artifactSha256": "sha256:ac4d53ac8ae11dfab1f2668c642717fb68ec0819c7babc36d0a0d2fce242ed65"
     },
     {
@@ -300,7 +300,7 @@
       "provenance": "official",
       "description": "API client: send requests, saved collections with environments, curl and .http import, run history with diffs",
       "source": "https://github.com/Synthryn/sypi/tree/4c45d67591f6f8b3e8763fa6a101e1018483e477/plugins/http-client",
-      "manifestSha256": "sha256:08c48b6e4c5516b62e7800bbe6e939ce803c3fac626ed60d46147d21cb962c08",
+      "manifestSha256": "sha256:ceba5fb8520ab43a8a63be85a3edc31664e038a07ebd210a2622e10e04e464ad",
       "artifactSha256": "sha256:fede6334abb999b5956de32153cd7a7a4d09791bb0809e114d346d049c60a7db"
     },
     {
@@ -560,7 +560,7 @@
       "provenance": "official",
       "description": "Notion: search, read pages and databases, append and create with approval",
       "source": "https://github.com/Synthryn/sypi/tree/4c45d67591f6f8b3e8763fa6a101e1018483e477/plugins/notion",
-      "manifestSha256": "sha256:338dbfa0cbc6a9f3be7ecd8b8aae7207e759db73a0663ccfac2b80dca7eddad8",
+      "manifestSha256": "sha256:6124f2a39645362bbe53c92535728a145d064e56950812291261d0bcbace2371",
       "artifactSha256": "sha256:2e3dad9d2fa342a6961e31057f44c5446778f1daeed8035d99c79bee7a63df70"
     },
     {
@@ -580,7 +580,7 @@
       "provenance": "official",
       "description": "GitLab: merge requests, issues, pipelines; comments and retries with approval",
       "source": "https://github.com/Synthryn/sypi/tree/4c45d67591f6f8b3e8763fa6a101e1018483e477/plugins/gitlab",
-      "manifestSha256": "sha256:ea6b4fb05cf9392873746f0ab49952b7ea36a78eec5ab467190829d55e900bda",
+      "manifestSha256": "sha256:57763b8e9908b360e8704571b51b5212aa2eeccc3237aeff400b15cefd16ca5d",
       "artifactSha256": "sha256:475e24dc19096336ac3ca2dad427561ba7a279e3cf48c9edf2f053f2af2ca1da"
     },
     {
@@ -610,7 +610,7 @@
       "provenance": "official",
       "description": "Resolve git merge conflicts side by side: take ours, theirs or both, edit, and mark resolved",
       "source": "https://github.com/Synthryn/sypi/tree/a6ddf2eafbe24b329b3685d240363d01bbcc567d/plugins/merge-conflicts",
-      "manifestSha256": "sha256:2d1f00534f92d2486f49c0b9277d5781cd27277520244c41421650ba4379ff38",
+      "manifestSha256": "sha256:db2423ed454a6eda64a0afa080741f772ccebe51bcbfe86a20b236a74343c3d2",
       "artifactSha256": "sha256:06a655c978848c5e8e9f62b150a369247211e39100b84ccc4127a7d1ed092709"
     },
     {
@@ -680,7 +680,7 @@
       "provenance": "official",
       "description": "Code mode: the model writes one small confined program that calls the session's tools (each call approved as usual) to sequence, branch, loop and filter results",
       "source": "https://github.com/Synthryn/sypi/tree/aa28c1b72dd8dca5a6702a69de8cc6b468f1f9d2/plugins/codemode",
-      "manifestSha256": "sha256:a98da7803d26891ce69f5b306694ae8680987cf5d8570fdafa77d383ee5365b6",
+      "manifestSha256": "sha256:a10446af2ad8ec3d34cf7ac3a79809065ca046edd515b2c26f79a5577a473825",
       "artifactSha256": "sha256:8122ea8eabd0e461d37e5e8ed85a2f496c742372f82466e83d8f729d922b40b4"
     },
     {
@@ -710,7 +710,7 @@
       "provenance": "official",
       "description": "Read, search and write folders of Markdown notes as the @vault address; writes ask every time",
       "source": "https://github.com/Synthryn/sypi/tree/ab9f18d8c0363a28fa6ed99ac56e541185016bcb/plugins/vault",
-      "manifestSha256": "sha256:90df1842b88d2d45df031d3ccd8914aae767727d7b21ff71f3f89525434d64ab",
+      "manifestSha256": "sha256:2aa0900de0fc0af3c28b14e7370587b7cc5814c0cac533809a91c7d833eeb71f",
       "artifactSha256": "sha256:6f59f00374c63e7d0379e15bce70a1786e2741224c9aa0b723e147349fc95fc0"
     },
     {

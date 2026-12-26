@@ -13,14 +13,7 @@ import { useReceiveFiles } from "../images/receive.ts";
 import { CHEATSHEET_OPEN, opensCheatsheet } from "../cheatsheet/trigger.ts";
 import { useUiMode } from "../../slots/slot.tsx";
 import { MESSAGE_EDIT_CANCEL } from "../prompt-history/ids.ts";
-import {
-  diffEdit,
-  matchesChord,
-  cutWord,
-  memoryOf,
-  visualRows,
-  type ComposerMemory,
-} from "./model.ts";
+import { diffEdit, matchesChord, cutWord, memoryOf, type ComposerMemory } from "./model.ts";
 import { ARGUMENT_KINDS } from "./arguments.ts";
 import { findTrigger, shellCommand, type ShellLine } from "./providers.ts";
 import { submitDraft } from "./submit-draft.ts";
@@ -40,6 +33,7 @@ import { CliFrame } from "./cli.tsx";
 import { useCatalog } from "./use-catalog.ts";
 import { useRunning } from "./use-running.ts";
 import { walkPrompt } from "./recall.ts";
+import { useDraftRows } from "./draft-rows.ts";
 import { fieldFocus, useFocusAction } from "./use-focus-action.ts";
 import { useToastedNotice } from "./use-notice.ts";
 import { AttachMenu } from "./attach-menu.tsx";
@@ -92,10 +86,7 @@ export function Composer(props: ComposerProps): ReactElement {
   const copy = useCopy();
   const input = useRef<DirectHandle>(null);
   useFocusAction(actions, input);
-  const rows = Math.min(
-    Math.max(config.minRows, config.maxRows),
-    Math.max(config.minRows, visualRows(draft, width)),
-  );
+  const rows = useDraftRows(draft, width, config);
 
   const mode = useUiMode();
   const catalog = useCatalog(actions, app.actions);

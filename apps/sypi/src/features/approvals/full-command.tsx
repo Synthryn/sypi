@@ -21,6 +21,7 @@ export function FullCommandCard({
   maxRows,
   scrollBox,
   body,
+  status,
   answers,
 }: {
   readonly title: string;
@@ -28,6 +29,8 @@ export function FullCommandCard({
   readonly maxRows: number;
   readonly scrollBox: Approvals["scrollBox"];
   readonly body: ReactNode;
+  /** Stays in sight below the scrolling body. */
+  readonly status: ReactNode;
   readonly answers: ReactNode;
 }): ReactElement {
   const { theme } = useEnvironment();
@@ -47,6 +50,7 @@ export function FullCommandCard({
       >
         {body}
       </div>
+      <div className={`flex flex-col shrink-0 ${px(2)}`}>{status}</div>
       <div
         className={`flex flex-row items-center shrink-0 border-t border-hair ${gap(1)} pl-col-2 pr-col-1 ${py(0)}`}
       >

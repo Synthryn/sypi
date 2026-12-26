@@ -1,5 +1,5 @@
+import { LongCode } from "../../ui/long-text-view.tsx";
 import { useState, type ReactElement } from "react";
-import { CodeBlock } from "@synthryn/sytui";
 import { PRESSED_ON_CARD } from "../../ui/surfaces.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 
@@ -39,7 +39,7 @@ export function Arguments({
       {open && rawId !== "" && (
         <span className={`text-subtle ${theme.typography.mono}`}>{rawId}</span>
       )}
-      {open && json !== "" && <CodeBlock code={json} language="json" />}
+      {open && json !== "" && <LongCode code={json} language="json" />}
     </div>
   );
 }

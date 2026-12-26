@@ -3,6 +3,7 @@ import {
   type SettingChange,
 } from "../../../../../packages/protocol/src/event-contract.ts";
 import type { SypiConfig } from "../../config/schema.ts";
+import { cardRows } from "../../shell/shell-classes.ts";
 import type { ControlResult, RuntimeControl } from "../../runtime/control.ts";
 import type { AskEntity } from "../../state/entities.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
@@ -230,5 +231,6 @@ export function timeLeft(deadline: number, now: number): string {
 export const cardLimit = (settings: SypiConfig["ask"], screenRows: number): number =>
   Math.min(
     settings.maxRows,
+    cardRows(screenRows),
     Math.max(settings.minRows, Math.floor((screenRows * settings.maxHeightPercent) / 100)),
   );

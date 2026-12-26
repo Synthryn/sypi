@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from "vitest";
+import { cpuMs } from "../../testing/cpu-time.ts";
 import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { mountReplay, reply, tool, user, type MountedReplay } from "./harness.tsx";
 import { timelineOf } from "../../../../../apps/sypi/src/features/session-replay/model.ts";
@@ -32,34 +33,30 @@ const long = (): UiEvent[] => {
 it("builds, opens and steps through 10,000 events within the budget", async () => {
   mounted = await mountReplay(long(), { rows: 40 });
   const { entities } = mounted.client.get();
-  const built = performance.now();
+  const built = cpuMs();
   expect(timelineOf(entities, "s1")).toHaveLength(10_000);
-  // test-lint-allow no-wall-clock-assertion: latency benchmark: .perf files run only by hand, never in CI
-  expect(performance.now() - built).toBeLessThan(150);
+  expect(cpuMs() - built).toBeLessThan(150);
 
-  const started = performance.now();
+  const started = cpuMs();
   await mounted.open();
-  const opened = performance.now() - started;
+  const opened = cpuMs() - started;
   expect(mounted.flat()).toContain("10000 of 10000");
-  // test-lint-allow no-wall-clock-assertion: latency benchmark: .perf files run only by hand, never in CI
   expect(opened).toBeLessThan(400);
 
   const steps: number[] = [];
   await mounted.keys("{Home}");
   for (let step = 0; step < 20; step++) {
-    const before = performance.now();
+    const before = cpuMs();
     await mounted.keys("{ArrowRight}");
-    steps.push(performance.now() - before);
+    steps.push(cpuMs() - before);
   }
   expect(mounted.flat()).toContain("21 of 10000");
   // The first steps pay for warming up; a typical step is a few dozen milliseconds.
   expect(steps.toSorted((a, b) => a - b)[10]).toBeLessThan(80);
-  // test-lint-allow no-wall-clock-assertion: latency benchmark: .perf files run only by hand, never in CI
   expect(Math.max(...steps)).toBeLessThan(250);
 
-  const jump = performance.now();
+  const jump = cpuMs();
   await mounted.keys("{End}");
   expect(mounted.flat()).toContain("10000 of 10000");
-  // test-lint-allow no-wall-clock-assertion: latency benchmark: .perf files run only by hand, never in CI
-  expect(performance.now() - jump).toBeLessThan(200);
+  expect(cpuMs() - jump).toBeLessThan(200);
 });

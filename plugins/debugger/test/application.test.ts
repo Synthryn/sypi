@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { withoutRequestContext } from "../../../tests/helpers/request-context.ts";
 import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
@@ -96,7 +97,7 @@ it("debugs a program through the runtime: consent, breakpoint, stack, variables,
       [],
     ),
   ).toEqual([]);
-  const artifact = join(packageRoot, `sypi-debugger-${version()}.tgz`);
+  const artifact = builtArtifact(join(packageRoot, `sypi-debugger-${version()}.tgz`));
   const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
   const calls = vi.spyOn(ProcessPluginHost.prototype, "invoke");
   const requests: { messages: unknown; tools: { name: string; description: string }[] }[] = [];

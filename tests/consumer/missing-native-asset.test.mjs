@@ -116,7 +116,9 @@ void test(CASE_NAME, async (t) => {
 
   const intactRoot = join(intactPrefix, "package");
   const damagedRoot = join(damagedPrefix, "package");
-  const nativeRelativePath = "node_modules/sytui/dist/native/sytui-napi.node";
+  // The addon ships in SyTUI's package for this platform.
+  const platformPackage = `sytui-${process.platform}-${process.arch}${process.platform === "linux" ? "-gnu" : ""}`;
+  const nativeRelativePath = `node_modules/@synthryn/${platformPackage}/dist/native/sytui-napi.node`;
   const intactNativePath = join(intactRoot, nativeRelativePath);
   const damagedNativePath = join(damagedRoot, nativeRelativePath);
   const damagedMain = join(damagedRoot, "dist/apps/sypi/src/main.js");

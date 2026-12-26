@@ -72,7 +72,7 @@ async function postForm(
   try {
     response = await fetcher(url, {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       headers: formHeaders(flow),
       body: new URLSearchParams(fields).toString(),
       signal: signal

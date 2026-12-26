@@ -91,7 +91,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
         )}
       </div>
       <div
-        className={`flex flex-col bg-surface rounded-card ${outline === undefined ? "" : `border ${outline}`} ${px(2)} ${py(1)}`}
+        className={`flex flex-col bg-surface rounded-card ${outline === undefined ? "" : `border ${outline}`} ${px(2)} ${py(metrics.tight ? 0 : 1)}`}
       >
         <Slot id="composer.banner" />
         {props.pastes.length === 0 ? null : (
@@ -116,9 +116,11 @@ export function ComposerFrame(props: FrameProps): ReactElement {
         <div className="flex flex-col min-w-0 justify-center">{props.field}</div>
         <div
           // Air between the text and the toolbar.
-          className={`flex flex-row items-center min-w-0 pt-[0.5rem] ${gap(1)}`}
+          className={`flex flex-row items-center min-w-0 ${metrics.tight ? "" : "pt-[0.5rem]"} ${gap(1)}`}
           // A touch-width window gives its controls two rows, a finger's reach.
-          {...(columns <= responsive.touchColumns ? { style: { minHeight: "2rem" } } : {})}
+          {...(columns <= responsive.touchColumns && !metrics.tight
+            ? { style: { minHeight: "2rem" } }
+            : {})}
         >
           {attach !== undefined && (
             <div className={`${ICON_INSET[ui.iconSize]} flex flex-row items-center`}>

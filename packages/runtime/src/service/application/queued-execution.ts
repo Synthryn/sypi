@@ -6,11 +6,11 @@ import {
 } from "../../context/request-conversation.ts";
 import { debitContinuationAllowance } from "../../plugins/continuation-allowance.ts";
 import { takeRequestRefusal } from "../../plugins/request-transforms.ts";
-import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
 import { resolveChildWork } from "../../profiles/child-work.ts";
 import { bindingForRole, isModelRole, turnRoleFor } from "../../profiles/model-roles.ts";
 import { userImages } from "../../sessions/image-parts.ts";
 import { describeRejection, describeTransportFailure } from "../provider-failure.ts";
+import { RECORD_LIMIT_BLOCKED } from "../../context/compaction-text.ts";
 import { contextSettings, requestBudget } from "../../profiles/context-settings.ts";
 import { handoffTool } from "../../plugins/handoff.ts";
 import type { SelectedModelTool } from "../../plugins/tools.ts";
@@ -955,6 +955,9 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     if (status === "completed" && resent && rolled && policy.revert === "stay")
       fallback.holds.set(sessionKey, { primary: keyOf(rolled), ref: resent.ref });
     else if (heldRef && status !== "completed") fallback.holds.delete(sessionKey);
+    if (ctx.contextControl.state(current.identity.sessionId)?.reason === RECORD_LIMIT_BLOCKED)
+      if (status === "context-unavailable")
+        Object.assign(observed, { rejection: status, detail: RECORD_LIMIT_BLOCKED });
     const saved = await storeView(
       current,
       admitted,
@@ -982,17 +985,6 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       );
   }
 
-  const packageSubmissions = new Map<
-    string,
-    {
-      settle(): void;
-      role?: ModelRole;
-      usage: { tokens: number; costUsd: number; unpriced: boolean };
-      owner: {
-        execution: { profileId: string; runId: string; generation: string; configRevision: string };
-        operationId: string;
-      };
-    }
-  >();
+  const packageSubmissions: RuntimeContext["packageSubmissions"] = new Map();
   ctx.packageSubmissions = packageSubmissions;
 }

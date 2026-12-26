@@ -342,7 +342,7 @@
           },
           "markdown": {
             "type": "string",
-            "maxLength": 20000,
+            "maxLength": 16384,
             "minLength": 1
           }
         },
@@ -411,7 +411,7 @@
           },
           "markdown": {
             "type": "string",
-            "maxLength": 20000
+            "maxLength": 16384
           }
         },
         "required": ["title"],

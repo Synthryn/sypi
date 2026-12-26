@@ -155,7 +155,7 @@ async function postJsonOrForm(
 ): Promise<unknown> {
   const response = await env.fetcher(url, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.any([env.signal, AbortSignal.timeout(REQUEST_MS)]),
     headers: {
       accept: "application/json",
@@ -423,7 +423,7 @@ export class BrowserLogins {
         response = await this.fetcher(
           login.pollUrl({ uuid: entry.uuid, verifier: entry.verifier }),
           {
-            redirect: "error",
+            redirect: "manual",
             signal: AbortSignal.any([env.signal, AbortSignal.timeout(REQUEST_MS)]),
           },
         );

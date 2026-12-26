@@ -272,7 +272,7 @@
         "properties": {
           "text": {
             "type": "string",
-            "maxLength": 262144
+            "maxLength": 65000
           }
         },
         "required": ["text"],

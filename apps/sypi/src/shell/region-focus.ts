@@ -1,9 +1,10 @@
-import { useEffect } from "react";
-import { useFocusManagerRef } from "@synthryn/sytui";
-import type { ActionResult } from "../actions/registry.ts";
+import { useEffect, useRef } from "react";
+import { useFocusManager, useFocusManagerRef } from "@synthryn/sytui";
+import type { ActionRegistry, ActionResult } from "../actions/registry.ts";
 import type { Feature } from "../features/feature.ts";
 import { regionRect, regionRef, type TourRegion } from "../features/tour/regions.ts";
 import { createStore } from "../state/create-store.ts";
+import { modalsOpen } from "../ui/modals-open.ts";
 
 export const FOCUS_NEXT = "focus.next";
 export const FOCUS_PREVIOUS = "focus.previous";
@@ -59,6 +60,30 @@ export function useRegionFocus(runComposerFocus: () => boolean): void {
       shell.enter = undefined;
     };
   });
+}
+
+/** A resize can take the field that had the keys off the screen: with nothing focused and no sheet open, they go back to the composer. */
+export function useFocusAfterResize(
+  enabled: boolean,
+  columns: number,
+  rows: number,
+  actions: ActionRegistry,
+): void {
+  const focus = useFocusManager();
+  const size = useRef(`${columns}x${rows}`);
+  useEffect(() => {
+    const next = `${columns}x${rows}`;
+    if (size.current === next) return;
+    size.current = next;
+    if (!enabled) return;
+    // After the commit that lays the window out afresh: a card that takes the keys has them by then.
+    // Not cleared on a re-render: the resize itself causes one, and the size is already noted.
+    setTimeout(() => {
+      const held = focus.getFocused();
+      if (modalsOpen.get() === 0 && (held === null || held.getRect() === null))
+        void actions.get("composer.focus")?.run();
+    }, 0);
+  }, [enabled, columns, rows, actions, focus]);
 }
 
 /** F6 and Shift+F6: focus moves to the next (previous) region that has something to focus. */

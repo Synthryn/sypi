@@ -64,13 +64,17 @@ it("keeps both copies when the file is damaged again", () => {
   ).toEqual(["[first", "[second"]);
 });
 
-it("refuses an unreadable file rather than report none, and keeps it", () => {
-  const { directories, file } = saved();
-  chmodSync(file, 0o000);
-  expect(() => directories.read()).toThrow(/EACCES|mode 0600/);
-  chmodSync(file, 0o600);
-  expect(directories.read()).toEqual(["/saved"]);
-});
+// Root reads a mode-0000 file.
+it.skipIf(process.getuid?.() === 0)(
+  "refuses an unreadable file rather than report none, and keeps it",
+  () => {
+    const { directories, file } = saved();
+    chmodSync(file, 0o000);
+    expect(() => directories.read()).toThrow(/EACCES|mode 0600/);
+    chmodSync(file, 0o600);
+    expect(directories.read()).toEqual(["/saved"]);
+  },
+);
 
 it("lists workspace names by depth, skipping hidden entries and build output", async () => {
   const root = mkdtempSync(join(tmpdir(), "sypi-tree-"));

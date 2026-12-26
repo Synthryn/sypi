@@ -1,6 +1,6 @@
+import { LongMarkdown } from "../../ui/long-text-view.tsx";
 import { useRef, useState, type ReactElement } from "react";
 import {
-  Markdown,
   useRenderContext,
   type DirectHandle,
   type DirectLayoutEvent,
@@ -107,7 +107,7 @@ function Message({ client, id }: { client: ClientStore; id: string }): ReactElem
             {block.text}
           </span>
         ) : (
-          <Markdown key={block.id} source={block.text} />
+          <LongMarkdown key={block.id} source={block.text} />
         ),
       )}
       {message.toolCallIds.map((callId) => (

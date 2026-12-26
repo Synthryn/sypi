@@ -500,3 +500,29 @@ it("messages requests preserve tool blocks and explicit account identity", async
   });
   expect(inconsistentCalls).toBe(1);
 });
+
+it("a reply of 10,000 stream events completes", async () => {
+  const [ping, start] = successEvents();
+  if (!ping || !start) throw new Error("synthetic start events are missing");
+  const wire = [
+    event(start),
+    event({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
+    event({
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "text_delta", text: "a " },
+    }).repeat(10_000),
+    event({ type: "content_block_stop", index: 0 }),
+    event({
+      type: "message_delta",
+      delta: { stop_reason: "end_turn", stop_sequence: null },
+      usage: { output_tokens: 10_000 },
+    }),
+    event({ type: "message_stop" }),
+  ].join("");
+  const result = await requestMessages(
+    { selection: selection(), body: body() },
+    async () => responseFrom(wire).response,
+  );
+  expect(result).toMatchObject({ status: "completed", text: "a ".repeat(10_000) });
+});

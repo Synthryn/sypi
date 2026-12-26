@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -136,7 +137,9 @@ it("installed notifications consent to a host destination, dedup real approval p
     )[0];
     if (!destination) throw new Error("destination missing");
     await peer.openWorkspace();
-    const artifact = resolve(`plugins/notifications/sypi-notifications-${version()}.tgz`);
+    const artifact = builtArtifact(
+      resolve(`plugins/notifications/sypi-notifications-${version()}.tgz`),
+    );
     const review = object(
       await rpc("client.plugins.review", {
         artifactPath: artifact,

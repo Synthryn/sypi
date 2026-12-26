@@ -15,7 +15,14 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createSync, listSync } from "tar";
 import { validatePluginManifestGraph } from "../packages/runtime/src/plugins/manifest.ts";
-import { archiveDrift, inlinedDrift, packEach, PinRefusal, report } from "./catalog-drift.mjs";
+import {
+  archiveDrift,
+  inlinedDrift,
+  packEach,
+  PinRefusal,
+  report,
+  unsendableStrings,
+} from "./catalog-drift.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE_BASE = "https://github.com/Synthryn/sypi/tree";
@@ -150,6 +157,13 @@ async function pack(entry, artifact, log) {
       "manifest",
       "refused by the host validator",
       `fix the manifest the host validator refuses: ${JSON.stringify(graph)}`,
+    );
+  const unsendable = unsendableStrings(manifest);
+  if (unsendable.length > 0)
+    throw new PinRefusal(
+      "manifest",
+      "declares strings longer than a host frame carries",
+      `lower them: ${unsendable.join("; ")}`,
     );
   let diff = await run(
     "git",

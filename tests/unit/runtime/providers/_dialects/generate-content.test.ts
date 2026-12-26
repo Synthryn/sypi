@@ -575,11 +575,25 @@ it("GenerateContent streams retain candidate and signature ownership", async () 
   const oversizedStream = ":" + "x".repeat(900_000) + "\n";
   for (const chunkBytes of [262_144, 1_048_576]) {
     const tooLarge = await requestGenerateContent({ selection: selected, body: body() }, async () =>
-      responseFrom(oversizedStream.repeat(5), chunkBytes),
+      responseFrom(oversizedStream.repeat(150), chunkBytes),
     );
     expect(tooLarge).toMatchObject({
       status: "unknown",
       error: { kind: "protocol", reason: "stream-limit-exceeded" },
     });
   }
+});
+
+it("a reply of 10,000 stream events completes", async () => {
+  const part = { role: "model", parts: [{ text: "a " }] };
+  const wire =
+    sse({ candidates: [chunk(0, part)] }, "part").repeat(10_000) +
+    sse({ candidates: [chunk(0, part, "STOP")] }, "last");
+  const result = await requestGenerateContent({ selection: selected, body: body(1) }, async () =>
+    responseFrom(wire, 65_536),
+  );
+  expect(result).toMatchObject({
+    status: "completed",
+    candidates: [{ index: 0, text: "a ".repeat(10_001) }],
+  });
 });

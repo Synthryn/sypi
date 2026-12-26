@@ -1,5 +1,8 @@
 import { useState, type ReactElement } from "react";
+import type { IntentConfig } from "../../config/domains/intent.ts";
+import type { AppStore } from "../../state/app-state.ts";
 import type { ClientStore } from "../../state/client-store.ts";
+import { fill } from "../../text/template.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
@@ -10,15 +13,25 @@ import { useTicker } from "../ticker.ts";
 import { formatElapsed, intentText, sameIntent, selectIntent } from "./model.ts";
 import { probes } from "../statusline/probes.ts";
 
+/** The activity line while a question is open: what it waits for, and what waits behind it. */
+function awaitingLine(intent: IntentConfig, queued: number): string {
+  if (queued === 0) return intent.awaitingAnswer;
+  const wait =
+    queued === 1 ? intent.promptWaits : fill(intent.promptsWait, { count: String(queued) });
+  return `${intent.awaitingAnswer} \u00b7 ${wait}`;
+}
+
 /**
  * One line above the composer: what the agent is doing now; nothing when idle. `zen` drops the
  * extra indent and adds how long the run has been going.
  */
 export function IntentLine({
   client,
+  app,
   zen = false,
 }: {
   readonly client: ClientStore;
+  readonly app: AppStore;
   readonly zen?: boolean;
 }): ReactElement | null {
   const { theme, config } = useEnvironment();
@@ -27,6 +40,9 @@ export function IntentLine({
   const layout = useTranscriptLayout();
   const model = useStore(client, selectIntent, sameIntent);
   const timing = useStore(probes.readings, (all) => all.timing);
+  const asked = useStore(app, (state) => state.compactionAsked);
+  const queued = useStore(app, (state) => state.queuedPrompts ?? 0);
+  const session = useStore(client, (state) => state.activeSessionId);
   const { spinner, spinnerMs } = config.intent;
   const { reduceMotion, smoothElapsed, tickMs, waitingTickMs } = config.progress;
   const active = model !== undefined && !reduceMotion;
@@ -43,13 +59,16 @@ export function IntentLine({
     setSeen({ elapsedMs: model.elapsedMs, at: Date.now() });
   }
   if (!config.intent.enabled || model === undefined) return null;
+  // The run is held on the person: no spinner, and Esc is not the way on.
+  const asking = asked !== undefined && asked === session;
   const run = smooth ? Math.floor((Date.now() - seen.at) / step) * step : 0;
   // Paused on the person, the full row only says the run is alive; the approval card says what for.
   // Zen reads the pause as a plain line under the card; the minimal screen leaves it to the card.
   if (zen && waiting && mode === "minimal") return null;
   const plain = waiting;
   const quiet = zen && waiting;
-  const glyph = spinner.length === 0 || quiet ? "" : (spinner[frame % spinner.length] ?? "");
+  const glyph =
+    spinner.length === 0 || quiet || asking ? "" : (spinner[frame % spinner.length] ?? "");
   const turn =
     zen && !waiting && timing !== undefined && timing.end === null
       ? ` \u00b7 ${formatElapsed(Date.now() - timing.start, config.intent)}`
@@ -62,14 +81,16 @@ export function IntentLine({
     >
       {glyph !== "" && <span className="shrink-0 text-accent">{glyph}</span>}
       <span className="flex-1 min-w-0 truncate whitespace-pre">
-        {quiet
-          ? config.approvals.waiting
-          : plain
-            ? config.intent.working
-            : intentText({ ...model, elapsedMs: model.elapsedMs + run }, config.intent)}
-        {turn}
+        {asking
+          ? awaitingLine(config.intent, queued)
+          : quiet
+            ? config.approvals.waiting
+            : plain
+              ? config.intent.working
+              : intentText({ ...model, elapsedMs: model.elapsedMs + run }, config.intent)}
+        {!asking && turn}
       </span>
-      {!touch && !plain && (
+      {!touch && !plain && !asking && (
         <span className={`shrink-0 ${theme.typography.footnote}`}>{config.runControl.stop}</span>
       )}
     </div>

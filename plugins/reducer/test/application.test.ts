@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { version } from "../../../packages/runtime/src/package-version.ts";
 import { readBundledPackageCatalog } from "../../../packages/runtime/src/plugins/catalog.ts";
 import type { PluginManifest } from "../../../packages/protocol/src/schemas/plugin-manifest.ts";
@@ -147,7 +148,7 @@ async function fixture(mode: "resume" | "provider" | "projection") {
     return pending;
   });
   const marker = join(root, "cancelled.json");
-  let artifact = resolve(`.cache/catalog/sypi-reducer-${version()}.tgz`);
+  let artifact = builtArtifact(resolve(`.cache/catalog/sypi-reducer-${version()}.tgz`));
   let packageId = "reducer",
     origin = selected.origin;
   if (mode === "projection") {

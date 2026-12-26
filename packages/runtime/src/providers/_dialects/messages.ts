@@ -23,9 +23,10 @@ import { FILES_BETA, referencesFile } from "../anthropic/image-files.ts";
 
 const ENDPOINT = "https://api.anthropic.com/v1/messages";
 const API_VERSION = "2023-06-01";
-const MAX_STREAM_BYTES = 4 * 1_048_576;
+/** A frame per token at the largest output limits (128k tokens) must fit, with room to spare. */
+const MAX_STREAM_BYTES = 128 * 1_048_576;
 const MAX_EVENT_BYTES = MAX_CONTROL_FRAME_BYTES;
-const MAX_EVENTS = 4096;
+const MAX_EVENTS = 524_288;
 const MAX_BLOCKS = 256;
 const MAX_TEXT_BYTES = 1_048_576;
 const MAX_TOOL_INPUT_BYTES = 1_048_576;

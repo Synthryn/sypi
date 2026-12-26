@@ -3,6 +3,7 @@ import { Sheet as SytuiSheet, useRenderContext, type SheetSide } from "@synthryn
 import { useEnvironment } from "../theme/context.tsx";
 import { OnCardProvider } from "./ground.ts";
 import { px, py } from "./space.ts";
+import { Contained } from "./contained.tsx";
 
 interface SheetProps {
   readonly isOpen?: boolean;
@@ -65,7 +66,11 @@ export function Sheet({
               {title}
             </div>
           )}
-          <div className="flex flex-col flex-1 min-h-0">{children}</div>
+          <div className="flex flex-col flex-1 min-h-0">
+            <Contained what={title ?? "Panel"} onClose={onClose}>
+              {children}
+            </Contained>
+          </div>
         </div>
       </OnCardProvider>
     </SytuiSheet>

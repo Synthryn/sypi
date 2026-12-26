@@ -1,5 +1,5 @@
+import { LongCode } from "../../ui/long-text-view.tsx";
 import { useState, type ReactElement } from "react";
-import { CodeBlock } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip, Grid } from "../plugin-views/grid.tsx";
 import { NotebookCard } from "./cells.tsx";
@@ -142,7 +142,7 @@ function SearchCard({ search }: { readonly search: Search }): ReactElement {
                 <span className={`${theme.typography.strong} text-accent break-words`}>{path}</span>
                 {hits.map((hit, at) => (
                   <div key={`${hit.startLine}:${at}`} className="flex flex-col">
-                    <CodeBlock
+                    <LongCode
                       code={hit.text}
                       language={languageOf(path)}
                       lineNumbers

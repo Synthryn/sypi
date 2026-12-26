@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from "vitest";
+import { cpuMs } from "../../testing/cpu-time.ts";
 import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { mountFeature } from "../testing.tsx";
 import { transcriptFeature } from "../../../../../apps/sypi/src/features/transcript/index.ts";
@@ -34,10 +35,10 @@ it("appending to a 10,000-message session at the tail stays fast and keeps follo
   await t.settle();
   const times: number[] = [];
   for (let i = 0; i < 30; i++) {
-    const started = performance.now();
+    const started = cpuMs();
     t.emit(...message(`n${i}`, `appended ${i}`));
     await t.settle();
-    times.push(performance.now() - started);
+    times.push(cpuMs() - started);
   }
   const mean = times.reduce((a, b) => a + b, 0) / times.length;
   const worst = Math.max(...times);
@@ -49,7 +50,7 @@ it("appending to a 10,000-message session at the tail stays fast and keeps follo
 });
 
 it("a 10,000-message session mounts and scrolls within frame budget", async () => {
-  const started = performance.now();
+  const started = cpuMs();
   const t = await mountFeature(transcriptFeature, ["transcript"], { columns: 100 });
   mounted = t;
   t.client.switchSession("s1");
@@ -58,27 +59,26 @@ it("a 10,000-message session mounts and scrolls within frame budget", async () =
   t.client.push(...events);
   t.client.flush();
   await t.settle();
-  const mountMs = performance.now() - started;
+  const mountMs = cpuMs() - started;
   expect(t.view.frame()).toContain("message number 9999");
   const target = t.view.getByText(/message number 9999/u);
   const times: number[] = [];
   for (let i = 0; i < 20; i++) {
-    const t0 = performance.now();
+    const t0 = cpuMs();
     await t.view.user.scroll(target, -5);
-    times.push(performance.now() - t0);
+    times.push(cpuMs() - t0);
   }
   const mean = times.reduce((a, b) => a + b, 0) / times.length;
   // oxlint-disable-next-line no-console -- the measured frame time is the deliverable
   console.log(
     `transcript 10k: mount+first frame ${mountMs.toFixed(0)} ms, scroll mean ${mean.toFixed(1)} ms`,
   );
-  // test-lint-allow no-wall-clock-assertion: latency benchmark: .perf files run only by hand, never in CI
   expect(mountMs).toBeLessThan(5000);
   expect(mean).toBeLessThan(100);
 });
 
 it("a single assistant turn of 10,000 messages mounts within budget and follows its tail", async () => {
-  const started = performance.now();
+  const started = cpuMs();
   const t = await mountFeature(transcriptFeature, ["transcript"], { columns: 100 });
   mounted = t;
   t.client.switchSession("s1");
@@ -115,10 +115,9 @@ it("a single assistant turn of 10,000 messages mounts within budget and follows 
   t.client.push(...events);
   t.client.flush();
   await t.settle();
-  const mountMs = performance.now() - started;
+  const mountMs = cpuMs() - started;
   // oxlint-disable-next-line no-console -- the measured frame time is the deliverable
   console.log(`transcript one 10k-message turn: mount+first frame ${mountMs.toFixed(0)} ms`);
   expect(t.view.frame()).toContain("step number 9999");
-  // test-lint-allow no-wall-clock-assertion: latency benchmark: .perf files run only by hand, never in CI
   expect(mountMs).toBeLessThan(5000);
 });

@@ -11,8 +11,9 @@ import type {
 } from "./chat-completions.ts";
 import { text } from "../_shared/wire-values.ts";
 
-export const MAX_STREAM_BYTES = 4 * 1_048_576;
-export const MAX_EVENTS = 4096;
+/** A frame per token at the largest output limits (128k tokens) must fit, with room to spare. */
+export const MAX_STREAM_BYTES = 128 * 1_048_576;
+export const MAX_EVENTS = 524_288;
 export const MAX_TEXT_BYTES = 1_048_576;
 export const MAX_ARGUMENT_BYTES = 1_048_576;
 export const MAX_COMPLETION_JSON_BYTES = MAX_CONTROL_FRAME_BYTES - 1;

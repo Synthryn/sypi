@@ -1,4 +1,5 @@
 import { createContext, useContext, useSyncExternalStore, type ReactElement } from "react";
+import { Contained } from "../ui/contained.tsx";
 import type { SlotRegistry, UiMode } from "./registry.ts";
 
 const SlotsContext = createContext<SlotRegistry | null>(null);
@@ -21,6 +22,12 @@ export interface SlotProps {
   readonly props?: unknown;
 }
 
+/** Slots whose contributors float over the window: a failed one must be closable. */
+const OVERLAYS: ReadonlySet<string> = new Set(["palette", "launch", "approval.sheet"]);
+
+const valuesOf = (props: unknown): readonly unknown[] =>
+  typeof props === "object" && props !== null ? Object.values(props) : [props];
+
 /** One surface: draws its default, or whatever user packs and extensions put there instead. */
 export function Slot({ id, props }: SlotProps): ReactElement {
   const registry = useSlots();
@@ -33,7 +40,16 @@ export function Slot({ id, props }: SlotProps): ReactElement {
     <>
       {registry.resolve(id, mode).map((item) => {
         const render = item.render as (props: unknown) => ReactElement | null;
-        return <Contribution key={`${item.owner}:${item.kind}`} render={render} props={props} />;
+        return (
+          <Contained
+            key={`${item.owner}:${item.kind}`}
+            what={item.owner === "default" ? id : `${id} (${item.owner})`}
+            shape={OVERLAYS.has(id) ? "overlay" : "line"}
+            resetKeys={valuesOf(props)}
+          >
+            <Contribution render={render} props={props} />
+          </Contained>
+        );
       })}
     </>
   );

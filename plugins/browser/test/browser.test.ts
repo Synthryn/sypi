@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -202,7 +203,7 @@ it("installed browser tools disclose the engine, consent per host, drive a fake 
     const listed = readBundledPackageCatalog().packages.find((item) => item.id === "browser");
     if (!listed || !catalogManifestMatches(listed, manifest))
       throw new Error("Catalog manifest mismatch");
-    const artifact = resolve(".cache/catalog", `sypi-browser-${listed.version}.tgz`);
+    const artifact = builtArtifact(resolve(".cache/catalog", `sypi-browser-${listed.version}.tgz`));
     expect(`sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`).toBe(
       listed.artifactSha256,
     );

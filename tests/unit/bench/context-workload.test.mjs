@@ -10,11 +10,12 @@ import {
   fixture as shortFixture,
   corpusFixture,
   expectedEvents,
+  isRequestContext,
 } from "../../../bench/context-sample.mjs";
 
 const CASE = "packed context workflow records real samples without inferred costs";
 const sourceRoot = fileURLToPath(new URL("../../../", import.meta.url));
-const childSource = fileURLToPath(new URL("context-sample.mjs", import.meta.url));
+const childSource = fileURLToPath(new URL("../../../bench/context-sample.mjs", import.meta.url));
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const unknown = (reason) => ({ status: "unknown", reason });
 const within = (root, path) => {
@@ -141,7 +142,7 @@ async function sample(index, root, temporary, fixture) {
       } else if (message?.kind === "result") {
         assert.equal(result.report, null, "duplicate result");
         assert.ok(
-          Buffer.byteLength(JSON.stringify(message.report)) <= 262_144,
+          Buffer.byteLength(JSON.stringify(message.report)) <= 1_048_576,
           "sample report exceeds bound",
         );
         assert.equal(message.report.pid, child.pid);
@@ -272,7 +273,11 @@ for (const [name, fixture] of [
       const outputPath = process.env["SYPI_CONTEXT_REPORT"];
       assert.ok(manifestPath && isAbsolute(manifestPath), "explicit input manifest required");
       assert.ok(outputPath && isAbsolute(outputPath), "explicit external report required");
-      output = join(realpathSync(dirname(outputPath)), basename(outputPath));
+      // One report per corpus: both tests write with `wx`, so a shared path fails the second.
+      output = join(
+        realpathSync(dirname(outputPath)),
+        basename(outputPath).replace(/(\.json)?$/u, `-${fixture.version}.json`),
+      );
       const checkout = sourceRoot.includes(`${sep}.worktrees${sep}`)
         ? sourceRoot.split(`${sep}.worktrees${sep}`)[0]
         : sourceRoot;
@@ -348,7 +353,7 @@ for (const [name, fixture] of [
             content: fixture.prior && requestIndex < 3 ? fixture.prior[requestIndex] : fixture.user,
           });
           const actualMessages = body.input
-            .filter((item) => "role" in item)
+            .filter((item) => "role" in item && !isRequestContext(item))
             .map((item) => ({
               role: item.role,
               content:

@@ -21,6 +21,7 @@ import { createStore, type Store } from "../../state/create-store.ts";
 import { useBarState } from "./bar-state.ts";
 import { BUBBLE_WIDTH, PADDING_Y } from "./bubble-style.ts";
 import { useFadeIn } from "./fade.ts";
+import { LongText } from "../../ui/long-text-view.tsx";
 import { Block, ToolCalls } from "./blocks.tsx";
 import { MarkedText } from "../find-bar/marked.tsx";
 import { useFound } from "../find-bar/marks.ts";
@@ -237,7 +238,7 @@ export function userMessage(
         footer={<Slot id="message.user.actions" props={{ messageId }} />}
       >
         {found === undefined ? (
-          <p className="break-words text-ink">{text}</p>
+          <LongText className="break-words text-ink" text={text} />
         ) : (
           <MarkedText text={text} found={found} />
         )}
@@ -286,7 +287,7 @@ export function assistantMessage(
 
 function SystemText({ client, messageId }: MessageItemProps): ReactElement {
   const text = useStore(client, (s) => joinBlocks(s, messageId));
-  return <span className="text-subtle">{text}</span>;
+  return <LongText className="text-subtle" text={text} />;
 }
 
 export const MessageItem = memo(function MessageItem({

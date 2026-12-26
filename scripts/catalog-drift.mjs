@@ -10,6 +10,26 @@ export class PinRefusal extends Error {
   }
 }
 
+/** Characters one string of a tool's arguments or result can hold; a longer one is never delivered. */
+const WIRE_STRING = { inputSchema: 16_384, outputSchema: 65_000 };
+
+/** Every string limit a manifest's tools declare above what a host frame carries, one line each. */
+export function unsendableStrings(manifest) {
+  const found = [];
+  const visit = (value, path, limit) => {
+    if (value === null || typeof value !== "object") return;
+    for (const [key, item] of Object.entries(value)) {
+      if (key === "maxLength" && typeof item === "number") {
+        if (item > limit) found.push(`${path}.maxLength is ${item}; at most ${limit} fits`);
+      } else visit(item, `${path}.${key}`, limit);
+    }
+  };
+  for (const tool of manifest.tools ?? [])
+    for (const [schema, limit] of Object.entries(WIRE_STRING))
+      visit(tool[schema], `${tool.contributionId}.${schema}`, limit);
+  return found;
+}
+
 // Packs every entry even after a refusal, so a change to shared code that every bundle inlines is
 // reported once. Refusals come back in catalog order whatever order the packs finish in.
 export async function packEach(entries, pack, concurrency = 1) {

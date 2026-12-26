@@ -6,7 +6,7 @@ import { detectEnvironment, run, type SytuiHandle } from "@synthryn/sytui";
 import { hostname } from "node:os";
 import { registerDefaultActions, shippedCatalog } from "./actions/defaults.ts";
 import { redraw } from "./redraw.ts";
-import { CLOSE_GRACE_MS, closeOnSignals, endProcess } from "./close-signals.ts";
+import { CLOSE_GRACE_MS, closeOnSignals, endProcess, terminalReleased } from "./close-signals.ts";
 import { compiles, keysKey, mountKey, terminalOptions } from "./bindings-key.ts";
 import { NO_OVERRIDES } from "./actions/catalog.ts";
 import { buildKeymap } from "./actions/keymap.ts";
@@ -22,6 +22,7 @@ import { formatProblem } from "./config/settings.ts";
 import { beginEarlyLaunch, cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
 import { parseArguments, runtimeArguments } from "./runtime/launch-args.ts";
 import { openSettings } from "./cli/overrides.ts";
+import { confirmSettingsReadable } from "./cli/shared-io.ts";
 import { loadStately } from "./ui/stately.ts";
 import { exitIfUsage } from "./cli/usage.ts";
 import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
@@ -83,6 +84,7 @@ async function main(): Promise<void> {
   const settings = openSettings(args, { home, workspace }, (error) =>
     diagnostics.report(String(error)),
   );
+  await confirmSettingsReadable(settings);
   const config = configFrom(settings, home);
   const loadingThemes = loadUserThemes(config.theme.directory); // overlaps the runtime's start; a failure later cancels it
   const state = fixture === undefined ? stateDirectoryFor(args) : undefined;
@@ -103,15 +105,13 @@ async function main(): Promise<void> {
   }
   const user = await loadingThemes;
   const initial = buildCatalog(builtinThemes(), user.specs, user.problems);
-  const active = initial.get(config.theme.id);
-  if (active === undefined) {
-    throw new Error(
-      `unknown theme "${config.theme.id}"; available: ${initial.themes.map((t) => t.id).join(", ")}`,
-    );
-  }
-  for (const problem of [...settings.problems.map(formatProblem), ...initial.problems]) {
-    diagnostics.report(problem);
-  }
+  const active = initial.get(config.theme.id) ?? initial.themes[0];
+  if (active === undefined) throw new Error("no theme loads");
+  const startProblems = settings.problems.map(formatProblem);
+  const why = initial.problems.join("; ") || "no theme has this name";
+  if (initial.get(config.theme.id) === undefined)
+    startProblems.push(`theme "${config.theme.id}" did not load: ${why}`);
+  for (const problem of [...startProblems, ...initial.problems]) diagnostics.report(problem);
   // A bad key setting stops the launch with its reason; the first mount reuses this compile.
   let keymap = { key: keysKey(config), compiled: buildKeymap(config) };
   const client = createClientStore();
@@ -227,7 +227,7 @@ async function main(): Promise<void> {
         activeSessionId: client.get().activeSessionId,
         overlayOpen: approvals.approvals.menuOpen.current,
         approvalPending: selectApprovalQueue(client.get()).current !== undefined,
-        running: !["idle", "stopped"].includes(runControl.run.view().phase),
+        running: runControl.run.busy(),
       }),
       (id) => configStore.get().actions.commands[id]?.title,
     );
@@ -332,8 +332,7 @@ async function main(): Promise<void> {
       handle.exit();
     });
     diagnostics.hold();
-    // Before the mount, which takes the terminal: a signal in between would leave it in raw mode.
-    closeOnSignals(() => handle.exit());
+    closeOnSignals(() => handle.exit()); // before the mount: a signal in between would leave raw mode
     handle = mount();
     // The stand-in session is replaced once the runtime attached; a failed attach ends the run.
     let attachFailure: { readonly error: unknown } | undefined;
@@ -358,6 +357,7 @@ async function main(): Promise<void> {
         client,
         actions,
         diagnostics,
+        startProblems,
       });
     };
     if (ready !== undefined) void followAttach(ready);
@@ -367,6 +367,7 @@ async function main(): Promise<void> {
       handle = mount();
       receipt = await handle.waitUntilExit();
     }
+    terminalReleased(); // an uncaught error throws here, which keeps the resume record
     const kept = await privates.erase(control);
     diagnostics.release();
     stopRebinding();

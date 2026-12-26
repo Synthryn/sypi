@@ -18,6 +18,8 @@ export interface Problem {
   readonly key: string;
   readonly line?: number;
   readonly message: string;
+  /** The file could not be read or parsed, so none of what it says (sandbox, offline) is in force. */
+  readonly unreadable?: true;
 }
 
 export const formatProblem = (problem: Problem): string =>
@@ -227,12 +229,16 @@ const RETIRED_SETTINGS: Readonly<Record<string, true>> = {
   "tools.spinnerMs": true,
 };
 
-/** Entries of a valid file, or `undefined` after reporting why it was rejected. */
+/**
+ * The settings of a file that parses, or `undefined` when it does not. A key that is not a setting, or
+ * whose value is refused, is reported and dropped alone; a refused value keeps `previous`' one.
+ */
 export function readSettingsFile(
   registry: SettingsRegistry,
   scope: FileScope,
   file: string,
   problems: Problem[],
+  previous?: ReadonlyMap<string, Entry>,
 ): Map<string, Entry> | undefined {
   let text: string;
   try {
@@ -240,16 +246,18 @@ export function readSettingsFile(
   } catch (error) {
     const message =
       (error as NodeJS.ErrnoException).code === "ENOENT" ? "file not found" : String(error);
-    problems.push({ file, key: "", message });
+    // A missing file holds no protection to lose.
+    const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+    problems.push({ file, key: "", message, ...(missing ? {} : { unreadable: true }) });
     return undefined;
   }
   const parsed = parseToml(text);
   if (!parsed.ok) {
-    problems.push({ file, key: "", line: parsed.line, message: parsed.message });
+    const { line, message } = parsed;
+    problems.push({ file, key: "", line, message, unreadable: true });
     return undefined;
   }
   const entries = new Map<string, Entry>();
-  let before = problems.length;
   const reject = (group: string, key: string, message: string) => {
     const line = locateKey(text, group, key);
     problems.push({
@@ -303,19 +311,19 @@ export function readSettingsFile(
             ? `was replaced by ${Object.keys(carried).join(" and ")}; ignored`
             : `was replaced; read as ${applied.join(" and ")}`,
         );
-        before += 1;
       } else if (RETIRED_SETTINGS[id] === true) {
         reject(group, key, "is no longer a setting; ignored");
-        before += 1;
       } else if (definition === undefined) reject(group, key, "is not a setting");
       else if (!definition.scopes.includes(scope)) {
         // Only this key is dropped: a repository's file must not lose its other settings, and the Settings page shows the notice.
         reject(group, key, `cannot be set in ${scope} files; ignored`);
-        before += 1;
       } else {
         const checked = definition.parse(raw);
-        if ("error" in checked) reject(group, key, checked.error);
-        else {
+        if ("error" in checked) {
+          reject(group, key, checked.error);
+          const kept = previous?.get(id);
+          if (kept !== undefined) entries.set(id, kept);
+        } else {
           const line = locateKey(text, group, key);
           entries.set(id, {
             value: checked.value,
@@ -326,7 +334,7 @@ export function readSettingsFile(
       }
     }
   }
-  return problems.length === before ? entries : undefined;
+  return entries;
 }
 
 /** Edit the managed file of a layer in place and write it back atomically. */
@@ -351,7 +359,7 @@ export function writeManagedFile(
   const temporary = `${file}.${process.pid}.tmp`;
   writeFileSync(
     temporary,
-    `# Written by the Settings screen; edits here are kept.\n${stringify(table)}\n`,
+    `# Written by the Settings screen; comments added here are not kept.\n${stringify(table)}\n`,
   );
   renameSync(temporary, file);
   return { ok: true };

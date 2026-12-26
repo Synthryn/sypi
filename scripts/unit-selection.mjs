@@ -48,12 +48,20 @@ const EXTENSIONS = [
   "/index.js",
 ];
 const LITERAL = /(["'`])((?:\\.|(?!\1)[^\\\n])*)\1/gu;
+// `from "x"`, `import "x"` and `import("x")`: what running a file loads.
+const IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'])([^"'\n]+)\1/gu;
 // Type-only imports vanish before a test runs; the check job's typecheck covers them on every push.
 const TYPE_ONLY =
   /^\s*(?:import|export)\s+(?:type\s[^;]*?|\{(?:\s*type\s+[\w$]+(?:\s+as\s+[\w$]+)?\s*,?)+\s*\})\s*from\s*["'][^"'\n]+["'];?/gmu;
 // Literal segments after a computed root, even when a computed name follows: `join(root, "tests",
 // "fixtures", file)` names the whole fixtures directory.
 const SEGMENTS = /\b(?:join|resolve)\(\s*[^,()"'`]+((?:,\s*["'][^"'\n]*["']\s*)+)(?=[,)])/gu;
+
+// Files not added yet count too; files deleted from the worktree have nothing left to read.
+const trackedFiles = (root) =>
+  git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    .split("\0")
+    .filter((file) => file && existsSync(join(root, file)));
 
 export function selectUnitTests(root, changes) {
   const reasons = [];
@@ -68,10 +76,7 @@ export function selectUnitTests(root, changes) {
   }
   if (reasons.length > 0) return { scope: "full", reasons };
 
-  // Files not added yet count too; files deleted from the worktree have nothing left to read.
-  const tracked = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    .split("\0")
-    .filter((file) => file && existsSync(join(root, file)));
+  const tracked = trackedFiles(root);
   const dependents = dependentsOf(root, tracked);
   const files = new Set();
   for (const path of paths) {
@@ -101,8 +106,8 @@ export function selectUnitTests(root, changes) {
   };
 }
 
-// Maps every tracked file to the tracked files that name it.
-function dependentsOf(root, tracked) {
+// Turns a path or specifier that a tracked file names into the tracked files it stands for.
+function resolver(root, tracked) {
   const files = new Set(tracked);
   const directories = new Map();
   for (const file of tracked)
@@ -126,7 +131,7 @@ function dependentsOf(root, tracked) {
     // A directory below a top-level root stands for everything in it (fixture trees, plugins).
     return normal.includes("/") ? (directories.get(normal) ?? []) : [];
   };
-  const targets = (file, spec) => {
+  return (file, spec) => {
     if (spec.startsWith("./") || spec.startsWith("../")) return resolve(join(dirname(file), spec));
     const built = spec.indexOf("dist/");
     if (built !== -1) return resolve(spec.slice(built + 5));
@@ -137,6 +142,30 @@ function dependentsOf(root, tracked) {
     }
     return ROOTS.test(spec) ? resolve(spec) : [];
   };
+}
+
+/** The paths that none of the tests loads, directly or through other imports. */
+export function notImported(root, tests, paths) {
+  const targets = resolver(root, trackedFiles(root));
+  const seen = new Set(tests);
+  const queue = [...seen];
+  for (let index = 0; index < queue.length; index++) {
+    const file = queue[index];
+    if (!CODE.test(file)) continue;
+    const source = readFileSync(join(root, file), "utf8").replace(TYPE_ONLY, "");
+    for (const [, , spec] of source.matchAll(IMPORT))
+      for (const next of targets(file, spec))
+        if (!seen.has(next)) {
+          seen.add(next);
+          queue.push(next);
+        }
+  }
+  return paths.filter((path) => !seen.has(path));
+}
+
+// Maps every tracked file to the tracked files that name it.
+function dependentsOf(root, tracked) {
+  const targets = resolver(root, tracked);
   const dependents = new Map();
   for (const file of tracked) {
     if (!CODE.test(file)) continue;

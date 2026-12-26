@@ -194,3 +194,38 @@ it("a send after another window switched the profile says so and names the profi
   expect(profileId).toBe(fallback?.id);
   expect(requests).toEqual([]);
 });
+
+it("sends a long paste and a 500 KB diff, and refuses a longer prompt with both sizes", async () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-prompts-")));
+  mkdirSync(join(root, "workspace"));
+  mkdirSync(join(root, "state"), { mode: 0o700 });
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const requests: string[] = [];
+  const app = await open(root, binding("a", "model", requests), []);
+  cleanups.push(app.close);
+  const opened = await app.peer.openWorkspace();
+  const profileId = opened.runtime.profile.id;
+  await app.peer.loadDraft(profileId);
+  const control = promptControl({
+    connection: app.connection,
+    peer: app.peer,
+    profileId: () => profileId,
+    sessionId: () => "s",
+    live: () => {},
+    client: { withdraw: () => {} },
+    reread: async () => {},
+  });
+  const answered = async (text: string) => {
+    const done = notification(app.connection, "runtime.session.terminal");
+    expect(await control.send(text)).toEqual({ ok: true });
+    await done;
+  };
+  await answered("p".repeat(5_000));
+  // Quotes and line feeds take two bytes each on the wire.
+  expect(await control.send('"\n'.repeat(200_000))).toEqual({
+    ok: false,
+    reason: "the message is 800000 bytes long; the limit is 786432",
+  });
+  await answered(`+ const a = "b";\n`.repeat(30_000));
+  expect(requests).toEqual(["model", "model"]);
+});
