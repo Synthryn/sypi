@@ -3,6 +3,7 @@ import { lstat, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createConnection, type Socket } from "node:net";
+import { isRecord } from "../../protocol/src/value-guards.ts";
 import { MAX_CONTROL_FRAME_BYTES } from "../../protocol/src/session-contract.ts";
 import { encodeRpcRequest, parseRpcEnvelope, type RpcId } from "../../protocol/src/rpc-envelope.ts";
 import {
@@ -118,16 +119,18 @@ function exactAuthResponse(frame: Uint8Array): boolean {
   );
 }
 
+const shown = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+
 /** A runtime from before versions were sent speaks the first one. */
 function versionMismatch(frame: Uint8Array): Error | undefined {
   const response = parseRpcEnvelope(frame);
   if (response.kind !== "response" || !("result" in response)) return undefined;
-  const result = response.result as { protocol?: unknown; build?: unknown };
-  const theirs = result.protocol ?? 1;
+  const result = isRecord(response.result) ? response.result : {};
+  const theirs = result["protocol"] ?? 1;
   return theirs === PRIVATE_PROTOCOL_VERSION
     ? undefined
     : new Error(
-        `the running SyPi runtime speaks protocol ${String(theirs)} (build ${String(result.build)}) and this SyPi speaks protocol ${PRIVATE_PROTOCOL_VERSION}; quit every SyPi window and start it again`,
+        `the running SyPi runtime speaks protocol ${shown(theirs)} (build ${shown(result["build"])}) and this SyPi speaks protocol ${PRIVATE_PROTOCOL_VERSION}; quit every SyPi window and start it again`,
       );
 }
 
@@ -231,8 +234,8 @@ export async function connectPrivateLocalService(input: {
     if (envelope.kind !== "notification")
       throw new Error("private runtime sent an unsupported RPC message");
     if (envelope.method === "runtime.connection.closing") {
-      const params = envelope.params as { reason?: unknown } | undefined;
-      closingReason = typeof params?.reason === "string" ? params.reason : undefined;
+      const reason = isRecord(envelope.params) ? envelope.params["reason"] : undefined;
+      closingReason = typeof reason === "string" ? reason : undefined;
       return;
     }
     for (const listener of listeners) {
