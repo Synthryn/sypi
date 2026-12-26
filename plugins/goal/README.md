@@ -15,7 +15,7 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 
 ## Use
 
-`/goal <objective> [--budget 200k]` starts a goal for the session and the agent begins at once. Without `--budget` the goal gets the package setting `tokenBudget` (2,000,000 tokens; 0: no budget), and the start message says the budget and the turn limit. While the goal is active the agent keeps going after each turn instead of stopping, until it finishes, you pause it, or it needs you.
+`/goal <objective> [--budget 200k]` starts a goal for the session and the agent begins at once. Without `--budget` the goal gets the package setting `defaultBudget` (2,000,000 tokens; 0: no budget), and the start message says the budget and the turn limit. While the goal is active the agent keeps going after each turn instead of stopping, until it finishes, you pause it, or it needs you.
 
 | Command                         | Does                                                             |
 | ------------------------------- | ---------------------------------------------------------------- |
