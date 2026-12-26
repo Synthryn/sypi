@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -12,6 +12,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  sandboxed,
+  sandboxRefusal,
+  setSandboxStateDirectory,
+  systemHost,
+} from "../../packages/runtime/src/commands/sandbox.ts";
 
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 const TIMEOUT_MS = 60_000;
@@ -391,5 +397,69 @@ export function runDarwinPermissionProbe(): PermissionProbeReport {
       ),
       cleanup: "incomplete",
     };
+  }
+}
+
+export interface SandboxReads {
+  /** Why the sandbox cannot start here, as the user reads it; nothing else is measured then. */
+  refusal?: string;
+  /** What a command could do, with the sandbox off and on. */
+  off?: CommandReach;
+  on?: CommandReach;
+}
+
+export interface CommandReach {
+  readonly runtimeToken: boolean;
+  readonly sshKey: boolean;
+  /** Another process of this user shows up in `ps aux`. */
+  readonly seesHostProcess: boolean;
+}
+
+/**
+ * Runs real commands through the runtime's sandbox wrapper against a made-up home and state folder.
+ * Needs macOS Seatbelt or Linux bubblewrap; on a kernel that refuses user namespaces it returns the
+ * refusal instead.
+ */
+export function runSandboxReadProbe(): SandboxReads {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-read-probe-"));
+  const state = join(root, "state");
+  const home = join(root, "home");
+  const work = join(root, "work");
+  const on = { ...systemHost, home };
+  const marker = "sypi-probe-host-process";
+  const sleeper = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", marker]);
+  try {
+    for (const folder of [state, join(home, ".ssh"), work]) mkdirSync(folder, { recursive: true });
+    writeFileSync(join(state, "runtime-user.token"), "made-up-token", { mode: 0o600 });
+    writeFileSync(join(home, ".ssh", "id_probe"), "made-up-key", { mode: 0o600 });
+    setSandboxStateDirectory(state);
+    const refusal = sandboxRefusal("workspace", on, "allow");
+    if (refusal !== undefined) return { refusal };
+    const reach = (mode: "off" | "workspace"): CommandReach => {
+      const run = (script: string) => {
+        const command = sandboxed(
+          { executable: "/bin/sh", argv: ["-c", script], cwd: work },
+          work,
+          mode,
+          on,
+          "allow",
+        );
+        return spawnSync(command.executable, command.argv, {
+          cwd: work,
+          encoding: "utf8",
+          timeout: CHILD_TIMEOUT_MS,
+        }).stdout;
+      };
+      return {
+        runtimeToken: run(`cat ${state}/runtime-user.token`).includes("made-up-token"),
+        sshKey: run(`ls ${home}/.ssh; cat ${home}/.ssh/id_probe`).includes("made-up-key"),
+        seesHostProcess: run("ps aux").includes(marker),
+      };
+    };
+    return { off: reach("off"), on: reach("workspace") };
+  } finally {
+    setSandboxStateDirectory(undefined);
+    sleeper.kill("SIGKILL");
+    rmSync(root, { recursive: true, force: true });
   }
 }

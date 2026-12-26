@@ -12,6 +12,37 @@ Credentials are stored by the runtime under `<home>/state` (private, mode 0700 d
 0600 files); `notifications.ntfyTokenEnv` names an environment variable rather than holding the
 token; MCP variable values are stored by the runtime and kept out of approval and review text.
 
+## What a model-run command can reach
+
+The runtime's access token (`runtime-user.token`, in the state folder) lets its holder drive the
+runtime, including answering approvals. **With `runtime.sandbox` off, which is the default, a
+model-run command can read it**, along with `~/.ssh`, your other files and your other processes: it
+runs as your user, and file mode 0600 does not stop your own user. Approval of each command is the
+only barrier then.
+
+With the sandbox working, a command cannot read SyPi's state folder (where the token is), SyPi's home
+folder (except pasted files, skills and installed plugins) or the folders in
+`runtime.sandboxHiddenFolders` (`~/.ssh`, `~/.aws`, `~/.gnupg`). The workspace stays usable when it
+lies under one of them, and a listed folder inside the workspace stays hidden.
+`runtime.sandboxGitOverSsh` shows `~/.ssh` again.
+
+- Linux (bubblewrap): the command also gets its own process list, IPC and `/dev/shm`, so `ps` shows
+  only its own processes. Programs that `runtime.commandDeny` names outright (`curl`, not
+  `git push`) cannot be run by any route. With `runtime.sandboxNetwork` `block`, the per-user socket
+  folder, the SSH agent and the Docker, containerd, Podman, CRI-O, D-Bus and systemd sockets are
+  hidden; Unix sockets elsewhere stay reachable.
+- macOS (Seatbelt): processes are not isolated (`ps` itself cannot run), deny-listed programs are
+  stopped by the command check only, and with the network blocked Unix sockets may still work.
+
+The runtime is started without credential variables (names containing `KEY`, `TOKEN`, `SECRET`,
+`PASSW`, `CREDENTIAL`, `AUTH` or `COOKIE`, and URLs carrying a password) in its process environment,
+so `ps eww` and `/proc/<pid>/environ` do not show them; it receives them privately instead. The
+client you start still has them in its own environment, which a command running without a sandbox
+(or in one on macOS) may be able to read.
+
+If the sandbox cannot start, `auto` runs commands without it and says so when the runtime starts;
+with the network blocked, commands are refused instead.
+
 ## Redaction
 
 Secrets are masked in three places, each with its own switch (all on by default):
