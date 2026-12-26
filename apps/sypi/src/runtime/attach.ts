@@ -1,5 +1,5 @@
+import { compileCacheEnvironment } from "../config/node-runtime.ts";
 import { fork, type ChildProcess } from "node:child_process";
-import { getCompileCacheDir } from "node:module";
 import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { lstat } from "node:fs/promises";
 import { createConnection } from "node:net";
@@ -100,7 +100,6 @@ export async function waitForRuntimeExit(
 }
 
 function forkRuntime(entry: URL, args: readonly string[], stateDirectory: string): ChildProcess {
-  const cache = getCompileCacheDir();
   const child = fork(entry, [...args], {
     detached: true,
     stdio: ["ignore", "ignore", "ignore", "ipc"],
@@ -109,7 +108,7 @@ function forkRuntime(entry: URL, args: readonly string[], stateDirectory: string
     // back the old space a plugin-heavy start grows (measured 427 -> 193 MB with 40 plugins).
     execArgv: ["--max-semi-space-size=1"],
     // The runtime loads the same kind of module graph: the client's compile cache saves it a quarter of its start.
-    env: { ...process.env, ...(cache === undefined ? {} : { NODE_COMPILE_CACHE: cache }) },
+    env: { ...process.env, ...compileCacheEnvironment() },
   });
   try {
     const record = { pid: child.pid, startedAt: Date.now() };

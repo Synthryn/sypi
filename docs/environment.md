@@ -193,6 +193,13 @@ a second, faster when it falls behind, never more than about a second late) inst
 arrives in. Only the drawing is paced: the saved and copied text is complete as received, and the reply shows
 in full the moment the run ends. Reduce motion, and a motion length (`ui.motionScale`) of 0, turn it off.
 
+## Small containers
+
+On one core or a small CPU quota, `UV_THREADPOOL_SIZE=1` and the Node flags `--v8-pool-size=1` and
+`--single-threaded-gc` can lower the slowest key-press times. SyPi does not set them: on one core
+they make the start slower, one slow file or name lookup then holds up all others, and collecting a
+large heap takes longer. Measure before keeping them.
+
 ## Agent command environment
 
 Commands the agent runs get SyPi's own `PATH`, without relative entries and directories inside the workspace, so a repository cannot choose which program a name runs (listing `PATH` in `runtime.commandEnvPass` passes it unchanged). The approval shows the full path of the program.
