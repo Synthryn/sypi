@@ -105,12 +105,12 @@ async function main(): Promise<void> {
   }
   const user = await loadingThemes;
   const initial = buildCatalog(builtinThemes(), user.specs, user.problems);
-  // A saved theme that does not load must not stop the start: the app draws the first one that does.
   const active = initial.get(config.theme.id) ?? initial.themes[0];
   if (active === undefined) throw new Error("no theme loads");
   const startProblems = settings.problems.map(formatProblem);
+  const why = initial.problems.join("; ") || "no theme has this name";
   if (initial.get(config.theme.id) === undefined)
-    startProblems.push(`theme "${config.theme.id}" did not load: ${initial.problems.join("; ")}`);
+    startProblems.push(`theme "${config.theme.id}" did not load: ${why}`);
   for (const problem of [...startProblems, ...initial.problems]) diagnostics.report(problem);
   // A bad key setting stops the launch with its reason; the first mount reuses this compile.
   let keymap = { key: keysKey(config), compiled: buildKeymap(config) };
