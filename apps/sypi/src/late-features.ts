@@ -165,7 +165,7 @@ export function lateFeatures(deps: {
     goalFeature({ control }),
     todoBoardFeature({ control }),
     pluginNoticesFeature({ control }),
-    changesReviewFeature(),
+    changesReviewFeature({ home }),
     lazyReplay(),
     settingsFeature({ settings, catalog }),
     themeStudioFeature({ catalog }),

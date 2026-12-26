@@ -43,6 +43,7 @@ export interface Fakes {
   readonly annotated: string[];
   readonly editors: string[];
   readonly copied: string[];
+  readonly notes: string[];
 }
 
 export async function mountReview(
@@ -53,39 +54,51 @@ export async function mountReview(
     readonly columns?: number;
     readonly rows?: number;
     readonly annotate?: boolean;
+    /** The SyPi home the page keeps its marks in. */
+    readonly home?: string;
   } = {},
 ) {
-  const fakes: Fakes = { annotated: [], editors: [], copied: [] };
+  const fakes: Fakes = { annotated: [], editors: [], copied: [], notes: [] };
   const workspace = mkdtempSync(join(tmpdir(), "review-"));
   for (const [name, text] of Object.entries(options.files ?? {})) {
     mkdirSync(dirname(join(workspace, name)), { recursive: true });
     writeFileSync(join(workspace, name), text);
   }
   copySink.current = (text) => void fakes.copied.push(text);
-  const m = await mountFeature(changesReviewFeature(), ["transcript", "composer"], {
-    columns: options.columns ?? 140,
-    rows: options.rows ?? 40,
-    shellRows: true,
-    workspace,
-    ...(options.settings === undefined ? {} : { settings: options.settings }),
-    before: ({ slots, actions }) => {
-      slots.declare("transcript", () => <span>TRANSCRIPT</span>);
-      slots.declare("composer", () => <span>COMPOSER</span>);
-      if (options.annotate === true) {
+  const m = await mountFeature(
+    changesReviewFeature(options.home === undefined ? {} : { home: options.home }),
+    ["transcript", "composer"],
+    {
+      columns: options.columns ?? 140,
+      rows: options.rows ?? 40,
+      shellRows: true,
+      workspace,
+      ...(options.settings === undefined ? {} : { settings: options.settings }),
+      before: ({ slots, actions }) => {
+        slots.declare("transcript", () => <span>TRANSCRIPT</span>);
+        slots.declare("composer", () => <span>COMPOSER</span>);
+        if (options.annotate === true) {
+          actions.register({
+            id: "annotate.add",
+            title: "annotate",
+            palette: false,
+            run: (argument) => void fakes.annotated.push(argument ?? ""),
+          });
+          actions.register({
+            id: "annotate.note",
+            title: "note",
+            palette: false,
+            run: (argument) => void fakes.notes.push(argument ?? ""),
+          });
+        }
         actions.register({
-          id: "annotate.add",
-          title: "annotate",
-          palette: false,
-          run: (argument) => void fakes.annotated.push(argument ?? ""),
+          id: PANES_NVIM,
+          title: "nvim",
+          run: (argument) => void fakes.editors.push(argument ?? ""),
         });
-      }
-      actions.register({
-        id: PANES_NVIM,
-        title: "nvim",
-        run: (argument) => void fakes.editors.push(argument ?? ""),
-      });
+      },
     },
-  });
+  );
   m.client.switchSession("s1");
   m.emit({
     type: "message.started",

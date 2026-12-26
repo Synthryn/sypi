@@ -3,7 +3,8 @@ import type { ChangesReviewConfig } from "../../config/domains/changes-review.ts
 import type { SypiConfig } from "../../config/schema.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
-import { annotate, canAnnotate, type Target } from "../annotate/index.tsx";
+import { addNote, annotate, canAnnotate, type Target } from "../annotate/index.tsx";
+import type { LedgerStorage } from "../ledger/book.ts";
 import { replaceDraft } from "../context-menu/draft.ts";
 import { PANES_NVIM } from "../panes/model.ts";
 import { selectReview, type ReviewFile, type ReviewHunk } from "./model.ts";
@@ -85,8 +86,10 @@ export function createReview(deps: {
   readonly config: Pick<Store<SypiConfig>, "get">;
   /** The directory the session edits files in. */
   readonly workspace: () => string;
+  /** Where kept and reverted marks outlive the client; without it they last as long as it does. */
+  readonly storage?: LedgerStorage;
 }): Review {
-  const { client, actions, config, workspace } = deps;
+  const { client, actions, config, workspace, storage } = deps;
   const state = createStore<ReviewState>(CLOSED);
   const patch = (change: Partial<ReviewState>): void => state.set((s) => ({ ...s, ...change }));
   const ui = (): ChangesReviewConfig => config.get().changesReview;
@@ -102,7 +105,31 @@ export function createReview(deps: {
     }
     return selected();
   };
-  const decide = (id: string, decision: Decision | undefined): void =>
+  /** Every session's marks, as stored. A file that does not read as that is kept aside, not overwritten. */
+  const stored = (): Record<string, ReviewState["decisions"]> => {
+    const text = storage?.read();
+    if (text === undefined) return {};
+    try {
+      return JSON.parse(text) as Record<string, ReviewState["decisions"]>;
+    } catch {
+      storage?.setAside?.();
+      return {};
+    }
+  };
+  /** A failed write costs the mark after a restart, never the action itself. */
+  const save = (): void => {
+    const sessionId = client.get().activeSessionId;
+    if (storage === undefined || sessionId === undefined) return;
+    try {
+      const marks = Object.entries(state.get().decisions).filter(
+        ([, decision]) => decision.kind !== "revert-failed",
+      );
+      storage.write(JSON.stringify({ ...stored(), [sessionId]: Object.fromEntries(marks) }));
+    } catch (error) {
+      patch({ notice: error instanceof Error ? error.message : String(error) });
+    }
+  };
+  const decide = (id: string, decision: Decision | undefined): void => {
     state.set((s) => {
       const rest = Object.entries(s.decisions).filter(([key]) => key !== id);
       return {
@@ -110,6 +137,7 @@ export function createReview(deps: {
         decisions: Object.fromEntries(decision === undefined ? rest : [...rest, [id, decision]]),
       };
     });
+  };
   const go = (fileIndex: number, hunk: number): void => {
     asked = undefined;
     const file = selectReview(client.get())[fileIndex];
@@ -120,7 +148,12 @@ export function createReview(deps: {
     open(path) {
       const files = selectReview(client.get());
       asked = undefined;
-      state.set({ ...state.get(), open: true, path: path ?? files[0]?.path, hunk: 0, notice: "" });
+      const sessionId = client.get().activeSessionId;
+      const decisions =
+        storage === undefined || sessionId === undefined
+          ? state.get().decisions
+          : (stored()[sessionId] ?? {});
+      state.set({ open: true, path: path ?? files[0]?.path, hunk: 0, decisions, notice: "" });
     },
     close() {
       asked = undefined;
@@ -157,6 +190,7 @@ export function createReview(deps: {
       const kept = state.get().decisions[at.hunk.id]?.kind === "kept";
       decide(at.hunk.id, kept ? undefined : { kind: "kept" });
       patch({ notice: "" });
+      save();
     },
     revert() {
       const at = guarded(ui().allowRevert, ui().revertLabel);
@@ -179,6 +213,7 @@ export function createReview(deps: {
           throw new Error(`${at.file.path}: ${ui().revertChanged}`);
         writeRevert(plan);
         decide(id, { kind: "reverted" });
+        addNote(actions, diffTarget(at.file.path, at.hunk), ui().revertNote);
       } catch (error) {
         decide(id, {
           kind: "revert-failed",
@@ -186,6 +221,7 @@ export function createReview(deps: {
         });
       }
       patch({ notice: "" });
+      save();
     },
     copy(write) {
       asked = undefined;
