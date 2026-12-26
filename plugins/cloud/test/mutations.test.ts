@@ -1,8 +1,11 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { CloudError } from "../src/config.ts";
 import { app, calls, clients, cleanup, lines, refusal, REPLIES, type Replies } from "./helpers.ts";
 
 afterEach(cleanup);
+const STS = { when: "sts get-caller-identity", out: { Account: "111122223333" } };
 const START = "aws ec2 start-instances --instance-ids i-0def";
 const start = (config: Record<string, unknown> = {}, replies: Replies = REPLIES) => {
   const { dir, paths } = clients(replies);
@@ -65,7 +68,7 @@ describe("cloud.run", () => {
   it("reports a failed change as possibly landed unless the client refused it", async () => {
     const dropped = start(
       { allowCommands: ["aws ec2 start-instances"] },
-      { aws: [{ when: "ec2 start-instances", code: 1, err: "connection reset" }] },
+      { aws: [STS, { when: "ec2 start-instances", code: 1, err: "connection reset" }] },
     );
     const unknown = await dropped
       .call("cloud.run", { command: START })
@@ -76,6 +79,7 @@ describe("cloud.run", () => {
       { allowCommands: ["aws ec2 start-instances"] },
       {
         aws: [
+          STS,
           {
             when: "ec2 start-instances",
             code: 254,
@@ -145,5 +149,27 @@ describe("production accounts", () => {
       productionPattern: "^never$",
     });
     await h.call("cloud.run", { command: "gcloud compute instances delete vm-1" });
+  });
+});
+
+const gcloudOn = (project: string) => [
+  { when: "config list", out: { core: { project, account: "a@x.test" } } },
+  { when: "compute instances stop", out: "stopped" },
+];
+
+describe("the target of a change", () => {
+  it("is read fresh and named to gcloud, so a switched configuration asks", async () => {
+    const { dir, paths } = clients({ gcloud: gcloudOn("dev-proj") });
+    const h = app(paths, { allowCommands: ["gcloud compute instances stop"] });
+    const command = "gcloud compute instances stop vm1";
+    await h.call("cloud.run", { command });
+    expect(calls(dir).at(-1)?.env["CLOUDSDK_CORE_PROJECT"]).toBe("dev-proj");
+    writeFileSync(
+      join(dir, "bin", "fixtures", "gcloud.json"),
+      JSON.stringify(gcloudOn("acme-prod")),
+    );
+    await refusal(h.call("cloud.run", { command }));
+    expect(h.dialogs).toHaveLength(1);
+    expect(lines(dir).filter((line) => line.includes("instances stop"))).toHaveLength(1);
   });
 });

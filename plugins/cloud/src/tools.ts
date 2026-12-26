@@ -10,8 +10,8 @@ import {
   type Args,
   type Card,
 } from "./card.ts";
-import { locate, NOUN, run, type Wanted } from "./cli.ts";
-import { isAllowed, isRead, parse } from "./command.ts";
+import { locate, NOUN, run, type Wanted, type Where } from "./cli.ts";
+import { isAllowed, isRead, parse, type Command } from "./command.ts";
 import {
   ACCOUNT,
   CloudError,
@@ -21,7 +21,7 @@ import {
   type Configuration,
   type Provider,
 } from "./config.ts";
-import type { Identities, Target } from "./identity.ts";
+import type { Identities, Identity, Target } from "./identity.ts";
 import { KINDS, LOGS, SHAPES, type Kind } from "./shapes.ts";
 
 export interface Call {
@@ -70,8 +70,41 @@ const via = (target: Target) => [
   ...(target.identity.region === "" ? [] : [{ key: "region", value: target.identity.region }]),
 ];
 
-async function lookup(call: Call, args: Args, provider: Provider) {
-  return call.identities.target(call.config, provider, wanted(args), call.signal);
+async function lookup(call: Call, args: Args, provider: Provider, fresh = false) {
+  return call.identities.target(call.config, provider, wanted(args), call.signal, fresh);
+}
+
+/** Asks AWS who the profile signs in as, so the account id is current and can be judged too. */
+async function callerIdentity(call: Call, { where, identity }: Target): Promise<Identity> {
+  const ran = await run(call.config, where, ["sts", "get-caller-identity", "--output", "json"], {
+    signal: call.signal,
+  });
+  const who: unknown = JSON.parse(ran.stdout || "{}");
+  const claim = (key: string): unknown =>
+    typeof who === "object" && who !== null ? Reflect.get(who, key) : undefined;
+  const account = claim("Account");
+  const arn = claim("Arn");
+  return call.identities.remember(call.config, where, {
+    ...identity,
+    account: typeof account === "string" ? account : "",
+    user: typeof arn === "string" ? arn : "",
+  });
+}
+
+/** az commands that have no subscription to be told. */
+const NO_SUBSCRIPTION = ["account", "ad", "config", "configure", "devops", "extension"];
+
+/** The target with what was just judged named explicitly, so a changed client setting cannot move it. */
+function held({ where, identity }: Target, command: Command): Where {
+  if (where.account !== undefined) return where;
+  if (where.provider === "gcloud" && identity.label) return { ...where, account: identity.label };
+  if (
+    where.provider === "az" &&
+    identity.account &&
+    !NO_SUBSCRIPTION.includes(command.args[0] ?? "")
+  )
+    return { ...where, account: identity.account };
+  return where;
 }
 
 /** cloud.whoami: who each client acts as, signed in or not. */
@@ -89,26 +122,7 @@ export async function whoami(call: Call, input: unknown): Promise<Card> {
       try {
         const target = await lookup(call, args, provider);
         let { identity } = target;
-        if (provider === "aws") {
-          const ran = await run(
-            config,
-            target.where,
-            ["sts", "get-caller-identity", "--output", "json"],
-            {
-              signal: call.signal,
-            },
-          );
-          const who: unknown = JSON.parse(ran.stdout || "{}");
-          const claim = (key: string): unknown =>
-            typeof who === "object" && who !== null ? Reflect.get(who, key) : undefined;
-          const account = claim("Account");
-          const arn = claim("Arn");
-          identity = call.identities.remember(config, target.where, {
-            ...identity,
-            account: typeof account === "string" ? account : "",
-            user: typeof arn === "string" ? arn : "",
-          });
-        }
+        if (provider === "aws") identity = await callerIdentity(call, target);
         return [
           provider,
           identity.label,
@@ -268,8 +282,12 @@ export async function change(call: Call, input: unknown): Promise<Card> {
         : `${command.line} may change things and the allowCommands setting does not list it: nothing ran. The user can add a pattern such as "${hint}" to allowCommands.`,
     );
   }
-  const target = await lookup(call, args, command.provider);
+  // Read now, not from the cache: the client's own settings may have changed since the last call.
+  let target = await lookup(call, args, command.provider, true);
   const policy = config.productionMutations;
+  if (policy !== "allow" && command.provider === "aws") {
+    target = { ...target, identity: await callerIdentity(call, target) };
+  }
   if (target.identity.production && policy !== "allow") {
     if (policy === "never")
       throw new CloudError(
@@ -284,7 +302,10 @@ export async function change(call: Call, input: unknown): Promise<Card> {
         `${target.identity.label} is a production account (it matches productionPattern) and the user did not confirm this change: nothing ran.`,
       );
   }
-  const ran = await run(config, target.where, command.args, { signal: call.signal, writes: true });
+  const ran = await run(config, held(target, command), command.args, {
+    signal: call.signal,
+    writes: true,
+  });
   return output(
     "change",
     `ran ${command.line}`,

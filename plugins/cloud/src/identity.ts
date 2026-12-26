@@ -55,9 +55,10 @@ export class Identities {
     config: Configuration,
     where: Where,
     signal: AbortSignal | undefined,
+    fresh = false,
   ): Promise<Identity> {
     const hit = this.known.get(this.key(where));
-    if (hit && this.now() - hit.at < config.identitySeconds * 1000)
+    if (!fresh && hit && this.now() - hit.at < config.identitySeconds * 1000)
       return this.judged(config, hit.identity);
     const env = process.env;
     let basic: Omit<Identity, "production">;
@@ -100,8 +101,9 @@ export class Identities {
     provider: Provider,
     wanted: Wanted,
     signal: AbortSignal | undefined,
+    fresh = false,
   ): Promise<Target> {
     const where = pinTo(config, provider, wanted);
-    return { where, identity: await this.of(config, where, signal) };
+    return { where, identity: await this.of(config, where, signal, fresh) };
   }
 }
