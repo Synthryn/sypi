@@ -66,9 +66,9 @@ instead of code, and the model is told when it writes one.
 
 ## Tool
 
-| Tool              | What it does                                                                                       | Asks |
-| ----------------- | -------------------------------------------------------------------------------------------------- | ---- |
-| `code_tour_write` | Saves a tour (`title`, `steps`, optional `description`, `id`, `replace`) after checking every step | yes  |
+| Tool              | What it does                                                                                                                                   | Asks |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `code_tour_write` | Saves a tour (`title`, `steps`, optional `description`, `id`, `replace`) after checking every step; asks on every call, since it writes a file | yes  |
 
 The model reads the code, then calls the tool. A tour with a stale step is not saved: the answer lists the
 steps and why, so the model fixes them. The write goes through the host's approval dock (a new file, or with

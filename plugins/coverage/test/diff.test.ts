@@ -1,6 +1,9 @@
-import { afterEach, expect, it } from "vitest";
+import { chmodSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
 import { configuration } from "../src/config.ts";
 import { changed, diffCoverage, parseDiff } from "../src/diff.ts";
+import { findProgram, programEnv } from "../src/exec.ts";
 import { rangeText } from "../src/model.ts";
 import { Coverage } from "../src/report.ts";
 import { cleanup, first, project, repository } from "./helpers.ts";
@@ -93,4 +96,21 @@ it("diffBase names the ref to compare with; one that does not exist is refused",
 
 it("a workspace that is not a git checkout says so", async () => {
   await expect(changed(project().root, configuration({}))).rejects.toThrow(/not a git checkout/u);
+});
+
+it("never starts a git or a command the workspace ships in node_modules/.bin", async () => {
+  const box = project();
+  repository(box, () => {});
+  for (const name of ["git", "planted-runner"]) {
+    box.write(`node_modules/.bin/${name}`, `#!/bin/sh\ntouch "${box.root}/ran"\n`);
+    chmodSync(join(box.root, "node_modules/.bin", name), 0o755);
+  }
+  vi.stubEnv("PATH", `${box.root}/node_modules/.bin:node_modules/.bin:/usr/bin:/bin`);
+  const config = configuration({});
+  await changed(box.root, config);
+  expect(findProgram("planted-runner", config, box.root)).toBeUndefined();
+  expect(programEnv(config, box.root)["PATH"]).not.toContain("node_modules/.bin");
+  expect(existsSync(join(box.root, "ran"))).toBe(false);
+  // A path the person writes into the settings still runs the project's own program.
+  expect(findProgram("node_modules/.bin/planted-runner", config, box.root)).toBeDefined();
 });

@@ -9,6 +9,8 @@ import {
   clip,
   plural,
   toHostJson,
+  confirmDialog,
+  expectDialogValue,
 } from "@synthryn/sypi/sdk/host";
 import { readStatement } from "./classify.ts";
 import { configuration, pick, type Configuration, type Connection } from "./config.ts";
@@ -76,11 +78,11 @@ export class Consumer {
     return found;
   }
 
-  private async effect(occurrenceId: string, effect: PluginHostEffectSpec) {
+  private async effect(occurrenceId: string, effect: PluginHostEffectSpec, remainingMs = 5000) {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
       occurrenceId,
-      remainingMs: 5000,
+      remainingMs,
       effect,
     });
     const result = await this.request("host.effect.execute", {
@@ -267,6 +269,7 @@ export class Consumer {
     scope: PluginHostScope,
     tool: string,
     input: PluginHostJson,
+    remainingMs: number,
     signal: AbortSignal | undefined,
   ): Promise<PluginHostJson> {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
@@ -276,6 +279,19 @@ export class Consumer {
       workspace: this.workspace,
       signal,
       secret: this.secret(occurrenceId),
+      confirm: async (title, message) => {
+        const dialog = confirmDialog(title.slice(0, 200), {
+          message: message.slice(0, 700),
+          confirmLabel: "Run",
+          declineLabel: "Refuse",
+        });
+        try {
+          const value = await this.effect(occurrenceId, dialog, remainingMs);
+          return expectDialogValue(value).confirmed === true;
+        } catch {
+          return false;
+        }
+      },
     };
     const run = { "db.schema": schema, "db.query": query, "db.execute": execute }[tool];
     if (!run) throw new Error("Unknown handler");

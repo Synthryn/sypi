@@ -6,6 +6,8 @@ import {
   type PluginHostScope,
   clip,
   toHostJson,
+  confirmDialog,
+  expectDialogValue,
 } from "@synthryn/sypi/sdk/host";
 import { type Card } from "./card.ts";
 import { pins, run } from "./cli.ts";
@@ -143,13 +145,27 @@ export class Consumer {
     scope: PluginHostScope,
     tool: string,
     input: PluginHostJson,
+    remainingMs: number,
     signal: AbortSignal | undefined,
   ): Promise<PluginHostJson> {
     if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
     const handler = TOOLS[tool];
     if (!handler) throw new Error("Unknown handler");
     const config = await this.host.settings(occurrenceId, scope);
-    return toHostJson(await handler(this.call(config, signal), input));
+    const confirm = async (title: string, detail: string) => {
+      const dialog = confirmDialog(title.slice(0, 200), {
+        message: detail.slice(0, 700),
+        confirmLabel: "Run",
+        declineLabel: "Refuse",
+      });
+      try {
+        const value = await this.host.effect(occurrenceId, dialog, remainingMs);
+        return expectDialogValue(value).confirmed === true;
+      } catch {
+        return false;
+      }
+    };
+    return toHostJson(await handler({ ...this.call(config, signal), confirm }, input));
   }
 
   private async accounts(call: Call, provider: Provider): Promise<string[]> {

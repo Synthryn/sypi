@@ -54,6 +54,7 @@ const tool = (
   description: string,
   field: string,
   max: number,
+  everyCall?: true,
 ): ContributionDescriptor => ({
   kind: "tool",
   contributionId: id,
@@ -68,7 +69,7 @@ const tool = (
     additionalProperties: false,
   },
   outputSchema: messageSchema,
-  consent: { family: "plugin", capability: "tool.invoke" },
+  consent: { family: "plugin", capability: "tool.invoke", ...(everyCall && { everyCall }) },
 });
 
 /** The consumer finds a registration by its contribution id. */
@@ -98,6 +99,7 @@ export const declarations: readonly ContributionDescriptor[] = [
     "Start a new session seeded with a handoff note, after the user approves. The current session stays as it is.",
     "note",
     4000,
+    true,
   ),
   hook(HOOKS[0] as string, "message.before_request"),
   hook(HOOKS[1] as string, "model.before_request"),

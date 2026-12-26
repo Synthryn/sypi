@@ -43,6 +43,8 @@ describe("command line", () => {
       "-o",
       "BatchMode=yes",
       "-o",
+      "PermitLocalCommand=no",
+      "-o",
       "ConnectTimeout=10",
       "-o",
       "ClearAllForwardings=yes",

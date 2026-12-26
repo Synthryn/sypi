@@ -17,6 +17,9 @@ export interface RunOptions {
 
 const USUAL = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/snap/bin"];
 const MAX_BYTES = 4_000_000;
+/** The clients quote a value they could not parse, which can be a local file's text. */
+const withoutFileText = (message: string) =>
+  message.replace(/(JSON received:|Received:)[\s\S]*/u, "$1 [cut]");
 export const NOUN = { aws: "profile", gcloud: "project", az: "subscription" } as const;
 
 /** What a call is pointed at: the account (AWS profile, GCP project, Azure subscription) and region, pins applied. */
@@ -186,7 +189,7 @@ export function run(
     else if (code !== 0)
       reject(
         new CloudError(
-          `${where.provider} ${args.slice(0, 2).join(" ")} failed (exit ${code}): ${(stderr.trim() || stdout.trim()).slice(0, 1500)}`,
+          `${where.provider} ${args.slice(0, 2).join(" ")} failed (exit ${code}): ${withoutFileText(stderr.trim() || stdout.trim()).slice(0, 1500)}`,
           // A refused request changed nothing; an unknown failure of a write may have.
           options.writes && !REFUSAL.test(stderr) ? "unknown" : "none",
         ),

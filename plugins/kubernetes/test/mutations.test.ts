@@ -91,27 +91,17 @@ describe("the protected-context guard", () => {
     expect(writes(h.dir)).toEqual([]);
   });
 
-  it("allowProtected on the call lets one change through", async () => {
+  it("a change the user confirms goes through; a flag from the model does not stand in", async () => {
     const h = start();
-    await h.call("k8s.scale", {
-      name: "web",
-      replicas: 1,
-      context: "prod-eu",
-      allowProtected: true,
-    });
+    const change = { name: "web", replicas: 1, context: "prod-eu" };
+    expect(await refusal(h.call("k8s.scale", { ...change, allowProtected: true }))).toBeDefined();
+    expect(writes(h.dir)).toEqual([]);
+    h.answer.yes = true;
+    await h.call("k8s.scale", change);
+    expect(h.asks.at(-1)).toContain("prod-eu");
     expect(writes(h.dir)).toEqual([
       ["scale", "deployment/web", "--replicas=1", "--context=prod-eu"],
     ]);
-    expect(
-      await refusal(
-        h.call("k8s.scale", {
-          name: "web",
-          replicas: 1,
-          context: "prod-eu",
-          allowProtected: "yes",
-        }),
-      ),
-    ).toContain("protected");
   });
 
   it("guards the current context when the call names none", async () => {
@@ -130,18 +120,13 @@ describe("the protected-context guard", () => {
     expect(calls(h.dir).some((args) => args[1] === "status")).toBe(true);
   });
 
-  it("protectedMutations never ignores allowProtected; allow turns the guard off", async () => {
+  it("protectedMutations never refuses without asking; allow turns the guard off", async () => {
     const never = start({ protectedMutations: "never" });
+    never.answer.yes = true;
     expect(
-      await refusal(
-        never.call("k8s.scale", {
-          name: "web",
-          replicas: 1,
-          context: "prod-eu",
-          allowProtected: true,
-        }),
-      ),
+      await refusal(never.call("k8s.scale", { name: "web", replicas: 1, context: "prod-eu" })),
     ).toContain('"never"');
+    expect(never.asks).toEqual([]);
     expect(writes(never.dir)).toEqual([]);
     const open = start({ protectedMutations: "allow" });
     await open.call("k8s.scale", { name: "web", replicas: 1, context: "prod-eu" });
@@ -245,7 +230,7 @@ describe("apply with a diff shown first", () => {
     expect(writes(h.dir)).toEqual([]);
   });
 
-  it("apply on a protected context is refused even with the right digest", async () => {
+  it("apply on a protected context needs the user even with the right digest", async () => {
     const h = start();
     const file = manifest(h.dir);
     const digest =
@@ -255,8 +240,21 @@ describe("apply with a diff shown first", () => {
     expect(
       await refusal(h.call("k8s.apply", { path: file, digest, context: "prod-eu" })),
     ).toContain("protected");
-    await h.call("k8s.apply", { path: file, digest, context: "prod-eu", allowProtected: true });
+    h.answer.yes = true;
+    await h.call("k8s.apply", { path: file, digest, context: "prod-eu" });
     expect(writes(h.dir)).toHaveLength(1);
+  });
+
+  it("apply takes only a digest k8s.diff returned", async () => {
+    const h = start();
+    const other = start();
+    const file = manifest(h.dir);
+    manifest(other.dir);
+    const digest = (await other.call("k8s.diff", { path: file })).meta.find(
+      (item) => item.key === "digest",
+    )?.value;
+    expect(await refusal(h.call("k8s.apply", { path: file, digest }))).toContain("k8s.diff");
+    expect(writes(h.dir)).toEqual([]);
   });
 
   it("only workspace manifests are read", async () => {

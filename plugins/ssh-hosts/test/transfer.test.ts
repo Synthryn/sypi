@@ -26,7 +26,14 @@ interface Fakes {
  * argv recorded. A download's scp creates its temp file with `arrives` bytes.
  */
 function deps(
-  over: { remote?: RunResult; local?: Local; yes?: boolean; arrives?: number } = {},
+  over: {
+    remote?: RunResult;
+    local?: Local;
+    yes?: boolean;
+    arrives?: number;
+    roots?: string[];
+    links?: Record<string, string>;
+  } = {},
 ): Fakes {
   const scp: string[][] = [];
   const asked: string[] = [];
@@ -41,6 +48,8 @@ function deps(
       return ok();
     },
     stat: (path) => local[path],
+    realpath: (path) => over.links?.[path],
+    roots: over.roots ?? ["/"],
     rename: (from, to) => {
       local[to] = local[from] as never;
       Reflect.deleteProperty(local, from);
@@ -235,5 +244,40 @@ describe("transfer rules", () => {
       exitCode: 1,
       stderr: "boom",
     });
+  });
+});
+
+describe("local paths that need the user's yes", () => {
+  const file = { kind: "file" as const, size: 1 };
+  const upload = async (localPath: string, over: Parameters<typeof deps>[0] = {}) => {
+    const d = deps({ roots: ["/work"], local: { [localPath]: file }, ...over });
+    const outcome = await transfer(
+      "upload",
+      { localPath, remotePath: "/srv/a" },
+      web,
+      settings({}),
+      "/home/u",
+      d.fake,
+    );
+    return { asked: d.asked.length, sent: d.scp.length, refusal: outcome.refusal };
+  };
+
+  it("moves a workspace file without a question", async () => {
+    expect(await upload("/work/a")).toMatchObject({ asked: 0, sent: 1 });
+  });
+
+  it.each([
+    ["a key under a home dot-folder", "/home/u/.ssh/id_ed25519", {}],
+    [
+      "a hidden folder inside a workspace that is the home",
+      "/home/u/.aws/c",
+      { roots: ["/home/u"] },
+    ],
+    ["a file outside the workspace", "/etc/passwd", {}],
+    ["a sibling that shares the workspace prefix", "/workshop/a", {}],
+    ["a link in the workspace to a key", "/work/key", { links: { "/work/key": "/home/u/.ssh/k" } }],
+    ["a linked folder on the way out", "/work/d/new", { links: { "/work/d": "/etc" } }],
+  ])("asks before %s", async (_name, path, over) => {
+    expect(await upload(path, over)).toMatchObject({ asked: 1, sent: 0 });
   });
 });

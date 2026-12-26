@@ -265,7 +265,7 @@ class Server {
         new Error(
           result.cleanup.status === "complete"
             ? "Language server exited"
-            : "Language server cleanup uncertain",
+            : uncertain(result.cleanup).message,
         ),
       );
       return undefined;
@@ -387,9 +387,12 @@ class Server {
   async dispose() {
     this.stopped = true;
     const result = await this.session.stop();
-    if (result.cleanup.status !== "complete") throw new Error("Language server cleanup uncertain");
+    if (result.cleanup.status !== "complete") throw uncertain(result.cleanup);
   }
 }
+/** Why the server's process group was not confirmed gone, so the failure can be looked into. */
+const uncertain = (cleanup: object) =>
+  new Error(`Language server cleanup uncertain: ${JSON.stringify(cleanup)}`);
 /** Methods that act on a position in a file. */
 const POSITIONAL = [
   "definition",

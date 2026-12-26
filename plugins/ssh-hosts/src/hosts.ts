@@ -3,6 +3,10 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { ALIAS, type AddedHost, type State } from "./state.ts";
 
 export interface Host {
+  /** A digest of where ssh would really connect and how; set by `resolveHost`. */
+  approval?: string;
+  /** The ProxyJump or ProxyCommand ssh would use. */
+  proxy?: string;
   alias: string;
   source: "config" | "added";
   /** What ssh is given after `--`: the alias for config hosts, `[user@]host` for added ones. */
@@ -149,6 +153,5 @@ export function allHosts(state: State, home = ""): Host[] {
   return [...config, ...added];
 }
 
-export const approvalKey = (host: Host) => `${host.source}|${host.target}`;
 export const isApproved = (state: State, host: Host) =>
-  state.approved[host.alias]?.target === approvalKey(host);
+  host.approval !== undefined && state.approved[host.alias]?.target === host.approval;

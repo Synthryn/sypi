@@ -19,12 +19,12 @@ import {
   pageAddressText,
 } from "@synthryn/sypi/sdk/addresses";
 import { IDLE, root } from "./declarations.ts";
-import { allHosts, approvalKey, isApproved, parseAdded, type Host } from "./hosts.ts";
+import { allHosts, isApproved, parseAdded, type Host } from "./hosts.ts";
 import { interactionsOf, panelChildren } from "./panel.ts";
-import { SpawnFailure, runProgram, runSsh, script, type RunResult } from "./ssh.ts";
+import { SpawnFailure, resolveHost, runProgram, runSsh, script, type RunResult } from "./ssh.ts";
 import { Refusal, hostName, plan, refused, resultOf } from "./tools.ts";
 import { transfer, transferResult, type Direction } from "./transfer.ts";
-import { renameSync, rmSync, statSync } from "node:fs";
+import { realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import {
   MAX_ADDED,
   MAX_RECENT,
@@ -71,7 +71,18 @@ export class SshConsumer {
     private readonly offeredAgent = "",
     /** The runtime's home (SYPI_PLUGIN_HOME); "" when the host gave none. */
     private readonly home = "",
+    /** The workspace and the plugin data folder: transfers inside them need no question. */
+    private readonly roots: readonly string[] = [],
   ) {}
+
+  /** Each host with where ssh would really take it; one ssh cannot resolve stays unapproved. */
+  // shortcut: one local `ssh -G` per host per listing; cache if long host lists feel slow.
+  private resolveAll(hosts: Host[], stored: Settings): Promise<Host[]> {
+    const settings = this.withAgent(stored);
+    return Promise.all(
+      hosts.map((host) => resolveHost(host, settings, this.home).catch(() => host)),
+    );
+  }
 
   /** The settings ssh runs with: the agent socket is filled in only with the user's consent. */
   private withAgent(settings: Settings): Settings {
@@ -148,7 +159,7 @@ export class SshConsumer {
   private async publish(occurrenceId: string, scope: PluginHostScope, context: Context) {
     const { state } = await this.load(occurrenceId);
     const children = panelChildren(
-      allHosts(state, this.home),
+      await this.resolveAll(allHosts(state, this.home), state.settings),
       state,
       context.notice,
       this.clock(),
@@ -440,7 +451,7 @@ export class SshConsumer {
     const hosts = allHosts(state, this.home);
     if (tool === "ssh.hosts")
       return {
-        hosts: hosts.map((host) => ({
+        hosts: (await this.resolveAll(hosts, state.settings)).map((host) => ({
           alias: host.alias,
           target: host.target,
           source: host.source,
@@ -449,8 +460,15 @@ export class SshConsumer {
         })),
       };
     const alias = hostName(args);
-    const host = hosts.find((candidate) => candidate.alias === alias);
-    if (!host) throw new Refusal(`Unknown host "${alias}". Use ssh.hosts for the available hosts.`);
+    const found = hosts.find((candidate) => candidate.alias === alias);
+    if (!found)
+      throw new Refusal(`Unknown host "${alias}". Use ssh.hosts for the available hosts.`);
+    // Resolved on every call, so an edit to any config file is seen before anything is sent.
+    const host = await resolveHost(found, this.withAgent(state.settings), this.home).catch(
+      (error: unknown) => {
+        throw new Refusal(error instanceof Error ? error.message : String(error));
+      },
+    );
     if (tool === "ssh.upload" || tool === "ssh.download") {
       const direction: Direction = tool === "ssh.upload" ? "upload" : "download";
       await this.requireApproved(
@@ -551,6 +569,14 @@ export class SshConsumer {
           return undefined;
         }
       },
+      realpath: (path) => {
+        try {
+          return realpathSync.native(path);
+        } catch {
+          return undefined;
+        }
+      },
+      roots: this.roots,
       rename: renameSync,
       remove: (path) => rmSync(path, { force: true }),
       confirm: async (title, message) => {
@@ -659,8 +685,10 @@ export class SshConsumer {
         context.notice = await this.check(occurrenceId, host, state);
       else if (value.kind === "press" && host && verb === "approve") {
         const at = this.clock();
+        const { approval } = await resolveHost(host, this.withAgent(state.settings), this.home);
+        if (approval === undefined) throw new Error("ssh cannot resolve this host");
         await this.update(occurrenceId, (next) => {
-          next.approved[host.alias] = { at, target: approvalKey(host) };
+          next.approved[host.alias] = { at, target: approval };
         });
         context.notice = `${host.alias} approved. SyPi may now run commands on it.`;
       } else if (value.kind === "press" && host && verb === "revoke") {

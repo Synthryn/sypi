@@ -156,7 +156,7 @@ export function panelChildren(input: PanelInput): Node[] {
     out.push({
       kind: "text",
       nodeId: "production",
-      text: `The database looks like production (${scan.production}). Applying and rolling back need --confirm-production.`,
+      text: `The database looks like production (${scan.production}). Applying and rolling back ask you to confirm.`,
     });
   scan.notes
     .slice(0, 4)

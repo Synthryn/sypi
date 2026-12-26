@@ -33,7 +33,10 @@ export interface Configuration {
 
 export const SETUP =
   "GitHub is not connected. Sign in with the GitHub CLI (gh auth login), or press Connect and " +
-  "give the API address (https://api.github.com) and a token.";
+  "give the API address (https://api.github.com) and a token." +
+  (process.platform === "linux"
+    ? " A gh login kept in the desktop keyring is not visible to plugins: use gh auth login --insecure-storage."
+    : "");
 
 const bad = (what: string): never => {
   throw new Error(`Invalid GitHub configuration: ${what}`);

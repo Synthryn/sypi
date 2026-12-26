@@ -206,7 +206,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "everyCall": true
       }
     },
     {
@@ -493,7 +494,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "everyCall": true
       }
     },
     {
@@ -582,7 +584,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "everyCall": true
       }
     },
     {
@@ -729,7 +732,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "everyCall": true
       }
     }
   ],
@@ -746,7 +750,7 @@
     "concurrentGenerationWrites": true
   },
   "requestedCapabilities": ["state.read", "state.write", "presentation.publish", "dialog.ask"],
-  "hostValues": ["sshAgentSocket", "homeDirectory"],
+  "hostValues": ["sshAgentSocket", "homeDirectory", "dataDirectory"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

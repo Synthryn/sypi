@@ -141,15 +141,17 @@ describe("migrations.apply", () => {
     expect(String(refused["text"])).not.toContain("secret-pw");
     expect((await box.call("migrations.apply", { action: "rollback" }))["refused"]).toBe(true);
     expect(calls(box.log)).toEqual([]);
-    const confirmed = await box.call("migrations.apply", {
+    expect(box.asks[0]).toContain("db.example.com");
+    // A flag from the model cannot stand in for the user's answer.
+    const flagged = await box.call("migrations.apply", {
       action: "apply",
       confirmProduction: true,
     });
+    expect(flagged["refused"]).toBe(true);
+    box.answer.yes = true;
+    const confirmed = await box.call("migrations.apply", { action: "apply" });
     expect(confirmed["status"]).toBe("exited");
     expect(calls(box.log)).toEqual(["migrate:latest"]);
-    // Everything is applied now, and the guard still answers first.
-    const again = await box.call("migrations.apply", { action: "apply" });
-    expect(String(again["text"])).toContain("looks like production");
   });
 
   it("does not ask for confirmation to create a migration, and follows the guard settings", async () => {
