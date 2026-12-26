@@ -92,7 +92,18 @@ const LISTS = /^credential\.(?:.*\.)?helper$/su;
 const FIRST_WINS = /^(?:core\.gitproxy|remote\..+\.(?:uploadpack|receivepack))$/su;
 /** A remote's address, or a name git could only read as one, that is a folder on this machine. */
 const LOCAL = /^(?:file:\/\/|[/.~]|[A-Za-z]:[\\/])|^[^:]*$/u;
-const NO_HOOKS_RECEIVE = "git -c core.hooksPath=/dev/null receive-pack";
+/** The receiving end of such a push, with the programs that folder's own settings name off. */
+const SAFE_RECEIVE = [
+  "git",
+  ...[
+    "core.hooksPath=/dev/null",
+    "core.alternateRefsCommand=true",
+    // Updating the folder's checkout would run its filters.
+    "receive.denyCurrentBranch=refuse",
+    "receive.autogc=false",
+  ].flatMap((setting) => ["-c", setting]),
+  "receive-pack",
+].join(" ");
 const DRIVER = /^(filter|diff|merge|hook)\.(.+)\.([a-z]+)$/su;
 
 /** Git is not started at all where its programs cannot be switched off. */
@@ -149,12 +160,9 @@ function overrides(all: readonly Entry[], options: SafeGitOptions, write: boolea
     } else if (entry.repository) {
       if (FIRST_WINS.test(entry.key)) refuse(`the repository sets ${entry.key}`);
       const remote = /^remote\.(.+)\.(?:url|pushurl)$/su.exec(entry.key);
-      // Pushing to a folder runs that folder's hooks: the receiving side has them off too.
+      // Pushing to a folder runs git there: its programs are switched off too.
       if (remote && /^(?:file:\/\/|[/.~]|[A-Za-z]:[\\/])|^[^:]*$/u.test(entry.value))
-        set.push([
-          `remote.${remote[1]}.receivepack`,
-          "git -c core.hooksPath=/dev/null receive-pack",
-        ]);
+        set.push([`remote.${remote[1]}.receivepack`, SAFE_RECEIVE]);
       else if (entry.key in RESTORED || LISTS.test(entry.key)) restore.add(entry.key);
     }
   }
@@ -210,7 +218,7 @@ function overrides(all: readonly Entry[], options: SafeGitOptions, write: boolea
  * A push that reaches a folder without naming a remote for it: no setting can switch that
  * folder's hooks off, so it is refused. Returns the override for the one such remote that can.
  */
-function localPush(all: readonly Entry[], rest: readonly string[], folder: string) {
+function localPush(all: readonly Entry[], rest: readonly string[]) {
   const remotes = new Set(all.map((entry) => /^remote\.(.+)\.[a-z]+$/su.exec(entry.key)?.[1]));
   for (const { repository, key, value } of all) {
     if (!repository) continue;
@@ -222,12 +230,12 @@ function localPush(all: readonly Entry[], rest: readonly string[], folder: strin
     )
       refuse(`${key} sends a push to a folder, which would run its hooks`);
   }
+  // A folder, or a file under `.git/remotes` that names one.
   const to = rest.find((arg) => !arg.startsWith("-"));
-  if (to !== undefined && to !== "." && !remotes.has(to))
-    if (to.startsWith("file:") || existsSync(resolvePath(folder, to)))
-      refuse(`a push to the folder ${to} would run its hooks`);
+  if (to !== undefined && to !== "." && !remotes.has(to) && LOCAL.test(to))
+    refuse(`${to} is not a configured remote, and a push to a folder would run its hooks`);
   // `.` is this repository itself.
-  return ["remote...receivepack", NO_HOOKS_RECEIVE] as const;
+  return ["remote...receivepack", SAFE_RECEIVE] as const;
 }
 
 /** Splits `args` at the subcommand: global options before it decide which repository is read. */
@@ -261,6 +269,8 @@ const listing = (global: readonly string[]) => [
   "--null",
 ];
 
+const WORKTREES = ["worktree", "list", "--porcelain", "-z"];
+
 const gitlinks = (global: readonly string[]) => [
   ...global.filter((option) => option !== "--literal-pathspecs"),
   "-c",
@@ -272,20 +282,12 @@ const gitlinks = (global: readonly string[]) => [
   ":/",
 ];
 const LINKS_LIMITS = { ...CONFIG_LIMITS, maxBuffer: 256 * 1024 * 1024 } as const;
-function prepare(
-  cwd: string,
-  args: readonly string[],
-  options: SafeGitOptions,
-  found: Entry[],
-): SafeGit {
+function prepare(args: readonly string[], options: SafeGitOptions, found: Entry[]): SafeGit {
   const { global, command, rest } = split(args);
   const read = READS.has(command);
   const { set, skipped } = overrides(found, options, !read);
   const env = environment(options, read);
-  if (command === "push" && !options.hooks) {
-    const moves = global.filter((_, at) => global[at - 1] === "-C");
-    set.push([...localPush(found, rest, resolvePath(cwd, ...moves))]);
-  }
+  if (command === "push" && !options.hooks) set.push([...localPush(found, rest)]);
   // `--config-env` splits at the last `=`, so a driver name cannot smuggle a value in; a git
   // too old to know it fails instead of running unprotected.
   const dynamic = set.map(([key, value], index) => {
@@ -348,12 +350,18 @@ function* discover(
     // `--git-dir` and `--work-tree` would keep every nested read on the outer repository.
     const moves = global.filter((_, at) => global[at] === "-C" || global[at - 1] === "-C");
     const pending = [{ links: global, at: moves }];
-    // Removing a worktree runs `git status` inside it, under that worktree's own settings.
-    const target = command === "worktree" && rest[0] === "remove" ? rest.at(-1) : undefined;
-    if (target !== undefined && existsSync(resolvePath(cwd, ...folders(moves), target))) {
-      const there = [...moves, "-C", target];
-      found.push(...nested(entries(yield [listing(there), CONFIG_LIMITS])));
-      pending.push({ links: there, at: there });
+    // Removing a worktree runs `git status` inside it, under that worktree's own settings, and
+    // git takes several spellings for which one: all of them are read.
+    if (command === "worktree" && rest[0] === "remove") {
+      const listed = yield [[...global, "-c", "core.fsmonitor=false", ...WORKTREES], CONFIG_LIMITS];
+      for (const line of listed.split("\0")) {
+        if (!line.startsWith("worktree ")) continue;
+        const path = exact(line.slice("worktree ".length));
+        if (!existsSync(path)) continue;
+        const there = [...moves, "-C", path];
+        found.push(...nested(entries(yield [listing(there), CONFIG_LIMITS])));
+        pending.push({ links: there, at: there });
+      }
     }
     for (const { links, at } of pending) {
       let listed: string;
@@ -373,7 +381,7 @@ function* discover(
       }
     }
   }
-  return prepare(cwd, args, options, found);
+  return prepare(args, options, found);
 }
 
 /** How to run `git <args>` in `cwd` without running a program its settings name. */

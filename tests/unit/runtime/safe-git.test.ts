@@ -349,7 +349,8 @@ it.each(["gitdir:**/worktrees/**", "onbranch:side"])(
   },
 );
 
-it("removes a worktree without running the filters only that worktree names", async () => {
+// git also finds a worktree by the last part of its path.
+it.each(["../tree", "tree"])("runs no filter of a worktree it removes as %s", async (named) => {
   const lab = setup();
   const dir = lab.repository("repo");
   const tree = join(lab.base, "tree");
@@ -358,7 +359,7 @@ it("removes a worktree without running the filters only that worktree names", as
   lab.plain(tree, "config", "--worktree", "filter.x.clean", `${lab.mark} there`);
   const later = new Date(Date.now() + 5000);
   utimesSync(join(tree, "a.txt"), later, later);
-  await lab.attempt(dir, ["worktree", "remove", "../tree"]);
+  await lab.attempt(dir, ["worktree", "remove", named]);
   expect(lab.ran()).toBe("");
 });
 
@@ -436,4 +437,31 @@ it("runs the repository's hooks on an approved commit", async () => {
   const commit = ["commit", "--allow-empty", "-qm", "two"];
   expect((await lab.run(dir, commit, { hooks: true })).code).toBe(0);
   expect(lab.ran()).toContain("approved");
+});
+
+it("runs no program of the folder that receives a push", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  const other = lab.repository("other");
+  lab.plain(other, "config", "receive.denyCurrentBranch", "updateInstead");
+  lab.plain(other, "config", "filter.x.smudge", `${lab.mark} receiving`);
+  lab.plain(dir, "remote", "add", "other", other);
+  lab.plain(dir, "pull", "-q", "--no-rebase", "--allow-unrelated-histories", "other", "main");
+  writeFileSync(join(dir, "a.txt"), "two\n");
+  lab.plain(dir, "commit", "-qam", "two");
+  rmSync(lab.marks, { force: true });
+  await lab.attempt(dir, ["push", "other", "main"]);
+  expect(lab.ran()).toBe("");
+});
+
+it("runs no hook on a push through a remote file the repository holds", async () => {
+  const lab = setup();
+  const { dir, origin } = withRemote(lab);
+  writeFileSync(join(origin, "hooks", "pre-receive"), `#!/bin/sh\n${lab.mark} pre-receive\n`);
+  chmodSync(join(origin, "hooks", "pre-receive"), 0o755);
+  mkdirSync(join(dir, ".git", "remotes"), { recursive: true });
+  writeFileSync(join(dir, ".git", "remotes", "old"), `URL: ${origin}\n`);
+  const refused = await lab.attempt(dir, ["push", "old", "main:other"]);
+  expect(lab.ran()).toBe("");
+  expect(refused).toContain("not a configured remote");
 });
