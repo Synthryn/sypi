@@ -350,5 +350,10 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["git"],
+    "workspaceWrites": ["documentation files"],
+    "environment": ["every variable it was given, handed on to the programs it starts"]
   }
 }

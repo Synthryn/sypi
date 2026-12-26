@@ -2890,5 +2890,10 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["git", "gh"],
+    "network": ["your GitHub host, through gh"],
+    "environment": ["every variable it was given, handed on to the programs it starts"]
   }
 }

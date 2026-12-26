@@ -478,5 +478,10 @@
       "value": 0
     }
   },
-  "guidedSetup": "http-api"
+  "guidedSetup": "http-api",
+  "machineUse": {
+    "programs": ["git", "glab"],
+    "network": ["your GitLab host, through glab"],
+    "environment": ["every variable it was given, handed on to the programs it starts"]
+  }
 }

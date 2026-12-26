@@ -765,5 +765,11 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["ssh"],
+    "network": ["the SSH hosts you pick"],
+    "reads": ["your SSH configuration and known hosts (~/.ssh)"],
+    "outsideWrites": ["its own data folder under SyPi"]
   }
 }

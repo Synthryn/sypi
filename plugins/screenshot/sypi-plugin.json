@@ -158,5 +158,11 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["screen capture tools (screencapture, sips, grim, scrot and others)"],
+    "reads": ["the screen and open windows"],
+    "outsideWrites": ["pictures in its own data folder under SyPi"],
+    "environment": ["PATH", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY"]
   }
 }

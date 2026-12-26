@@ -72,5 +72,9 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "outsideWrites": ["its own data folder under SyPi"],
+    "workspaceWrites": ["reports you save"]
   }
 }

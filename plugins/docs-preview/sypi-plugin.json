@@ -197,5 +197,8 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "network": ["the web addresses in your documents, when you check links"]
   }
 }

@@ -888,5 +888,9 @@
       "max": 200,
       "default": 50
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": ["a second Node process of its own, to query SQLite files"],
+    "reads": ["the files you open, including SQLite databases"]
+  }
 }

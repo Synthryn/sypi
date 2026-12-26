@@ -178,5 +178,17 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": [
+      "git",
+      "your project's formatters (biome, prettier, ruff, black, rustfmt, gofmt and others it finds)"
+    ],
+    "workspaceWrites": ["files the agent changed, rewritten by the formatter"],
+    "environment": [
+      "PATH",
+      "TMPDIR",
+      "every variable it was given, handed on to the programs it starts"
+    ]
   }
 }

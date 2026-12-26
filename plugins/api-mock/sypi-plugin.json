@@ -277,5 +277,10 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "listen": [
+      "a mock HTTP server on the host and port in its settings (this computer only by default)"
+    ]
   }
 }

@@ -258,5 +258,11 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["your project's migration tool (prisma, alembic, flyway, typeorm and others)"],
+    "network": ["your database, through that tool"],
+    "workspaceWrites": ["new migration files"],
+    "environment": ["PATH", "TMPDIR"]
   }
 }

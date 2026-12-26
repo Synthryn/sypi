@@ -456,5 +456,11 @@
       "max": 8,
       "default": 3
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": ["python3", "node", "/bin/sh"],
+    "workspaceWrites": ["whatever the code you run writes"],
+    "outsideWrites": ["whatever the code you run writes"],
+    "environment": ["PATH", "TMPDIR", "the variables you list for kernels"]
+  }
 }

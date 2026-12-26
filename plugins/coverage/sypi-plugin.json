@@ -429,5 +429,15 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["git", "your coverage command"],
+    "reads": ["coverage report files in the workspace"],
+    "outsideWrites": ["temporary files in the system temp folder"],
+    "environment": [
+      "PATH",
+      "TMPDIR",
+      "every variable it was given, handed on to the programs it starts"
+    ]
   }
 }

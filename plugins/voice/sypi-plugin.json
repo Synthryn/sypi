@@ -510,5 +510,20 @@
       "max": 100,
       "default": 30
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": [
+      "sound recorders and players",
+      "speech engines (whisper, piper, say)",
+      "/usr/bin/swiftc on macOS",
+      "ps"
+    ],
+    "network": ["huggingface.co for model downloads, and the speech server you configure"],
+    "outsideWrites": ["models and recordings in its own data folder under SyPi"],
+    "environment": [
+      "PATH",
+      "HOME",
+      "every variable it was given, handed on to the programs it starts"
+    ]
+  }
 }

@@ -753,5 +753,10 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["your project's tasks (package.json scripts, make, just and others)"],
+    "network": ["a local port, to see when a service is ready"],
+    "environment": ["PATH", "TMPDIR"]
   }
 }

@@ -74,5 +74,11 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": [
+      "/usr/bin/caffeinate on macOS",
+      "/usr/bin/systemd-inhibit and /usr/bin/tail on Linux"
+    ]
   }
 }

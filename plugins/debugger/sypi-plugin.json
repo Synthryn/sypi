@@ -1212,5 +1212,18 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": [
+      "the program you debug",
+      "debug adapters (node, python, lldb-dap, gdb, dlv, rdbg)",
+      "xcrun"
+    ],
+    "network": ["a debugger port, on this computer or the host you name"],
+    "environment": [
+      "PATH",
+      "TMPDIR",
+      "every variable it was given, handed on to the programs it starts"
+    ]
   }
 }

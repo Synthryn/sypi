@@ -545,5 +545,8 @@
       "label": "ACP agent command",
       "help": "Off when empty. A command line for an Agent Client Protocol adapter (for Codex or Claude Code); a spawn with backend:acp runs it as a child process outside SyPi's own grants, for one task. Permission requests from it are always cancelled."
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": ["the command line tools you set up as helpers"]
+  }
 }

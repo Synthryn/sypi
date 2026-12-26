@@ -435,5 +435,11 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["sqlite3, psql or mysql"],
+    "network": ["the database servers in your connection settings, through those programs"],
+    "reads": ["database files you name"],
+    "environment": ["PATH", "TMPDIR"]
   }
 }

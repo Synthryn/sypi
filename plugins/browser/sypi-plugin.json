@@ -1472,5 +1472,16 @@
       "choices": ["deny", "allow"],
       "default": "deny"
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": ["Google Chrome or Chromium", "the browser command in its settings"],
+    "network": [
+      "the pages you or the model open, in that browser",
+      "the browser's debugging port on this computer"
+    ],
+    "listen": ["a control server and an extension relay on 127.0.0.1"],
+    "outsideWrites": ["a browser profile and downloads in its own data folder under SyPi"],
+    "reads": ["the browser profile's lock file"],
+    "environment": ["PATH"]
+  }
 }

@@ -466,5 +466,10 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["log readers (journalctl, log, docker, kubectl) and the commands in its settings"],
+    "reads": ["log files and the system log"],
+    "environment": ["PATH", "every variable it was given, handed on to the programs it starts"]
   }
 }

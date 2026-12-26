@@ -383,5 +383,13 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["your package manager (npm, cargo, pip, go, maven and others)"],
+    "network": [
+      "package registries and advisory databases (npm, crates.io, pypi.org, pkg.go.dev, osv.dev, rustsec.org, cisa.gov), GitHub and GitLab"
+    ],
+    "workspaceWrites": ["dependency files, when you upgrade"],
+    "environment": ["PATH", "TMPDIR"]
   }
 }

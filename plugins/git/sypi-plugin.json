@@ -518,5 +518,10 @@
       "help": "Repositories the model may read with git.ref as @ref/<name>/<path>: name=/absolute/path, separated by ; (committed content only).",
       "maxLength": 1024
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": ["git"],
+    "workspaceWrites": ["files and git history, when you stage, commit or resolve"],
+    "environment": ["every variable it was given, handed on to the programs it starts"]
+  }
 }

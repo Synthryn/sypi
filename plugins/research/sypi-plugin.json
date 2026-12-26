@@ -154,5 +154,8 @@
     "tokens": {
       "status": "unknown"
     }
+  },
+  "machineUse": {
+    "outsideWrites": ["research reports in its own data folder under SyPi"]
   }
 }

@@ -437,5 +437,8 @@
     "tokens": {
       "status": "unknown"
     }
+  },
+  "machineUse": {
+    "workspaceWrites": ["notebook files you edit"]
   }
 }

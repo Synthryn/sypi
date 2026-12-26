@@ -665,5 +665,8 @@
       "value": 0
     }
   },
-  "guidedSetup": "http-api"
+  "guidedSetup": "http-api",
+  "machineUse": {
+    "outsideWrites": ["its own data folder under SyPi"]
+  }
 }

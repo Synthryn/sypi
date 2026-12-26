@@ -205,5 +205,8 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "outsideWrites": ["notes in the vault folder you set"]
   }
 }

@@ -32,5 +32,9 @@
     "modelCalls": { "beforeInvocation": "none", "afterInvocation": "none" },
     "contextBytes": { "status": "estimated", "value": 0 },
     "tokens": { "status": "estimated", "value": 0 }
+  },
+  "machineUse": {
+    "reads": ["SyPi's session journal on this computer"],
+    "outsideWrites": ["the export file you choose"]
   }
 }

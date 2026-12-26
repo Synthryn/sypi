@@ -47,5 +47,9 @@
     "modelCalls": { "beforeInvocation": "none", "afterInvocation": "none" },
     "contextBytes": { "status": "unknown" },
     "tokens": { "status": "unknown" }
+  },
+  "machineUse": {
+    "programs": ["the hook commands you write and grant"],
+    "environment": ["PATH", "TMPDIR"]
   }
 }

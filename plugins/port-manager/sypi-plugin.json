@@ -260,5 +260,10 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["lsof", "ps"],
+    "reads": ["the running processes and listening ports of this computer"],
+    "environment": ["HOME"]
   }
 }

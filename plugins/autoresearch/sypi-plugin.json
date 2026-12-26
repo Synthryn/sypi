@@ -127,5 +127,15 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["git", "your benchmark command"],
+    "workspaceWrites": ["files in its own git worktrees on autoresearch/ branches"],
+    "outsideWrites": ["its git worktrees and its own data folder under SyPi"],
+    "environment": [
+      "PATH",
+      "HOME",
+      "every variable it was given, handed on to the programs it starts"
+    ]
   }
 }

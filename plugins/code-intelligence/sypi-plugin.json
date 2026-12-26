@@ -2350,5 +2350,14 @@
       "max": 8000,
       "default": 1000
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": ["language servers, TypeScript and the checkers installed for your project", "git"],
+    "network": [
+      "registry.npmjs.org, github.com and cdn.jsdelivr.net, to download a language tool when you ask"
+    ],
+    "workspaceWrites": ["code changes from rename, fix and rewrite actions"],
+    "outsideWrites": ["downloaded tools and indexes in its own data folder under SyPi"],
+    "environment": ["PATH", "TS_API_TIMING_DIR"]
+  }
 }

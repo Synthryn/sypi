@@ -141,5 +141,11 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["your project's dev server command"],
+    "network": ["that server on this computer"],
+    "reads": ["package.json and lock files"],
+    "environment": ["PATH", "TMPDIR"]
   }
 }

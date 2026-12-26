@@ -413,5 +413,8 @@
     "tokens": {
       "status": "unknown"
     }
+  },
+  "machineUse": {
+    "network": ["the search engines you configure and the web pages you or the model ask for"]
   }
 }

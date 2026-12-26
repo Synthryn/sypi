@@ -404,5 +404,10 @@
       "value": 0
     }
   },
-  "guidedSetup": "http-api"
+  "guidedSetup": "http-api",
+  "machineUse": {
+    "network": ["the API servers in your specifications and settings"],
+    "listen": ["a mock server on this computer, when you start one"],
+    "reads": ["specification files"]
+  }
 }

@@ -1347,5 +1347,15 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["kubectl"],
+    "network": ["your cluster, through kubectl"],
+    "reads": ["your kubeconfig (~/.kube)"],
+    "environment": [
+      "PATH",
+      "HOME",
+      "every variable it was given, handed on to the programs it starts"
+    ]
   }
 }

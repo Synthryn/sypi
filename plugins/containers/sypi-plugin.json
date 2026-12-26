@@ -1121,5 +1121,11 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["docker, podman or nerdctl"],
+    "network": ["the container engine and registries, through that program"],
+    "reads": ["your container engine settings (~/.docker)"],
+    "environment": ["PATH", "every variable it was given, handed on to the programs it starts"]
   }
 }

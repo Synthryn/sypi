@@ -1574,5 +1574,18 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["terraform or tofu"],
+    "network": ["your providers and state backend, through that program"],
+    "workspaceWrites": ["what terraform writes while planning and applying"],
+    "outsideWrites": ["plan files in its own data folder under SyPi"],
+    "environment": [
+      "PATH",
+      "HOME",
+      "TF_WORKSPACE",
+      "TF_DATA_DIR",
+      "every variable it was given, handed on to the programs it starts"
+    ]
   }
 }

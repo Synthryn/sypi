@@ -703,5 +703,8 @@
       "help": "Off: only loopback addresses (127.x, localhost, ::1) receive memory text. On: the endpoint may be any host, and every memory and query is sent there.",
       "default": false
     }
-  ]
+  ],
+  "machineUse": {
+    "network": ["the memory service you configure, if any"]
+  }
 }

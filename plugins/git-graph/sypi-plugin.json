@@ -192,5 +192,10 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["git"],
+    "outsideWrites": ["graph pictures in its own data folder under SyPi"],
+    "environment": ["every variable it was given, handed on to the programs it starts"]
   }
 }
