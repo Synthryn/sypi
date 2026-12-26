@@ -109,6 +109,40 @@ export function readRoleFiles(dirs: readonly string[]): readonly RoleFile[] {
   return [...found.values()];
 }
 
+/** What other tools call the core tools. A limited grant such as `Bash(git:*)` is not one of them. */
+const TOOL_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  bash: ["command"],
+  shell: ["command"],
+  grep: ["search", "workspace_search"],
+  ls: ["glob"],
+  multiedit: ["edit"],
+};
+const CORE_TOOLS = new Set([
+  "read",
+  "search",
+  "workspace_search",
+  "glob",
+  "edit",
+  "write",
+  "command",
+  "ask",
+  "todo",
+  "wait",
+]);
+
+/** The core tool ids a role file asks for, and the names that are none. */
+function askedTools(names: readonly string[]) {
+  const ids = new Set<string>();
+  const unknown: string[] = [];
+  for (const name of names) {
+    const low = name.toLowerCase();
+    const mapped = TOOL_ALIASES[low] ?? (CORE_TOOLS.has(low) ? [low] : undefined);
+    if (mapped === undefined) unknown.push(name);
+    else for (const id of mapped) ids.add(id);
+  }
+  return { ids, unknown };
+}
+
 /**
  * Role bindings for the files, one per contribution that offers a base role. A file never adds
  * authority: it keeps the base role's credential, grants and a subset of its tools; a model comes
@@ -137,19 +171,22 @@ export function bindRoleFiles(
           ? undefined
           : approved.find((entry) => entry.modelReference === file.model);
       // A model off the approved list (a Claude alias such as `sonnet`) is ignored, never added.
+      const asked = file.tools === undefined ? undefined : askedTools(file.tools);
       const tools =
-        file.tools === undefined
+        asked === undefined
           ? root.tools
           : root.tools.filter(
-              (tool) =>
-                tool.kind === "core" &&
-                file.tools?.some((id) => id.toLowerCase() === tool.id.toLowerCase()),
+              (tool) => tool.kind === "core" && asked.ids.has(tool.id.toLowerCase()),
             );
       const binding = {
         ...root,
         ...model,
         roleId: file.name,
-        label: file.label,
+        // The label is what a person and the model see of the role, so the warning goes there.
+        label:
+          asked === undefined || asked.unknown.length === 0
+            ? file.label
+            : `${file.label} (unknown tools ignored: ${asked.unknown.join(", ")})`,
         instructions: file.instructions,
         effort: model === undefined ? root.effort : null,
         tools,
