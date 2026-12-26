@@ -16,6 +16,8 @@ import type { PrivateRuntimeProvider } from "./types.ts";
 import { providerBindingIdentity } from "./provider-binding.ts";
 import type { SessionContext } from "./runtime-state.ts";
 import { controlValue } from "./rpc-frames.ts";
+import { withDefaultChildRoles } from "../../profiles/default-child-roles.ts";
+import { profilePluginPackages } from "../../profiles/plugin-packages.ts";
 import type { Admitted } from "./queued-execution.ts";
 import { classifyUsageRequest } from "./session-state.ts";
 import type { RuntimeContext, WindowContext } from "./context.ts";
@@ -187,8 +189,43 @@ export function installPluginSessions(ctx: RuntimeContext): void {
     const draft = ctx.profileCatalog.getDraft(connectionId, profileId);
     if (!draft) return false;
     const authReferences = draft.sections.authReferences ?? {};
+    // A package enabled before any model was chosen could not copy its suggested helpers then.
+    const first = typeof authReferences.local?.["modelReference"] !== "string";
+    const section = draft.sections.pluginConfiguration;
+    let childWork: unknown = section?.local?.["hostChildWork"];
+    if (first)
+      for (const entry of profilePluginPackages(
+        ctx.profileCatalog.resolve(connectionId, profileId),
+      )) {
+        const manifest =
+          entry.enabled &&
+          ctx.options.pluginManagement
+            ?.list()
+            .packages.find(
+              (installed) =>
+                installed.binding.manifest.identity.origin === entry.origin &&
+                installed.binding.manifest.identity.id === entry.packageId,
+            )?.binding.manifest;
+        if (manifest)
+          childWork = withDefaultChildRoles(
+            childWork,
+            manifest,
+            { credentialReference, modelReference },
+            ctx.filePolicy.grants
+              .filter((grant) => grant.operations.includes("read"))
+              .map(({ id }) => id),
+          );
+      }
     ctx.profileCatalog.updateDraft(connectionId, profileId, {
       ...draft.sections,
+      ...(childWork === section?.local?.["hostChildWork"]
+        ? {}
+        : {
+            pluginConfiguration: {
+              ...section,
+              local: { ...section?.local, hostChildWork: controlValue(childWork) },
+            },
+          }),
       authReferences: {
         ...authReferences,
         local: {

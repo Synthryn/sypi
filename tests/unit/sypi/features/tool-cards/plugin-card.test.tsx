@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { batches, liveAgents } from "../../../../../apps/sypi/src/features/subagents/live.ts";
+import { pluginNames } from "../../../../../apps/sypi/src/features/tool-cards/plugin-names.ts";
 import { configWith } from "../testing.tsx";
 import { mount, rowWith, toggle, unmountCards } from "./harness.tsx";
 
@@ -182,5 +183,40 @@ describe("a call that never ran", () => {
     expect(frame).toContain("You denied this request, so it did not run.");
     expect(frame).not.toContain("read Denied");
     expect(frame).not.toContain("$ lint-guard");
+  });
+});
+
+describe("a parallel card with tasks waiting", () => {
+  it("names each task in its row and lists the ones not started yet", async () => {
+    pluginNames.set({ subagents: { name: "Subagents", tools: {} } });
+    // An older card's child must not stand in for a task of this one.
+    liveAgents.set([
+      { ...child("old", "Scout"), task: "Something else" },
+      { ...child("a", "Scout"), task: "Find the greeting" },
+    ]);
+    const running = {
+      id: "w1",
+      name: "subagents.delegate",
+      input: JSON.stringify({
+        tasks: [
+          { role: "scout", task: "Find the greeting\nand every caller" },
+          { role: "scout", task: "Count the tests" },
+          { role: "planner", task: "Plan the rename" },
+        ],
+      }),
+    };
+    const m = await mount([running]);
+    m.actions.provide({ id: "agents.open", title: "Agents", run: () => ({ ok: true }) });
+    await m.settle();
+    const frame = m.view.frame();
+    for (const text of [
+      "1 running, 2 waiting",
+      "Find the greeting",
+      "Count the tests",
+      "Plan the rename",
+    ])
+      expect(frame).toContain(text);
+    expect(frame).not.toContain("Something else");
+    pluginNames.set({});
   });
 });

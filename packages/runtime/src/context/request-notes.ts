@@ -44,7 +44,7 @@ export function dropOldImages(
   return { records: out, changed };
 }
 
-const STOPPED_NOTE =
+export const STOPPED_NOTE =
   "Note: the user stopped the previous message before its reply was finished. Do not continue that task unless the user asks for it again.";
 const afterStop = new WeakSet<object>();
 

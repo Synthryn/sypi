@@ -103,15 +103,23 @@ export class PluginHostStateModel {
   }
   private lastTraffic: number;
   private peerActive = 0;
-  admitPeerRequest(id: string, control: boolean): boolean {
+  private peerAwaiting = 0;
+  /** A wait on a child does no work, so it has its own cap, as large as the widest child pool. */
+  admitPeerRequest(id: string, control: boolean, awaits = false): boolean {
     if (!["active", "draining"].includes(this.phase)) refuse("plugin request out of phase");
     this.rememberPeer(id, control ? 0 : 4096);
-    if (!control && this.peerActive >= 6) return false;
-    if (!control) this.peerActive++;
+    if (awaits) {
+      if (this.peerAwaiting >= 16) return false;
+      this.peerAwaiting++;
+    } else if (!control) {
+      if (this.peerActive >= 6) return false;
+      this.peerActive++;
+    }
     return true;
   }
-  settlePeerRequest(control: boolean): void {
-    if (!control) this.peerActive--;
+  settlePeerRequest(control: boolean, awaits = false): void {
+    if (awaits) this.peerAwaiting--;
+    else if (!control) this.peerActive--;
   }
   private now: number;
   private readonly startupDeadline: number;

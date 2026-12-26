@@ -1,9 +1,9 @@
 import { Buffer } from "node:buffer";
-import { parseRpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
+import { parseRpcEnvelope, type RpcId } from "../../../protocol/src/rpc-envelope.ts";
 import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
 import type { OwnedSession, OwnedCommandResult } from "../commands/process-runner.ts";
 import type { CurrentMcpTransport } from "./current-lifecycle.ts";
-import { RECEIVE_WINDOW_MS } from "./http-transport-shared.ts";
+import { errorReplyFrame, isMcpNotice, RECEIVE_WINDOW_MS } from "./http-transport-shared.ts";
 
 interface OwnedMcpStdioTransport extends CurrentMcpTransport {
   /** Resolves only after the trusted launcher acquires an approved owned session. */
@@ -13,6 +13,8 @@ interface OwnedMcpStdioTransport extends CurrentMcpTransport {
 }
 
 /** The trusted launcher performs command approval before acquiring the session. */
+const MAX_SKIPPED_LINES = 100;
+
 export function openMcpStdioTransport(input: {
   readonly launch: (
     onStdout: (chunk: Buffer) => void,
@@ -31,6 +33,10 @@ export function openMcpStdioTransport(input: {
   let receiver: { resolve(frame: Uint8Array): void; reject(error: Error): void } | undefined;
   let session: OwnedSession | undefined;
   let primaryExited = false;
+  let outstanding: RpcId | undefined;
+  let skippedLines = 0;
+  // The head of an oversized line, kept while the rest of it is thrown away.
+  let oversized: string | undefined;
   let shutdownTimer: NodeJS.Timeout | undefined;
   const fail = (error: Error, preserveFrames = false, graceful = false) => {
     if (closed) return;
@@ -55,6 +61,49 @@ export function openMcpStdioTransport(input: {
       } else void session.stop();
     }
   };
+  const deliver = (frame: Uint8Array) => {
+    if (receiver) {
+      const pending = receiver;
+      receiver = undefined;
+      pending.resolve(frame);
+    } else {
+      frames.push(frame);
+      queuedBytes += frame.length;
+    }
+  };
+  const full = (bytes: number, share = 1) =>
+    !receiver &&
+    (frames.length >= 256 * share || queuedBytes + bytes > MAX_CONTROL_FRAME_BYTES * 8 * share);
+  const accept = (frame: Uint8Array) => {
+    const text = Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength).toString();
+    try {
+      JSON.parse(text);
+    } catch {
+      // Servers print banners and warnings on stdout; a few are tolerated, a stream of them is not.
+      if (++skippedLines > MAX_SKIPPED_LINES) throw new Error("MCP stdio printed too many lines");
+      process.emitWarning(`Skipped a non-JSON line from an MCP server (${skippedLines})`);
+      return;
+    }
+    const message = parseRpcEnvelope(frame);
+    if (isMcpNotice(message)) {
+      // Notices are bounded by the byte window and dropped, not fatal, when nobody keeps up.
+      // Half the queue at most: a flood of notices must leave room for the reply behind it.
+      if (!full(frame.length, 0.5)) deliver(frame);
+      return;
+    }
+    if (message.kind === "response" && message.id === outstanding) outstanding = undefined;
+    if (++receivedFrames > 16384) throw new Error("MCP stdio frame count exceeded");
+    if (full(frame.length)) throw new Error("MCP stdio queued output allowance exceeded");
+    deliver(frame);
+  };
+  /** Fails the request an oversized reply belonged to; an oversized notice is just dropped. */
+  const refuseOversized = (head: string) => {
+    if (outstanding === undefined || (/"method"\s*:/u.test(head) && !/"result"\s*:/u.test(head)))
+      return;
+    const id = outstanding;
+    outstanding = undefined;
+    deliver(errorReplyFrame(id, "MCP result exceeded the size limit and was discarded"));
+  };
   // Owned stdout callbacks are synchronous; retain whole frames without the async stream reader's copies.
   const stdout = (chunk: Buffer) => {
     if (closed) return;
@@ -64,6 +113,7 @@ export function openMcpStdioTransport(input: {
         windowStart = now;
         receivedBytes = 0;
         receivedFrames = 0;
+        skippedLines = 0;
       }
       receivedBytes += chunk.length;
       if (receivedBytes > MAX_CONTROL_FRAME_BYTES * 64)
@@ -72,26 +122,25 @@ export function openMcpStdioTransport(input: {
       for (;;) {
         const end = chunk.indexOf(10, start);
         const fragment = chunk.subarray(start, end < 0 ? chunk.length : end + 1);
-        partialBytes += fragment.length;
-        if (partialBytes > MAX_CONTROL_FRAME_BYTES)
-          throw new Error("MCP stdio frame allowance exceeded");
-        if (fragment.length) parts.push(fragment);
+        if (oversized === undefined) {
+          partialBytes += fragment.length;
+          if (fragment.length) parts.push(fragment);
+          if (partialBytes > MAX_CONTROL_FRAME_BYTES) {
+            oversized = Buffer.concat(parts, Math.min(partialBytes, 512)).toString();
+            parts.length = 0;
+            partialBytes = 0;
+          }
+        }
         if (end < 0) break;
-        const frame = parts.length === 1 ? parts[0] : Buffer.concat(parts, partialBytes);
-        if (!frame) throw new Error("MCP stdio frame is unavailable");
-        parseRpcEnvelope(frame);
-        parts.length = 0;
-        partialBytes = 0;
-        if (++receivedFrames > 16384) throw new Error("MCP stdio frame count exceeded");
-        if (receiver) {
-          const pending = receiver;
-          receiver = undefined;
-          pending.resolve(frame);
+        if (oversized === undefined) {
+          const frame = parts.length === 1 ? parts[0] : Buffer.concat(parts, partialBytes);
+          if (!frame) throw new Error("MCP stdio frame is unavailable");
+          parts.length = 0;
+          partialBytes = 0;
+          accept(frame);
         } else {
-          if (frames.length >= 256 || queuedBytes + frame.length > MAX_CONTROL_FRAME_BYTES * 8)
-            throw new Error("MCP stdio queued output allowance exceeded");
-          frames.push(frame);
-          queuedBytes += frame.length;
+          refuseOversized(oversized);
+          oversized = undefined;
         }
         start = end + 1;
         if (start === chunk.length) break;
@@ -145,7 +194,8 @@ export function openMcpStdioTransport(input: {
     completed,
     async send(frame) {
       if (closed) throw closed;
-      parseRpcEnvelope(frame);
+      const message = parseRpcEnvelope(frame);
+      if (message.kind === "request") outstanding = message.id;
       const owned = await launched;
       if (closed) throw closed;
       await owned.write(frame);

@@ -9,6 +9,7 @@ import {
   readSource,
   translateSettings,
   type ExternalImportPreview,
+  type ImportedSkill,
 } from "./external-import.ts";
 import { parsePortableCoreProfile, unsafeInstructions } from "./import-export.ts";
 
@@ -26,6 +27,7 @@ export interface ExternalItem {
   /** What the copy holds: the text of an instruction or skill, a summary of an MCP server. */
   readonly preview: string;
   readonly instructions?: string;
+  readonly skill?: ImportedSkill;
   readonly server?: McpServerSetting;
   readonly mapped: readonly string[];
   readonly unsupported: readonly string[];
@@ -386,8 +388,9 @@ async function textItem(
     return {
       ...base,
       preview: body,
-      instructions: body,
-      mapped: [`${shown} → instructions.text (independent text copy)`],
+      ...(file.kind === "skill"
+        ? { skill: { name: label, source }, mapped: [`${shown} → skill $${label}`] }
+        : { instructions: body, mapped: [`${shown} → instructions.text (independent text copy)`] }),
       unsupported:
         file.kind === "skill"
           ? [`${shown}: scripts, assets and tool permissions are not imported`]
@@ -473,9 +476,16 @@ export function combineExternalItems(items: readonly ExternalItem[]): ExternalIm
     },
     skills: {},
   });
+  const skills = items.flatMap((item) => (item.skill === undefined ? [] : [item.skill]));
+  const clash = skills.find(
+    (skill, at) => skills.findIndex((other) => other.name === skill.name) !== at,
+  );
+  if (clash !== undefined)
+    throw new TypeError(`${clash.name}: two chosen skills share this name; leave one out.`);
   return {
     document,
     servers,
+    skills,
     mapped: items.flatMap((item) => item.mapped),
     unsupported: items.flatMap((item) => item.unsupported),
     secretReferences: items.flatMap((item) => item.secretReferences),

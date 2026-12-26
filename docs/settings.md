@@ -212,6 +212,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `ask.enabled` (boolean, default `true`): Let the agent stop and ask you a question (a choice or free text) when it cannot go on without a decision. Off: the agent is not offered the tool and decides alone.
 - `ask.timeoutSeconds` (integer, default `0`; 0 to 3600): Seconds a question waits before it answers itself with the agent's recommended option. 0 waits until you answer. A question that names its own timeout keeps it.
+- `ask.maxTimeoutSeconds` (integer, default `3600`; 0 to 3600): Longest time limit a question of the agent may have, whoever set it; a longer one is lowered to this. 0 turns time limits off: every question waits until you answer.
 - `ask.unattendedMinutes` (integer, default `10`; 0 to 1440): Minutes a question that never times out keeps waiting while no SyPi window is attached before it is skipped, so an unattended run does not hang for ever. 0 waits until a window returns.
 - `ask.maxRows` (integer, default `24`; 6 to 100): Tallest the question card grows above the composer before it scrolls.
 - `ask.maxHeightPercent` (integer, default `60`; 20 to 100): Tallest the question card grows as a share of the terminal height; the options scroll inside it so the question and the buttons stay in view.
@@ -841,7 +842,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `skills.writeScope` (enum, default `"project"`; one of `"project"`, `"global"`): Where turning a skill on or off is saved: for this project or for every project.
 - `skills.showPath` (boolean, default `true`): Show the path of each skill's file.
 - `skills.previewLines` (integer, default `20`; 1 to 500): Lines of a skill's file shown when it is opened.
-- `skills.sources` (object, default `{".claude/skills":false,".codex/skills":false,".opencode/skills":false,"~/.claude/skills":false,"~/.agents/skills":false}`): Extra skill folders the composer's $ list reads, switched on or off each: .claude/skills, .codex/skills, .opencode/skills (this workspace), ~/.claude/skills and ~/.agents/skills (your home folder). Chosen folders come after composer.skillRoots.
+- `skills.sources` (object, default `{".claude/skills":false,".codex/skills":false,".opencode/skills":false,"~/.claude/skills":false,"~/.agents/skills":false}`): Extra skill folders the composer's $ list reads, switched on or off each: .claude/skills, .codex/skills, .opencode/skills (this workspace), ~/.claude/skills and ~/.agents/skills (your home folder). Chosen folders come after composer.skillRoots; skills you imported, kept in SyPi's own home, come last.
 
 ### Plugins: Plugin manager
 
@@ -1865,6 +1866,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Session text: Instruction preview
 
 - `instructions.keyRefresh` (string, default `"r"`): Reads the preview again.
+- `instructions.keyUseUnread` (string, default `"u"`): Turns on the sources whose files are not read.
 - `instructions.keyUp` (string, default `"arrowup"`): Scrolls the preview up a line.
 - `instructions.keyDown` (string, default `"arrowdown"`): Scrolls the preview down a line.
 - `instructions.keyPageUp` (string, default `"pageup"`): Scrolls the preview up a page.
@@ -2069,6 +2071,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `subagents.directSteerLabel` (default `"Steer (to this agent)"`): Direct steer label
 - `subagents.filterHint` (default `"Filter agents"`): Filter hint
+- `subagents.waitingFormat` (default `"{running} running, {waiting} waiting"`): Waiting format
 - `subagents.steerLabel` (default `"Steer"`): Steer label
 - `subagents.reviveLabel` (default `"Revive"`): Revive label
 - `subagents.steerHint` (default `"Tell this agent something"`): Steer hint
@@ -2563,6 +2566,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `diagrams.sourceLabel` (default `"show source"`): Show source button
 - `diagrams.diagramLabel` (default `"show diagram"`): Show diagram button
+- `diagrams.openLarger` (default `"open larger"`): Open larger button
+- `diagrams.cellRoute` (default `"this terminal view cannot show pictures"`): No pictures note
 - `diagrams.drawing` (default `"drawing the diagram..."`): Drawing note
 - `diagrams.notDrawn` (default `"not drawn: {why}"`): Not drawn note
 
@@ -3025,6 +3030,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `ask.queue` (default `"{count} more waiting"`): Queue label
 - `ask.recommended` (default `"Recommended"`): Recommended chip
 - `ask.countdown` (default `"Answers itself in {time}"`): Countdown
+- `ask.countdownStopped` (default `"No time limit now"`): Countdown stopped
 - `ask.asksAgain` (default `"Asks again later if you don't answer"`): Asks again note
 - `ask.otherLabel` (default `"Other"`): Other label
 - `ask.otherPlaceholder` (default `"Or type your own answer"`): Other placeholder
@@ -3691,6 +3697,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `changesReview.revertWholeFile` (default `"This edit replaced the whole file without keeping the old text, so it cannot be reverted here."`): Revert whole-file notice
 - `changesReview.revertConfirm` (default `"Revert this change in {path}? Press {key} again to write the file; anything else cancels."`): Revert confirm notice
 - `changesReview.revertChanged` (default `"the file changed while you decided. Nothing was written."`): Revert stale notice
+- `changesReview.revertNote` (default `"I reverted this change: the file no longer contains it. Do not make it again unless asked."`): Revert note
 - `changesReview.disabled` (default `"{action} is turned off in settings."`): Action off notice
 - `changesReview.reworkPrompt` (default `"Please rework this change in {path}{line}:\n\n```diff\n{hunk}\n```\n\nWhat should be different: "`): Rework prompt
 - `changesReview.hints` (default `"n/p file  j/k change  y keep  r revert  c copy  o open  a rework  m annotate  Esc close"`): Hints
@@ -3923,6 +3930,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `instructions.revisionsUnavailable` (default `"Profile revisions unavailable"`): Revisions unavailable
 - `instructions.close` (default `"Close"`): Close button
 - `instructions.hints` (default `"r refresh  Up/Down scroll  PageUp/PageDown page  Esc close"`): Hints
+- `instructions.unreadLine` (default `"Not read: {sources}. Press u to turn them on."`): Unread files line
 
 ### Session text: Meta addresses
 
@@ -4412,6 +4420,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `skills.globalLabel` (default `"global"`): Global text
 - `skills.projectLabel` (default `"project"`): Project text
 - `skills.sourceLabel` (default `"{path}"`): Source text
+- `skills.refusedLabel` (default `"Not loaded: {reason}"`): Not loaded text
 - `skills.noDescription` (default `"No description."`): No description text
 - `skills.unreadable` (default `"The file cannot be read."`): Unreadable text
 
@@ -4464,6 +4473,11 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `explorer.matches` (default `"{n} files match"`): Match count
 - `explorer.changed` (default `"{n} changed"`): Changed count
 - `explorer.clean` (default `"no changes"`): No changes
+- `explorer.searching` (default `"Searching"`): Searching
+- `explorer.noStatus` (default `"git markers unavailable"`): No git status
+- `explorer.cut` (default `"list cut"`): Cut tree
+- `explorer.rowsAbove` (default `"{n} more rows above"`): Rows above
+- `explorer.rowsBelow` (default `"{n} more rows below"`): Rows below
 - `explorer.empty` (default `"Nothing to list here (check the hidden files and ignore settings)."`): Empty folder
 - `explorer.noMatch` (default `"No file matches \"{filter}\"."`): No match
 - `explorer.moreHere` (default `"… {n} more here (narrow with the filter)"`): Cut folder
@@ -4516,6 +4530,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `composer.stopLabel` (default `"Stop"`): Stop label
 - `composer.noFilesLabel` (default `"No matching files"`): No files label
 - `composer.noSkillsLabel` (default `"No matching skills"`): No skills label
+- `composer.cutFilesLabel` (default `"File list cut: not every file is offered"`): Cut file list label
 
 ### Panel and dialog text: Context menu
 
@@ -5004,6 +5019,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `profileEditor.rowSoftChildBudget` (default `"Wrap-up after requests per subagent (0 = never)"`): Subagent wrap-up row
 - `profileEditor.scanPlaceholder` (default `"folder to search, or Enter for the home and this project"`): Find other tools hint
 - `profileEditor.rowEnvironmentLine` (default `"Tell the model the date and folder"`): Environment line row
+- `profileEditor.rowSkillList` (default `"Tell the model which skills exist"`): Skill list row
 - `profileEditor.rowAutoPrune` (default `"Drop old tool results (off, on)"`): Auto-prune row
 - `profileEditor.rowAutoPruneKeep` (default `"Tool results kept whole (auto-prune)"`): Auto-prune keep row
 - `profileEditor.rowSupersedeReads` (default `"Replace stale file reads (off, on)"`): Supersede reads row
@@ -5078,13 +5094,13 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `onboarding.grantsRequested` (default `"Requested"`): Requested heading
 - `onboarding.grantsRisk` (default `"Risk: {risk}"`): Risk line
 - `onboarding.grantsEffective` (default `"Allowed now"`): Effective heading
-- `onboarding.grantsNoStarter` (default `"No starter was chosen, so nothing is allowed. Presets live in Profiles."`): No preset offered text
+- `onboarding.grantsNoStarter` (default `"Nothing runs without asking yet. The sandbox switch keeps commands from writing outside your project."`): No preset offered text
 - `onboarding.grantsShowDetails` (default `"Show details"`): Show details button
 - `onboarding.grantsHideDetails` (default `"Hide details"`): Hide details button
 - `onboarding.grantsConfirm` (default `"Allow these"`): Allow button
 - `onboarding.grantsConfirmed` (default `"{starter} allowed. Change or take it back in Profiles."`): Allowed text
 - `onboarding.importTitle` (default `"Bring your settings"`): Import title
-- `onboarding.importBody` (default `"Optional. Pick what other tools left on this computer. You see what it would create before anything is written, and MCP servers arrive switched off."`): Import text
+- `onboarding.importBody` (default `"Optional. Pick what other tools left on this computer. You see what it would create before anything is written, and MCP servers arrive switched off. Past conversations come in later, from the session library: its Import button takes a session file."`): Import text
 - `onboarding.importEverything` (default `"Import everything from .codex and .claude"`): Import everything row
 - `onboarding.importScanning` (default `"Looking for settings on this computer…"`): Looking for settings text
 - `onboarding.importNoneFound` (default `"Nothing from other tools on this computer; go on to the next step."`): Nothing found text
@@ -5111,8 +5127,10 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `onboarding.importLeft` (default `"Not imported"`): Left out heading
 - `onboarding.importSecrets` (default `"Credentials (never imported)"`): Credentials heading
 - `onboarding.importServers` (default `"MCP servers (added disabled)"`): Servers heading
-- `onboarding.importDone` (default `"Imported into the profile “{name}”. Its MCP servers stay disabled until you enable them."`): Imported text
+- `onboarding.importDone` (default `"Imported into the profile “{name}”, which is now active. Its MCP servers stay disabled until you enable them."`): Imported text
 - `onboarding.importCancelled` (default `"Import cancelled"`): Import cancelled text
+- `onboarding.importSkillsAdded` (default `"Skills added: {skills}. Type $ and a skill's name to use one."`): Imported skills
+- `onboarding.importSkillsKept` (default `"Not replaced, you already have them: {skills}."`): Skills already there
 - `onboarding.importName` (default `"Imported"`): Imported profile name
 
 ### Profile and onboarding text: Onboarding look
@@ -5170,6 +5188,12 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `modelRoles.pickerTitle` (default `"Model for {role}"`): Picker title
 - `modelRoles.unbound` (default `"Same as default"`): Unbound role
+
+### Labels: Onboarding
+
+- `onboarding.doneNoProviderTitle` (default `"Connect a provider to start"`): Done title without a provider
+- `onboarding.doneNoProviderBody` (default `"Nothing can answer yet. Type /login to sign in; Ctrl+K lists every command."`): Done text without a provider
+- `onboarding.tourButton` (default `"Take the tour (t)"`): Tour button
 
 ### Labels: Reload
 

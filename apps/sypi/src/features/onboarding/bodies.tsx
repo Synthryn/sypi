@@ -197,17 +197,7 @@ export function ImportPreview({
   return (
     <>
       <span className="text-success">{text["importNothing"]}</span>
-      {sections.map(([heading, items]) =>
-        items.length === 0 ? null : (
-          <Panel key={heading} heading={text[heading]}>
-            {items.map((item) => (
-              <span key={item} className="text-ink break-words">
-                {item}
-              </span>
-            ))}
-          </Panel>
-        ),
-      )}
+      {/* Above the lists: a long preview would push the buttons and their keys out of the window. */}
       <div className="flex flex-row gap-2">
         <Btn
           testId="onboarding-import-confirm"
@@ -222,6 +212,18 @@ export function ImportPreview({
           onPress={() => page.cancelImport()}
         />
       </div>
+      <span className="text-subtle text-center">{text["importPreviewHints"]}</span>
+      {sections.map(([heading, items]) =>
+        items.length === 0 ? null : (
+          <Panel key={heading} heading={text[heading]}>
+            {items.map((item) => (
+              <span key={item} className="text-ink break-words">
+                {item}
+              </span>
+            ))}
+          </Panel>
+        ),
+      )}
     </>
   );
 }

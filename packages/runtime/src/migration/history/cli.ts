@@ -3,7 +3,7 @@ import { HISTORY_PRODUCTS, importHistory } from "./import.ts";
 import type { HistoryProduct } from "./model.ts";
 import { ImportedHistoryStore } from "./store.ts";
 
-const USAGE = `Usage: sypi import-history --state-directory <dir> [--profile <id>] <product> <session-file>
+const USAGE = `Usage: sypi --import-history [--state-directory <dir>] [--profile <id>] <product> <session-file>
 Products: ${HISTORY_PRODUCTS.join(", ")}
 Copies one session into a new, read-only imported-history namespace. The source is only read;
 no tool, hook, agent or package is run or installed.`;

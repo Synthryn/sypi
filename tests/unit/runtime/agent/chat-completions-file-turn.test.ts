@@ -49,6 +49,9 @@ import type {
 import { runAdmittedChatCompletionsFileLoop } from "../../../../packages/runtime/src/agent/chat-completions-file-turn-loop.ts";
 import { completionAsStream } from "../../../helpers/completion-stream.ts";
 
+// Every MCP call asks for progress under a fresh token.
+const anyMeta: unknown = expect.any(Object);
+
 /** These tests pin the history between the built-in system base and the trailing request context. */
 const withoutBase = <T extends Record<string, unknown>>(body: T): T => {
   const messages = withoutRequestContext(body["messages"]);
@@ -4958,7 +4961,8 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
               if (mode === "cancel") invocationController?.abort();
               if (mode === "unknown") {
                 push(
-                  encodeRpcResponse(request.id, {
+                  // A reply to some other request leaves this call's outcome unknown.
+                  encodeRpcResponse("foreign", {
                     error: { code: -32001, message: "synthetic unknown outcome" },
                   }),
                 );
@@ -5248,7 +5252,7 @@ it("Chat Completions MCP calls preserve admitted binding without replay", async 
               ? [expectedAuthorizationInput]
               : [];
         const expectedInvocationParams = expectsToolCall
-          ? [{ name: "echo", arguments: { text: "safe" } }]
+          ? [{ name: "echo", arguments: { text: "safe" }, _meta: anyMeta }]
           : [];
         const firstTools = requestBodies[0]?.["tools"];
         const selectedDefinition = Array.isArray(firstTools)
@@ -5752,7 +5756,7 @@ async function assertChatMcpPrivacyOutcome(
 
   expect(invocations).toEqual(
     mode === "permit" || mode.startsWith("result-")
-      ? [{ name: "echo", arguments: { text: "safe" } }]
+      ? [{ name: "echo", arguments: { text: "safe" }, _meta: anyMeta }]
       : [],
   );
   expect(turn.toolResults).toEqual(

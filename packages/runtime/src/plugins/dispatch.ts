@@ -283,8 +283,18 @@ export class PluginCommandDispatcher {
     runId: string,
     signal?: AbortSignal,
     parentCallId?: string,
+    onDispatched?: () => void,
   ): Promise<PluginInvocationResult> {
-    return invokeTool(this.#state, reference, input, ownerInput, runId, signal, parentCallId);
+    return invokeTool(
+      this.#state,
+      reference,
+      input,
+      ownerInput,
+      runId,
+      signal,
+      parentCallId,
+      onDispatched,
+    );
   }
   viewAction(presentation: PresentationDelivery, action: PublicParams<"client.view.action">) {
     return viewAction(this.#state, presentation, action);

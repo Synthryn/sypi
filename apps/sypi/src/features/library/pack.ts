@@ -26,7 +26,8 @@ export function createPacking(deps: {
       const result = await pack.importHistory(target, deps.pack());
       if (!result.ok) return notice(fill(ui.importFailed, { reason: result.reason }));
       await deps.refresh();
-      notice(fill(ui.importDone, { messages: result.value.messages }));
+      const done = fill(ui.importDone, { messages: result.value.messages });
+      deps.state.set((s) => ({ ...s, importing: undefined, notice: done, succeeded: done }));
     },
     async packSelected() {
       const ui = deps.config();
@@ -41,15 +42,13 @@ export function createPacking(deps: {
         `sypi-session-${session.id.slice(0, 8)}.tar`,
         deps.pack(),
       );
-      notice(
-        result.ok
-          ? fill(ui.packDone, {
-              path: result.value.path,
-              messages: result.value.messages,
-              files: result.value.files,
-            })
-          : fill(ui.packFailed, { reason: result.reason }),
-      );
+      if (!result.ok) return notice(fill(ui.packFailed, { reason: result.reason }));
+      const done = fill(ui.packDone, {
+        path: result.value.path,
+        messages: result.value.messages,
+        files: result.value.files,
+      });
+      deps.state.set((s) => ({ ...s, notice: done, succeeded: done }));
     },
   };
 }

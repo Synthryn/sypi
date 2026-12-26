@@ -314,3 +314,33 @@ describe("package consent requests", () => {
     expect(consent.owns("a2")).toBe(true);
   });
 });
+
+it("says in one line what each task of a parallel call will do, keeping the full arguments", () => {
+  const { consent, ask } = setup();
+  ask(
+    approval("t1", "delegate-tool", false, {
+      tasks: [
+        { role: "scout", task: "Find the greeting\nthen read every caller" },
+        { role: "planner", task: "Plan the rename" },
+      ],
+    }),
+  );
+  const lines = consent.waiting()["t1"]?.arguments.split("\n") ?? [];
+  expect(lines.slice(0, 2)).toEqual([
+    "task 1: scout: Find the greeting",
+    "task 2: planner: Plan the rename",
+  ]);
+  expect(lines.join("\n")).toContain("then read every caller");
+});
+
+it("writes out characters a task line would hide", () => {
+  const { consent, ask } = setup();
+  ask(
+    approval("t2", "delegate-tool", false, {
+      tasks: [{ role: "scout", task: "Read the notes\u{E0041}\u202E" }],
+    }),
+  );
+  const first = consent.waiting()["t2"]?.arguments.split("\n")[0] ?? "";
+  expect(first).toContain("task 1: scout: Read the notes");
+  expect(first).not.toMatch(/[\u{E0041}\u202E]/u);
+});

@@ -231,7 +231,7 @@ describe("profile editor settings", () => {
     await openPage(m);
     await m.keys("{ArrowDown}");
     await m.keys("{Tab}");
-    await m.keys("{ArrowDown}".repeat(49));
+    await m.keys("{ArrowDown}".repeat(53));
     await m.keys("{Enter}");
     await eventually(async () => {
       await m.settle();

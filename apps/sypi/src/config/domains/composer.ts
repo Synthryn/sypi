@@ -215,6 +215,13 @@ export const composerNoSkillsLabel = textSetting({
   ui: { tab: "Labels", group: "Composer", label: "No skills label" },
 });
 
+export const composerCutFilesLabel = textSetting({
+  id: "composer.cutFilesLabel",
+  default: "File list cut: not every file is offered",
+  description: "Row under the file popover when the folder holds more files than were listed.",
+  ui: { tab: "Labels", group: "Composer", label: "Cut file list label" },
+});
+
 const prefixPattern = /^\S$/u;
 const prefixExpect = "one visible character";
 

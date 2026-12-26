@@ -1,3 +1,4 @@
+import { STOPPED_NOTE } from "../../../../packages/runtime/src/context/request-notes.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -70,7 +71,7 @@ export interface Fixture {
   ) => Promise<void>;
 }
 
-// The last message picks the tool call: "read:<path>", "write:<path>", "edit:<folder>" (that folder's
+// The last message, past a note that the user stopped a turn, picks the tool call: "read:<path>", "write:<path>", "edit:<folder>" (that folder's
 // f.txt), "find:<word>", "send:<session>", "call:mcp" (the first MCP tool) or "run:<marker>" (a command
 // that leaves <marker>.txt). A turn ends once a result came back, or at once for "attach:".
 const API_KEY = "synthetic-folder-key";
@@ -81,7 +82,9 @@ function model(body: string, results: string[]): Response {
     tools?: { name: string }[];
   };
   const turns = withoutRequestContext(request.messages) as typeof request.messages;
-  const last = JSON.stringify(turns.at(-1)?.content ?? "");
+  const last = JSON.stringify(
+    turns.findLast((turn) => !JSON.stringify(turn).includes(STOPPED_NOTE))?.content ?? "",
+  );
   // The runtime cannot tell what else a reply that repeats the key gave away, so it holds the session.
   if (last.includes("echo:key")) return reply({ type: "text", text: `key ${API_KEY}` });
   if (last.includes("tool_result") || last.includes("attach:")) {

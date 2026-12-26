@@ -1,5 +1,6 @@
 import { parseAnswer, schemaProblem, validate } from "./schema.ts";
 import { configuration, type Configuration } from "./config.ts";
+import { clipBytes, fitParts, RESULT_BYTES } from "./clip.ts";
 import { spawnChoice } from "./overrides.ts";
 import { probeCompletion } from "./probe.ts";
 import { runAcp } from "./acp.ts";
@@ -80,8 +81,7 @@ const abortNote = (outcome: string): string =>
         ? " (aborted by an error)"
         : "";
 
-// Process-local: depth of every child this process started, who spawned whom, revived ids.
-const depths = new Map<string, number>();
+// Process-local: who spawned whom, revived ids.
 const launched = new Map<string, string[]>();
 const superseded = new Map<string, string>();
 const MAX_REMEMBERED = 2048;
@@ -405,8 +405,6 @@ export async function delegate(
   const off = roled.filter((task) => disabled.has(task.role));
   if (off.length > 0)
     return `Role disabled in the subagents settings (disabledRoles): ${[...new Set(off.map((task) => task.role))].join(", ")}. Offered roles: ${usable.map((role) => role.roleId).join(", ")}. ${disclosure}`;
-  if ((depths.get(parentRunId) ?? 0) + 1 > config.maxDepth)
-    return `Delegation is nested ${plural(config.maxDepth, "level")} deep already (subagents maxDepth); do this work yourself. ${disclosure}`;
   for (const task of roled) {
     const widened = widening(
       offered.roles.find((role) => role.roleId === task.role),
@@ -482,7 +480,6 @@ export async function delegate(
   };
   const sections = Array.from({ length: tasks.length }, () => "");
   const begun: { index: number; id: string; waiting: boolean; detached: boolean }[] = [];
-  const level = (depths.get(parentRunId) ?? 0) + 1;
   const start = async (task: Task, role: RoleBinding, key: string, text: string) => {
     const snapshot = expectChildSnapshot(
       await host.effect(occurrenceId, {
@@ -506,7 +503,6 @@ export async function delegate(
       }),
     );
     const childId = snapshot.child.execution.runId;
-    remember(depths, childId, level);
     const siblings = launched.get(parentRunId) ?? [];
     siblings.push(childId);
     remember(launched, parentRunId, siblings);
@@ -598,7 +594,6 @@ export async function delegate(
       });
       if (probed.child !== child) {
         superseded.set(runId, probed.child.child.execution.runId);
-        remember(depths, probed.child.child.execution.runId, level);
         child = probed.child;
         outcome = child.outcome ?? child.lifecycle;
         answer = `[Untrusted child result]\n${child.result?.text ?? "No result"}`;
@@ -699,13 +694,15 @@ export async function delegate(
   await Promise.all(Array.from({ length: pool }, worker));
   await progress;
   const extra = tasks.some(holding) && !cancelled() ? await holdForSiblings() : "";
-  if (single) return `${sections[0] ?? ""}${extra}`;
+  if (single) return clipBytes(`${sections[0] ?? ""}${extra}`, RESULT_BYTES);
   const started = begun.filter((entry) => entry.waiting);
   const lead =
     started.length === 0
       ? ""
       : `Started ${started.length} ${started.every((entry) => entry.detached) ? "detached" : "background"} agent${started.length === 1 ? "" : "s"}: ${started.map((entry) => entry.id).join(", ")}. Results arrive on their own; do not poll. Carry on; agent-collect {"agents":[...],"wait":true} only when blocked.\n`;
-  return `${lead}Delegated ${tasks.length} tasks, up to ${pool} at once. ${disclosure}\n${sections.join("\n\n")}${extra}`;
+  const head = `${lead}Delegated ${tasks.length} tasks, up to ${pool} at once. ${disclosure}\n`;
+  const parts = extra === "" ? sections : [...sections, extra.trimStart()];
+  return `${head}${fitParts(parts, RESULT_BYTES - Buffer.byteLength(head))}`;
 }
 
 /** Applies or drops one isolated child's work; the host call is the only place files change. */
@@ -835,5 +832,5 @@ export async function collectAgents(
       }
     }),
   );
-  return parts.join("\n\n");
+  return fitParts(parts);
 }

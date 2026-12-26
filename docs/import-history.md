@@ -1,10 +1,10 @@
 # Import conversation history
 
 ```
-sypi import-history --state-directory <dir> <product> <session-file>
+sypi --import-history <product> <session-file>
 ```
 
-`<product>` is `claude-code`, `codex` or `opencode` (the products below). The command copies **one
+`<product>` is `claude-code`, `codex`, `omp`, `dsh` or `opencode` (the products below). Without `--state-directory` it uses SyPi's own. The command copies **one
 session** into a new namespace `import-<uuid>` under `<dir>/imported-history/` (owner-only,
 0700/0600) and prints a report. Choose the file yourself; SyPi does not scan your agent homes.
 Importing the same file again reports `Already imported` and creates nothing.
@@ -58,7 +58,7 @@ transcript: the branch ending at the last record, as stored text and tool cards.
 executed again; a tool call with no recorded result is shown as text saying so, never as a result.
 A new message in the copy continues from that stored text, not from the original provider state.
 The copy records no workspace folder, so it sits under "No folder" when sessions are grouped by
-worktree. OpenCode keeps its CLI-only import above. Importing the same file twice makes two copies.
+worktree. OpenCode is imported with `sypi --import-history` only. Importing the same file twice makes two copies.
 
 ## Grouping the library by worktree
 

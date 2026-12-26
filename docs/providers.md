@@ -361,7 +361,7 @@ client mirrors the wait:
   (`subscription.segment`), then `resuming…` once the reset time passed;
 - a banner above the composer says `{provider} account {account}: {window} limit reached. Resuming in {countdown}.`
   (`subscription.bannerText`, `subscription.banner`);
-- `/resume-subscription` resumes now and `/cancel-subscription` cancels the waiting requests.
+- `/resume-waiting` resumes now and `/stop-waiting` cancels the waiting requests.
 
 `subscription.countdownFormat` is `compact` (`1h 05m`), `clock` (`01:05:00`) or `long`
 (`1 hour 5 minutes`). When a rate limit states neither a reset time nor a Retry-After, the runtime

@@ -1,7 +1,7 @@
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, realpath, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { yaml as loadYaml } from "./yaml-lazy.ts";
+import { readFrontmatterFields } from "./frontmatter.ts";
 
 // Discovery limits are SyPi implementation policy; they are not Skills-format requirements.
 export const MAX_SKILL_ROOTS = 32;
@@ -10,7 +10,6 @@ export const MAX_SKILL_CANDIDATES = 4_096;
 export const MAX_SELECTED_SKILL_BYTES = 256 * 1024;
 const MAX_FRONTMATTER_BYTES = 16 * 1024;
 const MAX_TOTAL_FRONTMATTER_BYTES = 256 * 1024;
-const MAX_ALIAS_COUNT = 16;
 const SKILL_NAME = /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*$/u;
 
 interface SkillMetadata {
@@ -48,6 +47,8 @@ interface SkillMetadataDiagnostic {
   readonly rootIndex?: number;
   readonly skillId?: string;
   readonly reason: SkillMetadataDiagnosticReason;
+  /** What is wrong with the metadata, for the skill's author. */
+  readonly detail?: string;
 }
 
 interface DiscoverSkillMetadataInput {
@@ -304,65 +305,52 @@ function boundedText(value: unknown, maxCodePoints: number): value is string {
   );
 }
 
-function parseSkillMetadata(yaml: string, id: string): SkillMetadata | undefined {
-  try {
-    const document = loadYaml().parseDocument(yaml, {
-      version: "1.2",
-      schema: "core",
-      uniqueKeys: true,
-      strict: true,
-      logLevel: "warn",
-    });
-    // Errors and warnings include unresolved custom tags; neither is safe metadata.
-    if (document.errors.length > 0 || document.warnings.length > 0) return undefined;
+/** The metadata, or why the skill is refused, in words its author can act on. */
+function parseSkillMetadata(block: string, id: string): SkillMetadata | string {
+  const { fields: value, error } = readFrontmatterFields(block);
+  if (error !== undefined) return error;
+  const name = value.get("name");
+  const description = value.get("description");
+  if (!isSkillName(name) || name !== id) return `name must be "${id}", the folder's name`;
+  if (!boundedText(description, 1_024)) return "description must be 1 to 1024 characters";
 
-    const raw: unknown = document.toJS({ mapAsMap: true, maxAliasCount: MAX_ALIAS_COUNT });
-    if (document.errors.length > 0 || document.warnings.length > 0 || !(raw instanceof Map)) {
-      return undefined;
+  const licenseValue = value.get("license");
+  const compatibilityValue = value.get("compatibility");
+  const rawTools = value.get("allowed-tools");
+  const allowedToolsValue =
+    Array.isArray(rawTools) && rawTools.every((tool) => typeof tool === "string")
+      ? rawTools.join(", ")
+      : rawTools;
+  if (value.has("license") && typeof licenseValue !== "string") return "license must be text";
+  if (value.has("compatibility") && !boundedText(compatibilityValue, 500))
+    return "compatibility must be 1 to 500 characters";
+  if (value.has("allowed-tools") && typeof allowedToolsValue !== "string")
+    return "allowed-tools must be text or a list of names";
+  const license = typeof licenseValue === "string" ? licenseValue : undefined;
+  const compatibility = boundedText(compatibilityValue, 500) ? compatibilityValue : undefined;
+  const allowedTools = typeof allowedToolsValue === "string" ? allowedToolsValue : undefined;
+
+  let metadata: Readonly<Record<string, string>> | undefined;
+  if (value.has("metadata")) {
+    const rawMetadata = value.get("metadata");
+    if (!(rawMetadata instanceof Map)) return "metadata must map names to text";
+    const entries: [string, string][] = [];
+    for (const [key, item] of rawMetadata as Map<unknown, unknown>) {
+      if (typeof key !== "string" || typeof item !== "string")
+        return "metadata must map names to text";
+      entries.push([key, item]);
     }
-    const value = raw as Map<unknown, unknown>;
-
-    const name = value.get("name");
-    const description = value.get("description");
-    if (!isSkillName(name) || name !== id || !boundedText(description, 1_024)) return undefined;
-
-    const licenseValue = value.get("license");
-    const compatibilityValue = value.get("compatibility");
-    const allowedToolsValue = value.get("allowed-tools");
-    if (
-      (value.has("license") && typeof licenseValue !== "string") ||
-      (value.has("compatibility") && !boundedText(compatibilityValue, 500)) ||
-      (value.has("allowed-tools") && typeof allowedToolsValue !== "string")
-    ) {
-      return undefined;
-    }
-    const license = typeof licenseValue === "string" ? licenseValue : undefined;
-    const compatibility = boundedText(compatibilityValue, 500) ? compatibilityValue : undefined;
-    const allowedTools = typeof allowedToolsValue === "string" ? allowedToolsValue : undefined;
-
-    let metadata: Readonly<Record<string, string>> | undefined;
-    if (value.has("metadata")) {
-      const rawMetadata = value.get("metadata");
-      if (!(rawMetadata instanceof Map)) return undefined;
-      const entries: [string, string][] = [];
-      for (const [key, item] of rawMetadata as Map<unknown, unknown>) {
-        if (typeof key !== "string" || typeof item !== "string") return undefined;
-        entries.push([key, item]);
-      }
-      metadata = Object.fromEntries(entries);
-    }
-
-    return {
-      name,
-      description,
-      ...(license === undefined ? {} : { license }),
-      ...(compatibility === undefined ? {} : { compatibility }),
-      ...(metadata === undefined ? {} : { metadata }),
-      ...(allowedTools === undefined ? {} : { allowedTools }),
-    };
-  } catch {
-    return undefined;
+    metadata = Object.fromEntries(entries);
   }
+
+  return {
+    name,
+    description,
+    ...(license === undefined ? {} : { license }),
+    ...(compatibility === undefined ? {} : { compatibility }),
+    ...(metadata === undefined ? {} : { metadata }),
+    ...(allowedTools === undefined ? {} : { allowedTools }),
+  };
 }
 
 /** Returns only the body from one already-captured document, after validating its metadata. */
@@ -392,7 +380,7 @@ export function parseSkillInstructions(document: string, id: string): string | u
       if (Buffer.byteLength(document.slice(0, headerEnd), "utf8") > MAX_FRONTMATTER_BYTES) {
         return undefined;
       }
-      return parseSkillMetadata(document.slice(opening.next, cursor), id) === undefined
+      return typeof parseSkillMetadata(document.slice(opening.next, cursor), id) === "string"
         ? undefined
         : document.slice(headerEnd);
     }
@@ -479,7 +467,8 @@ async function discoverOne(
     }
 
     const metadata = parseSkillMetadata(header.yaml, id);
-    if (metadata === undefined) return { rootIndex, skillId: id, reason: "invalid-metadata" };
+    if (typeof metadata === "string")
+      return { rootIndex, skillId: id, reason: "invalid-metadata", detail: metadata };
     return {
       metadata,
       source: { rootDirectory: root.path, skillDirectory, skillFile: filePath },

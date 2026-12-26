@@ -54,6 +54,12 @@ const filterHint = text(
   "Filter hint",
   "Placeholder of the agents list filter box.",
 );
+const waitingFormat = text(
+  "waitingFormat",
+  "{running} running, {waiting} waiting",
+  "Waiting format",
+  "Line over the agent rows of a task card while tasks wait; {running} and {waiting} are replaced.",
+);
 const steerLabel = text("steerLabel", "Steer", "Steer label", "Label of the steering box.");
 const reviveLabel = text(
   "reviveLabel",
@@ -88,6 +94,7 @@ export const SUBAGENT_HUB_SETTINGS = [
   directSteer,
   directSteerLabel,
   filterHint,
+  waitingFormat,
   steerLabel,
   reviveLabel,
   steerHint,
@@ -103,6 +110,7 @@ export interface SubagentHubConfig {
   readonly directSteer: boolean;
   readonly directSteerLabel: string;
   readonly filterHint: string;
+  readonly waitingFormat: string;
   readonly steerLabel: string;
   readonly reviveLabel: string;
   readonly steerHint: string;
@@ -119,6 +127,7 @@ export function subagentHubConfig(get: ReadSetting): SubagentHubConfig {
     directSteer: get(directSteer),
     directSteerLabel: get(directSteerLabel),
     filterHint: get(filterHint),
+    waitingFormat: get(waitingFormat),
     steerLabel: get(steerLabel),
     reviveLabel: get(reviveLabel),
     steerHint: get(steerHint),

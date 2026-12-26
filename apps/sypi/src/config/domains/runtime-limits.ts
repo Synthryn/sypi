@@ -12,6 +12,7 @@ import { commandSafetyTuning } from "./command-safety.ts";
 import { networkProxyTuning } from "./network-proxy.ts";
 import { deniedPathsTuning } from "./denied-paths.ts";
 import { toolApprovalTuning } from "./tool-approval.ts";
+import { subagentsParallel } from "./subagents.ts";
 import {
   jobsAutoBackground,
   jobsAutoDeliver,
@@ -345,6 +346,7 @@ export function runtimeTuning(get: ReadSetting): Record<string, unknown> {
     commandEnvPass: names(get(commandEnvPass)),
     backgroundCommands: get(backgroundCommands),
     maxRunningJobs: get(maxRunningJobs),
+    childParallel: get(subagentsParallel),
     jobOutputBytes: get(jobOutputBytes),
     jobDeadlineMinutes: get(jobDeadlineMinutes),
     stopJobsWithRun: get(jobsStopWithRun),

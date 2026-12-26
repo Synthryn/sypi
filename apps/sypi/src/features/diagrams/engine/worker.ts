@@ -1,7 +1,7 @@
 import { parentPort } from "node:worker_threads";
 import { TooLarge } from "./flow-draw.ts";
 import { mermaidScene } from "./mermaid.ts";
-import { draw } from "./scene.ts";
+import { draw, fitFactor, MIN_SCALE, tooLarge } from "./scene.ts";
 import { SyntaxProblem } from "./source.ts";
 import type { Job, Reply } from "./pool.ts";
 
@@ -12,14 +12,17 @@ const send = port?.postMessage.bind(port);
 port?.on("message", (job: Job) => {
   let reply: Reply;
   try {
-    const picture = draw(
-      mermaidScene(job.type, job.source, job.look),
-      job.look,
-      job.scale,
+    const scene = mermaidScene(job.type, job.source, job.look);
+    const fit = fitFactor(
+      scene.width * job.scale,
+      scene.height * job.scale,
       job.maxWidth,
       job.maxHeight,
     );
-    reply = { png: picture.png };
+    reply =
+      fit < MIN_SCALE
+        ? { problem: `Mermaid ${job.type} diagram: ${tooLarge(fit)}` }
+        : { png: draw(scene, job.look, job.scale, job.maxWidth, job.maxHeight).png };
   } catch (error) {
     reply =
       error instanceof SyntaxProblem || error instanceof TooLarge

@@ -19,6 +19,15 @@ const askTimeoutSeconds = intSetting({
     "Seconds a question waits before it answers itself with the agent's recommended option. 0 waits until you answer. A question that names its own timeout keeps it.",
   ui: ui("Questions from the agent", "Default timeout (seconds)"),
 });
+const askMaxTimeoutSeconds = intSetting({
+  id: "ask.maxTimeoutSeconds",
+  default: 3600,
+  min: 0,
+  max: 3600,
+  description:
+    "Longest time limit a question of the agent may have, whoever set it; a longer one is lowered to this. 0 turns time limits off: every question waits until you answer.",
+  ui: ui("Questions from the agent", "Longest timeout (seconds)"),
+});
 const askUnattendedMinutes = intSetting({
   id: "ask.unattendedMinutes",
   default: 10,
@@ -170,6 +179,11 @@ const ASK_TEXT = textTable(
       "Countdown",
       "Shown while the question has a timeout; {time} is minutes and seconds left.",
     ],
+    countdownStopped: [
+      "No time limit now",
+      "Countdown stopped",
+      "Shown instead of the countdown once you started on a timed question.",
+    ],
     asksAgain: [
       "Asks again later if you don't answer",
       "Asks again note",
@@ -249,6 +263,7 @@ const ASK_TEXT = textTable(
 export const ASK_SETTINGS = [
   askEnabled,
   askTimeoutSeconds,
+  askMaxTimeoutSeconds,
   askUnattendedMinutes,
   askMaxRows,
   askMaxHeightPercent,
@@ -266,6 +281,7 @@ export const ASK_SETTINGS = [
 export interface AskConfig extends TextValues<typeof ASK_TEXT> {
   readonly enabled: boolean;
   readonly timeoutSeconds: number;
+  readonly maxTimeoutSeconds: number;
   readonly unattendedMinutes: number;
   readonly maxRows: number;
   readonly maxHeightPercent: number;
@@ -284,6 +300,7 @@ export function askConfig(get: ReadSetting): AskConfig {
     ...textValues(ASK_TEXT, get),
     enabled: get(askEnabled),
     timeoutSeconds: get(askTimeoutSeconds),
+    maxTimeoutSeconds: get(askMaxTimeoutSeconds),
     unattendedMinutes: get(askUnattendedMinutes),
     maxRows: get(askMaxRows),
     maxHeightPercent: get(askMaxHeightPercent),

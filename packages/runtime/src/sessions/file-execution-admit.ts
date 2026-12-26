@@ -4,6 +4,7 @@ import { createSkillFiles } from "../addresses/skill-files.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { loadConfiguredRuleFiles } from "../context/rule-files.ts";
 import { environmentLine } from "../context/system-sections.ts";
+import { skillList } from "../skills/skill-list.ts";
 import { workspaceTree } from "../context/workspace-tree.ts";
 import { contextSettings } from "../profiles/context-settings.ts";
 import { randomUUID } from "node:crypto";
@@ -23,6 +24,7 @@ import {
 } from "./file-execution-skills.ts";
 import {
   captureSelection,
+  switchedOffSkills,
   configRevision,
   type FileExecutionContext,
   type FrozenFileSelection,
@@ -151,6 +153,7 @@ export function executeAdmission(
               selectedSkillIds: selection.selectedSkillIds,
               policy: ctx.policy,
               owner: ctx.owner,
+              requireAll: ctx.selectedSkillIds !== undefined,
             });
       const skillInstructions: RuntimeSkillInstructions = Object.freeze({
         ...capturedSkills,
@@ -170,6 +173,17 @@ export function executeAdmission(
           : await workspaceTree(workspaceRoot, contextValues.workspaceTree);
       const environment =
         contextValues.environmentLine === "on" ? await environmentLine(workspaceRoot) : "";
+      let skills = "";
+      // An empty launch selection (`ctx.selectedSkillIds`) switches skills off altogether.
+      if (contextValues.skillList === "on" && ctx.selectedSkillIds?.length !== 0) {
+        const off = switchedOffSkills(ctx, admission);
+        skills = await skillList({
+          workspaceRoot,
+          grants: (frozen?.policy ?? ctx.policy).grants,
+          omit: (id) => off(id) || selection.selectedSkillIds.includes(id),
+        });
+      }
+      const environmentSection = [skills, environment].filter(Boolean).join("\n\n");
       const skillSources =
         skillInstructions.status === "ready"
           ? skillInstructions.skills.map((skill) => ({
@@ -273,7 +287,7 @@ export function executeAdmission(
         skillInstructions,
         ruleFiles,
         ...(layout === "" ? {} : { workspaceTree: layout }),
-        ...(environment === "" ? {} : { environment }),
+        ...(environmentSection === "" ? {} : { environment: environmentSection }),
         ...(addressRun && addressServices?.runtime
           ? {
               addressInstructions: addressServices.runtime.instructions(addressRun),

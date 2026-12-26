@@ -6,6 +6,11 @@ export const profileEditorPruneLabels = labelSettings("profileEditor", "Profile 
     "Tell the model the date and folder",
     "Label of whether the instructions carry a line with the date, working folder, platform and git branch.",
   ],
+  rowSkillList: [
+    "Skill list row",
+    "Tell the model which skills exist",
+    "Label of whether the instructions name the workspace skills, so the model can read one itself.",
+  ],
   rowAutoPrune: [
     "Auto-prune row",
     "Drop old tool results (off, on)",

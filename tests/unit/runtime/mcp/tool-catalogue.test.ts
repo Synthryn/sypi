@@ -174,13 +174,11 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
   let disabledFactoryCalls = 0;
   const catalogueEvents: (readonly CurrentMcpCatalogueEntry<"tools">[] | undefined)[] = [];
   const invalidated = deferred<void>();
-  let invalidatedAgain: Deferred<void> | undefined;
   const catalogue = new CurrentMcpCatalogue("tools", {
     onChange: (tools) => {
       catalogueEvents.push(tools);
       if (tools === undefined) {
         invalidated.resolve();
-        invalidatedAgain?.resolve();
       }
     },
   });
@@ -284,16 +282,14 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
     ),
   ).toHaveLength(1);
 
+  const secondListWait = transportA.waitForSent(requested("tools/list"), transportA.sent.length);
   transportA.push(
     encodeRpcResponse(firstList.id, { result: { tools: [tool("stale", "first-page")] } }),
   );
-  await expect(enablingA).rejects.toThrow("tool list changed during refresh");
-  expect(catalogue.entries).toBeUndefined();
-
-  const secondListWait = transportA.waitForSent(requested("tools/list"), transportA.sent.length);
-  const refreshingA = catalogue.refresh();
+  // The overtaken listing is thrown away and read again.
   const secondList = await secondListWait;
-  if (secondList.kind !== "request") throw new Error("explicit tools/list request missing");
+  if (secondList.kind !== "request") throw new Error("retried tools/list request missing");
+  expect(catalogue.entries).toBeUndefined();
   const thirdListWait = transportA.waitForSent(requested("tools/list"), transportA.sent.length);
   transportA.push(
     encodeRpcResponse(secondList.id, {
@@ -306,7 +302,7 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
   transportA.push(
     encodeRpcResponse(thirdList.id, { result: { tools: [tool("archive", "second-page")] } }),
   );
-  const refreshedA = await refreshingA;
+  const refreshedA = await enablingA;
   expect(refreshedA).toHaveLength(2);
   expect(refreshedA[0]?.provenance).toMatchObject({
     source: sourceA,
@@ -351,7 +347,6 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
     ),
   );
 
-  invalidatedAgain = deferred<void>();
   const lateListWait = transportA.waitForSent(requested("tools/list"), transportA.sent.length);
   const lateRefresh = catalogue.refresh();
   const lateRefreshOutcome = lateRefresh.then(
@@ -361,8 +356,13 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
   const lateList = await lateListWait;
   if (lateList.kind !== "request") throw new Error("held tools/list request missing");
   transportA.push(encodeRpcNotification("notifications/tools/list_changed"));
-  await invalidatedAgain.promise;
-  expect(catalogue.entries).toBeUndefined();
+  const latePong = transportA.waitForSent(
+    (message) => message.kind === "response" && message.id === "late-ping",
+  );
+  transportA.push(encodeRpcRequest("ping", "late-ping"));
+  await latePong;
+  // The old list stays until the new one is in.
+  expect(catalogue.entries).toBe(refreshedA);
   expect(
     transportA.sent.filter(
       (message) => message.kind === "request" && message.method === "tools/list",
@@ -513,10 +513,7 @@ it("current MCP tool catalogue fences disabled and changed sources", async () =>
   setImmediate(() => {
     eventLoopYielded = true;
   });
-  const logFrame = encodeRpcNotification("notifications/message", {
-    level: "info",
-    data: "discarded",
-  });
+  const logFrame = encodeRpcNotification("notifications/unsolicited", { data: "discarded" });
   for (let frame = 0; frame < 300; frame++) floodTransport.push(logFrame);
   await expect(floodEnable).rejects.toThrow("frame limit");
   expect(eventLoopYielded).toBe(true);

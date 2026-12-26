@@ -59,7 +59,9 @@ export interface SelectedMcpTool {
     readonly members: readonly SelectedMcpTool[];
     readonly authorizeList: NonNullable<SelectedMcpTool["authorizeInvocation"]>;
   };
-  readonly catalogue: Pick<CurrentMcpCatalogue<"tools">, "entries" | "invokeTool">;
+  readonly catalogue: Pick<CurrentMcpCatalogue<"tools">, "entries" | "invokeTool"> & {
+    readonly stale?: boolean;
+  };
   readonly entry: CurrentMcpCatalogueEntry<"tools">;
   readonly execution: AdmittedSubmission["execution"];
   /** The stdio server's own env values; its results never carry them. */

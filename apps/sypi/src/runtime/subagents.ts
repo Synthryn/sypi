@@ -22,6 +22,8 @@ export interface SubagentView {
   readonly id: string;
   /** The role's label. */
   readonly name: string;
+  /** The first line of the task it was given. */
+  readonly task?: string;
   /** The model that serves it: the one that actually ran once known, else the role's own. */
   readonly model: string;
   readonly state: SubagentState;
@@ -162,6 +164,7 @@ export function agentsFromQueue(
     return {
       id,
       name: child.roleLabel,
+      ...(child.task === undefined ? {} : { task: child.task }),
       parentId: child.parent.execution.runId,
       model: child.served?.model ?? child.model ?? "",
       state,

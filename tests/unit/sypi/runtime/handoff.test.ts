@@ -35,7 +35,10 @@ describe("handing a session off against a real runtime", () => {
     expect(held.session.sessionId).toBe(started.sessionId);
     expect(textsOf(held.client, started.sessionId)).toEqual([]);
 
-    expect(await control.send("Summary: ship it")).toEqual({ ok: true });
+    expect(await control.send("Summary: ship it")).toEqual({
+      ok: true,
+      submissionId: expect.any(String),
+    });
     await eventually(() => expect(textsOf(held.client, started.sessionId)).toContain("answer 3"));
     const seeded = held.requests.at(-1) ?? "";
     expect(seeded).toContain("Summary: ship it");
@@ -75,7 +78,10 @@ describe("handing a session off against a real runtime", () => {
     if (first === undefined) throw new Error("no session opened");
     await ask(held, first, "one", "answer 1");
     const release = held.hold();
-    expect(await held.session.control.send("slow one")).toEqual({ ok: true });
+    expect(await held.session.control.send("slow one")).toEqual({
+      ok: true,
+      submissionId: expect.any(String),
+    });
     await eventually(() => expect(held.requests).toHaveLength(2));
     const before = (await held.session.control.library?.list())?.length;
     await eventually(async () => {

@@ -46,7 +46,10 @@ describe("switching the served session against a real runtime", () => {
     const fresh = await held.session.control.newSession?.();
     if (fresh === undefined || !fresh.ok) throw new Error(JSON.stringify(fresh));
     const release = held.hold();
-    expect(await held.session.control.send("slow one")).toEqual({ ok: true });
+    expect(await held.session.control.send("slow one")).toEqual({
+      ok: true,
+      submissionId: expect.any(String),
+    });
     await eventually(() => expect(held.requests).toHaveLength(2));
     await eventually(async () => {
       const refused = await held.session.control.library?.resume?.({ id: first, title: null });

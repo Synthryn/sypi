@@ -205,6 +205,16 @@ const DIAGRAMS_TEXT = textTable(
       "Button under a diagram that shows its code.",
     ],
     diagramLabel: ["show diagram", "Show diagram button", "Button that goes back to the picture."],
+    openLarger: [
+      "open larger",
+      "Open larger button",
+      "Button that opens a drawn diagram in the system image viewer.",
+    ],
+    cellRoute: [
+      "this terminal view cannot show pictures",
+      "No pictures note",
+      "Why a diagram stays code on a terminal without graphics.",
+    ],
     drawing: ["drawing the diagram...", "Drawing note", "Shown while a diagram is being drawn."],
     notDrawn: [
       "not drawn: {why}",
