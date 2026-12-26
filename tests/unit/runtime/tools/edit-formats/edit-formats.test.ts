@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyEdit,
+  editToolDescription,
   clearRunEditFormat,
   modelFileView,
   runFileView,
@@ -234,5 +235,32 @@ describe("quoting a line in a refusal", () => {
     const reason = refused(format, SOURCE, `bogus ${"x".repeat(38)} ${token}`);
     expect(reason).toContain("bogus");
     expect(reason).not.toContain("sk-");
+  });
+});
+
+// The example in a format's description, so what the model copies is something the parser takes.
+const example = (format: "replace" | "patch") =>
+  (editToolDescription(format) ?? "").split("Example `replacement`:\n")[1] ?? "";
+
+describe("what the model is told", () => {
+  const file = "function total() {\n  return 1;\n}\n";
+  const changed = "function total() {\n  return 2;\n}\n";
+  it.each(["replace", "patch"] as const)("gives a %s example that applies as written", (format) => {
+    expect(applied(format, file, example(format))).toBe(changed);
+  });
+
+  it("gives hashline and patchset examples in the shape their parsers take", () => {
+    expect(editToolDescription("hashline")).toContain("\nreplace 12#abc\n+");
+    expect(editToolDescription("patchset")).toContain("\n*** Begin Patch\n*** Update File: ");
+  });
+
+  it("forgives blanks after a marker without choosing between two places", () => {
+    const spaced = "<<<<<<< SEARCH \nalpha\n======= \nomega\n>>>>>>> REPLACE";
+    expect(applied("replace", SOURCE, spaced)).toBe("omega\nbeta\ngamma\ndelta\n");
+    refused("replace", "alpha\nalpha\n", spaced);
+  });
+
+  it("tells a model that sent only the new lines what a block looks like", () => {
+    expect(refused("replace", file, "  return 2;\n")).toContain("`<<<<<<< SEARCH`");
   });
 });

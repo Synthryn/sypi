@@ -2019,7 +2019,8 @@ function assertRequests(format: Format, requests: readonly CapturedRequest[]): v
       { name: "read", description: "Read only the permitted project file." },
       {
         name: "edit",
-        description: "Replace an authorized text file after user approval and revision checking.",
+        description:
+          "Replace an authorized text file after user approval and revision checking. `replacement` is the complete new file: whatever it leaves out is removed, so never send only the changed lines.",
       },
       ...(format === "responses"
         ? [
@@ -7532,7 +7533,7 @@ it("profile switches preserve admitted work and approval targets", async () => {
   };
   const provider = createProvider("responses", selectedFetcher, {
     read: "Read only the permitted project file.",
-    edit: "Replace an authorized text file after user approval and revision checking.",
+    edit: "Replace an authorized text file after user approval and revision checking. `replacement` is the complete new file: whatever it leaves out is removed, so never send only the changed lines.",
   });
   const providerB = createProvider("messages", selectedFetcher, {});
   let application: PrivateRuntimeApplication | undefined;

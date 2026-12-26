@@ -316,7 +316,8 @@ const READ_SKILL_RESOURCE_TOOL = {
 
 const EDIT_TOOL = {
   name: "edit",
-  description: "Replace an authorized text file after user approval and revision checking.",
+  description:
+    "Replace an authorized text file after user approval and revision checking. `replacement` is the complete new file: whatever it leaves out is removed, so never send only the changed lines.",
   parameters: {
     type: "object",
     properties: {
