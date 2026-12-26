@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isAllowed, isRead, matches, parse, tokenize } from "../src/command.ts";
-import { configuration } from "../src/config.ts";
+import { configuration, isProduction } from "../src/config.ts";
 
 const config = configuration({});
 const read = (line: string, settings: Record<string, unknown> = {}) =>
@@ -114,4 +114,43 @@ describe("what only reads", () => {
     expect(isAllowed(configuration({ allowCommands: ["aws ec2 start-*"] }), line)).toBe(true);
     expect(isAllowed(configuration({ allowCommands: ["aws ec2 stop-*"] }), line)).toBe(false);
   });
+});
+
+describe("abbreviated flags", () => {
+  it.each([
+    "aws ec2 describe-instances --prof prod",
+    "aws ec2 describe-instances --reg=eu-west-1",
+    "aws ec2 describe-instances --endpoint http://x",
+    "aws ec2 describe-instances --p x",
+    "az vm list --sub other",
+    "az vm list --subscript=other",
+    "az vm list -sother",
+  ])("refuses %s", (line) => {
+    expect(() => parse(line)).toThrow("is not accepted");
+  });
+
+  it.each([
+    "aws ec2 describe-instances --page-size 5",
+    "aws ec2 describe-instances --region-names x",
+    "az vm list --show-details",
+  ])("accepts %s", (line) => {
+    expect(() => parse(line)).not.toThrow();
+  });
+});
+
+describe("the default production pattern", () => {
+  it.each([
+    "acmeprod",
+    "myproduction",
+    "proddb",
+    "prodeu",
+    "acme-prd",
+    "acme-live",
+    "delivery",
+    "product-dev",
+    "reproduce",
+  ])("matches %s", (name) => expect(isProduction(config, name)).toBe(true));
+  it.each(["dev-proj", "staging", "sandbox"])("leaves %s alone", (name) =>
+    expect(isProduction(config, name)).toBe(false),
+  );
 });

@@ -167,8 +167,8 @@ function refuseSecretsAndFiles(provider: Provider, args: readonly string[]) {
     if (
       /fileb?:\/\/|(^|=)@/iu.test(token) ||
       /-files?$/u.test(flag) ||
-      flag === "--body" ||
-      (provider === "az" && (flag === "--file" || flag === "-f"))
+      (flag.length > 2 && "--body".startsWith(flag)) ||
+      (provider === "az" && (flag === "-f" || (flag.length > 2 && "--file".startsWith(flag))))
     )
       throw new CloudError(
         `${flag || "An argument"} reads or writes a local file: pass the value itself.`,
@@ -184,6 +184,18 @@ function refuseSecretsAndFiles(provider: Provider, args: readonly string[]) {
 }
 
 const quoted = (token: string) => (/^[\w./:@=+,%-]+$/u.test(token) ? token : JSON.stringify(token));
+
+/**
+ * A refused flag, or (aws and az accept abbreviations) any start of one, including an ambiguous one.
+ * gcloud accepts none. az also takes a short flag's value attached (`-sNAME`).
+ */
+const refused = (provider: Provider, name: string) =>
+  REFUSED[provider].includes(name) ||
+  (provider !== "gcloud" &&
+    name.length > 2 &&
+    name.startsWith("--") &&
+    REFUSED[provider].some((flag) => flag.startsWith(name))) ||
+  (provider === "az" && name.startsWith("-s"));
 
 /** Parses `aws ec2 describe-instances --output json`; refuses what could not run as written. */
 export function parse(line: unknown): Command {
@@ -203,7 +215,7 @@ export function parse(line: unknown): Command {
     );
   for (const token of args) {
     const name = token.split("=")[0] ?? "";
-    if (REFUSED[provider].includes(name))
+    if (refused(provider, name))
       throw new CloudError(
         `${name} is not accepted: use the account and region parameters of the call (they honour the settings' pins).`,
       );
