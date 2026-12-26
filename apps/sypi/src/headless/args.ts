@@ -39,6 +39,21 @@ export interface HeadlessOptions {
   readonly runtime: Arguments;
 }
 
+const APPROVAL_NAMES = new Set(["read", "edit", "create", "replace", "write", "file", "command"]);
+
+/** What to say about `--allow` names that are no approval of SyPi's own; such a name can still be an MCP server's tool. */
+export const unknownAllowed = (allow: readonly string[]): string[] =>
+  allow
+    .filter((name) => !APPROVAL_NAMES.has(name) && !name.includes(":"))
+    .map(
+      (name) =>
+        `--allow ${name}: not an approval SyPi knows (read, edit, create, replace, write, command, or "<plugin>: <tool>"); it answers only an MCP tool of that name`,
+    );
+
+/** Whether `--allow` answers this approval; a new file is approved as `create`, which people call writing. */
+export const allows = (allow: readonly string[], tool: string): boolean =>
+  allow.includes(tool) || (tool === "create" && allow.includes("write"));
+
 const LIMIT_FLAGS = ["--max-time", "--max-cost", "--warn-cost"];
 
 /** The flags beside the headless ones that mean something without the UI. */

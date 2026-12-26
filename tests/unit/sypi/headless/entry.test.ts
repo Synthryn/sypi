@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { recordRuntimeWorkspace } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import { findRuntimeEntry } from "../../../../apps/sypi/src/runtime/attach.ts";
-import { start as startRuntime } from "./harness.ts";
+import { asksToRun, sse, start as startRuntime } from "./harness.ts";
 
 const MAIN = fileURLToPath(new URL("../../../../apps/sypi/src/main.ts", import.meta.url));
 const children: ChildProcess[] = [];
@@ -13,8 +13,8 @@ afterEach(async () => {
   for (const child of children.splice(0)) child.kill("SIGKILL");
 });
 
-async function start() {
-  const runtime = await startRuntime();
+async function start(options: Parameters<typeof startRuntime>[0] = {}) {
+  const runtime = await startRuntime(options);
   // A checkout with a built runtime replaces one that records another build: record this one.
   const argv1 = process.argv[1];
   try {
@@ -97,5 +97,60 @@ describe("the CLI entry", () => {
     run.child.stdin.end(`${JSON.stringify({ type: "prompt", text: "hello" })}\n`);
     expect((await run.ended)[0]).toBe(0);
     expect(run.seen.out).toContain('"text":"answer 1"');
+  }, 30_000);
+});
+
+describe("a --json run that is not ok", () => {
+  /** The exit status and the parsed result of one print run with nothing more on stdin. */
+  async function result(options: Parameters<typeof start>[0], args: string[] = []) {
+    const runtime = await start(options);
+    const run = sypi(runtime, ["--print", "please run it", "--json", ...args]);
+    run.child.stdin.end();
+    const [status] = await run.ended;
+    const json = JSON.parse(run.seen.out) as { code: string | null; text: string; error: string };
+    return { status, json, err: run.seen.err };
+  }
+
+  it("names a rejected key, exits 3 and keeps the provider's error out of the answer", async () => {
+    const { status, json } = await result({
+      fetcher: () => Promise.resolve(new Response("bad key", { status: 401 })),
+    });
+    expect([status, json.code, json.text]).toEqual([3, "auth", ""]);
+  }, 30_000);
+
+  it("names an approval and exits 4, with the plugin-style hint left runnable", async () => {
+    const { status, json } = await result({
+      command: ["/usr/bin/touch"],
+      fetcher: () => Promise.resolve(asksToRun(["/usr/bin/touch", "made"])),
+    });
+    expect([status, json.code]).toEqual([4, "approval"]);
+    expect(json.error).toContain("--allow command");
+  }, 30_000);
+
+  it("names a time limit and exits 5", async () => {
+    const hung = await start();
+    const run = sypi(hung, ["--print", "hang forever", "--json", "--max-time", "1"]);
+    run.child.stdin.end();
+    expect((await run.ended)[0]).toBe(5);
+    expect(JSON.parse(run.seen.out)).toMatchObject({ ok: false, code: "max_time" });
+  }, 60_000);
+
+  it("warns about an --allow name no approval has", async () => {
+    const { status, err } = await result(
+      { fetcher: () => Promise.resolve(sse({ content: "fine" }, "stop")) },
+      ["--allow", "comand"],
+    );
+    expect(status).toBe(0);
+    expect(err).toContain("--allow comand: not an approval SyPi knows");
+  }, 30_000);
+
+  it("says it is waiting when stdin stays open beside prompt words", async () => {
+    const runtime = await start();
+    const run = sypi(runtime, ["--print", "hello"]);
+    await vi.waitFor(() => expect(run.seen.err).toContain("waiting for stdin"), {
+      timeout: 15_000,
+    });
+    run.child.stdin.end();
+    expect((await run.ended)[0]).toBe(0);
   }, 30_000);
 });

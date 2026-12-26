@@ -12,7 +12,7 @@ import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { connectRuntimeFor, stateDirectoryFor } from "../runtime/open.ts";
 import { runtimeArguments, type Arguments } from "../runtime/launch-args.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
-import { parseHeadless, type HeadlessOptions } from "./args.ts";
+import { parseHeadless, unknownAllowed, type HeadlessOptions } from "./args.ts";
 import type { HostToolsGate } from "./host-tools.ts";
 import { runNdjson } from "./ndjson.ts";
 import { runPrint } from "./print.ts";
@@ -112,10 +112,26 @@ export async function runHeadless(
     io.stderr(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
     return 2;
   }
+  for (const warning of unknownAllowed(options.allow)) io.stderr(`sypi: warning: ${warning}\n`);
   let prompt = options.prompt;
   if (options.mode === "print") {
     // A terminal has nothing piped; reading it would wait for the person to type.
-    const piped = io.stdin.isTTY === true ? "" : await readAll(io.stdin);
+    let piped = "";
+    if (io.stdin.isTTY !== true) {
+      // A pipe nobody writes to or closes would hang without a word.
+      const notice =
+        prompt === ""
+          ? undefined
+          : setTimeout(
+              () => io.stderr("sypi: waiting for stdin to end (close it, or add </dev/null)\n"),
+              1000,
+            );
+      try {
+        piped = await readAll(io.stdin);
+      } finally {
+        clearTimeout(notice);
+      }
+    }
     prompt = [prompt, piped].filter((part) => part.trim() !== "").join("\n\n");
     if (prompt === "") {
       io.stderr(`sypi: no prompt: give it as words (sypi --print fix the test) or pipe it in\n`);

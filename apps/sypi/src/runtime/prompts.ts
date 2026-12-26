@@ -83,7 +83,8 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
       if (peer.sessionDestination()?.status === "unavailable") {
         return {
           ok: false,
-          reason: "no model is selected for this session; choose one with /model",
+          reason:
+            "no model is selected for this session; choose one with /model, or --model for a headless run",
         };
       }
       // The bubble paints on the frame of the key press, not after the runtime's round trip; a

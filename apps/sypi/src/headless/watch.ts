@@ -123,6 +123,8 @@ export function watchRun(
     for (const message of replies) {
       // The same pairing `spentReply` makes: the turn's round row, whose text ends the spent reply.
       const turn = /^segment-(.+)-\d+$/u.exec(message.id)?.[1];
+      // A failed reply's text is SyPi's explanation, which `done` carries as the error.
+      if (message.failure !== undefined) continue;
       for (const blockId of message.blockIds) {
         const block = entities.blocks[blockId];
         if (block === undefined) continue;

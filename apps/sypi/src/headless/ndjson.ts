@@ -1,7 +1,7 @@
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import type { ApprovalChoice } from "../runtime/control.ts";
 import type { ClientStore } from "../state/client-store.ts";
-import type { HeadlessOptions } from "./args.ts";
+import { allows, type HeadlessOptions } from "./args.ts";
 import { createHostTools, type HostToolsGate } from "./host-tools.ts";
 import { createGuard } from "./limits.ts";
 import { createMcpConsent } from "./mcp-consent.ts";
@@ -125,7 +125,7 @@ export async function runNdjson(
         // A critical command always goes to a person: the caller answers it, --allow or not.
         if (
           event.type === "approval_request" &&
-          options.allow.includes(event.tool) &&
+          allows(options.allow, event.tool) &&
           event.critical === undefined
         ) {
           approveUpFront(event.approvalId);
@@ -144,7 +144,7 @@ export async function runNdjson(
 
   const hostTools = createHostTools(control, session.hostToolsEnabled === true, send);
   const mcp = createMcpConsent(control, (runId) => watch?.owns(runId) === true, {
-    allowed: (tool) => options.allow.includes(tool),
+    allowed: (tool) => allows(options.allow, tool),
     send,
     closed: () => closed,
     failed: (message) => {
