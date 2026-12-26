@@ -220,9 +220,10 @@ describe("titles", () => {
     expect(titleText(words, waiting)).toBe("Fix login · needs you");
   });
 
-  function mount(id: string, values: Values = {}) {
+  function mount(id: string, values: Values = {}, given: Record<string, string> = {}) {
     const replies: Record<string, string> = {
       "display-message": "orig-title\n",
+      ...given,
       "block-inspect": '{"block":{"label":"shell","window_id":"window:1"}}',
     };
     const f = fakes([id]);
@@ -280,10 +281,34 @@ describe("titles", () => {
     );
   });
 
-  it("the tab target renames the tab", async () => {
-    const { ran, stop } = mount("zellij", { multiplexers: { titleTarget: "tab" } });
-    await eventually(() => expect(ran).toEqual(["zellij|action|rename-tab|ready"]));
+  const TAB = { multiplexers: { titleTarget: "tab" } };
+  it("zellij renames the tab SyPi runs in, not the focused one, and names it back", async () => {
+    const panes = [
+      { id: 7, is_plugin: true, tab_id: 1, tab_name: "bar" },
+      { id: 2, is_plugin: false, tab_id: 1, tab_name: "other" },
+      { id: 7, is_plugin: false, tab_id: 4, tab_name: "my work" },
+    ];
+    const { ran, stop } = mount("zellij", TAB, { "action-list-panes": JSON.stringify(panes) });
+    await eventually(() => expect(ran.at(-1)).toBe("zellij|action|rename-tab|--tab-id|4|ready"));
     stop();
+    await eventually(() => expect(ran.at(-1)).toBe("zellij|action|rename-tab|--tab-id|4|my work"));
+  });
+
+  it("a zellij that cannot list panes renames the current tab and undoes it", async () => {
+    const { ran, stop } = mount("zellij", TAB);
+    await eventually(() => expect(ran.at(-1)).toBe("zellij|action|rename-tab|ready"));
+    stop();
+    await eventually(() => expect(ran.at(-1)).toBe("zellij|action|undo-rename-tab"));
+  });
+
+  it.each([
+    ["a name the user chose", "0 build #1\n", "rename-window|-t|%3|--|build ##1"],
+    ["tmux's automatic name", "1 zsh\n", "set-option|-w|-t|%3|automatic-rename|on"],
+  ])("puts back %s on the tmux window", async (_what, reply, last) => {
+    const { ran, stop } = mount("tmux", TAB, { "display-message": reply });
+    await eventually(() => expect(ran.at(-1)).toBe("tmux|rename-window|-t|%3|--|ready"));
+    stop();
+    await eventually(() => expect(ran.at(-1)).toBe(`tmux|${last}`));
   });
 
   it("rex remembers the block's label and restores it", async () => {
