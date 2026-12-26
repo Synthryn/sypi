@@ -40,7 +40,7 @@ export function callLines(ui: ReceiptsConfig, receipt: Receipt, index: number): 
     : "";
   const partial = priced.length < receipt.calls.length ? ` · ${ui.spendPartial}` : "";
   lines.push(
-    `${fill(ui.spendTotal, { value: priced.length === 0 ? ui.unknown : String(total) })}${partial}${partial}${estimate}`,
+    `${fill(ui.spendTotal, { value: priced.length === 0 ? ui.unknown : String(total) })}${partial}${estimate}`,
   );
   return lines;
 }

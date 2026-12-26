@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { callLines } from "../../../../apps/sypi/src/features/usage/saved-text.ts";
+import { testConfig } from "../../../../apps/sypi/src/testing/settings.ts";
 import {
   parseReportedUsage,
   reportedUsage,
@@ -118,4 +120,28 @@ it("keeps OpenAI cache writes on both of its APIs", () => {
 
 it("counts a context block with the runtime's bytes-per-token rule", () => {
   expect(tokensOfText("abcdef")).toBe(estimateRequestTokensFromBytes(6).tokens);
+});
+
+const pricedCall = (costUsd: number | null) => ({
+  effectId: "e",
+  provider: "p",
+  request: 1,
+  outcome: null,
+  status: "available" as const,
+  sequence: "1",
+  costUsd,
+  costEstimated: costUsd !== null,
+  finishedAt: null,
+  startedAt: null,
+  firstTokenAt: null,
+  counts: [],
+  reviewer: undefined,
+});
+
+it("says once that the request spend is partial, and that it holds an estimate", () => {
+  const ui = testConfig().receipts;
+  const lines = callLines(ui, { status: "available", calls: [pricedCall(1), pricedCall(null)] }, 0);
+  const total = lines.at(-1) ?? "";
+  expect(total.split(ui.spendPartial)).toHaveLength(2);
+  expect(total).toContain(ui.spendIncludesEstimate);
 });
