@@ -122,6 +122,20 @@ describe("send", () => {
 });
 
 describe("stop", () => {
+  it("keeps an Esc pressed between Enter and the first event, and stops the run when it starts", async () => {
+    const { client, control, run, push } = setup();
+    const gate = deferred();
+    control.send = () => gate.promise;
+    client.setDraft(SESSION, "wrong prompt");
+    const sending = run.handlers["session.send"]();
+    expect(await run.handlers["run.stop"]()).toEqual({ ok: true });
+    expect(control.stops).toBe(0);
+    gate.settle({ ok: true });
+    await sending;
+    startRun(push);
+    await vi.waitFor(() => expect(control.stops).toBe(1));
+  });
+
   it("shows stopping after the request and stopped only once the runtime reports the cancellation", async () => {
     const { control, run, push } = setup();
     startRun(push);
@@ -133,6 +147,18 @@ describe("stop", () => {
     expect(control.stops).toBe(1);
     finish(push, "cancelled");
     expect(run.view().phase).toBe("stopped");
+  });
+
+  it("lets Esc ask again once a stop has gone unanswered for two seconds", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+    const { control, run, push } = setup();
+    startRun(push);
+    await run.handlers["run.stop"]();
+    clock.mockReturnValue(2000);
+    const again = await run.handlers["run.stop"]();
+    clock.mockRestore();
+    expect(again).toEqual({ ok: false, reason: "The reply has not stopped yet" });
+    expect(control.stops).toBe(2);
   });
 
   it("does not claim a stop when the run finished by itself first", async () => {

@@ -213,7 +213,7 @@ async function postJson(
   try {
     const response = await deps.fetch(url, {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       headers,
       body: JSON.stringify(body),
       signal: deps.signal ? AbortSignal.any([deps.signal, timeout]) : timeout,

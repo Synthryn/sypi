@@ -74,7 +74,7 @@ export class AccountResets {
       try {
         response = await this.fetcher(wire.url, {
           method: wire.method ?? "GET",
-          redirect: "error",
+          redirect: "manual",
           headers: wire.headers,
           ...(wire.body === undefined ? {} : { body: wire.body }),
           signal: signal ? AbortSignal.any([signal, timeout]) : timeout,

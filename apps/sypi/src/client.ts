@@ -227,7 +227,7 @@ async function main(): Promise<void> {
         activeSessionId: client.get().activeSessionId,
         overlayOpen: approvals.approvals.menuOpen.current,
         approvalPending: selectApprovalQueue(client.get()).current !== undefined,
-        running: !["idle", "stopped"].includes(runControl.run.view().phase),
+        running: runControl.run.busy(),
       }),
       (id) => configStore.get().actions.commands[id]?.title,
     );

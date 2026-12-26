@@ -47,7 +47,7 @@ async function embed(
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ model, input }),
       // A redirect could leave the address that was checked.
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {

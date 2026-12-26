@@ -35,6 +35,9 @@ const CONFIRM_MS = 3000;
 /** How long an interrupting send waits for the stopped run to end before it is queued instead. */
 const STOP_WAIT_MS = 5000;
 
+/** How long a stop may stay unanswered before the stop key asks the runtime again. */
+const STOP_AGAIN_MS = 2000;
+
 const IDLE: RunView = {
   phase: "idle",
   runId: undefined,
@@ -77,6 +80,8 @@ export function selectRunView(state: ClientState, ui: RunUi): RunView {
 export interface RunControl {
   readonly ui: Store<RunUi>;
   view(): RunView;
+  /** A run is live, or a message is on its way to one: Esc applies. */
+  busy(): boolean;
   /** `session.send` and `run.stop`: the actions the composer, the keymap and the palette run. */
   readonly handlers: Readonly<Record<"session.send" | "run.stop", ActionHandler>>;
 }
@@ -96,10 +101,16 @@ export function createRunControl(deps: {
   let confirmTimer: ReturnType<typeof setTimeout> | undefined;
   const view = (): RunView => selectRunView(client.get(), ui.get());
   let sending = false;
+  // Esc pressed between Enter and the first event of the run: the stop waits for the run to show up.
+  let earlyStops = 0;
+  let awaitingRun = false;
+  let stopAskedAt = 0;
 
   async function send(text: string, sessionId: string): Promise<ReturnType<ActionHandler>> {
     if (sending) return { ok: false, reason: "the previous message is still being sent" };
     sending = true;
+    earlyStops = 0;
+    const before = view().runId;
     const sentDraft = client.get().ui[sessionId]?.draft ?? "";
     try {
       const result = await control.send(text);
@@ -107,33 +118,45 @@ export function createRunControl(deps: {
       // Text typed while the send was in flight is the next message, not the one just sent.
       if ((client.get().ui[sessionId]?.draft ?? "") === sentDraft) client.setDraft(sessionId, "");
       ui.set((current) => ({ ...current, continueOfferedFor: undefined }));
+      void stopOnceStarted(before);
       return { ok: true };
     } finally {
       sending = false;
     }
   }
 
-  /** Resolves once the run is no longer running; gives up after `STOP_WAIT_MS` and lets the send queue. */
-  const runEnded = (): Promise<void> => {
-    const live = (): boolean => {
-      const phase = view().phase;
-      return phase === "running" || phase === "stopping" || phase === "stopFailed";
-    };
-    if (!live()) return Promise.resolve();
+  /** Resolves once `met` holds; gives up after `STOP_WAIT_MS`. */
+  const until = (met: () => boolean): Promise<void> => {
+    if (met()) return Promise.resolve();
     let off: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const ended = new Promise<void>((resolve) => {
+    const seen = new Promise<void>((resolve) => {
       off = client.subscribe(() => {
-        if (!live()) resolve();
+        if (met()) resolve();
       });
     });
     const patience = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, STOP_WAIT_MS);
     });
-    return Promise.race([ended, patience]).finally(() => {
+    return Promise.race([seen, patience]).finally(() => {
       clearTimeout(timer);
       off?.();
     });
+  };
+
+  /** Resolves once the run is no longer running; a run that will not end lets the send queue. */
+  const runEnded = (): Promise<void> =>
+    until(() => !["running", "stopping", "stopFailed"].includes(view().phase));
+
+  /** Holds an early stop until the sent message has a run to stop. */
+  const stopOnceStarted = async (before: string | undefined): Promise<void> => {
+    const started = (): boolean => view().runId !== before && view().phase === "running";
+    awaitingRun = true;
+    await until(started);
+    awaitingRun = false;
+    // One early press asks twice when `runtime.confirmInterrupt` is on; a second press was the answer.
+    if (earlyStops > 0 && started()) await stop(earlyStops === 1);
+    earlyStops = 0;
   };
 
   /** `confirm`: the user's own stop key, which asks twice when `runtime.confirmInterrupt` is on. */
@@ -155,6 +178,7 @@ export function createRunControl(deps: {
           return { ok: true };
         }
         clearTimeout(confirmTimer);
+        stopAskedAt = Date.now();
         ui.set((state) => ({
           ...state,
           stopRequestedFor: runId,
@@ -171,12 +195,25 @@ export function createRunControl(deps: {
         }
         return result;
       }
-      case "stopping":
-        return { ok: false, reason: "already stopping" };
+      case "stopping": {
+        if (Date.now() - stopAskedAt < STOP_AGAIN_MS)
+          return { ok: false, reason: "already stopping" };
+        stopAskedAt = Date.now();
+        const result = await control.stop();
+        return result.ok ? { ok: false, reason: "The reply has not stopped yet" } : result;
+      }
       case "stopped":
+        if (sending || awaitingRun) {
+          earlyStops++;
+          return { ok: true };
+        }
         ui.set((state) => ({ ...state, continueOfferedFor: current.runId }));
         return { ok: true };
       case "idle":
+        if (sending || awaitingRun) {
+          earlyStops++;
+          return { ok: true };
+        }
         return { ok: false, reason: "nothing is running" };
     }
   };
@@ -184,6 +221,7 @@ export function createRunControl(deps: {
   return {
     ui,
     view,
+    busy: () => sending || awaitingRun || !["idle", "stopped"].includes(view().phase),
     handlers: {
       // The composer passes the text it shows expanded (pasted chips included); other callers send the draft.
       async "session.send"(text?: string) {

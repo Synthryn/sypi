@@ -34,7 +34,7 @@ export async function detectLocalServers(
     PROBES.map(async (probe): Promise<LocalServer | undefined> => {
       try {
         const response = await fetcher(`http://127.0.0.1:${probe.port}${probe.list}`, {
-          redirect: "error",
+          redirect: "manual",
           signal: AbortSignal.timeout(timeoutMs),
         });
         if (!response.ok) return undefined;

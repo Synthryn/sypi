@@ -313,15 +313,22 @@ export function installNetworkProxy(value: string): void {
   if (current.proxied) return;
   const proxied = (async (input: Request | URL | string, init?: RequestInit) => {
     const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
-    return proxyFor(url) ? fetchFollowing(current, new Request(input, init)) : current(input, init);
+    if (!proxyFor(url)) return current(input, init);
+    // The caller's own signal: Node 22 loses the abort of a Request's derived one after a garbage collection.
+    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    return fetchFollowing(current, new Request(input, init), signal);
   }) as typeof fetch & { proxied?: true };
   proxied.proxied = true;
   globalThis.fetch = proxied;
 }
 
 /** fetch's redirect handling over proxyFetch: each hop picks its own proxy. */
-async function fetchFollowing(current: typeof fetch, request: Request): Promise<Response> {
-  const { signal, redirect } = request;
+async function fetchFollowing(
+  current: typeof fetch,
+  request: Request,
+  signal: AbortSignal = request.signal,
+): Promise<Response> {
+  const { redirect } = request;
   let url = new URL(request.url);
   let method = request.method;
   const headers = new Headers(request.headers);
