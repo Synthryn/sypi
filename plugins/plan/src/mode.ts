@@ -187,7 +187,7 @@ export function label(tool: PluginHookTool): string {
         : "path" in tool
           ? tool.path
           : "";
-  return `${tool.kind} ${target}`.replaceAll(/\s+/gu, " ").trim().slice(0, 160);
+  return `${tool.kind} ${target}`.replaceAll(/\s+/gu, " ").trim().slice(0, 160).toWellFormed();
 }
 
 const listing = (plan: ModePlan): string =>

@@ -23,29 +23,34 @@ const MASK = "[redacted]";
 /** Parameter names that carry a secret only in an address: a sign-in code, a session, a signature. */
 const ADDRESS_SECRET = /^(?:code|key|sid|sig|ticket)$/iu;
 const USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)[^/?#\s]*@/iu;
-const PARAMETER = /((?:^|[?&#])([^=&#?\s]*)=)([^&#\s]+)/gu;
+/** A `name=value`, or a piece without one that may be an encoded address itself. */
+const PIECE = /((?:^|[?&#;])([^=&#?;\s]*)=)([^&#\s]+)|[^?&#;=/\s]+/gu;
+/** Addresses inside addresses beyond this are no real traffic; the rest is hidden unread. */
+const MAX_DEPTH = 20;
 const redactor = new Redactor();
 const secretParameter = (raw: string): boolean => {
   const [name = ""] = new URLSearchParams(`${raw}=`).keys();
   return SECRET_NAME.test(name) || ADDRESS_SECRET.test(name);
 };
 /** `value`, an address or any text that may hold one, without its secrets. */
-const clean = (value: string): string =>
+const clean = (value: string, depth = 0): string =>
   redactor.forExport(
     value
       .replace(USERINFO, `$1${MASK}@`)
-      .replace(
-        PARAMETER,
-        (_match, prefix: string, name: string, inner: string) =>
-          prefix + (secretParameter(name) ? MASK : cleanInner(inner)),
-      ),
+      .replace(PIECE, (piece: string, prefix?: string, name = "", inner = "") => {
+        if (prefix === undefined) return piece.includes("%") ? cleanInner(piece, depth) : piece;
+        const lead = prefix.slice(0, prefix.length - name.length - 1);
+        return `${lead}${name.includes("%") ? cleanInner(name, depth) : name}=${secretParameter(name) ? MASK : cleanInner(inner, depth)}`;
+      }),
   );
-/** A parameter's value, which may itself be an address, encoded once or more. */
-function cleanInner(value: string): string {
+/** A piece of an address, which may itself be one, encoded once or more. */
+function cleanInner(value: string, depth: number): string {
+  if (depth >= MAX_DEPTH) return MASK;
   // Unlike decodeURIComponent, this never throws on a broken escape.
-  const decoded = new URLSearchParams(`v=${value.replaceAll("+", "%2B")}`).get("v") ?? "";
-  if (decoded === value) return clean(value);
-  const cleaned = cleanInner(decoded);
+  const whole = value.replaceAll("+", "%2B").replaceAll("&", "%26");
+  const decoded = new URLSearchParams(`v=${whole}`).get("v") ?? "";
+  if (decoded === value) return clean(value, depth + 1);
+  const cleaned = cleanInner(decoded, depth + 1);
   return cleaned === decoded ? value : encodeURIComponent(cleaned);
 }
 const MAX_ENTRIES = 2000;

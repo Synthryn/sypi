@@ -486,7 +486,7 @@ export class PluginEffectLedger {
           this.allowed(record, action.effect, { ...binding, phase: "release" }, action.epoch);
           if (action.claim && !action.claim.current()) throw new EffectRefusal("not-authorized");
         } catch {
-          return result("completed", "known", null, "not-authorized");
+          return result("completed", "known", partial(), "not-authorized");
         }
         const completed = result("completed", "known", value);
         encodePluginHostFrame(
