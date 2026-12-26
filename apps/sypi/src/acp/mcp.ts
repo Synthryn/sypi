@@ -82,9 +82,16 @@ export function acpMcp(
   return {
     /** A detach or a newer attach while this one waits makes it stop and undo its work. */
     async attach(sessionId: string, params: Record<string, unknown>): Promise<void> {
-      if (mode === "off") return;
       const listed = params["mcpServers"];
       const entries = Array.isArray(listed) ? listed : [];
+      if (mode === "off") {
+        if (entries.length > 0)
+          io.notice(
+            sessionId,
+            'MCP servers from the editor were not connected: acp.mcpPassthrough is "off"; set it to "remote" or "all"',
+          );
+        return;
+      }
       const source = session.mcp;
       if (entries.length === 0 && !attached.has(sessionId)) return;
       if (source.attachAcpServers === undefined) {

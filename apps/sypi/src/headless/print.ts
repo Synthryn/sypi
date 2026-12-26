@@ -24,7 +24,7 @@ const quoted = (tool: string): string => (tool.includes(" ") ? JSON.stringify(to
 type Outcome = { ok: boolean; error?: string; code?: FailureCode };
 
 /** The one-line reason a run stops at an approval it may not answer. */
-function approvalRefusal(approval: Approval): string {
+export function approvalRefusal(approval: Approval): string {
   const first = approval.arguments.split("\n", 1)[0] ?? "";
   // A command is never cut short: what is left out could be the part that matters.
   const clipped =

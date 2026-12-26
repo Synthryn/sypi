@@ -193,7 +193,12 @@ export function watchRun(
     }
     for (const approval of Object.values(entities.approvals)) {
       // Only what this run raised: the runtime tells every connection about everyone's approvals.
-      if (approval.runId === undefined || !ownRuns.has(approval.runId)) continue;
+      // One that no run owns is a server launch of this session, which a lasting watch must show.
+      const isOurs =
+        approval.runId === undefined
+          ? continuous && approval.sessionId === sessionId
+          : ownRuns.has(approval.runId);
+      if (!isOurs) continue;
       // The tool is named once the runtime has described the request.
       if (approval.status !== "pending" || approval.detail === undefined) continue;
       if (announced.has(approval.id)) continue;
@@ -289,12 +294,16 @@ export function watchRun(
       claimed.add(runId);
       look();
     },
-    /** Whether the run is one this session started since the watch began (read fresh, not from the last look). */
-    owns: (runId) => {
+    /**
+     * Whether the run is one this session started since the watch began (read fresh, not from the
+     * last look). Takes the run's id or the id of the runtime execution carrying it.
+     */
+    owns: (id) => {
       client.flush();
-      const run = client.get().entities.runs[runId];
-      const isNew = run !== undefined && run.sessionId === sessionId && !knownRuns.has(runId);
-      return isNew && (!shared || claimed.has(runId) || ownRuns.has(runId));
+      const { runs } = client.get().entities;
+      const run = runs[id] ?? Object.values(runs).find((entry) => entry.executionId === id);
+      if (run === undefined || run.sessionId !== sessionId || knownRuns.has(run.id)) return false;
+      return !shared || claimed.has(run.id) || ownRuns.has(run.id);
     },
   };
 }
