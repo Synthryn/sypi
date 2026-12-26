@@ -56,6 +56,11 @@ export async function openDatabase(
   }
 }
 
+/** The repair `openDatabase` makes by itself, for damage that does not stop the file from opening. */
+export async function repairDamagedJournal(databasePath: string): Promise<void> {
+  await recoverJournal(databasePath, openDatabaseOnce);
+}
+
 async function openPinned(databasePath: string): ReturnType<typeof openDatabaseOnce> {
   const opened = await openDatabaseOnce(databasePath);
   try {

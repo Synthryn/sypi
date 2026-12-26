@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { legacyRuntimeWorkspace } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import {
   acquirePrivateFileLock,
+  lockOwnerState,
   PrivateFileBusyError,
   type PrivateFileLease,
 } from "../../../../packages/runtime/src/storage/private-files.ts";
@@ -19,9 +20,13 @@ export interface RuntimeEndpoint {
 }
 
 // How long a lease nobody is starting a runtime under may stay busy. A runtime that is starting is
-// waited for as long as it lives: its own start takes under a second on an idle machine and grows
-// with the machine's load, so no fixed bound tells "slow" from "stuck" fairly.
+// waited for much longer: its own start takes under a second on an idle machine and grows
+// with the machine's load.
 const LAUNCH_WAIT_MS = 12_000;
+/** How long a live process may hold the runtime without opening its socket. */
+const SILENT_OWNER_MS = 120_000;
+/** The same, when its start time cannot show that it is the process that took the lock. */
+const UNKNOWN_OWNER_MS = 12_000;
 
 /** The built runtime entry: the nearest `dist/packages/runtime/src/main.js` above this file. */
 export function findRuntimeEntry(from: string = dirname(fileURLToPath(import.meta.url))): URL {
@@ -52,21 +57,32 @@ function listening(socketPath: string): Promise<boolean> {
   });
 }
 
+/** The live process holding this state directory's runtime, or a launcher's unfinished fork. */
+export function runtimeOwner(
+  stateDirectory: string,
+): { readonly pid: number; readonly verified: boolean; readonly record: string } | undefined {
+  for (const record of [
+    `${resolve(stateDirectory, "runtime.sock")}.lock`,
+    startingRecord(stateDirectory),
+  ]) {
+    let owner: unknown;
+    try {
+      owner = JSON.parse(readFileSync(record, "utf8"));
+    } catch {
+      continue;
+    }
+    if (owner === null || typeof owner !== "object" || !("pid" in owner)) continue;
+    const { pid } = owner;
+    if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) continue;
+    const state = lockOwnerState(pid, "startedAt" in owner ? owner.startedAt : undefined);
+    if (state !== "dead") return { pid, verified: state === "same", record };
+  }
+  return undefined;
+}
+
 /** True while the runtime for this state directory, or a launcher's unfinished fork, is alive. */
 export function runtimeAlive(stateDirectory: string): boolean {
-  return [`${resolve(stateDirectory, "runtime.sock")}.lock`, startingRecord(stateDirectory)].some(
-    (path) => {
-      try {
-        const owner: unknown = JSON.parse(readFileSync(path, "utf8"));
-        const pid = owner !== null && typeof owner === "object" && "pid" in owner ? owner.pid : 0;
-        if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return false;
-        process.kill(pid, 0);
-        return true;
-      } catch (error) {
-        return error instanceof Error && "code" in error && error.code === "EPERM";
-      }
-    },
-  );
+  return runtimeOwner(stateDirectory) !== undefined;
 }
 
 /** Resolves once the runtime serving this state directory has exited; rejects after `timeoutMs`. */
@@ -96,9 +112,8 @@ function forkRuntime(entry: URL, args: readonly string[], stateDirectory: string
     env: { ...process.env, ...(cache === undefined ? {} : { NODE_COMPILE_CACHE: cache }) },
   });
   try {
-    writeFileSync(startingRecord(stateDirectory), JSON.stringify({ pid: child.pid }), {
-      mode: 0o600,
-    });
+    const record = { pid: child.pid, startedAt: Date.now() };
+    writeFileSync(startingRecord(stateDirectory), JSON.stringify(record), { mode: 0o600 });
   } catch {
     // An unusable state directory is reported by the runtime's own startup failure.
   }
@@ -171,17 +186,29 @@ export async function attachOrStartRuntime<T = RuntimeEndpoint>(
   };
   let deadline = Date.now() + LAUNCH_WAIT_MS;
   let lease: PrivateFileLease | undefined;
+  let silentSince: number | undefined;
   for (;;) {
     const found = await probe();
     if (typeof found === "object") return connect(found);
-    if (found !== undefined || !runtimeAlive(stateDirectory)) {
+    const owner = found === undefined ? runtimeOwner(stateDirectory) : undefined;
+    if (owner === undefined) {
       try {
         lease = acquirePrivateFileLock(resolve(stateDirectory, "runtime-launch"));
         break;
       } catch (error) {
         if (!(error instanceof PrivateFileBusyError)) break;
       }
-    } else deadline = Date.now() + LAUNCH_WAIT_MS; // a live starting runtime is waited for
+    } else {
+      // A starting runtime is waited for, but not for ever: its id may belong to something else now.
+      silentSince ??= Date.now();
+      const limit = owner.verified ? SILENT_OWNER_MS : UNKNOWN_OWNER_MS;
+      if (Date.now() - silentSince >= limit) {
+        throw new Error(
+          `process ${owner.pid} holds the SyPi runtime in ${stateDirectory} but has not answered for ${limit / 1000} s; stop that process, or delete ${owner.record} if it is not SyPi`,
+        );
+      }
+      deadline = Date.now() + LAUNCH_WAIT_MS;
+    }
     if (Date.now() >= deadline) {
       throw new Error(
         `Another SyPi launcher or runtime did not finish starting in ${stateDirectory}; quit it or choose another --state-directory`,

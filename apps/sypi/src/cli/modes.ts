@@ -83,6 +83,12 @@ export const MODES = {
     globals: STATE_FLAGS,
     load: () => import("./gc.ts"),
   },
+  doctor: {
+    usage: ["sypi --doctor [--fix]", `Also: ${WHERE}, --state-directory <dir>`],
+    flags: [{ flag: "--fix", summary: "Close cut-off turns and rebuild a damaged journal." }],
+    globals: STATE_FLAGS,
+    load: () => import("./doctor.ts"),
+  },
   credentials: {
     usage: [
       "sypi --credentials prune [--apply [--include-unlabeled]]",

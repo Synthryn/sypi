@@ -116,6 +116,7 @@ Each mode flag takes the rest of the command line as its own arguments; see [Mod
 | `--login`            | Signs in to a provider.                                                                             |
 | `--logout`           | Signs out of a provider.                                                                            |
 | `--plugin`           | Installs, lists or removes plugins.                                                                 |
+| `--doctor`           | Checks the stored sessions and reports what is wrong.                                               |
 | `--gc`               | Lists stored files and old sessions past their keep time; cleans up on request.                     |
 | `--credentials`      | Finds stored credentials of SyPi homes that no longer exist; removes them on request.               |
 | `--uninstall`        | Lists everything SyPi stored on this machine; deletes it on request.                                |
@@ -164,24 +165,25 @@ screen go before it, and prompt words cannot be combined with a mode. All modes 
 `--completions` read settings the way the app does and accept `--config-file <file>` and
 `--workspace <dir>`; those that touch runtime state also take `--state-directory <dir>`.
 
-| Usage                                                                     | Does                                                                                                                   |
-| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `sypi --config get <key>`                                                 | Prints a setting, where its value comes from, and any layer it shadows. A changed sensitive value shows as `<hidden>`. |
-| `sypi --config set <key> <value> [--scope global\|project\|profile]`      | Writes a setting through the same check as the settings page (default scope `global`).                                 |
-| `sypi --config list [--changed] [prefix]`                                 | Lists settings, or only the ones changed from their default.                                                           |
-| `sypi --debug config [--all]`                                             | The changed settings (or all), masked, with their source and any file problems.                                        |
-| `sypi --debug auth`                                                       | Sign-in state of every provider, without any credential.                                                               |
-| `sypi --debug bundle [--out <file>]`                                      | Writes a JSON bundle (version, platform, masked settings, problems, recent logs) for a bug report.                     |
-| `sypi --gc [--apply]`                                                     | Lists stored files and old sessions past their keep time. Nothing is deleted until you add `--apply`.                  |
-| `sypi --credentials prune [--apply [--include-unlabeled]]`                | Lists keychain credentials whose SyPi home is gone. Nothing is deleted until you add `--apply`. See below.             |
-| `sypi --uninstall [--apply [--confirm uninstall]] [--include-workspaces]` | Lists everything SyPi stored on this machine. Nothing is deleted until you add `--apply`. See below.                   |
-| `sypi --pack <session-id> <file>`                                         | Writes a session, and the files it read or edited, to a tar file.                                                      |
-| `sypi --unpack <file> [--yes]`                                            | Shows what a pack holds, asks, then imports it as a new session.                                                       |
-| `sypi --login [provider] [--account <name>] [--model <id>]`               | Signs in to a provider from the terminal, as the sign-in sheet does.                                                   |
-| `sypi --logout [provider [account]]`                                      | Signs out of a provider's accounts, or one of them.                                                                    |
-| `sypi --plugin install <source> \| list \| remove <id>`                   | Installs (a folder, an archive or a catalog id; running it is the approval), lists or removes plugins.                 |
-| `sypi --acp [--model <model>] [--profile <name>]`                         | Runs SyPi as an Agent Client Protocol server for an editor. See [Editor server](acp.md).                               |
-| `sypi --completions bash\|zsh\|fish [--install [--yes]]`                  | Prints a completion script built from the same table as `--help`, or installs it.                                      |
+| Usage                                                                     | Does                                                                                                                                                          |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sypi --config get <key>`                                                 | Prints a setting, where its value comes from, and any layer it shadows. A changed sensitive value shows as `<hidden>`.                                        |
+| `sypi --config set <key> <value> [--scope global\|project\|profile]`      | Writes a setting through the same check as the settings page (default scope `global`).                                                                        |
+| `sypi --config list [--changed] [prefix]`                                 | Lists settings, or only the ones changed from their default.                                                                                                  |
+| `sypi --debug config [--all]`                                             | The changed settings (or all), masked, with their source and any file problems.                                                                               |
+| `sypi --debug auth`                                                       | Sign-in state of every provider, without any credential.                                                                                                      |
+| `sypi --debug bundle [--out <file>]`                                      | Writes a JSON bundle (version, platform, masked settings, problems, recent logs) for a bug report.                                                            |
+| `sypi --doctor [--fix]`                                                   | Reports the state folder's size, free space, journal damage and cut-off turns. Nothing is changed without `--fix`. See [Checking storage](#checking-storage). |
+| `sypi --gc [--apply]`                                                     | Lists stored files and old sessions past their keep time. Nothing is deleted until you add `--apply`.                                                         |
+| `sypi --credentials prune [--apply [--include-unlabeled]]`                | Lists keychain credentials whose SyPi home is gone. Nothing is deleted until you add `--apply`. See below.                                                    |
+| `sypi --uninstall [--apply [--confirm uninstall]] [--include-workspaces]` | Lists everything SyPi stored on this machine. Nothing is deleted until you add `--apply`. See below.                                                          |
+| `sypi --pack <session-id> <file>`                                         | Writes a session, and the files it read or edited, to a tar file.                                                                                             |
+| `sypi --unpack <file> [--yes]`                                            | Shows what a pack holds, asks, then imports it as a new session.                                                                                              |
+| `sypi --login [provider] [--account <name>] [--model <id>]`               | Signs in to a provider from the terminal, as the sign-in sheet does.                                                                                          |
+| `sypi --logout [provider [account]]`                                      | Signs out of a provider's accounts, or one of them.                                                                                                           |
+| `sypi --plugin install <source> \| list \| remove <id>`                   | Installs (a folder, an archive or a catalog id; running it is the approval), lists or removes plugins.                                                        |
+| `sypi --acp [--model <model>] [--profile <name>]`                         | Runs SyPi as an Agent Client Protocol server for an editor. See [Editor server](acp.md).                                                                      |
+| `sypi --completions bash\|zsh\|fish [--install [--yes]]`                  | Prints a completion script built from the same table as `--help`, or installs it.                                                                             |
 
 Each mode's own flags:
 
@@ -192,6 +194,7 @@ Each mode's own flags:
 | `--all`                | `--debug`       | `config`: include settings left at their default.                                |
 | `--out <file>`         | `--debug`       | `bundle`: write the bundle to this file.                                         |
 | `--account <name>`     | `--login`       | Name the account to sign in to.                                                  |
+| `--fix`                | `--doctor`      | Close cut-off turns and rebuild a damaged journal.                               |
 | `--apply`              | `--gc`          | Delete what the dry run lists.                                                   |
 | `--apply`              | `--credentials` | Delete the orphaned credentials the dry run lists.                               |
 | `--include-unlabeled`  | `--credentials` | With `--apply`: also delete credentials saved before SyPi recorded their home.   |
@@ -281,6 +284,15 @@ Storage):
   `gc.coldArchiveAfterDays` (default 30). Pinned sessions and sessions with unfinished work are
   skipped, and so is a session SyPi has no activity record for, since its age is unknown. Archived
   sessions stay in the library.
+
+## Checking storage
+
+`sypi --doctor` prints the size of each part of the state folder, the free disk space, any lock left
+behind and whether a runtime is running. With no runtime running it also checks a temporary copy of
+the journal: its integrity, its format version, turns left running by a crash and sessions this
+folder cannot open. It exits 0 when nothing is wrong and 1 otherwise. `sypi --doctor --fix` closes
+the cut-off turns and replaces a damaged journal with what can be read from it, keeping the old file
+beside it, as a start does. It changes nothing while a runtime is running.
 
 ## Removing credentials of deleted homes
 
