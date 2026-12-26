@@ -7,7 +7,7 @@ import {
 } from "../../context/request-conversation.ts";
 import { debitContinuationAllowance } from "../../plugins/continuation-allowance.ts";
 import { takeRequestRefusal } from "../../plugins/request-transforms.ts";
-import { resolveChildWork } from "../../profiles/child-work.ts";
+import { providerSlots } from "../../profiles/child-work.ts";
 import { isDiskFull, onceSpaceReturns } from "../../storage/full-disk.ts";
 import { bindingForRole, isModelRole, turnRoleFor } from "../../profiles/model-roles.ts";
 import { userImages } from "../../sessions/image-parts.ts";
@@ -80,14 +80,6 @@ import { accountRouting, modelChain } from "./account-routing.ts";
 import { promotionOffer, resendCause, resendNotice } from "./resend-decision.ts";
 import type { RuntimeContext } from "./context.ts";
 import { approveCommandsIn, ownersOfAdmitted, runGrants, runHostScope } from "./folder-owners.ts";
-
-/** Requests one run may have in flight: no saved profile or user setting ever lowers another's share. */
-export const providerSlots = (
-  hostChildWork: unknown,
-  capacity: number,
-  childParallel: number | undefined,
-): number =>
-  Math.max(resolveChildWork(hostChildWork).limits.providerRequests, capacity, childParallel ?? 0);
 
 export type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
 
