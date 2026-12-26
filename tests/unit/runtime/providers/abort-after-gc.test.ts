@@ -76,8 +76,11 @@ it.each([
 ] as const)(
   "an abort still closes the connection of %s after a garbage collection",
   async (_, route, open) => {
-    const opened = Promise.withResolvers<void>();
-    const closed = Promise.withResolvers<void>();
+    // The lib target predates Promise.withResolvers.
+    let markOpened!: () => void;
+    let markClosed!: () => void;
+    const opened = new Promise<void>((resolve) => (markOpened = resolve));
+    const closed = new Promise<void>((resolve) => (markClosed = resolve));
     const { origin } = await listen((request, response) => {
       request.resume();
       response.writeHead(200, { "content-type": "text/event-stream" });
@@ -87,9 +90,9 @@ it.each([
       if (request.url === "/kiro") clearInterval(beat);
       response.on("close", () => {
         clearInterval(beat);
-        closed.resolve();
+        markClosed();
       });
-      opened.resolve();
+      markOpened();
     });
     if (route === "proxy") installNetworkProxy(origin);
     const turn = new AbortController();
@@ -99,7 +102,7 @@ it.each([
         : `${origin}/${open === viaCustomEndpoint ? "v1" : "kiro"}`;
     const drain = await open(url, turn.signal);
     const drained = drain().catch(() => undefined);
-    await opened.promise;
+    await opened;
     // Many turns: the client must take the headers and drop its own references before a collection.
     for (let round = 0; round < 50; round++) {
       await nextTurn();
@@ -107,7 +110,7 @@ it.each([
     }
     turn.abort();
     // Without the fix the server never sees the close, and the test times out here.
-    await expect(closed.promise).resolves.toBeUndefined();
+    await expect(closed).resolves.toBeUndefined();
     await drained;
   },
 );
