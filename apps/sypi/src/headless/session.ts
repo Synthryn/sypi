@@ -73,7 +73,8 @@ export async function prepareSession(
       const resumed = await control.library?.resume?.({ id: profile.id, title: profile.name });
       if (resumed !== undefined && !resumed.ok) throw new Error(resumed.reason);
     }
-    const fresh = await control.newSession?.();
+    // Another client's run is not ours to wait for: its session goes on where it is.
+    const fresh = await control.newSession?.({ leaveRunning: true });
     if (fresh === undefined) throw new Error("this runtime cannot start sessions");
     if (!fresh.ok) throw new Error(fresh.reason);
   }

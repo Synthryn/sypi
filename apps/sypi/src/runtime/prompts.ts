@@ -128,7 +128,7 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
           unsend();
           return { ok: false, reason: `the runtime did not admit the message (${String(status)})` };
         }
-        return { ok: true };
+        return { ok: true, submissionId: shown };
       } catch (error) {
         unsend();
         return failure(error);

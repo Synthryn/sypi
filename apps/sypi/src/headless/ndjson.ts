@@ -141,6 +141,7 @@ export async function runNdjson(
       },
       session.readback,
       true,
+      options.continue !== undefined,
     );
   };
 
@@ -208,7 +209,8 @@ export async function runNdjson(
     }
     outstanding += 1;
     const sent = await control.send(text);
-    if (!sent.ok) {
+    if (sent.ok) watch?.claim(sent.submissionId);
+    else {
       outstanding -= 1;
       if (outstanding <= 0) {
         outstanding = 0;

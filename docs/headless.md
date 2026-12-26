@@ -101,6 +101,9 @@ admits**, with no one watching, for the whole run; the model may be steered by t
 you do not trust. A question the model asks the person (`ask`) also fails a `--print` run: there is no
 one to answer.
 
+The runtime takes one turn at a time. While another client's run is going, a headless run opens its
+own new session and starts its turn when that run ends; it prints nothing while it waits.
+
 ## `sypi --mode ndjson`
 
 One JSON object per line each way. Start it, wait for `ready`, send commands, read events. Stdin

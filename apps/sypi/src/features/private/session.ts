@@ -24,7 +24,8 @@ export function privateSessions(isPrivate: () => boolean): PrivateSessions {
       return new Proxy(control, {
         get(target, key) {
           if (key === "newSession" && newSession !== undefined)
-            return async () => note(await newSession());
+            return async (...args: Parameters<typeof newSession>) =>
+              note(await newSession(...args));
           if (key === "fork" && fork !== undefined)
             return {
               ...fork,

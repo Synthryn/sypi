@@ -210,6 +210,7 @@ export async function runPrint(
     },
     session.readback,
     options.waitAsync,
+    options.continue !== undefined,
   );
   const refuseMcp = async (consent: McpPrompt, error: string): Promise<void> => {
     stopped = true;
@@ -254,6 +255,7 @@ export async function runPrint(
     if (guard.breach() === undefined) throw error;
     return { ok: false as const, reason: guard.breach() ?? "" };
   });
+  if (sent.ok) watch.claim(sent.submissionId);
   if (!sent.ok) settle({ ok: false, error: guard.breach() ?? sent.reason });
   const settledOutcome = await settled;
   const children = session.subagents.agents.get().filter((agent) => !earlier.has(agent.id));

@@ -91,6 +91,30 @@ describe("the CLI entry", () => {
     expect(run.seen.err).toContain("sypi: ");
   }, 30_000);
 
+  it("runs in a new session while another client's run is going", async () => {
+    let release: ((reply: Response) => void) | undefined;
+    const held = new Promise<Response>((resolve) => (release = resolve));
+    let calls = 0;
+    const runtime = await start({
+      fetcher: () => (++calls === 1 ? held : Promise.resolve(sse({ content: "second" }, "stop"))),
+    });
+    const first = sypi(runtime, ["--print", "hang forever"]);
+    first.child.stdin.end();
+    await asked(runtime);
+    const second = sypi(runtime, ["--print", "hello"]);
+    second.child.stdin.end();
+    // The runtime takes one turn at a time: the new session's run starts when the first ends.
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    expect(second.seen.err).toBe("");
+    release?.(sse({ content: "first" }, "stop"));
+    expect([(await second.ended)[0], second.seen.out.trim(), second.seen.err]).toEqual([
+      0,
+      "second",
+      "",
+    ]);
+    expect((await first.ended)[0]).toBe(0);
+  }, 30_000);
+
   it("reads lines that arrive before the runtime is open", async () => {
     const runtime = await start();
     const run = sypi(runtime, ["--mode", "ndjson"]);
