@@ -1,4 +1,4 @@
-import { DEFAULT_MASK, redactStructured } from "../../redaction/structured.ts";
+import { DEFAULT_MASK, SECRET_NAME, redactStructured } from "../../redaction/structured.ts";
 import type { Har, HarBody, HarEntry, HarHeader } from "./parse.ts";
 
 export interface HarFilter {
@@ -15,9 +15,6 @@ const MAX_LIST_LIMIT = 200;
 export const DEFAULT_BODY_BYTES = 8 * 1024;
 const MAX_BODY_BYTES = 64 * 1024;
 
-/** Header and cookie names whose value is a credential whatever it looks like. */
-const SECRET_NAME =
-  /auth|cookie|token|secret|api[-_]?key|password|passwd|session|csrf|xsrf|signature/iu;
 const TEXTUAL =
   /^text\/|json|xml|javascript|ecmascript|html|x-www-form-urlencoded|graphql|svg|yaml/iu;
 

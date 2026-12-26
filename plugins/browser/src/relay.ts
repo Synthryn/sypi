@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { Duplex } from "node:stream";
@@ -10,20 +10,22 @@ import { join } from "node:path";
  * WebSocket rather than Native Messaging: an MV3 service worker can open it with no host binary or
  * OS-level manifest to install, and it is checked here per connection (see docs/browser-relay.md).
  */
-export const PROTOCOL = "sypi-relay.v1";
+export const PROTOCOL = "sypi-relay.v2";
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_MESSAGE = 16 * 1024 * 1024;
 const PAIRING_FILE = "relay-pairing.json";
+/** What a connection may send, and how long it has, before it has proved the pairing. */
+const MAX_UNPROVEN = 4096;
+const PROOF_MS = 10_000;
+const HEX32 = /^[0-9a-f]{64}$/u;
 
 type Json = Record<string, unknown>;
 
 export const hashToken = (token: string): string =>
   createHash("sha256").update(token).digest("hex");
-export function checkToken(token: string, hash: string): boolean {
-  const given = Buffer.from(hashToken(token));
-  const kept = Buffer.from(hash);
-  return given.length === kept.length && timingSafeEqual(given, kept);
-}
+/** HMAC over both nonces, keyed by the token's hash; `role` keeps one side's proof from being the other's. */
+const prove = (hash: string, role: "relay" | "extension", a: string, b: string): Buffer =>
+  createHmac("sha256", Buffer.from(hash, "hex")).update(`${PROTOCOL}|${role}|${a}|${b}`).digest();
 /** Makes a new token, keeps its hash in `dir` (replacing an older pairing) and returns the token. */
 export function pair(dir: string): string {
   const token = randomBytes(32).toString("hex");
@@ -95,7 +97,7 @@ export class FrameReader {
   constructor(
     /** A server requires every client frame masked. */
     private readonly requireMask: boolean,
-    private readonly max = MAX_MESSAGE,
+    public max = MAX_MESSAGE,
   ) {}
   push(chunk: Buffer): Frame[] {
     this.pending = Buffer.concat([this.pending, chunk]);
@@ -173,6 +175,8 @@ type Listener = (event: Json) => void;
 export class Relay {
   private server: Server | undefined;
   private client: Duplex | undefined;
+  /** Every upgraded socket, proved or not, so closing the relay ends them all. */
+  private readonly sockets = new Set<Duplex>();
   private port = 0;
   private serial = 0;
   private readonly pending = new Map<
@@ -236,6 +240,7 @@ export class Relay {
   }
   async close(): Promise<void> {
     this.drop();
+    for (const socket of this.sockets) socket.destroy();
     const server = this.server;
     this.server = undefined;
     if (server?.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -261,21 +266,54 @@ export class Relay {
       .split(",")
       .map((item) => item.trim());
     if (!hash || !offered.includes(PROTOCOL)) return this.refuse(socket, "401 Unauthorized");
-    if (!offered.some((item) => item !== PROTOCOL && checkToken(item, hash)))
-      return this.refuse(socket, "401 Unauthorized");
     const pinned = this.pin.get();
     if (pinned !== undefined && pinned !== id) return this.refuse(socket, "403 Forbidden");
-    if (pinned === undefined) this.pin.set(id);
-    this.drop();
     const accept = createHash("sha1")
       .update(key + GUID)
       .digest("base64");
     socket.write(
       `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: ${PROTOCOL}\r\n\r\n`,
     );
-    this.client = socket;
-    const reader = new FrameReader(true);
+    this.serve(socket, id);
+  }
+  /**
+   * A new socket is nobody until it answers the challenge: it gets no operations, anything else it
+   * sends ends it, and it neither replaces the connected extension nor pins its id.
+   */
+  private serve(socket: Duplex, id: string): void {
+    const reader = new FrameReader(true, MAX_UNPROVEN);
+    const late = setTimeout(() => socket.destroy(), PROOF_MS);
+    let nonces: { a: string; b: string } | undefined;
+    const handshake = (text: string): void => {
+      const { a, proof } = Object(JSON.parse(text)) as Json;
+      const hash = this.paired();
+      if (!hash) throw new Error("Unpaired");
+      if (!nonces) {
+        if (typeof a !== "string" || !HEX32.test(a)) throw new Error("Bad hello");
+        nonces = { a, b: randomBytes(32).toString("hex") };
+        const signed = prove(hash, "relay", a, nonces.b).toString("hex");
+        socket.write(encodeFrame(JSON.stringify({ b: nonces.b, proof: signed })));
+        return;
+      }
+      const expected = prove(hash, "extension", nonces.a, nonces.b);
+      if (
+        typeof proof !== "string" ||
+        !HEX32.test(proof) ||
+        !timingSafeEqual(Buffer.from(proof, "hex"), expected)
+      )
+        throw new Error("Bad proof");
+      const pinned = this.pin.get();
+      if (pinned !== undefined && pinned !== id) throw new Error("Another extension is paired");
+      if (pinned === undefined) this.pin.set(id);
+      clearTimeout(late);
+      this.drop();
+      reader.max = MAX_MESSAGE;
+      this.client = socket;
+      for (const listener of this.listeners) listener({ event: "connected" });
+    };
     const gone = () => {
+      clearTimeout(late);
+      this.sockets.delete(socket);
       if (this.client !== socket) return;
       this.client = undefined;
       for (const waiter of this.pending.values()) {
@@ -285,20 +323,23 @@ export class Relay {
       this.pending.clear();
       for (const listener of this.listeners) listener({ event: "disconnected" });
     };
+    this.sockets.add(socket);
     socket.on("data", (chunk: Buffer) => {
       try {
         for (const frame of reader.push(chunk)) {
           if (frame.opcode === 8) socket.end(encodeFrame(frame.payload.subarray(0, 2), 8));
           else if (frame.opcode === 9) socket.write(encodeFrame(frame.payload, 10));
-          else if (frame.opcode === 1) this.message(frame.payload.toString("utf8"));
-          else if (frame.opcode !== 10) throw new Error("Unsupported frame");
+          else if (frame.opcode === 1) {
+            const text = frame.payload.toString("utf8");
+            if (this.client === socket) this.message(text);
+            else handshake(text);
+          } else if (frame.opcode !== 10) throw new Error("Unsupported frame");
         }
       } catch {
         socket.destroy();
       }
     });
     socket.on("close", gone);
-    for (const listener of this.listeners) listener({ event: "connected" });
   }
   private message(text: string): void {
     const parsed: unknown = JSON.parse(text);

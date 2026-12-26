@@ -1,14 +1,16 @@
 // MV3 service worker: carries DevTools commands between SyPi (loopback WebSocket) and tabs you approved.
+import { handshake, PROTOCOL } from "./handshake.js";
 import { createGuard } from "./origin-guard.js";
 
-const PROTOCOL = "sypi-relay.v1";
 let socket;
+let connecting = false;
+let proven = false; // whether the current socket's peer showed it holds the pairing
 const attached = new Set(); // tabs this extension holds the debugger on
 const created = new Set(); // tabs SyPi made itself; closing them is allowed
 const asks = new Map();
 
-const send = (message) =>
-  socket?.readyState === WebSocket.OPEN && socket.send(JSON.stringify(message));
+const open = () => proven && socket?.readyState === WebSocket.OPEN;
+const send = (message) => open() && socket.send(JSON.stringify(message));
 const originOf = (url) => {
   try {
     const u = new URL(url);
@@ -19,12 +21,33 @@ const originOf = (url) => {
 };
 
 async function connect() {
-  if (socket && socket.readyState <= WebSocket.OPEN) return;
-  const { token, port } = await chrome.storage.local.get(["token", "port"]);
-  if (!token) return;
-  socket = new WebSocket(`ws://127.0.0.1:${port ?? 17923}`, [PROTOCOL, token]);
-  socket.addEventListener("message", (event) => void handle(JSON.parse(event.data)));
-  socket.addEventListener("close", () => {
+  // Taken before the first await: the alarm, startup and popup can all call at once.
+  if (connecting || (socket && socket.readyState <= WebSocket.OPEN)) return;
+  connecting = true;
+  try {
+    const { token, port } = await chrome.storage.local.get(["token", "port"]);
+    if (token) await dial(token, port ?? 17923);
+  } finally {
+    connecting = false;
+  }
+}
+async function dial(token, port) {
+  const shake = await handshake(token);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`, [PROTOCOL]);
+  socket = ws;
+  proven = false;
+  ws.addEventListener("open", () => ws.send(JSON.stringify(shake.hello)));
+  ws.addEventListener("message", async (event) => {
+    if (ws !== socket) return;
+    const message = JSON.parse(event.data);
+    if (proven) return handle(message);
+    // Nothing is obeyed until the peer proves the pairing; anything else ends the connection.
+    const reply = await shake.answer(message);
+    if (!reply || ws !== socket) return ws.close();
+    ws.send(JSON.stringify(reply));
+    proven = true;
+  });
+  ws.addEventListener("close", () => {
     // The plugin is the one that asked for control; when it is gone nothing stays attached.
     for (const id of attached) {
       chrome.debugger.detach({ tabId: id }).catch(() => {});
@@ -167,7 +190,7 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
     socket?.close();
     setTimeout(() => void connect(), 100);
   } else if (message.type === "status") {
-    reply({ connected: socket?.readyState === WebSocket.OPEN, attached: attached.size });
+    reply({ connected: open(), attached: attached.size });
   }
   return false;
 });
