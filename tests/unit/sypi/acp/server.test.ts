@@ -27,6 +27,16 @@ const entry = (key: string, vision: boolean) => ({
 const results = (updates: readonly Record<string, unknown>[]) =>
   updates.filter((u) => u["sessionUpdate"] === "tool_call_update" && u["status"] !== undefined);
 
+const device = (method: "builder" | "google") => ({
+  id: "p",
+  flow: "device-code" as const,
+  method,
+  label: method,
+  requires: [],
+  secretOptional: true,
+  accounts: [],
+});
+
 describe("sypi --acp", () => {
   it("refuses everything before initialize, then serves; advertises what it supports", async () => {
     const runtime = await start();
@@ -86,7 +96,8 @@ describe("sypi --acp", () => {
     expect(e.permissions).toHaveLength(1);
     expect(e.permissions[0]).toMatchObject({
       sessionId,
-      toolCall: { kind: "execute", status: "pending" },
+      // The tool's name, not the runtime's call id.
+      toolCall: { title: "command", kind: "execute", status: "pending" },
     });
     expect(results(e.updates)).toHaveLength(1);
     expect(results(e.updates)[0]).toMatchObject({ status: "completed", rawOutput: "ran\n" });
@@ -170,6 +181,68 @@ describe("sypi --acp", () => {
     await e.call("session/prompt", { sessionId: first, prompt: words("and now") });
     expect(runtime.bodies.at(-1)).toContain("blue door");
     await e.close();
+  });
+
+  it("replays a loaded session's tool calls between the prompt and the reply", async () => {
+    const runtime = await start();
+    const e = await editor(runtime, { permission: allow });
+    await init(e);
+    const sessionId = await newSession(e);
+    await e.call("session/prompt", { sessionId, prompt: words("please run it") });
+    const before = e.updates.length;
+    await e.call("session/load", { sessionId, cwd: e.workspace(), mcpServers: [] });
+    const replayed = e.updates
+      .slice(before)
+      .filter((u) => String(u["sessionUpdate"]) !== "available_commands_update");
+    expect(replayed.map((u) => u["sessionUpdate"])).toEqual([
+      "user_message_chunk",
+      "tool_call",
+      "agent_message_chunk",
+    ]);
+    expect(replayed[1]).toMatchObject({ title: "command", kind: "execute", status: "completed" });
+    await e.close();
+  });
+
+  it("shows a command's output while it still runs", async () => {
+    const runtime = await start({ command: ["/bin/sh", "-c", "echo early; sleep 1.5; echo late"] });
+    const e = await editor(runtime, { permission: allow });
+    await init(e);
+    const sessionId = await newSession(e);
+    const prompt = e.call("session/prompt", { sessionId, prompt: words("please run it") });
+    await eventually(() => expect(JSON.stringify(e.updates)).toContain("early"));
+    expect(results(e.updates)).toHaveLength(0);
+    await prompt;
+    await e.close();
+  });
+
+  it("gives each sign-in its own id, and the terminal one only to a client that has one", async () => {
+    const runtime = await start();
+    const open: typeof runtime.open = async (options, env, client) => {
+      const session = await runtime.open(options, env, client);
+      const models = session.models;
+      return {
+        ...session,
+        models: {
+          ...models,
+          providers: async () => ({
+            ok: true as const,
+            providers: [device("builder"), device("google")],
+            storageWarning: undefined,
+          }),
+        },
+      };
+    };
+    const ids = async (auth?: { terminal: boolean }) => {
+      const e = await editor({ ...runtime, open });
+      const { authMethods } = await e.call<{ authMethods: { id: string }[] }>("initialize", {
+        protocolVersion: 1,
+        clientCapabilities: auth === undefined ? {} : { auth },
+      });
+      await e.close();
+      return authMethods.map((method) => method.id);
+    };
+    expect(await ids()).toEqual(["p:device-code:builder", "p:device-code:google"]);
+    expect(await ids({ terminal: true })).toContain("terminal-login");
   });
 
   it("forks and closes sessions, and refuses unknown ones", async () => {

@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import type { ActivityEvent, ToolOutcome } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
-import type { ToolTimingStore } from "../storage/tool-timings.ts";
+import type { RefusedCall, ToolTimingStore } from "../storage/tool-timings.ts";
 import { Redactor } from "../redaction/redactor.ts";
 import { builtinRedact } from "../tools/har/query.ts";
 import { HarSources } from "../tools/har/tool.ts";
@@ -80,19 +80,6 @@ interface SettleSkippedTurn {
   readonly why: string;
 }
 
-/** A tool call that did not run, a plugin hook's refusal or a denial: the transcript shows it as a card with the words. */
-interface RefusedCall {
-  readonly callId: string;
-  /** The package that refused it; absent when the person or a permission rule did. */
-  readonly packageId: string | undefined;
-  /** The tool the model called, so the card and headless output name what was refused. */
-  readonly tool: string;
-  /** What the card is headed with when no package refused it. */
-  readonly headline?: "Denied" | "Stopped" | "Refused";
-  /** What the call was, in words ("Edit README.md"). */
-  readonly what: string;
-  readonly message: string;
-}
 const MAX_REFUSED_SUBMISSIONS = 64;
 const MAX_REFUSED_PER_SUBMISSION = 32;
 
@@ -422,14 +409,16 @@ export class BatchActivity {
   ): void {
     const call = this.#inFlight.get(inFlightKey(this.#scope.submissionId, callId));
     const mask = (value: string) => this.#redactor.text("transcript", value);
-    this.#runTools.noteRefusal(this.#scope.submissionId, {
+    const refused: RefusedCall = {
       callId,
       packageId,
       tool: call?.kind ?? this.#tools.get(callId) ?? "tool",
       what: mask(this.#intents.get(callId) ?? `Run ${call?.kind ?? "tool"}`),
       message: mask(message),
       ...(headline === undefined ? {} : { headline }),
-    });
+    };
+    this.#runTools.noteRefusal(this.#scope.submissionId, refused);
+    this.#runTools.timings?.recordRefusal(this.#scope, refused);
   }
 
   /** Elapsed tool time: the call's wall time minus what the run spent waiting on approvals. */

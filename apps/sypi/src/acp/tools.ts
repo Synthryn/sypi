@@ -47,6 +47,16 @@ export function toolReporter(
       });
       describe(id, event.id, true);
     },
+    /** Output so far of a running call; the editor replaces the content each time. */
+    running(id: string, callId: string): void {
+      const output = client.get().entities.toolCalls[callId]?.output;
+      if (output === undefined || diffed.has(callId)) return;
+      update(id, {
+        sessionUpdate: "tool_call_update",
+        toolCallId: callId,
+        content: [{ type: "content", content: { type: "text", text: output } }],
+      });
+    },
     finished(id: string, event: Finished): void {
       describe(id, event.id, false);
       // "unknown": the runtime has not read the result back yet; the real one follows.
