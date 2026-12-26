@@ -67,6 +67,6 @@ it("names the proxy, not the provider, when the proxy is what refused", async ()
 
 it("keeps a send that failed after connecting a transport failure, not an unreachable provider", async () => {
   const error = await sendFailing(() => new TypeError("terminated"));
-  expect(messages(error).join("\n")).toContain("Provider transport failed (TypeError)");
+  expect(messages(error).join("\n")).toMatch(/^Provider transport failed$/mu);
   expect(connectionNeverMade(error)).toBe(false);
 });

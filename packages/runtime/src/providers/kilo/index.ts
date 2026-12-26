@@ -7,7 +7,7 @@ export const kiloProvider = defineChatProvider({
   modelsUrl: "https://api.kilo.ai/api/gateway/models",
   options: { service: "kilo" },
   auth: { envKeys: ["KILO_API_KEY"], key: "required" },
-  defaultModel: "anthropic/claude-sonnet-4.5",
+  defaultModel: "anthropic/claude-sonnet-5.6",
   catalogs: { "pi.dev": null, openrouter: null },
   quirks: [
     "model ids are <vendor>/<model>; the listing carries per-token prices",

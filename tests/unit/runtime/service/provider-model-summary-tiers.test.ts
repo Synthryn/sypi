@@ -45,3 +45,31 @@ test("a tier the model does not take is refused, not chosen; a provider without 
   const none = modelSummary(info("llama"), undefined, { provider: undefined, tuning: {} });
   expect(none).not.toHaveProperty("tiers");
 });
+
+test("a tier's price is the one that model has", () => {
+  const priority = (id: string) =>
+    modelSummary(info(id), undefined, { provider: "openai", tuning: {} }).tiers?.find(
+      (tier) => tier.id === "priority",
+    )?.multiplier;
+  expect(["gpt-5.5", "gpt-4.1", "gpt-6.2-sol", "gpt-5.4-nano"].map(priority)).toEqual([
+    2.5,
+    1.75,
+    2,
+    undefined,
+  ]);
+  const flex = modelSummary(info("gpt-6.2-sol"), undefined, { provider: "openai", tuning: {} });
+  expect(flex.tiers?.map(({ id }) => id)).not.toContain("flex");
+});
+
+test("a Claude model with one window offers it whole; Haiku 5.5 says long prompts cost more", () => {
+  const windows = (id: string) =>
+    modelSummary({ ...info(id), contextWindow: 1_000_000 }, undefined, {
+      provider: "anthropic",
+      tuning: {},
+    }).contextWindowOptions;
+  expect(windows("claude-opus-5-6")).toEqual([
+    expect.objectContaining({ tokens: 1_000_000, standard: true }),
+  ]);
+  expect(windows("claude-sonnet-4-5")?.map(({ tokens }) => tokens)).toEqual([200_000, 1_000_000]);
+  expect(windows("claude-haiku-5-5")?.[0]?.note).toContain("100000");
+});

@@ -1,10 +1,3 @@
-/**
- * Models documented to take the hosted `web_search` tool. shortcut: the provider's model listing
- * carries no such flag, so extend this as OpenAI documents more models.
- */
-const HOSTED_SEARCH_MODEL = /^(?:gpt-5|gpt-4o|gpt-4\.1(?!-nano)|o3|o4-mini)/u;
-export const hostedWebSearch = (model: string): boolean => HOSTED_SEARCH_MODEL.test(model);
-
 /** The engines of the Web search extension, which a prompt may name without the tool's own name. */
 const ENGINES = [
   "searxng",

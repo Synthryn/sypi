@@ -15,6 +15,8 @@ export interface McpConsentTarget extends ApprovalConsentTarget {
     approvalId: string;
     binding: string;
     execution: Context["execution"];
+    /** The configured server's name, shown to the person; `selector` is what a grant is bound to. */
+    serverName?: string;
     tool: string;
     arguments: ControlObject;
     selector: Extract<GrantSelector, { family: "mcp" }>;
@@ -113,6 +115,7 @@ export function consentMcpTools(
                   approvalId,
                   binding,
                   execution,
+                  ...(tool.serverName === undefined ? {} : { serverName: tool.serverName }),
                   tool: selector.tool,
                   arguments: args,
                   selector,

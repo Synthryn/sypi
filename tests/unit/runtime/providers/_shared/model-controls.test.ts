@@ -14,6 +14,7 @@ import {
 } from "../../../../../packages/protocol/src/model-controls.ts";
 import { TRAILING_CONTEXT_MARK } from "../../../../../packages/runtime/src/context/trailing-context.ts";
 import type { PrivateRuntimeProvider } from "../../../../../packages/runtime/src/service/application/types.ts";
+import { OPENAI_COMPACT_ENDPOINT } from "../../../../../packages/runtime/src/providers/_dialects/responses.ts";
 import { captureChatCompletionsOptions } from "../../../../../packages/runtime/src/providers/_dialects/chat-completions-options.ts";
 import { serializeChatCompletionsRequestBody } from "../../../../../packages/runtime/src/providers/_dialects/chat-completions-body.ts";
 import { OPENROUTER_ROUTING_DEFAULTS } from "../../../../../packages/runtime/src/providers/openrouter/routing.ts";
@@ -236,7 +237,9 @@ async function tuned(
     selection: { model: String(body["model"]) },
     // The merged listing says these two reason; gpt-4.1 has no data.
     modelReasoning: (model: string) =>
-      model === "o3" || model === "gpt-5" ? { efforts: ["low", "high"], thinking: [] } : null,
+      model === "gpt-6-sol" || model === "gpt-5"
+        ? { efforts: ["low", "high"], thinking: [] }
+        : null,
     fetcher,
   } as unknown as PrivateRuntimeProvider;
   await withRequestTuning(provider, tuning).fetcher("https://fixture.invalid", {
@@ -485,8 +488,8 @@ test("a Messages gateway that is not Anthropic's gets neither the tier nor top_k
 
 test("OpenAI reasoning models get no sampling but keep the tier; other chat models keep both", async () => {
   const tuning = { ...everything, openaiTier: "flex" };
-  expect(await tuned("openai", "chat-completions", tuning, { model: "o3" })).toEqual({
-    model: "o3",
+  expect(await tuned("openai", "chat-completions", tuning, { model: "gpt-6-sol" })).toEqual({
+    model: "gpt-6-sol",
     service_tier: "flex",
   });
   expect(await tuned("openai", "chat-completions", tuning, { model: "gpt-5" })).toEqual({
@@ -657,20 +660,83 @@ test("OpenAI Responses takes the retention and a cache key shared by one set of 
   ).toEqual({ model: "m" });
 });
 
-test("24h retention goes only to models known to keep it; others get the default in_memory", async () => {
-  const retention = async (model: string) =>
+test("each OpenAI model is asked for the cache lifetime in the field it takes", async () => {
+  const lifetime = async (model: string, cacheRetention: "short" | "long") => {
+    const { body } = await sentThrough(
+      "openai",
+      undefined,
+      { cacheRetention },
+      { model, instructions: "rules", input: [] },
+    );
+    return [body["prompt_cache_options"], body["prompt_cache_retention"]];
+  };
+  for (const model of ["gpt-6.2-sol", "gpt-6-luna", "gpt-5.6-terra"]) {
+    expect(await lifetime(model, "short"), model).toEqual([{ ttl: "30m" }, undefined]);
+    expect(await lifetime(model, "long"), model).toEqual([{ ttl: "12h" }, undefined]);
+  }
+  // GPT-5.5 refuses in_memory.
+  expect(await lifetime("gpt-5.5", "short")).toEqual([undefined, "24h"]);
+  for (const model of ["gpt-5.4", "gpt-5.1-codex", "gpt-4.1", "gpt-4.1-2025-04-14"]) {
+    expect(await lifetime(model, "short"), model).toEqual([undefined, "in_memory"]);
+    expect(await lifetime(model, "long"), model).toEqual([undefined, "24h"]);
+  }
+  for (const model of ["gpt-4o", "gpt-5.4-mini", "some-compatible-model"])
+    expect(await lifetime(model, "long"), model).toEqual([undefined, "in_memory"]);
+});
+
+test("a model that bills top-level instructions uncached gets them as its first message", async () => {
+  const input = [{ role: "user", content: "hi" }];
+  const send = async (model: string, providerId?: string, url = "https://fixture.invalid") => {
+    let sent: Record<string, unknown> = {};
+    const provider = {
+      ...(providerId === undefined ? {} : { providerId }),
+      selection: { model },
+      fetcher: async (_input: unknown, init?: { body?: unknown }) => {
+        sent = JSON.parse(init?.body as string) as Record<string, unknown>;
+        return new Response("ok");
+      },
+    } as unknown as PrivateRuntimeProvider;
+    await withRequestTuning(provider, undefined).fetcher(url, {
+      body: JSON.stringify({ model, instructions: "rules", input }),
+    });
+    return [sent["instructions"], sent["input"]];
+  };
+  const first = [undefined, [{ role: "developer", content: "rules" }, ...input]];
+  const kept = ["rules", input];
+  expect(await send("gpt-6.2-sol")).toEqual(first);
+  expect(await send("gpt-6.2-sol", "openai")).toEqual(first);
+  expect(await send("gpt-6-sol", "openai")).toEqual(kept);
+  // The ChatGPT plan, a custom endpoint and the compact request need the field where it was.
+  expect(await send("gpt-6.2-sol", "openai-codex")).toEqual(kept);
+  expect(await send("gpt-6.2-sol", "responses-compatible")).toEqual(kept);
+  expect(await send("gpt-6.2-sol", "openai", OPENAI_COMPACT_ENDPOINT)).toEqual(kept);
+});
+
+test("moved instructions still choose the cache route", async () => {
+  const route = async (instructions: string) =>
     (
       await sentThrough(
         "openai",
         undefined,
-        { cacheRetention: "long" },
-        { model, instructions: "rules", input: [] },
+        { cacheRetention: "short" },
+        { model: "gpt-6.2-sol", instructions, input: [] },
       )
-    ).body["prompt_cache_retention"];
-  for (const model of ["gpt-5", "gpt-5.1", "gpt-5.2", "gpt-5-codex", "gpt-4.1"])
-    expect(await retention(model)).toBe("24h");
-  for (const model of ["gpt-4o", "o3", "some-compatible-model"])
-    expect(await retention(model)).toBe("in_memory");
+    ).body["prompt_cache_key"];
+  expect(await route("rules")).toMatch(/^[a-f0-9]{32}$/u);
+  expect(await route("rules")).not.toBe(await route("other"));
+});
+
+test("Claude 4.6 and later take their whole window without the long-context beta", async () => {
+  for (const model of ["claude-opus-4-6", "claude-opus-5-6", "claude-sonnet-4-6-20260217"]) {
+    const { headers } = await sentThrough(
+      "anthropic",
+      "messages",
+      { contextWindows: { [model]: 1_000_000 } },
+      { ...conversation, model },
+      1_000_000,
+    );
+    expect(headers.get("anthropic-beta"), model).toBe("files-api-2025-04-14");
+  }
 });
 
 const beta = (headers: Headers) => headers.get("anthropic-beta");

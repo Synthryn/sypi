@@ -364,9 +364,10 @@ client mirrors the wait:
 - `/resume-waiting` resumes now and `/stop-waiting` cancels the waiting requests.
 
 `subscription.countdownFormat` is `compact` (`1h 05m`), `clock` (`01:05:00`) or `long`
-(`1 hour 5 minutes`). When a rate limit states neither a reset time nor a Retry-After, the runtime
+(`1 hour 5 minutes`). When a subscription's rate limit states neither a reset time nor a Retry-After, the runtime
 pauses for each step of `subscription.unstatedBackoffSeconds` (default `[30, 120, 600]`, the last
-step repeating until a request succeeds; an empty list never pauses on such a reply). A
+step repeating until a request succeeds; an empty list never pauses on such a reply). On an API key such a
+limit pauses nothing: only the request that met it is sent again, under the retry settings below. A
 notification fires on pause and resume (`notifications.onSubscription`).
 
 `usage.refreshInterval` (`30s`, `1m`, `5m` default, or `off`) makes the runtime re-read each signed-in
@@ -507,8 +508,8 @@ OpenRouter ids that name none; these change cost or routing, so the assistant ca
 These apply to the main session and side questions, not to subagents.
 
 `models.openaiNativeSearch` (Models tab, Routing; `auto` by default, or `off`) lets OpenAI's own
-Responses service search the web itself on models that have it built in (the gpt-5 family, gpt-4o,
-gpt-4.1 except nano, o3, o4-mini). With `auto`, such a request carries OpenAI's `web_search` tool
+Responses service search the web itself on models that have it built in (GPT-5 and GPT-6 models,
+gpt-4o, gpt-4.1 except nano). With `auto`, such a request carries OpenAI's `web_search` tool
 and leaves out the Web search extension's `web.search` for that request, unless your latest prompt
 names a tool or engine in the form `search ... using|with|via <name>` or `use <name> to search`
 (for example "search for it using tavily"); then the extension's tool stays and OpenAI's is not
@@ -533,10 +534,10 @@ saving when that provider or that model has no fast tier. With the setting off `
 
 `models.modelTiers` maps a model id to a service tier and wins over `models.tierOpenai` /
 `models.tierAnthropic` for that model (set it in the profile to keep it per profile; it changes
-cost, so a project file cannot set it): OpenAI takes `auto`, `default`, `flex` (slower, about half
-the price) and `priority` (faster, about twice the price); Anthropic takes `auto`, `standard_only`
+cost, so a project file cannot set it): OpenAI takes `auto`, `default`, `flex` (slower, half the
+price) and `priority` (faster, 1.67 to 2.5 times the price, by model); Anthropic takes `auto`, `standard_only`
 and `fast`, the faster-output mode sent as `speed` (Opus 5 also gets Anthropic's
-`fast-mode-2026-02-01` beta header), which only some Opus-class models have and which costs more. A tier a model does not take is never sent (a provider-wide choice is simply left out
+`fast-mode-2026-02-01` beta header), which only some models have and which costs twice the price. A tier a model does not take is never sent (a provider-wide choice is simply left out
 for that model), and the OpenAI tier goes on Responses requests of the `openai` account as well as chat completions (never a custom `responses-compatible` endpoint, and the ChatGPT plan endpoint drops it). The
 model list's data carries `tiers` (what the model takes, with `multiplier`, the price against
 standard, where known), `chosenTier` (what a request uses) and `tierRefused` (why a choice is not
@@ -558,9 +559,11 @@ way costs less. SyPi keeps requests append-only so the start stays the same, and
 where the provider takes it: Anthropic's own account gets a breakpoint on the instructions, on the
 last tool and on the newest message (never more than the four Anthropic allows, counting any a
 request already has); OpenAI's Responses get a retention and a cache key that is the same for one
-set of instructions. `models.cacheRetention` chooses how long: `short` (default; about five
-minutes on Anthropic, in memory on OpenAI), `long` (one hour on Anthropic, 24 hours on OpenAI;
-writing to a long cache costs more) or `off` (no caching fields are sent). Gateways that only speak
+set of instructions. GPT-6.2 and later cache instructions only as the first message, so on an OpenAI
+API key SyPi sends them there. `models.cacheRetention` chooses how long: `short` (default; about five
+minutes on Anthropic, 30 minutes on OpenAI, in memory on OpenAI models before GPT-5.5), `long` (one
+hour on Anthropic, where writing it costs more; 12 hours on OpenAI, 24 hours on GPT-5.5 and earlier
+models that offer it; GPT-5.5 always keeps 24 hours) or `off` (no caching fields are sent). Gateways that only speak
 Anthropic's format get nothing. It changes cost, so a project file cannot set it.
 
 The model picker shows it beside the model: `500k window (chosen)` replaces the standard window,
@@ -575,11 +578,11 @@ window" and "Show cost" switches hide them.
 `models.contextWindows` maps a model id to the context window in tokens you want for it, for
 example `"claude-sonnet-4-5" = 1000000` under `[models.contextWindows]`; it is kept in the profile.
 Nothing larger than the standard window is ever turned on for you. The standard window is what a
-request uses when nothing is chosen: the provider's own limit, except on Anthropic's own account,
-where it is 200,000 tokens and the model's larger window (one million where it has the long-context
-beta) is the extended one, billed differently. Any value up to the standard window is taken, for
-earlier compaction or a smaller bill; on Anthropic's own account any value above 200,000 up to the
-model's maximum is the extended window. A value above the model's maximum is refused; so is one
+request uses when nothing is chosen: the provider's own limit, except for Claude models before 4.6
+on Anthropic's own account, where it is 200,000 tokens and the model's larger window (one million
+where it has the long-context beta) is the extended one, billed differently. Any value up to the standard window is taken, for
+earlier compaction or a smaller bill; for those Claude models any value above 200,000 up
+to the model's maximum is the extended window. A value above the model's maximum is refused; so is one
 above the standard window where the route cannot turn on a larger one (Bedrock, Vertex, a provider
 that reports no maximum), and a model whose limit is unreported accepts no choice (except values up
 to 200,000 on Anthropic's own account). A refused choice is not silent: the turn opens with a
@@ -589,11 +592,12 @@ list's data carries the model's maximum (`contextWindow`), the offered windows
 `verified`, and a `warning` on a larger window), the window that applies (`chosenContextWindow`),
 its warning (`contextWindowWarning`), the reason a choice was refused (`contextWindowRefused`) and
 what one request that fills the window costs in input tokens at that window's price
-(`fullWindowInputUsd`), so a picker can show size and price before you choose. Anthropic's larger
+(`fullWindowInputUsd`), so a picker can show size and price before you choose. The extended
 window is priced at 2x input and 1.5x output from vendor documentation, marked `verified: false`;
-other providers offer only their standard window at its listed price.
-The chosen window is what compaction plans against, and on Anthropic's own account a window above
-200,000 tokens sends the long-context beta header. It changes cost, so a project file cannot set it.
+other models offer only their standard window at its listed price, with a note on Haiku 5.5, which
+bills a prompt over 100,000 tokens higher.
+The chosen window is what compaction plans against, and an extended window sends the
+long-context beta header. It changes cost, so a project file cannot set it.
 
 In the model picker, a model that offers windows shows a `Context window for <model>` group while it
 is the model in use: one row per window with its exact token count (`1,048,576 tokens`, never

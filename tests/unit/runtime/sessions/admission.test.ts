@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 
 import { ProfileDraftCatalog } from "../../../../packages/runtime/src/profiles/drafts.ts";
@@ -182,6 +184,45 @@ it("admission captures profiles and deduplicates client requests", async () => {
     expect(effectsStarted).toBe(0);
   } finally {
     await journal?.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("lets go of an ended turn's message and still answers the same submission", async () => {
+  setFlagsFromString("--expose-gc");
+  const collect: unknown = runInNewContext("gc");
+  if (typeof collect !== "function") throw new Error("gc is not available");
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-admission-release-"));
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  try {
+    const admissions = new RuntimeSubmissionAdmission({ profiles: catalog(), journal });
+    const submit = (submissionId: string, text = "held") =>
+      admissions.admit({
+        scope: { ...admissionScope, submissionId },
+        profileId: "profile-a",
+        message: { text },
+      });
+    const held = async (submissionId: string) => {
+      const result = await submit(submissionId);
+      if (result.status !== "admitted") throw new Error("the request was not admitted");
+      return new WeakRef(result.admission);
+    };
+    const ended = await held("ended");
+    const running = await held("running");
+    admissions.forget({ ...admissionScope, submissionId: "ended" });
+    await vi.waitFor(() => {
+      collect();
+      expect(ended.deref()).toBeUndefined();
+    });
+    expect(running.deref()?.message).toEqual({ text: "held" });
+    expect(await submit("ended")).toMatchObject({ status: "finished", sequence: "1" });
+    expect(await submit("ended", "changed")).toEqual({
+      status: "conflict",
+      reason: "payload-mismatch",
+    });
+    expect(await journal.lastSequence()).toBe("2");
+  } finally {
+    await journal.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

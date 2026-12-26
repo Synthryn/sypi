@@ -7,7 +7,7 @@ import { object } from "../_shared/wire-values.ts";
 
 /** The plan's starting model; the catalogs know Anthropic under its own id. */
 export const ANTHROPIC_PLAN_MODEL = {
-  defaultModel: "claude-opus-4-6",
+  defaultModel: "claude-opus-5-6",
   catalogs: { openrouter: "anthropic" },
 } as const;
 

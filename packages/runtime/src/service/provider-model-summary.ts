@@ -7,13 +7,14 @@ import {
   type RequestTuning,
   type TierProvider,
 } from "../../../protocol/src/model-controls.ts";
+import { anthropicLongPromptFrom } from "../../../protocol/src/provider-rules.ts";
 import type {
   ContextWindowOption,
   ProviderModelSummary,
 } from "../../../protocol/src/provider-auth-contract.ts";
 import type { ProviderModelInfo } from "../providers/_shared/model-info.ts";
 
-// Anthropic bills a request above its standard window at 2x input and 1.5x output.
+// Before Claude 4.6 Anthropic bills a request above its standard window at 2x input and 1.5x output.
 // UNVERIFIED-OFFLINE: vendor documentation, not in the model listing; review when prices change.
 const LONG_INPUT_MULTIPLIER = 2;
 const LONG_OUTPUT_MULTIPLIER = 1.5;
@@ -27,15 +28,22 @@ function contextWindowOptions(
   provider: TierProvider | undefined,
 ): ContextWindowOption[] | undefined {
   const { contextWindow: max, pricing } = model;
-  const { standard, extended } = contextWindowPlan(max, provider === "anthropic");
+  const { standard, extended } = contextWindowPlan(
+    max,
+    provider === "anthropic" ? model.id : undefined,
+  );
   if (standard === undefined) return undefined;
+  const longPrompt = provider === "anthropic" ? anthropicLongPromptFrom(model.id) : undefined;
   const options: ContextWindowOption[] = [
     {
       tokens: standard,
       inputPricePerMTok: pricing?.input ?? null,
       outputPricePerMTok: pricing?.output ?? null,
       standard: true,
-      note: "Standard window at the listed price.",
+      note:
+        longPrompt === undefined
+          ? "Standard window at the listed price."
+          : `Standard window; a prompt over ${longPrompt} tokens is billed above the listed price.`,
       verified: pricing !== null,
     },
   ];
@@ -66,7 +74,7 @@ export function modelSummary(
   const { id, name, contextWindow, maxOutputTokens, tools, vision, reasoning, pricing } = model;
   const choice = contextWindowChoice(
     chosen?.[id],
-    contextWindowPlan(contextWindow, tiers?.provider === "anthropic"),
+    contextWindowPlan(contextWindow, tiers?.provider === "anthropic" ? id : undefined),
   );
   const options = contextWindowOptions(model, tiers?.provider);
   // Any window above the standard one is billed as the extended one; one at or under it as the standard.

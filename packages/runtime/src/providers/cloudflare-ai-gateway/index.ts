@@ -15,7 +15,7 @@ export const cloudflareAiGatewayProvider = defineNativeProvider({
   routeSettings: { account: /^[a-f0-9]{32}$/u, gateway: /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u },
   requires: ["account", "gateway"],
   auth: { envKeys: ["CLOUDFLARE_AI_GATEWAY_API_KEY"], key: "required" },
-  defaultModel: "claude-opus-4-6",
+  defaultModel: "claude-opus-5-6",
   catalogs: {
     "models.dev": "cloudflare-ai-gateway",
     "pi.dev": "cloudflare-ai-gateway",

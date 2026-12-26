@@ -1,8 +1,6 @@
 import { expect, test } from "vitest";
-import {
-  hostedWebSearch,
-  promptNamesTool,
-} from "../../../../../packages/runtime/src/providers/_shared/native-search.ts";
+import { openaiHostedSearch } from "../../../../../packages/protocol/src/provider-rules.ts";
+import { promptNamesTool } from "../../../../../packages/runtime/src/providers/_shared/native-search.ts";
 import { parseRequestTuning } from "../../../../../packages/protocol/src/model-controls.ts";
 import { withRequestTuning } from "../../../../../packages/runtime/src/providers/_shared/model-controls.ts";
 import type { PrivateRuntimeProvider } from "../../../../../packages/runtime/src/service/application/types.ts";
@@ -35,17 +33,16 @@ test("a prompt names a tool only in `search ... using|with|via <name>` or `use <
 
 test("hosted search is known for the models that take it", () => {
   for (const model of [
-    "gpt-5",
-    "gpt-5-nano",
-    "gpt-5.2-codex",
+    "gpt-6.2-sol",
+    "gpt-6-luna",
+    "gpt-5.5",
+    "gpt-5.4-nano",
     "gpt-4o-mini",
     "gpt-4.1",
-    "o3",
-    "o4-mini",
   ])
-    expect(hostedWebSearch(model), model).toBe(true);
+    expect(openaiHostedSearch(model), model).toBe(true);
   for (const model of ["gpt-4.1-nano", "o1", "gpt-3.5-turbo", "claude-sonnet-4"])
-    expect(hostedWebSearch(model), model).toBe(false);
+    expect(openaiHostedSearch(model), model).toBe(false);
 });
 
 async function sent(

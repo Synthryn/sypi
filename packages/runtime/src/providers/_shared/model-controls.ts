@@ -11,6 +11,11 @@ import {
   type RequestTuning,
   type Sampling,
 } from "../../../../protocol/src/model-controls.ts";
+import {
+  anthropicFullWindow,
+  openaiHostedSearch,
+  openaiRule,
+} from "../../../../protocol/src/provider-rules.ts";
 import type { PrivateRuntimeProvider } from "../../service/application/types.ts";
 import {
   type DeepSeekReasoningEffort,
@@ -19,8 +24,9 @@ import {
   type MoonshotReasoningEffort,
   type FireworksReasoningEffort,
 } from "../_dialects/chat-completions-request.ts";
+import { OPENAI_COMPACT_ENDPOINT } from "../_dialects/responses.ts";
 import { captureChatCompletionsOptions } from "../_dialects/chat-completions-options.ts";
-import { hostedWebSearch, useHostedSearch } from "./native-search.ts";
+import { useHostedSearch } from "./native-search.ts";
 import { warmSink } from "../anthropic/cache-warmer.ts";
 import { sharingUploadScope, uploadScopes } from "../anthropic/image-files.ts";
 import { TRAILING_CONTEXT_MARK } from "../../context/trailing-context.ts";
@@ -229,7 +235,7 @@ export function chosenContextWindow(
   const model = provider.selection.model;
   return contextWindowChoice(
     tuning?.contextWindows?.[model],
-    contextWindowPlan(supportedWindow(model), anthropicAccount(provider)),
+    contextWindowPlan(supportedWindow(model), anthropicAccount(provider) ? model : undefined),
   );
 }
 
@@ -278,7 +284,10 @@ export function withRequestTuning(
   // Anthropic's own account takes a window above the standard one only through this beta; the
   // choice is only accepted there when the model has a larger window to turn on.
   const beta =
-    window !== undefined && window > STANDARD_CONTEXT_WINDOW && anthropicAccount(provider);
+    window !== undefined &&
+    window > STANDARD_CONTEXT_WINDOW &&
+    anthropicAccount(provider) &&
+    !anthropicFullWindow(provider.selection.model);
   // Opus 5 takes `speed: "fast"` only with this beta; the other fast models need none.
   const fastBeta =
     anthropicAccount(provider) &&
@@ -289,8 +298,9 @@ export function withRequestTuning(
         (edit) => edit !== undefined,
       )
     : [];
+  const lead = leadsWithInstructions(provider);
   const omit = tuning?.omitThinking === true && omitsThinking(provider);
-  if (edits.length === 0 && !beta && !fastBeta && !omit) return provider;
+  if (edits.length === 0 && !beta && !fastBeta && !omit && !lead) return provider;
   // The thinking block is written by the model controls beneath this wrapper, so they read the flag from here.
   const send: typeof provider.fetcher = omit
     ? (input, init) => omitting.run(true, () => provider.fetcher(input, init))
@@ -301,6 +311,8 @@ export function withRequestTuning(
       if (typeof init?.body !== "string") return send(input, init);
       const body = parseJsonObject(init.body, "Request tuning inference request");
       for (const edit of edits) edit(body);
+      // Last, so the cache route above is still made from the instructions.
+      if (lead && !compacts(input)) instructionsFirst(body);
       const headers = new Headers(init.headers);
       const added = [...(beta ? [LONG_CONTEXT_BETA] : []), ...(fastBeta ? [FAST_BETA] : [])];
       if (added.length > 0)
@@ -351,6 +363,24 @@ const openaiResponses = (provider: PrivateRuntimeProvider): boolean =>
   (("service" in provider.selection && provider.selection.service) || "openai") === "openai" &&
   OPENAI_RESPONSES_ACCOUNTS.has(provider.providerId ?? "openai");
 
+/**
+ * On OpenAI's API these models cache instructions only as the first `developer` message. The
+ * ChatGPT plan endpoint requires the top-level field, and so does the compact endpoint.
+ */
+const leadsWithInstructions = (provider: PrivateRuntimeProvider): boolean =>
+  (provider.kind === undefined || provider.kind === "responses") &&
+  openaiResponses(provider) &&
+  provider.providerId !== "openai-codex" &&
+  openaiRule(provider.selection.model)?.uncachedInstructions === true;
+const compacts = (input: Parameters<typeof fetch>[0]): boolean =>
+  (input instanceof Request ? input.url : String(input)) === OPENAI_COMPACT_ENDPOINT;
+function instructionsFirst(body: Record<string, unknown>): void {
+  const { instructions, input } = body;
+  if (typeof instructions !== "string" || instructions === "" || !Array.isArray(input)) return;
+  delete body["instructions"];
+  body["input"] = [{ role: "developer", content: instructions }, ...(input as unknown[])];
+}
+
 type BodyEdit = (body: Record<string, unknown>) => void;
 const into = (key: string, fields: Record<string, unknown>): BodyEdit | undefined =>
   Object.keys(fields).length === 0
@@ -364,12 +394,20 @@ const NO_BREAKPOINT = new Set(["thinking", "redacted_thinking"]);
 const MAX_BREAKPOINTS = 4;
 
 /**
- * Models documented to keep a cached prefix for 24 hours; any other model is sent `in_memory`, which
- * every model takes. shortcut: the provider's model listing carries no such flag, so extend this list
- * as OpenAI documents more models. The ChatGPT plan endpoint's body drops the field (provider-accounts).
+ * Asks OpenAI for the cache lifetime in the field the model takes; an unnamed model is sent
+ * `in_memory`. The ChatGPT plan endpoint's body drops both fields (provider-accounts).
  */
-const EXTENDED_RETENTION =
-  /^(?:gpt-5(?:\.\d+)?(?:-codex(?:-mini)?)?|gpt-5\.1-chat-latest|gpt-4\.1)$/u;
+function openaiCacheLifetime(body: Record<string, unknown>, long: boolean): void {
+  const cache = openaiRule(String(body["model"]))?.cache;
+  if (cache === "ttl")
+    body["prompt_cache_options"] = {
+      ...(body["prompt_cache_options"] as object | undefined),
+      ttl: long ? "12h" : "30m",
+    };
+  else
+    body["prompt_cache_retention"] =
+      cache === "day" || (long && cache === "either") ? "24h" : "in_memory";
+}
 
 const isTail = (value: unknown): boolean =>
   typeof value === "string" && value.startsWith(TRAILING_CONTEXT_MARK);
@@ -422,10 +460,7 @@ function cacheEdit(
   // Only OpenAI's own Responses service takes these fields.
   if ((provider.kind === undefined || provider.kind === "responses") && openaiResponses(provider))
     return (body) => {
-      body["prompt_cache_retention"] =
-        retention === "long" && EXTENDED_RETENTION.test(String(body["model"]))
-          ? "24h"
-          : "in_memory";
+      openaiCacheLifetime(body, retention === "long");
       // Requests sharing instructions share a cache route.
       if (typeof body["instructions"] === "string" && body["instructions"] !== "")
         body["prompt_cache_key"] ??= createHash("sha256")
@@ -518,7 +553,7 @@ function requestEdit(
   const own = openaiResponses(provider);
   const verbosity = own ? sampling.textVerbosity : undefined;
   const tier = own ? chosenTier(tuning, "openai", model).tier : undefined;
-  const search = own && tuning.nativeSearch === true && hostedWebSearch(model);
+  const search = own && tuning.nativeSearch === true && openaiHostedSearch(model);
   if (verbosity === undefined && tier === undefined && !search) return undefined;
   return (body) => {
     if (search) useHostedSearch(body);
