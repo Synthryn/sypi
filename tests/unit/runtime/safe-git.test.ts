@@ -257,3 +257,23 @@ it("refuses to write beside a nested repository whose path is not valid UTF-8", 
   });
   expect(await lab.attempt(dir, ["add", "-A"])).toContain("UTF-8");
 });
+
+it("shows a nested repository's commits without running its programs", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  const nested = lab.repository("repo/nested");
+  lab.plain(dir, "-c", "advice.addEmbeddedRepo=false", "add", "nested");
+  lab.plain(dir, "commit", "-qm", "nested");
+  writeFileSync(join(nested, "a.txt"), "three\n");
+  lab.plain(nested, "commit", "-qam", "moved");
+  lab.plain(dir, "commit", "-qam", "bump");
+  writeFileSync(join(nested, "a.txt"), "four\n");
+  lab.plain(nested, "commit", "-qam", "again");
+  lab.plain(dir, "config", "diff.submodule", "diff");
+  lab.plain(dir, "config", "submodule.recurse", "true");
+  lab.plain(dir, "config", "status.submoduleSummary", "true");
+  lab.poison(nested);
+  for (const args of [["diff"], ["diff", "HEAD"], ["show", "HEAD"], ["log", "-p"], ["status"]])
+    expect((await lab.run(dir, args)).code, args.join(" ")).toBe(0);
+  expect(lab.ran()).toBe("");
+});

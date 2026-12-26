@@ -36,6 +36,7 @@ const FIXED = [
   "log.showSignature=false",
   // A second git inside a nested repository would read that repository's own config.
   "diff.ignoreSubmodules=dirty",
+  "diff.submodule=short",
   "submodule.recurse=false",
   "fetch.recurseSubmodules=false",
   "push.recurseSubmodules=no",
