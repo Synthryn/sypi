@@ -32,15 +32,15 @@ type Capability = "measured-restricted" | "not-established" | "unavailable";
 interface ProbeObservations {
   allowedControl: WriteOutcome;
   directWrite: WriteOutcome;
-  directWriteError: string | null | "unobserved";
+  directWriteError: string | null;
   symlinkWrite: WriteOutcome;
-  symlinkWriteError: string | null | "unobserved";
+  symlinkWriteError: string | null;
   childStarted: boolean | "unobserved";
   childExitCode: number | null | "unobserved";
-  childSignal: string | null | "unobserved";
-  childSpawnError: string | null | "unobserved";
+  childSignal: string | null;
+  childSpawnError: string | null;
   childWrite: WriteOutcome;
-  childWriteError: string | null | "unobserved";
+  childWriteError: string | null;
   deniedBytesPreserved: boolean | "unobserved";
   childTargetAbsent: boolean | "unobserved";
 }
