@@ -32,18 +32,21 @@ it("a denied edit leaves the client one card, which says it was denied", async (
       [],
     );
     if (replay.status !== "applied") throw new Error("test snapshot must be valid");
-    const client = createClientStore({ schedule: () => () => undefined });
-    const adapter = createRuntimeAdapter(client);
-    const show = async () => {
-      const opened = object(result(await window.call("client.runtime.open", {})));
-      adapter.ingest({
-        profile: { label: "P" },
-        projection: replay.projection,
-        transcript: opened["transcript"] as unknown as readonly RuntimeEntry[],
-      });
-      client.flush();
-      return Object.values(client.get().entities.toolCalls);
+    const createView = (from: typeof window) => {
+      const client = createClientStore({ schedule: () => () => undefined });
+      const adapter = createRuntimeAdapter(client);
+      return async () => {
+        const opened = object(result(await from.call("client.runtime.open", {})));
+        adapter.ingest({
+          profile: { label: "P" },
+          projection: replay.projection,
+          transcript: opened["transcript"] as unknown as readonly RuntimeEntry[],
+        });
+        client.flush();
+        return Object.values(client.get().entities.toolCalls);
+      };
     };
+    const show = createView(window);
     const pending = notification(window.connection, "runtime.approval.pending");
     const terminal = run.submit(window);
     await pending;
@@ -54,6 +57,12 @@ it("a denied edit leaves the client one card, which says it was denied", async (
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({ status: "failed", refused: true });
     expect(cards[0]?.input).toContain("Denied");
+
+    // Reopened after a restart, the card is drawn from the journal alone.
+    await run.restart();
+    const reopened = await run.connect("tui-again");
+    await reopened.peer.openWorkspace();
+    expect(await createView(reopened)()).toMatchObject([{ status: "cancelled" }]);
   } finally {
     await run.close();
   }
