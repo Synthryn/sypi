@@ -122,6 +122,31 @@ it("malformed peer output fails closed and settles in-flight invocation as unkno
   });
 });
 
+it("long results complete and an undeliverable one fails its call alone", async () => {
+  await peers(async (start) => {
+    const host = await start("echo");
+    for (const outputBytes of [15_000, 17_000, 45_000])
+      expect(await host.invoke(`b${outputBytes}`, scope, handler, { outputBytes })).toEqual({
+        status: "completed",
+        output: { text: "x".repeat(outputBytes) },
+      });
+    expect(await host.invoke("over", scope, handler, { outputBytes: 70_000 })).toMatchObject({
+      status: "failed",
+      effects: "known",
+      reason: expect.stringContaining("65536 byte frame limit"),
+    });
+    expect(await host.invoke("invalid", scope, handler, "invalid-output")).toMatchObject({
+      status: "failed",
+      effects: "known",
+      reason: expect.stringContaining("not delivered"),
+    });
+    expect(await host.invoke("after", scope, handler, "hello")).toEqual({
+      status: "completed",
+      output: "hello",
+    });
+  });
+});
+
 it("crashed peer reports failure and retires only its own process group", async () => {
   await peers(async (start) => {
     const host = await start("crash");

@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { LongText } from "../../ui/long-text-view.tsx";
 import { linesOf } from "./model.ts";
 import { pluginText } from "./plugin-text.ts";
 
@@ -22,7 +23,7 @@ export function PluginDetails({ details }: { readonly details: string }): ReactE
       >
         {shown ? openGlyph : closedGlyph} {config.tools.pluginDetails}
       </button>
-      {shown && <span className="text-subtle break-words">{details}</span>}
+      {shown && <LongText className="text-subtle break-words" text={details} />}
     </div>
   );
 }
@@ -47,7 +48,7 @@ export function PluginBody({
   const shown = expanded || hidden === 0 ? full : lines.slice(0, limit).join("\n");
   return (
     <div className="flex flex-col">
-      <span className="text-ink break-words">{shown}</span>
+      <LongText className="text-ink break-words" text={shown} />
       {hidden > 0 && (
         <Button
           label={expanded ? t.lessLabel : t.moreLabel.replace("{n}", String(hidden))}

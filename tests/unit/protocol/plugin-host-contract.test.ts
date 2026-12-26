@@ -217,11 +217,14 @@ it("host response schemas and negotiated limits apply in both directions", () =>
   expect(() => encodePluginHostFrame(success, { ...context, limits })).toThrow(
     "invalid plugin host frame",
   );
-  const output = {
+  const output = (length: number) => ({
     ...success,
-    result: { ...success.result, output: { value: "a".repeat(16385) } },
-  };
-  expect(() => decodePluginHostFrame(frame(output), context)).toThrow("invalid plugin host frame");
+    result: { ...success.result, output: { value: "a".repeat(length) } },
+  });
+  expect(decodePluginHostFrame(frame(output(45_000)), context)).toEqual(output(45_000));
+  expect(() => decodePluginHostFrame(frame(output(65_536)), context)).toThrow(
+    "invalid plugin host frame",
+  );
   expect(() =>
     decodePluginHostFrame(
       frame({ ...success, result: { ...success.result, output: 0.25 } }),

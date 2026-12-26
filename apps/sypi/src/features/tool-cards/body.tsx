@@ -1,7 +1,7 @@
+import { LongCode, LongMarkdown, LongText } from "../../ui/long-text-view.tsx";
 import type { ReactElement } from "react";
 import { parseMetaAddress } from "../../../../../packages/protocol/src/meta-address.ts";
 import { useAddressKinds } from "../addresses/use-kinds.ts";
-import { CodeBlock, Markdown } from "@synthryn/sytui";
 import type { ToolKind } from "../../config/domains/tools.ts";
 import {
   maskFileForDisplay,
@@ -90,7 +90,9 @@ function CopyHunks({ patch }: { readonly patch: string }): ReactElement {
 /** Most address links one search card offers. */
 const MAX_ADDRESS_LINKS = 8;
 
-const plain = (text: string): ReactElement => <p className="text-ink break-words">{text}</p>;
+const plain = (text: string): ReactElement => (
+  <LongText className="text-ink break-words" text={text} />
+);
 
 export interface BodyProps {
   readonly client: ClientStore;
@@ -108,7 +110,7 @@ export interface BodyProps {
 const code =
   (language: string, first = 1) =>
   (text: string) => (
-    <CodeBlock code={text} language={language} lineNumbers={first > 0} firstLineNumber={first} />
+    <LongCode code={text} language={language} lineNumbers={first > 0} firstLineNumber={first} />
   );
 
 /** A JSON result as the structured card; `undefined` for text, which the kind's own body draws. */
@@ -134,9 +136,8 @@ export function Body(props: BodyProps): ReactElement | null {
   const names = useStore(pluginNames, (s) => s);
   const kinds = useAddressKinds();
   // Commands, paths and what a program printed are code: they never take the proportional face.
-  // The face goes on a text node of its own: on a wrapping paragraph it would not reach the text.
   const mono = (text: string): ReactElement => (
-    <span className={`text-ink break-words ${theme.typography.mono}`}>{text}</span>
+    <LongText className={`text-ink break-words ${theme.typography.mono}`} text={text} />
   );
   // Secrets in a call's text are masked as drawn; the call the runtime ran is untouched.
   const mask = (text: string): string => maskForDisplay(text, config);
@@ -276,7 +277,10 @@ export function Body(props: BodyProps): ReactElement | null {
             linesOf(output),
             status !== undefined && status !== 0
               ? (text) => (
-                  <span className={`text-danger break-words ${theme.typography.mono}`}>{text}</span>
+                  <LongText
+                    className={`text-danger break-words ${theme.typography.mono}`}
+                    text={text}
+                  />
                 )
               : mono,
             true,
@@ -327,10 +331,10 @@ export function Body(props: BodyProps): ReactElement | null {
       return (
         <div className="flex flex-col">
           <span className="text-subtle">{mcpParts(call.name).tool}</span>
-          {input !== "" && <CodeBlock code={input} language="json" />}
+          {input !== "" && <LongCode code={input} language="json" />}
           {structured ??
             (config.mcp.renderMarkdownResults && !result.json && result.text.trim() !== "" ? (
-              <Markdown source={result.text} streaming={false} />
+              <LongMarkdown source={result.text} streaming={false} />
             ) : (
               rows(linesOf(result.text), code(result.json ? "json" : "", 0))
             ))}

@@ -251,12 +251,12 @@
           },
           "oldText": {
             "type": "string",
-            "maxLength": 40000,
+            "maxLength": 16384,
             "description": "replace and delete: the cell's current source exactly as read (refused when it differs; the approval shows it as a diff against newText)"
           },
           "newText": {
             "type": "string",
-            "maxLength": 40000,
+            "maxLength": 16384,
             "description": "insert and replace: the cell's new source"
           },
           "expectedRevision": {

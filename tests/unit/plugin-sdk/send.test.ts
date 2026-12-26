@@ -87,3 +87,22 @@ it("reads a string id from a frame given as text or bytes, and nothing else", ()
   expect(hostFrameId("[1]")).toBeUndefined();
   expect(() => hostFrameId("not json")).toThrow(/JSON/);
 });
+
+const reply = (id: string, result: object) =>
+  ({ jsonrpc: "2.0", id, result }) as unknown as PluginHostEnvelope;
+
+it("reports a call whose result was too large as finished, not as an unknown outcome", () => {
+  const { lines, send } = sink();
+  const failed = { status: "failed", effects: "unknown", reason: "too large" };
+  expect(() => send(reply("r1", { status: "completed", output: "x".repeat(70_000) }))).toThrow(
+    "65536 byte frame limit",
+  );
+  send(reply("r2", failed));
+  send(reply("r1", failed));
+  send(reply("r1", failed));
+  expect(lines.map((line) => JSON.parse(line).result.effects)).toEqual([
+    "unknown",
+    "known",
+    "unknown",
+  ]);
+});

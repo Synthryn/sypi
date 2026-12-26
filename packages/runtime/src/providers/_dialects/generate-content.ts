@@ -19,9 +19,10 @@ import {
 } from "../_shared/wire-values.ts";
 
 const ORIGIN = "https://generativelanguage.googleapis.com";
-const MAX_STREAM_BYTES = 4 * 1_048_576;
+/** A frame per token at the largest output limits (128k tokens) must fit, with room to spare. */
+const MAX_STREAM_BYTES = 128 * 1_048_576;
 const MAX_EVENT_BYTES = MAX_CONTROL_FRAME_BYTES;
-const MAX_EVENTS = 4096;
+const MAX_EVENTS = 524_288;
 const MAX_CANDIDATES = 256;
 const MAX_FUNCTION_CALLS = 256;
 const MAX_TEXT_BYTES = 1_048_576;

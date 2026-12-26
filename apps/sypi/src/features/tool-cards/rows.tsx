@@ -8,7 +8,7 @@ import { Button } from "../../ui/button.tsx";
 export interface RowsProps {
   readonly client: ClientStore;
   readonly sessionId: string;
-  /** Key under which the session remembers that this body is shown in full. */
+  /** Key under which the session remembers how many rows of this body are shown. */
   readonly stateKey: string;
   readonly lines: readonly string[];
   /** Keep the end instead of the start (command output: the tail is what matters). */
@@ -19,6 +19,8 @@ export interface RowsProps {
 }
 
 const CHUNK_ROWS = 200;
+/** Rows one "show more" adds: laying out a very long output at once stalls the app. */
+const STEP_ROWS = 500;
 const CHUNK_BYTES = 8 * 1024;
 
 /**
@@ -43,7 +45,7 @@ function chunks(lines: readonly string[]): string[] {
   return out;
 }
 
-/** At most `tools.bodyRows` rows, with a button to show every row and one to shorten again. */
+/** At most `tools.bodyRows` rows, with a button to show more in steps and one to shorten again. */
 export function Rows({
   client,
   sessionId,
@@ -55,22 +57,29 @@ export function Rows({
 }: RowsProps): ReactElement {
   const { config } = useEnvironment();
   const t = config.tools;
-  const all = useStore(client, (s) => stateKey in selectSessionUi(s, sessionId).expanded);
+  const opened = useStore(client, (s) => selectSessionUi(s, sessionId).shownRows[stateKey]);
   if (lines.length === 0) return <></>;
   const max = limit ?? t.bodyRows;
-  const hidden = Math.max(0, lines.length - max);
-  const shown = all || hidden === 0 ? lines : tail ? lines.slice(hidden) : lines.slice(0, max);
-  const toggle =
-    hidden === 0 ? null : (
-      <Button
-        label={all ? t.lessLabel : t.moreLabel.replace("{n}", String(hidden))}
-        variant="quiet"
-        size="compact"
-        iconOnly={false}
-        className="self-start text-accent"
-        onPress={() => client.toggleExpanded(sessionId, stateKey)}
-      />
-    );
+  const count = Math.max(max, opened ?? 0);
+  const hidden = Math.max(0, lines.length - count);
+  const shown = hidden === 0 ? lines : tail ? lines.slice(hidden) : lines.slice(0, count);
+  const button = (label: string, rows: number | undefined): ReactElement => (
+    <Button
+      label={label}
+      variant="quiet"
+      size="compact"
+      iconOnly={false}
+      className="self-start text-accent"
+      onPress={() => client.setShownRows(sessionId, stateKey, rows)}
+    />
+  );
+  const step = Math.min(STEP_ROWS, hidden);
+  const toggle = lines.length > max && (
+    <div className="flex flex-row flex-wrap gap-2">
+      {hidden > 0 && button(t.moreLabel.replace("{n}", String(step)), count + step)}
+      {count > max && button(t.lessLabel, undefined)}
+    </div>
+  );
   return (
     <div className="flex flex-col">
       {tail && toggle}

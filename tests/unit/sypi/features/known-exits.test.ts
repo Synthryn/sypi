@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { undrawable } from "../../../../apps/sypi/src/features/images/view.tsx";
 import { signInId } from "../../../../apps/sypi/src/features/models/model.ts";
-import { splitLong } from "../../../../apps/sypi/src/features/transcript/blocks.tsx";
+import { splitLong } from "../../../../apps/sypi/src/ui/long-text.ts";
 import {
   alternateSignIns,
   catalogueProviders,
@@ -28,13 +28,16 @@ describe("known causes of exits", () => {
     ).toBeUndefined();
   });
 
-  it("breaks a line longer than one text element may hold, and leaves code fences alone", () => {
+  it("breaks a line longer than one text element may hold, and keeps cut code in its fence", () => {
     const long = "word ".repeat(20_000).trim();
     const split = splitLong(long);
     expect(Math.max(...split.split("\n").map((line) => line.length))).toBeLessThanOrEqual(8 * 1024);
-    expect(split.replaceAll("\n\n", " ")).toBe(long);
+    expect(split.replaceAll("\n\n", "")).toBe(long);
     const fence = `\`\`\`\n${long}\n\`\`\``;
-    expect(splitLong(fence)).toBe(fence);
+    const cut = splitLong(fence);
+    expect(cut).not.toContain("\n\n");
+    expect(cut.slice(4, -4).replaceAll("\n", "")).toBe(long);
+    expect(Math.max(...cut.split("\n").map((line) => line.length))).toBeLessThanOrEqual(512);
   });
 
   it("draws coloured command output", async () => {

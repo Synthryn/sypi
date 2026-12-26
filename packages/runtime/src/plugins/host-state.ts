@@ -762,11 +762,14 @@ export class PluginHostStateModel {
               if (!("output" in result) || !invocation.outputValid(result.output))
                 refuse("invalid handler output");
               this.terminal(invocationId, invocation.cancelRequested ? "unknown" : "completed");
-            } else if (result.status === "cancelled" || result.status === "failed")
-              this.terminal(
-                invocationId,
-                "effects" in result && result.effects === "none" ? result.status : "unknown",
-              );
+            } else if (result.status === "cancelled" || result.status === "failed") {
+              const effects = "effects" in result ? result.effects : "unknown";
+              // A handler that finished and only lost its output leaves nothing to reconcile.
+              const settled =
+                effects === "none" ||
+                (effects === "known" && result.status === "failed" && !invocation.cancelRequested);
+              this.terminal(invocationId, settled ? result.status : "unknown");
+            }
           }
         }
       } else if (pending.request.method === "plugin.invoke")

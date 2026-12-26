@@ -12,29 +12,6 @@ import { MessageMarkdown } from "./code-toolbar.tsx";
 import { useRevealedText } from "./reveal.ts";
 import { ToolCall } from "./tool-call.tsx";
 
-const PIECE = 8 * 1024;
-
-/** One text element holds at most 64 KiB, and so does all text painted in one frame: a longer line becomes paragraphs. */
-export function splitLong(text: string): string {
-  if (text.length <= PIECE) return text;
-  let fenced = false;
-  return text
-    .split("\n")
-    .map((line) => {
-      if (/^\s*(```|~~~)/u.test(line)) fenced = !fenced;
-      if (fenced || line.length <= PIECE) return line;
-      const parts: string[] = [];
-      for (let from = 0; from < line.length;) {
-        const space = line.lastIndexOf(" ", from + PIECE);
-        const to = line.length - from <= PIECE ? line.length : space > from ? space : from + PIECE;
-        parts.push(line.slice(from, to));
-        from = line[to] === " " ? to + 1 : to;
-      }
-      return parts.join("\n\n");
-    })
-    .join("\n");
-}
-
 function TextBlock({
   client,
   blockId,
@@ -51,7 +28,7 @@ function TextBlock({
   return (
     <Contained what="This text" resetKeys={[shown, found]}>
       {found === undefined ? (
-        <MessageMarkdown client={client} text={splitLong(shown)} streaming={streaming} />
+        <MessageMarkdown client={client} text={shown} streaming={streaming} />
       ) : (
         <MarkedText text={block.text} found={found} />
       )}

@@ -17,6 +17,8 @@ export interface SessionUi {
   readonly scrollAnchor: ScrollAnchor | undefined;
   /** Expanded cards by entity ID (tool calls, thinking blocks...). */
   readonly expanded: Readonly<Record<string, true>>;
+  /** Rows shown of a long body the user opened further; absent while it shows its first rows. */
+  readonly shownRows: Readonly<Record<string, number>>;
   /** Open drawers by name. */
   readonly drawers: Readonly<Record<string, true>>;
   /** The past message of the session being edited in the composer; `undefined` when none is. */
@@ -36,6 +38,7 @@ export const EMPTY_SESSION_UI: SessionUi = {
   draft: "",
   scrollAnchor: undefined,
   expanded: {},
+  shownRows: {},
   drawers: {},
   editing: undefined,
 };
@@ -78,6 +81,8 @@ export interface ClientStore extends Store<ClientState> {
   setDraft(sessionId: string, draft: string): void;
   setScrollAnchor(sessionId: string, anchor: ScrollAnchor | undefined): void;
   toggleExpanded(sessionId: string, id: string): void;
+  /** Shows `rows` rows of a long body; `undefined` shortens it again. */
+  setShownRows(sessionId: string, id: string, rows: number | undefined): void;
   setDrawer(sessionId: string, name: string, open: boolean): void;
   setEditing(sessionId: string, editing: EditTarget | undefined): void;
 }
@@ -206,6 +211,11 @@ export function createClientStore(options: ClientStoreOptions = {}): ClientStore
       patchUi(sessionId, (ui) => ({
         ...ui,
         expanded: toggle(ui.expanded, id, !(id in ui.expanded)),
+      })),
+    setShownRows: (sessionId, id, rows) =>
+      patchUi(sessionId, (ui) => ({
+        ...ui,
+        shownRows: rows === undefined ? without(ui.shownRows, id) : { ...ui.shownRows, [id]: rows },
       })),
     setEditing: (sessionId, editing) =>
       patchUi(sessionId, (ui) => (ui.editing === editing ? ui : { ...ui, editing })),

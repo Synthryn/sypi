@@ -15,6 +15,12 @@ export interface HostRequestFrame {
   readonly params: unknown;
 }
 
+/** A reply whose `result` was read back as plain JSON. */
+interface PlainResultFrame {
+  readonly id: string;
+  readonly result: Readonly<Record<string, unknown>>;
+}
+
 /** The `read-image` result inside a frame (`{operation, path, mimeType, data}`), if any. */
 function imageIn(value: unknown, depth = 0): Record<string, unknown> | undefined {
   if (!isRecord(value) || depth > 4) return undefined;
@@ -32,7 +38,7 @@ function imageIn(value: unknown, depth = 0): Record<string, unknown> | undefined
  * plugin down over a fraction, a nested-too-deep value or an oversized frame.
  */
 export function checkHostFrame(
-  frame: PluginHostEnvelope | HostRequestFrame,
+  frame: PluginHostEnvelope | HostRequestFrame | PlainResultFrame,
   limits: Pick<PluginHostLimits, "frameBytes" | "nesting"> = PLUGIN_HOST_BOOTSTRAP_LIMITS,
 ): string {
   const fault = hostJsonFault(frame, "$", limits.nesting) ?? channelFrameFault(frame);
@@ -50,12 +56,38 @@ export function checkHostFrame(
   return line;
 }
 
-/** A `send` for plugin processes: validates, then writes the frame as one line. */
+/**
+ * A `send` for plugin processes: validates, then writes the frame as one line. When it refuses a
+ * completed result, the failure the plugin then sends for that call says `effects: "known"`: the
+ * handler finished and only its output was lost, so the turn can go on.
+ */
 export function hostSender(
   write: (line: string) => unknown,
   limits?: () => Pick<PluginHostLimits, "frameBytes" | "nesting"> | undefined,
 ): (frame: PluginHostEnvelope | HostRequestFrame) => void {
-  return (frame) => void write(checkHostFrame(frame, limits?.()));
+  const undelivered = new Set<string>();
+  return (frame) => {
+    const result: Readonly<Record<string, unknown>> | undefined =
+      "result" in frame && isRecord(frame.result) ? frame.result : undefined;
+    const id = result && "id" in frame && typeof frame.id === "string" ? frame.id : undefined;
+    if (!result || id === undefined) {
+      write(checkHostFrame(frame, limits?.()));
+      return;
+    }
+    const lost = undelivered.delete(id);
+    const settled =
+      lost && result["status"] === "failed"
+        ? { ...frame, id, result: { ...result, effects: "known" } }
+        : frame;
+    let line: string;
+    try {
+      line = checkHostFrame(settled, limits?.());
+    } catch (error) {
+      if (result["status"] === "completed") undelivered.add(id);
+      throw error;
+    }
+    write(line);
+  };
 }
 
 /**

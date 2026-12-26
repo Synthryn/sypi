@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import type { FindTone } from "../../config/domains/find.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { cutLine, textPieces, UNBROKEN } from "../../ui/long-text.ts";
 import type { Found } from "./marks.ts";
 import type { Range } from "./search.ts";
 
@@ -25,11 +26,26 @@ interface Piece {
   readonly mark: number | undefined;
 }
 
+/** Each match drawn costs several elements and a frame holds 65,536, so only this many are shown. */
+const SHOWN_MATCHES = 500;
+
+/** The matches to draw: all of them, or the ones around the current match (else the first ones). */
+function shownMatches({ ranges, current = 0 }: Found): { first: number; ranges: readonly Range[] } {
+  const first = Math.max(0, Math.min(current - SHOWN_MATCHES / 2, ranges.length - SHOWN_MATCHES));
+  return { first, ranges: ranges.slice(first, first + SHOWN_MATCHES) };
+}
+
 /** The line `[from, to)` of the text cut at the edges of the matches that touch it. */
-function pieces(text: string, from: number, to: number, ranges: readonly Range[]): Piece[] {
+function pieces(
+  text: string,
+  from: number,
+  to: number,
+  { first, ranges }: ReturnType<typeof shownMatches>,
+): Piece[] {
   const out: Piece[] = [];
   let at = from;
-  ranges.forEach(([start, end], mark) => {
+  ranges.forEach(([start, end], index) => {
+    const mark = first + index;
     if (end <= at || start >= to) return;
     const a = Math.max(start, at);
     const b = Math.min(end, to);
@@ -73,15 +89,30 @@ export function MarkedText({
   const { matchTone, currentTone } = config.find;
   const look = (mark: number | undefined): string =>
     mark === undefined ? "" : mark === found.current ? CURRENT[currentTone] : MATCH[matchTone];
+  const matches = shownMatches(found);
+  const rows: ReactElement[] = [];
+  // Neighbouring lines without a match share an element, or a long text would need one per line.
+  let plain: string[] = [];
+  let plainCode = false;
+  const flush = (): void => {
+    if (plain.length === 0) return;
+    for (const piece of textPieces(plain.join("\n")))
+      rows.push(
+        plainCode ? (
+          <div key={rows.length} className="flex flex-row">
+            <span className={theme.typography.mono}>{piece}</span>
+          </div>
+        ) : (
+          <span key={rows.length}>{piece}</span>
+        ),
+      );
+    plain = [];
+  };
   let offset = 0;
   let fenced = false;
-  const rows = text.split("\n").map((line, row) => {
-    const from = offset;
-    offset += line.length + 1;
-    const fence = /^\s*(```|~~~)/u.test(line);
-    const code = fenced || fence;
-    if (fence) fenced = !fenced;
-    const parts = pieces(text, from, from + line.length, found.ranges);
+  const drawPart = (line: string, from: number, code: boolean, fence: boolean): ReactElement => {
+    const row = rows.length;
+    const parts = pieces(text, from, from + line.length, matches);
     const face = `${code ? theme.typography.mono : ""} ${fence ? "text-subtle" : ""}`;
     if (code || parts.length === 0) {
       return (
@@ -95,8 +126,6 @@ export function MarkedText({
         </div>
       );
     }
-    // A line without a match is one run, so it wraps and spaces as plain text does.
-    if (parts.every((part) => part.mark === undefined)) return <span key={row}>{line}</span>;
     return (
       <div key={row} className="flex flex-row flex-wrap">
         {words(parts).map((word, index, all) => {
@@ -118,6 +147,26 @@ export function MarkedText({
         })}
       </div>
     );
-  });
+  };
+  for (const line of text.split("\n")) {
+    const fence = /^\s*(```|~~~)/u.test(line);
+    const code = fenced || fence;
+    if (fence) fenced = !fenced;
+    for (const part of cutLine(line, code ? UNBROKEN : undefined)) {
+      const from = offset;
+      offset += part.length;
+      const marked = matches.ranges.some(([start, end]) => start < offset && end > from);
+      if (marked || fence) {
+        flush();
+        rows.push(drawPart(part, from, code, fence));
+      } else {
+        if (plainCode !== code) flush();
+        plainCode = code;
+        plain.push(part);
+      }
+    }
+    offset++;
+  }
+  flush();
   return <div className="flex flex-col">{rows}</div>;
 }

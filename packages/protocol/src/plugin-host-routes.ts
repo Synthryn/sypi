@@ -589,7 +589,7 @@ export const results: Partial<Record<PluginHostMethod, Guard>> = {
       instanceId: isPluginHostId,
       invocationId: isPluginHostId,
       status: oneOf("completed"),
-      output: (output) => json(output, PLUGIN_HOST_BOOTSTRAP_LIMITS, 1),
+      output: effectResultJson,
     }) ||
     shape(value, {
       instanceId: isPluginHostId,

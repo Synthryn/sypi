@@ -1289,3 +1289,48 @@ it("a reply with hosted web search calls and url citations completes and keeps i
   );
   expect(result).toMatchObject({ status: "completed", text: "Rust 2.0 is out.", toolCalls: [] });
 });
+
+const longMessage = (status: string, content: ControlValue): ControlObject => ({
+  id: "msg-long",
+  type: "message",
+  status,
+  role: "assistant",
+  content,
+});
+
+it("a reply of 10,000 stream events completes", async () => {
+  const text = "a ".repeat(10_000);
+  const done = longMessage("completed", [{ type: "output_text", text, annotations: [] }]);
+  const wire = [
+    event({
+      type: "response.output_item.added",
+      response_id: "resp-long",
+      output_index: 0,
+      item: longMessage("in_progress", []),
+    }),
+    event({
+      type: "response.output_text.delta",
+      response_id: "resp-long",
+      item_id: "msg-long",
+      output_index: 0,
+      content_index: 0,
+      delta: "a ",
+    }).repeat(10_000),
+    event({
+      type: "response.output_item.done",
+      response_id: "resp-long",
+      output_index: 0,
+      item: done,
+    }),
+    event({
+      type: "response.completed",
+      response_id: "resp-long",
+      response: { id: "resp-long", status: "completed", output: [done] },
+    }),
+  ].join("");
+  const result = await requestResponses(
+    { selection, body: { input: "long" } },
+    async () => responseFrom(wire).response,
+  );
+  expect(result).toMatchObject({ status: "completed", text });
+});

@@ -1,5 +1,5 @@
+import { LongCode, LongMarkdown } from "../../ui/long-text-view.tsx";
 import type { ReactElement } from "react";
-import { CodeBlock, Markdown } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Chip } from "../plugin-views/grid.tsx";
 import type { Notebook, NotebookCell } from "./cells-model.ts";
@@ -28,9 +28,9 @@ function Cell({ cell }: { readonly cell: NotebookCell }): ReactElement {
         {cell.cut && <Chip tone="warning">{labels.truncatedLabel}</Chip>}
       </div>
       {cell.kind === "markdown" ? (
-        <Markdown source={cell.source} streaming={false} />
+        <LongMarkdown source={cell.source} streaming={false} />
       ) : (
-        <CodeBlock
+        <LongCode
           code={cell.source}
           language={code ? cell.language : ""}
           classes={{ root: "flex flex-col" }}
