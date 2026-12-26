@@ -290,7 +290,13 @@ describe("following the skill folders", () => {
     let reads = 0;
     const base = inMemorySkills([REVIEW]);
     const skills = createSkills(
-      { ...base, list: () => (reads++, base.list()) },
+      {
+        ...base,
+        list: () => {
+          reads++;
+          return base.list();
+        },
+      },
       () => ({}) as never,
       { follow: { auto: () => true, roots: () => [root] } },
     );

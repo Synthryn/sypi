@@ -89,6 +89,7 @@ it("rule files reach the preview and the next request, follow the setting, and a
     expect(first["sources"]).toEqual([
       { kind: "profile-instructions", id: profileId },
       { kind: "rule-file", id: "AGENTS.md" },
+      { kind: "rule-file-skipped", id: "CLAUDE.md (present, not turned on)" },
     ]);
 
     await rpc(connection, "client.profile.context.settings.set", {
