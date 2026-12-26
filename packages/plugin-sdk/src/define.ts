@@ -62,8 +62,8 @@ export interface PluginDefinition {
   invoke?(call: PluginCall): PluginHostJson | Promise<PluginHostJson>;
   /** Handles one event; every `observer` declaration is subscribed for it. */
   observe?(observation: PluginObservation): void | Promise<void>;
-  /** Releases what the plugin holds; runs before the process exits. */
-  stop?(): void;
+  /** Releases what the plugin holds. The process exits once it settles, or after two seconds. */
+  stop?(): void | Promise<void>;
 }
 
 type Frame<M extends PluginHostRequest["method"]> = Extract<PluginHostRequest, { method: M }>;
@@ -72,6 +72,8 @@ type Frame<M extends PluginHostRequest["method"]> = Extract<PluginHostRequest, {
 const FRAME_BYTES = 65_536;
 const LIMITS = { frameBytes: FRAME_BYTES, nesting: 16, collectionEntries: 128 };
 const PROTOCOL = { major: 1, minor: 1 };
+/** How long a plugin's own cleanup may take. */
+const STOP_MS = 2_000;
 
 /**
  * EXPERIMENTAL. Runs this process as one SyPi plugin: the handshake, the declarations, the frame
@@ -256,9 +258,15 @@ export function definePlugin(plugin: PluginDefinition): void {
     }
   };
 
+  let stopping = false;
   const stop = (): void => {
-    plugin.stop?.();
-    process.exit(0);
+    if (stopping) return;
+    stopping = true;
+    // The host may be gone, so nobody else would end a plugin whose cleanup hangs.
+    setTimeout(() => process.exit(0), STOP_MS).unref();
+    void (async () => plugin.stop?.())()
+      .catch(diagnostic)
+      .finally(() => process.exit(0));
   };
 
   const accept = (frame: PluginHostRequest): void => {
