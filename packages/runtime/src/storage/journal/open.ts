@@ -1,3 +1,5 @@
+import { rmSync } from "node:fs";
+import { dirname } from "node:path";
 import { SESSION_HOME_SCHEMA_OBJECTS } from "../session-home.ts";
 import { SESSION_CATALOG_SCHEMA_OBJECTS, sessionCatalogRevision } from "../session-catalog.ts";
 import { recoverChildren, CHILD_SCHEMA_OBJECTS } from "../child-work.ts";
@@ -27,23 +29,67 @@ import { transaction } from "./events.ts";
 import { backUpBeforeRepair } from "./repair-backup.ts";
 import { closeInterruptedTurns, hasInterruptedTurns, suspendQueuedAdmissions } from "./queue.ts";
 import { validSequenceCut } from "./validators.ts";
+import { isDamaged, salvage, setJournalAside } from "./salvage.ts";
+import { addStartupNotice } from "../startup-notices.ts";
 
 /**
- * Two runtimes opening one fresh home both see an empty schema and race to create it; the loser fails
- * with "already exists" or a lock timeout. Reopening sees the winner's finished schema, so retry those.
+ * A runtime opens the journal only while it holds the state directory, so two runtimes never open one
+ * store. openJournal itself takes no lock: callers that race to create one file see "already exists"
+ * or a lock timeout, and reopening sees the winner's finished schema.
  */
 export async function openDatabase(
   databasePath: string,
 ): Promise<{ database: Database; build: JournalBuild }> {
+  let opened: Awaited<ReturnType<typeof openDatabaseOnce>>;
   for (let attempt = 1; ; attempt++) {
     try {
-      return await openDatabaseOnce(databasePath);
+      opened = await openDatabaseOnce(databasePath);
+      break;
     } catch (error) {
+      if (isDamaged(error)) {
+        opened = await openRecovered(databasePath);
+        break;
+      }
       const raced = error instanceof Error && /already exists|locked|busy/iu.test(error.message);
       if (!raced || attempt >= 6) throw error;
       await new Promise((resolve) => setTimeout(resolve, 25 * attempt));
     }
   }
+  return opened;
+}
+
+/** Sets a damaged journal aside, starts a fresh one holding what could be read, and says where both are. */
+async function openRecovered(databasePath: string) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const aside = setJournalAside(databasePath);
+  let saved = "What could be read was saved to";
+  let opened: Awaited<ReturnType<typeof openDatabaseOnce>>;
+  try {
+    const fresh = await openDatabaseOnce(databasePath);
+    try {
+      const source = new DatabaseSync(aside, { readOnly: true, defensive: false });
+      try {
+        // Lets SQLite read a file shorter than its header says, which is what truncation leaves.
+        source.exec("PRAGMA writable_schema = ON");
+        if (salvage(source, fresh.database)) saved = "Some of it was lost; the rest is in";
+      } finally {
+        source.close();
+      }
+    } finally {
+      fresh.database.close();
+    }
+    opened = await openDatabaseOnce(databasePath);
+  } catch {
+    // Too damaged to carry over: an empty journal still starts, and the old file is untouched.
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(databasePath + suffix, { force: true });
+    opened = await openDatabaseOnce(databasePath);
+    saved = "Nothing could be read from it. A new, empty journal is at";
+  }
+  addStartupNotice(
+    dirname(databasePath),
+    `The session journal was damaged. It was set aside as ${aside}. ${saved} ${databasePath}.`,
+  );
+  return opened;
 }
 
 async function openDatabaseOnce(
