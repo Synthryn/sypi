@@ -277,7 +277,7 @@ describe("settings layers", () => {
     write(
       "global",
       "a.toml",
-      "[labels]\ntitle = 'Kept'\n[session]\nautoCompact = true\ncompactThreshold = 70\ncompactThresholdTokens = 5000\n[context]\nidleCompactMinutes = 7\nidleCompactTokens = 1234\n[tools]\nspinnerMs = 60\n[intent]\nspinnerMs = 120\n",
+      "[labels]\ntitle = 'Kept'\n[session]\nautoCompact = true\ncompactThreshold = 70\ncompactThresholdTokens = 5000\n[context]\nidleCompactMinutes = 7\nidleCompactTokens = 1234\n[tools]\nspinnerMs = 60\n[intent]\nspinnerMs = 120\n[environment]\nresizeScrollback = 'rebuild'\n",
     );
     const settings = open();
     expect(settings.get(labelTitle)).toBe("Kept");
@@ -286,6 +286,7 @@ describe("settings layers", () => {
       ["session.compactThreshold", "is no longer a setting; ignored"],
       ["session.compactThresholdTokens", "is no longer a setting; ignored"],
       ["tools.spinnerMs", "is no longer a setting; ignored"],
+      ["environment.resizeScrollback", "is no longer a setting; ignored"],
     ]);
     expect(configFrom(settings, "/home").intent.spinnerMs).toBe(120);
     const { continuity } = configFrom(settings, "/home").session;
