@@ -112,6 +112,8 @@ A paste of at least `composer.pasteLines` lines (10) or `composer.pasteChars` ch
 collapses into a chip above the input worded by `composer.pasteLabel` (`Pasted {lines} lines`); the input line holds only a short `[▣1]` mark for it. The chip is sent in
 full. Slash-looking lines inside a paste never run as commands.
 
+In Kitty 0.32.2 the question that asks you to confirm a paste can be answered by your next paste.
+
 A paste of at least `composer.pasteMenuLines` lines (10; `0` turns the menu off) also opens a small
 menu over the composer, before the paste is put in the draft: nothing is inserted until you
 choose, and the choice goes in once. Enter takes the highlighted row (Keep as chip at first), Esc

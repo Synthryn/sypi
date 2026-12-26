@@ -49,7 +49,13 @@ function reference(): string {
     line: (s: SettingDefinition) => string,
   ) => {
     out.push("", `## ${title}`);
-    const groups = Map.groupBy(rows, (s) => `${s.ui.tab}: ${s.ui.group}`);
+    const groups = new Map<string, SettingDefinition[]>();
+    for (const s of rows) {
+      const name = `${s.ui.tab}: ${s.ui.group}`;
+      const group = groups.get(name);
+      if (group === undefined) groups.set(name, [s]);
+      else group.push(s);
+    }
     for (const [group, settings] of groups) out.push("", `### ${group}`, "", ...settings.map(line));
   };
   section(

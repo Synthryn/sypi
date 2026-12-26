@@ -708,7 +708,6 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `environment.mouse` (enum, default `"auto"`; one of `"auto"`, `"capture"`, `"passthrough"`): Whether the app takes the mouse (clicks, wheel, selection in the transcript) or leaves it to the terminal for its own selection. auto decides from the terminal. Applies after the client remounts, which happens on change.
 - `environment.hyperlinks` (enum, default `"auto"`; one of `"auto"`, `"on"`, `"off"`): Write links as clickable terminal hyperlinks (OSC 8). auto enables them for terminals known to support them. Applies after the client remounts, which happens on change.
 - `environment.textSizing` (boolean, default `false`): Draw top-level headings in replies at twice the size with Kitty's text sizing (OSC 66), when Headings is sized. Kitty only, outside tmux and Mosh; elsewhere headings keep their size. Applies after the client remounts, which happens on change.
-- `environment.resizeScrollback` (enum, default `"preserve"`; one of `"preserve"`, `"rebuild"`): Zen mode, when the terminal width changes: preserve leaves the conversation above the footer as the terminal reflowed it; rebuild clears the screen and its scrollback (shell output from before SyPi too) and writes the last 500 messages again at the new width. Applies after the client remounts, which happens on change.
 - `environment.frameBudgetMs` (integer, default `16`; 4 to 100): Target milliseconds per frame: a higher value repaints less often and saves CPU. Applies after the client remounts, which happens on change.
 - `environment.renderer` (enum, default `"auto"`; one of `"auto"`, `"kitty"`, `"cell"`): How frames are drawn: cell always uses terminal cells, kitty also opts in to Kitty graphics behind tmux, auto detects. Applies after the client remounts, which happens on change.
 - `environment.colorDepth` (enum, default `"auto"`; one of `"auto"`, `"monochrome"`, `"ansi16"`, `"ansi256"`, `"truecolor"`): Caps the colours the terminal reports; auto uses what it reports. NO\_COLOR always wins. Applies after the client remounts, which happens on change.
@@ -1595,7 +1594,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Interface: Interface
 
-- `ui.mode` (enum, default `"full"`; one of `"full"`, `"minimal"`, `"zen"`): Full: the windowed app with header, sidebars, panes and palette. Minimal: a classic CLI coding-agent look, a plain scrolling transcript with a statusline above the prompt and a slash menu below it. Zen: Full without the sidebars, so the conversation and composer take the width. All three have the same commands, keys and plugins.
+- `ui.mode` (enum, default `"full"`; one of `"full"`, `"minimal"`, `"zen"`): Full: the windowed app with header, sidebars, panes and palette. Minimal: still a full-screen app, drawn like a classic CLI coding agent with a plain scrolling transcript with a statusline above the prompt and a slash menu below it. Zen: Full without the sidebars, so the conversation and composer take the width. All three have the same commands, keys and plugins.
 
 ### Interface: Controls
 
