@@ -173,6 +173,10 @@ The models are the ones the file lists; SyPi does not ask the host for a list. T
 the same rule as every other provider: `https`, or plain `http` only on loopback with a port. The
 file is yours, so naming a host in it is the confirmation the sign-in sheet would otherwise ask for.
 
+`cacheMarkers: true` (`anthropic-compatible` only) is for a gateway that takes Anthropic cache
+markers: Claude models listed there then get the same markers as Anthropic's own account, so the
+prompt is cached. Leave it off if the gateway refuses them.
+
 Where a provider states no cost, one billed per token is shown a cost estimated from these or the
 model catalogue's prices, marked as estimated. Plan and sign-in accounts show none.
 Requests go only to that exact address, a redirect is an error, and the key goes nowhere else.

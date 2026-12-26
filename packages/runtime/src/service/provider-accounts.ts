@@ -966,6 +966,7 @@ export class ProviderAccounts {
     return {
       ...provider,
       providerId: binding.provider,
+      ...(native?.cacheMarkers === true ? { cacheMarkers: true as const } : {}),
       modelReasoning: (model) => this.reasoning.get(`${binding.provider}\0${model}`),
       subscriptionUsage: () => subscriptionUsage,
     };

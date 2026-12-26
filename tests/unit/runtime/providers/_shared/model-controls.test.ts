@@ -524,6 +524,7 @@ async function sentThrough(
   tuning: Parameters<typeof withRequestTuning>[1],
   body: Record<string, unknown>,
   supported?: number,
+  cacheMarkers?: true,
 ): Promise<{ body: Record<string, unknown>; headers: Headers }> {
   let seen: { body: Record<string, unknown>; headers: Headers } | undefined;
   const fetcher = async (
@@ -538,6 +539,7 @@ async function sentThrough(
   };
   if (family === "anthropic") uploadScopes.set(fetcher, "account@1");
   const provider = {
+    ...(cacheMarkers ? { cacheMarkers } : {}),
     ...(kind === undefined ? {} : { kind }),
     service: family,
     selection: {
@@ -769,4 +771,23 @@ test("the cache breakpoint goes before the context that differs in every request
     );
     expect(blocks).toEqual([{ ...result, cache_control: mark }, tail]);
   }
+});
+
+test("a marked gateway gets cache markers for Claude models and for no other", async () => {
+  const marked = async (model: string, cacheMarkers?: true) => {
+    const { body } = await sentThrough(
+      "gateway",
+      "messages",
+      { cacheRetention: "short" },
+      { model, messages: [{ role: "user", content: "hi" }] },
+      undefined,
+      cacheMarkers,
+    );
+    return JSON.stringify(body).includes("cache_control");
+  };
+  expect([
+    await marked("anthropic/claude-sonnet", true),
+    await marked("some-other-model", true),
+    await marked("anthropic/claude-sonnet"),
+  ]).toEqual([true, false, false]);
 });

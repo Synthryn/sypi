@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { describeCustomProvider } from "../../../../packages/runtime/src/providers/custom-file/descriptors.ts";
 import { parseModelsDev } from "../../../../packages/runtime/src/providers/_catalogs/parse.ts";
 import { parseCustomProviders } from "../../../../packages/runtime/src/providers/custom-file/parse.ts";
 import { pricedUsage } from "../../../../packages/runtime/src/service/usage-price.ts";
@@ -112,4 +113,27 @@ describe("estimated cost", () => {
     expect(JSON.stringify(custom)).toContain('"above":{"input":4,"output":20,"tokens":200000}');
     expect(JSON.stringify(custom)).toContain('"cacheWrite1h":4');
   });
+});
+
+const parsedGateway = (kind: string) =>
+  parseCustomProviders(
+    JSON.stringify({
+      providers: [
+        {
+          id: "gate",
+          kind,
+          url: "https://gate.example/v1",
+          key: { env: "GATE_KEY" },
+          cacheMarkers: true,
+          models: [{ id: "claude" }],
+        },
+      ],
+    }),
+    new Set(),
+  ).entries;
+
+it("takes cacheMarkers from an anthropic-compatible providers.json entry only", () => {
+  const [entry] = parsedGateway("anthropic-compatible");
+  expect(entry && describeCustomProvider(entry).native?.cacheMarkers).toBe(true);
+  expect(parsedGateway("openai-compatible")).toEqual([]);
 });

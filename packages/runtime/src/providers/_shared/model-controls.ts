@@ -314,7 +314,12 @@ export function withRequestTuning(
         body: JSON.stringify(body),
       };
       const sink = warmSink.getStore();
-      if (sink && cacheEdit(provider, tuning?.cacheRetention) !== undefined)
+      if (
+        sink &&
+        // Warming is for Anthropic's own account only, not a marked gateway.
+        (provider.cacheMarkers !== true || anthropicAccount(provider)) &&
+        cacheEdit(provider, tuning?.cacheRetention) !== undefined
+      )
         sink({
           fetcher: send,
           input,
@@ -369,13 +374,16 @@ const EXTENDED_RETENTION =
 const isTail = (value: unknown): boolean =>
   typeof value === "string" && value.startsWith(TRAILING_CONTEXT_MARK);
 
-/** Anthropic's own account caches the system prompt, the tool list and the newest message. */
+/** Anthropic's own account, and a marked gateway's Claude models, cache the system prompt, the tool list and the newest message. */
 function cacheEdit(
   provider: PrivateRuntimeProvider,
   retention: RequestTuning["cacheRetention"],
 ): BodyEdit | undefined {
   if (retention === undefined) return undefined;
-  if (anthropicAccount(provider)) {
+  if (
+    anthropicAccount(provider) ||
+    (provider.cacheMarkers === true && /claude/iu.test(provider.selection.model))
+  ) {
     const mark = { type: "ephemeral", ttl: retention === "long" ? "1h" : "5m" };
     return (body) => {
       const blocks = (value: unknown): Block[] => (Array.isArray(value) ? (value as Block[]) : []);

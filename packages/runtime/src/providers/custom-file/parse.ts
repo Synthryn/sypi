@@ -20,6 +20,7 @@ export interface CustomProviderEntry {
   readonly kind: CustomKind;
   readonly url: string;
   readonly key: CustomKeyRef | undefined;
+  readonly cacheMarkers?: true;
   readonly models: readonly ProviderModelInfo[];
 }
 
@@ -137,7 +138,7 @@ function model(value: unknown, at: number): ProviderModelInfo {
 
 function entry(value: unknown, reserved: ReadonlySet<string>): CustomProviderEntry {
   if (!isRecord(value)) throw new Error("must be an object");
-  only(value, ["id", "preset", "label", "kind", "url", "key", "models"], "entry");
+  only(value, ["id", "preset", "label", "kind", "url", "key", "models", "cacheMarkers"], "entry");
   const named = value["preset"];
   if (named !== undefined && (typeof named !== "string" || !Object.hasOwn(CUSTOM_PRESETS, named)))
     throw new Error(`"preset" must be one of ${Object.keys(CUSTOM_PRESETS).join(", ")}`);
@@ -168,6 +169,11 @@ function entry(value: unknown, reserved: ReadonlySet<string>): CustomProviderEnt
     throw new Error(`${wire} endpoints need a key reference: ${KEY_HELP}`);
   if (!Array.isArray(models) || models.length === 0 || models.length > MAX_MODELS)
     throw new Error(`"models" must list 1 to ${MAX_MODELS} models`);
+  const markers = value["cacheMarkers"];
+  if (markers !== undefined && typeof markers !== "boolean")
+    throw new Error('"cacheMarkers" must be true or false');
+  if (markers === true && wire !== "anthropic-compatible")
+    throw new Error('"cacheMarkers" is for anthropic-compatible endpoints only');
   const listed = models.map((item: unknown, at) => model(item, at));
   const seen = new Set<string>();
   for (const { id: modelId } of listed) {
@@ -181,6 +187,7 @@ function entry(value: unknown, reserved: ReadonlySet<string>): CustomProviderEnt
     url: address,
     key,
     models: listed,
+    ...(markers === true ? { cacheMarkers: true as const } : {}),
   };
 }
 
