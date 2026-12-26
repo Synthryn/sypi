@@ -112,13 +112,18 @@ export function app(
   // A client the test did not fake is absent, whatever is installed on this machine.
   const absent = { aws: "/nonexistent/aws", gcloud: "/nonexistent/gcloud", az: "/nonexistent/az" };
   let settings: Record<string, unknown> = { ...absent, ...paths, ...config };
+  /** Every dialog the plugin raised; `confirm` is what the person answers. */
+  const dialogs: string[] = [];
+  const person = { confirm: false };
   const panels: { children: Node[]; fallback: string; required: string[] }[] = [];
   const statuses: { text: string; tone: string }[] = [];
   let revision = 0;
+  let asked: Record<string, unknown> = {};
   const request = (async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
       return { configRevision: `rev-${revision}`, configuration: settings };
     if (method === "host.effect.admit") {
+      asked = params["effect"] as Record<string, unknown>;
       const delivery = (params["effect"] as { delivery?: { view: never } }).delivery;
       if (delivery) {
         const view = delivery.view as {
@@ -155,6 +160,13 @@ export function app(
       }
       return { actionId: "a", actionRevision: "r", remainingMs: 1000 };
     }
+    if (method === "host.effect.execute" && asked["kind"] === "dialog.ask") {
+      dialogs.push(`${String(asked["title"])} ${String(asked["message"])}`);
+      return {
+        status: "completed",
+        value: { outcome: "answered", selected: [], text: null, confirmed: person.confirm },
+      };
+    }
     if (method === "host.effect.execute")
       return { status: "completed", value: { revision: `v${++revision}` } };
     throw new Error(`Unexpected host call ${method}`);
@@ -188,10 +200,19 @@ export function app(
   return {
     consumer,
     panels,
+    dialogs,
+    person,
     statuses,
     latest,
     call: (tool: string, input: unknown, signal?: AbortSignal) =>
-      consumer.invoke("occ", scope(), tool, input as never, signal) as unknown as Promise<Card>,
+      consumer.invoke(
+        "occ",
+        scope(),
+        tool,
+        input as never,
+        5000,
+        signal,
+      ) as unknown as Promise<Card>,
     command: (text?: string) => consumer.command("occ", scope("panel"), text),
     press: (nodeId: string) => act(nodeId, { kind: "press" }),
     choose: (nodeId: string, optionId: string) => act(nodeId, { kind: "choice", optionId }),

@@ -7,7 +7,6 @@ import {
   text,
   textCard,
   whole,
-  flag,
   type Args,
   type Card,
 } from "./card.ts";
@@ -29,6 +28,8 @@ export interface Call {
   readonly config: Configuration;
   readonly signal: AbortSignal | undefined;
   readonly identities: Identities;
+  /** Asks the person in a host dialog; false when they refuse or nobody can answer. */
+  readonly confirm?: (title: string, message: string) => Promise<boolean>;
 }
 
 const TARGET_KEYS = ["provider", "account", "region"];
@@ -256,7 +257,7 @@ export async function query(call: Call, input: unknown): Promise<Card> {
 
 /** cloud.run: a command that may change things, only when the settings allow it, and the person approves this call. */
 export async function change(call: Call, input: unknown): Promise<Card> {
-  const args = argumentsOf(input, ["command", "account", "region", "allowProduction"]);
+  const args = argumentsOf(input, ["command", "account", "region"]);
   const { config } = call;
   const command = parse(args["command"]);
   if (!isAllowed(config, command)) {
@@ -269,15 +270,18 @@ export async function change(call: Call, input: unknown): Promise<Card> {
   }
   const target = await lookup(call, args, command.provider);
   const policy = config.productionMutations;
-  const flagged = flag(args, "allowProduction");
   if (target.identity.production && policy !== "allow") {
     if (policy === "never")
       throw new CloudError(
         `${target.identity.label} is a production account (it matches productionPattern) and productionMutations is "never": nothing ran.`,
       );
-    if (!flagged)
+    const confirmed = await call.confirm?.(
+      `Change production account ${target.identity.label}?`,
+      command.line,
+    );
+    if (!confirmed)
       throw new CloudError(
-        `${target.identity.label} is a production account (it matches productionPattern): nothing ran. If the user really wants this change there, repeat the call with allowProduction: true.`,
+        `${target.identity.label} is a production account (it matches productionPattern) and the user did not confirm this change: nothing ran.`,
       );
   }
   const ran = await run(config, target.where, command.args, { signal: call.signal, writes: true });

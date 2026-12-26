@@ -105,23 +105,26 @@ describe("cloud.run", () => {
 describe("production accounts", () => {
   const prod = { allowCommands: ["aws ec2 start-instances"], awsProfile: "prod-main" };
 
-  it("refuse a change unless the call sets allowProduction", async () => {
+  it("refuse a change unless the person confirms it", async () => {
     const h = start(prod);
-    expect(await refusal(h.call("cloud.run", { command: START }))).toContain(
-      "allowProduction: true",
-    );
+    expect(await refusal(h.call("cloud.run", { command: START }))).toContain("did not confirm");
+    expect(h.dialogs).toEqual([expect.stringContaining("prod-main")]);
     expect(lines(h.dir).filter((line) => line.includes("start-instances"))).toEqual([]);
-    await h.call("cloud.run", { command: START, allowProduction: true });
+    // The model cannot confirm for the person.
+    await refusal(h.call("cloud.run", { command: START, allowProduction: true }));
+    h.person.confirm = true;
+    await h.call("cloud.run", { command: START });
     expect(lines(h.dir).filter((line) => line.includes("start-instances"))).toHaveLength(1);
   });
 
-  it("follow productionMutations: never refuses even the flagged call, allow lifts the guard", async () => {
+  it("follow productionMutations: never asks nobody, allow lifts the guard", async () => {
     const h = start({ ...prod, productionMutations: "never" });
-    expect(await refusal(h.call("cloud.run", { command: START, allowProduction: true }))).toContain(
+    expect(await refusal(h.call("cloud.run", { command: START }))).toContain(
       'productionMutations is "never"',
     );
     h.nextConfig({ ...prod, productionMutations: "allow" });
     await h.call("cloud.run", { command: START });
+    expect(h.dialogs).toEqual([]);
   });
 
   it("follow productionPattern, also for a project learned from the client", async () => {
