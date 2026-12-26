@@ -26,7 +26,7 @@ import { confirmSettingsReadable } from "./cli/shared-io.ts";
 import { loadStately } from "./ui/stately.ts";
 import { exitIfUsage } from "./cli/usage.ts";
 import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
-import { CONNECTING_SESSION, pendingSession, type PendingSession } from "./runtime/pending.ts";
+import { pendingSession, showStandIn, type PendingSession } from "./runtime/pending.ts";
 import { exitFatal } from "./describe-fatal.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import { openLaunchSession } from "./features/session-commands/launch.ts";
@@ -166,7 +166,7 @@ async function main(): Promise<void> {
       runtime: ready === undefined ? session.status : undefined,
     });
     // Typing and sending work at once; both belong to the session the runtime opens.
-    if (ready !== undefined) client.switchSession(CONNECTING_SESSION);
+    if (ready !== undefined) showStandIn(client, args.resume);
     const unbind = bindSettings(settings, home, { config: configStore, app: store });
     settings.start();
     // File mentions in a prompt become attachments the runtime reads; `!` lines run in the runtime.
