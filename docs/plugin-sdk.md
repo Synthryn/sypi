@@ -133,7 +133,7 @@ arrives earlier waits. A failure in any step ends the process with the error on 
 | `start`   | Once, after the declarations are registered                         |
 | `invoke`  | For each call of a declared tool or command; a throw fails the call |
 | `observe` | For each event of a declared `observer`                             |
-| `stop`    | Before the process exits, which waits up to two seconds for it      |
+| `stop`    | Before the process exits; SyPi waits up to half a second for it     |
 
 ## Where the panel goes
 

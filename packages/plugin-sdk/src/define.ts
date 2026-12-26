@@ -62,7 +62,7 @@ export interface PluginDefinition {
   invoke?(call: PluginCall): PluginHostJson | Promise<PluginHostJson>;
   /** Handles one event; every `observer` declaration is subscribed for it. */
   observe?(observation: PluginObservation): void | Promise<void>;
-  /** Releases what the plugin holds. The process exits once it settles, or after two seconds. */
+  /** Releases what the plugin holds. The process exits once it settles; SyPi ends it after half a second. */
   stop?(): void | Promise<void>;
 }
 
