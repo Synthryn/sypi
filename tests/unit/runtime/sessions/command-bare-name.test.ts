@@ -93,6 +93,22 @@ it("passes over a PATH link that leads to a file in the workspace", () => {
   });
 });
 
+it.runIf(process.platform === "darwin")(
+  "passes over a PATH link into the workspace written in another letter case",
+  () => {
+    const workspace = join(root, "workspace");
+    const links = join(root, "links");
+    mkdirSync(workspace);
+    mkdirSync(links);
+    writeFileSync(join(workspace, "planted"), "#!/bin/sh\n");
+    chmodSync(join(workspace, "planted"), 0o755);
+    symlinkSync(join(root, "WORKSPACE", "planted"), join(links, "linked"));
+    process.env["PATH"] = links;
+    expect(actionForCall(call("linked"), workspace).status).toBe("refused");
+    expect(actionForCall(call("linked"), join(root, "WorkSpace")).status).toBe("refused");
+  },
+);
+
 it("names a program it cannot find", () => {
   expect(actionForCall(call("missing"), root)).toMatchObject({
     status: "refused",
