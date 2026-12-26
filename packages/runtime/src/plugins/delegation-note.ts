@@ -1,3 +1,4 @@
+import type { FileToolCall } from "../agent/file-tool-prepare.ts";
 import type { DelegationStrength } from "../service/application/child-delegation-policy.ts";
 
 // How readily the model hands work to subagents; balanced adds nothing.
@@ -21,11 +22,20 @@ export function setDirectorMode(value: boolean): void {
   director = value;
 }
 
+const isDelegateKey = (key: {
+  readonly packageId: string;
+  readonly contributionId: string;
+}): boolean => key.packageId === "subagents" && key.contributionId === "delegate-tool";
+
+/** Whether a model's call starts subagents; such calls of one reply run at the same time. */
+export const isSubagentCall = (call: FileToolCall): boolean =>
+  call.kind === "mcp-tool" && "plugin" in call.binding && isDelegateKey(call.binding.plugin.key);
+
 export function withDelegationNote(
   key: { readonly packageId: string; readonly contributionId: string },
   description: string,
 ): string {
-  return key.packageId === "subagents" && key.contributionId === "delegate-tool"
+  return isDelegateKey(key)
     ? description + NOTE[strength] + (director ? DIRECTOR : "")
     : description;
 }
