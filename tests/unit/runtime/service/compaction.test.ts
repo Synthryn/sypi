@@ -125,11 +125,15 @@ async function fixture(
     limits?: ModelContextLimits;
     cancelSummary?: boolean;
     failSummary?: boolean;
+    /** What the provider answers the summary request with. */
+    summary?: string;
     /** How the provider answers an on-demand (native) summary request. */
     native?: "summary" | "refuse";
     refuse?: { count: number; response: () => Response };
     toolFollowup?: boolean;
     seedHistory?: boolean | number;
+    /** The first reply is short too, so the oldest exchange is smaller than any summary of it. */
+    shortFirst?: boolean;
     note?: string;
   } = {},
 ) {
@@ -194,7 +198,7 @@ async function fixture(
             else init?.signal?.addEventListener("abort", abort, { once: true });
           });
         }
-        return nativeReply(family, "A concise task handoff.");
+        return nativeReply(family, options.summary ?? "A concise task handoff.");
       }
       if (options.refuse && requests.length > 1 && refusals++ < options.refuse.count)
         return options.refuse.response();
@@ -204,7 +208,10 @@ async function fixture(
           { headers: { "content-type": "text/event-stream" } },
         );
       }
-      return nativeReply(family, requests.length === 1 ? older : "Continued.");
+      return nativeReply(
+        family,
+        requests.length === 1 && !options.shortFirst ? older : "Continued.",
+      );
     },
   };
   const provider: PrivateRuntimeProvider =
@@ -1904,6 +1911,124 @@ it("nativeCompaction is off by default: the summary request carries no compactio
     expect(f.betas.length).toBeGreaterThan(1);
     expect(f.betas.filter((beta) => beta !== null)).toEqual([]);
     expect(JSON.stringify(f.requests.at(-1))).toContain("A concise task handoff.");
+  } finally {
+    await f.close();
+  }
+});
+
+for (const compaction of ["ask", "auto"] as const) {
+  it(`the default settings (${compaction}) carry a session of short messages past the record limit`, async () => {
+    const f = await fixture({
+      limits: UNKNOWN_MODEL_LIMITS,
+      seedHistory: true,
+      shortFirst: true,
+      // What a new profile has: keep 20,000 tokens, summarize, warn at 90 %.
+      settings: { compaction, keepRecentTokens: 20_000, warningThreshold: 90 },
+    });
+    try {
+      const asked =
+        compaction === "ask"
+          ? notification(f.control, "runtime.context.consent.pending").then(async (notice) => {
+              const consent = parseContextConsent(notice.params);
+              await f.peer.decideContextConsent(consent.target, "once");
+              return consent.offer.capacity.trigger;
+            })
+          : undefined;
+      const terminal = await f.submit("Newest message, kept word for word.");
+      expect(terminal.params).toMatchObject({ status: "completed" });
+      expect(await asked).toBe(compaction === "ask" ? "conversation-record-limit" : undefined);
+      const sent = JSON.stringify(f.requests.at(-1));
+      expect(sent).toContain("Newest message, kept word for word.");
+      expect(sent.split("A concise task handoff.")).toHaveLength(2);
+      // The next message is an ordinary one: no second question.
+      const before = f.requests.length;
+      expect((await f.submit("And one more.")).params).toMatchObject({ status: "completed" });
+      expect(f.requests).toHaveLength(before + 1);
+    } finally {
+      await f.close();
+    }
+  });
+}
+
+it("goes on for 70 short turns after Compact", async () => {
+  const f = await fixture({
+    limits: UNKNOWN_MODEL_LIMITS,
+    seedHistory: 100,
+    shortFirst: true,
+    settings: { compaction: "auto", keepRecentTokens: 20_000, warningThreshold: 90 },
+  });
+  try {
+    expect(
+      await f.rpc(f.control, "client.context.compact.request", { sessionId: f.sessionId }),
+    ).not.toHaveProperty("error");
+    for (let turn = 1; turn <= 70; turn++)
+      expect((await f.submit(`Short turn ${turn}.`)).params).toMatchObject({ status: "completed" });
+    expect(JSON.stringify(f.requests.at(-1))).toContain("Short turn 70.");
+  } finally {
+    await f.close();
+  }
+});
+
+it("a 16,000-token window compacts with the default kept span", async () => {
+  const f = await fixture({
+    limits: {
+      contextWindow: 16_000,
+      maxInputTokens: null,
+      maxOutputTokens: null,
+      source: "acceptance limit",
+    },
+    settings: { compaction: "auto", keepRecentTokens: 20_000, warningThreshold: 90 },
+  });
+  try {
+    for (const turn of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+      expect((await f.submit(`Turn ${turn}. ${"detail ".repeat(500)}end.`)).params).toMatchObject({
+        status: "completed",
+      });
+    expect(JSON.stringify(f.requests)).toContain(customPrompt);
+  } finally {
+    await f.close();
+  }
+});
+
+it("Compact says that everything is protected instead of summarizing too little", async () => {
+  const f = await fixture({
+    limits: UNKNOWN_MODEL_LIMITS,
+    settings: { compaction: "auto", keepRecentTokens: 20_000, warningThreshold: 90 },
+  });
+  try {
+    await f.submit("A second short message.");
+    const changed = notification(f.control, "runtime.context.changed", (notice) =>
+      JSON.stringify(notice.params).includes("protected 20,000 tokens"),
+    );
+    await f.rpc(f.control, "client.context.compact.request", { sessionId: f.sessionId });
+    const before = f.requests.length;
+    expect((await f.submit("A third one.")).params).toMatchObject({ status: "completed" });
+    expect((await changed).params).toMatchObject({
+      reason: expect.stringContaining("All of it is within the protected 20,000 tokens"),
+    });
+    expect(f.requests).toHaveLength(before + 1);
+  } finally {
+    await f.close();
+  }
+});
+
+it("a compaction that cannot get under the record limit says to hand off or fork", async () => {
+  const f = await fixture({
+    // The summary is larger than the whole window, so installing it cannot help.
+    limits: {
+      contextWindow: 16_000,
+      maxInputTokens: null,
+      maxOutputTokens: null,
+      source: "acceptance limit",
+    },
+    seedHistory: true,
+    summary: "long ".repeat(12_000),
+    settings: { compaction: "auto", keepRecentTokens: 20_000, warningThreshold: 90 },
+  });
+  try {
+    expect(JSON.stringify((await f.submit("Over the limit.")).params)).toContain(
+      "Hand off or fork; compacting again will not help.",
+    );
   } finally {
     await f.close();
   }

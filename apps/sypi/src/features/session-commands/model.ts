@@ -152,6 +152,10 @@ export function createSessionCommands(deps: {
         ? state
         : { ...state, context: { percent: shown, certainty } },
     );
+    const asked = view.phase === "awaiting-consent" ? client.get().activeSessionId : undefined;
+    app.set((state) =>
+      state.compactionAsked === asked ? state : { ...state, compactionAsked: asked },
+    );
     const key = `${view.requestId}:${view.phase}`;
     switch (view.phase) {
       case "awaiting-consent":
