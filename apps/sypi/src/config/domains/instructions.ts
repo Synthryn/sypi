@@ -56,6 +56,12 @@ const INSTRUCTIONS_TEXT = textTable("instructions", UI, {
     "Key hints at the bottom of the preview.",
   ],
   keyRefresh: ["r", "Refresh key", "Reads the preview again."],
+  keyUseUnread: ["u", "Use unread files key", "Turns on the sources whose files are not read."],
+  unreadLine: [
+    "Not read: {sources}. Press u to turn them on.",
+    "Unread files line",
+    "Line naming rule files that exist but are not read; {sources} is the list.",
+  ],
   keyUp: ["arrowup", "Scroll up key", "Scrolls the preview up a line."],
   keyDown: ["arrowdown", "Scroll down key", "Scrolls the preview down a line."],
   keyPageUp: ["pageup", "Page up key", "Scrolls the preview up a page."],
