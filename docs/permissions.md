@@ -476,8 +476,11 @@ macOS, program names match regardless of case.
   and isolated copies stay enforced only by the runtime's own tools. A folder that
   holds a hidden one cannot be renamed. On macOS the profile also denies Apple events, opening apps
   (`open`) and the Keychain, so tools that keep their login there (such as `gh`) are signed out in
-  a sandboxed command. Container engine sockets (Docker, Podman and similar) are closed on both
-  systems whatever `runtime.sandboxNetwork` says, so `docker` does not work in the sandbox. On Linux bwrap runs with `--new-session` and `--die-with-parent` (the
+  a sandboxed command. Container engine sockets (Docker, Podman and similar) and those of
+  terminal servers (tmux, screen, Zellij, WezTerm, kitty) are closed on both systems whatever
+  `runtime.sandboxNetwork` says, so `docker` does not work in the sandbox, and tmux only with a
+  socket of its own (`tmux -S ./t.sock`). On macOS a folder above a hidden one cannot be cloned
+  (`cp -c`), and app preferences (`defaults write`) cannot be changed. On Linux bwrap runs with `--new-session` and `--die-with-parent` (the
   folder hiding needs bubblewrap 0.5 or newer). Not covered: a repository the command itself
   creates (a nested `.git` folder or gitlink that a parent `git status` recurses into, and
   a worktree it adds with `git worktree add`) is not protected, since it did not exist at start;

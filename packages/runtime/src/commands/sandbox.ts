@@ -405,6 +405,13 @@ export interface SandboxRules {
 const below = (path: string, folder: string) =>
   path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 
+/** Every folder above `path`, nearest first. */
+function parentsOf(path: string): string[] {
+  const found = [];
+  for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) found.push(dir);
+  return [...found, sep];
+}
+
 const quoted = (path: string) => `"${path.replace(/[\\"]/gu, "\\$&")}"`;
 const subpaths = (paths: readonly string[]) =>
   paths.map((path) => `(subpath ${quoted(path)})`).join(" ");
@@ -414,7 +421,9 @@ const subpaths = (paths: readonly string[]) =>
  * the read-only, pinned and hidden paths are denied after the allow. A pinned path is denied by
  * name only, since Seatbelt checks the named paths of a rename. Apple events and Launch Services
  * are denied so a command cannot have another process, or an app it wrote, act for it outside the
- * sandbox; the Keychain because `security` reads SyPi's provider keys from it without asking.
+ * sandbox, and so are attaching to a process outside it, running a Shortcut and changing app
+ * preferences; the Keychain because `security` reads SyPi's provider keys from it without asking.
+ * Cloning a folder checks only the folder named, so those above a secret one cannot be cloned.
  */
 export function seatbeltProfile(
   folders: readonly string[],
@@ -444,12 +453,17 @@ export function seatbeltProfile(
         }),
     ),
   );
+  const aboveSecret = unique([...concealed, ...hidden].flatMap(parentsOf));
   return [
     "(version 1)",
     "(allow default)",
     "(deny appleevent-send)",
     "(deny lsopen)",
-    '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))',
+    '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.siri.VoiceShortcuts.xpc"))',
+    "(deny mach-priv-task-port)",
+    "(allow mach-priv-task-port (target same-sandbox))",
+    "(deny user-preference-write)",
+    ...aboveSecret.map((path) => `(deny file-clone (literal ${quoted(path)}))`),
     ...(sockets.length > 0 ? [`(deny network-outbound ${subpaths(sockets)})`] : []),
     ...(blockNetwork ? ["(deny network*)"] : []),
     "(deny file-write*)",
@@ -561,10 +575,29 @@ function concealedPaths(on: SandboxHost): { concealed: string[]; shown: string[]
   };
 }
 
+/** Sockets, or folders of them, of terminal servers: each runs what it is told in a new window. */
+function terminalSockets(on: SandboxHost): string[] {
+  const uid = process.getuid?.() ?? "";
+  const kitty = process.env["KITTY_LISTEN_ON"];
+  return [
+    ...["/tmp", process.env["TMUX_TMPDIR"]].map((dir) => dir && join(dir, `tmux-${uid}`)),
+    process.env["TMUX"]?.split(",")[0],
+    process.env["SCREENDIR"],
+    join(on.home, ".screen"),
+    join(tmpdir(), ".screen"),
+    "/run/screen",
+    process.env["ZELLIJ_SOCKET_DIR"],
+    join(tmpdir(), `zellij-${uid}`),
+    join(on.home, ".local/share/wezterm"),
+    kitty?.startsWith("unix:") ? kitty.slice("unix:".length) : undefined,
+    join(on.home, "Library/Application Support/rex/server.sock"),
+  ].filter((path): path is string => path !== undefined && isAbsolute(path));
+}
+
 /**
  * Sockets of services that act outside the sandbox for whoever connects: a container engine mounts
- * any folder, a user service manager starts any program, D-Bus reaches the keyring. The ssh agent
- * only signs, so it is hidden with the network alone.
+ * any folder, a user service manager or terminal server starts any program, D-Bus reaches the
+ * keyring. The ssh agent only signs, so it is hidden with the network alone.
  */
 function serviceSockets(on: SandboxHost, blockNetwork: boolean): string[] {
   const uid = process.getuid?.();
@@ -577,6 +610,7 @@ function serviceSockets(on: SandboxHost, blockNetwork: boolean): string[] {
       [
         engine,
         agent,
+        ...terminalSockets(on),
         "/private/var/run/docker.sock",
         join(on.real(tmpdir()), "podman"),
         ...[
@@ -589,13 +623,19 @@ function serviceSockets(on: SandboxHost, blockNetwork: boolean): string[] {
         ].map((name) => join(on.home, name)),
       ]
         .filter((path): path is string => path !== undefined && isAbsolute(path))
-        .flatMap((path) => (on.exists(path) ? [path, on.real(path)] : [path])),
+        // The name a socket will have once it exists: /tmp is itself a link.
+        .flatMap((path) => {
+          const parent = dirname(path);
+          const later = on.exists(parent) ? [join(on.real(parent), basename(path))] : [];
+          return [path, ...(on.exists(path) ? [on.real(path)] : later)];
+        }),
     );
   const named = [
     process.env["XDG_RUNTIME_DIR"],
     uid === undefined ? undefined : `/run/user/${uid}`,
     agent,
     engine,
+    ...terminalSockets(on),
     join(on.home, ".docker/run"),
     join(on.home, ".docker/desktop"),
     "/run/docker.sock",
@@ -677,12 +717,11 @@ export interface SandboxedCommand {
  */
 const holders = (hidden: readonly string[], folders: readonly string[]) =>
   unique(
-    hidden.flatMap((path) => {
-      const found = [];
-      for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir))
-        if (folders.some((folder) => dir === folder || below(dir, folder))) found.push(dir);
-      return found;
-    }),
+    hidden.flatMap((path) =>
+      parentsOf(path).filter((dir) =>
+        folders.some((folder) => dir === folder || below(dir, folder)),
+      ),
+    ),
   );
 
 /** A mount point cannot be renamed. Parents go first: a later bind covers the mounts below it. */
@@ -729,9 +768,14 @@ export function sandboxed(
       if (basename(path) === WORKTREE_CONFIG && !on.exists(path)) createUnlessReadOnly(path, on);
   }
   const kept = concealedPaths(on);
+  const sockets = serviceSockets(on, blockNetwork);
   const pinned = unique([
     ...(git?.pinned ?? []),
-    ...holders([...hidden, ...kept.concealed], folders),
+    ...holders([...hidden, ...kept.concealed, ...sockets], folders),
+    // Seatbelt knows a socket by name too. In bubblewrap its mount already holds it in place.
+    ...(name === "sandbox-exec"
+      ? sockets.filter((path) => folders.some((one) => below(path, one)))
+      : []),
   ]);
   const inSecret = (path: string) => kept.concealed.some((folder) => below(path, folder));
   const workspace = on.exists(root) ? on.real(root) : root;
@@ -751,7 +795,7 @@ export function sandboxed(
       readOnly: git?.readOnly ?? [],
       pinned,
       hidden,
-      sockets: serviceSockets(on, blockNetwork),
+      sockets,
       blockNetwork,
       ...concealment,
     });
@@ -759,7 +803,7 @@ export function sandboxed(
   }
   const prefix = bwrapArguments([...folders, ...mountedPins(pinned)], command.cwd, {
     readOnly: (git?.readOnly ?? []).filter((path) => on.exists(path)),
-    hidden: unique([...hidden, ...serviceSockets(on, blockNetwork), ...deniedPrograms(on)]),
+    hidden: unique([...hidden, ...sockets, ...deniedPrograms(on)]),
     blockNetwork,
     isFolder: on.isFolder,
     ...concealment,

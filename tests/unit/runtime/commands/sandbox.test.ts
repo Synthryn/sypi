@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -84,7 +84,10 @@ const host = (platform: NodeJS.Platform, tools: Record<string, string>): Sandbox
   home: "/home/u",
   tmp: "/tmp",
   // No secret folders or service sockets: their mounts have their own tests.
-  exists: (path) => !/^(\/run\/|\/home\/u\/\.(sypi|ssh|aws|gnupg|docker))/u.test(path),
+  exists: (path) =>
+    !/^(\/run\/|\/home\/u\/\.(sypi|ssh|aws|gnupg|docker))|\/(tmux-|zellij-|\.screen|wezterm|server\.sock)/u.test(
+      path,
+    ),
   real: (path) => path,
   mkdir: () => {},
   create: () => {},
@@ -717,7 +720,10 @@ it.runIf(systemHost.platform === "darwin")(
     mkdirSync(join(home, ".docker", "run"), { recursive: true });
     const engine = join(home, ".docker", "run", "docker.sock");
     const other = join(home, "other.sock");
-    const servers = [await listen(engine), await listen(other)];
+    const terminal = join(home, "tmux", `tmux-${process.getuid?.()}`, "default");
+    mkdirSync(join(terminal, ".."), { recursive: true });
+    vi.stubEnv("TMUX_TMPDIR", join(home, "tmux"));
+    const servers = [await listen(engine), await listen(other), await listen(terminal)];
     const connect = (path: string) =>
       run(root, process.execPath, [
         "-e",
@@ -727,6 +733,10 @@ it.runIf(systemHost.platform === "darwin")(
       setSandbox("workspace", { ...systemHost, home });
       expect((await connect(engine)).exitCode).toBe(7);
       expect((await connect(other)).exitCode).toBe(0);
+      expect((await connect(terminal)).exitCode).toBe(7);
+      // The sockets are known by name, so their folders keep it.
+      for (const folder of [join(terminal, ".."), join(home, "tmux"), join(home, ".docker", "run")])
+        expect((await run(root, "/bin/mv", [folder, `${folder}-2`])).exitCode, folder).not.toBe(0);
       const { argv } = sandboxed({ executable: "/bin/ls", argv: [], cwd: root }, root);
       const closed = /\(deny network-outbound [^\n]*/u.exec(argv.join("\n"))?.[0];
       expect(closed).toContain(join(realpathSync(tmpdir()), "podman"));
@@ -738,6 +748,85 @@ it.runIf(systemHost.platform === "darwin")(
     }
   },
 );
+
+it.runIf(systemHost.platform === "darwin")(
+  "a folder above a hidden one cannot be cloned, and other files can",
+  async () => {
+    const root = fresh();
+    const outside = fresh();
+    const clone = (from: string, to: string) =>
+      sh(
+        root,
+        `/usr/bin/python3 -c 'import ctypes,sys; sys.exit(-ctypes.CDLL(None).clonefile(sys.argv[1].encode(), sys.argv[2].encode(), 0))' '${from}' '${to}'`,
+      );
+    try {
+      mkdirSync(join(outside, "a", "private"), { recursive: true });
+      mkdirSync(join(outside, "free"));
+      writeFileSync(join(outside, "a", "private", "k"), "fake-inner");
+      for (const mode of ["workspace", "readonly"] as const) {
+        setSandbox(mode, systemHost, "allow", { hiddenFolders: [join(outside, "a", "private")] });
+        const temp = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-clone-")));
+        try {
+          const into = mode === "workspace" ? root : temp;
+          expect((await clone(outside, join(into, "c1"))).exitCode).not.toBe(0);
+          expect((await clone(join(outside, "a"), join(into, "c2"))).exitCode).not.toBe(0);
+          expect(existsSync(join(into, "c1")) || existsSync(join(into, "c2"))).toBe(false);
+        } finally {
+          rmSync(temp, { recursive: true, force: true });
+        }
+      }
+      setSandbox("workspace");
+      expect((await clone(join(outside, "free"), join(root, "c3"))).exitCode).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  },
+);
+
+const lldb = "/usr/bin/lldb";
+it.runIf(systemHost.platform === "darwin" && spawnSync(lldb, ["--version"]).status === 0)(
+  "a command cannot run code in a process outside the sandbox through a debugger",
+  async () => {
+    const root = fresh();
+    const program = join(root, "victim");
+    writeFileSync(`${program}.c`, "#include <unistd.h>\nint main(void) { sleep(100); }\n");
+    execFileSync("/usr/bin/cc", ["-o", program, `${program}.c`]);
+    const victim = spawn(program);
+    const attach = async () => {
+      const script = `${lldb} --batch -p ${victim.pid} -o 'expression (int)getpid()' -o detach`;
+      return Buffer.from((await sh(root, script)).stdout).toString("utf8");
+    };
+    try {
+      setSandbox("workspace");
+      expect(await attach()).not.toContain(`$0 = ${victim.pid}`);
+      setSandbox("off");
+      expect(await attach()).toContain(`$0 = ${victim.pid}`);
+    } finally {
+      victim.kill();
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+  120_000,
+);
+
+it.runIf(systemHost.platform === "darwin")("a command cannot change app preferences", async () => {
+  const root = fresh();
+  const domain = `invalid.sypi.sandbox-test.${process.pid}`;
+  const planted = () =>
+    spawnSync("/usr/bin/defaults", ["read", domain, "k"], { encoding: "utf8" }).stdout.trim();
+  try {
+    setSandbox("workspace");
+    await sh(root, `defaults write ${domain} k planted`);
+    expect(planted()).toBe("");
+    setSandbox("off");
+    await sh(root, `defaults write ${domain} k planted`);
+    expect(planted()).toBe("planted");
+  } finally {
+    spawnSync("/usr/bin/defaults", ["delete", domain]);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 it.runIf(available)("a folder holding a hidden one cannot be renamed to reveal it", async () => {
   const root = fresh();
