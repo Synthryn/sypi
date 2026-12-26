@@ -184,3 +184,15 @@ it("cancelling the call stops waiting but not the apply", async () => {
   on.jobs.stop(result.job);
   await eventually(() => expect(on.jobs.running() === 0).toBe(true));
 });
+
+it("the approval card counts what the saved plan changes, without applying or spending it", async () => {
+  const box = project();
+  const on = app(box);
+  const digest = await on.planned();
+  expect(await on.preview("tf.apply", { digest })).toMatch(
+    /saved for infra \(workspace default\): 1 to create, \d+ to change, \d+ to replace, \d+ to destroy\.$/u,
+  );
+  expect(await on.preview("tf.apply", { digest: "abc" })).toBeNull();
+  expect(box.applies()).toEqual([]);
+  expect((await on.call("tf.apply", { digest })).status).toBe("ok");
+});

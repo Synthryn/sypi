@@ -10,6 +10,7 @@ import type { PluginHostJson } from "../../../protocol/src/plugin-host-contract.
 import { readPrivateJson, writePrivateJsonAtomic } from "../storage/private-files.ts";
 import type { PluginGenerationRegistry } from "./generations.ts";
 import { runOwnedCommand } from "../commands/process-runner.ts";
+import { confined } from "./sandbox-placement.ts";
 
 /** Runtime-owned private store path is also the identity required on writer leases. */
 interface StateMigrationInput {
@@ -224,12 +225,16 @@ export function readPluginMigrationBoundary(path: string): PluginMigrationBounda
   return value as PluginMigrationBoundary;
 }
 
-/** Developer-owned in-place migration: no state copies or rollback promises. */
+/**
+ * Developer-owned in-place migration: no state copies or rollback promises. Sandboxed, it may write
+ * only the documents and folders it is given.
+ */
 export async function runDeclaredStateMigration(
   directory: string,
   entry: NonNullable<PluginManifest["state"]["migration"]>,
   context: PluginStateMigrationContext,
   signal: AbortSignal,
+  sandboxed = false,
 ): Promise<void> {
   const root = realpathSync(directory);
   const local = (path: string) => {
@@ -242,10 +247,15 @@ export async function runDeclaredStateMigration(
     if (!args[0] || args[0].startsWith("-")) throw new Error("migration entry required");
     args[0] = local(args[0]);
   }
-  const result = await runOwnedCommand({
+  const launch = {
     executable: entry.command === "node" ? realpathSync(process.execPath) : local(entry.command),
     argv: args,
     cwd: root,
+  };
+  const given = [...context.documents, ...context.directories].map(({ path }) => path);
+  const result = await runOwnedCommand({
+    ...launch,
+    ...(sandboxed ? confined(launch, given) : {}),
     env: { SYPI_PLUGIN_STATE_MIGRATION: JSON.stringify(context) },
     signal,
     deadlineMs: 10000,

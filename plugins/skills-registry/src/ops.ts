@@ -64,7 +64,7 @@ export class Operations {
     for (const source of config.sources) {
       try {
         const location = locate(source, this.environment.workspace);
-        const found = await fetchSkills(location, this.scratch(), config.sshCommand);
+        const found = await fetchSkills(location, this.scratch(), config);
         hits.push(...this.hitsOf(config, found, source));
       } catch (error) {
         failures.push(`${source}: ${error instanceof Error ? error.message : String(error)}`);
@@ -78,7 +78,7 @@ export class Operations {
 
   async install(context: Context, config: Configuration, source: string, name?: string) {
     const location = locate(source, this.environment.workspace);
-    const found = await fetchSkills(location, this.scratch(), config.sshCommand);
+    const found = await fetchSkills(location, this.scratch(), config);
     const origin = location.kind === "folder" ? location.path : source;
     const hits = this.hitsOf(config, found, origin);
     const problems = found.problems.map((problem) => `${problem.where}: ${problem.reason}`);
@@ -163,11 +163,7 @@ export class Operations {
         if (!fetched.has(origin))
           fetched.set(
             origin,
-            await fetchSkills(
-              locate(origin, this.environment.workspace),
-              this.scratch(),
-              config.sshCommand,
-            ),
+            await fetchSkills(locate(origin, this.environment.workspace), this.scratch(), config),
           );
         const found = fetched.get(origin) as Awaited<ReturnType<typeof fetchSkills>>;
         const hit = this.hitsOf(config, found, origin).find(

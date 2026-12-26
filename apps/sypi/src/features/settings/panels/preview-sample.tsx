@@ -4,6 +4,7 @@ import { SlotsProvider } from "../../../slots/slot.tsx";
 import type { UiEvent } from "../../../state/events.ts";
 import { createClientStore } from "../../../state/client-store.ts";
 import { createStore } from "../../../state/create-store.ts";
+import { useFeedEdge } from "../../../ui/transcript-layout.ts";
 import { useEnvironment } from "../../../theme/context.tsx";
 import { MessageItem } from "../../transcript/message.tsx";
 import { declareMessages } from "../../transcript/index.ts";
@@ -70,10 +71,11 @@ function createSample() {
 
 export function Conversation(): ReactElement {
   const [sample] = useState(createSample);
+  const edge = useFeedEdge();
   useEffect(() => () => sample.client.dispose(), [sample]);
   return (
     <SlotsProvider value={sample.slots}>
-      <div className="flex flex-col bg-canvas">
+      <div className={`flex flex-col bg-canvas ${edge}`}>
         <MessageItem client={sample.client} messageId="user" />
         <MessageItem client={sample.client} messageId="reply" />
       </div>

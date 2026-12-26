@@ -390,9 +390,12 @@ export function isCapturedDescriptor(
           "inputSchema",
           "outputSchema",
           "consent",
+          ...(Object.hasOwn(value, "preview") ? ["preview"] : []),
         ) &&
         text(value["description"], 1024) &&
         isPluginHostHandler(value["handler"]) &&
+        (!Object.hasOwn(value, "preview") ||
+          (isPluginHostHandler(value["preview"]) && value["preview"].id !== value["handler"].id)) &&
         value["inputSchemaRevision"] === value["handler"].inputContract &&
         value["outputSchemaRevision"] === value["handler"].outputContract &&
         isToolSchema(value["inputSchema"]) &&

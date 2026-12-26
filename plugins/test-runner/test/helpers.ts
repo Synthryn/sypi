@@ -1,8 +1,10 @@
+import { createCommandBackend } from "../../../packages/runtime/src/plugins/backends/command.ts";
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type {
+  PluginHostEffectSpec,
   PluginHostInstance,
   PluginHostMethodMap,
   PluginHostScope,
@@ -93,15 +95,30 @@ export function harness(
   let revision = 0;
   let views = 0;
   const published: Published[] = [];
-  const request = ((method: string, params: { effect?: { delivery: Published } }) => {
+  const command = createCommandBackend(workspace.root);
+  const admitted = new Map<string, PluginHostEffectSpec>();
+  const request = (async (
+    method: string,
+    params: { effect?: PluginHostEffectSpec; actionId?: string },
+  ) => {
     if (method === "host.configuration.read")
       return Promise.resolve({ configRevision: `rev${revision}`, configuration: config });
     if (method === "host.effect.admit") {
-      if (params.effect) published.push(params.effect.delivery);
-      return Promise.resolve({ actionId: "a", actionRevision: "r", remainingMs: 1000 });
+      const effect = params.effect as PluginHostEffectSpec;
+      if ("delivery" in effect) published.push(effect.delivery as unknown as Published);
+      const actionId = `a${admitted.size}`;
+      admitted.set(actionId, effect);
+      return { actionId, actionRevision: "r", remainingMs: 1000 };
     }
-    if (method === "host.effect.execute")
-      return Promise.resolve({ status: "completed", value: { revision: `v${++views}` } });
+    if (method === "host.effect.execute") {
+      const effect = admitted.get(params.actionId ?? "");
+      if (effect?.kind !== "command.prepare")
+        return { status: "completed", value: { revision: `v${++views}` } };
+      // The host's own backend: the person's command rules and sandbox, as in a session.
+      const context = { assertCurrent() {} } as Parameters<typeof command.prepare>[1];
+      const prepared = await command.prepare(effect, context);
+      return { status: "completed", value: await prepared.dispatch() };
+    }
     throw new Error(`Unexpected host call ${method}`);
   }) as unknown as Request;
   const host = new Host(instance, request);

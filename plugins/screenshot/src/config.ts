@@ -28,6 +28,8 @@ export interface Configuration {
   readonly systemPath: boolean;
   /** `NAME=value` entries for the display session (DISPLAY, WAYLAND_DISPLAY, XDG_RUNTIME_DIR, XAUTHORITY). */
   readonly environment: readonly string[];
+  /** Read by the host (environmentPassthrough): runtime variables the programs may use. */
+  readonly envPassthroughNames: readonly string[];
   /** Seconds a capture may wait, which includes the time the person takes to choose a region. */
   readonly timeoutSeconds: number;
   /** Pictures kept in the data folder; older ones are deleted after a capture. */
@@ -80,6 +82,7 @@ export const DEFAULTS: Configuration = {
   path: [],
   systemPath: true,
   environment: [],
+  envPassthroughNames: [],
   timeoutSeconds: 120,
   keepLast: 20,
   attachBytes: 600_000,
@@ -165,6 +168,7 @@ export function configuration(value: unknown): Configuration {
     "backend",
     "path",
     "environment",
+    "envPassthroughNames",
     "sendToModel",
     "saveFolder",
   ];
@@ -218,6 +222,12 @@ export function configuration(value: unknown): Configuration {
     )
       throw fail("path must be a list of up to 32 absolute folders");
     out["path"] = path;
+  }
+  const names = input["envPassthroughNames"];
+  if (names !== undefined) {
+    if (!Array.isArray(names) || names.some((name) => !ENVIRONMENT_NAMES.includes(name as never)))
+      throw fail(`envPassthroughNames lists some of ${ENVIRONMENT_NAMES.join(", ")}`);
+    out["envPassthroughNames"] = names;
   }
   const environment = input["environment"];
   if (environment !== undefined) {

@@ -100,12 +100,13 @@ export interface Finished {
 export async function execute(
   plan: Plan,
   root: string,
+  command: () => Promise<readonly string[]>,
   config: Settings,
   signal: AbortSignal,
   tally: Tally,
   reportDir: string,
 ): Promise<Finished> {
-  const [program, ...args] = plan.argv;
+  const [program, ...args] = await command();
   const { promise, resolve } = Promise.withResolvers<
     Omit<Finished, "parsed"> & { stdout: string }
   >();

@@ -11,7 +11,7 @@ export const anthropicApiProvider = defineNativeProvider({
   modelsHeaders: { "anthropic-version": "2023-06-01" },
   parseModels: parseAnthropicModels,
   auth: { envKeys: ["ANTHROPIC_API_KEY"], key: "required", header: "x-api-key" },
-  defaultModel: "claude-opus-4-6",
+  defaultModel: "claude-opus-5-6",
   catalogs: { "models.dev": "anthropic", "pi.dev": "anthropic", openrouter: "anthropic" },
   quirks: [
     "the key goes in x-api-key with anthropic-version 2023-06-01",

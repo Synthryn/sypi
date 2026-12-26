@@ -1,3 +1,4 @@
+import { ProgressBar } from "../../ui/spinner.tsx";
 import { LongCode } from "../../ui/long-text-view.tsx";
 import { realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
@@ -104,19 +105,29 @@ function ImageNode({ node }: { readonly node: Of<"image"> }): ReactElement {
 }
 
 function ProgressNode({ node }: { readonly node: Of<"progress"> }): ReactElement {
-  const { config } = useEnvironment();
+  const { config, graphics } = useEnvironment();
   const views = config.pluginViews;
   const filled = Math.round((node.value / node.max) * views.progressWidth);
   const percent = Math.round((node.value / node.max) * 100);
+  // Pixels get the kit's smooth bar; cells keep the package glyph settings.
   return (
     <div className="flex flex-row items-center gap-1">
       {node.label !== "" && <span className="text-ink">{node.label}</span>}
-      <div className="flex flex-row">
-        <span className="text-accent">{views.progressFill.repeat(filled)}</span>
-        <span className="text-subtle">
-          {views.progressEmpty.repeat(views.progressWidth - filled)}
-        </span>
-      </div>
+      {graphics ? (
+        <ProgressBar
+          value={node.value}
+          maxValue={node.max}
+          width={views.progressWidth}
+          {...(node.label === "" ? {} : { label: node.label })}
+        />
+      ) : (
+        <div className="flex flex-row">
+          <span className="text-accent">{views.progressFill.repeat(filled)}</span>
+          <span className="text-subtle">
+            {views.progressEmpty.repeat(views.progressWidth - filled)}
+          </span>
+        </div>
+      )}
       {views.progressPercent && <span className="text-subtle">{`${String(percent)}%`}</span>}
     </div>
   );

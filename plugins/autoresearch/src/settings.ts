@@ -8,6 +8,8 @@ export interface Settings {
   readonly maxMinutes: number;
   /** Seconds one benchmark run may take. */
   readonly runTimeout: number;
+  /** Run the benchmark under the person's command rules and sandbox. */
+  readonly sandbox: boolean;
   /** Limits on the experiment's own model turns. */
   readonly budget: Budget;
 }
@@ -28,6 +30,7 @@ export function settingsOf(value: unknown): Settings {
     maxIterations: whole(c["maxIterations"], 1, 100, 10),
     maxMinutes: whole(c["maxMinutes"], 1, 720, 30),
     runTimeout: whole(c["runTimeout"], 1, 3600, 300),
+    sandbox: c["sandbox"] !== false,
     budget: budgetOf(c),
   };
 }

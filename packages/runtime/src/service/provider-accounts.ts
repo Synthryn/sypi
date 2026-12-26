@@ -4,7 +4,6 @@ import { isRecord, oneOf, parseJsonObject } from "../../../protocol/src/value-gu
 import { readSubscriptionUsage } from "../providers/_shared/subscription-usage.ts";
 import type { SubscriptionUsage } from "../../../protocol/src/subscription-usage.ts";
 import type { ProviderLimits, ProviderLimitsEvent } from "../../../protocol/src/provider-limits.ts";
-import { limitsFromHeaders } from "../providers/_shared/header-limits.ts";
 import type { ProviderModelInfo } from "../providers/_shared/model-info.ts";
 import {
   DEFAULT_MODEL_SOURCES,
@@ -73,7 +72,7 @@ import {
 import { ResponsesSockets, socketTarget } from "../providers/_dialects/responses-socket.ts";
 import { openaiSubscription } from "../providers/openai/subscription.ts";
 import { createHeadlessProviderBindings } from "./provider-launch.ts";
-import { SubscriptionPause } from "./subscription-pause.ts";
+import { limitsOfReply, SubscriptionPause } from "./subscription-pause.ts";
 import type { PrivateRuntimeProvider } from "./application/types.ts";
 import { ProviderAuth } from "../providers/_shared/provider-auth.ts";
 import {
@@ -883,6 +882,7 @@ export class ProviderAccounts {
                 parsed["store"] = false;
                 // The plan endpoint takes no retention or tier; the API's fields would be refused.
                 delete parsed["prompt_cache_retention"];
+                delete parsed["prompt_cache_options"];
                 delete parsed["service_tier"];
                 parsed["instructions"] ??= "";
                 body = JSON.stringify(parsed);
@@ -935,16 +935,12 @@ export class ProviderAccounts {
             subscriptionUsage = readSubscriptionUsage(binding.provider, protectedResponse.headers);
           if (credential.secret.type === "oauth" || protectedResponse.status === 429)
             this.observe(
-              limitsFromHeaders({
-                provider: binding.provider,
-                accountId: binding.accountId,
-                headers: protectedResponse.headers,
-                status: protectedResponse.status,
-                now: Date.now(),
-                billing: credential.secret.type === "oauth" ? "subscription" : "API billing",
-                unstatedWaitMs: () =>
-                  this.pause.unstatedWaitMs(binding.provider, binding.accountId),
-              }),
+              limitsOfReply(
+                this.pause,
+                binding,
+                protectedResponse,
+                credential.secret.type === "oauth" ? "subscription" : "API billing",
+              ),
             );
           if (protectedResponse.ok) this.pause.succeeded(binding.provider, binding.accountId);
           if (advertised && protectedResponse.ok)

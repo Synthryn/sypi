@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { Checkpoints } from "../src/checkpoints.ts";
@@ -108,4 +108,27 @@ it("captures a command in a subfolder without adding objects to the repository",
   undo(box, sub);
   expect(box.read("sub/a.txt")).toBe("a0\n");
   expect(statSync(join(box.workspace, "sub/new.bin"), { throwIfNoEntry: false })).toBeUndefined();
+});
+
+it("sees a command's same-size edit made in the second the index was written", () => {
+  const box = make({ "a.txt": "a0\n" });
+  const file = join(box.workspace, "a.txt");
+  const git = (...args: string[]) =>
+    execFileSync("git", args, {
+      cwd: box.workspace,
+      env: { PATH: process.env["PATH"], HOME: "/nonexistent" },
+    });
+  const second = 1_700_000_000;
+  git("init", "-q");
+  // The change time cannot be set, so git is told to go by the modification time alone.
+  git("config", "core.trustctime", "false");
+  utimesSync(file, second, second);
+  git("add", "-A");
+  utimesSync(join(box.workspace, ".git/index"), second, second);
+  const checkpoints = new Checkpoints(box.workspace, join(box.root, "data"));
+  checkpoints.beforeCommand("session", { id: "r1", label: "" }, "b1", 1 << 26);
+  writeFileSync(file, "a1\n");
+  utimesSync(file, second, second);
+  checkpoints.settle("session", settings({ captureCommands: true }));
+  expect(checkpoints.turns("session")[0]?.files.map((change) => change.path)).toEqual(["a.txt"]);
 });

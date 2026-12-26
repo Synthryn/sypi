@@ -9,8 +9,7 @@
   "identity": {
     "origin": "local:sypi-logs-search",
     "id": "logs-search",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -467,5 +466,10 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["log readers (journalctl, log, docker, kubectl) and the commands in its settings"],
+    "reads": ["log files and the system log"],
+    "environment": ["PATH", "every variable it was given, handed on to the programs it starts"]
   }
 }

@@ -120,6 +120,29 @@ describe("an ACP turn", () => {
   });
 });
 
+it("picks the model through the config option when the agent offers one", async () => {
+  const connection = await open({
+    configOptions: [
+      {
+        id: "llm",
+        category: "model",
+        type: "select",
+        currentValue: "gemini-a",
+        options: [{ group: "g", name: "G", options: [{ value: "gemini-a", name: "Gemini A" }] }],
+      },
+    ],
+  });
+  try {
+    const opened = await connection.newSession(process.cwd());
+    expect(opened.models).toEqual([{ id: "gemini-a", name: "Gemini A" }]);
+    expect(opened.currentModelId).toBe("gemini-a");
+    // This agent refuses `session/set_model` and any option id it did not offer.
+    await expect(connection.setModel(opened.sessionId, "gemini-a")).resolves.toBeUndefined();
+  } finally {
+    connection.close();
+  }
+});
+
 const ask = (name: string) => ({
   ask: {
     name,

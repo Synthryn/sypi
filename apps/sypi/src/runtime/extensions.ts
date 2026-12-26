@@ -43,6 +43,8 @@ export interface ExtensionDetails {
   readonly settings?: readonly PluginSettingField[];
   /** `program` is the command line the package runs with the user's full access; absent when it runs none. */
   readonly program: string | undefined;
+  /** What the package says it does on this computer directly, in plain words; nothing enforces it. */
+  readonly machineUse?: readonly string[];
   /** Every file the install would copy, relative to the package. */
   readonly files: readonly string[];
   readonly commands: readonly {
@@ -161,9 +163,11 @@ interface InstallOptions {
   readonly enable?: boolean;
 }
 
-/** How a removal goes: whether the package's data goes too, and how work of the package ends. */
 export interface RemoveOptions {
-  readonly purge: boolean;
+  /** Whether the package's data goes too; without it the person's default applies. */
+  readonly purge?: boolean;
+  /** Which package, when packages of several origins share the id. */
+  readonly origin?: string;
 }
 
 export type ExtensionListing =
@@ -205,7 +209,6 @@ export interface ExtensionsSource {
   givePermission?(id: string): Promise<ControlResult>;
   /** Memory and recent CPU of the packages that are running now, by id; a stopped one is absent. */
   resources?(): Promise<readonly ExtensionResources[]>;
-  /** Without `options` the person's default (`extensions.purgeOnRemove`) applies. */
   remove(id: string, options?: RemoveOptions): Promise<ControlResult>;
   /** Settle the old version's work of an update by waiting for it or cancelling it. */
   settleUpdate?(id: string, mode: "drain" | "cancel"): Promise<ControlResult>;

@@ -67,12 +67,39 @@ interface ClientInfo {
   readonly version: string;
 }
 
+const modelOf = (value: unknown, key: "modelId" | "value"): AcpModel[] => {
+  if (!isRecord(value) || typeof value[key] !== "string") return [];
+  const name = typeof value["name"] === "string" ? value["name"] : value[key];
+  return [{ id: value[key], name }];
+};
+
+/** The model selector among a session's config options, the newer form of `models`. */
+function modelOption(configOptions: unknown) {
+  const option = (Array.isArray(configOptions) ? configOptions : [])
+    .filter((entry) => isRecord(entry))
+    .find((entry) => entry["type"] === "select" && entry["category"] === "model");
+  if (option === undefined || typeof option["id"] !== "string") return undefined;
+  const listed: unknown[] = Array.isArray(option["options"]) ? option["options"] : [];
+  return {
+    configId: option["id"],
+    // Values may come in named groups.
+    models: listed
+      .flatMap((entry) =>
+        isRecord(entry) && Array.isArray(entry["options"]) ? entry["options"] : [entry],
+      )
+      .flatMap((entry) => modelOf(entry, "value")),
+    currentModelId: typeof option["currentValue"] === "string" ? option["currentValue"] : undefined,
+  };
+}
+
 /** A spawned agent speaking the Agent Client Protocol; one process serves one account's sessions. */
 export class AcpConnection {
   readonly #child: ChildProcess;
   readonly #peer: RpcPeer;
   readonly #turns = new Map<string, { sink: AcpTurnSink; host: AcpHost; signal: AbortSignal }>();
   readonly #terminals = new Map<string, AcpTerminalResult>();
+  /** Session id -> the config option that picks its model, when the agent offers one. */
+  readonly #modelOptions = new Map<string, string>();
   #stderr = "";
   #exited: Error | undefined;
   authMethods: readonly AcpAuthMethod[] = [];
@@ -180,19 +207,16 @@ export class AcpConnection {
     );
     if (!isRecord(result) || typeof result["sessionId"] !== "string")
       throw new Error("the agent did not open a session");
+    const option = modelOption(result["configOptions"]);
+    if (option !== undefined) {
+      this.#modelOptions.set(result["sessionId"], option.configId);
+      const { models, currentModelId } = option;
+      return { sessionId: result["sessionId"], models, currentModelId };
+    }
     const state = isRecord(result["models"]) ? result["models"] : {};
     const models = (
       Array.isArray(state["availableModels"]) ? state["availableModels"] : []
-    ).flatMap((model): AcpModel[] =>
-      isRecord(model) && typeof model["modelId"] === "string"
-        ? [
-            {
-              id: model["modelId"],
-              name: typeof model["name"] === "string" ? model["name"] : model["modelId"],
-            },
-          ]
-        : [],
-    );
+    ).flatMap((model) => modelOf(model, "modelId"));
     return {
       sessionId: result["sessionId"],
       models,
@@ -202,7 +226,15 @@ export class AcpConnection {
   }
 
   async setModel(sessionId: string, modelId: string, signal?: AbortSignal): Promise<void> {
-    await this.#peer.request("session/set_model", { sessionId, modelId }, signal);
+    const configId = this.#modelOptions.get(sessionId);
+    if (configId === undefined)
+      await this.#peer.request("session/set_model", { sessionId, modelId }, signal);
+    else
+      await this.#peer.request(
+        "session/set_config_option",
+        { sessionId, configId, value: modelId },
+        signal,
+      );
   }
 
   /** Sends one user message and streams the turn to `sink` until the agent stops. */

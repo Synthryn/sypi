@@ -12,8 +12,7 @@
   "identity": {
     "origin": "local:sypi-reader-formats",
     "id": "reader-formats",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -889,5 +888,9 @@
       "max": 200,
       "default": 50
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": ["a second Node process of its own, to query SQLite files"],
+    "reads": ["the files you open, including SQLite databases"]
+  }
 }

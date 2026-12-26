@@ -39,6 +39,7 @@ import { reviewedHandlers, registerHandlers } from "./process-host-requests.ts";
 import type { PluginEventPublisher } from "./hooks.ts";
 import type { ContributionRegistry, ContributionRecord } from "./contribution-registry.ts";
 import type { OwnedCommandResult } from "../commands/process-runner.ts";
+import { lostReason } from "./lost-reason.ts";
 import {
   type HostPlacement,
   type PlacedSession,
@@ -49,7 +50,7 @@ import { performance } from "node:perf_hooks";
 import { AwakeClock } from "./awake-clock.ts";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { realpath, mkdir } from "node:fs/promises";
+import { lstat, realpath, mkdir } from "node:fs/promises";
 import { pluginStateWriterIdentity } from "./state-migration.ts";
 import {
   HostCore,
@@ -182,6 +183,12 @@ export class ProcessPluginHost {
   get isParked(): boolean {
     return this.parked !== undefined;
   }
+  /** Why the host gave up on its plugin, with the plugin's last error line; waits for its exit. */
+  async lostReason(): Promise<string | undefined> {
+    const failure = this.failure;
+    if (failure === undefined) return undefined;
+    return lostReason(failure, (await this.completed).stderr);
+  }
   get pid(): number | undefined {
     return this.session.pid;
   }
@@ -207,6 +214,10 @@ export class ProcessPluginHost {
     );
     try {
       await mkdir(directory, { recursive: true, mode: 0o700 });
+      // The runtime makes a real folder here; a link can only come from the plugin, which would
+      // then be handed its target.
+      if ((await lstat(directory)).isSymbolicLink())
+        throw new Error(`plugin state folder is a link: ${directory}`);
       const real = await realpath(directory);
       const { record, contributionMode } = input;
       const stored =

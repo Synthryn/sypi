@@ -198,7 +198,7 @@ const cacheRetention = sensitive(
     default: "short",
     options: ["short", "long", "off"],
     description:
-      "How long Anthropic and OpenAI keep the start of a request (instructions, tools, earlier messages) cached so a repeat costs less: short is about 5 minutes on Anthropic and in memory on OpenAI; long is 1 hour on Anthropic and 24 hours on OpenAI, which costs more to write; off sends no caching fields.",
+      "How long Anthropic and OpenAI keep the start of a request (instructions, tools, earlier messages) cached so a repeat costs less: short is about 5 minutes on Anthropic and 30 minutes on OpenAI (in memory on models before GPT-5.5); long is 1 hour on Anthropic, which costs more to write, and 12 hours on OpenAI (24 hours on GPT-5.5 and earlier models that offer it); off sends no caching fields.",
     ui: { tab: "Models", group: "Routing", label: "Prompt cache" },
   }),
 );
@@ -293,7 +293,7 @@ const openaiNativeSearch = choiceSetting({
   default: "auto",
   options: ["auto", "off"],
   description:
-    "OpenAI's own Responses service can search the web itself on models that have it built in (the gpt-5 family, gpt-4o, gpt-4.1, o3, o4-mini). auto: such a request carries OpenAI's web search and leaves out the Web search extension's tool, unless your prompt names a tool (\"search for X using tavily\"), which keeps that tool. off: the extension's tool is always used. Custom endpoints, xAI and Meta are never changed.",
+    "OpenAI's own Responses service can search the web itself on models that have it built in (GPT-5 and GPT-6 models, gpt-4o, gpt-4.1 except nano). auto: such a request carries OpenAI's web search and leaves out the Web search extension's tool, unless your prompt names a tool (\"search for X using tavily\"), which keeps that tool. off: the extension's tool is always used. Custom endpoints, xAI and Meta are never changed.",
   ui: { tab: "Models", group: "Routing", label: "OpenAI native web search" },
 });
 

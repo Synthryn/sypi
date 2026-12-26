@@ -16,6 +16,8 @@ export interface AcpOptions {
 
 export interface Turn {
   readonly sessionId: string;
+  /** The `session/prompt` request, which `$/cancel_request` names. */
+  readonly requestId: number | string;
   cancelled: boolean;
   readonly finish: (done: Extract<HeadlessEvent, { type: "done" }>) => void;
 }

@@ -15,6 +15,7 @@ import { compare, lastLine, listing } from "./result.ts";
 import type { Runner } from "./runner.ts";
 import { readImportFile, type Panel } from "./session.ts";
 import { adhocKey, savedKey, StoreError, type Run, type Store } from "./store.ts";
+import { expand } from "./vars.ts";
 
 type Json = PluginHostJson;
 const REQUEST = ["url", "headers", "body", "json", "collection", "vars"];
@@ -51,6 +52,27 @@ export class Consumer {
       );
     const config = await this.host.settings(occurrenceId, scope);
     switch (handlerId) {
+      case "http.run.preview": {
+        const args = input as Record<string, Json>;
+        const name = text(args, "name", true);
+        const collection = this.collectionOf(args, config);
+        const saved = this.store.collection(collection).requests[name];
+        if (saved === undefined) return null;
+        const { env, values } = this.store.variables(collection, text(args, "env") || undefined);
+        // The send takes a secret from its store only, so its reference is shown as written.
+        const known = Object.fromEntries(
+          Object.entries({ ...values, ...overrides(args) }).filter(
+            ([key]) => !key.startsWith("secret."),
+          ),
+        );
+        const headers = Object.keys(saved.headers);
+        const parts = [
+          ...(headers.length === 0 ? [] : [`headers ${headers.join(", ")}`]),
+          ...(saved.body === "" ? [] : [`a body of ${saved.body.length} characters`]),
+        ];
+        const extra = parts.length === 0 ? "" : ` with ${parts.join(" and ")}`;
+        return `Sends ${saved.method} ${expand(saved.url, known, new Set())}${extra} (saved request ${name} in ${collection}, ${env === "" ? "no environment" : `environment ${env}`}).`;
+      }
       case "http.request":
       case "http.get":
       case "http.run":

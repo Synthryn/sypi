@@ -118,6 +118,9 @@ const bodyBytes = (body: RequestInit["body"]): number =>
       ? body.byteLength
       : 0;
 
+/** Marks a rate limit without a stated wait that holds only its own request: it is sent again here. */
+export const OWN_LIMIT_HEADER = "x-sypi-own-limit";
+
 /** Marks a reply whose request is already written to the provider: only the idle wait applies to it. */
 export const REQUEST_SENT_HEADER = "x-sypi-request-sent";
 
@@ -247,7 +250,8 @@ export function retryingFetch(
       if (reply !== undefined) {
         const stated = retryAfterMs(reply.headers, clock.now());
         const transient =
-          RETRY_STATUSES.has(reply.status) || (reply.status === 429 && stated !== undefined);
+          RETRY_STATUSES.has(reply.status) ||
+          (reply.status === 429 && (stated !== undefined || reply.headers.has(OWN_LIMIT_HEADER)));
         if (!again || attempt >= maxAttempts || !transient) return reply;
         if (stated !== undefined && stated > maxDelayMs) return reply;
         wait = stated;

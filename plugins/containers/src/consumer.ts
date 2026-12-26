@@ -129,6 +129,8 @@ export class Consumer {
   ): Promise<PluginHostJson> {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.host.settings(occurrenceId, scope);
+    if (tool === "containers.compose.preview")
+      return `Runs: ${this.engine.command(this.engine.plan("containers.compose", input, config), config).shown}`;
     let result: Result;
     try {
       const plan = this.engine.plan(tool, input, config);

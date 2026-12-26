@@ -226,6 +226,9 @@ export function app(
         60000,
         signal,
       ) as unknown as Promise<Result>,
+    /** The text an approval card shows for a call. */
+    preview: (tool: string, input: unknown) =>
+      consumer.invoke("occ", scope(), `${tool}.preview`, input as never, 60000),
     command: (text = "") => consumer.command("occ", scope("panel"), text),
     press: (nodeId: string) =>
       consumer.action({

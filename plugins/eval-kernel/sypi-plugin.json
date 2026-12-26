@@ -9,8 +9,7 @@
   "identity": {
     "origin": "local:sypi-eval-kernel",
     "id": "eval-kernel",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -457,5 +456,11 @@
       "max": 8,
       "default": 3
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": ["python3", "node", "/bin/sh"],
+    "workspaceWrites": ["whatever the code you run writes"],
+    "outsideWrites": ["whatever the code you run writes"],
+    "environment": ["PATH", "TMPDIR", "the variables you list for kernels"]
+  }
 }

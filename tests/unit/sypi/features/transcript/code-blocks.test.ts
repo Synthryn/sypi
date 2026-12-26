@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   codeBlocks,
   commandOf,
+  keepSegments,
   segments,
 } from "../../../../../apps/sypi/src/features/transcript/code-blocks.ts";
 
@@ -84,5 +85,24 @@ describe("segments while streaming", () => {
     const parts = segments("```a\nx\n```\n```b\ny", true);
     expect(parts.map((p) => p.kind === "code" && p.unclosed)).toEqual([false, true]);
     expect(codeBlocks("```a\nx\n```\n```b\ny")).toHaveLength(1);
+  });
+});
+
+describe("keepSegments", () => {
+  it("hands back the finished parts of a reply that grew, and new ones for what changed", () => {
+    const start = "intro\n\n```ts\nconst a = 1;\n```\nafter";
+    const before = segments(start, true);
+    const kept = keepSegments(before, segments(`${start} and more`, true));
+    expect(kept[0]).toBe(before[0]);
+    expect(kept[1]).toBe(before[1]);
+    expect(kept.at(-1)).toMatchObject({ kind: "prose", text: expect.stringContaining("and more") });
+  });
+
+  it("never keeps an open block once it grew or closed", () => {
+    const open = segments("```ts\none", true);
+    const grown = keepSegments(open, segments("```ts\none\ntwo", true));
+    expect(grown[0]).toMatchObject({ block: { code: "one\ntwo" }, unclosed: true });
+    const closed = keepSegments(grown, segments("```ts\none\ntwo\n```", true));
+    expect(closed[0]).toMatchObject({ block: { code: "one\ntwo" }, unclosed: false });
   });
 });

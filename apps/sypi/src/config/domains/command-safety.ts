@@ -143,11 +143,22 @@ const sandboxGitOverSsh = sensitive(
   }),
 );
 
+const pluginSandbox = sensitive(
+  boolSetting({
+    id: "plugins.sandbox",
+    default: false,
+    description: `Run plugins that request no capabilities and declare no direct use of this computer in an operating-system sandbox (sandbox-exec on macOS, bubblewrap on Linux), each in a process of its own: no network, no files but its own package and state, and nothing it started outlives it. Such a plugin does not start when the sandbox cannot. Other plugins run as before, with your full rights.${RESTART}`,
+    ui: { tab: "Runtime", group: "Commands", label: "Plugin sandbox" },
+    ...knob,
+  }),
+);
+
 export const COMMAND_SAFETY_SETTINGS = [
   sandboxMode,
   sandboxNetwork,
   sandboxHiddenFolders,
   sandboxGitOverSsh,
+  pluginSandbox,
   commandDeny,
   commandAsk,
   gitGuard,
@@ -170,6 +181,7 @@ export function commandSafetyTuning(get: ReadSetting): Record<string, unknown> {
     sandboxNetwork: get(sandboxNetwork),
     sandboxHiddenFolders: commaList(get(sandboxHiddenFolders)),
     sandboxGitOverSsh: get(sandboxGitOverSsh),
+    pluginSandbox: get(pluginSandbox),
     gitGuard: get(gitGuard),
     gitGuardAllow: commaList(get(gitGuardAllow)),
     gitGuardDeny: commaList(get(gitGuardDeny)),

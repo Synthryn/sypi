@@ -26,6 +26,12 @@ export interface Deps {
   readonly store: Store;
   readonly bench: Bench;
   readonly agent: Agent;
+  /** The command to start instead of `argv`, asked once per experiment; throws when it may not run. */
+  readonly prepare?: (
+    argv: readonly string[],
+    cwd: string,
+    signal: AbortSignal,
+  ) => Promise<readonly string[]>;
   /** Called after every recorded result and when the experiment ends. */
   readonly update?: (meta: Meta, results: readonly Result[]) => Promise<void>;
   readonly clock?: () => number;
@@ -60,7 +66,7 @@ export async function runExperiment(
 ): Promise<{ meta: Meta; results: Result[] }> {
   const { git, store, bench, agent } = deps;
   const clock = deps.clock ?? Date.now;
-  const argv = argvOf(settings.benchmark);
+  let argv: readonly string[] = argvOf(settings.benchmark);
   if (argv.length === 0) throw new Error("No benchmark command is set in the package settings.");
   const extract = extractorOf(settings.metric);
   if (store.meta(name)) throw new Error(`An experiment named ${name} already exists.`);
@@ -91,6 +97,14 @@ export async function runExperiment(
     await deps.update?.(meta, results);
     return { meta, results };
   };
+  try {
+    argv = (await deps.prepare?.(argv, worktree, signal)) ?? argv;
+  } catch (error) {
+    if (signal.aborted) return finish("stopped");
+    return finish(
+      `the benchmark may not run: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
   /** One benchmark run in the worktree: the number, or why there is none. */
   const measure = async (): Promise<{ value?: number; why: string; ms: number }> => {
     const left = settings.maxMinutes * 60_000 - (clock() - began);

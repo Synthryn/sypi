@@ -17,7 +17,7 @@ import { panelChildren, type View } from "./panel.ts";
 import type { Publisher } from "./publish.ts";
 import { refusal, type Result } from "./result.ts";
 import type { Review } from "./review.ts";
-import type { Plans } from "./store.ts";
+import { isDigest, type Plans } from "./store.ts";
 import { askApply, confirm, type Session } from "./session.ts";
 import { currentWorkspace, hasConfiguration, place, targetOf, type Ctx } from "./target.ts";
 import {
@@ -149,6 +149,13 @@ export class Consumer {
   ): Promise<PluginHostJson> {
     if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.host.settings(occurrenceId, scope);
+    if (tool === "tf.apply.preview") {
+      const digest = (input as { digest?: unknown }).digest;
+      if (!isDigest(digest)) return null;
+      const saved = this.plans.load(digest, config.planMaxAgeMinutes * 60_000);
+      const { create, update, replace, delete: destroy } = saved.counts;
+      return `Applies the plan ${saved.tool} saved for ${saved.dir} (workspace ${saved.workspace}): ${create} to create, ${update} to change, ${replace} to replace, ${destroy} to destroy.`;
+    }
     const run = TOOLS[tool];
     if (!run) throw new Error("Unknown handler");
     let result: Result;

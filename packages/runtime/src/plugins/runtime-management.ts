@@ -1,3 +1,4 @@
+import { HOST_PROTOCOL } from "./manifest.ts";
 import { type PluginRuntimeContext, packageKey, hostKeyPackage } from "./runtime-context.ts";
 import type { createHostSupervisor } from "./runtime-hosts.ts";
 import type { createRetirement } from "./runtime-retirement.ts";
@@ -138,7 +139,7 @@ export function createPluginManagement(
     },
     activation: {
       qualification: {
-        hostProtocol: "1.1.0",
+        hostProtocol: HOST_PROTOCOL,
         platform: `${process.platform}-${process.arch}`,
         // Evaluated per read so a runtime provisioned after startup qualifies without restart.
         get runtimes() {

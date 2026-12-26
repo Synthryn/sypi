@@ -23,7 +23,7 @@ export function isMcpProtocolVersion(value: unknown): value is McpProtocolVersio
   return typeof value === "string" && MCP_PROTOCOL_VERSIONS.some((version) => version === value);
 }
 const DEFAULT_TIMEOUT_MS = 10_000;
-const MAX_TIMEOUT_MS = 30_000;
+export const MAX_CONNECT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_INITIALIZATION_FRAMES = 8;
 const MAX_INITIALIZATION_FRAMES = 32;
 const LOGGING_LEVELS = new Set([
@@ -191,8 +191,10 @@ export async function initializeCurrentMcp(
     const version = options.protocolVersion ?? DEFAULT_MCP_PROTOCOL_VERSION;
     if (!isMcpProtocolVersion(version)) throw new TypeError("Unsupported MCP protocol revision");
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) {
-      throw new RangeError(`MCP initialization timeout must be between 1 and ${MAX_TIMEOUT_MS}ms`);
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_CONNECT_TIMEOUT_MS) {
+      throw new RangeError(
+        `MCP initialization timeout must be between 1 and ${MAX_CONNECT_TIMEOUT_MS}ms`,
+      );
     }
     const maxFrames = options.maxInitializationFrames ?? DEFAULT_MAX_INITIALIZATION_FRAMES;
     if (

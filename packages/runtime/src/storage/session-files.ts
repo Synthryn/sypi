@@ -29,7 +29,7 @@ function owner(path: string): string | undefined {
   }
 }
 
-/** Removes the saved views, stored originals and request receipts of erased sessions. */
+/** Removes the saved views, stored originals, request receipts and refusal words of erased sessions. */
 export function removeSessionFiles(
   stateDirectory: string,
   erased: readonly EventHistoryIdentity[],
@@ -40,9 +40,13 @@ export function removeSessionFiles(
   const saved = join(stateDirectory, "session-views");
   for (const name of names(saved))
     if (views.has(name.slice(0, 64))) rmSync(join(saved, name), { force: true });
-  for (const area of ["originals", "contributor-receipts"]) {
+  for (const [area, suffix] of [
+    ["originals", ".json"],
+    ["contributor-receipts", ".json"],
+    ["tool-timings", "-refused.json"],
+  ] as const) {
     for (const name of names(join(stateDirectory, area))) {
-      if (!name.endsWith(".json")) continue;
+      if (!name.endsWith(suffix)) continue;
       const path = join(stateDirectory, area, name);
       const key = owner(path);
       if (key === undefined || !keys.has(key)) continue;

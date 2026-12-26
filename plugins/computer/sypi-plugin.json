@@ -4,8 +4,7 @@
   "identity": {
     "origin": "local:sypi-computer",
     "id": "computer",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64"],
@@ -388,5 +387,17 @@
       "max": 120,
       "default": 30
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": [
+      "/usr/bin/osascript",
+      "/usr/sbin/screencapture",
+      "/usr/bin/sips",
+      "/usr/bin/pbcopy and /usr/bin/pbpaste",
+      "the desktop tools installed on Linux"
+    ],
+    "reads": ["the screen, the open windows and the clipboard"],
+    "outsideWrites": ["screenshots in its own data folder under SyPi"],
+    "environment": ["HOME"]
+  }
 }

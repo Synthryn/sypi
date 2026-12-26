@@ -125,3 +125,26 @@ it("a window's instruction preview offers @git only where its folder is readable
     { readGrant: (folders) => folders.b },
   );
 });
+
+it("a request names the folder's skills by place, not their text, until the list is off", async () => {
+  await withFolders(async ({ folders, requests, window }) => {
+    const place = join(".agents", "skills", "reader", "SKILL.md");
+    mkdirSync(dirname(join(folders.a, place)), { recursive: true });
+    writeFileSync(join(folders.a, place), skill("Read a carefully."));
+    const a = await window("folder-a", folders.a);
+    await expect(a.run("attach:")).resolves.toBe("completed");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toContain(`- reader: ${place}`);
+    expect(requests[0]).not.toContain("Read a carefully.");
+
+    // The change is this window's draft, so its next run has to name the revision that holds it.
+    const changed = await a.rpc("client.profile.context.settings.set", {
+      profileId: profileOf(a),
+      updates: { skillList: "off" },
+    });
+    a.opened = { ...a.opened, selectionRevision: changed["selectionRevision"] };
+    await expect(a.run("attach:")).resolves.toBe("completed");
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).not.toContain(place);
+  });
+});

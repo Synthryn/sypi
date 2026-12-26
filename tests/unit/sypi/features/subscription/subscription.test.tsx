@@ -85,6 +85,12 @@ describe("subscription pause surface", () => {
     expect(t.view.frame()).not.toContain("Resume now");
   });
 
+  it("calls a limit that only states a wait a rate limit, with the account's name", async () => {
+    const t = await mount();
+    await t.pause({ ...PAUSE, provider: "groq", accountId: "work", window: "retry" });
+    expect(t.view.frame()).toContain("groq account work: rate limit reached.");
+  });
+
   it("says resuming once the reset time has passed and the runtime has not resumed yet", async () => {
     const t = await mount();
     await t.pause(PAUSE);

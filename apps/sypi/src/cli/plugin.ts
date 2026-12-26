@@ -1,15 +1,53 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, rmSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { machineUseLines } from "../../../../packages/runtime/src/plugins/manifest-machine-use.ts";
+import { engineAccepts } from "../../../../packages/runtime/src/plugins/manifest-values.ts";
+import {
+  HOST_PROTOCOL,
+  validatePluginManifestGraph,
+} from "../../../../packages/runtime/src/plugins/manifest.ts";
+import { version } from "../../../../packages/runtime/src/package-version.ts";
 import type { ExtensionTarget } from "../runtime/extensions.ts";
+import { reviewText } from "./plugin-review.ts";
 import { processIo, splitFlags, whereFrom, WHERE_FLAGS, type Io } from "./shared-io.ts";
 
-const USAGE = "usage: sypi --plugin install <source> | list | remove <id>\n";
+const USAGE = "usage: sypi --plugin install <source> | check <folder> | list | remove <id>\n";
 
-/** A folder or archive that exists is installed from that path; any other word is a catalog id. */
-const targetOf = (io: Io, source: string): ExtensionTarget => {
-  const path = resolve(io.cwd, source);
-  return existsSync(path) ? { kind: "path", path } : { kind: "catalog", id: source };
-};
+/**
+ * A path is written as one (`./name`, `a/b`, `name.tgz`); a bare word is always a catalog id, so a
+ * folder in the current project can never stand in for the catalog's plugin of that name.
+ */
+const targetOf = (io: Io, source: string): ExtensionTarget =>
+  /[/\\]|^\.{1,2}$|\.tgz$/u.test(source)
+    ? { kind: "path", path: resolve(io.cwd, source) }
+    : { kind: "catalog", id: source };
+
+/** Everything an install would refuse about a built plugin folder, without a runtime. */
+async function check(folder: string, io: Io): Promise<number> {
+  // Not a static import: only this and an install read archives.
+  const { packFolder } = await import("../runtime/extensions-artifact.ts");
+  try {
+    const { archive, manifest } = packFolder(folder);
+    rmSync(dirname(archive), { recursive: true, force: true });
+    const graph = validatePluginManifestGraph([manifest], [manifest.identity], {
+      hostProtocol: HOST_PROTOCOL,
+      platform: `${process.platform}-${process.arch}`,
+      runtimes: { node: process.versions.node },
+    });
+    if (graph.status !== "disclosed") throw new Error(`manifest refused: ${JSON.stringify(graph)}`);
+    const wanted = manifest.engines?.sypi;
+    if (wanted !== undefined && !engineAccepts(wanted, version())) {
+      throw new Error(`manifest field "engines.sypi" asks ${wanted}; this is SyPi ${version()}`);
+    }
+    const { id, version: release } = manifest.identity;
+    io.out(`${id} ${release} passes the checks an install makes.\n`);
+    for (const line of machineUseLines(manifest)) io.out(`  ${line}\n`);
+    return 0;
+  } catch (error) {
+    io.err(`sypi --plugin: ${error instanceof Error ? error.message : String(error)}\n`);
+    return 1;
+  }
+}
 
 export async function run(args: readonly string[], io: Io = processIo()): Promise<number> {
   const parsed = splitFlags(args, ["--state-directory", ...WHERE_FLAGS], []);
@@ -17,13 +55,14 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
   const wanted = verb === "list" ? 0 : 1;
   if (
     typeof parsed === "string" ||
-    (verb !== "install" && verb !== "list" && verb !== "remove") ||
+    (verb !== "install" && verb !== "check" && verb !== "list" && verb !== "remove") ||
     (argument === undefined ? 0 : 1) !== wanted ||
     extra.length > 0
   ) {
     io.err(`sypi --plugin: ${typeof parsed === "string" ? parsed : "bad arguments"}\n${USAGE}`);
     return 2;
   }
+  if (verb === "check") return check(resolve(io.cwd, argument as string), io);
   const connection = await io.extensions?.(
     parsed.values.get("--state-directory"),
     whereFrom(parsed.values),
@@ -54,15 +93,16 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
       return 0;
     }
     // The install is exactly what its review showed, printed first; running this command is the approval.
-    const reviewed = await source.review(targetOf(io, argument as string));
+    const target = targetOf(io, argument as string);
+    const reviewed = await source.review(target);
     if (!reviewed.ok) {
       io.err(`sypi --plugin: ${reviewed.reason}\n`);
+      if (target.kind === "catalog" && existsSync(resolve(io.cwd, target.id)))
+        io.err(`To install the folder of that name here, write ./${target.id}\n`);
       return 1;
     }
     const { details } = reviewed.review;
-    io.out(`Installing ${details.id} ${details.version}: ${details.name}\n`);
-    if (details.permissions.mode === "required")
-      io.out(`  permissions: ${details.permissions.capabilities.join(", ") || "none"}\n`);
+    io.out(`Installing ${reviewText(reviewed.review)}\n`);
     const installed = await source.install(reviewed.review.token);
     if (!installed.ok) {
       io.err(`sypi --plugin: ${installed.reason}\n`);

@@ -33,6 +33,49 @@ function peerOf() {
 }
 
 describe("history control", () => {
+  it("lists a part's tool calls after it, and leaves out an empty text that only made calls", async () => {
+    const tool = { id: "tool-r-1", status: "completed", title: "call-1", content: "out" };
+    const peer = {
+      pageSessionHistory: () =>
+        Promise.resolve({
+          cursor: "c0",
+          nextCursor: null,
+          entries: [
+            {
+              id: "h-1",
+              messageId: "a-1",
+              kind: "assistant",
+              content: "looking",
+              tools: [{ ...tool, tool: "read", input: '{"path":"a"}' }],
+            },
+            {
+              id: "h-2",
+              messageId: "a-2",
+              kind: "assistant",
+              content: "",
+              tools: [{ ...tool, id: "tool-r-2", status: "unknown", refused: true }],
+            },
+          ],
+        }),
+    } as unknown as RemoteProfilePeer;
+    const page = await historyControl(peer, () => snapshot())?.page(undefined, 5);
+    expect(page?.entries).toEqual([
+      { id: "h-1", role: "assistant", text: "looking" },
+      {
+        id: "tool-r-1",
+        role: "assistant",
+        text: "",
+        call: { name: "read", input: '{"path":"a"}', output: "out", status: "done" },
+      },
+      {
+        id: "tool-r-2",
+        role: "assistant",
+        text: "",
+        call: { name: "tool", input: "", output: "out", status: "unknown", refused: true },
+      },
+    ]);
+  });
+
   it("anchors the first page on the oldest canonical message the snapshot shows", async () => {
     const { peer, calls } = peerOf();
     const control = historyControl(peer, () =>

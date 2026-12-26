@@ -16,6 +16,7 @@ import { PrivateEffectState } from "./effects.ts";
 import { writePrivateJsonAtomic } from "../storage/private-files.ts";
 import { existsSync } from "node:fs";
 import { PluginRefusal } from "./refusal.ts";
+import { runsSandboxed } from "./sandbox-placement.ts";
 
 export function migrationBoundaries(stateDirectory: string) {
   const migrationPath = (origin: string, id: string) =>
@@ -164,6 +165,7 @@ export async function migratePackages(
               .filter(({ path }) => existsSync(path)),
           },
           resources.signal,
+          runsSandboxed(manifest),
         );
         writePrivateJsonAtomic(boundaryPath, { ...boundary, status: "migrated" }, 65536);
       } catch (error) {

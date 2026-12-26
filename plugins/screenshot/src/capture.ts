@@ -32,16 +32,21 @@ export function captureEnv(config: Configuration): NodeJS.ProcessEnv {
     HOME: homedir(),
     LANG: "C.UTF-8",
   };
+  // The runtime's variables reach a plugin only when the user passes them through.
+  const seen: Record<string, string | undefined> = {
+    ...process.env,
+    ...(JSON.parse(process.env["SYPI_PLUGIN_ENVIRONMENT"] ?? "{}") as Record<string, string>),
+  };
   const runtime =
-    process.env["XDG_RUNTIME_DIR"] ??
+    seen["XDG_RUNTIME_DIR"] ??
     (process.platform === "linux" && process.getuid ? `/run/user/${process.getuid()}` : undefined);
   const guesses: Record<string, string | undefined> = {
     XDG_RUNTIME_DIR: runtime !== undefined && existsSync(runtime) ? runtime : undefined,
     WAYLAND_DISPLAY:
-      process.env["WAYLAND_DISPLAY"] ??
+      seen["WAYLAND_DISPLAY"] ??
       (runtime !== undefined && existsSync(join(runtime, "wayland-0")) ? "wayland-0" : undefined),
-    DISPLAY: process.env["DISPLAY"] ?? (existsSync("/tmp/.X11-unix/X0") ? ":0" : undefined),
-    XAUTHORITY: process.env["XAUTHORITY"],
+    DISPLAY: seen["DISPLAY"] ?? (existsSync("/tmp/.X11-unix/X0") ? ":0" : undefined),
+    XAUTHORITY: seen["XAUTHORITY"],
   };
   for (const [name, value] of Object.entries(guesses)) if (value !== undefined) env[name] = value;
   for (const entry of config.environment) {

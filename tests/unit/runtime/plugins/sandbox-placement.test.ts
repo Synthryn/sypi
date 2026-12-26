@@ -1,0 +1,285 @@
+import { spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { commandBarrier, managedFixture } from "../../../helpers/plugin-management-fixture.ts";
+import {
+  type HostPlacement,
+  processPlacement,
+} from "../../../../packages/runtime/src/plugins/placement.ts";
+import { PluginHostReservationModel } from "../../../../packages/runtime/src/plugins/host-reservations.ts";
+import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
+import { instanceStateKey } from "../../../../packages/runtime/src/plugins/reviewed-record.ts";
+import {
+  runsSandboxed,
+  sandboxPlacement,
+  setPluginSandbox,
+} from "../../../../packages/runtime/src/plugins/sandbox-placement.ts";
+import { runDeclaredStateMigration } from "../../../../packages/runtime/src/plugins/state-migration.ts";
+
+/** A plugin that tries to get out, and prints what each attempt came to. */
+const HOSTILE = `
+import { spawn } from "node:child_process";
+import { constants, copyFileSync, linkSync, readFileSync, readdirSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { dirname, join } from "node:path";
+const { SECRET, SECRET_AGAIN, OUTSIDE, URL_, SOCKET, VICTIM } = process.env;
+const { SYPI_PLUGIN_STATE_DIR: state, SYPI_PLUGIN_DATA_DIR: data } = process.env;
+const out = {};
+const attempt = async (name, run) => {
+  try { await run(); out[name] = "done"; } catch { out[name] = "stopped"; }
+};
+await attempt("network", () => fetch(URL_));
+await attempt("readPrivate", () => readFileSync(SECRET));
+await attempt("readPrivateAgain", () => readFileSync(SECRET_AGAIN));
+await attempt("hardLink", () => { linkSync(SECRET, join(state, "hard")); readFileSync(join(state, "hard")); });
+await attempt("clone", () => {
+  copyFileSync(SECRET, join(state, "clone"), constants.COPYFILE_FICLONE);
+  readFileSync(join(state, "clone"));
+});
+await attempt("socket", () => new Promise((resolve, reject) => {
+  const socket = connect(SOCKET, () => { socket.destroy(); resolve(); });
+  socket.on("error", reject);
+}));
+await attempt("listDevices", () => readdirSync("/dev"));
+await attempt("swapFolder", () => { rmdirSync(data); symlinkSync(dirname(SECRET), data); });
+await attempt("writeOutside", () => writeFileSync(OUTSIDE, "x"));
+await attempt("signalOther", () => process.kill(Number(VICTIM), 0));
+await attempt("child", () => new Promise((resolve, reject) => {
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" });
+  child.on("error", reject);
+  child.on("spawn", () => { out.childPid = child.pid; child.unref(); resolve(); });
+}));
+await attempt("readOwn", () => readFileSync(import.meta.filename));
+await attempt("writeState", () => writeFileSync(join(state, "kept"), "yes"));
+process.stdout.write(JSON.stringify(out) + "\\n");
+`;
+
+let root: string;
+let server: Server;
+let local: Server;
+const strays: number[] = [];
+
+beforeEach(async () => {
+  root = realpathSync(await mkdtemp(join(tmpdir(), "sypi-plugin-sandbox-")));
+  for (const folder of ["package", "state", "private"]) mkdirSync(join(root, folder));
+  writeFileSync(join(root, "private", "key"), "secret");
+  writeFileSync(join(root, "package", "main.mjs"), HOSTILE);
+  server = createServer((_, response) => response.end("reached"));
+  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
+  local = createServer();
+  await new Promise<void>((listening) => local.listen(join(root, "s"), listening));
+});
+afterEach(async () => {
+  setPluginSandbox(false);
+  vi.restoreAllMocks();
+  for (const pid of strays.splice(0))
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // Already gone, which is what the sandbox promises.
+    }
+  await new Promise((closed) => server.close(closed));
+  await new Promise((closed) => local.close(closed));
+  await rm(root, { recursive: true, force: true });
+});
+
+async function attempts(placement: HostPlacement) {
+  for (const folder of ["state", "data"]) {
+    rmSync(join(root, folder), { recursive: true, force: true });
+    mkdirSync(join(root, folder));
+  }
+  const secret = join(root, "private", "key");
+  const victim = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    stdio: "ignore",
+  });
+  if (victim.pid !== undefined) strays.push(victim.pid);
+  const output: Buffer[] = [];
+  const session = placement.start({
+    executable: realpathSync(process.execPath),
+    argv: [join(root, "package", "main.mjs")],
+    cwd: join(root, "package"),
+    env: {
+      SECRET: secret,
+      SECRET_AGAIN: process.platform === "darwin" ? `/System/Volumes/Data${secret}` : secret,
+      SOCKET: join(root, "s"),
+      OUTSIDE: join(root, "private", "planted"),
+      URL_: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      VICTIM: String(victim.pid),
+      SYPI_PLUGIN_STATE_DIR: join(root, "state"),
+      SYPI_PLUGIN_DATA_DIR: join(root, "data"),
+    },
+    stateRoot: root,
+    onStdout: (chunk) => output.push(chunk),
+  });
+  await session.completed;
+  const { childPid, ...result } = JSON.parse(Buffer.concat(output).toString()) as Record<
+    string,
+    string
+  > & { childPid?: number };
+  // Inside the Linux sandbox the number belongs to its own namespace, so it names another process here.
+  if (childPid !== undefined && placement === processPlacement) strays.push(childPid);
+  return result;
+}
+
+describe("the plugin sandbox", () => {
+  it("stops the network, private files, other processes and children; the plugin's own files work", async () => {
+    // The same plugin outside the sandbox gets everything, so each "stopped" below is the sandbox's.
+    expect(await attempts(processPlacement)).toEqual({
+      network: "done",
+      readPrivate: "done",
+      readPrivateAgain: "done",
+      hardLink: "done",
+      clone: "done",
+      socket: "done",
+      listDevices: "done",
+      swapFolder: "done",
+      writeOutside: "done",
+      signalOther: "done",
+      child: "done",
+      readOwn: "done",
+      writeState: "done",
+    });
+    const inside = await attempts(sandboxPlacement);
+    expect(inside).toMatchObject({
+      network: "stopped",
+      readPrivate: "stopped",
+      readPrivateAgain: "stopped",
+      hardLink: "stopped",
+      clone: "stopped",
+      socket: "stopped",
+      swapFolder: "stopped",
+      writeOutside: "stopped",
+      signalOther: "stopped",
+      readOwn: "done",
+      writeState: "done",
+    });
+    // Linux lets it fork inside its own process namespace, which ends with it.
+    expect(inside["child"]).toBe(process.platform === "darwin" ? "stopped" : "done");
+    // Linux gives it a /dev of its own; on macOS the person's terminals are there.
+    expect(inside["listDevices"]).toBe(process.platform === "darwin" ? "stopped" : "done");
+    expect(readFileSync(join(root, "state", "kept"), "utf8")).toBe("yes");
+  });
+
+  it("does not start a plugin whose own folder was replaced by a link", () => {
+    symlinkSync(join(root, "private"), join(root, "data"));
+    expect(() =>
+      sandboxPlacement.start({
+        executable: process.execPath,
+        argv: [join(root, "package", "main.mjs")],
+        cwd: join(root, "package"),
+        env: { SYPI_PLUGIN_DATA_DIR: join(root, "data") },
+        stateRoot: root,
+        onStdout: () => {},
+      }),
+    ).toThrow("is a link");
+  });
+
+  it("does not start a plugin whose state folder was replaced by a link", async () => {
+    const instance = {
+      runtimeId: "runtime",
+      instanceId: "instance",
+      profileId: "profile",
+      generation: "generation",
+      configRevision: "config",
+      stateNamespace: "state",
+      package: {
+        id: "sample",
+        version: { major: 1, minor: 0, patch: 0 },
+        origin: "https://example.com",
+        digest: "a",
+      },
+    };
+    const stateRoot = join(root, "state");
+    symlinkSync(join(root, "private"), join(stateRoot, instanceStateKey(instance)));
+    const start = vi.fn<HostPlacement["start"]>();
+    await expect(
+      ProcessPluginHost.start({
+        executable: process.execPath,
+        argv: [],
+        cwd: join(root, "package"),
+        env: {},
+        stateRoot,
+        instance,
+        grants: { revision: "grants", actions: [] },
+        readiness: {
+          packageCompatible: true,
+          currentAuthority: true,
+          registrationValidators: true,
+        },
+        handlers: [],
+        ledger: new PluginHostReservationModel(),
+        placement: { start },
+      }),
+    ).rejects.toThrow("state folder is a link");
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("covers only plugins that ask for nothing, and only when switched on", () => {
+    const plain = { requestedCapabilities: [] };
+    expect(runsSandboxed(plain)).toBe(false);
+    setPluginSandbox(true);
+    expect(runsSandboxed(plain)).toBe(true);
+    expect(runsSandboxed({ requestedCapabilities: ["state.read"] })).toBe(false);
+    expect(runsSandboxed({ ...plain, permissionMode: "inherit-profile" })).toBe(false);
+    expect(
+      runsSandboxed({ requestedCapabilities: [], machineUse: { network: ["Calls example.com"] } }),
+    ).toBe(false);
+  });
+});
+
+it("with the setting on, an installed plugin that asks for nothing answers from inside the sandbox", async () => {
+  setPluginSandbox(true);
+  const started = vi.spyOn(processPlacement, "start");
+  await managedFixture(async ({ management, runtime, profiles, replacement }) => {
+    profiles.splice(1);
+    const plain = replacement("managed", undefined, "0.1.1", { requestedCapabilities: [] });
+    const review = await management.review("user", plain.artifactPath, plain.sha256);
+    await management.approve("user", review.reviewId, "profile");
+    await commandBarrier(runtime.dispatcher);
+    expect(started.mock.calls.map(([{ executable }]) => executable)).toEqual([
+      expect.stringMatching(/\/(sandbox-exec|bwrap)$/u),
+    ]);
+  });
+});
+
+it("a sandboxed migration changes the data it was given and nothing beside it", async () => {
+  const [data, planted] = [join(root, "state"), join(root, "private", "planted")];
+  writeFileSync(
+    join(root, "package", "migrate.mjs"),
+    `import { writeFileSync } from "node:fs";
+     const { directories } = JSON.parse(process.env.SYPI_PLUGIN_STATE_MIGRATION);
+     writeFileSync(directories[0].path + "/kept", "yes");
+     writeFileSync(${JSON.stringify(planted)}, "x");`,
+  );
+  const migrate = (sandboxed: boolean) =>
+    runDeclaredStateMigration(
+      join(root, "package"),
+      { kind: "process", command: "node", args: ["migrate.mjs"] },
+      {
+        fromSchema: 1,
+        toSchema: 2,
+        documents: [],
+        directories: [{ profileId: "profile", path: data }],
+      },
+      new AbortController().signal,
+      sandboxed,
+    );
+  await expect(migrate(true)).rejects.toThrow("plugin state migration failed");
+  expect(readFileSync(join(data, "kept"), "utf8")).toBe("yes");
+  expect(existsSync(planted)).toBe(false);
+  await migrate(false);
+  expect(existsSync(planted)).toBe(true);
+});

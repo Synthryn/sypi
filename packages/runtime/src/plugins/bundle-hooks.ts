@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { runOwnedCommand } from "../commands/process-runner.ts";
 import {
+  SandboxRefused,
   sandboxed,
   sandboxedEnvironment,
   sandboxRefusal,
@@ -45,7 +46,15 @@ export async function runBundleHooks(
       results.push({ command: hook.command, ok: false, detail: refusal });
       continue;
     }
-    const { executable, argv } = sandboxed(plain, where.workspace, where.sandbox);
+    let wrapped;
+    try {
+      wrapped = sandboxed(plain, where.workspace, where.sandbox);
+    } catch (error) {
+      if (!(error instanceof SandboxRefused)) throw error;
+      results.push({ command: hook.command, ok: false, detail: error.message });
+      continue;
+    }
+    const { executable, argv } = wrapped;
     const result = await runOwnedCommand({
       executable,
       argv,

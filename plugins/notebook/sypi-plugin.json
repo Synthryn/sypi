@@ -9,8 +9,7 @@
   "identity": {
     "origin": "local:sypi-notebook",
     "id": "notebook",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -438,5 +437,8 @@
     "tokens": {
       "status": "unknown"
     }
+  },
+  "machineUse": {
+    "workspaceWrites": ["notebook files you edit"]
   }
 }

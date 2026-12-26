@@ -1,6 +1,7 @@
 import { setImmediate } from "node:timers/promises";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { requestChatCompletions } from "../../../../packages/runtime/src/providers/_dialects/chat-completions.ts";
+import { retryingFetch } from "../../../../packages/runtime/src/providers/_shared/transient-retry.ts";
 import { chatProvider } from "../../../../packages/runtime/src/providers/registry.ts";
 import { setup } from "./host-accounts-fixtures.ts";
 
@@ -72,4 +73,44 @@ it("announces the pause and its end to the runtime's listeners", async () => {
   await t.send("a");
   t.accounts.pause.resume(t.accounts.pause.pauses()[0]?.key ?? "");
   expect(sizes).toEqual([1, 0]);
+});
+
+it("an API key's rate limit without a stated wait holds only the request that met it", async () => {
+  const replies = [
+    new Response("slow down", { status: 429 }),
+    Response.json({}),
+    Response.json({}),
+  ];
+  const { accounts, seen } = setup(() => replies.shift() ?? new Response(null, { status: 500 }));
+  const model = chatProvider("groq")?.defaultModel ?? "";
+  accounts.saveCredential(
+    { provider: "groq", accountId: "groq-a", model, optionsJson: "" },
+    "sk-key-a-0123456789",
+  );
+  const provider = accounts.providers().find((entry) => entry.selection.accountId === "groq-a");
+  if (provider === undefined) throw new Error("expected the account");
+  let release!: () => void;
+  const waits: number[] = [];
+  const send = retryingFetch(
+    provider,
+    () => ({ maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 30_000 }),
+    { stall: () => ({ firstEventMs: 0, idleMs: 0 }), oversizeBytes: 0 },
+    {
+      now: () => 0,
+      random: () => 1,
+      sleep: (ms) => {
+        waits.push(ms);
+        return new Promise((resolve) => (release = resolve));
+      },
+    },
+  );
+  const url = "https://api.groq.com/openai/v1/chat/completions";
+  const limited = send(url, { method: "POST", body: "{}" });
+  await vi.waitFor(() => expect(waits).toEqual([1000]));
+  expect(accounts.pause.pauses()).toEqual([]);
+  expect((await send(url, { method: "POST", body: "{}" })).status).toBe(200);
+  expect(seen).toHaveLength(2);
+  release();
+  expect((await limited).status).toBe(200);
+  expect(seen).toHaveLength(3);
 });

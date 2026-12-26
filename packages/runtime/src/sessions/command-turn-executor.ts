@@ -17,6 +17,7 @@ import {
 } from "../commands/command-approval.ts";
 import { approvalDisplayAction, sanitizeCommandOutput } from "../commands/command-review.ts";
 import {
+  refusedResult,
   runOwnedCommand,
   startOwnedSession,
   type OwnedSession,
@@ -24,7 +25,7 @@ import {
   type OwnedCommandResult,
 } from "../commands/process-runner.ts";
 import type { JobManager } from "../commands/jobs.ts";
-import { sandboxed, sandboxedEnvironment } from "../commands/sandbox.ts";
+import { SandboxRefused, sandboxed, sandboxedEnvironment } from "../commands/sandbox.ts";
 import { createHandover } from "./command-handover.ts";
 import { todoSessionKey } from "../tools/todo.ts";
 import { AGENT_REQUEST_ID } from "../acp/frames.ts";
@@ -514,12 +515,14 @@ export function createCommandTurnExecutor(
         }
         processResult = first;
       } else processResult = await runOwnedCommand(runnerInput);
-    } catch {
+    } catch (error) {
       await streaming?.stop();
-      return {
-        kind: "command-result",
-        value: { status: "reconcile", operation: "command", reason: "outcome-unknown" },
-      };
+      if (!(error instanceof SandboxRefused))
+        return {
+          kind: "command-result",
+          value: { status: "reconcile", operation: "command", reason: "outcome-unknown" },
+        };
+      processResult = refusedResult(error.message);
     } finally {
       active.delete(controller);
       if (active.size === 0) owner.active.delete(grantId);

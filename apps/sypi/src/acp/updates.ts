@@ -84,3 +84,22 @@ export function watchSessionInfo(
     stopTitles();
   };
 }
+
+/** Resolves once `over` holds, or after `limit` milliseconds: leaving must not hang. */
+export async function until(
+  client: ClientStore,
+  over: () => boolean,
+  limit = 5_000,
+): Promise<void> {
+  if (over()) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stop: (() => void) | undefined;
+  await new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, limit);
+    stop = client.subscribe(() => {
+      if (over()) resolve();
+    });
+  });
+  clearTimeout(timer);
+  stop?.();
+}

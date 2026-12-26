@@ -25,11 +25,30 @@ const parseEffect = (operation: string): unknown => {
   }
 };
 
-/** The tool's manifest asks for approval on every call. */
+/** The tool's manifest, or a rule about the command, asks for approval on every call. */
 const everyCall = (approval: PluginApproval): boolean => {
   const effect = parseEffect(approval.operation);
   return isRecord(effect) && effect["everyCall"] === true;
 };
+
+/** Why the runtime says a package's command must always go to a person, with the command's own text. */
+const criticalCommand = (
+  operation: string,
+): { readonly command: string; readonly critical: string } | undefined => {
+  const effect = parseEffect(operation);
+  return isRecord(effect) &&
+    effect["kind"] === "command.prepare" &&
+    typeof effect["command"] === "string" &&
+    typeof effect["critical"] === "string"
+    ? { command: effect["command"], critical: effect["critical"] }
+    : undefined;
+};
+
+/** The name a person reads and gives to `--allow`: a command's own target is only a digest. */
+const approvalName = ({ packageId, capability, targetId }: PluginApproval["selector"]): string =>
+  capability === "command.prepare"
+    ? `${packageId}.command`
+    : `${packageId}${capability === "tool.invoke" ? "." : ": "}${targetId}`;
 
 const DELEGATION_TOOLS: Record<string, true> = {
   "delegate-tool": true,
@@ -81,6 +100,8 @@ function taskLines(tasks: unknown): string[] {
 
 /** The lines of what an effect asks to do: a tool call's arguments, else its flat fields. */
 function operationLines(operation: string): string[] {
+  const critical = criticalCommand(operation);
+  if (critical !== undefined) return [showForApproval(critical.command, "\n\t")];
   const effect = parseEffect(operation);
   if (!isRecord(effect)) return [showForApproval(operation, "\n\t")];
   const args = isRecord(effect["arguments"]) ? effect["arguments"] : {};
@@ -92,10 +113,22 @@ function operationLines(operation: string): string[] {
         ["oldText", "newText", "expectedDigest", "createsFolders"].includes(key)
       ),
   );
+  const { preview } = effect;
   return [
-    ...taskLines(args["tasks"]),
-    ...[...Object.entries(args), ...fields].map(([key, value]) => `${key}: ${show(value)}`),
-  ].map((line) => showForApproval(line, "\n\t"));
+    ...[
+      ...taskLines(args["tasks"]),
+      ...[...Object.entries(args), ...fields.filter(([key]) => key !== "preview")].map(
+        ([key, value]) => `${key}: ${show(value)}`,
+      ),
+    ].map((line) => showForApproval(line, "\n\t")),
+    // Indented, so no line of what the package says reads as a fact of the request.
+    ...(typeof preview === "string" && effect["kind"] === "tool.invoke"
+      ? [
+          "preview (what the package says will happen):",
+          `  ${showForApproval(preview, "\n\t").replaceAll("\n", "\n  ")}`,
+        ]
+      : []),
+  ];
 }
 
 /** Arguments that say which text a change is about, not what it changes. */
@@ -135,6 +168,7 @@ function changeOf(approval: PluginApproval): ApprovalDiff | undefined {
 function describePluginApproval(approval: PluginApproval): ApprovalDetail {
   const { selector } = approval;
   const diff = changeOf(approval);
+  const critical = criticalCommand(approval.operation);
   const effect = parseEffect(approval.operation);
   const folders =
     isRecord(effect) &&
@@ -143,12 +177,14 @@ function describePluginApproval(approval: PluginApproval): ApprovalDetail {
       ? effect["createsFolders"].filter((f): f is string => typeof f === "string")
       : [];
   return {
-    tool: `${selector.packageId}: ${selector.targetId}`,
+    // A tool has one spelling wherever a person reads it: the one results and `ops` use.
+    tool: approvalName(selector),
     arguments: operationLines(approval.operation).join("\n"),
     scope: everyCall(approval)
       ? `${selector.capability} for ${selector.packageId}: every call asks`
       : `${selector.capability} for ${selector.packageId}`,
     ...(everyCall(approval) ? { everyCall: true as const } : { session: true as const }),
+    ...(critical === undefined ? {} : { critical: critical.critical }),
     ...(diff === undefined ? {} : { diff }),
     ...(folders.length === 0 ? {} : { createsFolders: folders }),
     ...(selector.capability === "tool.invoke" && diff === undefined
@@ -251,7 +287,7 @@ export function createPluginConsent(deps: {
         return { ok: false, reason: "that approval is no longer pending" };
       try {
         if (choice === "always" && everyCall(approval))
-          return { ok: false, reason: "this tool asks for approval on every call" };
+          return { ok: false, reason: "this asks for approval on every call" };
         if (choice === "always") {
           const displayed = await peer.getPluginApprovalOffers(approval);
           const offer = displayed.offers.find((item) => item.scope.kind === "workspace");

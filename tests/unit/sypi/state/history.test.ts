@@ -67,4 +67,19 @@ describe("saved history ahead of the live messages", () => {
     client.setHistory("s", [{ id: "h-1", role: "user", text: "one" }]);
     expect(client.get()).toBe(held);
   });
+
+  it("shows a saved tool call as a card and drops the card with its message", () => {
+    const client = store();
+    const call = { name: "read", input: "a", output: "out", status: "done" } as const;
+    client.setHistory("s", [{ id: "tool-1", role: "assistant", text: "", call }]);
+    const { entities } = client.get();
+    expect(ids(client)).toEqual(["tool-1", "live-1"]);
+    expect(entities.messages["tool-1"]).toMatchObject({ blockIds: [], toolCallIds: ["tool-1"] });
+    expect(entities.toolCalls["tool-1"]).toMatchObject({ ...call, messageId: "tool-1" });
+    const held = client.get();
+    client.setHistory("s", [{ id: "tool-1", role: "assistant", text: "", call }]);
+    expect(client.get()).toBe(held);
+    client.setHistory("s", []);
+    expect(client.get().entities.toolCalls["tool-1"]).toBeUndefined();
+  });
 });

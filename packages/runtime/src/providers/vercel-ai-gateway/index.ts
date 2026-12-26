@@ -13,7 +13,7 @@ export const vercelAiGatewayProvider = defineNativeProvider({
   },
   modelsUrl: "https://ai-gateway.vercel.sh/v1/models",
   auth: { envKeys: ["AI_GATEWAY_API_KEY"], key: "required" },
-  defaultModel: "anthropic/claude-opus-4-6",
+  defaultModel: "anthropic/claude-opus-5.6",
   catalogs: { "models.dev": "vercel", "pi.dev": "vercel-ai-gateway", openrouter: null },
   quirks: [
     "model ids are <vendor>/<model>; the listing is public and carries every model, tool-capable or not",

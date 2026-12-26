@@ -1,3 +1,5 @@
+import { approvalRefusal } from "../../../../apps/sypi/src/headless/print.ts";
+import type { SubagentView } from "../../../../apps/sypi/src/runtime/subagents.ts";
 import { Readable } from "node:stream";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -184,6 +186,62 @@ describe("sypi --print", () => {
       await runHeadless(["--print", "please run it", "--allow", "command"], streams, {}, refusing),
     ).toBe(1);
     expect(streams.err).toContain("approval store down");
+  });
+
+  it("is not ok when a subagent failed, and reports what the subagents used", async () => {
+    const runtime = await start();
+    const streams = io();
+    const child: SubagentView = {
+      id: "child",
+      name: "explorer",
+      model: "offline-model",
+      state: "failed",
+      startedAt: 1,
+      endedAt: 2,
+      intent: undefined,
+      served: undefined,
+      transcript: [],
+      usage: {
+        inputTokens: 7,
+        outputTokens: 3,
+        cachedInputTokens: 0,
+        costMicroUsd: 2_000_000,
+      },
+    };
+    const withChild: typeof runtime.open = async (options, env, client) => {
+      const session = await runtime.open(options, env, client);
+      const { agents } = session.subagents;
+      const read = agents.get.bind(agents);
+      const send = session.control.send.bind(session.control);
+      let started = false;
+      agents.get = () => (started ? [child] : read());
+      session.control.send = (prompt) => {
+        started = true;
+        return send(prompt);
+      };
+      return session;
+    };
+    expect(await runHeadless(["--print", "hello", "--json"], streams, {}, withChild)).toBe(1);
+    expect(JSON.parse(streams.out)).toMatchObject({
+      ok: false,
+      error: "a subagent failed: explorer",
+      usage: { subagents: { inputTokens: 7, outputTokens: 3, costUsd: 2 } },
+    });
+  });
+
+  it.each([
+    ["command", "--allow command"],
+    ["docs: search", '--allow "docs: search"'],
+  ])("hints at the --allow value the shell reads back for %s", (tool, flag) => {
+    const hint = approvalRefusal({
+      type: "approval_request",
+      approvalId: "a",
+      tool,
+      arguments: "",
+      scope: "once",
+      prompt: "",
+    });
+    expect(hint.endsWith(`allow it once with ${flag}`)).toBe(true);
   });
 
   it("--continue last adds to the previous session", async () => {

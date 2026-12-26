@@ -82,8 +82,9 @@ A headless run never approves anything on its own and never prompts (there may b
 - **Profile grants** (Settings -> Permissions, see [permissions](permissions.md)) apply as they do in
   the TUI: a granted request does not ask.
 - **`--allow <tool>`** allows every approval request of that tool, once each, for this run only. It
-  is not saved as a grant. The tool name is the one in the failure message (`command`, a file
-  operation, a package tool...).
+  is not saved as a grant. The tool name is the one in the failure message: `command`, a file
+  operation, or a plugin's tool as `<plugin>.<tool>`. The older `<plugin>: <tool>` spelling no longer
+  matches: the run warns with the new spelling, and the call is refused.
 - **Critical commands** (see [permissions](permissions.md)) are never covered by `--allow`: a `--print`
   run refuses one with the critical reason (`critical command refused (command: ...): it writes
   directly to a device; ...`), and `--mode ndjson` sends it to the caller as an `approval_request`
@@ -176,19 +177,19 @@ from that session's next run.
 
 ### Commands: queue, children, plugins and more
 
-| Command                                  | Fields                                   | Response data                                                  |
-| ---------------------------------------- | ---------------------------------------- | -------------------------------------------------------------- |
-| `get_queue`                              |                                          | `rows` (`id`, `sessionId`, `state`, `text`), `paused`          |
-| `remove_queued_message`                  | `messageId`                              | Drop a message that has not started                            |
-| `get_available_commands`                 |                                          | `commands` plugins offer                                       |
-| `run_plugin_command`                     | `name`, optional `package`, `text`       | Run one of those commands                                      |
-| `extension_ui_response`                  | `deliveryId`, `nodeId`, optional `value` | Answer an `extension_ui_request`                               |
-| `get_subagents`, `get_subagent_messages` | `agentId` for the second                 | The children of this session and one child's messages          |
-| `cancel_subagent`, `revive_subagent`     | `agentId`                                | Stop or restart a child                                        |
-| `set_session_name`                       | `name`                                   | Retitle the session in the library                             |
-| `get_messages_page`                      | optional `cursor`, `limit` (at most 8)   | `messages`, `cursor`, `next` over the whole saved history      |
-| `bash`, `abort_bash`                     | `command`                                | Run a command through the session's own command tool / stop it |
-| `btw`, `btw_cancel`                      | `text` / `askId`                         | A side question; the answer arrives as a `btw_answer` event    |
+| Command                                  | Fields                                   | Response data                                                                                                                                            |
+| ---------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_queue`                              |                                          | `rows` (`id`, `sessionId`, `state`, `text`), `paused`                                                                                                    |
+| `remove_queued_message`                  | `messageId`                              | Drop a message that has not started                                                                                                                      |
+| `get_available_commands`                 |                                          | `commands` plugins offer                                                                                                                                 |
+| `run_plugin_command`                     | `name`, optional `package`, `text`       | Run one of those commands                                                                                                                                |
+| `extension_ui_response`                  | `deliveryId`, `nodeId`, optional `value` | Answer an `extension_ui_request`                                                                                                                         |
+| `get_subagents`, `get_subagent_messages` | `agentId` for the second                 | The children of this session and one child's messages                                                                                                    |
+| `cancel_subagent`, `revive_subagent`     | `agentId`                                | Stop or restart a child                                                                                                                                  |
+| `set_session_name`                       | `name`                                   | Retitle the session in the library                                                                                                                       |
+| `get_messages_page`                      | optional `cursor`, `limit` (at most 8)   | `messages`, `cursor`, `next` over the whole saved history; a tool call is a message with empty `text` and a `call` (`name`, `input`, `output`, `status`) |
+| `bash`, `abort_bash`                     | `command`                                | Run a command through the session's own command tool / stop it                                                                                           |
+| `btw`, `btw_cancel`                      | `text` / `askId`                         | A side question; the answer arrives as a `btw_answer` event                                                                                              |
 
 ### Host tools
 

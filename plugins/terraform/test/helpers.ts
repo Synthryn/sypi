@@ -310,6 +310,9 @@ export function app(
           60000,
         )) as unknown as Result
       ).digest,
+    /** The text an approval card shows for a call. */
+    preview: (tool: string, input: unknown) =>
+      consumer.invoke("occ", scope(), `${tool}.preview`, input as never, 60000),
     command: (text = "") => consumer.command("occ", scope("panel"), text),
     press,
     type: (nodeId: string, text: string) =>

@@ -1,7 +1,37 @@
 import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import type { RuntimeClientSnapshot } from "../../../../packages/client/src/snapshot.ts";
-import { historyMessageIdentifier } from "../../../../packages/runtime/src/sessions/history-page.ts";
-import type { HistoryControl } from "./control.ts";
+import {
+  historyMessageIdentifier,
+  type HistoryPart,
+  type HistoryTool,
+} from "../../../../packages/runtime/src/sessions/history-page.ts";
+import type { HistoryControl, HistoryEntry } from "./control.ts";
+
+function toolEntry(tool: HistoryTool): HistoryEntry {
+  const finished = tool.status === "completed" ? "done" : "failed";
+  return {
+    id: tool.id,
+    role: "assistant",
+    text: "",
+    call: {
+      name: tool.tool ?? "tool",
+      // Without a tool name the title is the call's id, which is nothing to read.
+      input: tool.input ?? (tool.tool === undefined ? "" : tool.title),
+      output: tool.content,
+      status: tool.status === "running" || tool.status === "unknown" ? "unknown" : finished,
+      ...(tool.refused === undefined ? {} : { refused: tool.refused }),
+      ...(tool.exitCode === undefined ? {} : { exitCode: tool.exitCode }),
+      ...(tool.original === undefined ? {} : { original: tool.original }),
+    },
+  };
+}
+
+/** One saved part and the calls that ran after it, as the entries a live transcript would hold. */
+function entriesOf(part: HistoryPart): HistoryEntry[] {
+  const calls = (part.tools ?? []).map(toolEntry);
+  if (part.content === "" && calls.length > 0) return calls;
+  return [{ id: part.id, role: part.kind, text: part.content }, ...calls];
+}
 
 /**
  * Older saved messages of the active session over the peer; `undefined` when the peer cannot page
@@ -41,11 +71,7 @@ export function historyControl(
       return {
         cursor: page.cursor,
         next: page.nextCursor,
-        entries: page.entries.map((entry) => ({
-          id: entry.id,
-          role: entry.kind,
-          text: entry.content,
-        })),
+        entries: page.entries.flatMap(entriesOf),
       };
     },
   };

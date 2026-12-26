@@ -38,6 +38,23 @@ export class Host {
     return result.value;
   }
 
+  /**
+   * The program and arguments to start instead of `argv`: the person's command rules applied,
+   * approval asked and their sandbox wrapped round it.
+   */
+  async command(
+    occurrenceId: string,
+    argv: readonly string[],
+    cwd: string,
+  ): Promise<readonly string[]> {
+    const value = (await this.effect(
+      occurrenceId,
+      { kind: "command.prepare", argv, cwd },
+      120_000,
+    )) as { executable: string; argv: string[] };
+    return [value.executable, ...value.argv];
+  }
+
   /** The admitted profile's package settings; a mismatch with the run's revision is refused. */
   async settings(occurrenceId: string, scope: PluginHostScope): Promise<Settings> {
     const key = JSON.stringify([scope.profileId, scope.configRevision]);

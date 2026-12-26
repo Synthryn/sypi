@@ -3,6 +3,7 @@ import { isStreaming } from "./streaming.ts";
 import { Slot, useUiMode } from "../../slots/slot.tsx";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessage, selectMessageWaiting } from "../../state/selectors.ts";
+import { useGraphics } from "../../shell/graphics.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { useTicker } from "../ticker.ts";
@@ -40,7 +41,8 @@ export interface ThinkingProps {
 }
 
 /** Side margin in columns (a `ch` is one column; a `rem` is one row, nearly two columns wide). */
-const GUTTER_CLASS = ["px-0", "px-col-1", "px-col-2", "px-col-3"] as const;
+const GUTTER_LEFT = ["pl-0", "pl-col-1", "pl-col-2", "pl-col-3"] as const;
+const GUTTER_RIGHT = ["pr-0", "pr-col-1", "pr-col-2", "pr-col-3"] as const;
 /** Rows of padding under a message, by the `spacing` setting. */
 const SPACING_CLASS = ["pb-0", "pb-4", "pb-8", "pb-12"] as const;
 
@@ -302,6 +304,8 @@ export const MessageItem = memo(function MessageItem({
   const { config } = useEnvironment();
   const minimal = useUiMode() !== "full";
   const margin = useTranscriptLayout().gutter;
+  // On cells the bar of `useFeedEdge` takes the margin's first column; as pixels it is a hairline.
+  const left = useGraphics() ? margin : Math.max(0, margin - 1);
   const fade = useFadeIn(fresh);
   useEffect(() => onShown?.(messageId), [onShown, messageId]);
   const role = useStore(client, (s) => selectMessage(s, messageId)?.role);
@@ -327,7 +331,7 @@ export const MessageItem = memo(function MessageItem({
         ? {}
         : { "data-testid": `transcript-message-${role}-${position}` })}
       style={fade}
-      className={`${gap} ${GUTTER_CLASS[margin] ?? ""}`}
+      className={`${gap} ${GUTTER_LEFT[left] ?? ""} ${GUTTER_RIGHT[margin] ?? ""}`}
     >
       {slot === undefined ? (
         <SystemText client={client} messageId={messageId} />

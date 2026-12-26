@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { hostValueEnvironment } from "../../../../packages/runtime/src/plugins/host-values.ts";
+import { parseIdentity } from "../../../../packages/runtime/src/plugins/manifest-declarations.ts";
 import { USER_THEMES_FILE } from "../../../../packages/runtime/src/plugins/user-themes.ts";
 
 const directories: string[] = [];
@@ -29,6 +30,7 @@ function context(packageId = "any-package") {
     stateDirectory,
     workspaceId: "ws",
     packageId,
+    packageOrigin: `local:sypi-${packageId}`,
     processEnv: { SSH_AUTH_SOCK: "/tmp/agent.sock" },
   };
 }
@@ -49,6 +51,23 @@ it("provides exactly the declared values, whatever the package", () => {
     depth: 3,
     workspace: "ws",
   });
+});
+
+it("keeps the data of packages with the same id and another origin apart", () => {
+  const given = context();
+  const folder = (packageOrigin: string) =>
+    hostValueEnvironment(["dataDirectory"], { ...given, packageOrigin })["SYPI_PLUGIN_DATA_DIR"];
+  const folders = [given.packageOrigin, "local:other", "npm:other"].map(folder);
+  expect(new Set(folders).size).toBe(3);
+  expect(folder("local:other")).toBe(folders[1]);
+});
+
+const named = (id: string) =>
+  parseIdentity({ origin: "local:x", id, version: "1.0.0", digest: `sha256:${"b".repeat(64)}` });
+
+it("refuses a package id that is not one plain folder name", () => {
+  expect(named("any-package")?.id).toBe("any-package");
+  for (const id of ["..", ".", "../..", "a/b", "a\\b", "a@b"]) expect(named(id)).toBeUndefined();
 });
 
 it("gives a package that declares nothing nothing", () => {

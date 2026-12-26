@@ -7,6 +7,7 @@ import type {
   ToolCallEntity,
   ToolOutcome,
 } from "./entities.ts";
+import { batchOf, type Mutable } from "./batch.ts";
 
 /**
  * What the runtime projection reports, already addressed by stable IDs. `seq` is per session and
@@ -100,7 +101,12 @@ export type UiEvent =
       /** A crash cut the turn off with no saved ending: the person may offer to continue it. */
       readonly interrupted?: true;
     })
-  | (Base & { readonly type: "run.started"; readonly runId: string })
+  | (Base & {
+      readonly type: "run.started";
+      readonly runId: string;
+      /** The runtime execution carrying the run; MCP consent prompts name it. */
+      readonly executionId?: string;
+    })
   | (Base & {
       readonly type: "run.finished";
       readonly runId: string;
@@ -122,55 +128,13 @@ export type UiEvent =
     })
   | (Base & { readonly type: "todo.updated"; readonly phases: readonly TodoPhase[] });
 
-type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-type Tables = { -readonly [K in keyof Entities]: Mutable<Entities[K]> };
-
 /**
  * Applies every event in order as one batch. Tables and entities are copied at most once per batch (a
  * thousand deltas cost one copy; untouched entities keep identity); unchanged returns `entities`.
  */
 export function applyEvents(entities: Entities, events: readonly UiEvent[]): Entities {
-  const tables: Tables = { ...entities };
-  const copiedTables = new Set<keyof Entities>();
-  const owned = new Set<object>();
+  const { tables, edit, add, append } = batchOf(entities);
   let changed = false;
-  const table = <K extends keyof Entities>(name: K): Tables[K] => {
-    if (!copiedTables.has(name)) {
-      tables[name] = { ...tables[name] };
-      copiedTables.add(name);
-    }
-    return tables[name];
-  };
-  /** The entity as a batch-private mutable copy; `undefined` when it does not exist. */
-  const edit = <K extends keyof Entities>(
-    name: K,
-    id: string,
-  ): Mutable<Entities[K][string]> | undefined => {
-    const current = tables[name][id] as Mutable<Entities[K][string]> | undefined;
-    if (current === undefined || owned.has(current)) return current;
-    const copy = { ...current };
-    owned.add(copy);
-    (table(name) as Record<string, unknown>)[id] = copy;
-    return copy;
-  };
-  const add = <K extends keyof Entities>(
-    name: K,
-    entity: Entities[K][string] & { id: string },
-  ): void => {
-    owned.add(entity);
-    (table(name) as Record<string, unknown>)[entity.id] = entity;
-  };
-  /** `known` is false when `value` cannot be in the list yet, which spares a scan of a long one. */
-  const append = (parent: object, key: string, value: string, known = true): void => {
-    const list = (parent as Record<string, string[]>)[key] ?? [];
-    if (known && list.includes(value)) return;
-    if (owned.has(list)) list.push(value);
-    else {
-      const copy = [...list, value];
-      owned.add(copy);
-      (parent as Record<string, string[]>)[key] = copy;
-    }
-  };
   const ensureMessage = (
     event: Base,
     messageId: string,
@@ -334,10 +298,17 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
       }
       case "run.started":
         if (tables.runs[event.runId] === undefined) {
-          add("runs", { id: event.runId, sessionId: event.sessionId, status: "running" });
+          add("runs", {
+            id: event.runId,
+            sessionId: event.sessionId,
+            status: "running",
+            ...(event.executionId === undefined ? {} : { executionId: event.executionId }),
+          });
           append(session, "runIds", event.runId);
         } else {
-          (edit("runs", event.runId) ?? { status: "" }).status = "running";
+          const run = edit("runs", event.runId) ?? { status: "", executionId: undefined };
+          run.status = "running";
+          run.executionId = event.executionId ?? run.executionId;
         }
         if (tables.activity[event.sessionId] !== undefined) {
           (edit("activity", event.sessionId) ?? { intent: "" }).intent = "";

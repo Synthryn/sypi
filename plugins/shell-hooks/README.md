@@ -74,10 +74,12 @@ is paused). One run that finishes resets the pause.
 
 ## Grants
 
-A hook runs only with the grant for exactly its event, matcher and command. `/hooks` shows the grant a
-hook still needs; you read the command and add `"grant": "<that text>"` to the hook. Changing the event,
-the matcher or any word of the command invalidates the grant, so a hook can never quietly become something
-you did not see. Timeout, `enabled`, `failure` and `feedback` are not part of the grant.
+A hook runs only after you grant it for exactly its event, matcher and command. `/hooks` shows the command
+and the line to type, `/hooks grant <id> <sha256>`; `/hooks revoke <id>` takes it back. Grants are kept in the
+plugin's own data, so nothing written in settings (yours, pasted or imported) can allow a command. A
+`grant` setting from an earlier version is ignored: grant those hooks again. Changing the event, the matcher
+or any word of the command invalidates the grant, so a hook can never quietly become something you did not
+see. Timeout, `enabled`, `failure` and `feedback` are not part of the grant.
 
 ## Settings
 
@@ -93,30 +95,26 @@ you did not see. Timeout, `enabled`, `failure` and `feedback` are not part of th
       "event": "pre-tool",
       "matcher": ["LICENSE", "docs/legal/**"],
       "command": ["./scripts/guard.sh"],
-      "failure": "deny",
-      "grant": "3f9a1c0b7d2e"
+      "failure": "deny"
     },
     {
       "id": "lint-changed",
       "event": "post-tool",
       "matcher": ["edit", "write"],
       "command": ["npx", "eslint", "{path}"],
-      "timeout": 20,
-      "grant": "a41d77c09be3"
+      "timeout": 20
     },
     {
       "id": "branch",
       "event": "prompt",
-      "command": ["git", "branch", "--show-current"],
-      "grant": "5c0e2f81a7b9"
+      "command": ["git", "branch", "--show-current"]
     },
     {
       "id": "tests",
       "event": "turn-end",
       "command": ["npm", "test", "--silent"],
       "timeout": 25,
-      "feedback": true,
-      "grant": "e8b3a6d1f204"
+      "feedback": true
     }
   ]
 }
@@ -139,7 +137,6 @@ A hook has `id` (unique), `event`, `command` (program and arguments) and optiona
 - `enabled` (default true), `failure` (`allow` or `deny`; before a call or a prompt, what a crash or timeout
   does; default `allow`) and `feedback` (whether output goes to the model; default true for `post-tool` and
   `prompt`, false for `turn-end`).
-- `grant`: see above.
 
 Invalid settings are refused as a whole and `/hooks` says why; until fixed no hook acts.
 

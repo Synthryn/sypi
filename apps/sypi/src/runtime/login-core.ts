@@ -23,6 +23,12 @@ const failed = (reason: string): LoginFailure => ({ ok: false, reason });
 export const providerKey = (provider: Pick<ProviderEntry, "id" | "flow">): string =>
   `${provider.id}:${provider.flow}`;
 
+/** One name for each sign-in, telling apart those that share a provider and a flow. */
+export const signInKey = (provider: Pick<ProviderEntry, "id" | "flow" | "method">): string =>
+  provider.method === undefined
+    ? providerKey(provider)
+    : `${providerKey(provider)}:${provider.method}`;
+
 export async function listLoginProviders(
   models: ModelsSource,
 ): Promise<{ ok: true; providers: readonly ProviderEntry[] } | LoginFailure> {
@@ -72,9 +78,10 @@ export type LoginStart =
 export async function startLogin(models: ModelsSource, request: LoginRequest): Promise<LoginStart> {
   const listed = await listLoginProviders(models);
   if (!listed.ok) return listed;
-  const provider = listed.providers.find(
-    (p) => providerKey(p) === request.provider || p.id === request.provider,
-  );
+  const named = (key: (p: ProviderEntry) => string) =>
+    listed.providers.find((p) => key(p) === request.provider);
+  // The exact sign-in first: `id:flow` alone also names the first of several.
+  const provider = named(signInKey) ?? named(providerKey) ?? named((p) => p.id);
   if (provider === undefined)
     return failed(
       `no provider "${request.provider}"; choose one of: ${listed.providers.map(providerKey).join(", ")}`,

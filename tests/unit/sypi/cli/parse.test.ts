@@ -348,6 +348,14 @@ describe("--flag=value inside a mode", () => {
     expect(io.stderr.join("")).toContain("--all takes no value");
   });
 
+  it("--debug config lists a setting left at its default only with --all", async () => {
+    const io = harness();
+    expect(await runDebug(["config"], io)).toBe(0);
+    expect(io.stdout.join("")).not.toContain("toasts.max");
+    expect(await runDebug(["config", "--all"], io)).toBe(0);
+    expect(io.stdout.join("")).toMatch(/^toasts\.max = .*\[default\]$/mu);
+  });
+
   it("--acp reads --workspace=dir like the spaced form, and refuses an unknown option", async () => {
     const { runAcpCommand } = await import("../../../../apps/sypi/src/cli/acp.ts");
     const { PassThrough, Readable } = await import("node:stream");

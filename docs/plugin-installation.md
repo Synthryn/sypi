@@ -13,19 +13,18 @@ not authentication performed by this storage module.
 
 Approval binds the entire manifest, archive digest, declared exact capabilities or
 explicit profile inheritance, `unsigned` source label and `full-user-access` label.
-All packages have full user access; no OS sandbox or same-user tamper resistance is
-claimed. Manifest identity digests remain metadata identity fields: the separately
+Packages have full user access unless [`plugins.sandbox`](security.md#plugins-in-a-sandbox) is on and
+covers them; no same-user tamper resistance is claimed. Manifest identity digests remain metadata identity fields: the separately
 reviewed archive digest identifies the complete `.tgz` bytes (a manifest cannot
 contain the digest of its own enclosing archive).
 
-The shipped source manifests currently use an all-zero development
-`identity.digest`; it is not an artifact-integrity or publisher-authentication
-claim. Use the catalog's separate `manifestSha256` and `artifactSha256` pins,
-and the reviewed archive digest, for their respective byte identities.
+Use the catalog's `manifestSha256` and `artifactSha256` pins, and the reviewed
+archive digest, for their respective byte identities.
 Manifest `platforms` and runtime ranges declare admission compatibility, not
 passing host qualification. Process packages retain full user access even when
-`requestedCapabilities` is empty: that array limits managed SyPi effects,
-not arbitrary filesystem, network or subprocess access by package code.
+`requestedCapabilities` is empty, unless [`plugins.sandbox`](security.md#plugins-in-a-sandbox) is on:
+that array limits managed SyPi effects, not arbitrary filesystem, network or subprocess access by
+package code.
 
 The private runtime review also binds the installed graph used for its disclosure.
 If another approval changes that graph during inspection or before confirmation,
@@ -75,6 +74,24 @@ model/account selection; no access-token bytes are persisted in this comparison.
 
 The native Plugins review remains affected by ScrollArea-in-Dialog clipping on
 the current SDK; its complete installation-impact presentation is not qualified.
+
+## Plugin folders
+
+Build the plugin first: SyPi packs the folder as it is and runs none of its scripts.
+
+- `sypi --plugin check <folder>` runs the checks an install makes and installs nothing.
+- `sypi --plugin install ./<folder>` packs the folder, prints the same review as an archive and
+  installs it. Write a folder as a path: a bare word is always a catalog id.
+- `sypi --plugin-dir <folder>` reviews the plugin, asks, uses it for one run and removes it when the
+  run ends. It needs a terminal and refuses a plugin whose id is already installed, wherever that one came
+  from. If SyPi is killed during the run, the plugin stays installed: remove it with
+  `sypi --plugin remove <id>`.
+
+Only the command line can name a plugin folder to run; settings cannot. A folder without a
+`sypi-plugin.json` is read as a plugin bundle instead and stays disabled until you enable it.
+
+The review lists what the manifest's `machineUse` section says the plugin does directly on your
+machine. Nothing enforces that list: it is the author's statement.
 
 ## Per-profile activation
 

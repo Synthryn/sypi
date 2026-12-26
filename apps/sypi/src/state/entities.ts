@@ -176,6 +176,7 @@ export interface RunEntity {
   readonly id: string;
   readonly sessionId: string;
   readonly status: "running" | "done" | "failed" | "cancelled";
+  readonly executionId?: string | undefined;
 }
 
 /** What the agent is doing now, per session: the latest stated intent and the plan. */

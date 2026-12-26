@@ -9,8 +9,7 @@
   "identity": {
     "origin": "local:sypi-skills-registry",
     "id": "skills-registry",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -216,5 +215,13 @@
       "help": "Off by default. On adds one short line naming the skills installed in the skills folder (names only) to each request.",
       "default": false
     }
-  ]
+  ],
+  "hostValues": ["sshAgentSocket"],
+  "machineUse": {
+    "programs": ["git", "ssh, through git"],
+    "network": ["github.com, skills.sh and the skill sources you add"],
+    "outsideWrites": ["installed skills in your user skill folders"],
+    "reads": ["your SSH configuration, through git"],
+    "environment": ["PATH", "SSH_AUTH_SOCK"]
+  }
 }

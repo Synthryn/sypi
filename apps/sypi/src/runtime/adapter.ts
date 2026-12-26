@@ -284,8 +284,15 @@ export function createRuntimeAdapter(
         const known = entities.runs[runId];
         // A lost connection marks a run cancelled; one the runtime still runs shows again.
         const resumed = known?.status === "cancelled" && submission.terminal === null;
-        if ((known === undefined || resumed) && submission.disposition === "started") {
-          emit({ type: "run.started", runId });
+        // The execution can be named after the run is first seen.
+        const executionId = submission.execution?.runId;
+        const named =
+          executionId !== undefined &&
+          known?.status === "running" &&
+          submission.terminal === null &&
+          known.executionId !== executionId;
+        if ((known === undefined || resumed || named) && submission.disposition === "started") {
+          emit({ type: "run.started", runId, ...(executionId ? { executionId } : {}) });
         }
         if (submission.terminal !== null && (known === undefined || known.status === "running")) {
           if (known === undefined && submission.disposition !== "started") continue;

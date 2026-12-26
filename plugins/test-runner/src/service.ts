@@ -83,7 +83,12 @@ export class TestRunner {
   }
 
   /** Starts a run, or joins the one already going when it is the same. */
-  private start(config: Settings, request: Request, trigger: Run["trigger"]): Job {
+  private start(
+    occurrenceId: string,
+    config: Settings,
+    request: Request,
+    trigger: Run["trigger"],
+  ): Job {
     const framework = this.frameworkFor(config, request);
     const dir = reportFolder();
     let chosen: Plan;
@@ -104,7 +109,8 @@ export class TestRunner {
     const controller = new AbortController();
     const tally: Tally = { passed: 0, failed: 0, skipped: 0 };
     const startedAt = Date.now();
-    const done = this.finish(chosen, config, controller, tally, dir, trigger, startedAt);
+    const command = () => this.host.command(occurrenceId, chosen.argv, this.workspace);
+    const done = this.finish(chosen, command, config, controller, tally, dir, trigger, startedAt);
     const job: Job = { key, plan: chosen, trigger, startedAt, tally, controller, done };
     this.job = job;
     void done.finally(() => {
@@ -115,6 +121,7 @@ export class TestRunner {
 
   private async finish(
     chosen: Plan,
+    command: () => Promise<readonly string[]>,
     config: Settings,
     controller: AbortController,
     tally: Tally,
@@ -125,6 +132,7 @@ export class TestRunner {
     const run = await runPlan(
       chosen,
       this.workspace,
+      command,
       config,
       controller,
       tally,
@@ -211,7 +219,7 @@ export class TestRunner {
     const config = await this.host.settings(occurrenceId, scope);
     let job: Job;
     try {
-      job = this.start(config, checkedInput(input), "tool");
+      job = this.start(occurrenceId, config, checkedInput(input), "tool");
     } catch (error) {
       if (error instanceof Refusal)
         return plain(`Not run: ${error.message}`, false) as PluginHostJson;
@@ -297,7 +305,7 @@ export class TestRunner {
       occurrenceId,
       scope,
       config,
-      this.start(config, request, trigger),
+      this.start(occurrenceId, config, request, trigger),
       remainingMs,
     );
   }

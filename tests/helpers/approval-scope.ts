@@ -94,12 +94,14 @@ export async function startEditRun() {
           )
         : stream({ role: "assistant", content: "Done." }, "stop"),
   };
-  const application = await startPrivateRuntimeApplication({
-    stateDirectory,
-    workspaceDirectory,
-    provider,
-    grants: [{ id: "edit-note", directory: "allowed", operations: ["read", "edit"] }],
-  });
+  const start = () =>
+    startPrivateRuntimeApplication({
+      stateDirectory,
+      workspaceDirectory,
+      provider,
+      grants: [{ id: "edit-note", directory: "allowed", operations: ["read", "edit"] }],
+    });
+  let application = await start();
   const connections: PrivateLocalConnection[] = [];
   /** A user-credential connection, the way the TUI, headless and ACP clients connect. */
   const connect = async (clientInstanceId: string) => {
@@ -124,7 +126,9 @@ export async function startEditRun() {
     };
   };
   return {
-    application,
+    get application() {
+      return application;
+    },
     ctx: seam.ctx,
     connect,
     submit: submitEdit,
@@ -132,6 +136,12 @@ export async function startEditRun() {
     file: () => readFileSync(file, "utf8"),
     initial: before,
     edited: after,
+    /** Stops the runtime and starts it again on the same state, as closing and reopening does. */
+    async restart() {
+      await Promise.allSettled(connections.splice(0).map((connection) => connection.close()));
+      await application.close();
+      application = await start();
+    },
     async close() {
       await Promise.allSettled(connections.map((connection) => connection.close()));
       await application.close();

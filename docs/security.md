@@ -31,13 +31,22 @@ lies under one of them, and a listed folder inside the workspace stays hidden.
   `git push`) cannot be run by any route. The per-user socket folder and the Docker, containerd,
   Podman, CRI-O, D-Bus and systemd sockets are hidden, and so are those of running tmux, screen,
   Zellij, WezTerm and kitty servers; `runtime.sandboxNetwork` `block` hides the SSH agent too. Unix
-  sockets elsewhere, and ones created after the command started, stay reachable.
+  sockets elsewhere, and ones created after the command started, stay reachable. A command can create
+  a `commondir` file in an ordinary repository's `.git` folder; git then reads its configuration from
+  the folder named there, and that configuration can start programs outside the sandbox.
 - macOS (Seatbelt): the command cannot read the Keychain, open apps, run Shortcuts, change app
   preferences, attach a debugger to a process outside the sandbox, or connect to the usual Docker,
   Podman, Colima, Lima, OrbStack and Rancher Desktop sockets or to tmux, screen, Zellij, WezTerm,
   kitty and Rex servers. A tmux server on a socket path of its own choosing (`tmux -S`) is only
   covered when SyPi was started inside it. Processes are not isolated (`ps` itself cannot run), deny-listed programs are
   stopped by the command check only, and with the network blocked Unix sockets may still work.
+
+In `workspace` mode the workspace's own repository keeps its hooks, configuration and `.git` pointer
+read-only, and so do the submodules that git keeps under `.git/modules` and their linked worktrees.
+Removing a submodule (`git rm`, `git submodule deinit`) therefore needs a command outside the
+sandbox. Other repositories nested in the workspace, including old submodules whose `.git` is a
+folder of its own, are ordinary files to the sandbox: a command can change their hooks and
+configuration, and git runs those when you use it there.
 
 The runtime is started without credential variables (names containing `KEY`, `TOKEN`, `SECRET`,
 `PASSW`, `CREDENTIAL`, `AUTH` or `COOKIE`, and URLs carrying a password) in its process environment,
@@ -47,6 +56,18 @@ client you start still has them in its own environment, which a command running 
 
 If the sandbox cannot start, `auto` runs commands without it and says so when the runtime starts;
 with the network blocked, commands are refused instead.
+
+## Plugins in a sandbox
+
+Plugins run with your user's access. `plugins.sandbox` (off by default) puts the ones that request no
+capabilities (nor the profile's, with `inherit-profile`) and declare no direct use of your computer in an operating-system sandbox:
+sandbox-exec on macOS, bubblewrap on Linux. Such a plugin has no network, reads only system files
+and its own package, writes only its own state, data and themes folders, and leaves no process
+behind. If the sandbox cannot start, the plugin does not start either. Its data migrations run
+in the same sandbox.
+
+Every other plugin still runs with your full rights, whatever this setting says. A sandboxed plugin
+can still see file names and sizes outside its folders on macOS, though not what is in the files.
 
 ## Redaction
 

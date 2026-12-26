@@ -6,7 +6,7 @@ import type { ClientStore } from "../../state/client-store.ts";
 import { selectMessageIds } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
+import { useFeedEdge, useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { durationMs } from "../../ui/motion.ts";
 import { EmptyState } from "./empty.tsx";
 import { createGrouper, type Group } from "./groups.ts";
@@ -47,6 +47,7 @@ function Feed({
 }): ReactElement {
   const { theme, config } = useEnvironment();
   const layout = useTranscriptLayout();
+  const edge = useFeedEdge();
   const handle = useRef<VirtualFeedHandle>(null);
   const ids = groups.map((group) => group[0] ?? "");
   const idsRef = useRef(ids);
@@ -115,18 +116,23 @@ function Feed({
     };
   }, [client, control, paging]);
 
-  // Sending a message is asking to see the answer: follow again, wherever the feed was left.
-  const newest = ids.at(-1);
-  const seen = useRef(newest);
+  // Sending a message is asking to see the answer: follow again, wherever the feed was left. The
+  // reply, a tool card or an error card may arrive in the same update, so this looks for a new
+  // request, not for a request in the last place.
+  const request = useStore(client, (s) =>
+    selectMessageIds(s, sessionId).findLast((id) => s.entities.messages[id]?.role === "user"),
+  );
+  const seen = useRef(request);
   useEffect(() => {
-    if (seen.current === newest) return;
-    seen.current = newest;
-    if (newest !== undefined && client.get().entities.messages[newest]?.role === "user") {
-      // Aimed at the message itself: it is placed once laid out, which a plain jump to the end
-      // would not wait for.
-      handle.current?.scrollToIndex(idsRef.current.length - 1, "end");
-    }
-  }, [client, newest]);
+    if (seen.current === request) return;
+    seen.current = request;
+    if (request === undefined) return;
+    // A page of older history can bring the first request of the list; nobody sent that one.
+    if (client.get().entities.sessions[sessionId]?.historyIds?.includes(request) === true) return;
+    // Aimed at the last item itself: it is placed once laid out, which a plain jump to the end
+    // would not wait for.
+    handle.current?.scrollToIndex(idsRef.current.length - 1, "end");
+  }, [client, sessionId, request]);
   return (
     <div
       className="relative flex flex-1 flex-col min-h-0 w-full self-center"
@@ -162,6 +168,7 @@ function Feed({
           remember();
           paging?.onRange(idsRef.current, range);
         }}
+        className={edge}
         aria-label="Transcript"
       />
       {!atTail && (

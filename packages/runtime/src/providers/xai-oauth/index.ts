@@ -21,7 +21,7 @@ export const xaiOauthProvider = defineChatProvider({
   options: { service: "xai" },
   auth: { envKeys: ["XAI_OAUTH_TOKEN"], key: "required" },
   login: "device-code",
-  defaultModel: "grok-4.6",
+  defaultModel: "grok-4.7",
   catalogs: { openrouter: "x-ai" },
   quirks: [
     "the SuperGrok or X Premium+ plan, not the pay-as-you-go xAI API (a separate provider)",

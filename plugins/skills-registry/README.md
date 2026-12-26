@@ -62,8 +62,10 @@ files, files over 256 KiB, more than 1 MiB in total, unsafe paths, or a header t
 reject (`name` must equal the folder name; lowercase, hyphenated) are skipped with the reason shown.
 
 Git runs as a shallow clone into a throw-away folder with hooks, submodules and non-https/ssh/file
-protocols disabled and prompts off; credentials come from your git credential helper or ssh keys
-(no passwords in URLs). A skill's text becomes model instructions, so read the review.
+protocols disabled and prompts off; credentials come from your ssh agent or keys, and from your git credential helper only when the package
+settings have `"gitCredentials": true` (your global git configuration is otherwise not read, so its
+filters and aliases cannot run on a cloned repository). Put
+no passwords in URLs. A skill's text becomes model instructions, so read the review.
 
 ## `skill.create`
 

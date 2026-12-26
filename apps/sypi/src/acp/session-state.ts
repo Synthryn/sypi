@@ -2,7 +2,8 @@ import { mcpCapabilities, type McpPassthrough } from "./mcp.ts";
 import { realpathSync } from "node:fs";
 import { INVALID_PARAMS, RpcError } from "../../../../packages/runtime/src/acp/rpc.ts";
 import { isRecord } from "../../../../packages/protocol/src/value-guards.ts";
-import { listLoginProviders, providerKey } from "../runtime/login-core.ts";
+import { listLoginProviders, signInKey } from "../runtime/login-core.ts";
+import { inputOf, kindOf } from "./mapping.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 
 const PAGE = 50;
@@ -84,15 +85,45 @@ function isWorkspace(cwd: string, workspace: string): boolean {
   }
 }
 
-export async function replayOf(
+const chunk = (role: "user" | "assistant", value: string) => ({
+  sessionUpdate: role === "user" ? "user_message_chunk" : "agent_message_chunk",
+  content: text(value),
+});
+
+/**
+ * The whole saved session, oldest first, one turn's updates at a time so a long one is never held
+ * whole. The runtime saves no order between a turn's reply and its calls, and no call output: the
+ * finished calls go between the prompt and the reply.
+ */
+export async function* replayOf(
   session: RuntimeSession,
   id: string,
-): Promise<Record<string, unknown>[]> {
-  const recent = (await session.control.library?.recorded?.recent(id, REPLAY)) ?? [];
-  return recent.map((message) => ({
-    sessionUpdate: message.role === "user" ? "user_message_chunk" : "agent_message_chunk",
-    content: text(message.text),
-  }));
+): AsyncGenerator<Record<string, unknown>> {
+  const recorded = session.control.library?.recorded;
+  if (recorded === undefined) return;
+  if (recorded.turns === undefined) {
+    for (const { role, text: said } of await recorded.recent(id, REPLAY)) yield chunk(role, said);
+    return;
+  }
+  let call = 0;
+  for (const turn of await recorded.turns(id)) {
+    const read = await recorded.messages(id, turn.submissionId);
+    const messages = read.ok ? read.messages : [];
+    for (const { role, text: said } of messages) if (role === "user") yield chunk(role, said);
+    for (const { tool, input } of turn.tools) {
+      yield {
+        sessionUpdate: "tool_call",
+        toolCallId: `replay-${++call}`,
+        title: tool,
+        kind: kindOf(tool),
+        status: "completed",
+        rawInput: inputOf(input),
+      };
+    }
+    // A step that only called a tool saves a reply with no text.
+    for (const { role, text: said } of messages)
+      if (role !== "user" && said !== "") yield chunk(role, said);
+  }
 }
 
 export async function listPage(
@@ -119,14 +150,17 @@ export async function listPage(
  * Only device-code sign-ins, since ACP cannot carry a pasted code; the terminal method covers
  * every provider.
  */
-async function authMethodsOf(session: RuntimeSession): Promise<Record<string, unknown>[]> {
+async function authMethodsOf(
+  session: RuntimeSession,
+  terminal: boolean,
+): Promise<Record<string, unknown>[]> {
   const listed = await listLoginProviders(session.models);
   const providers = listed.ok
     ? listed.providers
         .filter((p) => p.refusal === undefined && p.flow === "device-code")
-        .map((p) => ({ id: providerKey(p), name: `Sign in to ${p.label}` }))
+        .map((p) => ({ id: signInKey(p), name: `Sign in to ${p.label}` }))
     : [];
-  return [...providers, TERMINAL_LOGIN];
+  return terminal ? [...providers, TERMINAL_LOGIN] : providers;
 }
 
 export const TERMINAL_LOGIN_ID = "terminal-login";
@@ -142,6 +176,7 @@ export async function initializeResult(
   session: RuntimeSession,
   version: string,
   mcp: McpPassthrough,
+  terminalLogin: boolean,
 ): Promise<Record<string, unknown>> {
   const listing = await session.models.models();
   return {
@@ -157,17 +192,20 @@ export async function initializeResult(
       sessionCapabilities: { list: {}, resume: {}, fork: {}, close: {} },
     },
     agentInfo: { name: "sypi", title: "SyPi", version },
-    authMethods: await authMethodsOf(session),
+    authMethods: await authMethodsOf(session, terminalLogin),
   };
 }
 
 export function editorCapabilities(params: Record<string, unknown>): {
   reads: boolean;
   writes: boolean;
+  terminalLogin: boolean;
 } {
   const caps = params["clientCapabilities"];
   const fs = isRecord(caps) ? caps["fs"] : undefined;
+  const auth = isRecord(caps) ? caps["auth"] : undefined;
   return {
+    terminalLogin: isRecord(auth) && auth["terminal"] === true,
     reads: isRecord(fs) && fs["readTextFile"] === true,
     writes: isRecord(fs) && fs["writeTextFile"] === true,
   };

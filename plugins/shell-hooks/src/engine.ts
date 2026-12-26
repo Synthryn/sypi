@@ -6,7 +6,8 @@ import type {
 } from "@synthryn/sypi/sdk/hooks";
 import type { PluginHostScope } from "@synthryn/sypi/sdk/host";
 import { callOf, matches, type Call } from "./call.ts";
-import { granted, type Hook, type Settings } from "./config.ts";
+import { grantOf, type Hook, type Settings } from "./config.ts";
+import type { Grants } from "./grants.ts";
 import {
   bounded,
   environment,
@@ -56,6 +57,7 @@ export interface Deps {
   /** Shows the status line segment (empty hides it). */
   segment(occurrenceId: string, scope: PluginHostScope, text: string): Promise<void>;
   readonly workspace: string | undefined;
+  readonly grants: Pick<Grants, "has" | "set">;
   readonly now?: () => number;
   readonly run?: (call: Invocation) => Promise<Outcome>;
 }
@@ -158,7 +160,7 @@ export class Engine {
 
   /** An ungranted hook is recorded as skipped so the panel can say so. */
   private allowed(live: Live, hook: Hook): boolean {
-    if (granted(hook)) return true;
+    if (this.deps.grants.has(grantOf(hook))) return true;
     this.note(live, hook.id, "skipped", 0, "not granted");
     return false;
   }
@@ -503,24 +505,39 @@ export class Engine {
     }
   }
 
+  /** The person's yes or no. A yes names the full digest they read, so a command changed since is refused. */
+  private decide(config: Settings, verb: "grant" | "revoke", id: string, digest: string): string {
+    const hook = config.hooks.find((item) => item.id === id);
+    if (!hook) return `✗ No hook named "${id.slice(0, 48)}"`;
+    const wanted = grantOf(hook);
+    if (verb === "grant" && digest !== wanted)
+      return `✗ Not granted: read the command below, then type /hooks grant ${id} ${wanted}`;
+    this.deps.grants.set(wanted, verb === "grant");
+    return verb === "grant" ? `● Granted "${id}"` : `○ Revoked "${id}"`;
+  }
+
   /** `/hooks`: what is set, whether each hook is granted, and how its last run ended. */
   async command(occurrenceId: string, scope: PluginHostScope, said: string) {
-    const word = said.trim().toLowerCase();
+    const [verb = "", id = "", digest = ""] = said.trim().split(/\s+/u);
+    const word = verb.toLowerCase();
     const { state } = this.live(scope.sessionId);
     let config: Settings | undefined;
     let status: string;
     try {
       config = await this.config(occurrenceId, scope);
-      if (word === "reset") {
+      if (word === "grant" || word === "revoke") {
+        status = this.decide(config, word, id, digest);
+      } else if (word === "reset") {
         state.last = {};
         status = "○ Cleared the last-run records";
       } else if (word === "" || word === "status") {
-        const ready = config.hooks.filter((hook) => hook.enabled && granted(hook)).length;
-        const waiting = config.hooks.filter((hook) => hook.enabled && !granted(hook)).length;
+        const on = config.hooks.filter((hook) => hook.enabled);
+        const ready = on.filter((hook) => this.deps.grants.has(grantOf(hook))).length;
+        const waiting = on.length - ready;
         status = `${config.enabled ? "● Hooks on" : "○ Hooks off"} · ${ready} ready · ${waiting} waiting for a grant`;
       } else
         status =
-          "Use /hooks to see the hooks and their last runs, or /hooks reset to clear the records.";
+          "Use /hooks to see the hooks and their last runs, /hooks grant or revoke to allow or stop one, or /hooks reset to clear the records.";
     } catch (error) {
       status = `✗ ${error instanceof Error ? error.message : String(error)}`;
     }

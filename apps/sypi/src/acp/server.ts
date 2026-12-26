@@ -9,20 +9,18 @@ import {
 } from "../../../../packages/runtime/src/acp/rpc.ts";
 import { authenticate, rpcState } from "./authenticate.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
-import type { ApprovalChoice } from "../runtime/control.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { createRpc, type RpcResult } from "../headless/rpc.ts";
 import { prepareSession } from "../headless/session.ts";
 import { watchRun, type HeadlessEvent } from "../headless/watch.ts";
+import { editorConsent } from "./consent.ts";
 import type { AcpOptions, Turn } from "./types.ts";
 import { ContentError, promptOf } from "./content.ts";
 import { planUpdates } from "./mapping.ts";
 import { toolReporter } from "./tools.ts";
-import { availableCommands, sendUsageThen, watchSessionInfo } from "./updates.ts";
+import { availableCommands, sendUsageThen, until, watchSessionInfo } from "./updates.ts";
 import { acpMcp } from "./mcp.ts";
-import { askQuestion, pluginNotice, type AskEvent } from "./ask.ts";
 import { peerFiles, writeSyncer } from "./write-sync.ts";
-import { permissionRequest, picked } from "./permission.ts";
 import {
   setConfigOption,
   initializeResult,
@@ -54,24 +52,27 @@ export async function runAcp(
   const known = new Set<string>();
   const modes = new Map<string, "agent" | "plan">();
   const planSent = new Map<string, string>();
-  const awaiting = new Set<string>(); // approvals the editor has been asked about
   let [initialized, editorReads, editorWrites] = [false, false, false];
   const syncing = new Set<Promise<void>>(); // writes being pushed to the editor
-  const asking = new Set<string>(); // questions the editor has been asked about
   let turn: Turn | undefined;
   let pending: Turn | undefined; // the prompt being admitted, until `turn` takes it
   let prompting = false; // a prompt is being admitted: `turn` is not set yet
-  let watch: { readonly stop: () => void } | undefined;
+  let watch: ReturnType<typeof watchRun> | undefined;
   let armedFor: string | undefined;
   let finish!: () => void;
   const ended = new Promise<void>((resolve) => (finish = resolve));
 
   const peer = new RpcPeer(input, output, {
-    request: (method, params) => dispatch(method, params),
+    request: (method, params, requestId) => dispatch(method, params, requestId),
     replied: (params) => mcp.replied(params),
     notification: (method, params) => {
-      if (method !== "session/cancel" || !isRecord(params)) return;
-      const id = str(params["sessionId"]);
+      if (!isRecord(params)) return;
+      // `$/cancel_request` names the request; only a prompt takes long enough to cancel.
+      const asked =
+        method === "$/cancel_request"
+          ? [turn, pending].find((one) => one?.requestId === params["requestId"])?.sessionId
+          : undefined;
+      const id = method === "session/cancel" ? str(params["sessionId"]) : asked;
       if (id !== undefined) void cancel(id);
     },
     closed: () => finish(),
@@ -93,6 +94,20 @@ export async function runAcp(
   const syncsWrites = (): boolean => options.editorWrites && editorWrites && editorReads;
   const mcp = acpMcp(session, options.mcpPassthrough, peer, update);
   const rpc = createRpc(session, client, rpcState(peer, busy, arm));
+  const consent = editorConsent({
+    client,
+    control,
+    peer,
+    tools,
+    update,
+    askQuestions: options.askQuestions,
+    sessionId: () => session.sessionId,
+    owns: (runId) => watch?.owns(runId) === true,
+    cancelled: () => turn?.cancelled === true,
+    before: (callId, scope) => {
+      if (syncsWrites()) writer.before(callId, scope);
+    },
+  });
 
   function arm(): void {
     watch?.stop();
@@ -120,11 +135,11 @@ export async function runAcp(
         }
         return;
       case "approval_request":
-        return void askEditor(id, event);
+        return void consent.approval(id, event);
       case "ask_request":
-        return void askUser(id, event);
+        return void consent.question(id, event);
       case "tool_update":
-        return; // the finished call carries the whole output
+        return tools.running(id, event.id);
       case "done": {
         const waiting = turn;
         turn = undefined;
@@ -134,68 +149,11 @@ export async function runAcp(
     }
   }
 
-  async function askEditor(
-    id: string,
-    event: Extract<HeadlessEvent, { type: "approval_request" }>,
-  ): Promise<void> {
-    client.flush();
-    const approval = client.get().entities.approvals[event.approvalId];
-    const callId = event.toolCallId ?? approval?.toolCallId ?? event.approvalId;
-    if (syncsWrites()) writer.before(callId, event.scope);
-    tools.describe(id, callId, true);
-    awaiting.add(event.approvalId);
-    let choice: ApprovalChoice = "deny";
-    try {
-      const request = permissionRequest(
-        id,
-        callId,
-        event,
-        approval?.detail,
-        tools.diffed.has(callId),
-      );
-      const answer: unknown = await peer.request("session/request_permission", request);
-      const chosen = picked(answer, request.options);
-      if (chosen !== undefined && turn?.cancelled !== true && awaiting.has(event.approvalId))
-        choice = chosen;
-    } catch {
-      // The editor went away or refused to answer: nothing is allowed.
-    }
-    awaiting.delete(event.approvalId);
-    const result = await control.approve(event.approvalId, choice);
-    // An approval the runtime would not take leaves the run waiting for ever: end the run.
-    if (!result.ok && choice !== "deny") {
-      // Another client may have answered first: the run is then fine.
-      client.flush();
-      if (client.get().entities.approvals[event.approvalId]?.status === "pending")
-        void control.stop();
-    }
-  }
-
-  async function askUser(id: string, event: AskEvent): Promise<void> {
-    asking.add(event.askId);
-    const send = (params: object) => peer.request("session/request_permission", params);
-    const answer = options.askQuestions
-      ? await askQuestion(id, event, send, () => !asking.has(event.askId))
-      : null;
-    const notice = answer === null ? pluginNotice(event) : undefined;
-    if (notice) update(id, notice);
-    // A cancel or close has already skipped it.
-    if (asking.delete(event.askId))
-      await control.answerAsk?.(event.askId, turn?.cancelled === true ? null : answer);
-  }
-
   async function cancel(id: string): Promise<void> {
     const target = turn?.sessionId === id ? turn : pending?.sessionId === id ? pending : undefined;
     if (target === undefined) return;
     target.cancelled = true;
-    for (const approvalId of awaiting) {
-      awaiting.delete(approvalId);
-      void control.approve(approvalId, "deny");
-    }
-    for (const askId of asking) {
-      asking.delete(askId);
-      void control.answerAsk?.(askId, null);
-    }
+    void consent.refuseAll();
     // A prompt not yet sent has no run to stop: it sees the flag before it sends.
     if (target === turn) await control.stop();
   }
@@ -230,7 +188,10 @@ export async function runAcp(
     return result.data;
   }
 
-  async function prompt(params: Record<string, unknown>): Promise<unknown> {
+  async function prompt(
+    params: Record<string, unknown>,
+    requestId: number | string,
+  ): Promise<unknown> {
     if (turn !== undefined || prompting)
       throw new RpcError(INVALID_REQUEST, "a prompt is already running");
     const id = owned(str(params["sessionId"]));
@@ -238,7 +199,7 @@ export async function runAcp(
     const finished = new Promise<Extract<HeadlessEvent, { type: "done" }>>(
       (resolve) => (done = resolve),
     );
-    const mine: Turn = { sessionId: id, cancelled: false, finish: done };
+    const mine: Turn = { sessionId: id, requestId, cancelled: false, finish: done };
     prompting = true;
     pending = mine;
     try {
@@ -283,12 +244,17 @@ export async function runAcp(
     return { stopReason: "end_turn" };
   }
 
-  async function dispatch(method: string, raw: unknown): Promise<unknown> {
+  async function dispatch(
+    method: string,
+    raw: unknown,
+    requestId: number | string,
+  ): Promise<unknown> {
     const params = isRecord(raw) ? raw : {};
     if (method === "initialize") {
-      ({ reads: editorReads, writes: editorWrites } = editorCapabilities(params));
+      const caps = editorCapabilities(params);
+      ({ reads: editorReads, writes: editorWrites } = caps);
       initialized = true;
-      return initializeResult(session, options.version, options.mcpPassthrough);
+      return initializeResult(session, options.version, options.mcpPassthrough, caps.terminalLogin);
     }
     if (!initialized) throw new RpcError(INVALID_REQUEST, "initialize first");
     switch (method) {
@@ -324,7 +290,7 @@ export async function runAcp(
         known.add(id);
         mcp.attachAfterReply(id, params);
         if (method === "session/load")
-          for (const body of await replayOf(session, id)) update(id, body);
+          for await (const body of replayOf(session, id)) update(id, body);
         return sessionState(session, modes.get(id) ?? "agent");
       }
       case "session/list":
@@ -350,7 +316,7 @@ export async function runAcp(
         return {};
       }
       case "session/prompt":
-        return prompt(params);
+        return prompt(params, requestId);
       case "session/set_mode": {
         const id = owned(str(params["sessionId"]));
         const mode = params["modeId"];
@@ -383,11 +349,14 @@ export async function runAcp(
   await ended;
   for (const stop of stops) stop();
   await mcp.detachAll();
+  consent.stop();
   watch?.stop();
-  for (const approvalId of awaiting) void control.approve(approvalId, "deny");
-  awaiting.clear();
-  for (const askId of asking) void control.answerAsk?.(askId, null);
-  asking.clear();
-  if (turn !== undefined) await control.stop();
+  const running = busy();
+  await consent.refuseAll();
+  if (running) {
+    await control.stop();
+    // The next editor must not find this run still going.
+    await until(client, () => !runsGoing());
+  }
   return 0;
 }

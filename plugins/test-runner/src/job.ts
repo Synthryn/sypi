@@ -27,6 +27,7 @@ export const after = (ms: number): { promise: Promise<undefined>; cancel(): void
 export async function runPlan(
   chosen: Plan,
   root: string,
+  command: () => Promise<readonly string[]>,
   config: Settings,
   controller: AbortController,
   tally: Tally,
@@ -42,7 +43,7 @@ export async function runPlan(
     startedAt,
   };
   try {
-    const done = await execute(chosen, root, config, controller.signal, tally, dir);
+    const done = await execute(chosen, root, command, config, controller.signal, tally, dir);
     const errors = [...done.parsed.errors];
     const tail = clip(done.stderr.trim().split("\n").slice(-6).join("\n"), 600);
     if (done.timedOut)

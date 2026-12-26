@@ -18,6 +18,7 @@ const turn = (
   answered: boolean,
   ...tools: SavedTurn["tools"][number][]
 ): SavedTurn => ({
+  submissionId: "submission",
   prompt,
   answered,
   tools,

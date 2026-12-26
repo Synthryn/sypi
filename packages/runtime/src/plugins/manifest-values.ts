@@ -24,14 +24,20 @@ export type PluginManifestRejectionReason =
 export class ManifestRejection extends Error {
   readonly reason: PluginManifestRejectionReason;
 
-  constructor(reason: PluginManifestRejectionReason) {
-    super(reason);
+  /** `field` names the manifest key at fault and goes in the message; `reason` stays one word for code. */
+  constructor(reason: PluginManifestRejectionReason, field?: string, detail?: string) {
+    const about = field === undefined ? detail : `manifest field "${field}"`;
+    super(about === undefined ? reason : `${reason}: ${about}`);
     this.reason = reason;
   }
 }
 
-export function reject(reason: PluginManifestRejectionReason): never {
-  throw new ManifestRejection(reason);
+export function reject(reason: PluginManifestRejectionReason, field?: string): never {
+  throw new ManifestRejection(reason, field);
+}
+
+export function required<T>(value: T | undefined, field: string): T {
+  return value ?? reject("invalid-metadata", field);
 }
 
 export function object(value: unknown): Record<string, unknown> | undefined {
@@ -101,7 +107,7 @@ export function validPinnedVersion(value: string): boolean {
   );
 }
 
-// shortcut: only exact, caret and x ranges, joined by " || "; extend when a manifest needs more.
+// shortcut: only exact, caret, >= and x ranges, joined by " || "; extend when a manifest needs more.
 export function supportedRange(value: string): boolean {
   return value.split(" || ").every(supportedComparator);
 }
@@ -109,6 +115,7 @@ export function supportedRange(value: string): boolean {
 function supportedComparator(value: string): boolean {
   return (
     parseVersion(value) !== undefined ||
+    /^>=(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(value) ||
     /^\^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(value) ||
     /^(?:0|[1-9]\d*)\.x$/u.test(value) ||
     /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.x$/u.test(value)
@@ -119,9 +126,20 @@ export function versionSatisfies(range: string, version: string): boolean {
   return range.split(" || ").some((comparator) => satisfiesComparator(comparator, version));
 }
 
+/**
+ * Whether the running SyPi satisfies a manifest's `engines.sypi`. A pre-release counts as the
+ * release it leads to: `0.2.0-alpha.1` already has what `>=0.2.0` asks for.
+ */
+export function engineAccepts(range: string, running: string): boolean {
+  return versionSatisfies(range, running.replace(/[-+].*$/u, ""));
+}
+
 function satisfiesComparator(range: string, version: string): boolean {
   const actual = parseVersion(version);
   if (actual === undefined) return false;
+
+  const floor = range.startsWith(">=") ? parseVersion(range.slice(2)) : undefined;
+  if (floor !== undefined) return compareVersion(actual, floor) >= 0;
 
   const exact = parseVersion(range);
   if (exact !== undefined) return actual.every((part, index) => part === exact[index]);

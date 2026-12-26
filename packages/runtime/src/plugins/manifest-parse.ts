@@ -15,6 +15,7 @@ import {
   text,
   stringArray,
   supportedRange,
+  required,
   MAX_ARRAY_ITEMS,
 } from "./manifest-values.ts";
 import {
@@ -32,6 +33,8 @@ import {
   parseProvides,
   parseConditionalPrompt,
   parseContribution,
+  parseMachineUse,
+  parseEngines,
 } from "./manifest-declarations.ts";
 import { parseClientSurfaces } from "./manifest-client-surfaces.ts";
 import { parsePluginSettings } from "../../../protocol/src/schemas/plugin-settings.ts";
@@ -54,81 +57,69 @@ export function parseManifest(value: ControlValue): PluginManifest {
     "requestedCapabilities",
     "impact",
   ] as const;
-  const keys = [
+  const keys: readonly string[] = [
     ...rootKeys,
-    ...[
-      "permissionMode",
-      "loops",
-      "providers",
-      "childRoles",
-      "hostValues",
-      "guidedSetup",
-      "provides",
-      "secretSettings",
-      "channels",
-      "settings",
-      "maxResponseBytes",
-      "displayName",
-      "toolTitles",
-      "menus",
-      "clientSurfaces",
-    ].filter((key) => fields && Object.hasOwn(fields, key)),
+    "permissionMode",
+    "loops",
+    "providers",
+    "childRoles",
+    "hostValues",
+    "guidedSetup",
+    "provides",
+    "secretSettings",
+    "channels",
+    "settings",
+    "maxResponseBytes",
+    "displayName",
+    "toolTitles",
+    "menus",
+    "clientSurfaces",
+    "machineUse",
+    "engines",
   ];
-  if (!fields || !exactKeys(fields, keys)) reject("invalid-metadata");
-  if (fields["manifestVersion"] !== 1) reject("unsupported-manifest-version");
+  if (!fields) reject("invalid-metadata");
+  const unknown = Object.keys(fields).find((key) => !keys.includes(key));
+  if (unknown !== undefined) reject("invalid-metadata", unknown);
+  const absent = rootKeys.find((key) => !Object.hasOwn(fields, key));
+  if (absent !== undefined) reject("invalid-metadata", absent);
+  if (fields["manifestVersion"] !== 1) reject("unsupported-manifest-version", "manifestVersion");
 
-  const identity = parseIdentity(fields["identity"]);
-  const hostProtocol = text(fields["hostProtocol"], 128);
-  const platforms = stringArray(fields["platforms"], 64);
+  const identity = required(parseIdentity(fields["identity"]), "identity");
+  const hostProtocol = required(text(fields["hostProtocol"], 128), "hostProtocol");
+  if (!supportedRange(hostProtocol)) reject("invalid-metadata", "hostProtocol");
+  const platforms = required(stringArray(fields["platforms"], 64), "platforms");
+  if (platforms.length === 0) reject("invalid-metadata", "platforms");
   const rawDependencies = fields["dependencies"];
-  const rawEntry = object(fields["entry"]);
-  const runtimes = runtimeArray(fields["runtimes"]);
-  const commands = commandArray(fields["commands"]);
-  const tools = descriptorArray(fields["tools"], "tool");
-  const loops = descriptorArray(fields["loops"] ?? [], "loop");
-  const childRoles = parseChildRoles(
-    fields["childRoles"] ?? [],
-    new Set([
-      ...(commands?.map((command) => command.id) ?? []),
-      ...(tools?.map((tool) => tool.contributionId) ?? []),
-    ]),
+  if (!Array.isArray(rawDependencies) || rawDependencies.length > 1_024)
+    reject("invalid-metadata", "dependencies");
+  const rawEntry = required(object(fields["entry"]), "entry");
+  const runtimes = required(runtimeArray(fields["runtimes"]), "runtimes");
+  const commands = required(commandArray(fields["commands"]), "commands");
+  const tools = required(descriptorArray(fields["tools"], "tool"), "tools");
+  const loops = required(descriptorArray(fields["loops"] ?? [], "loop"), "loops");
+  const childRoles = required(
+    parseChildRoles(
+      fields["childRoles"] ?? [],
+      new Set([
+        ...commands.map((command) => command.id),
+        ...tools.map((tool) => tool.contributionId),
+      ]),
+    ),
+    "childRoles",
   );
-  const providers = descriptorArray(fields["providers"] ?? [], "provider");
-  const hooks = hookArray(fields["hooks"]);
-  const ui = object(fields["ui"]);
-  const state = object(fields["state"]);
-  const requestedCapabilities = stringArray(fields["requestedCapabilities"], 256);
-  const impact = object(fields["impact"]);
-
-  if (
-    identity === undefined ||
-    hostProtocol === undefined ||
-    !supportedRange(hostProtocol) ||
-    platforms === undefined ||
-    platforms.length === 0 ||
-    !Array.isArray(rawDependencies) ||
-    rawDependencies.length > 1_024 ||
-    !rawEntry ||
-    runtimes === undefined ||
-    commands === undefined ||
-    tools === undefined ||
-    loops === undefined ||
-    childRoles === undefined ||
-    providers === undefined ||
-    hooks === undefined ||
-    !ui ||
-    !state ||
-    requestedCapabilities === undefined ||
-    !impact
-  ) {
-    reject("invalid-metadata");
-  }
+  const providers = required(descriptorArray(fields["providers"] ?? [], "provider"), "providers");
+  const hooks = required(hookArray(fields["hooks"]), "hooks");
+  const ui = required(object(fields["ui"]), "ui");
+  const state = required(object(fields["state"]), "state");
+  const requestedCapabilities = required(
+    stringArray(fields["requestedCapabilities"], 256),
+    "requestedCapabilities",
+  );
+  const impact = required(object(fields["impact"]), "impact");
 
   const dependencies: PluginManifestIdentity[] = [];
   for (const dependency of rawDependencies) {
-    const parsed = parseIdentity(dependency);
-    if (parsed === undefined) reject("invalid-metadata");
-    dependencies.push(parsed);
+    dependencies.push(required(parseIdentity(dependency), "dependencies"));
   }
 
   let entry: PluginManifest["entry"];
@@ -137,10 +128,10 @@ export function parseManifest(value: ControlValue): PluginManifest {
   } else if (rawEntry["kind"] === "process" && exactKeys(rawEntry, ["kind", "command", "args"])) {
     const command = text(rawEntry["command"], 1_024);
     const args = stringArray(rawEntry["args"], 256);
-    if (command === undefined || args === undefined) reject("invalid-metadata");
+    if (command === undefined || args === undefined) reject("invalid-metadata", "entry");
     entry = { kind: "process", command, args };
   } else {
-    reject("invalid-metadata");
+    reject("invalid-metadata", "entry");
   }
 
   const hostValues = fields["hostValues"] ?? [];
@@ -149,24 +140,26 @@ export function parseManifest(value: ControlValue): PluginManifest {
     new Set(hostValues).size !== hostValues.length ||
     !hostValues.every(isHostValue)
   )
-    reject("invalid-metadata");
+    reject("invalid-metadata", "hostValues");
 
   const secretSettings =
     fields["secretSettings"] === undefined
       ? undefined
       : parseSecretSettings(fields["secretSettings"]);
   if (fields["secretSettings"] !== undefined && secretSettings === undefined)
-    reject("invalid-metadata");
+    reject("invalid-metadata", "secretSettings");
 
   const settings =
     fields["settings"] === undefined ? undefined : parsePluginSettings(fields["settings"]);
-  if (fields["settings"] !== undefined && settings === undefined) reject("invalid-metadata");
+  if (fields["settings"] !== undefined && settings === undefined)
+    reject("invalid-metadata", "settings");
 
   const channels =
     fields["channels"] === undefined
       ? undefined
       : parseChannels(fields["channels"], settings, requestedCapabilities);
-  if (fields["channels"] !== undefined && channels === undefined) reject("invalid-metadata");
+  if (fields["channels"] !== undefined && channels === undefined)
+    reject("invalid-metadata", "channels");
 
   const displayName =
     fields["displayName"] === undefined ? undefined : text(fields["displayName"], 64);
@@ -174,28 +167,26 @@ export function parseManifest(value: ControlValue): PluginManifest {
     fields["toolTitles"],
     new Set(tools.map((tool) => tool.contributionId)),
   );
-  if (
-    (fields["displayName"] !== undefined && displayName === undefined) ||
-    toolTitles === undefined
-  )
-    reject("invalid-metadata");
+  if (fields["displayName"] !== undefined && displayName === undefined)
+    reject("invalid-metadata", "displayName");
+  if (toolTitles === undefined) reject("invalid-metadata", "toolTitles");
 
   const menus = parseMenus(fields["menus"], new Set(commands.map((command) => command.name)));
-  if (menus === undefined) reject("invalid-metadata");
+  if (menus === undefined) reject("invalid-metadata", "menus");
 
   const provides = parseProvides(
     fields["provides"],
     new Set(commands.map((command) => command.name)),
   );
-  if (provides === undefined) reject("invalid-metadata");
+  if (provides === undefined) reject("invalid-metadata", "provides");
 
   const clientSurfaces = parseClientSurfaces(fields["clientSurfaces"]);
   if (clientSurfaces === undefined && Object.hasOwn(fields, "clientSurfaces"))
-    reject("invalid-metadata");
+    reject("invalid-metadata", "clientSurfaces");
 
   const guidedSetup = fields["guidedSetup"];
   if (guidedSetup !== undefined && !PLUGIN_GUIDED_SETUPS.some((known) => known === guidedSetup))
-    reject("invalid-metadata");
+    reject("invalid-metadata", "guidedSetup");
 
   const maxResponseBytes = fields["maxResponseBytes"];
   if (
@@ -205,15 +196,16 @@ export function parseManifest(value: ControlValue): PluginManifest {
       maxResponseBytes < PLUGIN_RESPONSE_BYTES.min ||
       maxResponseBytes > PLUGIN_RESPONSE_BYTES.max)
   )
-    reject("invalid-metadata");
+    reject("invalid-metadata", "maxResponseBytes");
 
   const permissionMode = fields["permissionMode"];
   if (
     (permissionMode !== undefined && permissionMode !== "inherit-profile") ||
-    (permissionMode === "inherit-profile" && requestedCapabilities.length !== 0) ||
-    new Set(requestedCapabilities).size !== requestedCapabilities.length
+    (permissionMode === "inherit-profile" && requestedCapabilities.length !== 0)
   )
-    reject("invalid-metadata");
+    reject("invalid-metadata", "permissionMode");
+  if (new Set(requestedCapabilities).size !== requestedCapabilities.length)
+    reject("invalid-metadata", "requestedCapabilities");
 
   if (
     !exactKeys(ui, [
@@ -223,7 +215,10 @@ export function parseManifest(value: ControlValue): PluginManifest {
       ...(Object.hasOwn(ui, "layouts") ? ["layouts"] : []),
       ...(Object.hasOwn(ui, "modes") ? ["modes"] : []),
     ]) ||
-    typeof ui["portable"] !== "boolean" ||
+    typeof ui["portable"] !== "boolean"
+  )
+    reject("invalid-metadata", "ui");
+  if (
     !exactKeys(state, [
       "schema",
       "concurrentGenerationWrites",
@@ -232,7 +227,10 @@ export function parseManifest(value: ControlValue): PluginManifest {
     typeof state["schema"] !== "number" ||
     !Number.isSafeInteger(state["schema"]) ||
     state["schema"] < 0 ||
-    typeof state["concurrentGenerationWrites"] !== "boolean" ||
+    typeof state["concurrentGenerationWrites"] !== "boolean"
+  )
+    reject("invalid-metadata", "state");
+  if (
     !exactKeys(impact, [
       "staticPrompt",
       "conditionalPrompt",
@@ -240,9 +238,8 @@ export function parseManifest(value: ControlValue): PluginManifest {
       "contextBytes",
       "tokens",
     ])
-  ) {
-    reject("invalid-metadata");
-  }
+  )
+    reject("invalid-metadata", "impact");
   let migration: Extract<PluginManifest["entry"], { kind: "process" }> | undefined;
   let migrateFrom: number[] | undefined;
   if (Object.hasOwn(state, "migrateFrom")) {
@@ -265,7 +262,7 @@ export function parseManifest(value: ControlValue): PluginManifest {
       command === undefined ||
       args === undefined
     )
-      reject("invalid-metadata");
+      reject("invalid-metadata", "state.migration");
     migrateFrom = sources as number[];
     migration = { kind: "process", command, args };
   }
@@ -279,7 +276,7 @@ export function parseManifest(value: ControlValue): PluginManifest {
       richRenderers.some((kind) => kind !== "table") ||
       (richRenderers.length !== 0 && !ui["portable"]))
   )
-    reject("invalid-metadata");
+    reject("invalid-metadata", "ui.richRenderers");
   const layouts = descriptorArray(ui["layouts"] ?? [], "layout");
   const modes = ui["modes"];
   if (
@@ -289,7 +286,7 @@ export function parseManifest(value: ControlValue): PluginManifest {
       new Set(modes).size !== modes.length ||
       !modes.every((mode) => PLUGIN_UI_MODES.some((known) => known === mode)))
   )
-    reject("invalid-metadata");
+    reject("invalid-metadata", "ui.modes");
   const staticPrompt = stringArray(impact["staticPrompt"], 256);
   const conditionalPrompt = parseConditionalPrompt(impact["conditionalPrompt"]);
   const modelCalls = object(impact["modelCalls"]);
@@ -297,9 +294,9 @@ export function parseManifest(value: ControlValue): PluginManifest {
   const afterInvocation = modelCalls && text(modelCalls["afterInvocation"]);
   const contextBytes = parseContribution(impact["contextBytes"]);
   const tokens = parseContribution(impact["tokens"]);
+  if (surfaces === undefined) reject("invalid-metadata", "ui.surfaces");
+  if (layouts === undefined) reject("invalid-metadata", "ui.layouts");
   if (
-    surfaces === undefined ||
-    layouts === undefined ||
     staticPrompt === undefined ||
     conditionalPrompt === undefined ||
     !modelCalls ||
@@ -308,9 +305,12 @@ export function parseManifest(value: ControlValue): PluginManifest {
     afterInvocation === undefined ||
     contextBytes === undefined ||
     tokens === undefined
-  ) {
-    reject("invalid-metadata");
-  }
+  )
+    reject("invalid-metadata", "impact");
+
+  const machineUse =
+    fields["machineUse"] === undefined ? undefined : parseMachineUse(fields["machineUse"]);
+  const engines = fields["engines"] === undefined ? undefined : parseEngines(fields["engines"]);
 
   return {
     manifestVersion: 1,
@@ -351,6 +351,8 @@ export function parseManifest(value: ControlValue): PluginManifest {
     ...(Object.hasOwn(fields, "provides") ? { provides } : {}),
     ...(clientSurfaces === undefined ? {} : { clientSurfaces }),
     ...(permissionMode === "inherit-profile" ? { permissionMode } : {}),
+    ...(machineUse === undefined ? {} : { machineUse }),
+    ...(engines === undefined ? {} : { engines }),
     impact: {
       staticPrompt,
       conditionalPrompt,

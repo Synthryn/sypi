@@ -26,7 +26,7 @@ interface Pending {
 
 export interface RpcHandlers {
   /** Answers a request from the peer; throw an `RpcError` to refuse it. */
-  readonly request: (method: string, params: unknown) => Promise<unknown>;
+  readonly request: (method: string, params: unknown, id: number | string) => Promise<unknown>;
   readonly notification: (method: string, params: unknown) => void;
   /** Runs in the same tick the successful answer to the request with these `params` is written. */
   readonly replied?: (params: unknown) => void;
@@ -140,7 +140,7 @@ export class RpcPeer {
   async #answer(id: number | string, method: string, params: unknown): Promise<void> {
     let result: unknown;
     try {
-      result = await this.#handlers.request(method, params);
+      result = await this.#handlers.request(method, params, id);
     } catch (error) {
       const code = error instanceof RpcError ? error.code : INTERNAL_ERROR;
       const message = error instanceof RpcError ? error.message : "request failed";

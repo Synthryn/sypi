@@ -1,5 +1,7 @@
 /** One saved turn: its prompt and the tool calls (name and input) that finished in it. */
 export interface SavedTurn {
+  /** The admission the turn's stored messages are filed under. */
+  readonly submissionId: string;
   readonly prompt: string;
   /** Whether the turn got any reply; a prompt stopped before one is not counted as a turn. */
   readonly answered: boolean;

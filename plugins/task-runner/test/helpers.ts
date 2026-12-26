@@ -1,7 +1,9 @@
+import { createCommandBackend } from "../../../packages/runtime/src/plugins/backends/command.ts";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type {
+  PluginHostEffectSpec,
   PluginHostInstance,
   PluginHostMethodMap,
   PluginHostScope,
@@ -69,7 +71,8 @@ export function app(root: string, config: unknown = null, refuseJobs = false) {
   const panels: { children: Node[]; fallback: string }[] = [];
   /** Every effect the plugin asked the host for, in order. */
   const effects: { kind: string; [key: string]: unknown }[] = [];
-  let admittedKind = "";
+  let admitted: { kind: string } = { kind: "" };
+  const command = createCommandBackend(root);
   let revision = 0;
   const request = (async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
@@ -77,7 +80,7 @@ export function app(root: string, config: unknown = null, refuseJobs = false) {
     if (method === "host.effect.admit") {
       const effect = params["effect"] as { kind: string };
       effects.push(effect);
-      admittedKind = effect.kind;
+      admitted = effect;
       const delivery = (params["effect"] as { delivery?: { view: never } }).delivery;
       if (delivery) {
         const view = delivery.view as { root: { children: Node[] }; fallback: { text: string } };
@@ -85,10 +88,17 @@ export function app(root: string, config: unknown = null, refuseJobs = false) {
       }
       return { actionId: "a", actionRevision: "r", remainingMs: 1000 };
     }
-    if (method === "host.effect.execute")
-      return admittedKind === "job.register" && refuseJobs
+    if (method === "host.effect.execute") {
+      if (admitted.kind === "command.prepare") {
+        // The host's own backend: the person's command rules and sandbox, as in a session.
+        const context = { assertCurrent() {} } as Parameters<typeof command.prepare>[1];
+        const prepared = await command.prepare(admitted as PluginHostEffectSpec, context);
+        return { status: "completed", value: await prepared.dispatch() };
+      }
+      return admitted.kind === "job.register" && refuseJobs
         ? { status: "refused", reason: "not-authorized" }
         : { status: "completed", value: { revision: "v2" } };
+    }
     throw new Error(`Unexpected host call ${method}`);
   }) as Request;
   const consumer = new Consumer(instance, request, { registrationId: "r", revision: "v1" }, root);

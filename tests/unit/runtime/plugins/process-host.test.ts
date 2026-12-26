@@ -167,6 +167,17 @@ it("crashed peer reports failure and retires only its own process group", async 
   });
 });
 
+it("says a crashed plugin crashed and a hung one stopped responding", async () => {
+  await peers(async (start) => {
+    const crashed = await start("crash");
+    await crashed.invoke("boom", scope, handler, "go");
+    const hung = await start("echo");
+    await hung.invoke("never", scope, handler, "wait", 300);
+    expect(await crashed.lostReason()).toMatch(/^The plugin crashed;/u);
+    expect(await hung.lostReason()).toMatch(/^The plugin stopped responding/u);
+  });
+});
+
 it("cancelled invocation is fenced against late reply", async () => {
   await peers(async (start) => {
     const host = await start("echo");

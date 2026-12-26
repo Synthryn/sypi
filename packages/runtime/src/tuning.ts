@@ -52,6 +52,7 @@ import { setWaitSeconds, waitSeconds } from "./tools/wait.ts";
 import { setStartChildParallel } from "./profiles/child-work.ts";
 import { setDeniedPaths } from "./tools/denied-paths.ts";
 import { ENV_FILES_MODES, setEnvFilesMode, type EnvFilesMode } from "./tools/env-files.ts";
+import { setPluginSandbox } from "./plugins/sandbox-placement.ts";
 import { setDefaultSearchExcludes, setSearchDefaults } from "./tools/workspace-search.ts";
 
 /** Limits and tool-surface choices the launcher passes as one JSON argument; every field is optional. */
@@ -74,6 +75,7 @@ export interface RuntimeTuning {
   readonly sandboxNetwork?: SandboxNetwork;
   readonly sandboxHiddenFolders?: readonly string[];
   readonly sandboxGitOverSsh?: boolean;
+  readonly pluginSandbox?: boolean;
   readonly gitGuard?: boolean;
   readonly gitGuardAllow?: readonly string[];
   readonly gitGuardDeny?: readonly string[];
@@ -184,6 +186,7 @@ const BOOLEANS = [
   "commandDirenv",
   "gitGuard",
   "sandboxGitOverSsh",
+  "pluginSandbox",
   "loopGuard",
   "loopGuardReasoning",
   "toolLoopGuard",
@@ -326,6 +329,7 @@ export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cw
     gitOverSsh: tuning.sandboxGitOverSsh ?? false,
     ...(tuning.sandboxHiddenFolders ? { hiddenFolders: tuning.sandboxHiddenFolders } : {}),
   });
+  setPluginSandbox(tuning.pluginSandbox ?? false);
   setCommandWrap({
     idleSeconds: tuning.commandIdleSeconds ?? 0,
     prefix: tuning.commandPrefix ?? [],

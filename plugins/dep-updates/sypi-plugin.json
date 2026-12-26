@@ -9,8 +9,7 @@
   "identity": {
     "origin": "local:sypi-dep-updates",
     "id": "dep-updates",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -384,5 +383,13 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["your package manager (npm, cargo, pip, go, maven and others)"],
+    "network": [
+      "package registries and advisory databases (npm, crates.io, pypi.org, pkg.go.dev, osv.dev, rustsec.org, cisa.gov), GitHub and GitLab"
+    ],
+    "workspaceWrites": ["dependency files, when you upgrade"],
+    "environment": ["PATH", "TMPDIR"]
   }
 }

@@ -55,7 +55,7 @@ it("validates history response identity, cursor, bounds and correlation", async 
       ...page,
       entries: Array.from({ length: 3 }, (_, index) => ({ ...entry, id: `entry-${index}` })),
     },
-    { ...page, entries: [{ ...entry, content: "x".repeat(4097) }] },
+    { ...page, entries: [{ ...entry, content: "x".repeat(32_769) }] },
     { ...page, entries: [{ ...entry, kind: "plugin" }] },
     { ...page, entries: [], nextCursor: "older" },
     { ...page, private: "hidden" },

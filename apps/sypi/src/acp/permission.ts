@@ -19,6 +19,8 @@ export function permissionRequest(
   event: Request,
   detail: ApprovalDetail | undefined,
   hasDiff: boolean,
+  /** The name of the tool call that waits, when there is one. */
+  tool: string = event.tool,
 ): { sessionId: string; toolCall: Record<string, unknown>; options: readonly Option[] } {
   const body = [event.arguments, detail?.diff?.patch].filter(
     (part): part is string => part !== undefined && part !== "",
@@ -27,8 +29,9 @@ export function permissionRequest(
     sessionId,
     toolCall: {
       toolCallId: callId,
-      title: event.prompt === "" ? event.tool : event.prompt,
-      kind: kindOf(event.tool),
+      // The runtime's prompt is often just a call id, which tells the person nothing.
+      title: tool,
+      kind: kindOf(tool),
       status: "pending",
       rawInput: { tool: event.tool, arguments: event.arguments, scope: event.scope },
       ...(hasDiff || body.length === 0

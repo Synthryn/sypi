@@ -173,7 +173,7 @@ describe("package consent requests", () => {
     ask(approval("a1"));
     expect(changes()).toBe(1);
     const detail = consent.waiting()["a1"];
-    expect(detail?.tool).toBe("subagents: delegate-tool");
+    expect(detail?.tool).toBe("subagents.delegate-tool");
     expect(detail?.arguments.split("\n")).toEqual(["role: scout", "task: Find the greeting"]);
     expect(detail?.session).toBe(true);
     expect(consent.owns("a1")).toBe(true);

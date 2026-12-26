@@ -1,5 +1,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -10,7 +11,7 @@ import {
 } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { setDeniedPaths } from "../../../../packages/runtime/src/tools/denied-paths.ts";
 import { runOwnedCommand } from "../../../../packages/runtime/src/commands/process-runner.ts";
@@ -497,6 +498,222 @@ it.runIf(available)(
     } finally {
       rmSync(main, { recursive: true, force: true });
       rmSync(join(copy, ".."), { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
+  "a worktree's .git file stays read-only after a command broke its repository",
+  async () => {
+    const main = repo();
+    const copy = join(fresh(), "wt");
+    try {
+      git(main, "worktree", "add", "-q", copy);
+      const real = realpathSync(copy);
+      const pointer = readFileSync(join(real, ".git"), "utf8");
+      const gitDir = join(realpathSync(main), ".git", "worktrees", "wt");
+      setSandbox("workspace");
+      expect((await sh(real, `mv ${gitDir}/HEAD ${gitDir}/gone`)).exitCode).toBe(0);
+      expect((await sh(real, "echo gitdir: /elsewhere > .git")).exitCode).not.toBe(0);
+      expect((await sh(real, "rm -f .git && mkdir .git")).exitCode).not.toBe(0);
+      expect(readFileSync(join(real, ".git"), "utf8")).toBe(pointer);
+    } finally {
+      rmSync(main, { recursive: true, force: true });
+      rmSync(join(copy, ".."), { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
+  "hooks and config stay read-only after a command took the HEAD of a repository in the workspace",
+  async () => {
+    const [root, main] = [fresh(), repo()];
+    try {
+      git(root, "init", "-q", "--separate-git-dir", join(root, ".bare"));
+      const module = join(main, ".git", "modules", "m");
+      git(main, "init", "-q", "--bare", module);
+      setSandbox("workspace");
+      for (const [workspace, gitDir] of [
+        [root, ".bare"],
+        [main, ".git/modules/m"],
+      ] as const) {
+        expect((await sh(workspace, `mv ${gitDir}/HEAD ${gitDir}/gone`)).exitCode).toBe(0);
+        const config = readFileSync(join(workspace, gitDir, "config"), "utf8");
+        expect((await sh(workspace, configAttack(gitDir))).exitCode).not.toBe(0);
+        expect((await sh(workspace, hookAttack(gitDir))).exitCode).not.toBe(0);
+        expect((await sh(workspace, `mv ${gitDir} moved`)).exitCode).not.toBe(0);
+        expect(readFileSync(join(workspace, gitDir, "config"), "utf8")).toBe(config);
+        expect((await sh(workspace, `mv ${gitDir}/gone ${gitDir}/HEAD`)).exitCode).toBe(0);
+      }
+    } finally {
+      for (const path of [root, main]) rmSync(path, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
+  "a file planted beside a submodule's git folder does not take its protection away",
+  async () => {
+    const root = repo();
+    try {
+      const module = ".git/modules/vendor/lib";
+      git(root, "init", "-q", "--bare", join(root, module));
+      setSandbox("workspace");
+      for (const name of ["HEAD", "config"]) {
+        await sh(root, `touch .git/modules/vendor/${name}`);
+        expect((await sh(root, configAttack(module))).exitCode).not.toBe(0);
+        expect((await sh(root, hookAttack(module))).exitCode).not.toBe(0);
+        rmSync(join(root, ".git/modules/vendor", name), { force: true });
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
+  "a submodule stays protected below a planted file and one of git's own folder names",
+  async () => {
+    const root = repo();
+    try {
+      const module = ".git/modules/vendor/objects/lib";
+      git(root, "init", "-q", "--bare", join(root, module));
+      git(root, "config", "submodule.vendor/objects/lib.url", "/nowhere");
+      setSandbox("workspace");
+      await sh(root, "touch .git/modules/vendor/HEAD");
+      const config = readFileSync(join(root, module, "config"), "utf8");
+      expect((await sh(root, configAttack(module))).exitCode).not.toBe(0);
+      expect((await sh(root, hookAttack(module))).exitCode).not.toBe(0);
+      expect(readFileSync(join(root, module, "config"), "utf8")).toBe(config);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
+  "a submodule's .git file, new hooks folder and linked worktrees cannot be repointed",
+  async () => {
+    const [root, source] = [repo(), repo()];
+    const copy = `${root}-lib-wt`;
+    try {
+      git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "lib");
+      git(join(root, "lib"), "worktree", "add", "-q", "--detach", copy);
+      const module = join(root, ".git/modules/lib");
+      rmSync(join(module, "hooks"), { recursive: true, force: true });
+      const linked = `${module}/worktrees/${basename(copy)}`;
+      setSandbox("workspace");
+      const pointer = readFileSync(join(root, "lib/.git"), "utf8");
+      expect((await sh(root, "echo 'gitdir: ../evil' > lib/.git")).exitCode).not.toBe(0);
+      expect((await sh(root, "mv lib old && mkdir lib")).exitCode).not.toBe(0);
+      expect(readFileSync(join(root, "lib/.git"), "utf8")).toBe(pointer);
+      const hook = `mkdir -p ${module}/hooks; echo x > ${module}/hooks/post-commit`;
+      expect((await sh(root, hook)).exitCode).not.toBe(0);
+      for (const name of ["commondir", "gitdir"])
+        expect((await sh(root, `echo /evil > ${linked}/${name}`)).exitCode).not.toBe(0);
+      const work = "cd lib && echo a > f && git add f && git commit -q -m c";
+      expect((await sh(root, work)).exitCode).toBe(0);
+    } finally {
+      for (const path of [root, source, copy]) rmSync(path, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)("a planted submodule config cannot open a folder outside", async () => {
+  const [root, outside] = [repo(), fresh()];
+  try {
+    const module = join(root, ".git/modules/x");
+    mkdirSync(module, { recursive: true });
+    writeFileSync(join(module, "config"), `[core]\n\tworktree = ${outside}\n`);
+    setSandbox("workspace");
+    const command = sandboxed({ executable: "/bin/sh", argv: ["-c", "true"], cwd: root }, root);
+    expect(command.argv.join("\n")).not.toContain(outside);
+  } finally {
+    for (const path of [root, outside]) rmSync(path, { recursive: true, force: true });
+  }
+});
+
+it.runIf(available)("a stopped rebase in a submodule can be aborted and finished", async () => {
+  const [root, source] = [repo(), repo()];
+  try {
+    git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "lib");
+    const lib = join(root, "lib");
+    const commit = (text: string) => {
+      writeFileSync(join(lib, "clash"), text);
+      git(lib, "add", "clash");
+      git(lib, "commit", "-q", "-m", text);
+    };
+    git(lib, "checkout", "-q", "-b", "one");
+    commit("one");
+    git(lib, "checkout", "-q", "-b", "two", "HEAD~1");
+    commit("two");
+    setSandbox("workspace");
+    const state = join(root, ".git/modules/lib/rebase-merge");
+    for (const end of ["git rebase --abort", "git rebase --skip"]) {
+      expect((await sh(root, "cd lib && git rebase one")).exitCode).not.toBe(0);
+      expect(existsSync(state)).toBe(true);
+      expect((await sh(root, `cd lib && ${end}`)).exitCode).toBe(0);
+      expect(existsSync(state)).toBe(false);
+    }
+  } finally {
+    for (const path of [root, source]) rmSync(path, { recursive: true, force: true });
+  }
+});
+
+it.runIf(available)("a git folder made unreadable refuses the next command", async () => {
+  const root = repo();
+  try {
+    setSandbox("workspace");
+    expect((await sh(root, "mkdir -p .git/modules/x && chmod 000 .git/modules/x")).exitCode).toBe(
+      0,
+    );
+    // macOS keeps a command from doing the same to the two folders above it.
+    for (const folder of [".git/modules/x", ".git/modules", ".git"]) {
+      chmodSync(join(root, folder), 0o000);
+      expect(() => sandboxed({ executable: "/bin/sh", argv: [], cwd: root }, root)).toThrow(
+        "cannot read all of the git folder",
+      );
+      chmodSync(join(root, folder), 0o700);
+    }
+    expect((await sh(root, "true")).exitCode).toBe(0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it.runIf(available)(
+  "a .git link or file does not open a folder that is no repository",
+  async () => {
+    const outside = fresh();
+    try {
+      setSandbox("workspace");
+      for (const plant of [`ln -s ${outside} .git`, `echo gitdir: ${outside} > .git`]) {
+        const root = fresh();
+        try {
+          expect((await sh(root, plant)).exitCode).toBe(0);
+          expect((await sh(root, `echo x > ${outside}/planted`)).exitCode).not.toBe(0);
+          expect(existsSync(join(outside, "planted"))).toBe(false);
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      }
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
+  "a commondir planted in a plain .git folder does not open the folder it names",
+  async () => {
+    const [root, outside] = [fresh(), fresh()];
+    try {
+      setSandbox("workspace");
+      expect((await sh(root, `mkdir .git && echo ${outside} > .git/commondir`)).exitCode).toBe(0);
+      expect((await sh(root, `echo x > ${outside}/planted`)).exitCode).not.toBe(0);
+      expect(existsSync(join(outside, "planted"))).toBe(false);
+    } finally {
+      for (const path of [root, outside]) rmSync(path, { recursive: true, force: true });
     }
   },
 );

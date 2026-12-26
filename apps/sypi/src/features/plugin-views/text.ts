@@ -70,17 +70,22 @@ export function isDestructive(label: string, config: PluginViewsConfig): boolean
   return words(config.destructiveWords).some((word) => word.toLowerCase() === first);
 }
 
-/** The look the host gives a button: danger for a destructive word, primary for the view's one, else secondary. */
+/**
+ * The look the host gives a button: the package's `emphasis`, else danger for a destructive word,
+ * primary for the view's one, else secondary.
+ */
 export const toneOf = (
   button: PublicClientNode,
   primary: string | undefined,
   config: PluginViewsConfig,
 ): ButtonTone =>
-  isDestructive(button.kind === "button" ? button.label : "", config)
-    ? "danger"
-    : button.nodeId === primary
-      ? "primary"
-      : "secondary";
+  button.kind === "button" && button.emphasis !== undefined
+    ? button.emphasis
+    : isDestructive(button.kind === "button" ? button.label : "", config)
+      ? "danger"
+      : button.nodeId === primary
+        ? "primary"
+        : "secondary";
 
 const CELL_SPLIT = /\s{2,}|\s·\s/u;
 /** A lone row is aligned output only when spaced into columns; `a · b · c` there is a sentence. */
@@ -283,6 +288,9 @@ const firstWord = (button: PublicClientNode): string =>
  */
 export function primaryButtonId(node: PublicClientNode): string | undefined {
   const runs = buttonRuns(node);
+  // A button the package marked primary is the view's one: no second is derived from the words.
+  const marked = runs.flat().find((b) => b.kind === "button" && b.emphasis === "primary");
+  if (marked !== undefined) return marked.nodeId;
   const affirmative = (button: PublicClientNode) =>
     button.kind === "button" && !QUIET.has(firstWord(button));
   const only = runs.length === 1 ? runs[0] : undefined;

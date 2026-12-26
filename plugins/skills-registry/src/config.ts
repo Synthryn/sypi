@@ -15,6 +15,8 @@ export interface Configuration {
   readonly skillsDirectory: string;
   /** Replaces `ssh -o BatchMode=yes` for git over ssh, e.g. to name a key. */
   readonly sshCommand: string | undefined;
+  /** Read the user's own git configuration (credential helpers) while cloning. */
+  readonly gitCredentials: boolean;
   /** Consented GET destinations, written by the guided setup; the marketplace needs one covering `marketUrl`. */
   readonly destinations: readonly Destination[];
   /** The skills index API root (`GET <marketUrl>search?q=…`). */
@@ -71,6 +73,7 @@ const KNOWN = [
   "sources",
   "skillsDirectory",
   "sshCommand",
+  "gitCredentials",
   "destinations",
   "marketUrl",
   "repositoryBase",
@@ -102,12 +105,15 @@ export function configuration(value: unknown): Configuration {
   const shown = settings["resultsShown"] ?? 8;
   if (typeof shown !== "number" || !Number.isSafeInteger(shown) || shown < 1 || shown > 20)
     bad("resultsShown must be a whole number from 1 to 20");
+  const gitCredentials = settings["gitCredentials"] ?? false;
+  if (typeof gitCredentials !== "boolean") bad("gitCredentials must be true or false");
   const listSkills = settings["listSkills"] ?? false;
   if (typeof listSkills !== "boolean") bad("listSkills must be true or false");
   return {
     sources: sources as string[],
     skillsDirectory: directory as string,
     sshCommand: ssh as string | undefined,
+    gitCredentials: gitCredentials as boolean,
     destinations: (listed as unknown[]).map(destinationOf),
     marketUrl: baseOf(settings["marketUrl"] ?? DEFAULT_MARKET, "marketUrl", /^https?:\/\//iu),
     repositoryBase: baseOf(

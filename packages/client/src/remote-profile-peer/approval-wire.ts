@@ -23,7 +23,8 @@ export type McpApproval = McpConsentTarget["target"];
 function assertMcpApproval(value: unknown): asserts value is McpApproval {
   if (
     !isRecord(value) ||
-    Object.keys(value).length !== 6 ||
+    Object.keys(value).length !== ("serverName" in value ? 7 : 6) ||
+    ("serverName" in value && !text(value["serverName"])) ||
     !text(value["approvalId"]) ||
     !text(value["binding"]) ||
     !text(value["tool"]) ||

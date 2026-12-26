@@ -47,6 +47,10 @@ async function handle(message) {
     send({ id, result: {} });
   } else if (method === "session/new") {
     const models = config.models ?? [{ modelId: "gemini-test", name: "Gemini Test" }];
+    if (config.configOptions !== undefined) {
+      send({ id, result: { sessionId: "agent-session", configOptions: config.configOptions } });
+      return;
+    }
     send({
       id,
       result: {
@@ -55,7 +59,16 @@ async function handle(message) {
       },
     });
   } else if (method === "session/set_model") {
-    send({ id, result: {} });
+    // An agent with config options no longer has this method.
+    send(
+      config.configOptions === undefined
+        ? { id, result: {} }
+        : { id, error: { code: -32601, message: "method not found" } },
+    );
+  } else if (method === "session/set_config_option") {
+    // Refuses anything but the offered option, so a wrong id cannot pass unnoticed.
+    const known = config.configOptions?.some((option) => option.id === params.configId);
+    send(known ? { id, result: {} } : { id, error: { code: -32602, message: "unknown option" } });
   } else if (method === "session/cancel") {
     state.cancelled = true;
     onCancel?.();

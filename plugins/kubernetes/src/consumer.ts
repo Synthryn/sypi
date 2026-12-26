@@ -13,7 +13,7 @@ import { MAX_ROWS, type Card } from "./card.ts";
 import type { Configuration } from "./config.ts";
 import { Host, type Request } from "./host.ts";
 import { resolve } from "./kubectl.ts";
-import { apply, deletePod, diff, diffOf, rollout, scale } from "./mutate.ts";
+import { diffOf, apply, deletePod, diff, rollout, scale } from "./mutate.ts";
 import { ALL_NAMESPACES, panelChildren, type View } from "./panel.ts";
 import { Publisher, type Registration } from "./publish.ts";
 import { KINDS, type Kind } from "./tables.ts";
@@ -44,6 +44,9 @@ const TOOLS: Record<string, (call: Call, input: unknown) => Promise<Card>> = {
 };
 /** Longest a production question waits for its answer. */
 const DIALOG_MS = 120_000;
+/** The most of a diff an approval card shows; the host drops a longer preview whole. */
+const SHOWN_DIFF = 3000;
+
 export const USAGE =
   "Use /k8s, /k8s <pods|deployments|services|events|nodes|namespaces> or /k8s diff <manifest path>";
 
@@ -170,9 +173,32 @@ export class Consumer {
     signal: AbortSignal | undefined,
   ): Promise<PluginHostJson> {
     if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
+    const config = await this.host.settings(occurrenceId, scope);
+    if (tool === "k8s.apply.preview") {
+      const { digest, ...asked } = input as Record<string, PluginHostJson>;
+      // A fresh set: showing this on a card is not the k8s.diff an apply requires.
+      const call = { ...this.call(config, signal), diffed: new Set<string>() };
+      const { card } = await diffOf(call, asked);
+      const same = card.meta.some((fact) => fact.key === "digest" && fact.value === digest);
+      const target = card.meta
+        .filter((fact) => fact.key !== "digest")
+        .map((fact) => `${fact.key} ${fact.value}`)
+        .join(", ");
+      return [
+        ...(same
+          ? []
+          : ["The manifest or target differs from the digest named; the apply will refuse."]),
+        `${card.summary} (${target})`,
+        ...(card.text.length > SHOWN_DIFF
+          ? [
+              `Only the start of the diff is shown: ${SHOWN_DIFF} of ${card.text.length} characters.`,
+            ]
+          : []),
+        card.text.slice(0, SHOWN_DIFF),
+      ].join("\n");
+    }
     const run = TOOLS[tool];
     if (!run) throw new Error("Unknown handler");
-    const config = await this.host.settings(occurrenceId, scope);
     const confirm = async (title: string, message: string) => {
       try {
         const value = await this.host.effect(

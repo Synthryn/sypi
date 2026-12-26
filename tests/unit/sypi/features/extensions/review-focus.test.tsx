@@ -107,3 +107,33 @@ it("review explains the session read permission in plain language without raw ke
   expect(flat).toContain("Read past sessions");
   expect(flat).not.toContain("session.read");
 });
+
+it("review shows the package's own statement of machine use, what it receives from SyPi and its trust", async () => {
+  const wide: ExtensionDetails = {
+    ...CLOCK,
+    program: "node dist/main.js",
+    trust: "Full user access, unsigned",
+    hostValues: ["dataDirectory", "homeDirectory"],
+    machineUse: ["Starts programs: kubectl", "This list is the author's statement, not a limit"],
+  };
+  const m = await mountFeature(
+    extensionsFeature({ source: inMemoryExtensions({ "/ext/wide": wide }, []) }),
+    ["palette"],
+    { columns: 110, rows: 80 },
+  );
+  unmount = () => m.view.unmount();
+  await m.actions.run(EXTENSIONS_OPEN);
+  await m.settle();
+  await m.view.user.press(m.view.getByRole("button", { name: /^Install from path…$/u }));
+  await m.settle();
+  await m.view.user.keyboard("/ext/wide{Enter}");
+  await m.settle();
+  const frame = m.view.frame();
+  expect(frame).toContain("node dist/main.js");
+  expect(frame).toContain("Full user access, unsigned");
+  expect(frame).toContain("Uses this computer");
+  expect(frame).toContain("Starts programs: kubectl");
+  expect(frame).toContain("the author's statement, not a limit");
+  expect(frame).toContain("Receives from SyPi");
+  for (const raw of ["dataDirectory", "homeDirectory"]) expect(frame).not.toContain(raw);
+});

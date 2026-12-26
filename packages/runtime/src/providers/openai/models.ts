@@ -6,7 +6,7 @@ import { object } from "../_shared/wire-values.ts";
 /** The plan's model listing requires a client version; this is the version SyPi identifies as. */
 const CODEX_CLIENT_VERSION = "1.0.0";
 export const CODEX_PLAN_MODEL = {
-  defaultModel: "gpt-5.2",
+  defaultModel: "gpt-6.2-sol",
   catalogs: { "models.dev": "openai", "pi.dev": "openai-codex", openrouter: "openai" },
 } as const;
 

@@ -64,6 +64,8 @@ export interface SelectedMcpTool {
   };
   readonly entry: CurrentMcpCatalogueEntry<"tools">;
   readonly execution: AdmittedSubmission["execution"];
+  /** The configured server's name, for consent prompts; no grant is bound to it. */
+  readonly serverName?: string;
   /** The stdio server's own env values; its results never carry them. */
   readonly envEcho?: McpEnvEcho;
   readonly authorizeInvocation?: (input: {

@@ -82,8 +82,8 @@ Values Terraform marks sensitive show as `(sensitive)`. Values of attributes who
 `maskAttributes` (default: password, secret, token, private_key, access_key, api_key, credential) show as
 `(hidden)` in plan text and in `tf.state.show`. Plan files can hold secrets; they live in the package's private
 data folder (mode 0600) and the newest `keepPlans` are kept. The program runs with a fixed environment: `PATH`,
-`HOME`, `TF_IN_AUTOMATION`, `TF_INPUT=0`, `CHECKPOINT_DISABLE`, and the variables whose names start with a
-`passEnv` prefix (`TF_CLI_ARGS*` is never passed, so a variable cannot add flags to a plan or an apply). Nothing
+`HOME`, `TF_IN_AUTOMATION`, `TF_INPUT=0`, `CHECKPOINT_DISABLE`, and the runtime variables whose names start with an
+`envPassthroughPrefixes` prefix, for example `["TF_", "AWS_"]` (none by default; `TF_CLI_ARGS*` is never passed, so a variable cannot add flags to a plan or an apply). Nothing
 goes through a shell; resource addresses and directories never start with `-`.
 
 ## Settings
@@ -104,7 +104,7 @@ Settings > Plugins tab > Package settings > Terraform settings; every field is o
 | `outputBytes`, `rows`, `pageRows`                                 | `24000`, `100`, `25`                                                                                   | Bytes of command output kept (the end), rows of a result table, resources a plan page lists.    |
 | `attributeLimit`, `valueChars`                                    | `20`, `80`                                                                                             | Attributes shown per resource in plan text, characters of a value.                              |
 | `maskAttributes`                                                  | secret-like names                                                                                      | Case-insensitive regular expression of attribute names whose values are hidden.                 |
-| `passEnv`                                                         | `TF_`, `AWS_`, `ARM_`, `GOOGLE_`, ...                                                                  | Environment variable name prefixes handed to the program.                                       |
+| `envPassthroughPrefixes`                                          | `[]`                                                                                                   | Runtime environment variable name prefixes handed to the program.                               |
 | `fmtDiff`                                                         | `true`                                                                                                 | Whether `tf.fmt` also shows each file's diff.                                                   |
 | `panelRows`, `panelAttributes`                                    | `12`, `12`                                                                                             | Rows of the change table and attribute lines of the chosen resource in the panel.               |
 | `statusSegment`, `statusFormat`, `statusTone`                     | `true`, `tf {workspace}`, `true`                                                                       | The status segment, its text (`{workspace}`, `{dir}`) and the danger tone in a protected place. |

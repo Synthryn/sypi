@@ -10,6 +10,7 @@ import { installNetworkProxy } from "../../../../packages/runtime/src/network-pr
 import { networkStamp } from "../../../../packages/runtime/src/service/runtime-workspace.ts";
 import {
   attachOrStartRuntime,
+  beginEarlyLaunch,
   findRuntimeEntry,
   type RuntimeEndpoint,
   takeEarlyLaunch,
@@ -31,6 +32,27 @@ export function stateDirectoryFor(args: Arguments): string {
   const state = resolve(args.stateDirectory ?? defaultStateDirectory(process.env));
   mkdirSync(state, { recursive: true, mode: 0o700 });
   return realpathSync(state);
+}
+
+/** Starts the runtime before the screen is built; the first attach takes it over. */
+export function beginRuntime(
+  args: Arguments,
+  stateDirectory: string,
+  workspace: string,
+  runtime: { readonly toolHeartbeatMs: number; readonly access: ToolAccess },
+): void {
+  beginEarlyLaunch(
+    stateDirectory,
+    workspace,
+    runtimeArguments(
+      stateDirectory,
+      workspace,
+      runtime.toolHeartbeatMs,
+      args.fixtureProvider,
+      runtime.access,
+      args.fixtureScenario,
+    ),
+  );
 }
 
 export async function connectRuntimeFor(

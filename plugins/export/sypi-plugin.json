@@ -4,8 +4,7 @@
   "identity": {
     "origin": "local:sypi-export",
     "id": "export",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -33,5 +32,9 @@
     "modelCalls": { "beforeInvocation": "none", "afterInvocation": "none" },
     "contextBytes": { "status": "estimated", "value": 0 },
     "tokens": { "status": "estimated", "value": 0 }
+  },
+  "machineUse": {
+    "reads": ["SyPi's session journal on this computer"],
+    "outsideWrites": ["the export file you choose"]
   }
 }

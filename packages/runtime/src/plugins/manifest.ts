@@ -57,7 +57,7 @@ function pluginIdentity(identity: PluginManifestIdentity): PluginIdentity {
     namespace: identity.origin,
     id: identity.id,
     version: identity.version,
-    digest: identity.digest,
+    ...(identity.digest === undefined ? {} : { digest: identity.digest }),
   };
 }
 
@@ -112,6 +112,9 @@ function qualificationInput(value: unknown): PluginManifestQualificationInput | 
     ...(parsedRuntimes === undefined ? {} : { runtimes: parsedRuntimes }),
   };
 }
+
+/** The plugin host protocol this runtime speaks. */
+export const HOST_PROTOCOL = "1.1.0";
 
 function qualify(
   manifests: readonly PluginManifest[],
