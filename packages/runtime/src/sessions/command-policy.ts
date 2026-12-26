@@ -187,6 +187,8 @@ function chainedGrant(
   const env = { ...passedCommandEnvironment(workspaceRoot), ...action.environment };
   if (pieces?.some(([name]) => name !== undefined && STATE_CHANGING.includes(name)))
     return undefined;
+  // The shell also searches relative and empty PATH entries, which lead into the agent's own folder.
+  if (env["PATH"]?.split(delimiter).some((entry) => !isAbsolute(entry))) return undefined;
   let first: GrantClaim | undefined;
   for (const [name, ...args] of pieces ?? []) {
     // Without the workspace root: the shell takes the first program on PATH, so that one is matched.
