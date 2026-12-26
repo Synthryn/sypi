@@ -31,6 +31,17 @@ const labels = labelSettings("grants", "Permissions", {
   ],
   activeLabel: ["Active text", "active", "Status of a permission in effect."],
   revokedLabel: ["Revoked text", "revoked", "Status of a permission that was revoked."],
+  expiredLabel: ["Expired text", "expired", "Status of a permission whose time ran out."],
+  savedLine: [
+    "Saved text",
+    "saved {date}",
+    "When a permission was given; {date} is the day (UTC).",
+  ],
+  untilLine: [
+    "Until text",
+    "until {date}",
+    "When a permission stops applying; {date} is the day (UTC).",
+  ],
   workspaceScope: [
     "Workspace scope text",
     "this workspace",

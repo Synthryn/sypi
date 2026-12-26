@@ -39,12 +39,18 @@ function matched(script: string): string[] {
     },
   };
   setCommandSafety({ splitAnd: true });
-  const claim = rememberedGrant(consent as never, {} as never, { profileId: "p" }, bin, {
-    executable: "/bin/sh",
-    argv: ["-c", script],
-    cwd: bin,
-    environment: { PATH: bin },
-  });
+  const claim = rememberedGrant(
+    consent as never,
+    { grants: [] } as never,
+    { profileId: "p" },
+    bin,
+    {
+      executable: "/bin/sh",
+      argv: ["-c", script],
+      cwd: bin,
+      environment: { PATH: bin },
+    },
+  );
   return claim === undefined ? [] : asked;
 }
 
