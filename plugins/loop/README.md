@@ -59,7 +59,7 @@ Settings **Token budget** (default 2,000,000; 0: none) and **Cost budget in US d
 ## Ratchet (agent tool, off by default)
 
 A `ratchet` tool for measured improvement: the agent edits in its own turns, and the tool decides whether each edit
-stays. Turn on **Offer the ratchet tool** in the settings (applies when the package starts) and set **Ratchet metric
+stays. Every `ratchet` call asks, since it runs the metric command and can restore files. Turn on **Offer the ratchet tool** in the settings (applies when the package starts) and set **Ratchet metric
 command**; only you name the command, the agent never can, and it runs in the workspace without a shell.
 
 Kickoff guidance for a prompt: _"Call `ratchet` with `start` to take the baseline. Make one focused change, call

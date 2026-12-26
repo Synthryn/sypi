@@ -17,16 +17,17 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 
 ## Tools
 
-| Tool                                    | What it does                                                                                       | Asks             |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------- |
-| `http.get`                              | `GET` a URL; the response card                                                                     | no               |
-| `http.request`                          | Any of GET, POST, PUT, PATCH, DELETE with `headers`, `body` or `json` (JSON text)                  | every call       |
-| `http.run`                              | Run a saved request (collection, environment, `vars` overrides); notes what changed since last run | every call       |
-| `http.saved.list`                       | A collection's requests, how each last ended, and its environments                                 | no               |
-| `http.saved.save` / `http.saved.delete` | Keep or drop a saved request                                                                       | once per session |
-| `http.env.set`                          | Set or remove a variable, activate or delete an environment                                        | once per session |
-| `http.import`                           | Requests from a `.http`/`.rest` file in the workspace, pasted `.http` text or a `curl` command     | once per session |
-| `http.history`                          | Earlier runs of a request and a diff of the response between two of them                           | no               |
+| Tool                | What it does                                                                                       | Asks             |
+| ------------------- | -------------------------------------------------------------------------------------------------- | ---------------- |
+| `http.get`          | `GET` a URL; the response card                                                                     | no               |
+| `http.request`      | Any of GET, POST, PUT, PATCH, DELETE with `headers`, `body` or `json` (JSON text)                  | every call       |
+| `http.run`          | Run a saved request (collection, environment, `vars` overrides); notes what changed since last run | every call       |
+| `http.saved.list`   | A collection's requests, how each last ended, and its environments                                 | no               |
+| `http.saved.save`   | Keep a saved request                                                                               | once per session |
+| `http.saved.delete` | Drop a saved request                                                                               | every call       |
+| `http.env.set`      | Set or remove a variable, activate or delete an environment                                        | once per session |
+| `http.import`       | Requests from a `.http`/`.rest` file in the workspace, pasted `.http` text or a `curl` command     | once per session |
+| `http.history`      | Earlier runs of a request and a diff of the response between two of them                           | no               |
 
 Headers are `"Name: value"` lines, variables `"name=value"` lines (a tool schema cannot hold free-form
 maps). `url`, header values and bodies may contain `{{name}}`, filled from the collection's active

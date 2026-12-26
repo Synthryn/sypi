@@ -64,7 +64,7 @@ so. The address and its password are never shown: tool output and notes have the
 
 ## Consent
 
-`migrations.status` and the panel only read (the status command may connect to the database). `migrations.apply` changes
+`migrations.status` asks on every call, because the status command runs the project's own code and connects to the database; the panel runs the same command for you. `migrations.apply` changes
 the database or the project, so the host asks for each call until you grant it for the session; `/migrate apply` reaches
 it the same way. Only one migration command runs at a time.
 

@@ -46,7 +46,7 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 
 ## Consent
 
-A launched program runs with your full OS access, and `debug.evaluate` runs code inside it, so `debug.launch`, `debug.attach`, `debug.evaluate` and `debug.terminate` ask on every call and the approval shows the program, process, expression or the kill. `debug.stack` and `debug.variables` only read. Sessions end with the runtime: the adapter and the program are stopped when the plugin exits or the runtime closes.
+A launched program runs with your full OS access, and `debug.evaluate` runs code inside it, so `debug.launch`, `debug.attach`, `debug.breakpoints` (conditions and log messages run inside the program), `debug.evaluate` and `debug.terminate` ask on every call and the approval shows the program, process, expression or the kill. `debug.stack` and `debug.variables` only read. Sessions end with the runtime: the adapter and the program are stopped when the plugin exits or the runtime closes.
 
 ## Flow
 
