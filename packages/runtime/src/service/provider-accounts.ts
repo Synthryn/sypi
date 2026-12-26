@@ -1,3 +1,4 @@
+import { accountModelReference, earlierBindings } from "./account-references.ts";
 import { adoptEnvTokens } from "./env-tokens.ts";
 import { isRecord, oneOf, parseJsonObject } from "../../../protocol/src/value-guards.ts";
 import { readSubscriptionUsage } from "../providers/_shared/subscription-usage.ts";
@@ -14,7 +15,7 @@ import {
 import type { ModelReasoning } from "../../../protocol/src/model-controls.ts";
 import { catalogued, listHostModels } from "./provider-model-catalogue.ts";
 import { ProviderProbeError, probeJson } from "../providers/_shared/probe.ts";
-import { ProxyConnectError, unreachedReason } from "../network-proxy.ts";
+import { transportFailure } from "./provider-transport-failure.ts";
 import { anthropicUsageRequest, parseAnthropicUsage } from "../providers/anthropic/usage.ts";
 import { anthropicModelsRequest, parseAnthropicModels } from "../providers/anthropic/models.ts";
 import { codexUsageRequest, parseCodexUsage } from "../providers/openai/usage.ts";
@@ -24,7 +25,7 @@ import { planUsage } from "./plan-usage.ts";
 import { protectResponse } from "./protect-response.ts";
 import { OpenRouterListings, openrouterModelsRequest } from "../providers/openrouter/models.ts";
 import { openrouterOptionsJson } from "../providers/openrouter/routing.ts";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { museCodeRequest, museCodeResponse } from "../providers/muse-code/index.ts";
@@ -85,7 +86,6 @@ import {
 import {
   CredentialStore,
   type CredentialBinding,
-  type CredentialIdentity,
   type CredentialRecord,
   bearerToken,
   secretValues,
@@ -647,7 +647,15 @@ export class ProviderAccounts {
   }
   /** An account that cannot be built is left out, so it never stops the others (or the start). */
   providers(): PrivateRuntimeProvider[] {
-    return this.auth.store.records().flatMap((record) => {
+    const records = this.auth.store.records();
+    const earlier = earlierBindings(records, this.auth.store.identities()).flatMap((binding) => {
+      try {
+        return [this.provider(binding)];
+      } catch {
+        return []; // the account's current binding reports why it cannot be built
+      }
+    });
+    const current = records.flatMap((record) => {
       try {
         return [this.provider(record)];
       } catch (error) {
@@ -662,6 +670,7 @@ export class ProviderAccounts {
         return [];
       }
     });
+    return [...current, ...earlier];
   }
   references(): { credentialReference: string; modelReference: string }[] {
     return this.auth.store.identities().map((identity) => ({
@@ -959,31 +968,6 @@ export class ProviderAccounts {
   }
 }
 
-/**
- * Names why a send failed from error names and codes only, never their text, which may carry
- * request details. The first code in the cause chain is kept: the retry layer tells a reset by it,
- * and a connection that was never made marks a request the provider never saw.
- */
-function transportFailure(error: unknown, provider: string): Error {
-  let code: string | undefined;
-  let proxy: ProxyConnectError | undefined;
-  for (let cause = error; cause instanceof Error; cause = cause.cause) {
-    const own = (cause as { code?: unknown }).code;
-    if (code === undefined && typeof own === "string" && /^\w{1,64}$/u.test(own)) code = own;
-    proxy ??= cause instanceof ProxyConnectError ? cause : undefined;
-  }
-  const name = error instanceof Error && /^\w{1,64}$/u.test(error.name) ? error.name : "";
-  const why = [name, code].filter(Boolean).join(" ");
-  const via = proxy === undefined ? "" : ` through proxy ${proxy.host}`;
-  const unreached = unreachedReason(code) ?? (proxy && `${code ?? "proxy"} not reachable`);
-  const failure = new Error(
-    unreached === undefined
-      ? `Provider transport failed${why === "" ? "" : ` (${why})`}`
-      : `Could not reach ${provider}${via}: ${unreached}`,
-  );
-  return code === undefined ? failure : Object.assign(failure, { code });
-}
-
 function requireModels(
   json: unknown,
   parse: (value: unknown) => ProviderModelInfo[] | undefined,
@@ -991,8 +975,4 @@ function requireModels(
   const models = parse(json);
   if (!models) throw new ProviderProbeError("malformed");
   return models;
-}
-
-function accountModelReference(identity: CredentialIdentity): string {
-  return `${identity.id}:${createHash("sha256").update(JSON.stringify(identity.binding)).digest("hex").slice(0, 24)}`;
 }
