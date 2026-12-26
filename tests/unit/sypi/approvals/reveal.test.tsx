@@ -90,7 +90,7 @@ describe("the card of a file with a crafted name", () => {
     ["120 spaces before the real end", `notes.txt${" ".repeat(120)}.hook.sh`, "120 spaces"],
   ])("writes out %s", (_name, path, hidden) => {
     const detail = describeApproval({
-      operation: "write",
+      operation: "replace",
       path,
       resourcePath: path,
       replacement: "x",
