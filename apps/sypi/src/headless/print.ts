@@ -1,7 +1,9 @@
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import type { SessionUsage } from "../runtime/control.ts";
 import type { ClientStore } from "../state/client-store.ts";
-import type { HeadlessOptions } from "./args.ts";
+import type { SubagentView } from "../runtime/subagents.ts";
+import { allows, type HeadlessOptions } from "./args.ts";
+import { codeOfError, exitStatusOf, type FailureCode } from "./failure-code.ts";
 import { prepareSession } from "./session.ts";
 import { createGuard, spendOf } from "./limits.ts";
 import { checkAnswer } from "./output-schema.ts";
@@ -16,6 +18,11 @@ export interface Output {
 
 type Approval = Extract<HeadlessEvent, { type: "approval_request" }>;
 
+/** A plugin tool's approval name has a space, so the hint quotes it for the shell. */
+const quoted = (tool: string): string => (tool.includes(" ") ? JSON.stringify(tool) : tool);
+
+type Outcome = { ok: boolean; error?: string; code?: FailureCode };
+
 /** The one-line reason a run stops at an approval it may not answer. */
 function approvalRefusal(approval: Approval): string {
   const first = approval.arguments.split("\n", 1)[0] ?? "";
@@ -23,14 +30,15 @@ function approvalRefusal(approval: Approval): string {
   const clipped =
     first.length > 80 && approval.tool !== "command" ? `${first.slice(0, 77)}...` : first;
   const detail = first === "" ? "" : ` (${clipped})`;
+  const allow = `--allow ${quoted(approval.tool)}`;
   if (approval.critical !== undefined)
     return (
       `critical command refused${detail}: it ${approval.critical}; a critical command always goes ` +
-      `to a person, so a headless run refuses it, --allow ${approval.tool} included`
+      `to a person, so a headless run refuses it, ${allow} included`
     );
   return (
     `approval needed for tool "${approval.tool}"${detail}; headless runs never approve for you: ` +
-    `give it permission in the profile, or allow it once with --allow ${approval.tool}`
+    `give it permission in the profile, or allow it once with ${allow}`
   );
 }
 
@@ -75,23 +83,23 @@ export async function runPrint(
   const tools = new Map<string, { id: string; name: string; status: string; refused?: true }>();
   /** The first call that never ran: a run that was refused something did not do what was asked. */
   let refusal: string | undefined;
-  let settle!: (outcome: { ok: boolean; error?: string }) => void;
-  const settled = new Promise<{ ok: boolean; error?: string }>((done) => {
+  let settle!: (outcome: Outcome) => void;
+  const settled = new Promise<Outcome>((done) => {
     settle = done;
   });
   let stopped = false;
   const guard = createGuard(options, {
     cost: async () => spendOf(await control.usage?.()),
     stop: () => control.stop(),
-    breached: (_limit, message) => {
+    breached: (limit, message) => {
       stopped = true;
-      settle({ ok: false, error: message });
+      settle({ ok: false, error: message, code: limit === "max-time" ? "max_time" : "max_cost" });
     },
     warn: (message) => out.stderr(`sypi: warning: ${message}\n`),
   });
   let thinking = false; // the last thing written to stderr was reasoning without its newline
   let waiting = false; // --wait-async: the first end of a run started the wait for background work
-  let result: { ok: boolean; error?: string } = { ok: true };
+  let result: Outcome = { ok: true };
   /** An approval the runtime would not take: deny it so the run is not left waiting on it, then stop. */
   const abort = async (approvalId: string, error: string): Promise<void> => {
     stopped = true;
@@ -106,6 +114,10 @@ export async function runPrint(
   const watch = watchRun(
     client,
     (event) => {
+      if (options.stream && event.type !== "done") {
+        if (event.type !== "thinking" || options.printThoughts)
+          out.stdout(`${JSON.stringify(event)}\n`);
+      }
       if (event.type === "thinking") {
         if (options.printThoughts) {
           out.stderr(event.text);
@@ -132,7 +144,7 @@ export async function runPrint(
         if (event.refused === true)
           refusal ??= `tool call refused: ${event.name}: ${event.output.split("\n", 1)[0] ?? ""}`;
       } else if (event.type === "approval_request") {
-        if (options.allow.includes(event.tool) && event.critical === undefined) {
+        if (allows(options.allow, event.tool) && event.critical === undefined) {
           void control
             .approve(event.approvalId, "once")
             .then((approved) =>
@@ -150,7 +162,7 @@ export async function runPrint(
           void control
             .approve(event.approvalId, "deny")
             .then(() => control.stop())
-            .finally(() => settle({ ok: false, error: reason }));
+            .finally(() => settle({ ok: false, error: reason, code: "approval" }));
         }
       } else if (event.type === "ask_request") {
         if (event.origin !== undefined) {
@@ -166,6 +178,7 @@ export async function runPrint(
               settle({
                 ok: false,
                 error: "the model asked a question, which a headless run cannot answer",
+                code: "approval",
               }),
             );
         }
@@ -188,6 +201,7 @@ export async function runPrint(
                 : {
                     ok: false,
                     error: `background work was still going after --max-time ${options.maxTime}s`,
+                    code: "max_time",
                   },
             ),
           );
@@ -196,12 +210,13 @@ export async function runPrint(
     },
     session.readback,
     options.waitAsync,
+    options.continue !== undefined,
   );
   const refuseMcp = async (consent: McpPrompt, error: string): Promise<void> => {
     stopped = true;
     await decideMcp(control, consent, false);
     await control.stop();
-    settle({ ok: false, error });
+    settle({ ok: false, error, code: "approval" });
   };
   const approveMcp = async (consent: McpPrompt): Promise<void> => {
     const decided = await decideMcp(control, consent, true);
@@ -212,7 +227,7 @@ export async function runPrint(
     control,
     (runId) => watch.owns(runId),
     (consent) => {
-      if (options.allow.includes(consent.tool)) void approveMcp(consent);
+      if (allows(options.allow, consent.tool)) void approveMcp(consent);
       else if (!stopped) void refuseMcp(consent, mcpRefusal(consent));
     },
   );
@@ -233,21 +248,30 @@ export async function runPrint(
       }),
     );
   });
+  const earlier = new Set(session.subagents.agents.get().map((agent) => agent.id));
   await guard.begin();
   const sent = await control.send(prompt).catch((error: unknown) => {
     // A run stopped by a limit can end its own request with a failure.
     if (guard.breach() === undefined) throw error;
     return { ok: false as const, reason: guard.breach() ?? "" };
   });
+  if (sent.ok) watch.claim(sent.submissionId);
   if (!sent.ok) settle({ ok: false, error: guard.breach() ?? sent.reason });
   const settledOutcome = await settled;
-  let outcome =
-    settledOutcome.ok && refusal !== undefined ? { ok: false, error: refusal } : settledOutcome;
+  const children = session.subagents.agents.get().filter((agent) => !earlier.has(agent.id));
+  const failed = children.find((agent) => agent.state === "failed");
+  let outcome: Outcome =
+    settledOutcome.ok && refusal !== undefined
+      ? { ok: false, error: refusal, code: "refused" }
+      : settledOutcome.ok && failed !== undefined
+        ? { ok: false, error: `a subagent failed: ${failed.name}` }
+        : settledOutcome;
   const mismatch =
     outcome.ok && options.outputSchema !== undefined ? checkAnswer(options.outputSchema, text) : [];
   if (mismatch.length > 0) {
     const reason = `the final answer does not match the output schema: ${mismatch.join("; ")}`;
-    if (options.outputSchema?.strict === true) outcome = { ok: false, error: reason };
+    if (options.outputSchema?.strict === true)
+      outcome = { ok: false, error: reason, code: "schema" };
     else out.stderr(`sypi: warning: ${reason}\n`);
   }
   await guard.end();
@@ -259,19 +283,49 @@ export async function runPrint(
   return finish(out, options, {
     ...outcome,
     text,
-    usage: usageOf(await control.usage?.().catch(() => undefined)),
+    usage: {
+      ...usageOf(await control.usage?.().catch(() => undefined)),
+      ...childUsageOf(children),
+    },
     model: prepared.model ?? null,
     sessionId: prepared.sessionId,
     toolCalls: [...tools.values()],
   });
 }
 
+/** What the run's subagents used, beside the session's own totals; absent when it started none. */
+function childUsageOf(children: readonly SubagentView[]) {
+  const spent = children.flatMap((agent) => (agent.usage === undefined ? [] : [agent.usage]));
+  if (spent.length === 0) return {};
+  const total = (read: (usage: (typeof spent)[number]) => number): number =>
+    spent.reduce((sum, usage) => sum + read(usage), 0);
+  return {
+    subagents: {
+      inputTokens: total((usage) => usage.inputTokens),
+      outputTokens: total((usage) => usage.outputTokens),
+      costUsd: total((usage) => usage.costMicroUsd ?? 0) / 1_000_000,
+    },
+  };
+}
+
 function finish(
   out: Output,
   options: HeadlessOptions,
-  result: { ok: boolean; error?: string } & Record<string, unknown>,
+  result: Outcome & Record<string, unknown>,
 ): number {
-  if (options.json) out.stdout(`${JSON.stringify({ ...result, error: result.error ?? null })}\n`);
+  const code =
+    result.ok || result.error === undefined
+      ? undefined
+      : (result.code ?? codeOfError(result.error));
+  if (options.json) {
+    const json = {
+      ...(options.stream ? { type: "result" } : {}),
+      ...result,
+      error: result.error ?? null,
+      code: code ?? null,
+    };
+    out.stdout(`${JSON.stringify(json)}\n`);
+  }
   if (result.error !== undefined) out.stderr(`sypi: ${result.error}\n`, options.color);
-  return result.ok ? 0 : 1;
+  return result.ok ? 0 : exitStatusOf(code);
 }

@@ -245,6 +245,18 @@ export const FLAGS: readonly FlagSpec[] = [
     summary: "Allow this tool's approvals once in a headless run.",
   },
   {
+    flag: "--stream",
+    section: "session",
+    headless: true,
+    summary: "With --print: write each event as a JSON line, then the result.",
+  },
+  {
+    flag: "--fail-on-error",
+    section: "session",
+    headless: true,
+    summary: "With --mode ndjson: exit 1 when the last run failed.",
+  },
+  {
     flag: "--private",
     default: "off",
     section: "privacy",

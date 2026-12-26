@@ -1,7 +1,7 @@
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import type { ApprovalChoice } from "../runtime/control.ts";
 import type { ClientStore } from "../state/client-store.ts";
-import type { HeadlessOptions } from "./args.ts";
+import { allows, type HeadlessOptions } from "./args.ts";
 import { createHostTools, type HostToolsGate } from "./host-tools.ts";
 import { createGuard, spendOf } from "./limits.ts";
 import { createMcpConsent } from "./mcp-consent.ts";
@@ -60,6 +60,7 @@ export async function runNdjson(
   const offered = new Set<string>(); // approvals this run raised: the only ones it may answer
   let closed = false; // input ended: nobody is left to answer
   let approvalFailed = false;
+  let lastFailed = false;
   let watch: ReturnType<typeof watchRun> | undefined;
 
   const runsGoing = (): boolean => {
@@ -102,6 +103,7 @@ export async function runNdjson(
     const { runs, ...frame } = event;
     send({ ...frame, sessionId });
     if (!active) return; // a run a finished job started, not one of the caller's
+    lastFailed = !event.ok;
     // Messages queued behind the run follow it, unless it failed (the runtime holds them then)
     // or the caller aborted it to go on with them.
     outstanding -= runs;
@@ -124,7 +126,7 @@ export async function runNdjson(
         // A critical command always goes to a person: the caller answers it, --allow or not.
         if (
           event.type === "approval_request" &&
-          options.allow.includes(event.tool) &&
+          allows(options.allow, event.tool) &&
           event.critical === undefined
         ) {
           approveUpFront(event.approvalId);
@@ -138,12 +140,13 @@ export async function runNdjson(
       },
       session.readback,
       true,
+      options.continue !== undefined,
     );
   };
 
   const hostTools = createHostTools(control, session.hostToolsEnabled === true, send);
   const mcp = createMcpConsent(control, (runId) => watch?.owns(runId) === true, {
-    allowed: (tool) => options.allow.includes(tool),
+    allowed: (tool) => allows(options.allow, tool),
     send,
     closed: () => closed,
     failed: (message) => {
@@ -205,7 +208,8 @@ export async function runNdjson(
     }
     outstanding += 1;
     const sent = await control.send(text);
-    if (!sent.ok) {
+    if (sent.ok) watch?.claim(sent.submissionId);
+    else {
       outstanding -= 1;
       if (outstanding <= 0) {
         outstanding = 0;
@@ -328,5 +332,5 @@ export async function runNdjson(
   watch?.stop();
   mcp.stop();
   stopPush();
-  return approvalFailed ? 1 : 0;
+  return approvalFailed || (options.failOnError && lastFailed) ? 1 : 0;
 }

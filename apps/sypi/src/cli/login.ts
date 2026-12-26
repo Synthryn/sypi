@@ -254,6 +254,17 @@ export async function logout(args: readonly string[], io: Io = processIo()): Pro
           return 1;
         }
         let targets = accounts;
+        const only = accounts.length === 1 && named === undefined ? accounts[0] : undefined;
+        if (only !== undefined) {
+          if (!io.interactive) {
+            io.err(`sypi: name the provider to sign out of: sypi --logout ${only.provider.id}\n`);
+            return 1;
+          }
+          const answer = await io.ask(
+            `Sign out of ${only.provider.label} (${only.account.accountId})? [y/N] `,
+          );
+          if (!/^y(es)?$/iu.test(answer.trim())) return 1;
+        }
         if (accounts.length > 1 && label === undefined) {
           accounts.forEach(({ provider, account }, i) =>
             io.out(`${i + 1}. ${provider.label}: ${account.accountId}\n`),

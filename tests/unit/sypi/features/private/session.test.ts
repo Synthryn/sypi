@@ -37,7 +37,7 @@ async function run(isPrivate: boolean) {
     await journal.admit({ scope: scopeOf("older"), payload: { text: "saved before" } });
     await control.newSession?.();
     await journal.admit({ scope: scopeOf("started"), payload: { text: "typed in this run" } });
-    const message = await privates.erase(control);
+    const message = (await privates.erase(control))?.message;
     return {
       message,
       older: await journal.readSubmission(scopeOf("older")),
@@ -87,6 +87,9 @@ it("erases sessions started, forked and handed off after the runtime attached", 
   await control.newSession?.();
   await control.fork?.fork({} as never);
   await control.handoff?.start({} as never);
-  expect(await privates.erase(control)).toContain("nothing from it was recorded");
+  expect(await privates.erase(control)).toEqual({
+    kept: false,
+    message: "private session erased: nothing from it was recorded",
+  });
   expect(removed).toEqual(["new", "forked", "handed-off"]);
 });

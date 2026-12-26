@@ -1,3 +1,5 @@
+import { overrideWarnings, resolveOverrides } from "../cli/overrides.ts";
+import { privateSessions } from "../features/private/session.ts";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -9,16 +11,17 @@ import { confirmSettingsReadable } from "../cli/shared-io.ts";
 import { existingDirectories } from "../features/session-commands/directory.ts";
 import { confirmFoldersTrusted } from "../config/trust.ts";
 import { formatProblem, Settings } from "../config/settings.ts";
-import { beginEarlyLaunch } from "../runtime/attach.ts";
+import { beginEarlyLaunch, runtimeAlive } from "../runtime/attach.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { connectRuntimeFor, stateDirectoryFor } from "../runtime/open.ts";
 import { runtimePolicy } from "../runtime/policy.ts";
 import { runtimeArguments, type Arguments } from "../runtime/launch-args.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
-import { parseHeadless, type HeadlessOptions } from "./args.ts";
+import { parseHeadless, unknownAllowed, type HeadlessOptions } from "./args.ts";
 import type { HostToolsGate } from "./host-tools.ts";
 import { runNdjson } from "./ndjson.ts";
 import { runPrint } from "./print.ts";
+import { quiesce } from "./watch.ts";
 import { writeStdout, writeStderr } from "../terminal-text.ts";
 
 /** What the process offers a headless run; tests pass their own. */
@@ -26,6 +29,8 @@ export interface HeadlessIo {
   readonly stdin: NodeJS.ReadableStream & { readonly isTTY?: boolean };
   readonly stdout: (text: string) => void;
   readonly stderr: (text: string) => void;
+  /** Told how to stop the run, once there is one to stop. */
+  readonly opened?: (stop: () => Promise<unknown>) => void;
 }
 
 async function readAll(stream: NodeJS.ReadableStream): Promise<string> {
@@ -44,7 +49,8 @@ export function resolveWorkspace(args: Arguments, env: NodeJS.ProcessEnv): strin
 export async function openRuntime(
   options: Pick<HeadlessOptions, "runtime"> &
     Partial<Pick<HeadlessOptions, "addDirs" | "launchDirectory">> & {
-      readonly basePrompt?: string | undefined;
+      /** Checked values of this run's `--set` and the like. */
+      readonly settings?: ReadonlyMap<string, unknown>;
     },
   env: NodeJS.ProcessEnv,
   client: ClientStore,
@@ -55,23 +61,25 @@ export async function openRuntime(
     throw new Error(`cannot read config ${args.config}: no such file`);
   }
   const home = sypiHome(env);
-  const settings = new Settings({
-    registry: SETTINGS,
-    home,
-    workspace,
-    ...(args.config === undefined ? {} : { globalFile: resolve(args.config) }),
-    ...(options.basePrompt === undefined
-      ? {}
-      : { overrides: new Map([["context.basePrompt", options.basePrompt]]) }),
-  });
-  settings.useProfile(settings.get(profilesActive) || undefined);
+  const load = (overrides?: ReadonlyMap<string, unknown>): Settings => {
+    const loaded = new Settings({
+      registry: SETTINGS,
+      home,
+      workspace,
+      ...(args.config === undefined ? {} : { globalFile: resolve(args.config) }),
+      ...(overrides === undefined ? {} : { overrides }),
+    });
+    loaded.useProfile(loaded.get(profilesActive) || undefined);
+    return loaded;
+  };
+  const settings = load(options.settings);
   // An unreadable file is named by the error that stops the run.
   for (const problem of settings.problems.filter((entry) => entry.unreadable !== true))
     process.stderr.write(`sypi: ${formatProblem(problem)}\n`);
   // Nobody can be asked here, so an unreadable file stops the run.
   await confirmSettingsReadable(settings, { interactive: false, ask: async () => "" });
   const config = configFrom(settings, home);
-  const { runtime, extensions, handoff, projectConfig } = config;
+  const { runtime, extensions, handoff, privacy, projectConfig } = config;
   // Nobody can be asked here, so an untrusted folder stops the run before the runtime starts.
   const from = options.launchDirectory ?? workspace;
   await confirmFoldersTrusted(projectConfig.requireTrust, home, [
@@ -81,6 +89,17 @@ export async function openRuntime(
   const hostToolsEnabled = settings.get(headlessHostTools);
   settings.close();
   const state = stateDirectoryFor(args);
+  // What a runtime reads only when it starts would be silently ignored by one that already runs.
+  if (options.settings !== undefined && options.settings.size > 0 && runtimeAlive(state)) {
+    const plain = load();
+    const saved = configFrom(plain, home);
+    plain.close();
+    if (JSON.stringify(saved.runtime.access) !== JSON.stringify(runtime.access)) {
+      throw new Error(
+        "a runtime is already running, and these settings apply only when one starts; stop it, or give a new --state-directory",
+      );
+    }
+  }
   // The runtime starts while the rest loads; the arguments match the TUI's so both share one.
   beginEarlyLaunch(
     state,
@@ -109,7 +128,15 @@ export async function openRuntime(
   const told = await session.setPolicy(runtimePolicy(config));
   if (!told.ok)
     process.stderr.write(`sypi: warning: the runtime refused your settings: ${told.reason}\n`);
-  return Object.assign(session, { hostToolsEnabled, handoff });
+  const opened = Object.assign(session, { hostToolsEnabled, handoff });
+  if (!privacy.private) return opened;
+  // A private run erases the sessions it started; one it only continued is kept.
+  const privates = privateSessions(() => true);
+  const { control } = session;
+  return Object.assign(opened, {
+    control: privates.track(control),
+    erasePrivate: () => privates.erase(control),
+  });
 }
 
 export async function runHeadless(
@@ -121,16 +148,35 @@ export async function runHeadless(
   lines?: AsyncIterable<string>,
 ): Promise<number> {
   let options: HeadlessOptions;
+  let overrides: ReadonlyMap<string, unknown>;
   try {
     options = parseHeadless(argv);
+    overrides = resolveOverrides(SETTINGS, options.overrides);
   } catch (error) {
     io.stderr(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
     return 2;
   }
+  for (const warning of overrideWarnings(overrides)) io.stderr(warning);
+  for (const warning of unknownAllowed(options.allow)) io.stderr(`sypi: warning: ${warning}\n`);
   let prompt = options.prompt;
   if (options.mode === "print") {
     // A terminal has nothing piped; reading it would wait for the person to type.
-    const piped = io.stdin.isTTY === true ? "" : await readAll(io.stdin);
+    let piped = "";
+    if (io.stdin.isTTY !== true) {
+      // A pipe nobody writes to or closes would hang without a word.
+      const notice =
+        prompt === ""
+          ? undefined
+          : setTimeout(
+              () => io.stderr("sypi: waiting for stdin to end (close it, or add </dev/null)\n"),
+              1000,
+            );
+      try {
+        piped = await readAll(io.stdin);
+      } finally {
+        clearTimeout(notice);
+      }
+    }
     prompt = [prompt, piped].filter((part) => part.trim() !== "").join("\n\n");
     if (prompt === "") {
       io.stderr(`sypi: no prompt: give it as words (sypi --print fix the test) or pipe it in\n`);
@@ -139,33 +185,86 @@ export async function runHeadless(
   }
   const client = createClientStore();
   let session: (RuntimeSession & HostToolsGate) | undefined;
+  let erase: (() => Promise<void>) | undefined;
   try {
-    session = await open(options, env, client);
+    session = await open({ ...options, settings: overrides }, env, client);
+    const { control, erasePrivate } = session;
+    if (erasePrivate !== undefined) {
+      let erased: Promise<void> | undefined;
+      erase = () =>
+        (erased ??= (async () => {
+          const result = await erasePrivate();
+          if (result?.kept === true) io.stderr(`sypi: ${result.message}\n`);
+        })());
+    }
+    io.opened?.(async () => {
+      await control.stop();
+      // The runtime will not leave a session while its run is still ending.
+      if (erase === undefined) return;
+      await quiesce(client, { timeoutMs: 1500 });
+      await erase();
+    });
     return options.mode === "print"
       ? await runPrint(session, client, options, prompt, io)
       : await runNdjson(
           session,
           client,
           options,
-          lines ?? createInterface({ input: io.stdin }),
+          // The iterator is made at once: a line read before it exists is lost.
+          lines ?? createInterface({ input: io.stdin })[Symbol.asyncIterator](),
           io.stdout,
         );
   } catch (error) {
     io.stderr(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
   } finally {
+    await erase?.();
     client.dispose();
     await session?.close();
   }
 }
 
-/** The process entry: runs, lets stdout drain, exits. */
+/** Nothing left to wait for and no result: the runtime went away mid-run. */
+function lost(): void {
+  writeStderr("sypi: the run was lost: the runtime stopped answering before it finished\n");
+  process.exit(1);
+}
+
+/**
+ * The process entry: runs, lets stdout drain, exits. A signal stops the run and then takes its
+ * default effect; a closed stdout stops the run and ends quietly.
+ */
 export async function main(argv: readonly string[]): Promise<void> {
+  let stop: (() => Promise<unknown>) | undefined;
+  let halting = false;
+  /** Stops the run in flight, then ends; a runtime that does not answer gets 2 s. */
+  const halt = (end: () => void): void => {
+    if (halting) return;
+    halting = true;
+    const cap = setTimeout(end, 2000);
+    void Promise.resolve(stop?.())
+      .catch(() => undefined)
+      .finally(() => {
+        clearTimeout(cap);
+        end();
+      });
+  };
+  // `once` has removed the handler when the signal is sent again, so the status is the signal's own.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+    process.once(signal, () => halt(() => process.kill(process.pid, signal)));
+  process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code !== "EPIPE") throw error;
+    halt(() => process.exit(0));
+  });
+  process.once("beforeExit", lost);
   const code = await runHeadless(argv, {
     stdin: process.stdin,
     stdout: writeStdout,
     stderr: writeStderr,
+    opened: (value) => void (stop = value),
   });
+  process.off("beforeExit", lost);
+  if (halting) return;
   await new Promise<void>((done) => process.stdout.write("", () => done()));
   process.exit(code);
 }

@@ -42,6 +42,22 @@ export interface LaunchArguments extends Arguments {
   readonly prompt: string | undefined;
 }
 
+/** The setting a flag overrides for one run; undefined for a flag that overrides none. */
+export function settingOverride(
+  spec: { readonly flag: string; readonly setting?: string },
+  value: string | boolean,
+  directory?: string,
+): { id: string; raw: string } | undefined {
+  if (spec.flag === "--set") {
+    const at = typeof value === "string" ? value.indexOf("=") : -1;
+    if (typeof value !== "string" || at < 1) throw new UsageError("--set takes key=value");
+    return { id: value.slice(0, at), raw: value.slice(at + 1) };
+  }
+  if (spec.flag === "--system-prompt")
+    return { id: "context.basePrompt", raw: basePromptOf(String(value), directory) };
+  return spec.setting === undefined ? undefined : { id: spec.setting, raw: String(value) };
+}
+
 /** `--system-prompt`'s value as `context.basePrompt` reads it: the file's path when one exists, else the text itself. */
 export function basePromptOf(value: string, directory: string = process.cwd()): string {
   const path = resolve(directory, value);
@@ -63,16 +79,11 @@ export function parseArguments(
     if (spec.headless === true) {
       throw new UsageError(`${spec.flag} belongs to a headless run: add --print or --mode`);
     }
-    if (spec.flag === "--set") {
-      const at = typeof value === "string" ? value.indexOf("=") : -1;
-      if (typeof value !== "string" || at < 1) throw new UsageError("--set takes key=value");
-      overrides.push({ id: value.slice(0, at), raw: value.slice(at + 1) });
-    } else if (spec.flag === "--plugin-dir") {
+    if (spec.flag === "--plugin-dir") {
       bundleFolders.push(resolve(String(value)));
-    } else if (spec.flag === "--system-prompt") {
-      overrides.push({ id: "context.basePrompt", raw: basePromptOf(String(value)) });
-    } else if (spec.setting !== undefined) {
-      overrides.push({ id: spec.setting, raw: String(value) });
+    } else {
+      const override = settingOverride(spec, value);
+      if (override !== undefined) overrides.push(override);
     }
   }
   // shortcut: replaces the saved folder list for this run, so --plugin-dir shows only these; merge when asked.

@@ -143,7 +143,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         : undefined;
     if (flying === undefined) return {};
     return flying.plugin === undefined
-      ? { tool: flying.kind, input: "{}" }
+      ? { tool: flying.kind, input: JSON.stringify(flying.arguments ?? {}) }
       : {
           tool: pluginToolLabel(flying.plugin.packageId, flying.plugin.contributionId),
           input: JSON.stringify(flying.arguments ?? {}),

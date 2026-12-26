@@ -1,3 +1,4 @@
+import type { Erased } from "../features/private/session.ts";
 import { randomUUID } from "node:crypto";
 import { hostToolsIdentity } from "../../../../packages/protocol/src/host-tools-contract.ts";
 import type { HandoffConfig } from "../config/domains/handoff.ts";
@@ -13,6 +14,8 @@ export interface HostToolsGate {
   readonly hostToolsEnabled?: boolean;
   /** The handoff wording and limits for the `handoff` command. */
   readonly handoff?: HandoffConfig;
+  /** Erases what a private run started; text says why something was kept. */
+  readonly erasePrivate?: () => Promise<Erased | undefined>;
 }
 
 const CLOSED = "the program that provided this tool closed its input";

@@ -71,7 +71,14 @@ export function watchRun(
   /** Re-reads the runtime; a call whose outcome the run's end beat to the client waits for it. */
   readback?: () => Promise<void>,
   continuous = false,
-): { readonly stop: () => void; readonly owns: (runId: string) => boolean } {
+  /** Another client can run in this session: only what `claim` named is ours to answer for. */
+  shared = false,
+): {
+  readonly stop: () => void;
+  readonly owns: (runId: string) => boolean;
+  /** Names a run this client submitted. */
+  readonly claim: (runId: string | undefined) => void;
+} {
   client.flush();
   const before = client.get().entities;
   const sessionId = client.get().activeSessionId;
@@ -89,6 +96,7 @@ export function watchRun(
   const announced = new Set([...Object.keys(before.approvals), ...Object.keys(before.asks)]);
   const knownRuns = new Set(Object.keys(before.runs));
   const ownRuns = new Set<string>();
+  const claimed = new Set<string>();
   let finished = false;
   let reading = false;
   let readBack = readback === undefined;
@@ -102,7 +110,11 @@ export function watchRun(
     const runs = Object.values(entities.runs).filter(
       (run) => !knownRuns.has(run.id) && run.sessionId === sessionId,
     );
-    for (const run of runs) ownRuns.add(run.id);
+    // A failed run of ours may be retried on a fallback model under a new submission.
+    const retrying = runs.some((run) => run.status === "failed" && claimed.has(run.id));
+    for (const run of runs) {
+      if (!shared || retrying || claimed.has(run.id)) ownRuns.add(run.id);
+    }
     const isRunning = runs.length === 0 || runs.some((run) => run.status === "running");
     const replies = session.messageIds.flatMap((messageId) => {
       const message = entities.messages[messageId];
@@ -123,6 +135,8 @@ export function watchRun(
     for (const message of replies) {
       // The same pairing `spentReply` makes: the turn's round row, whose text ends the spent reply.
       const turn = /^segment-(.+)-\d+$/u.exec(message.id)?.[1];
+      // A failed reply's text is SyPi's explanation, which `done` carries as the error.
+      if (message.failure !== undefined) continue;
       for (const blockId of message.blockIds) {
         const block = entities.blocks[blockId];
         if (block === undefined) continue;
@@ -196,7 +210,8 @@ export function watchRun(
       });
     }
     for (const ask of Object.values(entities.asks)) {
-      if (ask.status !== "pending" || announced.has(ask.id)) continue;
+      if (ask.sessionId !== sessionId || ask.status !== "pending" || announced.has(ask.id))
+        continue;
       announced.add(ask.id);
       emit({
         type: "ask_request",
@@ -269,11 +284,17 @@ export function watchRun(
   const stop = client.subscribe(look);
   return {
     stop,
+    claim: (runId) => {
+      if (runId === undefined) return;
+      claimed.add(runId);
+      look();
+    },
     /** Whether the run is one this session started since the watch began (read fresh, not from the last look). */
     owns: (runId) => {
       client.flush();
       const run = client.get().entities.runs[runId];
-      return run !== undefined && run.sessionId === sessionId && !knownRuns.has(runId);
+      const isNew = run !== undefined && run.sessionId === sessionId && !knownRuns.has(runId);
+      return isNew && (!shared || claimed.has(runId) || ownRuns.has(runId));
     },
   };
 }

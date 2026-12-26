@@ -366,7 +366,7 @@ async function main(): Promise<void> {
       receipt = await handle.waitUntilExit();
     }
     terminalReleased(); // an uncaught error throws here, which keeps the resume record
-    const kept = await privates.erase(control);
+    const kept = (await privates.erase(control))?.message;
     diagnostics.release();
     stopRebinding();
     stopPolicy();

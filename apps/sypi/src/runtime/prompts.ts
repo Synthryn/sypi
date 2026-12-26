@@ -86,7 +86,8 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
       if (peer.sessionDestination()?.status === "unavailable") {
         return {
           ok: false,
-          reason: "no model is selected for this session; choose one with /model",
+          reason:
+            "no model is selected for this session; choose one with /model, or --model for a headless run",
         };
       }
       // The bubble paints on the frame of the key press, not after the runtime's round trip; a
@@ -133,7 +134,7 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
           unsend();
           return { ok: false, reason: `the runtime did not admit the message (${String(status)})` };
         }
-        return { ok: true };
+        return { ok: true, submissionId: shown };
       } catch (error) {
         // The runtime may have taken it before the connection dropped.
         unanswered = { message: message(), id: shown };

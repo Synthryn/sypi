@@ -33,7 +33,8 @@ try {
 // Modes, `--help`, `--version` and a malformed command line end here, before anything of
 // the TUI loads; headless runs (`--print`, `--mode`) never load the TUI, React or SyTUI either.
 const argv = process.argv.slice(2);
-const code = await (await import("./cli/index.ts")).dispatch(argv);
+const terminal = [process.stdin, process.stdout].every((stream) => stream.isTTY);
+const code = await (await import("./cli/index.ts")).dispatch(argv, terminal);
 if (code !== undefined) process.exitCode = code;
 else if ((await import("./headless/args.ts")).isHeadless(argv)) {
   await (await import("./headless/index.ts")).main(argv);

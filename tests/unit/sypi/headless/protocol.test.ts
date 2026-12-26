@@ -5,7 +5,7 @@ import { io, ndjson, run, start } from "./harness.ts";
 import { eventually } from "../../../helpers/eventually.ts";
 
 describe("sypi --print limits", () => {
-  it("--max-time stops a run that has not finished and exits 1", async () => {
+  it("--max-time stops a run that has not finished and exits 5", async () => {
     const runtime = await start();
     const streams = io();
     // The test fires the limit once the model is asked: a short real one races the run's start-up.
@@ -16,7 +16,7 @@ describe("sypi --print limits", () => {
     timers.mockRestore();
     expect(limit).toBeDefined();
     limit?.[0]();
-    expect(await done).toBe(1);
+    expect(await done).toBe(5);
     expect(streams.err).toContain("--max-time 3600s");
   });
 
