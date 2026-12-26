@@ -94,7 +94,7 @@ the live config (so a changed setting redraws it), and registers commands with `
 Colours come from theme token classes and spacing, radius and icons from the active theme, never
 from literals.
 
-The client has two presentations, Full, Minimal and Zen (`ui.mode`). A default declared with
+The client has three presentations, Full, Minimal and Zen (`ui.mode`). A default declared with
 `slots.declare(id, render)` serves both; `slots.declare(id, render, "zen")` (or `"full"`)
 declares the one that presentation draws instead, and a contribution may carry the same `mode`.
 Switching the presentation remounts the client; stores and the conversation are kept.

@@ -3,6 +3,9 @@
 Every import, contract and limit is in the [plugin reference](plugin-reference.md). This page
 builds one plugin from nothing: a `/hello` command that draws a panel beside the session.
 
+To package settings or ready-made sets of plugins without writing code, see
+[plugin bundles](plugin-bundles.md).
+
 `definePlugin` is **experimental**: its shape may change in any release.
 
 ## Your first plugin

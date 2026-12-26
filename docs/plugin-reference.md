@@ -238,7 +238,8 @@ What differs in a thread:
   DNS or `zlib` work in one plugin can delay the others and the runtime.
 - **Relative paths** resolve against the runtime's folder, not the plugin's (above).
 - **Frames** are at most 65,536 bytes, nested at most 16 deep, at most 128 entries a collection.
-- **Views** have at most 128 nodes, nest at most 16 deep and hold at most 32 children a group.
+- **Views** have at most 128 nodes and at most 32 children a group. The 16-deep frame limit counts the
+  envelope too: at most five groups fit around text or a button, four around a table, choice or badges.
 - **Effects.** At most 128 admitted effects (256 KiB in all) are held at once, and they are freed
   when the call that admitted them ends. A panel update that replaces an earlier one still counts,
   so one long call cannot redraw more than 128 times.
@@ -289,7 +290,7 @@ A manifest (`plugin-manifest.json`) is a closed object: an unknown key refuses i
 | `settings`              | no       | The package's own settings, drawn as a form in Settings > Plugins and saved to its profile settings: `{id, kind, label, help?, default?}` with `kind` one of `text` (`maxLength`), `url`, `integer` (`min`, `max`), `boolean`, `choice` (`choices`); at most 32; an id that looks like a secret is refused (use `secretSettings`) |
 | `channels`              | no       | Messaging channels the package holds: `{id, label, hosts}` (at most 4; needs the `channel` capability and the text settings `<id>Senders`, `<id>Approvers`; [Channels](#channels-inbound-messages-and-remote-approvals))                                                                                                          |
 | `maxResponseBytes`      | no       | The package's default cap on a network GET body, 1024 to 49152 (default 16384); a destination's own cap wins                                                                                                                                                                                                                      |
-| `guidedSetup`           | no       | `"git-host"`, `"git-host-api"`, `"git-host-api-directory"` or `"work-tracker"`: the client's guided setup for that recipe writes into this package                                                                                                                                                                                |
+| `guidedSetup`           | no       | `"git-host"`, `"git-host-api"`, `"git-host-api-directory"`, `"http-api"` or `"work-tracker"`: the client's guided setup for that recipe writes into this package                                                                                                                                                                  |
 | `displayName`           | no       | How people read the package (at most 64 characters)                                                                                                                                                                                                                                                                               |
 | `toolTitles`            | no       | Tool contribution id to a human title (at most 64 characters)                                                                                                                                                                                                                                                                     |
 | `menus`                 | no       | Context menu items: `{id, target, label, command}` ([Reviewed contributions](#reviewed-contributions))                                                                                                                                                                                                                            |
@@ -340,7 +341,7 @@ unset or not an absolute path), for packages that read per-user files such as `~
 plugin process has no `HOME`, so without it the operating system's idea of the home would be used.
 A value grants nothing beyond the environment variable.
 
-A manifest may add `guidedSetup` (`"git-host"` or `"git-host-api"`): the client's guided setup for that
+A manifest may add `guidedSetup` (the field table above lists every value): the client's guided setup for that
 recipe (palette actions "Connect a Git host" and "Connect a Git API") writes its settings into
 whichever installed, enabled package declares it, so core names no package. Both recipes give the
 package settings `{baseUrl, repository?, read, writes}` over network destinations and store the token
@@ -349,8 +350,7 @@ under a credential reference. For `git-host` the API lives under `<baseUrl>/api/
 destinations also cover creating issues and posting pull request reviews. A package whose settings
 also accept a `writes` entry with `urlPrefix: true` declares `"git-host-api-directory"` instead: the
 same recipe, plus an offered (and disclosed) `POST` destination for the repository's API directory.
-A manifest may add `guidedSetup` (`"git-host"`, `"http-api"` or `"work-tracker"`): the client's guided setup for
-that recipe writes its settings into whichever installed, enabled package declares it, so core names
+For every `guidedSetup` recipe, the client's guided setup writes its settings into whichever installed, enabled package declares it, so core names
 no package. For `git-host` the package reads settings `{baseUrl, repository?, read, writes}` over
 network destinations. For `work-tracker` the settings are `{baseUrl, workspace, read, writes}`: a
 GET URL-prefix destination for the API, plus one POST and one PATCH destination at the workspace's
@@ -546,13 +546,13 @@ publishes the view its page shows runs its program as for any panel.
 
 ### Interface modes
 
-The client has a Full interface (header, sidebars, splits) and an opt-in Zen one (a single
-column: transcript, composer, one status line). An optional `ui.modes` lists where the package's UI
+The client has three modes (`ui.mode`): Full (header, sidebars, splits), Minimal, and the opt-in
+Zen (a single column: transcript, composer, one status line). An optional `ui.modes` lists where the package's UI
 is drawn: a non-empty, duplicate-free subset of `["full", "minimal", "zen"]`; it defaults to all three, and any
 other value refuses the manifest as `invalid-metadata`.
 
 Portable UI needs no author work: panels, running work, composer ghost text, status segments,
-menu items, rich renderers and pages that name a view are drawn by the host in both modes. In
+menu items, rich renderers and pages that name a view are drawn by the host in every mode. In
 Zen there are no sidebars, so docked panels sit in the dock above the composer and a package's
 page opens as a full-screen sheet.
 
@@ -563,14 +563,15 @@ the Full variant, or include `"zen"` once its client module also ships a Zen ren
 leaves `ui.modes` out, or claims `"zen"` without that variant. A Full-only package's contributions
 register for Full only; in Zen its slash command and palette entry stay listed and report that
 the package is unavailable in the Zen interface. A package may also register different
-contributions per mode. Turning the package on or off applies live in both modes.
+contributions per mode. Turning the package on or off applies live in every mode.
 
 ### Panel node kinds
 
 A portable view's `root` tree is made of nodes. Beside `text`, `group`, `input`, `choice` and
 `button`, these kinds draw read-only content in the host's own look. A view's
 `requiredInteractions` must list exactly the kinds its tree uses (at most 11 kinds; each node id is
-unique, at most 128 nodes, nesting at most 16, at most 32 children a group). A view that breaks
+unique, at most 128 nodes, at most 32 children a group; at most five groups
+around text or a button, four around a table, choice or badges). A view that breaks
 these limits (or any other frame contract) is refused alone: the publish fails with `not-authorized`
 and a message naming the offending node id and its path, the package keeps running with the view it
 had, and the extensions manager shows the reason on the package's card and as a toast
