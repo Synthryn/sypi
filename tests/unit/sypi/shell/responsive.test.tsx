@@ -106,7 +106,7 @@ describe("sidebars without room beside the conversation", () => {
     const lines = t.view.frame().split("\n");
     expect(lines[0]).not.toMatch(/^╭/u);
     const row = lines.find((line) => line.includes("Sessions")) ?? "";
-    expect([...row].filter((glyph) => glyph === "│")).toHaveLength(1);
+    expect(row.split("│")).toHaveLength(2);
   });
 
   it("opens a right panel that fits only when asked, and closes it again", async () => {
