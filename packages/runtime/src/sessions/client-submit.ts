@@ -265,26 +265,27 @@ export function createClientSubmitHandler(input: {
       return statusResponse(request.id, "reconciliation-required");
     }
 
+    const admitted = (sequence: string, state: string) =>
+      encodeRpcResponse(request.id, {
+        result: {
+          status: "admitted",
+          receipt: {
+            scope: {
+              identity: { ...scope.identity },
+              clientId: scope.clientId,
+              submissionId: scope.submissionId,
+            },
+            admissionSequence: sequence,
+            state,
+          },
+        },
+      });
     if (result.status === "admitted") {
       context.markSent?.();
-      return {
-        response: encodeRpcResponse(request.id, {
-          result: {
-            status: "admitted",
-            receipt: {
-              scope: {
-                identity: { ...scope.identity },
-                clientId: scope.clientId,
-                submissionId: scope.submissionId,
-              },
-              admissionSequence: result.admission.sequence,
-              state: result.admission.receipt.queue?.state ?? "running",
-            },
-          },
-        }),
-        admitted: result,
-      };
+      const { sequence, receipt } = result.admission;
+      return { response: admitted(sequence, receipt.queue?.state ?? "running"), admitted: result };
     }
+    if (result.status === "finished") return { response: admitted(result.sequence, result.state) };
     if (result.status === "reconciliation-required") {
       return statusResponse(request.id, "reconciliation-required");
     }

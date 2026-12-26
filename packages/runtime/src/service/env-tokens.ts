@@ -8,9 +8,9 @@ const ENV_TOKENS = [
 
 /**
  * A plan access token in the environment (for a host with no browser) becomes the `env` account of
- * that plan, replaced whenever the variable's value changes and left alone otherwise. The token has
- * no refresh token (the credential format needs one, so the token stands in) and is stored as valid
- * for a year; the provider's own refusal ends it.
+ * that plan. The token is held in memory only, never written. It has no refresh token (the
+ * credential format needs one, so the token stands in) and counts as valid for a year; the
+ * provider's own refusal ends it.
  */
 export function adoptEnvTokens(
   store: CredentialStore,
@@ -26,14 +26,17 @@ export function adoptEnvTokens(
     const token = env[name];
     if (!token) continue;
     const held = store
-      .records()
-      .find((r) => r.binding.provider === provider && r.binding.accountId === "env");
-    if (held?.secret.type === "oauth" && held.secret.accessToken === token) continue;
-    store.save(bind({ provider, accountId: "env", model, optionsJson: "" }), {
-      type: "oauth",
-      accessToken: token,
-      refreshToken: token,
-      expiresAt: Date.now() + 365 * 24 * 3600 * 1000,
-    });
+      .identities()
+      .findLast((r) => r.binding.provider === provider && r.binding.accountId === "env");
+    store.hold(
+      bind({ provider, accountId: "env", model: held?.binding.model ?? model, optionsJson: "" }),
+      {
+        type: "oauth",
+        accessToken: token,
+        refreshToken: token,
+        expiresAt: Date.now() + 365 * 24 * 3600 * 1000,
+      },
+      name,
+    );
   }
 }

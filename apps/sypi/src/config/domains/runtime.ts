@@ -102,8 +102,8 @@ export const allowCommands = sensitive(
     pattern: /^\/[^,]+(,\/[^,]+)*$/u,
     expect: "a comma-separated list of absolute executable paths",
     description:
-      "Programs the agent may ask to run in the workspace; how each use is approved is set by the command approval. Empty gives the agent no command tool; one that does not exist is skipped. Read when the runtime starts.",
-    ui: { tab: access.tab, group: access.group, label: "Programs the agent may ask to run" },
+      "Turns the agent's command tool on: empty gives it none, and a listed program that does not exist is skipped. This does not limit what runs: the agent may ask for any other program, and a shell such as /bin/sh runs whatever its script names. To refuse a command, add a deny pattern. Read when the runtime starts.",
+    ui: { tab: access.tab, group: access.group, label: "Command tool programs" },
     scopes: access.scopes,
     hot: access.hot,
   }),
@@ -120,7 +120,7 @@ export const commandApproval = sensitive(
       "approve-all": "Approve all",
     },
     description:
-      "Always ask: every command waits for you; Auto-approve: commands the runtime rates low risk run unasked; Approve all: no command asks, not even one that deletes or overwrites files; critical commands (deleting a system or home folder, wiping a disk, force-pushing, shutting down) always ask. Read when the runtime starts.",
+      "A command runs unasked only when you have saved a permission for it (Always allow); every other command waits for you, in all three modes. With a saved permission, Always ask and Approve all run it, and Auto-approve lets the runtime's reviewer check it first. Approve all also answers the permission requests of a provider's own agent without asking. Critical commands (deleting a system or home folder, wiping a disk, force-pushing, shutting down) always ask. Read when the runtime starts.",
     ui: { tab: access.tab, group: access.group, label: "Command approval" },
     scopes: [...access.scopes, "live"], // only a launch flag sets it live: it is read when the runtime starts
     hot: access.hot,

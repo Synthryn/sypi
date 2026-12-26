@@ -1,8 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runHeadless } from "../../../../apps/sypi/src/headless/index.ts";
 import { setCommandSafety } from "../../../../packages/runtime/src/sessions/command-policy.ts";
+import { setDeniedPaths } from "../../../../packages/runtime/src/tools/denied-paths.ts";
 import { asksToRun, caller, io, run, sse, start, toolCall } from "./harness.ts";
 import { eventually } from "../../../helpers/eventually.ts";
 
@@ -43,6 +44,33 @@ describe("sypi --print refusals", () => {
       expect(existsSync(join(runtime.workspace, "denied.txt"))).toBe(false);
     } finally {
       setCommandSafety({ deny: [] });
+    }
+  });
+
+  it.each([
+    { name: "a dotenv file nobody allowed", path: ".env", says: "may hold secrets" },
+    { name: "a path on the deny list", path: "secret/key.txt", says: "write:" },
+  ])("fails the run and says why when it writes $name", async ({ path, says }) => {
+    const runtime = await start({
+      files: true,
+      fetcher: (body) =>
+        Promise.resolve(
+          /"role":"tool"/u.test(body) ? sse({ content: "All done." }, "stop") : createFile(path),
+        ),
+    });
+    mkdirSync(join(runtime.workspace, "secret"));
+    setDeniedPaths(["secret"], runtime.workspace);
+    try {
+      const streams = io();
+      const rc = await run(runtime, ["--print", "go", "--json", "--allow", "create"], streams);
+      expect(rc).toBe(1);
+      expect(streams.err).toContain("tool call refused: write:");
+      expect(streams.err).toContain(says);
+      const result = JSON.parse(streams.out) as { toolCalls: Record<string, unknown>[] };
+      expect(result.toolCalls).toEqual([expect.objectContaining({ name: "write", refused: true })]);
+      expect(existsSync(join(runtime.workspace, path))).toBe(false);
+    } finally {
+      setDeniedPaths([], "/");
     }
   });
 

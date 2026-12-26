@@ -8,7 +8,7 @@ import { parseActivity, type ActivityBook } from "../home/activity.ts";
 import { fileStorage } from "../ledger/file-storage.ts";
 
 /**
- * The most recent session that ran in `workspace`, other than `except`. The catalogue is shared by
+ * The most recent session that ran in `workspace`, the one the runtime serves included. The catalogue is shared by
  * every workspace and does not say where a session ran, so the home dashboard's activity record
  * decides; a session it never saw is not offered.
  */
@@ -16,13 +16,9 @@ export function lastSessionIn(
   listed: readonly LibrarySession[],
   book: ActivityBook,
   workspace: string,
-  except: string | undefined,
 ): LibrarySession | undefined {
   return listed
-    .filter(
-      (session) =>
-        !session.archived && session.id !== except && book[session.id]?.workspace === workspace,
-    )
+    .filter((session) => !session.archived && book[session.id]?.workspace === workspace)
     .toSorted((a, b) => (BigInt(b.sequence) > BigInt(a.sequence) ? 1 : -1))[0];
 }
 
@@ -41,7 +37,7 @@ export async function resumeLastSession(
   if (!config.get().launch.resumeLast || library?.resume === undefined) return opened.sessionId;
   try {
     const book = parseActivity(fileStorage(join(where.home, "home-activity.json")).read());
-    const target = lastSessionIn(await library.list(), book, where.workspace, opened.sessionId);
+    const target = lastSessionIn(await library.list(), book, where.workspace);
     if (target === undefined) return opened.sessionId;
     const resumed = await library.resume(target);
     if (!resumed.ok) throw new Error(resumed.reason);
@@ -75,7 +71,6 @@ export async function resumeRequested(
             listed,
             parseActivity(fileStorage(join(where.home, "home-activity.json")).read()),
             where.workspace,
-            opened.sessionId,
           );
     if (target === undefined) {
       throw new Error(

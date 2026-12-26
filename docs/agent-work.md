@@ -267,7 +267,9 @@ budget, and the memory panel says what was added. It is not a hosted service.
 
 A message sent while the agent is working waits in the queue shown above the composer
 (`queue.*`). Esc stops the running task; Shift+Esc stops it and continues with the queue. A paused
-queue resumes with `/continue-queue`.
+queue resumes with `/continue-queue`. Quit SyPi with messages still queued and they
+wait until a window is opened again; a running turn goes on. Messages sent by a script
+(`--print`, `--mode ndjson`) do not wait.
 
 ## Forking a session
 

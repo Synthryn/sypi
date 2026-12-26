@@ -14,6 +14,8 @@ export interface CommandOwnerState {
   readonly limits: NormalizedLimits;
   readonly reviewBackends: CommandReviewBackends | undefined;
   readonly registry: string | undefined;
+  /** The session's redactor for what a command printed. */
+  readonly redact: ((text: string) => string) | undefined;
 }
 
 /** The state an executor runs under: an isolated child's own copy replaces the workspace root only. */

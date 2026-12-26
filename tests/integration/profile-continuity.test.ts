@@ -209,6 +209,19 @@ it("keeps old work on its recorded profile and admits the next selection while i
       text: "Answer b.",
       execution: { profileId: copyId },
     });
+    // The first turn has ended by now. Sent again, it gets its first answer and runs nothing.
+    const again = parseRpcEnvelope(
+      await submissionClient.sendFrame(
+        encodeRpcRequest("client.session.submit", "original-a-again", {
+          sequenceId: "original-a",
+          payload: { text: "Original question." },
+          selectionRevision: originalSelection,
+        }),
+      ),
+    );
+    const first = parseRpcEnvelope(await pending);
+    assert.ok(first.kind === "response" && "result" in first);
+    expect(again).toMatchObject({ kind: "response", result: first.result });
     expect(requests).toHaveLength(2);
     expect(requests[1]).toMatchObject({
       binding: "b",

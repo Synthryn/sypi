@@ -54,22 +54,36 @@ export function openEnvFileStore(stateDirectory: string, workspaceDirectory: str
 
 const TEMPLATE = /\.(?:example|sample|template|dist)$/iu;
 
-/** `.env`, `.env.<anything>` and `<anything>.env`, but not a template such as `.env.example`. */
+/** Files that usually hold a password, token or private key. */
+const SECRET_NAMES = new Set(
+  ".env .envrc .netrc .npmrc .pypirc .git-credentials .dockercfg kubeconfig id_rsa id_dsa id_ecdsa id_ed25519".split(
+    " ",
+  ),
+);
+const SECRET_EXTENSIONS = /\.(?:env|pem|key|p12|pfx)$/u;
+const SECRET_CONFIGS = /(?:^|\/)(?:\.docker\/config\.json|\.kube\/config)$/u;
+
+/** A dotenv, credential or key file, but not a template such as `.env.example`. */
 export function isEnvFile(path: string): boolean {
   const name = basename(path).toLowerCase();
   if (TEMPLATE.test(name)) return false;
-  return name === ".env" || name.startsWith(".env.") || name.endsWith(".env");
+  return (
+    SECRET_NAMES.has(name) ||
+    name.startsWith(".env.") ||
+    SECRET_EXTENSIONS.test(name) ||
+    SECRET_CONFIGS.test(path.toLowerCase().replaceAll("\\", "/"))
+  );
 }
 
 const NEEDS_APPROVAL =
-  "this is a dotenv file and needs the user's approval, which was not given; ask the user to allow it, or to set permissions.envFiles to allow";
+  "this file may hold secrets and needs the user's approval, which was not given; ask the user to allow it, or to set permissions.envFiles to allow";
 
 const REFUSALS = {
-  deny: "this is a dotenv file and permissions.envFiles is set to deny, so it cannot be read or changed",
+  deny: "this file may hold secrets and permissions.envFiles is set to deny, so it cannot be read or changed",
   never:
-    "this is a dotenv file and the user chose Never for dotenv files; ask them to set permissions.envFiles to allow to change that",
+    "this file may hold secrets and the user chose Never for secret files; ask them to set permissions.envFiles to allow to change that",
   unanswered: NEEDS_APPROVAL,
-  no: "the user refused this dotenv file; do not retry it unless they say so",
+  no: "the user refused this secret file; do not retry it unless they say so",
 } as const;
 
 const CHOICES = ["Yes", "No", "Always", "Never"] as const;
@@ -80,12 +94,12 @@ type Ask = (
 ) => Promise<PluginHostDialogValue | "cancelled">;
 
 export interface EnvFileGate {
-  /** A reason to refuse the dotenv file at `path` (shown to the model), or undefined to let it through. */
+  /** A reason to refuse the secret file at `path` (shown to the model), or undefined to let it through. */
   check(path: string, signal?: AbortSignal): Promise<string | undefined>;
 }
 
 /**
- * Decides whether the file tools may open a dotenv file. `permissions.envFiles` allow/deny decide
+ * Decides whether the file tools may open a secret file. `permissions.envFiles` allow/deny decide
  * outright; otherwise a remembered Always/Never decides, and only then is the person asked. Asks run
  * one at a time, so calls that overlap never stack cards and a remembered answer spares the rest.
  */
@@ -111,13 +125,13 @@ export function createEnvFileGate(
       {
         kind: "dialog.ask",
         dialog: "select",
-        title: "Open a dotenv file?",
+        title: "Open a secret file?",
         message: `The agent wants to open ${basename(path)}, which may hold secrets.`,
         options: [
           { label: "Yes", description: "This once" },
           { label: "No", description: "Refuse this call" },
-          { label: "Always", description: "Allow dotenv files from now on" },
-          { label: "Never", description: "Refuse dotenv files from now on" },
+          { label: "Always", description: "Allow secret files from now on" },
+          { label: "Never", description: "Refuse secret files from now on" },
         ],
       },
       signal,

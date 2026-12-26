@@ -369,6 +369,7 @@ export async function handleQueueRequest(
             return rpcError(call, -32004, "frozen contribution bindings are unavailable");
           }
           entry.releaseCustomization = preparedPlugins.release;
+          entry.forget = () => void owners.then(({ files }) => files.forget(scope));
           entry.run = () =>
             executeQueued(retained, admitted, connectionId, fanout, approvalSettings, [
               ...restoredMcp,

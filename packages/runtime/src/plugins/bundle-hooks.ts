@@ -1,6 +1,11 @@
 import { realpathSync } from "node:fs";
 import { runOwnedCommand } from "../commands/process-runner.ts";
-import { sandboxed, sandboxRefusal, type SandboxMode } from "../commands/sandbox.ts";
+import {
+  sandboxed,
+  sandboxedEnvironment,
+  sandboxRefusal,
+  type SandboxMode,
+} from "../commands/sandbox.ts";
 import type { BundleHook, BundleHookEvent } from "./bundle-dirs.ts";
 
 export interface BundleHookRun {
@@ -45,11 +50,14 @@ export async function runBundleHooks(
       executable,
       argv,
       cwd: where.workspace,
-      env: {
-        PATH: process.env["PATH"] ?? "/usr/bin:/bin",
-        HOME: process.env["HOME"] ?? "",
-        LANG: process.env["LANG"] ?? "C.UTF-8",
-      },
+      env: sandboxedEnvironment(
+        {
+          PATH: process.env["PATH"] ?? "/usr/bin:/bin",
+          HOME: process.env["HOME"] ?? "",
+          LANG: process.env["LANG"] ?? "C.UTF-8",
+        },
+        where.sandbox,
+      ),
       ...(where.signal === undefined ? {} : { signal: where.signal }),
       deadlineMs: hook.timeoutSeconds * 1000,
       maxStdoutBytes: 64 * 1024,

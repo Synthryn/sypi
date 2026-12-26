@@ -44,6 +44,13 @@ export const MAINTENANCE_FLAGS: readonly FlagSpec[] = [
     mode: MODES["gc"],
   },
   {
+    flag: "--doctor",
+    detail: "Without --fix nothing in the state folder is changed. Quit SyPi before --fix.",
+    section: "maintenance",
+    summary: "Check the stored sessions and report what is wrong.",
+    mode: MODES["doctor"],
+  },
+  {
     flag: "--credentials",
     detail:
       "prune lists keychain credentials whose SyPi home is gone; nothing is deleted without --apply. This home's credentials are always kept.",

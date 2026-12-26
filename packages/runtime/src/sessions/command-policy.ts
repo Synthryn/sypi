@@ -1,13 +1,16 @@
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { DENIED_PATH_REASON, isDeniedPath } from "../tools/denied-paths.ts";
 import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, delimiter, isAbsolute, relative, resolve, sep } from "node:path";
 import { matchedDenyPattern } from "../commands/command-deny.ts";
 import {
   commandPieces,
+  rulePieces,
   resolveProgram,
+  runPieces,
   shellScript,
   splitAndChain,
+  UNRECOGNISED_WRAPPER,
 } from "../commands/compound-command.ts";
 import type { CommandAction } from "../commands/command-approval.ts";
 import type { AuthoritySnapshot } from "../permissions/grants.ts";
@@ -150,6 +153,36 @@ function commandSplitAnd(): boolean {
 }
 
 /**
+ * The grants that may answer for `action`: a "positions" grant is left out when a path it widens goes
+ * through a symlink or does not resolve, so the file read is not the one the pattern names.
+ */
+function grantsStayingInFolder(
+  authority: AuthoritySnapshot,
+  { argv, cwd }: CommandAction,
+): ReadonlySet<string> {
+  const plain = (path: string): boolean => {
+    try {
+      return realpathSync(resolve(cwd, path)) === resolve(realpathSync(cwd), path);
+    } catch {
+      return false;
+    }
+  };
+  return new Set(
+    authority.grants
+      .filter(
+        ({ selector }) =>
+          selector.family !== "command" ||
+          selector.mode !== "positions" ||
+          selector.argv.every(
+            (arg, i) =>
+              arg.kind !== "workspace-path" || (i < argv.length && plain(argv[i] as string)),
+          ),
+      )
+      .map((grant) => grant.id),
+  );
+}
+
+/**
  * The remembered grant a command stands on: its own, or, for `sh -c 'a && b'`, a grant for every
  * piece (any other piece asks).
  */
@@ -163,13 +196,18 @@ export function rememberedGrant(
   const matchOf = (candidate: CommandAction): GrantClaim | undefined => {
     const selector = commandConsentSelectors(candidate, workspaceRoot)[0];
     if (!selector || selector.family !== "command" || selector.mode !== "exact") return undefined;
-    return consent.match(execution.profileId, authority, {
-      family: "command",
-      executable: selector.executable,
-      cwd: selector.cwd.path,
-      environmentDigest: selector.environmentDigest,
-      argv: candidate.argv,
-    });
+    return consent.match(
+      execution.profileId,
+      authority,
+      {
+        family: "command",
+        executable: selector.executable,
+        cwd: selector.cwd.path,
+        environmentDigest: selector.environmentDigest,
+        argv: candidate.argv,
+      },
+      grantsStayingInFolder(authority, candidate),
+    );
   };
   return matchOf(action) ?? chainedGrant(action, workspaceRoot, matchOf);
 }
@@ -187,6 +225,8 @@ function chainedGrant(
   const env = { ...passedCommandEnvironment(workspaceRoot), ...action.environment };
   if (pieces?.some(([name]) => name !== undefined && STATE_CHANGING.includes(name)))
     return undefined;
+  // The shell also searches relative and empty PATH entries, which lead into the agent's own folder.
+  if (env["PATH"]?.split(delimiter).some((entry) => !isAbsolute(entry))) return undefined;
   let first: GrantClaim | undefined;
   for (const [name, ...args] of pieces ?? []) {
     // Without the workspace root: the shell takes the first program on PATH, so that one is matched.
@@ -197,6 +237,46 @@ function chainedGrant(
     first ??= claim;
   }
   return first;
+}
+
+/** Programs that start the program named in their arguments; the gates cannot follow all their options. */
+const EXEC_WRAPPERS = new Set(
+  "stdbuf setsid taskset flock ionice chrt strace ltrace chroot unshare nsenter watch xargs parallel script runuser sg busybox toybox".split(
+    " ",
+  ),
+);
+const LOADER = /^ld(?:-linux[-\w.]*)?\.so(?:\.\d+)*$/u;
+/** `git -c` keys that cannot make git start a program. Any other key is treated as unreadable. */
+const HARMLESS_GIT_CONFIG =
+  /^(?:user\.(?:name|email)|color\.[\w.]+|core\.(?:quotepath|autocrlf|safecrlf|filemode|abbrev|precomposeunicode)|advice\.\w+|init\.defaultbranch|commit\.gpgsign|tag\.gpgsign|log\.showsignature|diff\.(?:renames|noprefix|mnemonicprefix)|pull\.(?:rebase|ff)|merge\.(?:ff|conflictstyle)|rebase\.autostash)(?:=|$)/iu;
+
+/** The privilege program a piece starts, if it starts one. */
+function elevation(piece: readonly string[]): string | undefined {
+  const head = piece[0] === UNRECOGNISED_WRAPPER ? piece[1] : piece[0];
+  const name = head === undefined ? undefined : basename(head).toLowerCase();
+  return name !== undefined && PRIVILEGE_ELEVATION_EXECUTABLES.has(name) ? name : undefined;
+}
+
+/** Whether what `piece` really runs cannot be told from its words. */
+function unreadable(piece: readonly string[]): boolean {
+  const [head, ...args] = piece;
+  if (head === undefined || head === UNRECOGNISED_WRAPPER || head === "[" || head === "[[")
+    return false;
+  // A program name the shell builds at run time (a variable, a substitution, a glob).
+  if (/[$`*?[]/u.test(head.replace(/^\$(?:HOME|\{HOME\})(?=\/)/u, ""))) return true;
+  const name = basename(head);
+  if (EXEC_WRAPPERS.has(name) || LOADER.test(name)) return true;
+  if (name === "find") return args.some((arg) => /^-(?:exec|execdir|ok|okdir)$/u.test(arg));
+  if (name !== "git") return false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] as string;
+    if (arg === "-c") {
+      if (!HARMLESS_GIT_CONFIG.test(args[++i] ?? "")) return true;
+    } else if (arg === "--config-env" || arg.startsWith("--config-env=")) return true;
+    else if (["-C", "--git-dir", "--work-tree", "--namespace", "--attr-source"].includes(arg)) i++;
+    else if (!arg.startsWith("-")) break;
+  }
+  return false;
 }
 
 /** What the safety rules say about one command and the commands a shell script inside it starts. */
@@ -214,9 +294,23 @@ export function commandSafety(action: {
 }): CommandSafety {
   const unsandboxed = sandboxRefusal();
   if (unsandboxed !== undefined) return { refusal: unsandboxed };
-  const pieces = commandPieces(action.executable, action.argv);
+  const read = commandPieces(action.executable, action.argv);
+  // A heredoc that only feeds a file or a message is text: it neither elevates nor hides a program.
+  const run = runPieces(action.executable, action.argv);
+  for (const piece of run) {
+    const elevated = elevation(piece);
+    if (elevated !== undefined)
+      return {
+        refusal: `The command runs ${elevated}, which asks for more privileges; commands here never do. Run it without ${elevated}, or ask the user to run that step themselves.`,
+      };
+  }
+  // An unreadable piece is listed a second time behind the marker, so a person is asked.
+  const hidden = run.filter(unreadable).map((piece) => [UNRECOGNISED_WRAPPER, ...piece]);
+  const pieces = hidden.length === 0 ? read : [...read, ...hidden];
   if (isDeniedPath(action.cwd)) return { refusal: `The working directory ${DENIED_PATH_REASON}.` };
-  const denied = matchedDenyPattern(pieces, commandSafetySettings.deny);
+  // The person's own rules may name the wrapper or the program behind it.
+  const written = rulePieces(action.executable, action.argv);
+  const denied = matchedDenyPattern(written, commandSafetySettings.deny);
   if (denied !== undefined)
     return {
       refusal: `The command matches the standing deny pattern "${denied.pattern}".${denied.reason === undefined ? "" : ` ${denied.reason}`}`,
@@ -225,7 +319,7 @@ export function commandSafety(action: {
   if (refusal !== undefined) return { refusal };
   const critical = criticalCommandReason(pieces);
   if (critical !== undefined) return { critical };
-  const ask = matchedDenyPattern(pieces, commandSafetySettings.ask);
+  const ask = matchedDenyPattern(written, commandSafetySettings.ask);
   return ask === undefined ? {} : { critical: `matches the always-ask pattern "${ask.pattern}"` };
 }
 

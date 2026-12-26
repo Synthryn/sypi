@@ -14,9 +14,12 @@ import {
   sameQueue,
   selectApprovalQueue,
   withCount,
+  wrappedRows,
+  isOpen,
+  type Opened,
   type Approvals,
 } from "./model.ts";
-import { maskForDisplay, maskPatchForDisplay } from "../../redaction.ts";
+import { maskForApproval } from "../../redaction.ts";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
 import { Button } from "../../ui/button.tsx";
 import { DenyNote } from "./deny-note.tsx";
@@ -25,13 +28,14 @@ import {
   ArgumentLines,
   DetailToggle,
   ApprovalStatus,
+  maskedPatch,
   FullAnswers,
   FullCommandCard,
 } from "./full-command.tsx";
 import { DockActions, DockCard, DockHeader, useRoomy } from "../../ui/dock-card.tsx";
 import { Chip } from "../../ui/surfaces.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
-import { aboveSheets, modalsOpen } from "../../ui/modals-open.ts";
+import { modalsOpen, useRaised } from "../../ui/modals-open.ts";
 import { AboveSheets, answerChord } from "./above-sheets.tsx";
 import { planReview } from "./review.ts";
 import { MoreMenu, type MoreItem } from "./more-menu.tsx";
@@ -64,8 +68,8 @@ export function ApprovalDock({
   const short = cardIsShort(rows);
   const maxRows = Math.min(config.layout.dockMaxRows, cardRows(rows));
   const wide = !narrow && room >= config.approvals.inlineColumns;
-  const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
-  const [diffOpenId, setDiffOpenId] = useState<string | undefined>(undefined);
+  const [argsOpen, setArgsOpen] = useState<Opened>(undefined);
+  const [diffOpen, setDiffOpen] = useState<Opened>(undefined);
   // The approval whose change-by-change review the person left for the whole diff (shared by both docks).
   const wholeId = useStore(approvals.whole, (value) => value);
   const settings = config.approvals;
@@ -89,11 +93,7 @@ export function ApprovalDock({
     else review.close();
   }, [visible, reviewing, currentId, plan, review, settings.reviewDefault]);
   const shownAbove = floating && overSheet && current !== undefined && settings.enabled;
-  useEffect(() => {
-    if (!shownAbove) return;
-    aboveSheets.set(true);
-    return () => aboveSheets.set(false);
-  }, [shownAbove]);
+  useRaised(shownAbove);
   if (!settings.enabled || current === undefined || !visible) return null;
   const leave = (): void => approvals.whole.set(current.id);
 
@@ -104,32 +104,27 @@ export function ApprovalDock({
   const lines =
     detail === undefined || !settings.showArguments || change !== undefined
       ? []
-      : maskForDisplay(detail.arguments, config).split("\n");
+      : maskForApproval(detail.arguments, config).split("\n");
   // Minimal reads a command as a shell line and its folder, like its transcript does.
   const asCommand = detail?.tool === "command";
   const fullCommand = mode === "full" && asCommand;
-  const shown = lines.slice(0, settings.maxArgumentLines).map(asCommand ? shellLine : (l) => l);
+  const revealed = ui.revealed === current.id;
+  const shown = (revealed ? lines : lines.slice(0, settings.maxArgumentLines)).map(
+    asCommand ? shellLine : (l) => l,
+  );
   // The Full card names the folder first, then the command, as the transcript's card does.
   // On a short window the command comes first: its folder may have to be scrolled to.
   if (fullCommand && !short)
     shown.sort((a, b) => Number(b.startsWith("in ")) - Number(a.startsWith("in ")));
   const hidden = lines.length - shown.length;
-  const patch =
-    change === undefined
-      ? []
-      : maskPatchForDisplay(
-          change.patch,
-          // A plugin names the cell or action after the path (`path · cell 3`).
-          (change.patch.split("\n", 1)[0]?.replace(/^--- /u, "") ?? "").split(" · ")[0] ?? "",
-          config,
-        ).split("\n");
+  const patch = maskedPatch(change?.patch, config);
   // The first two lines name the file (the title row says it instead); the third opens the hunk and is not drawn.
-  const file = patch[0]?.replace(/^--- /u, "") ?? "";
+  const file = patch.lines[0]?.replace(/^--- /u, "") ?? "";
   // A plugin may already name the file in its tool title; saying it twice only crowds the row.
   const named = file !== "" && (detail?.tool ?? "").includes(file);
-  const diffCut = patch.length - 3 > settings.diffLines;
-  const diffShown =
-    diffCut && diffOpenId !== current.id ? patch.slice(0, 3 + settings.diffLines) : patch;
+  const diffCut = patch.lines.length - 3 > settings.diffLines;
+  const diffClipped = diffCut && !isOpen(diffOpen, current.id, revealed);
+  const diffShown = diffClipped ? patch.lines.slice(0, 3 + settings.diffLines) : patch.lines;
   const failure = ui.failure?.approvalId === current.id ? ui.failure.reason : undefined;
   const sending = ui.sending === current.id;
   // A session grant names an exact request; a file edit has no such scope.
@@ -144,12 +139,25 @@ export function ApprovalDock({
     : (detail?.patterns ?? []).filter((pattern) => pattern.mode !== "exact");
   // The box wraps long lines; its rows are estimated from the width the window gives it.
   const wrapWidth = Math.max(10, room - 8);
-  const rowsNeeded = shown.reduce(
-    (total, line) => total + Math.max(1, Math.ceil(line.length / wrapWidth)),
-    0,
+  const cut = wrappedRows(shown, wrapWidth) > settings.codeRows;
+  const clipped = cut && !isOpen(argsOpen, current.id, revealed);
+  // Masked, left out or cut: "Show all" comes before any Allow, by key as by click.
+  const unseen =
+    !revealed &&
+    (detail?.hidden === true ||
+      clipped ||
+      hidden > 0 ||
+      (detail !== undefined && maskForApproval(detail.arguments, config) !== detail.arguments) ||
+      patch.masked ||
+      (!reviewing && change?.truncated === true));
+  approvals.held.current = unseen || (!reviewing && diffClipped) ? current.id : undefined;
+  const open = (set: typeof setArgsOpen, shut: boolean): void => {
+    if (!revealed) approvals.reveal(current.id);
+    set({ id: current.id, open: shut });
+  };
+  const toggle = (unseen || cut) && (
+    <DetailToggle open={!unseen && !clipped} onPress={() => open(setArgsOpen, unseen || clipped)} />
   );
-  const cut = rowsNeeded > settings.codeRows;
-  const clipped = cut && expandedId !== current.id;
   const chordLabel = (choice: ApprovalChoice): string => {
     const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
     return settings.showKeys && !narrow && chord !== undefined
@@ -229,12 +237,7 @@ export function ApprovalDock({
           {queued > 0 && <span className="text-subtle">{withCount(settings.queue, queued)}</span>}
           <ApprovalNotes detail={detail} />
           {argLines}
-          {cut && (
-            <DetailToggle
-              open={!clipped}
-              onPress={() => setExpandedId(clipped ? current.id : undefined)}
-            />
-          )}
+          {toggle}
         </>
       }
       status={status}
@@ -305,25 +308,18 @@ export function ApprovalDock({
                 <div className="flex flex-row">
                   <Button
                     testId="approval-diff-toggle"
-                    label={diffOpenId === current.id ? settings.collapse : settings.expand}
+                    label={diffClipped ? settings.expand : settings.collapse}
                     variant="quiet"
                     size="compact"
                     iconOnly={false}
-                    onPress={() =>
-                      setDiffOpenId(diffOpenId === current.id ? undefined : current.id)
-                    }
+                    onPress={() => open(setDiffOpen, diffClipped)}
                   />
                 </div>
               )}
             </div>
           )
         )}
-        {cut && (
-          <DetailToggle
-            open={!clipped}
-            onPress={() => setExpandedId(clipped ? current.id : undefined)}
-          />
-        )}
+        {toggle}
       </div>
       {status}
       {detail?.runsTool === true && (

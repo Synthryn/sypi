@@ -17,16 +17,15 @@ import { GraphicsProvider } from "./shell/graphics.tsx";
 import { bindSettings } from "./config/bind.ts";
 import { SETTINGS } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
-import { configFrom } from "./config/schema.ts";
 import { formatProblem } from "./config/settings.ts";
 import { beginEarlyLaunch, cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
 import { parseArguments, runtimeArguments } from "./runtime/launch-args.ts";
-import { openSettings } from "./cli/overrides.ts";
-import { confirmSettingsReadable } from "./cli/shared-io.ts";
+import { openLaunchSettings } from "./cli/launch-settings.ts";
+import { confirmFoldersTrusted } from "./config/trust.ts";
 import { loadStately } from "./ui/stately.ts";
 import { exitIfUsage } from "./cli/usage.ts";
 import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
-import { CONNECTING_SESSION, pendingSession, type PendingSession } from "./runtime/pending.ts";
+import { pendingSession, showStandIn, type PendingSession } from "./runtime/pending.ts";
 import { exitFatal } from "./describe-fatal.ts";
 import type { RuntimeSession } from "./runtime/connect.ts";
 import { openLaunchSession } from "./features/session-commands/launch.ts";
@@ -81,11 +80,7 @@ async function main(): Promise<void> {
   const workspace = realpathSync(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
   if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
   const home = sypiHome(env);
-  const settings = openSettings(args, { home, workspace }, (error) =>
-    diagnostics.report(String(error)),
-  );
-  await confirmSettingsReadable(settings);
-  const config = configFrom(settings, home);
+  const { settings, config } = await openLaunchSettings(args, home, workspace);
   const loadingThemes = loadUserThemes(config.theme.directory); // overlaps the runtime's start; a failure later cancels it
   const state = fixture === undefined ? stateDirectoryFor(args) : undefined;
   if (state !== undefined) {
@@ -132,9 +127,8 @@ async function main(): Promise<void> {
       extensionOptions(configStore),
       (entry) => systemEntryText(configStore.get().session, entry),
     );
-  // The screen is drawn at once on a stand-in session; the runtime's attach finishes behind it.
-  // The connection (its code, the handshake, the first snapshot) starts once the first frame is
-  // painted: its work would otherwise compete with drawing the screen.
+  // The screen is drawn at once on a stand-in session. The attach (its code, the handshake, the
+  // first snapshot) starts once the first frame is painted, so it does not compete with drawing.
   const [drawn, startConnecting] = signal();
   const [committed, firstCommit] = signal();
   setTimeout(startConnecting, 1000).unref(); // never wait on a frame that does not come
@@ -149,7 +143,11 @@ async function main(): Promise<void> {
       initial: early.session,
       pending: ready,
       open,
+      // Refused, never asked.
+      admit: (to) =>
+        confirmFoldersTrusted(configStore.get().projectConfig.requireTrust, home, [to]),
       released: () => waitForRuntimeExit(stateDirectoryFor(args)),
+      notices: client,
     });
   } else {
     // Not a static import: only a fixture run needs the scripted runtime.
@@ -166,7 +164,7 @@ async function main(): Promise<void> {
       runtime: ready === undefined ? session.status : undefined,
     });
     // Typing and sending work at once; both belong to the session the runtime opens.
-    if (ready !== undefined) client.switchSession(CONNECTING_SESSION);
+    if (ready !== undefined) showStandIn(client, args.resume);
     const unbind = bindSettings(settings, home, { config: configStore, app: store });
     settings.start();
     // File mentions in a prompt become attachments the runtime reads; `!` lines run in the runtime.
