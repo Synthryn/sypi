@@ -129,7 +129,7 @@ function entries(listed: string): Entry[] {
 }
 
 /** The settings that switch off every program `listed` (`git config --list`) names. */
-function overrides(all: readonly Entry[], raw: boolean, write: boolean) {
+function overrides(all: readonly Entry[], options: SafeGitOptions, write: boolean) {
   const set: [key: string, value: string][] = [];
   const skipped = new Set<string>();
   // git-lfs itself runs programs these name, so a repository that sets one loses the exemption.
@@ -166,31 +166,42 @@ function overrides(all: readonly Entry[], raw: boolean, write: boolean) {
     } else set.push([key, own.at(-1)?.value ?? RESTORED[key] ?? ""]);
   }
   for (const [id, { kind, name, entries: found }] of drivers) {
-    const has = (variable: string) => found.some((entry) => entry.key === `${id}.${variable}`);
+    const theirs = (variable: string) =>
+      found.some((entry) => entry.repository && entry.key === `${id}.${variable}`);
+    const own = (variable: string) =>
+      found.findLast((entry) => !entry.repository && entry.key === `${id}.${variable}`)?.value;
+    /** Puts the user's value back where the repository sets `variable`. */
+    const restoreOwn = (variable: string, neutral: string) => {
+      if (theirs(variable)) set.push([`${id}.${variable}`, own(variable) ?? neutral]);
+    };
     if (kind === "filter") {
-      const stock =
-        name === "lfs" &&
-        !lfsRewired &&
-        found.every(
-          (entry) =>
-            !["clean", "smudge", "process"].includes(entry.key.slice(id.length + 1)) ||
-            LFS.get(entry.key.slice(id.length + 1)) === entry.value,
-        );
-      if (stock || !(has("clean") || has("smudge") || has("process"))) continue;
-      set.push(
-        [`${id}.clean`, ""],
-        [`${id}.smudge`, ""],
-        [`${id}.process`, ""],
-        [`${id}.required`, write && !raw ? "true" : "false"],
+      const rewired = name === "lfs" && lfsRewired;
+      const replaced = ["clean", "smudge", "process"].filter(
+        (variable) =>
+          rewired ||
+          found.some(
+            (entry) =>
+              entry.repository &&
+              entry.key === `${id}.${variable}` &&
+              !(name === "lfs" && LFS.get(variable) === entry.value),
+          ),
       );
-      if (found.some((entry) => entry.repository)) skipped.add(name);
+      if (replaced.length === 0) continue;
+      const mine = (variable: string) => (rewired ? "" : (own(variable) ?? ""));
+      for (const variable of replaced) set.push([`${id}.${variable}`, mine(variable)]);
+      // Without a filter of the user's own, the files this one covers cannot be converted.
+      if (["clean", "smudge", "process"].every((variable) => !mine(variable))) {
+        set.push([`${id}.required`, write && !options.raw ? "true" : "false"]);
+        if (found.some((entry) => entry.repository)) skipped.add(name);
+      }
     } else if (kind === "diff") {
-      if (has("command")) set.push([`${id}.command`, ""]);
-      if (has("textconv")) set.push([`${id}.textconv`, ""]);
+      restoreOwn("command", "");
+      restoreOwn("textconv", "");
     } else if (kind === "merge") {
       // An empty driver would "succeed" and keep one side; a failing one reports a conflict.
-      if (has("driver")) set.push([`${id}.driver`, "false"]);
-    } else set.push([`${id}.enabled`, "false"]);
+      restoreOwn("driver", "false");
+    } else if (!options.hooks || found.some((entry) => entry.repository))
+      set.push([`${id}.enabled`, "false"]);
   }
   return { set, skipped: [...skipped] };
 }
@@ -269,7 +280,7 @@ function prepare(
 ): SafeGit {
   const { global, command, rest } = split(args);
   const read = READS.has(command);
-  const { set, skipped } = overrides(found, options.raw === true, !read);
+  const { set, skipped } = overrides(found, options, !read);
   const env = environment(options, read);
   if (command === "push" && !options.hooks) {
     const moves = global.filter((_, at) => global[at - 1] === "-C");

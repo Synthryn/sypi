@@ -394,3 +394,46 @@ it("still pushes to a remote that is a folder, with its hooks off", async () => 
   expect((await lab.run(dir, ["push", "origin", "main:other"])).code).toBe(0);
   expect(lab.ran()).toBe("");
 });
+
+it("runs the user's own filter, also where the repository redefines it", async () => {
+  const lab = setup();
+  appendFileSync(lab.global, `[filter "x"]\n\tclean = "${lab.mark} mine"\n\trequired = true\n`);
+  const dir = lab.repository("repo");
+  const add = async () => {
+    rmSync(lab.marks, { force: true });
+    appendFileSync(join(dir, "a.txt"), "two\n");
+    expect((await lab.run(dir, ["add", "-A"])).code).toBe(0);
+    return lab.ran();
+  };
+  expect(await add()).toContain("mine");
+  lab.plain(dir, "config", "filter.x.clean", `${lab.mark} theirs`);
+  const ran = await add();
+  expect(ran).toContain("mine");
+  expect(ran).not.toContain("theirs");
+});
+
+it("signs a commit with the user's own key and signer", async () => {
+  const lab = setup();
+  const key = join(lab.base, "key");
+  execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
+  appendFileSync(
+    lab.global,
+    `[gpg]\n\tformat = ssh\n[user]\n\tsigningKey = ${key}\n[commit]\n\tgpgSign = true\n`,
+  );
+  const dir = lab.repository("repo");
+  lab.plain(dir, "config", "gpg.ssh.program", lab.mark);
+  expect((await lab.run(dir, ["commit", "--allow-empty", "-qm", "signed"])).code).toBe(0);
+  expect(lab.plain(dir, "cat-file", "-p", "HEAD")).toContain("BEGIN SSH SIGNATURE");
+  expect(lab.ran()).toBe("");
+});
+
+it("runs the repository's hooks on an approved commit", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  const hook = join(dir, ".git", "hooks", "pre-commit");
+  writeFileSync(hook, `#!/bin/sh\n${lab.mark} approved\n`);
+  chmodSync(hook, 0o755);
+  const commit = ["commit", "--allow-empty", "-qm", "two"];
+  expect((await lab.run(dir, commit, { hooks: true })).code).toBe(0);
+  expect(lab.ran()).toContain("approved");
+});
