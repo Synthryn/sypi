@@ -83,8 +83,9 @@ Build the plugin first: SyPi packs the folder as it is and runs none of its scri
 - `sypi --plugin install ./<folder>` packs the folder, prints the same review as an archive and
   installs it. Write a folder as a path: a bare word is always a catalog id.
 - `sypi --plugin-dir <folder>` reviews the plugin, asks, uses it for one run and removes it when the
-  run ends. It needs a terminal and refuses a plugin that is already installed. If SyPi is killed
-  during the run, the plugin stays installed: remove it with `sypi --plugin remove <id>`.
+  run ends. It needs a terminal and refuses a plugin whose id is already installed, wherever that one came
+  from. If SyPi is killed during the run, the plugin stays installed: remove it with
+  `sypi --plugin remove <id>`.
 
 Only the command line can name a plugin folder to run; settings cannot. A folder without a
 `sypi-plugin.json` is read as a plugin bundle instead and stays disabled until you enable it.

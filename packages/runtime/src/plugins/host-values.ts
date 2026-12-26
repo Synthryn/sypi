@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { PluginHostValue } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { setAside } from "../storage/set-aside.ts";
@@ -10,10 +11,11 @@ interface HostValueContext {
   readonly stateDirectory: string;
   readonly workspaceId: string;
   readonly packageId: string;
+  readonly packageOrigin: string;
   readonly processEnv: Readonly<Record<string, string | undefined>>;
   /** The package's admitted settings in the starting profile, when it has any. */
   readonly configuration?: unknown;
-  /** Told when damaged host-owned state was set aside and a default used instead. */
+  /** Told when host-owned state was set aside or left behind and a default used instead. */
   readonly notify?: (message: string) => void;
 }
 
@@ -38,11 +40,27 @@ function packageSettings({ stateDirectory, packageId, workspaceId, notify }: Hos
   return { SYPI_PLUGIN_SETTINGS: JSON.stringify({ ...settings, workspace: workspaceId }) };
 }
 
-export const pluginDataFolder = (stateDirectory: string, packageId: string): string =>
-  join(stateDirectory, "data", packageId);
+/**
+ * The package's own data folder. A package is its origin and id together, so only SyPi's own origin
+ * gets the plain id; "@" cannot occur in an id, which keeps the two kinds of name apart.
+ */
+export function pluginDataFolder(
+  stateDirectory: string,
+  { origin, id }: { readonly origin: string; readonly id: string },
+): string {
+  const plain = origin === `local:sypi-${id}` && id === id.toLowerCase();
+  const digest = createHash("sha256")
+    .update(JSON.stringify([origin, id]))
+    .digest("hex");
+  return join(stateDirectory, "data", plain ? id : `${id}@${digest.slice(0, 16)}`);
+}
 
-function dataDirectory({ stateDirectory, packageId }: HostValueContext) {
-  const directory = pluginDataFolder(stateDirectory, packageId);
+function dataDirectory({ stateDirectory, packageId, packageOrigin, notify }: HostValueContext) {
+  const directory = pluginDataFolder(stateDirectory, { origin: packageOrigin, id: packageId });
+  const shared = join(stateDirectory, "data", packageId);
+  // Not moved: a package of another origin with the same id may own it.
+  if (directory !== shared && !existsSync(directory) && existsSync(shared))
+    notify?.(`${packageId} now keeps its data in ${directory}; files in ${shared} were left there`);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   return { SYPI_PLUGIN_DATA_DIR: directory };
 }

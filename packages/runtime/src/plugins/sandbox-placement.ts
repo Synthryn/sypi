@@ -1,5 +1,6 @@
-import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, relative } from "node:path";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { platformSandbox, quoted } from "../commands/sandbox.ts";
 import { type HostPlacement, processPlacement } from "./placement.ts";
@@ -32,16 +33,38 @@ export function runsSandboxed(
 const SYSTEM = {
   "sandbox-exec": [
     "/System",
-    "/usr",
+    "/usr/bin",
+    "/usr/lib",
+    "/usr/libexec",
+    "/usr/sbin",
+    "/usr/share",
     "/bin",
     "/sbin",
     "/private/etc",
-    "/private/var/db",
-    "/dev",
-    "/opt/homebrew",
+    "/private/var/db/dyld",
+    "/private/var/db/timezone",
+    // Not all of /dev: it holds the person's terminals.
+    "/dev/null",
+    "/dev/zero",
+    "/dev/random",
+    "/dev/urandom",
+    "/dev/fd",
+    // Not all of Homebrew: `var` and `etc` hold local databases and service settings.
+    ...["/opt/homebrew", "/usr/local"].flatMap((prefix) =>
+      ["Cellar", "opt", "lib", "etc/openssl@3"].map((name) => `${prefix}/${name}`),
+    ),
   ],
   bwrap: ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/nix/store"],
 } as const;
+
+/** The runtime's program and its libraries, not what else a person keeps beside them. */
+function runtimeFiles(executable: string): string[] {
+  const prefix = dirname(dirname(executable));
+  const home = realpathSync(homedir());
+  const personal = prefix === home || dirname(prefix) === home;
+  const installed = basename(dirname(executable)) === "bin" && prefix !== "/" && !personal;
+  return installed ? [executable, join(prefix, "lib")] : [executable];
+}
 
 const HEAP_FLAG = "--max-old-space-size=256";
 
@@ -60,12 +83,15 @@ export function confined(launch: Launch, writable: readonly string[]) {
   const { name, tool } = platformSandbox("plugins.sandbox is on, but the plugin sandbox");
   const cwd = realpathSync(launch.cwd);
   const executable = realpathSync(launch.executable);
-  const own = writable.filter((path) => existsSync(path)).map((path) => realpathSync(path));
+  const own = writable
+    .filter((path) => existsSync(path))
+    .map((path) => {
+      // Its target would become writable, and the plugin may have made the link itself.
+      if (lstatSync(path).isSymbolicLink()) throw new Error(`plugin folder is a link: ${path}`);
+      return realpathSync(path);
+    });
   const packaged = !relative(cwd, executable).startsWith("..");
-  // An installed runtime keeps its libraries beside its bin folder; a bare one is only itself.
-  const runtime =
-    basename(dirname(executable)) === "bin" ? dirname(dirname(executable)) : executable;
-  const readable = [...SYSTEM[name], ...(packaged || runtime === "/" ? [] : [runtime]), cwd];
+  const readable = [...SYSTEM[name], ...(packaged ? [] : runtimeFiles(executable)), cwd];
   const command = [
     executable,
     ...(executable === realpathSync(process.execPath) ? [HEAP_FLAG] : []),
@@ -114,22 +140,32 @@ function seatbelt(readable: readonly string[], writable: readonly string[]): str
     '(deny sysctl-read (sysctl-name-prefix "kern.procargs"))',
     "(deny file-read-data)",
     `(allow file-read-data (literal "/") ${paths([...readable, ...writable])})`,
+    // The same files under the data volume's own name.
+    '(deny file-read-data (subpath "/System/Volumes/Data"))',
     "(deny file-write*)",
     `(allow file-write* (literal "/dev/null") ${paths(writable)})`,
+    // Otherwise the plugin could replace its folder with a link and be given the target next time.
+    ...writable.map((path) => `(deny file-write* (literal ${quoted(path)}))`),
+    // A second name inside its own folder would make a private file readable.
+    `(deny file-link (require-not (require-any ${paths(writable)})))`,
   ].join("\n");
 }
 
 /** Folders the host itself hands the plugin; the plugin may write there. */
-const HANDED = ["SYPI_PLUGIN_STATE_DIR", "SYPI_PLUGIN_DATA_DIR", "SYPI_PLUGIN_THEMES_DIR"];
+const HANDED = ["SYPI_PLUGIN_STATE_DIR", "SYPI_PLUGIN_DATA_DIR"];
+
+/** The person chose this folder, so it may be a link of theirs. */
+const themes = (path: string | undefined) =>
+  path !== undefined && existsSync(path) ? [realpathSync(path)] : [];
 
 /** One process per plugin, inside the operating-system sandbox. */
 export const sandboxPlacement: HostPlacement = {
   start: (launch) =>
     processPlacement.start({
       ...launch,
-      ...confined(
-        launch,
-        HANDED.flatMap((name) => launch.env[name] ?? []),
-      ),
+      ...confined(launch, [
+        ...HANDED.flatMap((name) => launch.env[name] ?? []),
+        ...themes(launch.env["SYPI_PLUGIN_THEMES_DIR"]),
+      ]),
     }),
 };

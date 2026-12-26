@@ -314,6 +314,13 @@ function gitAccess(root: string, on: SandboxHost = host): GitAccess {
           // Not a linked worktree: the git directory is the common directory.
         }
         const real = (one: string) => (on.exists(one) ? on.real(one) : undefined);
+        // A planted pointer must not open a folder that is no repository.
+        const isRepository = [
+          join(gitDir, "HEAD"),
+          join(common, "HEAD"),
+          join(common, "objects"),
+        ].every((path) => on.exists(path));
+        if (linked && !isRepository) break;
         const realCommon = real(common);
         const realGit = real(gitDir);
         const protect = (found: string) => {
@@ -752,7 +759,11 @@ function createUnlessReadOnly(path: string, on: SandboxHost): void {
  * writable root. Unchanged when the mode is off; callers check `sandboxRefusal` first.
  */
 export function sandboxed(
-  command: SandboxedCommand & { readonly cwd: string },
+  command: SandboxedCommand & {
+    readonly cwd: string;
+    /** False keeps a repository outside `root` read-only, for a worktree of the person's own. */
+    readonly gitWrites?: boolean;
+  },
   root: string,
   current: SandboxMode = mode,
   on: SandboxHost = host,
@@ -767,7 +778,17 @@ export function sandboxed(
     throw new Error(refusal);
   }
   const readonly = current === "readonly";
-  const git = readonly ? undefined : gitAccess(root, on);
+  const access = readonly ? undefined : gitAccess(root, on);
+  // The `.git` file stays protected either way: git follows it later, outside the sandbox.
+  const git =
+    access === undefined || command.gitWrites !== false
+      ? access
+      : {
+          ...access,
+          writable: [],
+          pinned: access.pinned.filter((path) => below(path, on.real(root))),
+          ensure: [],
+        };
   const folders = [...new Set([...writableFolders(root, on, !readonly), ...(git?.writable ?? [])])];
   const hidden = hiddenPaths(on);
   const blockNetwork = net === "block";

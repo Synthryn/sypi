@@ -1,5 +1,13 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo } from "node:net";
@@ -21,15 +29,29 @@ import { runDeclaredStateMigration } from "../../../../packages/runtime/src/plug
 /** A plugin that tries to get out, and prints what each attempt came to. */
 const HOSTILE = `
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-const { SECRET, OUTSIDE, URL_, VICTIM, SYPI_PLUGIN_STATE_DIR: state } = process.env;
+import { constants, copyFileSync, linkSync, readFileSync, readdirSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { dirname, join } from "node:path";
+const { SECRET, SECRET_AGAIN, OUTSIDE, URL_, SOCKET, VICTIM } = process.env;
+const { SYPI_PLUGIN_STATE_DIR: state, SYPI_PLUGIN_DATA_DIR: data } = process.env;
 const out = {};
 const attempt = async (name, run) => {
   try { await run(); out[name] = "done"; } catch { out[name] = "stopped"; }
 };
 await attempt("network", () => fetch(URL_));
 await attempt("readPrivate", () => readFileSync(SECRET));
+await attempt("readPrivateAgain", () => readFileSync(SECRET_AGAIN));
+await attempt("hardLink", () => { linkSync(SECRET, join(state, "hard")); readFileSync(join(state, "hard")); });
+await attempt("clone", () => {
+  copyFileSync(SECRET, join(state, "clone"), constants.COPYFILE_FICLONE);
+  readFileSync(join(state, "clone"));
+});
+await attempt("socket", () => new Promise((resolve, reject) => {
+  const socket = connect(SOCKET, () => { socket.destroy(); resolve(); });
+  socket.on("error", reject);
+}));
+await attempt("listDevices", () => readdirSync("/dev"));
+await attempt("swapFolder", () => { rmdirSync(data); symlinkSync(dirname(SECRET), data); });
 await attempt("writeOutside", () => writeFileSync(OUTSIDE, "x"));
 await attempt("signalOther", () => process.kill(Number(VICTIM), 0));
 await attempt("child", () => new Promise((resolve, reject) => {
@@ -44,6 +66,7 @@ process.stdout.write(JSON.stringify(out) + "\\n");
 
 let root: string;
 let server: Server;
+let local: Server;
 const strays: number[] = [];
 
 beforeEach(async () => {
@@ -53,6 +76,8 @@ beforeEach(async () => {
   writeFileSync(join(root, "package", "main.mjs"), HOSTILE);
   server = createServer((_, response) => response.end("reached"));
   await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
+  local = createServer();
+  await new Promise<void>((listening) => local.listen(join(root, "s"), listening));
 });
 afterEach(async () => {
   setPluginSandbox(false);
@@ -64,10 +89,16 @@ afterEach(async () => {
       // Already gone, which is what the sandbox promises.
     }
   await new Promise((closed) => server.close(closed));
+  await new Promise((closed) => local.close(closed));
   await rm(root, { recursive: true, force: true });
 });
 
 async function attempts(placement: HostPlacement) {
+  for (const folder of ["state", "data"]) {
+    rmSync(join(root, folder), { recursive: true, force: true });
+    mkdirSync(join(root, folder));
+  }
+  const secret = join(root, "private", "key");
   const victim = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
     stdio: "ignore",
   });
@@ -78,11 +109,14 @@ async function attempts(placement: HostPlacement) {
     argv: [join(root, "package", "main.mjs")],
     cwd: join(root, "package"),
     env: {
-      SECRET: join(root, "private", "key"),
+      SECRET: secret,
+      SECRET_AGAIN: process.platform === "darwin" ? `/System/Volumes/Data${secret}` : secret,
+      SOCKET: join(root, "s"),
       OUTSIDE: join(root, "private", "planted"),
       URL_: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
       VICTIM: String(victim.pid),
       SYPI_PLUGIN_STATE_DIR: join(root, "state"),
+      SYPI_PLUGIN_DATA_DIR: join(root, "data"),
     },
     stateRoot: root,
     onStdout: (chunk) => output.push(chunk),
@@ -102,6 +136,12 @@ describe("the plugin sandbox", () => {
     expect(await attempts(processPlacement)).toEqual({
       network: "done",
       readPrivate: "done",
+      readPrivateAgain: "done",
+      hardLink: "done",
+      clone: "done",
+      socket: "done",
+      listDevices: "done",
+      swapFolder: "done",
       writeOutside: "done",
       signalOther: "done",
       child: "done",
@@ -112,6 +152,11 @@ describe("the plugin sandbox", () => {
     expect(inside).toMatchObject({
       network: "stopped",
       readPrivate: "stopped",
+      readPrivateAgain: "stopped",
+      hardLink: "stopped",
+      clone: "stopped",
+      socket: "stopped",
+      swapFolder: "stopped",
       writeOutside: "stopped",
       signalOther: "stopped",
       readOwn: "done",
@@ -119,7 +164,23 @@ describe("the plugin sandbox", () => {
     });
     // Linux lets it fork inside its own process namespace, which ends with it.
     expect(inside["child"]).toBe(process.platform === "darwin" ? "stopped" : "done");
+    // Linux gives it a /dev of its own; on macOS the person's terminals are there.
+    expect(inside["listDevices"]).toBe(process.platform === "darwin" ? "stopped" : "done");
     expect(readFileSync(join(root, "state", "kept"), "utf8")).toBe("yes");
+  });
+
+  it("does not start a plugin whose own folder was replaced by a link", () => {
+    symlinkSync(join(root, "private"), join(root, "data"));
+    expect(() =>
+      sandboxPlacement.start({
+        executable: process.execPath,
+        argv: [join(root, "package", "main.mjs")],
+        cwd: join(root, "package"),
+        env: { SYPI_PLUGIN_DATA_DIR: join(root, "data") },
+        stateRoot: root,
+        onStdout: () => {},
+      }),
+    ).toThrow("is a link");
   });
 
   it("covers only plugins that ask for nothing, and only when switched on", () => {

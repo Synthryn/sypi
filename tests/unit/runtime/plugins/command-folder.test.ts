@@ -24,9 +24,9 @@ function folders(base: string) {
   const workspace = at("workspace");
   const own = at("data", "bench", "tree");
   const other = at("data", "other", "tree");
-  const backend = createCommandBackend(workspace, (id) => join(root, "data", id));
+  const backend = createCommandBackend(workspace, ({ id }) => join(root, "data", id));
   const context = {
-    occurrence: { instance: { package: { id: "bench" } } },
+    occurrence: { instance: { package: { origin: "local:sypi-bench", id: "bench" } } },
     assertCurrent() {},
   } as unknown as EffectBackendContext;
   const prepare = async (cwd: string, argv: readonly string[] = ["true"]) => {
@@ -65,5 +65,32 @@ it.runIf(process.platform === "darwin")(
     } finally {
       rmSync(outside, { force: true });
     }
+  },
+);
+
+function git(...args: string[]): string {
+  const identity = ["-c", "user.name=a", "-c", "user.email=a@b"];
+  const ran = spawnSync("git", [...identity, ...args], { encoding: "utf8" });
+  expect(ran.stderr + ran.status).toMatch(/0$/u);
+  return ran.stdout;
+}
+
+it.runIf(process.platform === "darwin")(
+  "a sandboxed command in a worktree there reads the person's repository and cannot change it",
+  async () => {
+    const { root, own, prepare } = folders(homedir());
+    const repository = join(root, "repository");
+    git("init", "-q", repository);
+    git("-C", repository, "commit", "-q", "--allow-empty", "-m", "first");
+    const tree = join(own, "work");
+    git("-C", repository, "worktree", "add", "-q", "-b", "bench", tree);
+    setSandbox("workspace");
+    const script =
+      "git log --format=%s; git branch planted; echo gitdir: /tmp > .git; echo x > made";
+    const run = await prepare(tree, ["/bin/sh", "-c", script]);
+    const ran = spawnSync(run.executable, run.argv, { cwd: tree, encoding: "utf8" });
+    expect(ran.stdout).toBe("first\n");
+    expect(existsSync(join(tree, "made"))).toBe(true);
+    expect(git("-C", tree, "branch", "--format=%(refname:short)")).not.toContain("planted");
   },
 );

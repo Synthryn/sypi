@@ -38,6 +38,9 @@ import {
 import { isContributionDescriptor } from "../../../protocol/src/plugin-contribution-validation.ts";
 import type { PluginSettingField } from "../../../protocol/src/schemas/plugin-settings.ts";
 
+// The id names files and folders in the state folder, so it is one plain path segment.
+const PACKAGE_ID = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/u;
+
 export function parseIdentity(value: unknown): PluginManifestIdentity | undefined {
   const fields = object(value);
   const stated = fields !== undefined && Object.hasOwn(fields, "digest");
@@ -50,6 +53,7 @@ export function parseIdentity(value: unknown): PluginManifestIdentity | undefine
   if (
     origin === undefined ||
     id === undefined ||
+    !PACKAGE_ID.test(id) ||
     version === undefined ||
     !validPinnedVersion(version) ||
     (stated && (digest === undefined || !/^sha256:[a-f0-9]{64}$/u.test(digest)))

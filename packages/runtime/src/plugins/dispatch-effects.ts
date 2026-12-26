@@ -338,7 +338,7 @@ export async function createPluginEffectLedger(input: {
       "workspace.open": perFolder((root) => createOpenBackend(root, input.host?.services ?? {})),
       "url.open": createUrlOpenBackend(input.host?.services ?? {}),
       "command.prepare": perFolder((root) =>
-        createCommandBackend(root, (id) => pluginDataFolder(input.stateDirectory, id)),
+        createCommandBackend(root, (owner) => pluginDataFolder(input.stateDirectory, owner)),
       ),
       "session.handoff": createSessionHandoffBackend(input.host?.services ?? {}),
       "dialog.ask": createDialogBackend(input.host?.services ?? {}),

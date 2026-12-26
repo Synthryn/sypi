@@ -24,10 +24,13 @@ function placed(root: string, cwd: string, data: string | undefined) {
   } catch {
     throw refused("folder-missing");
   }
-  if (below(root, folder)) return { cwd: folder, root };
+  if (below(root, folder)) return { cwd: folder, root, gitWrites: true };
   if (data !== undefined && existsSync(data)) {
     const own = realpathSync(data);
-    if (folder !== own && below(own, folder)) return { cwd: folder, root: folder };
+    if (folder !== own && below(own, folder)) {
+      // Its repository may be the person's own, so git there can be read and not changed.
+      return { cwd: folder, root: folder, gitWrites: false };
+    }
   }
   throw refused("outside-workspace");
 }
@@ -39,7 +42,7 @@ function placed(root: string, cwd: string, data: string | undefined) {
  */
 export function createCommandBackend(
   workspace: string,
-  dataFolder?: (packageId: string) => string,
+  dataFolder?: (owner: { readonly origin: string; readonly id: string }) => string,
 ): EffectBackend {
   return {
     capMs: 120_000,
@@ -47,23 +50,23 @@ export function createCommandBackend(
       if (effect.kind !== "command.prepare") throw new EffectRefusal("unavailable");
       const [executable = "", ...argv] = effect.argv;
       const check = () => {
-        const { cwd, root } = placed(
+        const { cwd, root, gitWrites } = placed(
           realpathSync(workspace),
           effect.cwd,
-          dataFolder?.(context.occurrence.instance.package.id),
+          dataFolder?.(context.occurrence.instance.package),
         );
         const command = { executable, argv, cwd };
         const { refusal } = commandSafety(command);
         if (refusal !== undefined) throw refused(refusal);
-        return { command, root };
+        return { command, root, gitWrites };
       };
       check();
       return {
         dispatch: () => {
           context.assertCurrent();
           // Judged again: the person may have changed a rule while the question was open.
-          const { command, root } = check();
-          const run = sandboxed(command, root);
+          const { command, root, gitWrites } = check();
+          const run = sandboxed({ ...command, gitWrites }, root);
           return Promise.resolve({ executable: run.executable, argv: [...run.argv] });
         },
         release() {},

@@ -441,6 +441,7 @@ export function createHostSupervisor(
                 stateDirectory: input.stateDirectory,
                 workspaceId: folder.identity,
                 packageId: binding.instance.package.id,
+                packageOrigin: binding.instance.package.origin,
                 processEnv: process.env,
                 configuration: admittedPackageConfiguration(
                   binding.config,

@@ -38,7 +38,7 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
   otherwise, so your checkout, index and branch are never reset, cleaned, stashed or checked out.
 - You approve the benchmark command before every experiment (a confirm dialog).
 - The benchmark follows your command rules and, when it is on, your command sandbox: it can write only to
-  its worktree. The rules are applied once per experiment, which can ask a second question.
+  its worktree, the temp folders and your package caches, and cannot change your repository. The rules are applied once per experiment, which can ask a second question.
 - The benchmark gets a minimal environment (`PATH`, `HOME`) and is killed at the per-run timeout.
 - Model replies can only write inside the worktree (never `.git`, never outside it).
 - Nothing is merged. When the experiment ends, the branch and best commit are reported:
