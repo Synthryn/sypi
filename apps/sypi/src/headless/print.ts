@@ -114,6 +114,10 @@ export async function runPrint(
   const watch = watchRun(
     client,
     (event) => {
+      if (options.stream && event.type !== "done") {
+        if (event.type !== "thinking" || options.printThoughts)
+          out.stdout(`${JSON.stringify(event)}\n`);
+      }
       if (event.type === "thinking") {
         if (options.printThoughts) {
           out.stderr(event.text);
@@ -312,7 +316,12 @@ function finish(
       ? undefined
       : (result.code ?? codeOfError(result.error));
   if (options.json) {
-    const json = { ...result, error: result.error ?? null, code: code ?? null };
+    const json = {
+      ...(options.stream ? { type: "result" } : {}),
+      ...result,
+      error: result.error ?? null,
+      code: code ?? null,
+    };
     out.stdout(`${JSON.stringify(json)}\n`);
   }
   if (result.error !== undefined) out.stderr(`sypi: ${result.error}\n`, options.color);

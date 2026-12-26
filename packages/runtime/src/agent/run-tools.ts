@@ -393,9 +393,16 @@ export class BatchActivity {
     const plugin = call.binding?.plugin?.key;
     const description = given ?? derivedIntent(call);
     this.#intents.set(callId, description);
+    const mask = (value: string) => this.#redactor.text("transcript", value);
+    // A running command's card says what runs; its saved form is only written when it ends.
+    const command =
+      call.kind === "command" && call.executable !== undefined
+        ? { executable: mask(call.executable), argv: (call.argv ?? []).map(mask) }
+        : undefined;
     this.#inFlight.set(inFlightKey(this.#scope.submissionId, callId), {
       kind: call.kind,
       ...(plugin === undefined ? {} : { plugin, arguments: call.arguments ?? {} }),
+      ...(command === undefined ? {} : { arguments: command }),
     });
     this.#sink({
       kind: "run.intent",

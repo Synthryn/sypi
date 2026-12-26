@@ -61,6 +61,7 @@ export async function runNdjson(
   const offered = new Set<string>(); // approvals this run raised: the only ones it may answer
   let closed = false; // input ended: nobody is left to answer
   let approvalFailed = false;
+  let lastFailed = false;
   let watch: ReturnType<typeof watchRun> | undefined;
 
   const runsGoing = (): boolean => {
@@ -103,6 +104,7 @@ export async function runNdjson(
     const { runs, ...frame } = event;
     send({ ...frame, sessionId });
     if (!active) return; // a run a finished job started, not one of the caller's
+    lastFailed = !event.ok;
     // Messages queued behind the run follow it, unless it failed (the runtime holds them then)
     // or the caller aborted it to go on with them.
     outstanding -= runs;
@@ -329,5 +331,5 @@ export async function runNdjson(
   watch?.stop();
   mcp.stop();
   stopPush();
-  return approvalFailed ? 1 : 0;
+  return approvalFailed || (options.failOnError && lastFailed) ? 1 : 0;
 }

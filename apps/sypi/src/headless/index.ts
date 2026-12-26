@@ -1,3 +1,5 @@
+import { overrideWarnings, resolveOverrides } from "../cli/overrides.ts";
+import { privateSessions } from "../features/private/session.ts";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -7,7 +9,7 @@ import { sypiHome } from "../config/home.ts";
 import { configFrom } from "../config/schema.ts";
 import { confirmSettingsReadable } from "../cli/shared-io.ts";
 import { formatProblem, Settings } from "../config/settings.ts";
-import { beginEarlyLaunch } from "../runtime/attach.ts";
+import { beginEarlyLaunch, runtimeAlive } from "../runtime/attach.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { connectRuntimeFor, stateDirectoryFor } from "../runtime/open.ts";
 import { runtimeArguments, type Arguments } from "../runtime/launch-args.ts";
@@ -16,6 +18,7 @@ import { parseHeadless, unknownAllowed, type HeadlessOptions } from "./args.ts";
 import type { HostToolsGate } from "./host-tools.ts";
 import { runNdjson } from "./ndjson.ts";
 import { runPrint } from "./print.ts";
+import { quiesce } from "./watch.ts";
 import { writeStdout, writeStderr } from "../terminal-text.ts";
 
 /** What the process offers a headless run; tests pass their own. */
@@ -41,7 +44,10 @@ export function resolveWorkspace(args: Arguments, env: NodeJS.ProcessEnv): strin
 
 /** Opens the runtime the way the TUI does (an existing one is attached, else one starts). */
 export async function openRuntime(
-  options: Pick<HeadlessOptions, "runtime"> & { readonly basePrompt?: string | undefined },
+  options: Pick<HeadlessOptions, "runtime"> & {
+    /** Checked values of this run's `--set` and the like. */
+    readonly settings?: ReadonlyMap<string, unknown>;
+  },
   env: NodeJS.ProcessEnv,
   client: ClientStore,
 ): Promise<RuntimeSession & HostToolsGate> {
@@ -51,25 +57,38 @@ export async function openRuntime(
     throw new Error(`cannot read config ${args.config}: no such file`);
   }
   const home = sypiHome(env);
-  const settings = new Settings({
-    registry: SETTINGS,
-    home,
-    workspace,
-    ...(args.config === undefined ? {} : { globalFile: resolve(args.config) }),
-    ...(options.basePrompt === undefined
-      ? {}
-      : { overrides: new Map([["context.basePrompt", options.basePrompt]]) }),
-  });
-  settings.useProfile(settings.get(profilesActive) || undefined);
+  const load = (overrides?: ReadonlyMap<string, unknown>): Settings => {
+    const loaded = new Settings({
+      registry: SETTINGS,
+      home,
+      workspace,
+      ...(args.config === undefined ? {} : { globalFile: resolve(args.config) }),
+      ...(overrides === undefined ? {} : { overrides }),
+    });
+    loaded.useProfile(loaded.get(profilesActive) || undefined);
+    return loaded;
+  };
+  const settings = load(options.settings);
   // An unreadable file is named by the error that stops the run.
   for (const problem of settings.problems.filter((entry) => entry.unreadable !== true))
     process.stderr.write(`sypi: ${formatProblem(problem)}\n`);
   // Nobody can be asked here, so an unreadable file stops the run.
   await confirmSettingsReadable(settings, { interactive: false, ask: async () => "" });
-  const { runtime, extensions, handoff } = configFrom(settings, home);
+  const { runtime, extensions, handoff, privacy } = configFrom(settings, home);
   const hostToolsEnabled = settings.get(headlessHostTools);
   settings.close();
   const state = stateDirectoryFor(args);
+  // What a runtime reads only when it starts would be silently ignored by one that already runs.
+  if (options.settings !== undefined && options.settings.size > 0 && runtimeAlive(state)) {
+    const plain = load();
+    const saved = configFrom(plain, home);
+    plain.close();
+    if (JSON.stringify(saved.runtime.access) !== JSON.stringify(runtime.access)) {
+      throw new Error(
+        "a runtime is already running, and these settings apply only when one starts; stop it, or give a new --state-directory",
+      );
+    }
+  }
   // The runtime starts while the rest loads; the arguments match the TUI's so both share one.
   beginEarlyLaunch(
     state,
@@ -94,7 +113,15 @@ export async function openRuntime(
     () => "",
     (text) => process.stderr.write(`sypi: ${text}\n`),
   );
-  return Object.assign(session, { hostToolsEnabled, handoff });
+  const opened = Object.assign(session, { hostToolsEnabled, handoff });
+  if (!privacy.private) return opened;
+  // A private run erases the sessions it started; one it only continued is kept.
+  const privates = privateSessions(() => true);
+  const { control } = session;
+  return Object.assign(opened, {
+    control: privates.track(control),
+    erasePrivate: () => privates.erase(control),
+  });
 }
 
 export async function runHeadless(
@@ -106,12 +133,15 @@ export async function runHeadless(
   lines?: AsyncIterable<string>,
 ): Promise<number> {
   let options: HeadlessOptions;
+  let overrides: ReadonlyMap<string, unknown>;
   try {
     options = parseHeadless(argv);
+    overrides = resolveOverrides(SETTINGS, options.overrides);
   } catch (error) {
     io.stderr(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
     return 2;
   }
+  for (const warning of overrideWarnings(overrides)) io.stderr(warning);
   for (const warning of unknownAllowed(options.allow)) io.stderr(`sypi: warning: ${warning}\n`);
   let prompt = options.prompt;
   if (options.mode === "print") {
@@ -140,10 +170,25 @@ export async function runHeadless(
   }
   const client = createClientStore();
   let session: (RuntimeSession & HostToolsGate) | undefined;
+  let erase: (() => Promise<void>) | undefined;
   try {
-    session = await open(options, env, client);
-    const { control } = session;
-    io.opened?.(() => control.stop());
+    session = await open({ ...options, settings: overrides }, env, client);
+    const { control, erasePrivate } = session;
+    if (erasePrivate !== undefined) {
+      let erased: Promise<void> | undefined;
+      erase = () =>
+        (erased ??= (async () => {
+          const kept = await erasePrivate();
+          if (kept !== undefined) io.stderr(`sypi: ${kept}\n`);
+        })());
+    }
+    io.opened?.(async () => {
+      await control.stop();
+      // The runtime will not leave a session while its run is still ending.
+      if (erase === undefined) return;
+      await quiesce(client, { timeoutMs: 1500 });
+      await erase();
+    });
     return options.mode === "print"
       ? await runPrint(session, client, options, prompt, io)
       : await runNdjson(
@@ -158,6 +203,7 @@ export async function runHeadless(
     io.stderr(`sypi: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
   } finally {
+    await erase?.();
     client.dispose();
     await session?.close();
   }

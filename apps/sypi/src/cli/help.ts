@@ -147,7 +147,8 @@ class Page {
 
   flag(spec: Described, column: number, indent = 0): void {
     const label = `${" ".repeat(indent)}${flagLabel(spec)}`;
-    const summary = spec.headless === true ? `${spec.summary} (with --print)` : spec.summary;
+    const summary =
+      spec.headless === true ? `${spec.summary} (with --print or --mode)` : spec.summary;
     const room = this.look.width - 2 - column - 2;
     if (room >= 24 && label.length <= column) {
       const [first = "", ...more] = wrap(summary, room);

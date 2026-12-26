@@ -154,3 +154,84 @@ describe("a --json run that is not ok", () => {
     expect((await run.ended)[0]).toBe(0);
   }, 30_000);
 });
+
+const sessionOf = (run: { out: string }) =>
+  (JSON.parse(run.out) as { sessionId: string }).sessionId;
+const answers = () => Promise.resolve(sse({ content: "fine" }, "stop"));
+
+async function finish(runtime: Awaited<ReturnType<typeof start>>, args: string[]) {
+  const run = sypi(runtime, args);
+  run.child.stdin.end();
+  const [status] = await run.ended;
+  return { status, ...run.seen };
+}
+
+describe("headless flags", () => {
+  it("streams events as JSON lines, then the result", async () => {
+    const runtime = await start({ fetcher: answers });
+    const { status, out } = await finish(runtime, ["--print", "hello", "--stream"]);
+    const frames = out
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(status).toBe(0);
+    expect(frames[0]).toMatchObject({ type: "text", text: "fine" });
+    expect(frames.at(-1)).toMatchObject({ type: "result", ok: true, text: "fine" });
+  }, 30_000);
+
+  it("refuses settings a running runtime would ignore", async () => {
+    const runtime = await start({ fetcher: answers });
+    const { status, err } = await finish(runtime, ["--print", "hello", "--tools", "read"]);
+    expect(status).toBe(1);
+    expect(err).toContain("apply only when one starts");
+    expect(runtime.bodies).toEqual([]);
+  }, 30_000);
+
+  it("rejects a --set value no setting takes", async () => {
+    const runtime = await start();
+    const { status, err } = await finish(runtime, ["--print", "hello", "--set", "nope=1"]);
+    expect(status).toBe(2);
+    expect(err).toContain("nope");
+  }, 30_000);
+
+  it("erases the session a --private run started", async () => {
+    const runtime = await start({ fetcher: answers });
+    const before = await finish(runtime, ["--print", "keep me", "--json"]);
+    const hidden = await finish(runtime, ["--print", "forget me", "--private", "--json"]);
+    expect([before.status, hidden.status, hidden.err]).toEqual([0, 0, ""]);
+    const resume = await finish(runtime, ["--print", "again", `--continue=${sessionOf(hidden)}`]);
+    expect(resume.status).not.toBe(0);
+    expect(
+      (await finish(runtime, ["--print", "again", `--continue=${sessionOf(before)}`])).status,
+    ).toBe(0);
+  }, 60_000);
+
+  it.each([
+    [[], 0],
+    [["--fail-on-error"], 1],
+  ])(
+    "ends ndjson after a failed run with %j as %i",
+    async (flags, expected) => {
+      const runtime = await start({
+        fetcher: () => Promise.resolve(new Response("no", { status: 401 })),
+      });
+      const run = sypi(runtime, ["--mode", "ndjson", ...flags]);
+      run.child.stdin.end(`${JSON.stringify({ type: "prompt", text: "hi" })}\n`);
+      expect((await run.ended)[0]).toBe(expected);
+    },
+    30_000,
+  );
+
+  it("shows the command in tool_started", async () => {
+    const runtime = await start({
+      command: ["/bin/sleep"],
+      fetcher: () => Promise.resolve(asksToRun(["/bin/sleep", "2"])),
+    });
+    const run = sypi(runtime, ["--mode", "ndjson", "--allow", "command"]);
+    run.child.stdin.write(`${JSON.stringify({ type: "prompt", text: "wait" })}\n`);
+    await vi.waitFor(() => expect(run.seen.out).toMatch(/"tool_started".*sleep/u), {
+      timeout: 15_000,
+    });
+    run.child.kill("SIGKILL");
+  }, 30_000);
+});

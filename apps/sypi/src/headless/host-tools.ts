@@ -13,6 +13,8 @@ export interface HostToolsGate {
   readonly hostToolsEnabled?: boolean;
   /** The handoff wording and limits for the `handoff` command. */
   readonly handoff?: HandoffConfig;
+  /** Erases what a private run started; text says why something was kept. */
+  readonly erasePrivate?: () => Promise<string | undefined>;
 }
 
 const CLOSED = "the program that provided this tool closed its input";
