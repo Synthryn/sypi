@@ -242,6 +242,7 @@ it("a message whose reply was lost is sent again under the same ID and runs once
   await app.peer.loadDraft(profileId);
   const done = notification(app.connection, "runtime.session.terminal");
   let lose = true;
+  const sent: string[] = [];
   const control = promptControl({
     connection: {
       ...app.connection,
@@ -257,14 +258,20 @@ it("a message whose reply was lost is sent again under the same ID and runs once
     peer: app.peer,
     profileId: () => profileId,
     sessionId: () => "s",
-    live: () => undefined,
+    live: (turn) => sent.push(turn.submissionId),
     client: { withdraw: () => undefined },
     reread: async () => {},
   });
   expect((await control.send("once")).ok).toBe(false);
   await done;
   expect(await control.send("once")).toEqual({ ok: true });
-  const { projection } = (await app.peer.openWorkspace()).runtime;
-  const sent = projection.submissions.filter((entry) => !entry.submissionId.startsWith("ready-"));
-  expect(sent).toHaveLength(1);
+  // Runs are served in order, so a second copy of "once" would reach the model before "next".
+  const next = notification(
+    app.connection,
+    "runtime.session.terminal",
+    (notice) => (notice.params as { submissionId?: string }).submissionId === sent[2],
+  );
+  expect(await control.send("next")).toEqual({ ok: true });
+  await next;
+  expect(requests).toHaveLength(2);
 });
