@@ -19,7 +19,7 @@ const account = {
 };
 
 /** A runtime that stores accounts and binds the profile only when asked; `bound` starts the profile on a model. */
-function runtime(bound: boolean) {
+function runtime(bound: boolean, listed: readonly string[] = []) {
   const accounts: { id: string; provider: string; accountId: string; model: string }[] = [];
   const bindings: string[] = [];
   let selected = bound;
@@ -38,6 +38,7 @@ function runtime(bound: boolean) {
       return Promise.resolve({
         providers: [],
         accounts: accounts.map((entry) => ({ ...entry, billing: "API billing" as const })),
+        ...(listed.length === 0 ? {} : { models: listed.map((model) => ({ model })) }),
       });
     },
     listProviderBindings: () =>
@@ -70,6 +71,14 @@ describe("signing in through the runtime", () => {
     const { source, bindings } = runtime(false);
     expect(await source.apiKey(provider, account, "")).toEqual({ ok: true });
     expect(bindings).toEqual(["cred-1/loaded-model"]);
+  });
+
+  it("starts no profile on a listed model nobody chose", async () => {
+    const { source, bindings } = runtime(false, ["first-listed", "second-listed"]);
+    const signedIn = await source.apiKey(provider, { ...account, model: "" }, "");
+    expect(signedIn).toMatchObject({ ok: true });
+    expect("start" in signedIn ? signedIn.start : undefined).toBeUndefined();
+    expect(bindings).toEqual([]);
   });
 
   it("leaves a profile that already has a model on it", async () => {

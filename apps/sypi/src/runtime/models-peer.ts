@@ -351,10 +351,14 @@ export function peerModels(peer: ModelsPeer, profileId: () => string | undefined
       );
       const models =
         saved && answer.models?.map((model) => entryOf(saved, model, answer.catalogue ?? []));
+      // With a list to choose from and no model named, the choice is the person's: the account's
+      // model is then only the first the key lists, so no profile starts on it.
+      if (account.model === "" && models?.length)
+        return { ok: true, models, narrowed: answer.narrowed?.notice };
       const adopted = await adoptingModel({ ok: true }, provider.id, account.accountId);
       if (!models?.length) return adopted;
-      const start = models.find((entry) => entry.model === saved?.model) ?? models[0];
-      return { ...adopted, models, start: start?.key, narrowed: answer.narrowed?.notice };
+      const start = models.find((entry) => entry.model === saved?.model)?.key;
+      return { ...adopted, models, start, narrowed: answer.narrowed?.notice };
     },
     signOut: (credentialId) => done({ action: "logout", credentialId }),
   };

@@ -207,6 +207,15 @@ describe("onboarding import: a tree of what other tools left", () => {
     expect(m.admin.transfer.imported[0]?.view.document.instructions.text).toBe("Be kind.");
   });
 
+  it("a long preview in a short window still shows how to confirm it", async () => {
+    const m = await mount(20, "", 12);
+    await m.keys(" ");
+    await m.keys("{Enter}");
+    await until(m, "Nothing committed");
+    expect(m.frame()).toContain("Confirm import");
+    expect(m.frame()).toContain("Enter confirm");
+  });
+
   it("an open preview offers only Confirm and Cancel, and Tab stops only on buttons you can see", async () => {
     const m = await mount();
     await m.view.user.press(m.view.getByText(/CLAUDE\.md/u));

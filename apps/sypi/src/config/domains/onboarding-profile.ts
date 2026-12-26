@@ -168,7 +168,7 @@ const labels = labelSettings("onboarding", "Onboarding profile steps", {
   grantsEffective: ["Effective heading", "Allowed now", "Heading over the permissions in effect."],
   grantsNoStarter: [
     "No preset offered text",
-    "No starter was chosen, so nothing is allowed. Presets live in Profiles.",
+    "Nothing runs without asking yet. The sandbox switch keeps commands from writing outside your project.",
     "Shown when no starter was chosen.",
   ],
   grantsShowDetails: [

@@ -109,7 +109,7 @@ describe("onboarding", () => {
     expect(m.frame()).toContain("Hello there");
     await m.keys("{ArrowRight}");
     expect(m.frame()).toContain("All done");
-    await m.keys("a");
+    await m.keys("{Tab}a");
     expect(m.frame()).toContain("Not available yet");
     m.actions.register({
       id: "custom.nowhere",
@@ -127,7 +127,7 @@ describe("onboarding", () => {
     });
     await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
     expect(m.frame()).toContain("Sign in to providers");
-    await m.keys("a");
+    await m.keys("{Tab}a");
     expect(m.frame()).toContain("Search providers");
     const phone = await mountOnboarding(freshRoot(), seededSource(), undefined, undefined, {
       columns: 45,
@@ -158,7 +158,7 @@ describe("onboarding", () => {
     );
     await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
     expect(m.frame()).not.toContain("Signed in to Beta");
-    await m.keys("a");
+    await m.keys("{Tab}a");
     await m.keys("Beta{Enter}");
     await m.keys("sk-1");
     await m.keys("{Enter}");

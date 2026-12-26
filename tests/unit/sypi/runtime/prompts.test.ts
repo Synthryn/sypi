@@ -64,13 +64,13 @@ const binding = (
 
 async function open(
   root: string,
-  provider: PrivateRuntimeProvider,
+  provider: PrivateRuntimeProvider | undefined,
   more: PrivateRuntimeProvider[],
 ) {
   const application = await startPrivateRuntimeApplication({
     stateDirectory: join(root, "state"),
     workspaceDirectory: join(root, "workspace"),
-    provider,
+    ...(provider === undefined ? {} : { provider }),
     additionalProviders: more,
   });
   const connection = await connectPrivateLocalService({
@@ -228,4 +228,32 @@ it("sends a long paste and a 500 KB diff, and refuses a longer prompt with both 
   });
   await answered(`+ const a = "b";\n`.repeat(30_000));
   expect(requests).toEqual(["model", "model"]);
+});
+
+it.each([
+  { connected: true, fix: "model.pick" },
+  { connected: false, fix: "provider.login" },
+])("a refused send offers $fix when a provider is connected: $connected", async (row) => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-prompts-")));
+  mkdirSync(join(root, "workspace"));
+  mkdirSync(join(root, "state"), { mode: 0o700 });
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const app = await open(root, row.connected ? binding("a", "model", []) : undefined, []);
+  cleanups.push(app.close);
+  await app.peer.openWorkspace();
+  // A profile nobody gave a default model.
+  const created = await app.peer.createProfile("Review");
+  if (created.status !== "created") throw new Error(created.error);
+  await app.peer.selectProfile(created.profile.id);
+  await app.peer.loadDraft(created.profile.id);
+  const control = promptControl({
+    connection: app.connection,
+    peer: app.peer,
+    profileId: () => created.profile.id,
+    sessionId: () => "s",
+    live: () => {},
+    client: { withdraw: () => {} },
+    reread: async () => {},
+  });
+  expect(await control.send("hello")).toMatchObject({ ok: false, fix: row.fix });
 });
