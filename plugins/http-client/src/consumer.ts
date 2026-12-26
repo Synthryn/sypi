@@ -15,6 +15,7 @@ import { compare, lastLine, listing } from "./result.ts";
 import type { Runner } from "./runner.ts";
 import { readImportFile, type Panel } from "./session.ts";
 import { adhocKey, savedKey, StoreError, type Run, type Store } from "./store.ts";
+import { expand } from "./vars.ts";
 
 type Json = PluginHostJson;
 const REQUEST = ["url", "headers", "body", "json", "collection", "vars"];
@@ -57,8 +58,10 @@ export class Consumer {
         const collection = this.collectionOf(args, config);
         const saved = this.store.collection(collection).requests[name];
         if (saved === undefined) return null;
-        const env = text(args, "env") || "the default environment";
-        return `Sends ${saved.method} ${saved.url} (saved request ${name} in ${collection}, ${env}).`;
+        const { env, values } = this.store.variables(collection, text(args, "env") || undefined);
+        // A secret has no value here, so its reference is shown as written.
+        const url = expand(saved.url, { ...values, ...overrides(args) }, new Set());
+        return `Sends ${saved.method} ${url} (saved request ${name} in ${collection}, ${env === "" ? "no environment" : `environment ${env}`}).`;
       }
       case "http.request":
       case "http.get":

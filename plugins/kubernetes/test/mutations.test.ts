@@ -267,3 +267,32 @@ describe("apply with a diff shown first", () => {
     expect(await refusal(h.call("k8s.diff", { path: "missing.yaml" }))).toContain("does not exist");
   });
 });
+
+describe("the apply approval card", () => {
+  it("shows the diff for the digest asked, and says so when the digest is another one", async () => {
+    const h = start();
+    const path = manifest(h.dir);
+    const digest = (await h.call("k8s.diff", { path })).meta.find(
+      (item) => item.key === "digest",
+    )?.value;
+    const shown = await h.preview("k8s.apply", { path, digest });
+    expect(shown).toContain("+  replicas: 3");
+    expect(shown).not.toContain("the apply will refuse");
+    expect(await h.preview("k8s.apply", { path, digest: "0".repeat(32) })).toContain(
+      "the apply will refuse",
+    );
+    expect(writes(h.dir)).toEqual([]);
+  });
+
+  it("does not stand in for the k8s.diff an apply needs", async () => {
+    const { dir, kubectl } = cluster();
+    const path = manifest(dir);
+    const digest = (await app(dir, kubectl).call("k8s.diff", { path })).meta.find(
+      (item) => item.key === "digest",
+    )?.value;
+    const h = app(dir, kubectl);
+    await h.preview("k8s.apply", { path, digest });
+    expect(await refusal(h.call("k8s.apply", { path, digest }))).toContain("k8s.diff");
+    expect(writes(dir)).toEqual([]);
+  });
+});

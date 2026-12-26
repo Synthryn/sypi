@@ -170,8 +170,6 @@ export class Consumer {
     signal: AbortSignal | undefined,
   ): Promise<PluginHostJson> {
     if (scope.profileId !== this.host.instance.profileId) throw new Error("Profile mismatch");
-    const run = TOOLS[tool];
-    if (!run) throw new Error("Unknown handler");
     const config = await this.host.settings(occurrenceId, scope);
     if (tool === "k8s.apply.preview") {
       const { digest, ...asked } = input as Record<string, PluginHostJson>;
@@ -181,6 +179,8 @@ export class Consumer {
       const same = card.meta.some((fact) => fact.key === "digest" && fact.value === digest);
       return `${same ? "" : "The manifest or target differs from the digest named; the apply will refuse.\n"}${card.summary}\n${card.text.slice(0, 3000)}`;
     }
+    const run = TOOLS[tool];
+    if (!run) throw new Error("Unknown handler");
     const confirm = async (title: string, message: string) => {
       try {
         const value = await this.host.effect(

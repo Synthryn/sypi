@@ -166,3 +166,13 @@ it("compose logs read the tail of the services' logs", async () => {
   expect(result.text).toContain("served");
   expect(box.calls().at(-1)).toBe("compose|-f|compose.yaml|logs|--no-color|--tail|20|web|");
 });
+
+it("the compose approval card names the command that then runs, and runs nothing itself", async () => {
+  const box = project();
+  const on = app(box);
+  const asked = { action: "up", build: true, services: ["web"] };
+  const command = "docker compose -f compose.yaml up -d --build web";
+  expect(await on.preview("containers.compose", asked)).toBe(`Runs: ${command}`);
+  expect(on.effects).toEqual([]);
+  expect((await on.call("containers.compose", asked)).command).toBe(command);
+});

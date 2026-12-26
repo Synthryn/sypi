@@ -309,6 +309,11 @@ export function app(dir: string, kubectl: string, config: Record<string, unknown
     latest,
     call: (tool: string, input: unknown, signal?: AbortSignal) =>
       consumer.invoke("occ", scope(), tool, input as never, signal) as unknown as Promise<Card>,
+    /** The text an approval card shows for a call. */
+    preview: async (tool: string, input: unknown) =>
+      JSON.stringify(
+        await consumer.invoke("occ", scope(), `${tool}.preview`, input as never, undefined),
+      ),
     command: (text?: string) => consumer.command("occ", scope("panel"), text),
     press: (nodeId: string) => act(nodeId, { kind: "press" }),
     choose: (nodeId: string, optionId: string) => act(nodeId, { kind: "choice", optionId }),
