@@ -516,7 +516,7 @@ it("extension model preparation offers consent and blocks an irreducible active 
     ).toBe(129);
     expect(states.at(-1)).toMatchObject({
       state: "blocked",
-      reason: expect.stringContaining("active continuation"),
+      reason: expect.stringContaining("Hand off or fork; compacting again will not help"),
     });
     expect(
       await f.journal.compaction.latest({
