@@ -231,10 +231,10 @@ export function PaletteSheet({
         <span className={`shrink-0 text-right ${theme.typography.footnote}`}>{item.owner}</span>
       )}
       {item.alternate === undefined || narrow ? null : (
-        <span className={`shrink-0 ${theme.typography.footnote}`}>{item.alternate}</span>
+        <span className={`shrink-0 text-right ${theme.typography.footnote}`}>{item.alternate}</span>
       )}
       {item.shortcut === undefined ? null : (
-        <span className={`shrink-0 ${theme.typography.footnote}`}>{item.shortcut}</span>
+        <span className={`shrink-0 text-right ${theme.typography.footnote}`}>{item.shortcut}</span>
       )}
     </ListBoxItem>
   );
