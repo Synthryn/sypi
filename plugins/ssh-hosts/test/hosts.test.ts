@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { allHosts, configHosts, isApproved, parseAdded } from "../src/hosts.ts";
-import { resolveHost } from "../src/ssh.ts";
+import { resolveHost, scpArgs, sshArgs } from "../src/ssh.ts";
 import { applySetting, emptyState, parseState } from "../src/state.ts";
 import { scratch, settings } from "./helpers.ts";
 
@@ -184,5 +184,53 @@ describe("settings and stored state", () => {
     expect(Object.keys(state.approved)).toEqual(["ok"]);
     expect(state.settings).toMatchObject({ connectTimeout: 10, sshPath: "ssh", maxOutput: 2000 });
     expect(state.recent).toEqual([]);
+  });
+});
+
+describe("approval of what runs on this machine", () => {
+  const box = "Host box\n  HostName one.example.com\n";
+  it.each([
+    ["KnownHostsCommand", `${box}  KnownHostsCommand /bin/true\n`, "/bin/false"],
+    ["PKCS11Provider", `${box}  PKCS11Provider /tmp/a.so\n`, "/tmp/b.so"],
+    ["Match exec", `${box}Match exec "test 1 = 2"\n  User zed\n`, '"test 1 = 3"'],
+    [
+      "LocalCommand",
+      `${box}  ProxyJump j\nHost j\n  PermitLocalCommand yes\n  LocalCommand /bin/true\n`,
+      "/bin/false",
+    ],
+  ])("asks again when %s changes", async (_key, config, next) => {
+    const path = join(root, "local-programs");
+    const state = emptyState();
+    state.settings = settings({ configPath: path, sshPath: "/usr/bin/ssh" });
+    const approve = async () => {
+      const host = allHosts(state).find((one) => one.alias === "box");
+      if (!host) throw new Error("host missing");
+      return (await resolveHost(host, state.settings)).approval;
+    };
+    writeFileSync(path, config);
+    const before = await approve();
+    expect(await approve()).toBe(before);
+    writeFileSync(
+      path,
+      config.replace(/(\/bin\/true|\/tmp\/a\.so|"test 1 = 2")(?!.*(\/bin\/true))/su, next),
+    );
+    expect(await approve()).not.toBe(before);
+  });
+});
+
+describe("LocalCommand", () => {
+  it("is turned off on every start", () => {
+    const host = {
+      alias: "box",
+      source: "config",
+      destination: "box",
+      port: null,
+      target: "box",
+    } as const;
+    for (const args of [
+      sshArgs(host, settings(), "true"),
+      scpArgs(host, settings(), "upload", "a", "b"),
+    ])
+      expect(args.join(" ")).toContain("-o PermitLocalCommand=no");
   });
 });
