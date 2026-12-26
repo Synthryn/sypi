@@ -37,7 +37,7 @@ async function dial(token, port) {
   socket = ws;
   proven = false;
   ws.addEventListener("open", () => ws.send(JSON.stringify(shake.hello)));
-  ws.addEventListener("message", async (event) => {
+  const receive = async (event) => {
     if (ws !== socket) return;
     const message = JSON.parse(event.data);
     if (proven) return handle(message);
@@ -46,7 +46,8 @@ async function dial(token, port) {
     if (!reply || ws !== socket) return ws.close();
     ws.send(JSON.stringify(reply));
     proven = true;
-  });
+  };
+  ws.addEventListener("message", (event) => void receive(event));
   ws.addEventListener("close", () => {
     // The plugin is the one that asked for control; when it is gone nothing stays attached.
     for (const id of attached) {
