@@ -1,11 +1,8 @@
-# Discover settings for import
+# Import settings
 
-In onboarding, choose **Discover import candidates**, then Tab to a candidate and
-press Enter, or click it. Discovery reads only standard files under the local
-home and current project directory. It does not walk ancestor projects, merge
-layers, execute hooks, load plugins, resolve remote schemas, or change sources.
-Select each source separately. Review the existing mapped/unsupported/secret
-preview before **Confirm import**; Cancel leaves everything unimported.
+On the Import step of onboarding, pick what to take with Space or a click and
+press Enter for a preview. Enter or **Confirm import** then creates a profile and
+makes it the active one; Esc or **Cancel import** leaves everything unimported.
 
 Portable import previews explain every transfer warning in plain language,
 including bindings, Skills, dependencies and permissions that need separate review.
@@ -14,12 +11,6 @@ Choose **Review export document** with Enter or a click to reveal the portable J
 Instructions containing a known secret or private path are omitted as a whole;
 the warning explains that the exported instruction text is empty. Private sidebar
 layout is also omitted. Review these notices before saving or sharing the JSON.
-
-Candidates show the product, detected serialization/object shape, version
-certainty, path and status. Unversioned settings are labeled **shape only**, not
-claimed to match a particular release. Explicit versions are currently unknown
-and cannot be translated. Malformed, linked and unsupported sources remain
-visible but cannot be imported. Unknown fields are reported, not guessed.
 
 ## Standard paths
 
