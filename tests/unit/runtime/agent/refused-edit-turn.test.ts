@@ -170,7 +170,7 @@ it.each([
       journal,
       maxModelRequests: 3,
       fetcher: async (_url, init) => {
-        sent.push(String(init?.body));
+        sent.push(typeof init?.body === "string" ? init.body : "");
         if (sent.length === 1 && refused.name === "file changed")
           writeFileSync(file, `${source}\n`);
         const delta: ControlObject =

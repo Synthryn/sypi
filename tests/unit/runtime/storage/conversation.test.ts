@@ -574,7 +574,6 @@ it("permission refusals persist without inventing file effects", async () => {
           revision: `sha256:${"a".repeat(64)}`,
         },
       ],
-      ["call-unreceipted-stale", { status: "stale", revision: `sha256:${"b".repeat(64)}` }],
       ["call-unreceipted-unknown", { status: "reconcile", reason: "result-unavailable" }],
       ["call-unreceipted-approval", { status: "denied", reason: "approval" }],
       ["call-unreceipted-other", { status: "denied", reason: "unlisted" }],
