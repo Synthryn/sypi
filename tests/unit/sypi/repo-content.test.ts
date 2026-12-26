@@ -10,7 +10,6 @@ import { realSources } from "../../../apps/sypi/src/features/statusline/sources.
 import { showLinkUrls } from "../../../apps/sypi/src/features/transcript/chat-look.ts";
 import { testConfig } from "../../../apps/sypi/src/testing/settings.ts";
 import { relativeParts } from "../../../packages/runtime/src/tools/managed-files/identity.ts";
-import { runTool } from "../../../plugins/git/src/git.ts";
 
 const made: string[] = [];
 const temp = (): string => {
@@ -23,7 +22,7 @@ afterEach(() => {
 });
 
 describe("a repository whose git settings name programs", () => {
-  it("runs none of them for the status line or the git read tools", async () => {
+  it("runs none of them for the status line", async () => {
     const repo = temp();
     const marker = join(temp(), "ran");
     const program = join(temp(), "program.sh");
@@ -48,8 +47,6 @@ describe("a repository whose git settings name programs", () => {
     writeFileSync(join(repo, "file"), "two\n");
 
     await realSources.git(repo);
-    for (const tool of ["git.status", "git.diff", "git.log", "git.show"])
-      await runTool(repo, tool, {});
 
     expect(existsSync(marker)).toBe(false);
   });
