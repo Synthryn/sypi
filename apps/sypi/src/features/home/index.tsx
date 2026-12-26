@@ -39,7 +39,13 @@ export function homeFeature(deps: {
       const storage =
         deps.activityStorage ??
         (deps.home === undefined ? memory : fileStorage(join(deps.home, "home-activity.json")));
-      const activity = watchActivity({ client, app, storage, now });
+      const activity = watchActivity({
+        client,
+        app,
+        storage,
+        now,
+        isPrivate: () => config.get().privacy.private,
+      });
       const ledgerPath = deps.home === undefined ? undefined : join(deps.home, "stats-ledger.json");
       const data = createHomeData({
         library: () => deps.control.library,

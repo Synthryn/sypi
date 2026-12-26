@@ -7,7 +7,7 @@ import {
   watchActivity,
 } from "../../../../../apps/sypi/src/features/home/activity.ts";
 
-function setup(initial?: unknown) {
+function setup(initial?: unknown, isPrivate?: () => boolean) {
   const client = createClientStore({ schedule: () => () => undefined });
   const app = createAppStore({
     themeId: "x",
@@ -15,7 +15,13 @@ function setup(initial?: unknown) {
   });
   const storage = memoryStorage(initial);
   let now = NOW;
-  const watcher = watchActivity({ client, app, storage, now: () => now });
+  const watcher = watchActivity({
+    client,
+    app,
+    storage,
+    now: () => now,
+    ...(isPrivate === undefined ? {} : { isPrivate }),
+  });
   const say = (seq: number, messageId: string) => {
     client.push({
       sessionId: "s1",
@@ -70,6 +76,30 @@ describe("session activity", () => {
     t.client.switchSession("s1");
     t.client.flush();
     expect(t.storage.text()).toBeUndefined();
+    t.watcher.stop();
+  });
+
+  it("a private run records nothing about a session it started", () => {
+    const old = { workspace: "/work/api", title: "Older", messages: 3, at: 1 };
+    let hidden = true;
+    const t = setup({ s0: old }, () => hidden);
+    t.client.switchSession("s1");
+    t.say(1, "m1");
+    expect(t.watcher.book()["s1"]?.messages).toBe(1);
+    expect(parseActivity(t.storage.text())).toEqual({ s0: old });
+    // Turned off, the session is kept, so it is recorded from then on.
+    hidden = false;
+    t.say(2, "m2");
+    expect(Object.keys(parseActivity(t.storage.text())).toSorted()).toEqual(["s0", "s1"]);
+    t.watcher.stop();
+  });
+
+  it("a private run still records activity in a session it only opened", () => {
+    const old = { workspace: "/work/api", title: "Older", messages: 0, at: 1 };
+    const t = setup({ s1: old }, () => true);
+    t.client.switchSession("s1");
+    t.say(1, "m1");
+    expect(parseActivity(t.storage.text())["s1"]).toMatchObject({ messages: 1, at: NOW });
     t.watcher.stop();
   });
 
