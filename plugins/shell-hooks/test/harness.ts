@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { grantOf } from "../src/config.ts";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -83,6 +84,8 @@ export interface Options {
   /** Package settings for shell-hooks; `undefined` leaves the defaults. */
   readonly settings?: ControlObject;
   readonly parent: Script;
+  /** `false` leaves every hook as the settings wrote it, without the person's `/hooks grant`. */
+  readonly approve?: boolean;
 }
 
 /** A real runtime with the packed plugin installed and a scripted main agent. */
@@ -263,6 +266,13 @@ export async function hooksApp(options: Options) {
     if (!(pending instanceof Promise)) throw new Error("Missing process invocation");
     expect(await pending).toMatchObject({ status: "completed" });
     return JSON.stringify((await peer.contributionSnapshot(PANEL)).snapshot);
+  }
+  if (options.approve !== false) {
+    const declared = (options.settings?.["hooks"] ?? []) as unknown as (Parameters<
+      typeof grantOf
+    >[0] & { id: string })[];
+    for (const hook of declared)
+      await command(`grant ${hook.id} ${grantOf({ ...hook, matcher: hook.matcher ?? [] })}`);
   }
   return {
     repo,

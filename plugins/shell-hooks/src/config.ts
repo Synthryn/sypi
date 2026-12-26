@@ -65,8 +65,6 @@ export interface Hook {
   readonly failure: "allow" | "deny";
   /** Whether the output goes to the model on its next request. */
   readonly feedback: boolean;
-  /** The user's reviewed grant for exactly this event, matcher and command (see `grantOf`). */
-  readonly grant: string | undefined;
 }
 
 export interface Settings {
@@ -95,10 +93,7 @@ const DEFAULTS: Settings = {
 export const grantOf = (entry: Pick<Hook, "event" | "matcher" | "command">): string =>
   createHash("sha256")
     .update(JSON.stringify([entry.event, entry.matcher, entry.command]))
-    .digest("hex")
-    .slice(0, 12);
-
-export const granted = (entry: Hook): boolean => entry.grant === grantOf(entry);
+    .digest("hex");
 
 const bad = (what: string): never => {
   throw new Error(`Invalid shell-hooks settings: ${what}`);
@@ -139,6 +134,7 @@ const HOOK_KEYS = [
   "enabled",
   "failure",
   "feedback",
+  // Read by nothing: grants once lived here, and old settings must still load.
   "grant",
 ];
 
@@ -182,9 +178,6 @@ function hook(value: unknown): Hook {
     );
   if (feedback && kind === "pre-tool")
     bad(`hook "${name}": a pre-tool hook answers allow or deny; it has no feedback`);
-  const grant = input["grant"];
-  if (grant !== undefined && (typeof grant !== "string" || grant.length > 64))
-    bad(`hook "${name}": grant is the text /hooks shows`);
   const max = MAX_TIMEOUT[kind];
   const seconds = whole(input["timeout"], DEFAULT_TIMEOUT[kind], 1, max, `hook "${name}" timeout`);
   return {
@@ -196,7 +189,6 @@ function hook(value: unknown): Hook {
     enabled: flag(input["enabled"], true, "enabled"),
     failure: failure as Hook["failure"],
     feedback,
-    grant: grant as string | undefined,
   };
 }
 

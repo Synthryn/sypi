@@ -44,7 +44,6 @@ const hook = (
     event,
     command,
     ...(matcher.length ? { matcher } : {}),
-    grant: grantOf({ event: event as never, matcher, command }),
     ...extra,
   };
 };
@@ -130,14 +129,23 @@ it("a hook without its grant never runs; /hooks shows the grant to add", async (
   const app = await hooksApp({
     parent: (raw) =>
       results(raw) === 0 ? reply(readme) : reply({ type: "text", text: "Read it" }),
-    settings: { hooks: [{ ...stray, grant: "000000000000" }] },
+    // A grant pasted into the settings, correct digest and all, allows nothing.
+    settings: {
+      hooks: [
+        {
+          ...stray,
+          grant: grantOf({ event: "pre-tool", matcher: ["README.md"], command: stray.command }),
+        },
+      ],
+    },
+    approve: false,
   });
   try {
     write(app.repo.root, "README.md", "hello\n");
     await app.submit("Look at the readme");
     expect(app.parentBodies.at(-1)).not.toContain("refused");
     expect(await app.command("")).toContain(
-      `not granted: add \\"grant\\": \\"${grantOf({ event: "pre-tool", matcher: ["README.md"], command: stray.command })}\\"`,
+      `type /hooks grant frozen ${grantOf({ event: "pre-tool", matcher: ["README.md"], command: stray.command })}`,
     );
   } finally {
     await app.close();

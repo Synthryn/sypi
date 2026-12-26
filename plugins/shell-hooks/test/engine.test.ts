@@ -18,15 +18,22 @@ const scope = (operationId = "op", configRevision = "rev"): PluginHostScope => (
 });
 
 type Hooks = Record<string, unknown>[];
-/** A hook as the user writes it, with the grant for exactly what it says. */
-const granted = (hook: Record<string, unknown>) => ({
-  ...hook,
-  grant: grantOf({
-    event: hook["event"] as never,
-    matcher: (hook["matcher"] ?? []) as string[],
-    command: hook["command"] as string[],
-  }),
-});
+const approved = new Set<string>();
+const grants = {
+  has: (digest: string) => approved.has(digest),
+  set: (digest: string, on: boolean) => void (on ? approved.add(digest) : approved.delete(digest)),
+};
+/** A hook as the user writes it, and the person has granted. */
+const granted = (hook: Record<string, unknown>) => {
+  approved.add(
+    grantOf({
+      event: hook["event"] as never,
+      matcher: (hook["matcher"] ?? []) as string[],
+      command: hook["command"] as string[],
+    }),
+  );
+  return hook;
+};
 
 const done = (stdout = "", exit = 0, extra: Partial<Outcome> = {}): Outcome => ({
   exit,
@@ -43,6 +50,7 @@ function setup(hooks: Hooks, answer: (call: Invocation) => Outcome, extra: objec
   const config = settings({ hooks, ...extra });
   const engine = new Engine({
     workspace: "/work",
+    grants,
     settings: async () => config,
     publish: async () => {},
     segment: async (_o, _s, text) => void segments.push(text),
@@ -309,6 +317,7 @@ describe("panel state", () => {
     const published: string[] = [];
     const engine = new Engine({
       workspace: "/work",
+      grants,
       settings: async () =>
         settings({
           hooks: [
@@ -365,6 +374,7 @@ describe("unreadable settings", () => {
     let broken = true;
     const engine = new Engine({
       workspace: "/work",
+      grants,
       settings: async () => {
         if (broken) throw new Error("settings unreadable");
         return settings({ hooks: [guard] });
@@ -425,8 +435,9 @@ describe("session-start, approval and status hooks", () => {
   });
 
   it("does not run an ungranted status hook", async () => {
-    const { engine, ran, segments } = setup([{ id: "pr", event: "status", command: ["pr"] }], () =>
-      done("x"),
+    const { engine, ran, segments } = setup(
+      [{ id: "pr", event: "status", command: ["never-granted"] }],
+      () => done("x"),
     );
     await engine.observe("o", event("run.settled", null));
     expect(ran).toEqual([]);
@@ -449,6 +460,7 @@ describe("backoff", () => {
     const ran: number[] = [];
     const engine = new Engine({
       workspace: "/work",
+      grants,
       settings: async () => settings({ hooks: [slow] }),
       publish: async () => {},
       segment: async () => {},
@@ -499,6 +511,7 @@ describe("backoff", () => {
     const guard = granted({ id: "g", event: "pre-tool", command: ["g"], failure: "deny" });
     const engine = new Engine({
       workspace: "/work",
+      grants,
       settings: async () => settings({ hooks: [guard] }),
       publish: async () => {},
       segment: async () => {},
