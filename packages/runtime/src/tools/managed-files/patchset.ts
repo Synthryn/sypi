@@ -27,7 +27,7 @@ const locate = (root: string, path: string): { path: string; relativePath: strin
 const rejected = (reason: string): ManagedFileToolResult => ({ status: "rejected", reason });
 
 const failure = (path: string, result: ManagedFileToolResult): ManagedFileToolResult =>
-  result.status === "rejected" ? rejected(`${path}: ${result.reason}`) : result;
+  result.status === "rejected" ? { ...result, reason: `${path}: ${result.reason}` } : result;
 
 const describe = (result: ManagedFileToolResult): string =>
   result.status === "rejected"
@@ -103,7 +103,12 @@ export function createPatchSetOperation(
           return { status: "denied", reason: "policy" };
         if (await targetExists(resource.path)) return rejected(`${section.path}: already exists`);
         const generated = generatedVerdict(guards, resource.path, section.path);
-        if (generated?.block) return rejected(`${section.path}: refused: ${generated.notice}`);
+        if (generated?.block)
+          return {
+            status: "rejected",
+            reason: `${section.path}: refused: ${generated.notice}`,
+            forbidden: true,
+          };
         steps.push({ section, callId: stepId, path: section.path });
         continue;
       }

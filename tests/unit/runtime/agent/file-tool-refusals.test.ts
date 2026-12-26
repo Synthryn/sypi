@@ -8,6 +8,7 @@ import { isNoEffectRefusal } from "../../../../packages/runtime/src/storage/jour
 // A call refused before its effect is journaled has no receipt; the store must still keep it.
 it.each([
   { status: "rejected", reason: "no SEARCH/REPLACE blocks found" },
+  { status: "rejected", reason: "this path is on the deny list", forbidden: true },
   { status: "stale", revision: `sha256:${"a".repeat(64)}` },
   { status: "denied", reason: "policy" },
 ])("the store takes a $status result that has no receipt", (result) => {
@@ -17,6 +18,7 @@ it.each([
 it.each([
   { status: "completed", operation: "edit", revision: `sha256:${"a".repeat(64)}` },
   { status: "rejected", reason: "x", revision: "y" },
+  { status: "rejected", reason: "x", forbidden: "yes" },
   { status: "stale", revision: "not-a-revision" },
   { status: "reconcile", reason: "result-unavailable" },
 ])("the store still wants a receipt for $status $revision", (result) => {
