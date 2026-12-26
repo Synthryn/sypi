@@ -42,8 +42,10 @@ just wrote. A change that was refused or failed leaves the file as it was and is
 | Go                                                    | `go.mod` or `go.work`                                                    | `gofmt -w <file>`                            |
 | C, C++, Objective-C                                   | `.clang-format`                                                          | `clang-format -i <file>`                     |
 
-A tool is looked up in the project's `node_modules/.bin` first (`preferLocal`), then on `PATH`, then in the usual
-install folders (`/opt/homebrew/bin`, `/usr/local/go/bin`, `~/.cargo/bin`). A file with no mapping and no
+A tool is looked up on `PATH`, then in the usual install folders (`/opt/homebrew/bin`, `/usr/local/go/bin`,
+`~/.cargo/bin`); the project's own `node_modules/.bin` is used only with `preferLocal: true`. Without it a Prettier
+configuration that runs code (a `.js` or `.ts` file, a shared config name, `plugins`) or a `rust-toolchain` naming a
+folder is skipped too. A file with no mapping and no
 configuration, or a configured tool that is not installed, is skipped and the run says why. Nothing is downloaded.
 
 ## Consent
@@ -53,8 +55,8 @@ authorises them is your review of the package settings: the commands come only f
 above and from the project's configuration, never from the model's arguments (`format.run` takes file paths and
 nothing else; a path is checked to be a real file inside the workspace). No shell is involved: the argument list is run
 as written. Each formatter gets a small fixed environment (`PATH`, `HOME`, `TMPDIR`, `CI=1`), not the runtime's, so credentials
-the runtime holds are not inherited. A project's `node_modules/.bin` is code from the project: set `preferLocal: false`
-for a workspace you do not trust, or `enabled: false` to run only `/format` and the tool, which still ask like any
+the runtime holds are not inherited. A project's `node_modules/.bin` is code from the project, so it is off: set `preferLocal: true`
+only if you trust every workspace you open. Set `enabled: false` to run only `/format` and the tool, which still ask like any
 package tool.
 
 ## Package settings
@@ -68,7 +70,7 @@ Settings > Plugins tab > Package settings > Auto-format settings, as a JSON valu
 | `events`         | `["edit", "write"]`           | which of the agent's changes trigger a format                                                               |
 | `mapping`        | `{}`                          | glob to command, see above                                                                                  |
 | `detect`         | `true`                        | use the project's configuration when no mapping glob matches                                                |
-| `preferLocal`    | `true`                        | prefer the project's `node_modules/.bin` over `PATH`                                                        |
+| `preferLocal`    | `false`                       | trust the project: its `node_modules/.bin` before `PATH`, and configurations that run code                  |
 | `ignore`         | node_modules, .git, dist, ... | globs never formatted; a name glob (`*.min.*`) matches any path segment, one with `/` matches from the root |
 | `timeoutSeconds` | `4`                           | per formatter run, 1-60. The automatic run is capped at 4 s in total: a model request gives its hooks 5 s   |
 | `maxFiles`       | `8`                           | files per run, 1-50; the rest are reported as skipped                                                       |
