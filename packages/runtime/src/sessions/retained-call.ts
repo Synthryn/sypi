@@ -126,7 +126,9 @@ function describeSearchOrWrite(
 function shownProgram(executable: unknown, root: string): unknown {
   if (typeof executable !== "string") return executable;
   const name = basename(executable);
-  return resolveProgram(name, passedCommandEnvironment(root)) === executable ? name : executable;
+  return resolveProgram(name, passedCommandEnvironment(root), root) === executable
+    ? name
+    : executable;
 }
 
 /**

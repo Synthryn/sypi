@@ -24,6 +24,8 @@ import { RuntimeFileExecutionOwner } from "../../../../packages/runtime/src/sess
 import { openJournal, type OpenJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import { setRunEditFormat } from "../../../../packages/runtime/src/tools/edit-formats/index.ts";
 import type { ManagedFileOwnerPort } from "../../../../packages/runtime/src/tools/managed-files/types.ts";
+import { configureRunTools, RunTools } from "../../../../packages/runtime/src/agent/run-tools.ts";
+import { TodoStore } from "../../../../packages/runtime/src/tools/todo.ts";
 import { runAdmittedChatCompletionsFileLoop } from "../../../../packages/runtime/src/agent/chat-completions-file-turn-loop.ts";
 
 const identity = { runtimeId: "runtime-chat", historyId: "history-chat" };
@@ -127,17 +129,29 @@ const block = (search: string, replace: string) =>
 
 // The cases of the lab's scripts.json: each is refused before any effect.
 it.each([
-  { name: "no block", replacement: "x", says: "no SEARCH/REPLACE blocks found" },
-  { name: "no change", replacement: block("let sum = 0;", "let sum = 0;"), says: "no change" },
+  {
+    name: "no block",
+    replacement: "x",
+    says: "no SEARCH/REPLACE blocks found",
+    card: "no SEARCH/REPLACE blocks found",
+  },
+  {
+    name: "no change",
+    replacement: block("let sum = 0;", "let sum = 0;"),
+    says: "no change",
+    card: "no change",
+  },
   {
     name: "found twice",
     replacement: block("sum += 1;", "sum += 2;"),
     says: '"status":"rejected"',
+    card: "",
   },
   {
     name: "file changed",
     replacement: block("let sum = 0;", "let n = 0;"),
     says: '"status":"stale"',
+    card: "The file changed since it was read, so this was not done.",
   },
 ])("a refused edit ($name) goes back to the model and the turn goes on", async (refused) => {
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-refused-edit-"));
@@ -163,6 +177,13 @@ it.each([
     });
     const admitted = await admit(runtime, "refused-edit", "refused-session");
     setRunEditFormat(admitted.execution.runId, "replace", false);
+    const runTools = new RunTools({ todos: new TodoStore(join(temporary, "todos")) });
+    configureRunTools(journal, runTools);
+    runTools.bind(
+      admitted.admission.scope,
+      () => {},
+      () => {},
+    );
     const sent: string[] = [];
     const turn = await runAdmittedChatCompletionsFileLoop({
       admitted: await startAdmitted(journal, admitted),
@@ -206,6 +227,14 @@ it.each([
     expect(next.messages.find((message) => message.role === "tool")?.content).toContain(
       refused.says,
     );
+    // The person sees the refusal and its reason, not a "cancelled" they never asked for.
+    expect(runTools.refusedCalls(admitted.admission.scope.submissionId)).toEqual([
+      expect.objectContaining({
+        callId: "edit-call",
+        headline: "Refused",
+        message: expect.stringContaining(refused.card),
+      }),
+    ]);
   } finally {
     await journal?.close();
     rmSync(temporary, { recursive: true, force: true });

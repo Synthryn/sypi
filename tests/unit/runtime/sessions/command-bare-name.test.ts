@@ -1,4 +1,12 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { CommandToolCall } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
@@ -66,6 +74,23 @@ it("finds a program on SyPi's own PATH, never one planted in the workspace", () 
     action: { executable: join(bin, "tool") },
   });
   expect(passedCommandEnvironment(workspace)["PATH"]).toBe(bin);
+});
+
+it("passes over a PATH link that leads to a file in the workspace", () => {
+  const workspace = join(root, "workspace");
+  const links = join(root, "links");
+  mkdirSync(workspace);
+  mkdirSync(links);
+  writeFileSync(join(workspace, "planted"), "#!/bin/sh\n");
+  chmodSync(join(workspace, "planted"), 0o755);
+  symlinkSync(join(workspace, "planted"), join(links, "tool"));
+  symlinkSync(join(workspace, "planted"), join(links, "linked"));
+  process.env["PATH"] = [links, bin].join(":");
+  expect(actionForCall(call("linked"), workspace).status).toBe("refused");
+  expect(actionForCall(call("tool"), workspace)).toMatchObject({
+    status: "ready",
+    action: { executable: join(bin, "tool") },
+  });
 });
 
 it("names a program it cannot find", () => {

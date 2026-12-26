@@ -42,7 +42,15 @@ it("keeps a running turn's permissions when one is saved, and ends them on revoc
   try {
     await save("first");
     const turn = await grants.enforcement.capture("p");
+    const claim = grants.enforcement.match("p", turn, {
+      family: "file",
+      operation: "read",
+      path: "first",
+    });
     await save("second");
+    // A command already running on a claim keeps its result; one-effect claims stay strict.
+    expect(claim?.unrevoked()).toBe(true);
+    expect(claim?.current()).toBe(false);
     const read = (path: string) =>
       grants.enforcement.match("p", turn, { family: "file", operation: "read", path });
     expect(grants.enforcement.current("p", turn)).toBe(true);
@@ -60,6 +68,7 @@ it("keeps a running turn's permissions when one is saved, and ends them on revoc
     });
     expect(grants.enforcement.current("p", turn)).toBe(false);
     expect(read("first")).toBeUndefined();
+    expect(claim?.unrevoked()).toBe(false);
   } finally {
     await journal.close();
     rmSync(root, { recursive: true, force: true });

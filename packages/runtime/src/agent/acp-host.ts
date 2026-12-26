@@ -1,11 +1,12 @@
-import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { AcpHost, AcpTerminalResult } from "../acp/connection.ts";
 import { AGENT_REQUEST_ID, type AcpToolFrame } from "../acp/frames.ts";
 import { RpcError, INVALID_PARAMS } from "../acp/rpc.ts";
 import type { ActionMirror } from "../acp/mirror.ts";
-import { relativeWithin } from "../sessions/command-policy.ts";
+import { resolveProgram } from "../commands/compound-command.ts";
+import { passedCommandEnvironment, relativeWithin } from "../sessions/command-policy.ts";
 import type { ManagedFileToolPort } from "../tools/managed-files/types.ts";
 import type { CommandToolExecutor } from "./file-tool-prepare.ts";
 
@@ -23,25 +24,6 @@ function inside(cwd: string, path: string): string {
   // A leading `@` makes the managed tools read it as a meta address (a job's stdin, an artifact): the
   // agent names files, so such a file is passed by its absolute path.
   return shown.startsWith("@") ? absolute : shown;
-}
-
-/** The program `command` names, found the way a shell would; the executor only runs absolute real paths. */
-function resolveProgram(command: string, cwd: string, env: NodeJS.ProcessEnv): string | undefined {
-  const candidates = command.includes("/")
-    ? [isAbsolute(command) ? command : resolve(cwd, command)]
-    : (env["PATH"] ?? "").split(delimiter).map((directory) => join(directory, command));
-  for (const candidate of candidates) {
-    try {
-      const real = realpathSync(candidate);
-      if (statSync(real).isFile()) {
-        accessSync(real, constants.X_OK);
-        return real;
-      }
-    } catch {
-      // Not here; try the next directory.
-    }
-  }
-  return undefined;
 }
 
 /** The folder a request names, when it is a directory of the workspace. */
@@ -197,7 +179,11 @@ export function createAcpHost(input: {
 
     async runCommand({ command, args, cwd: where }): Promise<AcpTerminalResult> {
       if (commands === undefined) throw refused("a command");
-      const executable = resolveProgram(command, cwd, env);
+      const executable = resolveProgram(
+        command.includes("/") ? resolve(cwd, command) : command,
+        passedCommandEnvironment(cwd, env),
+        cwd,
+      );
       if (executable === undefined) throw refused("a command that is not an installed program");
       const result = await commands.execute({
         call: {

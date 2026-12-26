@@ -88,7 +88,7 @@ interface RefusedCall {
   /** The tool the model called, so the card and headless output name what was refused. */
   readonly tool: string;
   /** What the card is headed with when no package refused it. */
-  readonly headline?: "Denied" | "Stopped";
+  readonly headline?: "Denied" | "Stopped" | "Refused";
   /** What the call was, in words ("Edit README.md"). */
   readonly what: string;
   readonly message: string;
@@ -394,7 +394,7 @@ export class BatchActivity {
     callId: string,
     packageId: string | undefined,
     message: string,
-    headline?: "Denied" | "Stopped",
+    headline?: "Denied" | "Stopped" | "Refused",
   ): void {
     const call = this.#inFlight.get(inFlightKey(this.#scope.submissionId, callId));
     const mask = (value: string) => this.#redactor.text("transcript", value);
@@ -462,6 +462,15 @@ export class BatchActivity {
         this.refuse(callId, undefined, deniedMessage(result.reason), "Denied");
       else if (outcome === "stopped")
         this.refuse(callId, undefined, "You stopped the turn before this ran.", "Stopped");
+      else if (!UNJOURNALED_KINDS.has(kind) && result.status === "stale")
+        this.refuse(
+          callId,
+          undefined,
+          "The file changed since it was read, so this was not done.",
+          "Refused",
+        );
+      else if (!UNJOURNALED_KINDS.has(kind) && result.status === "rejected")
+        this.refuse(callId, undefined, result.reason ?? "It could not be applied.", "Refused");
     }
     // A refused or stopped call touched nothing.
     const shape = outcome === "completed" ? this.#shapes.get(callId) : undefined;

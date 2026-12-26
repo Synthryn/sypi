@@ -33,7 +33,12 @@ const entry: McpContextEntry = {
     generation: "1:0",
   },
 };
-const claim: GrantClaim = { id: "grant-1", current: () => true, revalidate: async () => true };
+const claim: GrantClaim = {
+  id: "grant-1",
+  current: () => true,
+  unrevoked: () => true,
+  revalidate: async () => true,
+};
 
 /** A person at the other end: answers every question the broker puts with `choice`, and keeps what was shown. */
 function person(choice: () => string) {

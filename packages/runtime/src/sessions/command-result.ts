@@ -61,10 +61,11 @@ export function actionForCall(call: CommandToolCall, workspaceRoot: string): Cal
       ? call.executable
       : call.executable.includes("/")
         ? undefined
-        : resolveProgram(call.executable, {
-            ...passedCommandEnvironment(workspaceRoot),
-            ...call.environment,
-          });
+        : resolveProgram(
+            call.executable,
+            { ...passedCommandEnvironment(workspaceRoot), ...call.environment },
+            workspaceRoot,
+          );
     if (named === undefined)
       return {
         status: "refused",

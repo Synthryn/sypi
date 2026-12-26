@@ -189,7 +189,7 @@ function chainedGrant(
     return undefined;
   let first: GrantClaim | undefined;
   for (const [name, ...args] of pieces ?? []) {
-    const executable = name === undefined ? undefined : resolveProgram(name, env);
+    const executable = name === undefined ? undefined : resolveProgram(name, env, workspaceRoot);
     const claim =
       executable === undefined ? undefined : matchOf({ ...action, executable, argv: args });
     if (!claim) return undefined;

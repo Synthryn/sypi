@@ -202,6 +202,8 @@ export function commandApprovalConsent(
 export interface GrantClaim {
   readonly id: string;
   readonly current: () => boolean;
+  /** Nothing was revoked since; unlike `current`, a permission saved meanwhile does not end it. */
+  readonly unrevoked: () => boolean;
   readonly revalidate: (
     execution: ApprovalConsentTarget["execution"],
     operationId: string,
@@ -328,6 +330,7 @@ export function createGrantService(options: {
     return {
       id,
       current: () => unchanged(profileId, snapshot),
+      unrevoked: () => current(profileId, authority),
       async revalidate(execution, operationId) {
         if (execution.profileId !== profileId || fenced.has(profileId)) return false;
         const fresh = await capture(profileId);
