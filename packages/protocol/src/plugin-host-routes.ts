@@ -597,13 +597,17 @@ export const results: Partial<Record<PluginHostMethod, Guard>> = {
       status: oneOf("cancelled"),
       effects,
     }) ||
-    shape(value, {
-      instanceId: isPluginHostId,
-      invocationId: isPluginHostId,
-      status: oneOf("failed"),
-      effects,
-      reason: label,
-    }),
+    shape(
+      value,
+      {
+        instanceId: isPluginHostId,
+        invocationId: isPluginHostId,
+        status: oneOf("failed"),
+        effects,
+        reason: label,
+      },
+      { outputLost: (lost) => lost === true },
+    ),
   "plugin.cancel": (value) =>
     shape(value, {
       instanceId: isPluginHostId,

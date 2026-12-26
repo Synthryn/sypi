@@ -58,8 +58,8 @@ export function checkHostFrame(
 
 /**
  * A `send` for plugin processes: validates, then writes the frame as one line. When it refuses a
- * completed result, the failure the plugin then sends for that call says `effects: "known"`: the
- * handler finished and only its output was lost, so the turn can go on.
+ * completed result, the failure the plugin then sends for that call says `outputLost`: the handler
+ * finished and only its output was lost, so the turn can go on.
  */
 export function hostSender(
   write: (line: string) => unknown,
@@ -77,7 +77,7 @@ export function hostSender(
     const lost = undelivered.delete(id);
     const settled =
       lost && result["status"] === "failed"
-        ? { ...frame, id, result: { ...result, effects: "known" } }
+        ? { ...frame, id, result: { ...result, effects: "known", outputLost: true } }
         : frame;
     let line: string;
     try {

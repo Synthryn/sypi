@@ -762,7 +762,7 @@ case, 32 characters at most) by declaring one read-only tool whose contribution 
   },
   "outputSchema": {
     "type": "object",
-    "properties": { "text": { "type": "string", "maxLength": 262144 } },
+    "properties": { "text": { "type": "string", "maxLength": 65000 } },
     "required": ["text"],
     "additionalProperties": false
   },
@@ -793,7 +793,7 @@ consent is not `readOnly`, whose input is `{ path, query, content }` (`ADDRESS_W
 `addressWriteRequest(input)` in `@synthryn/sypi/sdk/addresses`) and whose output is `{ text }`, the receipt the
 model reads. The runtime calls it only for a run whose profile allows model writes
 (`addresses.modelWrites`), through the package's normal consent and permission ceiling, with the
-whole new text (at most 1 MiB); the package decides what the path means and may refuse by failing
+whole new text (at most 16 KiB); the package decides what the path means and may refuse by failing
 the call, whose reason the model sees. Without the tool the kind stays read-only; with it the kind is
 marked writable in the model's instructions.
 

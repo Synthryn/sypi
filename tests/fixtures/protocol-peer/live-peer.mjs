@@ -648,6 +648,14 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
           status: "completed",
           output: { ratio: 0.5 },
         });
+      else if (request.params.input === "failed-after-effect")
+        reply(request, {
+          instanceId,
+          invocationId: request.params.invocationId,
+          status: "failed",
+          effects: "known",
+          reason: "stopped halfway",
+        });
       else if (mode === "hang" || request.params.input === "wait")
         waiting.set(request.params.invocationId, request);
       else

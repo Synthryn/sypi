@@ -169,6 +169,7 @@ function failInvalidOutput(
         status: "failed",
         effects: "known",
         reason: "The tool ran, but its output broke the plugin host contract and was not delivered",
+        outputLost: true,
       },
     };
     return Uint8Array.from(Buffer.from(`${JSON.stringify(failed)}\n`));

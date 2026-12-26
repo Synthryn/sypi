@@ -764,10 +764,9 @@ export class PluginHostStateModel {
               this.terminal(invocationId, invocation.cancelRequested ? "unknown" : "completed");
             } else if (result.status === "cancelled" || result.status === "failed") {
               const effects = "effects" in result ? result.effects : "unknown";
-              // A handler that finished and only lost its output leaves nothing to reconcile.
-              const settled =
-                effects === "none" ||
-                (effects === "known" && result.status === "failed" && !invocation.cancelRequested);
+              // Any other failure after an effect may have changed something: the model must not retry it.
+              const outputLost = "outputLost" in result;
+              const settled = effects === "none" || (outputLost && !invocation.cancelRequested);
               this.terminal(invocationId, settled ? result.status : "unknown");
             }
           }

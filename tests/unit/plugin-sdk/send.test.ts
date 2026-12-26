@@ -100,9 +100,9 @@ it("reports a call whose result was too large as finished, not as an unknown out
   send(reply("r2", failed));
   send(reply("r1", failed));
   send(reply("r1", failed));
-  expect(lines.map((line) => JSON.parse(line).result.effects)).toEqual([
-    "unknown",
-    "known",
-    "unknown",
+  expect(lines.map((line) => JSON.parse(line).result)).toEqual([
+    failed,
+    { ...failed, effects: "known", outputLost: true },
+    failed,
   ]);
 });

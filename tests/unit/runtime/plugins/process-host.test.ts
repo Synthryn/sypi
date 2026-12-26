@@ -140,6 +140,12 @@ it("long results complete and an undeliverable one fails its call alone", async 
       effects: "known",
       reason: expect.stringContaining("not delivered"),
     });
+    // A handler that failed after an effect is not a lost output: the call must not look retryable.
+    expect(await host.invoke("partial", scope, handler, "failed-after-effect")).toMatchObject({
+      status: "unknown",
+      effects: "known",
+      reason: "stopped halfway",
+    });
     expect(await host.invoke("after", scope, handler, "hello")).toEqual({
       status: "completed",
       output: "hello",
