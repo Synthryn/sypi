@@ -54,7 +54,7 @@ function lastUserDetachSettings(options: PrivateRuntimeApplicationOptions) {
   return { behavior, graceMs };
 }
 
-function privateStatePrecondition(stateDirectory: string): void {
+export function privateStatePrecondition(stateDirectory: string): void {
   let stat;
   try {
     stat = lstatSync(resolve(stateDirectory));
@@ -65,7 +65,11 @@ function privateStatePrecondition(stateDirectory: string): void {
     throw new Error("private runtime state directory must be a real directory");
 }
 
-export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
+/**
+ * Reads the caller's options before the first await, so later changes to them have no effect, and
+ * refuses bad ones before anything on disk is read or written.
+ */
+export function captureOptions(ctx: RuntimeContext) {
   const idleTimeoutMs = ctx.options.idleTimeoutMs ?? 30_000;
   ctx.idleTimeoutMs = idleTimeoutMs;
   if (!Number.isSafeInteger(idleTimeoutMs) || idleTimeoutMs < 0 || idleTimeoutMs > 2_147_483_647)
@@ -102,7 +106,14 @@ export async function installBootstrap(ctx: RuntimeContext): Promise<void> {
   ctx.providers = providers;
   assertUniqueProviderBindings(providers);
   assertProviderMetadataSecretFree(providers);
-  privateStatePrecondition(ctx.options.stateDirectory);
+  return provider;
+}
+
+export async function installBootstrap(
+  ctx: RuntimeContext,
+  provider: ReturnType<typeof captureOptions>,
+): Promise<void> {
+  const { providers } = ctx;
   const stateDirectory = resolve(ctx.options.stateDirectory);
   ctx.stateDirectory = stateDirectory;
   const workspaceDirectory = resolve(ctx.options.workspaceDirectory);

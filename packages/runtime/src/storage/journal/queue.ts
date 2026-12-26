@@ -133,8 +133,9 @@ export function hasInterruptedTurns(database: Database): boolean {
 }
 
 /**
- * Turns a dead process left `running`, and turns that ended without closing their submission. Only the
- * lock-holding runtime opens this journal, so at open nothing can still be running. Effects without a
+ * Turns a dead process left `running`, and turns that ended without closing their submission. A runtime opens
+ * the journal only while it holds the state directory (service/application.ts), so at open nothing
+ * can still be running. Effects without a
  * recorded result keep their unknown outcome; nothing is replayed. A failed turn with an unanswered model
  * request (`__sypi_`) stays fenced: that is what a response that echoed the credential leaves behind. A
  * tool result that echoed it leaves `CREDENTIAL_ECHO_EFFECT`.

@@ -4,7 +4,11 @@ import { startPrivateLocalService, type PrivateLocalService } from "./local-serv
 import type { PrivateRuntimeApplicationOptions } from "./application/types.ts";
 import type { WakeSession } from "../wake/views.ts";
 import type { RuntimeContext } from "./application/context.ts";
-import { installBootstrap } from "./application/bootstrap.ts";
+import {
+  captureOptions,
+  installBootstrap,
+  privateStatePrecondition,
+} from "./application/bootstrap.ts";
 import { installTranscriptWindow } from "./application/transcript-window.ts";
 import { installSharedState } from "./application/shared-state.ts";
 import { installPluginHosting } from "./application/plugin-hosting.ts";
@@ -45,38 +49,45 @@ export async function startPrivateRuntimeApplication(
   options: PrivateRuntimeApplicationOptions,
 ): Promise<PrivateRuntimeApplication> {
   const ctx = { options } as RuntimeContext;
-  await installBootstrap(ctx);
-  await installTranscriptWindow(ctx);
-  installSharedState(ctx);
-  installPluginHosting(ctx);
-  installAddresses(ctx);
-  installPluginSessions(ctx);
-  installQueue(ctx);
-  await installConsent(ctx);
-  installMcpConnections(ctx);
-  installUserShell(ctx);
-  installIdleLifecycle(ctx);
-  await installRuntimeOwner(ctx);
-  installQueuedExecution(ctx);
-  installDispatchCore(ctx);
-  installRetainedOriginals(ctx);
-  installQueuedPlugins(ctx);
-  installRequestDispatch(ctx);
+  const provider = captureOptions(ctx);
+  privateStatePrecondition(options.stateDirectory);
+
+  // Everything that reads or writes the store runs only once this process owns it: opening the
+  // journal repairs interrupted turns, which would cancel another runtime's running ones.
+  const prepare = async () => {
+    await installBootstrap(ctx, provider);
+    await installTranscriptWindow(ctx);
+    installSharedState(ctx);
+    installPluginHosting(ctx);
+    installAddresses(ctx);
+    installPluginSessions(ctx);
+    installQueue(ctx);
+    await installConsent(ctx);
+    installMcpConnections(ctx);
+    installUserShell(ctx);
+    installIdleLifecycle(ctx);
+    await installRuntimeOwner(ctx);
+    installQueuedExecution(ctx);
+    installDispatchCore(ctx);
+    installRetainedOriginals(ctx);
+    installQueuedPlugins(ctx);
+    installRequestDispatch(ctx);
+    await ctx.serializeQueue(async () => {
+      await ctx.restoreQueue();
+      for (const { receipt } of ctx.queue.values())
+        for (const approval of await ctx.journal.readApprovals(receipt.scope))
+          ctx.committedApprovals.set(approval.approvalId, approval);
+      await ctx.originalCollector.collect();
+    });
+  };
 
   try {
     ctx.service = await startPrivateLocalService({
-      stateDirectory: ctx.stateDirectory,
-      workspaceDirectory: ctx.workspaceDirectory,
-      onOwnershipAcquired: () =>
-        ctx.serializeQueue(async () => {
-          await ctx.restoreQueue();
-          for (const { receipt } of ctx.queue.values())
-            for (const approval of await ctx.journal.readApprovals(receipt.scope))
-              ctx.committedApprovals.set(approval.approvalId, approval);
-          await ctx.originalCollector.collect();
-        }),
-      dispatch: ctx.dispatch,
-      onConnectionAuthenticated: ctx.connectionAuthenticated,
+      stateDirectory: options.stateDirectory,
+      workspaceDirectory: options.workspaceDirectory,
+      onOwnershipAcquired: prepare,
+      dispatch: (...request) => ctx.dispatch(...request),
+      onConnectionAuthenticated: (...connection) => ctx.connectionAuthenticated(...connection),
       onUserNoticeChannel: (connectionId, sendNotice) => {
         ctx.savedNoticeChannels.set(connectionId, sendNotice);
       },
@@ -92,8 +103,8 @@ export async function startPrivateRuntimeApplication(
     });
   } catch (error) {
     ctx.releaseChildOwner?.();
-    await ctx.originalCollector.close().catch(() => undefined);
-    await ctx.journal.close().catch(() => undefined);
+    await ctx.originalCollector?.close().catch(() => undefined);
+    await ctx.journal?.close().catch(() => undefined);
     throw error;
   }
   let retentionPending: Promise<unknown> = Promise.resolve();
