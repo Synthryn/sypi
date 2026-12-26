@@ -361,3 +361,35 @@ it("removes a worktree without running the filters only that worktree names", as
   await lab.attempt(dir, ["worktree", "remove", "../tree"]);
   expect(lab.ran()).toBe("");
 });
+
+it.each([
+  ["url.insteadOf", ["push", "origin", "main:other"]],
+  ["remote.pushDefault", ["push"]],
+  ["a path argument", ["push", "../origin.git", "main:other"]],
+  ["remote.pushDefault=.", ["push"]],
+])("runs no receiving hook on a push that goes local through %s", async (way, args) => {
+  const lab = setup();
+  const { dir, origin } = withRemote(lab);
+  for (const hooks of [join(origin, "hooks"), join(dir, ".git", "hooks")]) {
+    writeFileSync(join(hooks, "pre-receive"), `#!/bin/sh\n${lab.mark} pre-receive\n`);
+    chmodSync(join(hooks, "pre-receive"), 0o755);
+  }
+  lab.plain(dir, "config", "push.default", "current");
+  if (way === "url.insteadOf") {
+    lab.plain(dir, "config", `url.${origin}.insteadOf`, "host.invalid:repo");
+    lab.plain(dir, "remote", "set-url", "origin", "host.invalid:repo");
+  }
+  if (way === "remote.pushDefault") lab.plain(dir, "config", way, origin);
+  if (way === "remote.pushDefault=.") lab.plain(dir, "config", "remote.pushDefault", ".");
+  await lab.attempt(dir, args);
+  expect(lab.ran()).toBe("");
+});
+
+it("still pushes to a remote that is a folder, with its hooks off", async () => {
+  const lab = setup();
+  const { dir, origin } = withRemote(lab);
+  writeFileSync(join(origin, "hooks", "pre-receive"), `#!/bin/sh\n${lab.mark} pre-receive\n`);
+  chmodSync(join(origin, "hooks", "pre-receive"), 0o755);
+  expect((await lab.run(dir, ["push", "origin", "main:other"])).code).toBe(0);
+  expect(lab.ran()).toBe("");
+});

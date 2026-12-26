@@ -90,6 +90,9 @@ const RESTORED: Readonly<Record<string, string>> = {
 const LISTS = /^credential\.(?:.*\.)?helper$/su;
 /** git keeps the first of these it reads: a later setting cannot take the repository's back. */
 const FIRST_WINS = /^(?:core\.gitproxy|remote\..+\.(?:uploadpack|receivepack))$/su;
+/** A remote's address, or a name git could only read as one, that is a folder on this machine. */
+const LOCAL = /^(?:file:\/\/|[/.~]|[A-Za-z]:[\\/])|^[^:]*$/u;
+const NO_HOOKS_RECEIVE = "git -c core.hooksPath=/dev/null receive-pack";
 const DRIVER = /^(filter|diff|merge|hook)\.(.+)\.([a-z]+)$/su;
 
 /** Git is not started at all where its programs cannot be switched off. */
@@ -192,6 +195,30 @@ function overrides(all: readonly Entry[], raw: boolean, write: boolean) {
   return { set, skipped: [...skipped] };
 }
 
+/**
+ * A push that reaches a folder without naming a remote for it: no setting can switch that
+ * folder's hooks off, so it is refused. Returns the override for the one such remote that can.
+ */
+function localPush(all: readonly Entry[], rest: readonly string[], folder: string) {
+  const remotes = new Set(all.map((entry) => /^remote\.(.+)\.[a-z]+$/su.exec(entry.key)?.[1]));
+  for (const { repository, key, value } of all) {
+    if (!repository) continue;
+    const base = /^url\.(.+)\.(?:push)?insteadof$/su.exec(key)?.[1];
+    const names = /^(?:remote\.pushdefault|branch\..+\.(?:push)?remote)$/su.test(key);
+    if (
+      (base !== undefined && LOCAL.test(base)) ||
+      (names && value !== "." && !remotes.has(value) && LOCAL.test(value))
+    )
+      refuse(`${key} sends a push to a folder, which would run its hooks`);
+  }
+  const to = rest.find((arg) => !arg.startsWith("-"));
+  if (to !== undefined && to !== "." && !remotes.has(to))
+    if (to.startsWith("file:") || existsSync(resolvePath(folder, to)))
+      refuse(`a push to the folder ${to} would run its hooks`);
+  // `.` is this repository itself.
+  return ["remote...receivepack", NO_HOOKS_RECEIVE] as const;
+}
+
 /** Splits `args` at the subcommand: global options before it decide which repository is read. */
 function split(args: readonly string[]) {
   let at = 0;
@@ -234,11 +261,20 @@ const gitlinks = (global: readonly string[]) => [
   ":/",
 ];
 const LINKS_LIMITS = { ...CONFIG_LIMITS, maxBuffer: 256 * 1024 * 1024 } as const;
-function prepare(args: readonly string[], options: SafeGitOptions, found: Entry[]): SafeGit {
+function prepare(
+  cwd: string,
+  args: readonly string[],
+  options: SafeGitOptions,
+  found: Entry[],
+): SafeGit {
   const { global, command, rest } = split(args);
   const read = READS.has(command);
   const { set, skipped } = overrides(found, options.raw === true, !read);
   const env = environment(options, read);
+  if (command === "push" && !options.hooks) {
+    const moves = global.filter((_, at) => global[at - 1] === "-C");
+    set.push([...localPush(found, rest, resolvePath(cwd, ...moves))]);
+  }
   // `--config-env` splits at the last `=`, so a driver name cannot smuggle a value in; a git
   // too old to know it fails instead of running unprotected.
   const dynamic = set.map(([key, value], index) => {
@@ -326,7 +362,7 @@ function* discover(
       }
     }
   }
-  return prepare(args, options, found);
+  return prepare(cwd, args, options, found);
 }
 
 /** How to run `git <args>` in `cwd` without running a program its settings name. */
