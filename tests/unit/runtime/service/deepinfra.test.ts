@@ -239,7 +239,7 @@ it("private deepinfra selection preserves ownership and non-replay", async () =>
       expect.objectContaining({
         status: "failed",
         title: OUTCOME_UNKNOWN_TITLE,
-        content: "Operation outcome unknown. No automatic replay was attempted.",
+        reason: "The reply broke off before it finished.\nReason: connection lost",
       }),
     );
 

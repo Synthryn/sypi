@@ -19,6 +19,7 @@ import {
   type PrivateRuntimeApplication,
 } from "../../../../packages/runtime/src/service/application.ts";
 import type { PrivateRuntimeProvider } from "../../../../packages/runtime/src/service/application/types.ts";
+import { completionAsStream } from "../../../helpers/completion-stream.ts";
 
 const accountId = "openrouter-service-account";
 const apiKey = "openrouter-service-key";
@@ -67,45 +68,41 @@ it("private OpenRouter choices preserve receipts and replay", async () => {
       authorization: new Headers(init.headers).get("authorization"),
       body: object(JSON.parse(init.body)),
     });
-    return new Response(
-      JSON.stringify({
-        id: "gen-openrouter-service",
-        object: "chat.completion",
-        created: 1_800_000_303,
-        model: "anthropic/claude-reported",
-        system_fingerprint: null,
-        openrouter_metadata: {
-          attempt: 1,
-          endpoints: {
-            available: [
-              { model: "anthropic/claude-reported", provider: "Anthropic", selected: true },
-            ],
-            total: 1,
-          },
-          generation_time: 3,
-          is_byok: false,
-          requested: model,
-          strategy: "direct",
-          summary: "available=1, selected=Anthropic",
+    return completionAsStream({
+      id: "gen-openrouter-service",
+      created: 1_800_000_303,
+      model: "anthropic/claude-reported",
+      system_fingerprint: null,
+      openrouter_metadata: {
+        attempt: 1,
+        endpoints: {
+          available: [
+            { model: "anthropic/claude-reported", provider: "Anthropic", selected: true },
+          ],
+          total: 1,
         },
-        choices: [
-          {
-            index: 0,
-            message: { role: "assistant", content: "Private OpenRouter response." },
-            finish_reason: "stop",
-          },
-        ],
-        usage: {
-          prompt_tokens: 8,
-          completion_tokens: 5,
-          total_tokens: 13,
-          completion_tokens_details: { reasoning_tokens: 2 },
-          prompt_tokens_details: { cached_tokens: 1 },
-          cost: 0.00012,
+        generation_time: 3,
+        is_byok: false,
+        requested: model,
+        strategy: "direct",
+        summary: "available=1, selected=Anthropic",
+      },
+      choices: [
+        {
+          index: 0,
+          message: { role: "assistant", content: "Private OpenRouter response." },
+          finish_reason: "stop",
         },
-      }),
-      { headers: { "content-type": "application/json; charset=utf-8" } },
-    );
+      ],
+      usage: {
+        prompt_tokens: 8,
+        completion_tokens: 5,
+        total_tokens: 13,
+        completion_tokens_details: { reasoning_tokens: 2 },
+        prompt_tokens_details: { cached_tokens: 1 },
+        cost: 0.00012,
+      },
+    });
   };
   const provider: PrivateRuntimeProvider = {
     kind: "chat-completions",
@@ -173,7 +170,7 @@ it("private OpenRouter choices preserve receipts and replay", async () => {
       authorization: `Bearer ${apiKey}`,
       body: {
         model,
-        stream: false,
+        stream: true,
         provider: { only: ["anthropic"], data_collection: "deny", allow_fallbacks: false },
       },
     });

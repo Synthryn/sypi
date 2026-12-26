@@ -83,6 +83,12 @@ describe("the preview an approval carries", () => {
     expect(JSON.stringify(shown)).not.toMatch(/plain|changed/u);
   });
 
+  it("says when the change removes most of the file, and not when it keeps half", () => {
+    const text = "a\nb\nc\nd\n";
+    expect(preview(onDisk(text), sha(text), "c\n")?.shrinks).toEqual({ from: 4, to: 1 });
+    expect(preview(onDisk(text), sha(text), "a\nb\n")?.shrinks).toBeUndefined();
+  });
+
   it("is absent when the file is no longer the revision the request was made against", () => {
     expect(preview(onDisk("a\n"), sha("other\n"), "b\n")).toBeUndefined();
   });

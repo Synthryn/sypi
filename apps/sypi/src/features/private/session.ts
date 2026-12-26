@@ -8,9 +8,18 @@ import type { RuntimeControl } from "../../runtime/control.ts";
 export interface PrivateSessions {
   /** The control, with every session it starts while private remembered. */
   track(control: RuntimeControl): RuntimeControl;
-  /** Erases the remembered sessions if still private; returns the line to print on exit. */
-  erase(control: RuntimeControl): Promise<string | undefined>;
+  /** Erases the remembered sessions if still private; undefined when there were none. */
+  erase(control: RuntimeControl): Promise<Erased | undefined>;
 }
+
+export interface Erased {
+  /** Something private is still saved. */
+  readonly kept: boolean;
+  /** The line that says so, or that says nothing was recorded. */
+  readonly message: string;
+}
+
+const keeps = (why: string): Erased => ({ kept: true, message: `private session kept: ${why}` });
 
 export function privateSessions(isPrivate: () => boolean): PrivateSessions {
   const started = new Set<string>();
@@ -45,19 +54,21 @@ export function privateSessions(isPrivate: () => boolean): PrivateSessions {
     async erase(control) {
       if (!isPrivate() || started.size === 0) return undefined;
       const remove = control.library?.remove;
-      if (remove === undefined) return "private session kept: this runtime cannot delete sessions";
+      if (remove === undefined) return keeps("this runtime cannot delete sessions");
       const ids = [...started]; // the new session below saves nothing and is not one of them
       // The runtime refuses to delete the session it serves: move to a new one first.
       const away = await control.newSession?.();
       if (away?.ok !== true) {
-        return `private session kept: ${away === undefined ? "this runtime cannot start sessions" : away.reason}`;
+        return keeps(away === undefined ? "this runtime cannot start sessions" : away.reason);
       }
-      let kept: string | undefined;
+      let kept: Erased | undefined;
       for (const id of ids) {
         const result = await remove({ id });
-        if (!result.ok) kept ??= `private session kept: ${result.reason}`;
+        if (!result.ok) kept ??= keeps(result.reason);
       }
-      return kept ?? "private session erased: nothing from it was recorded";
+      return (
+        kept ?? { kept: false, message: "private session erased: nothing from it was recorded" }
+      );
     },
   };
 }

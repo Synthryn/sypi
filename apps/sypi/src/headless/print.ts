@@ -5,7 +5,7 @@ import type { SubagentView } from "../runtime/subagents.ts";
 import { allows, type HeadlessOptions } from "./args.ts";
 import { codeOfError, exitStatusOf, type FailureCode } from "./failure-code.ts";
 import { prepareSession } from "./session.ts";
-import { createGuard } from "./limits.ts";
+import { createGuard, spendOf } from "./limits.ts";
 import { checkAnswer } from "./output-schema.ts";
 import { decideMcp, mcpPrompts, mcpRefusal, type McpPrompt } from "./mcp-consent.ts";
 import { quiesce, watchRun, type HeadlessEvent } from "./watch.ts";
@@ -89,7 +89,7 @@ export async function runPrint(
   });
   let stopped = false;
   const guard = createGuard(options, {
-    cost: async () => usageOf(await control.usage?.())?.costUsd ?? null,
+    cost: async () => spendOf(await control.usage?.()),
     stop: () => control.stop(),
     breached: (limit, message) => {
       stopped = true;
@@ -274,7 +274,7 @@ export async function runPrint(
       outcome = { ok: false, error: reason, code: "schema" };
     else out.stderr(`sypi: warning: ${reason}\n`);
   }
-  guard.end();
+  await guard.end();
   watch.stop();
   stopMcp();
   stopHeld();

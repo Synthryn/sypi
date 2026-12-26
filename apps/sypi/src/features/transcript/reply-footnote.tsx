@@ -23,7 +23,8 @@ export function footnoteParts(meta: TurnMeta, config: SypiConfig): string[] {
       parts.push(formatElapsed(Math.max(0, meta.endedAt - meta.startedAt), config.intent));
     else if (item === "tokens" && meta.tokens !== undefined)
       parts.push(tokenText(meta.tokens, config.turns));
-    else if (item === "cost" && meta.cost !== undefined) parts.push(`$${meta.cost.toFixed(4)}`);
+    else if (item === "cost" && meta.cost !== undefined)
+      parts.push(`${meta.costEstimated ? "~" : ""}$${meta.cost.toFixed(4)}`);
     else if (item === "ttft" && meta.ttftMs !== undefined)
       parts.push(`first word ${seconds(meta.ttftMs)}`);
     else if (item === "tps" && meta.tokensPerSecond !== undefined)

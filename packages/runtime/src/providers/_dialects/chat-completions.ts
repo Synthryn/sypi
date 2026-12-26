@@ -273,7 +273,6 @@ export function answersWithJson(options: CapturedChatCompletionsOptions): boolea
   return (
     (options.service === "local" && options.local.responseMode === "json") ||
     options.service === "siliconflow-cn" ||
-    options.service === "openrouter" ||
     options.service === "venice" ||
     options.service === "coreweave" ||
     options.service === "novita" ||

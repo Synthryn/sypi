@@ -2668,7 +2668,7 @@ it("mistral fragments preserve selected identity and finalized tools", async () 
   ).rejects.toThrow("Mistral reasoning controls are unsupported");
 });
 
-it("OpenRouter JSON binds explicit routing and preserves native details", async () => {
+it("OpenRouter streams bind explicit routing and preserves native details", async () => {
   const settings: {
     only: string[];
     dataCollection: "allow" | "deny";
@@ -2709,7 +2709,7 @@ it("OpenRouter JSON binds explicit routing and preserves native details", async 
   };
   const raw = JSON.stringify({
     id: "gen-openrouter-1",
-    object: "chat.completion",
+    object: "chat.completion.chunk",
     created: 1_800_000_017,
     model: "anthropic/claude-test",
     system_fingerprint: null,
@@ -2718,7 +2718,7 @@ it("OpenRouter JSON binds explicit routing and preserves native details", async 
     choices: [
       {
         index: 0,
-        message: {
+        delta: {
           role: "assistant",
           content: "Read complete.",
           reasoning_details: reasoningDetails,
@@ -2741,6 +2741,7 @@ it("OpenRouter JSON binds explicit routing and preserves native details", async 
       is_byok: false,
     },
   });
+  const frames = `: OPENROUTER PROCESSING\n\ndata: ${raw}\n\ndata: [DONE]\n\n`;
   let captured: ReturnType<typeof requestCapture> | undefined;
   const response = await requestChatCompletions(
     {
@@ -2767,7 +2768,7 @@ it("OpenRouter JSON binds explicit routing and preserves native details", async 
       settings.only[0] = "later-provider";
       settings.dataCollection = "allow";
       settings.allowFallbacks = true;
-      return new Response(raw, { headers: { "content-type": "application/json; charset=utf-8" } });
+      return new Response(frames, { headers: { "content-type": "text/event-stream" } });
     },
   );
 
@@ -2792,7 +2793,8 @@ it("OpenRouter JSON binds explicit routing and preserves native details", async 
   });
   expect(JSON.stringify(response)).not.toContain(selection.apiKey);
   expect(response.events).toMatchObject([
-    { type: "completion-json", data: raw, raw, payload: { openrouter_metadata: vendorMetadata } },
+    { data: raw, payload: { openrouter_metadata: vendorMetadata } },
+    { type: "done" },
   ]);
   expect(captured).toMatchObject({
     url: "https://openrouter.ai/api/v1/chat/completions",
@@ -2800,7 +2802,7 @@ it("OpenRouter JSON binds explicit routing and preserves native details", async 
     redirect: "manual",
     body: {
       model: selection.model,
-      stream: false,
+      stream: true,
       provider: {
         only: ["anthropic", "google-vertex/us-east5"],
         data_collection: "deny",
@@ -2809,7 +2811,7 @@ it("OpenRouter JSON binds explicit routing and preserves native details", async 
     },
   });
   expect(captured?.headers.get("authorization")).toBe(`Bearer ${selection.apiKey}`);
-  expect(captured?.headers.get("accept")).toBe("application/json");
+  expect(captured?.headers.get("accept")).toBe("text/event-stream");
   expect(captured?.headers.get("content-type")).toBe("application/json");
   expect(captured?.body).not.toHaveProperty("stream_options");
   const sentTools = captured?.body["tools"];
@@ -2836,7 +2838,9 @@ it("OpenRouter JSON binds explicit routing and preserves native details", async 
       openrouter: { only: ["anthropic"], dataCollection: "deny", allowFallbacks: false },
     },
     async () =>
-      new Response(secretMetadataRaw, { headers: { "content-type": "application/json" } }),
+      new Response(`data: ${secretMetadataRaw}\n\n`, {
+        headers: { "content-type": "text/event-stream" },
+      }),
   );
   expect(secretMetadata).toMatchObject({
     status: "unknown",
@@ -3945,4 +3949,115 @@ it("a reply of 10,000 stream events completes", async () => {
     streamResponse(wire, 65_536),
   );
   expect(result).toMatchObject({ status: "completed", text: "a ".repeat(10_000) });
+});
+
+async function openrouterTurn(frames: readonly string[]) {
+  return requestChatCompletions(
+    {
+      selection,
+      body: requestBody,
+      service: "openrouter",
+      openrouter: { only: ["anthropic"], dataCollection: "deny", allowFallbacks: false },
+    },
+    async () => streamResponse(frames.join(""), 64),
+  );
+}
+
+const routerChunk = (delta: ControlObject, finish: string | null = null): string =>
+  event(chunk({ index: 0, delta, finish_reason: finish, native_finish_reason: finish }));
+
+it("OpenRouter shows text as it arrives and joins the reasoning blocks", async () => {
+  const seen: string[] = [];
+  const block = { type: "reasoning.text", format: "unknown", index: 0 };
+  const result = await requestChatCompletions(
+    {
+      selection,
+      body: requestBody,
+      service: "openrouter",
+      openrouter: { only: ["anthropic"], dataCollection: "deny", allowFallbacks: false },
+      onProgress: (text) => void seen.push(text),
+    },
+    async () =>
+      streamResponse(
+        [
+          ": OPENROUTER PROCESSING\n\n",
+          routerChunk({
+            role: "assistant",
+            content: "",
+            reasoning: "Think",
+            reasoning_details: [{ ...block, text: "Think" }],
+          }),
+          routerChunk({
+            role: "assistant",
+            content: "",
+            reasoning: "ing.",
+            reasoning_details: [{ ...block, text: "ing." }],
+          }),
+          routerChunk({ role: "assistant", content: "Hel" }),
+          routerChunk({ role: "assistant", content: "lo" }),
+          routerChunk({ role: "assistant", content: "", reasoning: null }, "stop"),
+          routerChunk({ role: "assistant", content: "" }, "stop"),
+          "data: [DONE]\n\n",
+        ].join(""),
+        64,
+      ),
+  );
+  expect(result).toMatchObject({
+    status: "completed",
+    text: "Hello",
+    reasoningContent: "Thinking.",
+    reasoningDetails: [{ ...block, text: "Thinking." }],
+  });
+  expect(seen).toContain("Hel");
+});
+
+it("OpenRouter reports an error sent in the middle of a stream", async () => {
+  const result = await openrouterTurn([
+    routerChunk({ role: "assistant", content: "Par" }),
+    event({ error: { code: 502, message: "Upstream stopped" } }),
+  ]);
+  expect(result).toMatchObject({
+    status: "failed",
+    text: "Par",
+    error: { kind: "provider", message: "Upstream stopped" },
+  });
+});
+
+it("OpenRouter refuses a second choice that says something new after the finish", async () => {
+  const result = await openrouterTurn([
+    routerChunk({ role: "assistant", content: "Done" }, "stop"),
+    routerChunk({ role: "assistant", content: "more" }, "stop"),
+    "data: [DONE]\n\n",
+  ]);
+  expect(result).toMatchObject({
+    status: "unknown",
+    error: { kind: "protocol", reason: "choice-after-finish" },
+  });
+});
+
+it("a custom endpoint takes reasoning sent under both names once, with the finish repeated", async () => {
+  const thought = { content: "", reasoning: "Hm.", reasoning_content: "Hm." };
+  const result = await requestChatCompletions(
+    {
+      selection: { ...selection, apiKey: "" },
+      body: { messages: requestBody.messages },
+      service: "local",
+      local: {
+        endpoint: "http://127.0.0.1:4000/v1/chat/completions",
+        capabilities: "none",
+        responseMode: "sse",
+      },
+    },
+    async () =>
+      streamResponse(
+        [
+          event(chunk({ index: 0, delta: thought, finish_reason: null })),
+          event(chunk({ index: 0, delta: { content: "Hi" }, finish_reason: "stop" })),
+          event(chunk({ index: 0, delta: { content: "" }, finish_reason: "stop" })),
+          "data: [DONE]\n\n",
+        ].join(""),
+        64,
+      ),
+  );
+  expect(result).toMatchObject({ status: "completed", text: "Hi", reasoningContent: "Hm." });
 });

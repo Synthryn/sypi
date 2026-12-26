@@ -192,9 +192,8 @@ it("Chat Completions gives a reply that is not streamed no first token, though i
     const seen: UsageObservation[] = [];
     const turn = await runAdmittedChatCompletionsFileLoop({
       admitted,
-      selection: { accountId: "a", apiKey: "key-openrouter", model: "m" },
-      service: "openrouter",
-      openrouter: { only: ["anthropic"], dataCollection: "deny", allowFallbacks: false },
+      selection: { accountId: "a", apiKey: "key-siliconflow", model: "m" },
+      service: "siliconflow-cn",
       journal,
       maxModelRequests: 1,
       recordUsage: (observation) => void seen.push(observation),
@@ -203,8 +202,7 @@ it("Chat Completions gives a reply that is not streamed no first token, though i
           id: "c",
           object: "chat.completion",
           created: 1,
-          model: "anthropic/test",
-          system_fingerprint: null,
+          model: "m",
           choices: [
             { index: 0, message: { role: "assistant", content: "Hello" }, finish_reason: "stop" },
           ],

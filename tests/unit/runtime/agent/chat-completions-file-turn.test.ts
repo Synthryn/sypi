@@ -47,6 +47,7 @@ import type {
   CommandToolResult,
 } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
 import { runAdmittedChatCompletionsFileLoop } from "../../../../packages/runtime/src/agent/chat-completions-file-turn-loop.ts";
+import { completionAsStream } from "../../../helpers/completion-stream.ts";
 
 /** These tests pin the history between the built-in system base and the trailing request context. */
 const withoutBase = <T extends Record<string, unknown>>(body: T): T => {
@@ -249,23 +250,19 @@ function openrouterCompletion(
   message: ControlObject,
   finishReason: "stop" | "tool_calls",
 ): Response {
-  return new Response(
-    JSON.stringify({
-      id,
-      object: "chat.completion",
-      created: 1_800_000_303,
-      model: "anthropic/claude-test",
-      system_fingerprint: null,
-      choices: [{ index: 0, message, finish_reason: finishReason }],
-      usage: {
-        prompt_tokens: 8,
-        completion_tokens: 5,
-        total_tokens: 13,
-        completion_tokens_details: { reasoning_tokens: 2 },
-      },
-    }),
-    { headers: { "content-type": "application/json" } },
-  );
+  return completionAsStream({
+    id,
+    created: 1_800_000_303,
+    model: "anthropic/claude-test",
+    system_fingerprint: null,
+    choices: [{ index: 0, message, finish_reason: finishReason }],
+    usage: {
+      prompt_tokens: 8,
+      completion_tokens: 5,
+      total_tokens: 13,
+      completion_tokens_details: { reasoning_tokens: 2 },
+    },
+  });
 }
 
 function stream(chunks: readonly ControlObject[]): Response {

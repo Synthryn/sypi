@@ -208,8 +208,22 @@ export function ApprovalDock({
   // Without its call the runtime has no name for the request, only its id.
   const unnamed = loading && current.prompt === current.id;
   const noting = ui.note?.approvalId === current.id ? ui.note : undefined;
+  // Outside the scrolling part: a button in it takes the focus and scrolls the warnings above it away.
   const status = (
     <>
+      {toggle}
+      {change !== undefined && !reviewing && diffCut && (
+        <div className="flex flex-row shrink-0">
+          <Button
+            testId="approval-diff-toggle"
+            label={diffClipped ? settings.expand : settings.collapse}
+            variant="quiet"
+            size="compact"
+            iconOnly={false}
+            onPress={() => open(setDiffOpen, diffClipped)}
+          />
+        </div>
+      )}
       <ApprovalStatus hidden={hidden} sending={sending} failure={failure} />
       {noting !== undefined && (
         <DenyNote settings={settings} text={noting.text} approvals={approvals} />
@@ -237,7 +251,6 @@ export function ApprovalDock({
           {queued > 0 && <span className="text-subtle">{withCount(settings.queue, queued)}</span>}
           <ApprovalNotes detail={detail} />
           {argLines}
-          {toggle}
         </>
       }
       status={status}
@@ -304,22 +317,9 @@ export function ApprovalDock({
                 <DiffBody diff={diffShown.slice(2).join("\n")} bare />
               </div>
               {change.truncated && <span className="text-subtle">{settings.diffCut}</span>}
-              {diffCut && (
-                <div className="flex flex-row">
-                  <Button
-                    testId="approval-diff-toggle"
-                    label={diffClipped ? settings.expand : settings.collapse}
-                    variant="quiet"
-                    size="compact"
-                    iconOnly={false}
-                    onPress={() => open(setDiffOpen, diffClipped)}
-                  />
-                </div>
-              )}
             </div>
           )
         )}
-        {toggle}
       </div>
       {status}
       {detail?.runsTool === true && (

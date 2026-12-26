@@ -9,6 +9,7 @@ import {
   openrouterOptionsJson,
 } from "../../../../../packages/runtime/src/providers/openrouter/routing.ts";
 import { parseOpenRouterKey } from "../../../../../packages/runtime/src/providers/openrouter/usage.ts";
+import { completionAsStream } from "../../../../helpers/completion-stream.ts";
 
 // Synthetic fixtures in the documented response shapes.
 const NOW = Date.parse("2026-11-22T12:00:00Z"); // a Sunday
@@ -46,7 +47,7 @@ const request = (
   },
 });
 const toolCompletion = () =>
-  json({
+  completionAsStream({
     id: "gen-1",
     object: "chat.completion",
     created: 1_800_000_000,
@@ -282,7 +283,7 @@ const refusal = () =>
     { status: 402, headers: { "content-type": "application/json" } },
   );
 const routed = (message: Record<string, unknown>, finish = "stop") =>
-  json({
+  completionAsStream({
     id: "gen-2",
     provider: "DeepInfra",
     model: "deepseek/deepseek-v4.1-flash",

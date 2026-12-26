@@ -400,6 +400,10 @@ it.each([0, 2])(
       await f.state(client, "interrupted-context", "cancelled");
       await f.submit(client, "continue-context");
       await next.started;
+      // The hold is shown only while it holds something: never over the running message alone.
+      expect((await f.rpc(client, "client.queue.snapshot"))["pausedSessions"]).toHaveLength(
+        queuedCount > 0 ? 1 : 0,
+      );
       const context = JSON.stringify(f.requests[2]);
       expect(context).toContain("completed-context");
       expect(context).toContain("answer-1");
@@ -409,7 +413,9 @@ it.each([0, 2])(
       next.release();
       await f.state(client, "continue-context", "completed");
       expect(f.requests).toHaveLength(3);
-      expect((await f.rpc(client, "client.queue.snapshot"))["pausedSessions"]).toHaveLength(1);
+      expect((await f.rpc(client, "client.queue.snapshot"))["pausedSessions"]).toHaveLength(
+        queuedCount > 0 ? 1 : 0,
+      );
       for (let index = 0; index < queuedCount; index++)
         expect((await f.row(client, `paused-${index}`))["state"]).toBe("queued");
       await f.rpc(client, "client.queue.continue");

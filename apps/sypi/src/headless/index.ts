@@ -14,6 +14,7 @@ import { formatProblem, Settings } from "../config/settings.ts";
 import { beginEarlyLaunch, runtimeAlive } from "../runtime/attach.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { connectRuntimeFor, stateDirectoryFor } from "../runtime/open.ts";
+import { runtimePolicy } from "../runtime/policy.ts";
 import { runtimeArguments, type Arguments } from "../runtime/launch-args.ts";
 import { createClientStore, type ClientStore } from "../state/client-store.ts";
 import { parseHeadless, unknownAllowed, type HeadlessOptions } from "./args.ts";
@@ -77,7 +78,8 @@ export async function openRuntime(
     process.stderr.write(`sypi: ${formatProblem(problem)}\n`);
   // Nobody can be asked here, so an unreadable file stops the run.
   await confirmSettingsReadable(settings, { interactive: false, ask: async () => "" });
-  const { runtime, extensions, handoff, privacy, projectConfig } = configFrom(settings, home);
+  const config = configFrom(settings, home);
+  const { runtime, extensions, handoff, privacy, projectConfig } = config;
   // Nobody can be asked here, so an untrusted folder stops the run before the runtime starts.
   const from = options.launchDirectory ?? workspace;
   await confirmFoldersTrusted(projectConfig.requireTrust, home, [
@@ -122,6 +124,10 @@ export async function openRuntime(
     () => "",
     (text) => process.stderr.write(`sypi: ${text}\n`),
   );
+  // The runtime only tunes requests (cache retention among them) by what it has been told.
+  const told = await session.setPolicy(runtimePolicy(config));
+  if (!told.ok)
+    process.stderr.write(`sypi: warning: the runtime refused your settings: ${told.reason}\n`);
   const opened = Object.assign(session, { hostToolsEnabled, handoff });
   if (!privacy.private) return opened;
   // A private run erases the sessions it started; one it only continued is kept.
@@ -187,8 +193,8 @@ export async function runHeadless(
       let erased: Promise<void> | undefined;
       erase = () =>
         (erased ??= (async () => {
-          const kept = await erasePrivate();
-          if (kept !== undefined) io.stderr(`sypi: ${kept}\n`);
+          const result = await erasePrivate();
+          if (result?.kept === true) io.stderr(`sypi: ${result.message}\n`);
         })());
     }
     io.opened?.(async () => {

@@ -42,6 +42,20 @@ export async function resolveAddedRoots(
   return roots;
 }
 
+/**
+ * An absolute path inside `root`, as its relative form. Links are followed only on the way to the
+ * root (`/tmp` for `/private/tmp`): what follows it stays as named, for the tools' symlink checks.
+ */
+async function belowRoot(root: string, path: string): Promise<string | undefined> {
+  const parts = path.split(sep);
+  for (let end = 1; end <= parts.length; end++) {
+    const physical = await realpath(parts.slice(0, end).join(sep) || sep).catch(() => undefined);
+    if (physical === undefined) return undefined;
+    if (physical === root) return parts.slice(end).join("/") || ".";
+  }
+  return undefined;
+}
+
 interface AddedRoot {
   readonly root: string;
   readonly tools: ManagedFileToolPort;
@@ -106,10 +120,10 @@ async function openAddedRoots(
 
 /**
  * The managed file tools for the workspace root plus the roots added to the workspace. A relative path
- * means the workspace root; an absolute path must lie inside one added root and is handled by that
- * root's own tools, so each root gets the same symlink, identity, grant and revision checks as the
- * workspace (an added root takes the workspace's root-wide grants). An absolute path inside no root is
- * denied like any path the policy does not cover.
+ * means the workspace root; an absolute path must lie inside an added root or the workspace, and is
+ * handled by that root's own tools, so each root gets the same symlink, identity, grant and revision
+ * checks (an added root takes the workspace's root-wide grants). Any other absolute path is denied,
+ * and the model is told why.
  */
 export async function createRootedFileTools(
   input: ManagedFileToolsInput & { readonly directories: readonly string[] },
@@ -117,33 +131,49 @@ export async function createRootedFileTools(
   const { directories, ...rest } = input;
   const main = await createManagedFileTools(rest);
   const added = directories.length === 0 ? [] : await openAddedRoots(rest, directories);
-  const route = (path: string): { tools: ManagedFileToolPort; path: string } | undefined => {
+  const workspace = await realpath(rest.root);
+  const route = async (
+    path: string,
+  ): Promise<{ tools: ManagedFileToolPort; path: string } | undefined> => {
     if (!isAbsolute(path)) return { tools: main, path };
     const found = added.find((entry) => inside(entry.root, path));
-    return found && { tools: found.tools, path: relative(found.root, path).split(sep).join("/") };
+    if (found) return { tools: found.tools, path: relative(found.root, path).split(sep).join("/") };
+    const below = await belowRoot(workspace, path);
+    return below === undefined ? undefined : { tools: main, path: below };
   };
-  const denied = Promise.resolve({ status: "denied", reason: "policy" } as const);
+  const denied = {
+    status: "denied",
+    reason: "policy",
+    detail:
+      "that path is outside the workspace and its added folders; name a file inside the workspace, relative to its root",
+  } as const;
   const canWrite = main.write !== undefined || added.some((entry) => entry.tools.write);
   const { write: _write, ...shared } = main;
   return {
     ...shared,
     read: async (call) => {
-      const routed = route(call.path);
+      const routed = await route(call.path);
       return routed ? routed.tools.read({ ...call, path: routed.path }) : denied;
     },
     search: async (call) => {
-      const routed = route(call.path);
+      const routed = await route(call.path);
       return routed ? routed.tools.search({ ...call, path: routed.path }) : denied;
     },
     edit: async (call) => {
-      const routed = route(call.path);
+      const routed = await route(call.path);
       return routed ? routed.tools.edit({ ...call, path: routed.path }) : denied;
     },
     ...(canWrite
       ? {
           write: async (call: WriteCall) => {
-            const routed = route(call.path);
-            return (routed && routed.tools.write?.({ ...call, path: routed.path })) || denied;
+            const routed = await route(call.path);
+            if (!routed) return denied;
+            return (
+              routed.tools.write?.({ ...call, path: routed.path }) ?? {
+                status: "denied",
+                reason: "policy",
+              }
+            );
           },
         }
       : {}),

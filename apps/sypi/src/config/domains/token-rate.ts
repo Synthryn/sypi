@@ -6,7 +6,7 @@ const tokenRateStatusSegment = boolSetting({
   id: "tokenRate.statusSegment",
   default: false,
   description:
-    "Show the live answer speed (for example `42 tok/s`) in the status line while a reply streams. The segment is named `tokrate`; list it in a status line group to place it. It estimates from the answer text the client receives (about four characters a token), so reasoning that is not streamed to the client is not counted and shows nothing until the answer starts.",
+    "Show the live answer speed (for example `live ~42 tok/s`) in the status line while a reply streams. The segment is named `tokrate`; list it in a status line group to place it. It estimates from the answer text the client receives (about four characters a token), so reasoning that is not streamed to the client is not counted and shows nothing until the answer starts.",
   ui: { tab: "Appearance", group: "Status line", label: "Live token rate" },
 });
 const tokenRateIdle = choiceSetting({

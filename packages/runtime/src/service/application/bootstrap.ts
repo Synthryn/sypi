@@ -127,6 +127,9 @@ export async function installBootstrap(
     ctx.options.accountFetcher,
   );
   ctx.accounts = accounts;
+  // Before any client sends its settings, so a run with no interface knows these providers too.
+  const providersFile = ctx.options.tuning?.providersFile;
+  if (providersFile !== undefined) accounts.customFile.configure(true, providersFile);
   ctx.usage = new UsagePoller({
     ids: () => accounts.auth.store.records().map((r) => r.id),
     limits: (id, signal) => accounts.limits(id, signal),

@@ -132,6 +132,16 @@ describe("model session titles", () => {
     t.stop();
   });
 
+  it("takes the first message when the model answers with a reply, not a title", async () => {
+    const model = fakeModel(
+      "so in diff return before return in and agent function you would first check the branch",
+    );
+    const library = new FakeLibrary(fresh());
+    const t = await mount(model, "model", library);
+    await t.finish();
+    expect((await library.list())[0]?.title).toMatch(/^How do I rebase/u);
+  });
+
   it("names a first run that stops to ask for approval, without waiting for it to finish", async () => {
     const model = fakeModel("Update dependencies");
     const library = new FakeLibrary(fresh());

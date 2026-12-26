@@ -404,8 +404,13 @@ export function installAddresses(ctx: RuntimeContext): void {
               ? ("running" as const)
               : ("idle" as const),
             latest:
-              ctx.views.loadSessionView(other.identity).findLast((view) => view.text !== undefined)
-                ?.text ?? "",
+              ctx.views
+                .loadSessionView(other.identity)
+                .findLast(
+                  (view) =>
+                    view.text !== undefined &&
+                    (view.status === "completed" || view.status === "stopped"),
+                )?.text ?? "",
           })),
       clients: (exceptClientId, profileId) =>
         [...ctx.clientActivity].flatMap(([connectionId, activity]) => {
