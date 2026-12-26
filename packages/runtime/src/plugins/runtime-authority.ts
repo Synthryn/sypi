@@ -18,6 +18,7 @@ import type { PluginRuntimeContext } from "./runtime-context.ts";
 import { createPluginEffectLedger, pluginConsentPreparation } from "./dispatch-effects.ts";
 import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 import { describeWrite } from "./backends/workspace-files.ts";
+import { describeCommand } from "./backends/command.ts";
 
 export const effectCapabilities: readonly EffectCapability[] = [
   "state.read",
@@ -189,7 +190,7 @@ export function effectLedger(ctx: PluginRuntimeContext) {
                         shown,
                       )
                     : shown.kind === "command.prepare"
-                      ? `Run  in `
+                      ? describeCommand(shown.argv, shown.cwd)
                       : shown.kind === "url.open"
                         ? `Open ${shown.url} in your browser`
                         : shown.kind === "session.handoff"

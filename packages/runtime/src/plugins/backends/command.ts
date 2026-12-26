@@ -54,3 +54,7 @@ export function createCommandBackend(workspace: string): EffectBackend {
     },
   };
 }
+
+/** The approval text: the words to be run, quoted where a space or newline would hide their edges. */
+export const describeCommand = (argv: readonly string[], cwd: string): string =>
+  `Run ${argv.map((word) => (/^[\w./:=@+-]+$/u.test(word) ? word : JSON.stringify(word))).join(" ")} in ${cwd}`;
