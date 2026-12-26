@@ -30,6 +30,36 @@ export function unsendableStrings(manifest) {
   return found;
 }
 
+/**
+ * Why `plugins/<id>` is not the tree of its pinned commit, or undefined when it is. A commit this
+ * clone does not hold, and a git that failed, are not changed sources.
+ */
+export function pinRefusal(root, id, revision) {
+  const run = (...args) => spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  const failed = ({ status, stderr }) =>
+    new PinRefusal("git", "git failed", `git exited with ${status}: ${stderr.trim()}`);
+  const held = run("cat-file", "-e", `${revision}^{commit}`);
+  if (held.status !== 0) {
+    const repository = run("rev-parse", "--git-dir");
+    if (repository.status !== 0) return failed(repository);
+    return new PinRefusal(
+      "history",
+      "pinned commit is not in this clone",
+      `pin ${revision.slice(0, 9)} is not in this clone; run git fetch --depth=1 origin ${revision}, or clone in full`,
+    );
+  }
+  const diff = run("diff", "--exit-code", revision, "--", `plugins/${id}`);
+  if (diff.status !== 0 && diff.status !== 1) return failed(diff);
+  const untracked = run("ls-files", "--others", "--exclude-standard", "--", `plugins/${id}`);
+  if (untracked.status !== 0) return failed(untracked);
+  if (diff.status === 0 && !untracked.stdout.trim()) return undefined;
+  return new PinRefusal(
+    "source",
+    "sources differ from the catalog commit",
+    `plugins/${id} changed after ${revision.slice(0, 9)}; commit it, point source at its latest commit and review manifestSha256`,
+  );
+}
+
 // Packs every entry even after a refusal, so a change to shared code that every bundle inlines is
 // reported once. Refusals come back in catalog order whatever order the packs finish in.
 export async function packEach(entries, pack, concurrency = 1) {

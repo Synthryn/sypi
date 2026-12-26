@@ -9,6 +9,7 @@ import {
   inlinedDrift,
   packEach,
   PinRefusal,
+  pinRefusal,
   report,
   unsendableStrings,
 } from "../../../scripts/catalog-drift.mjs";
@@ -187,4 +188,26 @@ test("names each tool string declared longer than a host frame carries", () => {
     ],
   );
   assert.deepEqual(unsendableStrings({}), []);
+});
+
+test("a pin the clone does not hold names the fetch command, not changed sources", () => {
+  const { root, pinned, git } = repo();
+  const clone = mkdtempSync(join(realpathSync(tmpdir()), "sypi-catalog-shallow-"));
+  try {
+    const sha = git("rev-parse", pinned);
+    writeFileSync(join(root, ".git/info/exclude"), "dist/\n");
+    git("commit", "--allow-empty", "-qm", "later");
+    git("clone", "-q", "--depth=1", `file://${root}`, clone);
+    const missing = pinRefusal(clone, "p", sha);
+    assert.equal(missing.kind, "history");
+    assert.match(missing.fix, new RegExp(`git fetch --depth=1 origin ${sha}`));
+    assert.equal(pinRefusal(root, "p", sha), undefined);
+    writeFileSync(join(root, "plugins/p/src/own.ts"), "export const c = 2;\n");
+    assert.equal(pinRefusal(root, "p", sha).kind, "source");
+    const broken = pinRefusal(join(root, ".."), "p", sha);
+    assert.match(broken.fix, /git exited with \d+: .*not a git repository/u);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(clone, { recursive: true, force: true });
+  }
 });
