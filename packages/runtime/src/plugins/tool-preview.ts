@@ -25,6 +25,7 @@ export async function toolPreview(
     readonly signal: AbortSignal;
   },
 ): Promise<string | undefined> {
+  if (call.signal.aborted) return undefined;
   const invocationId = randomUUID();
   const scope: PluginHostScope = { ...call.operation.scope, operationId: randomUUID() };
   d.operations.set(scope.operationId, {

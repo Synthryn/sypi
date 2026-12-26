@@ -1,6 +1,6 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { app, calls, cleanup, cluster, manifest, refusal, writes } from "./helpers.ts";
 
 afterEach(cleanup);
@@ -294,5 +294,25 @@ describe("the apply approval card", () => {
     await h.preview("k8s.apply", { path, digest });
     expect(await refusal(h.call("k8s.apply", { path, digest }))).toContain("k8s.diff");
     expect(writes(dir)).toEqual([]);
+  });
+
+  it("cancelling it stops the kubectl it started", async () => {
+    const h = start({}, { "hang-diff": "yes" });
+    const controller = new AbortController();
+    const shown = h
+      .preview("k8s.apply", { path: manifest(h.dir), digest: "0".repeat(32) }, controller.signal)
+      .catch(String);
+    const pid = await vi.waitFor(
+      () => {
+        const found = Number(readFileSync(join(h.dir, "bin", "hanging.pid"), "utf8"));
+        expect(found).toBeGreaterThan(0);
+        return found;
+      },
+      { timeout: 10_000 },
+    );
+    expect(() => process.kill(pid, 0)).not.toThrow();
+    controller.abort();
+    await shown;
+    expect(() => process.kill(pid, 0)).toThrow("ESRCH");
   });
 });

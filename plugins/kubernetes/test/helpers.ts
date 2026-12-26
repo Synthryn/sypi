@@ -43,6 +43,8 @@ const args = process.argv.slice(2);
 fs.appendFileSync(path.join(dir, "calls.log"), JSON.stringify(args) + "\\n");
 const fixture = (name) => { try { return fs.readFileSync(path.join(dir, "fixtures", name), "utf8"); } catch { return undefined; } };
 const [verb, second] = args;
+const hang = fixture("hang-" + verb) !== undefined;
+if (hang) { fs.writeFileSync(path.join(dir, "hanging.pid"), String(process.pid)); setInterval(() => {}, 1000); return; }
 const failure = fixture("fail-" + verb);
 if (failure !== undefined) { process.stderr.write(failure); process.exit(1); }
 const out = (text, code = 0) => { process.stdout.write(text); process.exit(code); };
@@ -310,9 +312,9 @@ export function app(dir: string, kubectl: string, config: Record<string, unknown
     call: (tool: string, input: unknown, signal?: AbortSignal) =>
       consumer.invoke("occ", scope(), tool, input as never, signal) as unknown as Promise<Card>,
     /** The text an approval card shows for a call. */
-    preview: async (tool: string, input: unknown) =>
+    preview: async (tool: string, input: unknown, signal?: AbortSignal) =>
       JSON.stringify(
-        await consumer.invoke("occ", scope(), `${tool}.preview`, input as never, undefined),
+        await consumer.invoke("occ", scope(), `${tool}.preview`, input as never, signal),
       ),
     command: (text?: string) => consumer.command("occ", scope("panel"), text),
     press: (nodeId: string) => act(nodeId, { kind: "press" }),
