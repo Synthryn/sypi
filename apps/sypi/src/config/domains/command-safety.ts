@@ -114,7 +114,7 @@ const sandboxNetwork = sensitive(
     id: "runtime.sandboxNetwork",
     default: "allow",
     options: ["allow", "block"] as const,
-    description: `Whether sandboxed commands may use the network. "block" gives them none: sandbox-exec denies network access, bubblewrap unshares the network namespace. On Linux the per-user socket folder, the SSH agent and known service sockets (Docker, containerd, Podman, D-Bus) are hidden too; other Unix sockets stay reachable. It has no effect when runtime.sandbox is off; with "auto" and no working sandbox, commands are refused.${RESTART}`,
+    description: `Whether sandboxed commands may use the network. "block" gives them none: sandbox-exec denies network access, bubblewrap unshares the network namespace. The SSH agent is hidden too. Sockets of services that could act for a command (Docker, Podman, and on Linux D-Bus and systemd) are hidden whatever this says; other Unix sockets may stay reachable. It has no effect when runtime.sandbox is off; with "auto" and no working sandbox, commands are refused.${RESTART}`,
     ui: { tab: "Runtime", group: "Commands", label: "Command network" },
     ...knob,
   }),
@@ -137,7 +137,7 @@ const sandboxGitOverSsh = sensitive(
   boolSetting({
     id: "runtime.sandboxGitOverSsh",
     default: false,
-    description: `Lets sandboxed commands read ~/.ssh, so git can push and fetch over ssh with your key files. An ssh agent works without this while the network is allowed.${RESTART}`,
+    description: `Lets sandboxed commands read ~/.ssh, so git can push and fetch over ssh with your key files.${RESTART}`,
     ui: { tab: "Runtime", group: "Commands", label: "Sandbox: git over ssh" },
     ...knob,
   }),

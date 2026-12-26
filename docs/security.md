@@ -28,10 +28,11 @@ lies under one of them, and a listed folder inside the workspace stays hidden.
 
 - Linux (bubblewrap): the command also gets its own process list, IPC and `/dev/shm`, so `ps` shows
   only its own processes. Programs that `runtime.commandDeny` names outright (`curl`, not
-  `git push`) cannot be run by any route. With `runtime.sandboxNetwork` `block`, the per-user socket
-  folder, the SSH agent and the Docker, containerd, Podman, CRI-O, D-Bus and systemd sockets are
-  hidden; Unix sockets elsewhere stay reachable.
-- macOS (Seatbelt): processes are not isolated (`ps` itself cannot run), deny-listed programs are
+  `git push`) cannot be run by any route. The per-user socket folder and the Docker, containerd,
+  Podman, CRI-O, D-Bus and systemd sockets are hidden; `runtime.sandboxNetwork` `block` hides the
+  SSH agent too. Unix sockets elsewhere stay reachable.
+- macOS (Seatbelt): the command cannot read the Keychain, open apps or connect to the usual Docker,
+  Podman, Colima, Lima, OrbStack and Rancher Desktop sockets. Processes are not isolated (`ps` itself cannot run), deny-listed programs are
   stopped by the command check only, and with the network blocked Unix sockets may still work.
 
 The runtime is started without credential variables (names containing `KEY`, `TOKEN`, `SECRET`,

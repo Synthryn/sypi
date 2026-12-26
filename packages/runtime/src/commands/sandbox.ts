@@ -12,6 +12,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { deniedFolders } from "../tools/denied-paths.ts";
+import { nonInteractiveEnvironment } from "./command-env.ts";
 
 /**
  * `workspace`: commands read broadly but write only in the workspace, temp dirs and cache dirs.
@@ -135,7 +136,11 @@ function unusable(on: SandboxHost, net: SandboxNetwork): string | undefined {
       on.probe(
         tool,
         name === "bwrap"
-          ? [...bwrapArguments([], "/", { blockNetwork: net === "block" }), "/bin/true"]
+          ? [
+              // With a hidden folder, so a bwrap too old for the options that need one fails here.
+              ...bwrapArguments([], "/", { blockNetwork: net === "block", hidden: ["/tmp"] }),
+              "/bin/true",
+            ]
           : ["-p", "(version 1)(allow default)", "/usr/bin/true"],
       ),
     );
@@ -391,6 +396,8 @@ export interface SandboxRules {
   readonly shown?: readonly string[];
   /** Paths below `concealed` that stay readable and writable. */
   readonly shownWritable?: readonly string[];
+  /** Sockets the command cannot connect to, and folders of them (Seatbelt; bubblewrap hides them). */
+  readonly sockets?: readonly string[];
   /** No network for the command. */
   readonly blockNetwork?: boolean;
 }
@@ -405,8 +412,9 @@ const subpaths = (paths: readonly string[]) =>
 /**
  * The Seatbelt profile: everything allowed except writes outside `folders`. Later rules win, so
  * the read-only, pinned and hidden paths are denied after the allow. A pinned path is denied by
- * name only, since Seatbelt checks the named paths of a rename. Apple events are denied so a
- * command cannot ask another process to write for it.
+ * name only, since Seatbelt checks the named paths of a rename. Apple events and Launch Services
+ * are denied so a command cannot have another process, or an app it wrote, act for it outside the
+ * sandbox; the Keychain because `security` reads SyPi's provider keys from it without asking.
  */
 export function seatbeltProfile(
   folders: readonly string[],
@@ -419,6 +427,7 @@ export function seatbeltProfile(
     concealed = [],
     shown = [],
     shownWritable = [],
+    sockets = [],
     blockNetwork = false,
   } = rules;
   const readable = [...shown, ...shownWritable];
@@ -439,6 +448,9 @@ export function seatbeltProfile(
     "(version 1)",
     "(allow default)",
     "(deny appleevent-send)",
+    "(deny lsopen)",
+    '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))',
+    ...(sockets.length > 0 ? [`(deny network-outbound ${subpaths(sockets)})`] : []),
     ...(blockNetwork ? ["(deny network*)"] : []),
     "(deny file-write*)",
     `(allow file-write* ${subpaths(folders)}` +
@@ -549,15 +561,43 @@ function concealedPaths(on: SandboxHost): { concealed: string[]; shown: string[]
   };
 }
 
-/** Sockets through which a command with no network can still make a service act for it. */
-function serviceSockets(on: SandboxHost): string[] {
+/**
+ * Sockets of services that act outside the sandbox for whoever connects: a container engine mounts
+ * any folder, a user service manager starts any program, D-Bus reaches the keyring. The ssh agent
+ * only signs, so it is hidden with the network alone.
+ */
+function serviceSockets(on: SandboxHost, blockNetwork: boolean): string[] {
   const uid = process.getuid?.();
   const docker = process.env["DOCKER_HOST"];
+  const engine = docker?.startsWith("unix://") ? docker.slice("unix://".length) : undefined;
+  const agent = blockNetwork ? process.env["SSH_AUTH_SOCK"] : undefined;
+  if (on.platform === "darwin")
+    // Seatbelt matches a path whether or not it exists yet, so an engine started later is covered.
+    return unique(
+      [
+        engine,
+        agent,
+        "/private/var/run/docker.sock",
+        join(on.real(tmpdir()), "podman"),
+        ...[
+          ".docker/run",
+          ".colima",
+          ".lima",
+          ".orbstack/run",
+          ".rd",
+          ".local/share/containers/podman",
+        ].map((name) => join(on.home, name)),
+      ]
+        .filter((path): path is string => path !== undefined && isAbsolute(path))
+        .flatMap((path) => (on.exists(path) ? [path, on.real(path)] : [path])),
+    );
   const named = [
     process.env["XDG_RUNTIME_DIR"],
     uid === undefined ? undefined : `/run/user/${uid}`,
-    process.env["SSH_AUTH_SOCK"],
-    docker?.startsWith("unix://") ? docker.slice("unix://".length) : undefined,
+    agent,
+    engine,
+    join(on.home, ".docker/run"),
+    join(on.home, ".docker/desktop"),
     "/run/docker.sock",
     "/run/containerd/containerd.sock",
     "/run/podman/podman.sock",
@@ -565,8 +605,10 @@ function serviceSockets(on: SandboxHost): string[] {
     "/run/dbus",
     "/run/systemd/private",
   ];
-  return named.filter(
-    (path): path is string => path !== undefined && isAbsolute(path) && on.exists(path),
+  return unique(
+    named
+      .filter((path): path is string => path !== undefined && isAbsolute(path) && on.exists(path))
+      .map((path) => on.real(path)),
   );
 }
 
@@ -603,10 +645,45 @@ function deniedPrograms(on: SandboxHost): string[] {
 const HIDDEN_KEY_SSH =
   'sypi_ssh() { c=$(git config core.sshCommand) || c=ssh; eval "$c -o BatchMode=yes \\"\\$@\\"" || { s=$?; echo "The command sandbox hides ~/.ssh. For git over ssh with your keys, set runtime.sandboxGitOverSsh to true and restart." >&2; return $s; }; }; sypi_ssh';
 
+/** The ssh command agent commands start with unless something chose another. */
+const PLAIN_SSH = nonInteractiveEnvironment(true)["GIT_SSH_COMMAND"];
+
+/**
+ * `env` for a sandboxed command: where `~/.ssh` is hidden, git's ssh says so when it fails. An ssh
+ * command the user, an `.envrc` or the command itself chose may use other keys and is left alone.
+ */
+export function sandboxedEnvironment(
+  env: Readonly<Record<string, string>>,
+  current: SandboxMode = mode,
+  on: SandboxHost = host,
+  net: SandboxNetwork = network,
+): Readonly<Record<string, string>> {
+  const chosen = env["GIT_SSH_COMMAND"] ?? PLAIN_SSH;
+  if (current === "off" || chosen !== PLAIN_SSH || env["GIT_SSH"] !== undefined) return env;
+  if (unusable(on, net) !== undefined) return env;
+  const ssh = join(on.home, ".ssh");
+  if (!on.exists(ssh) || !concealedPaths(on).concealed.includes(on.real(ssh))) return env;
+  return { ...env, GIT_SSH_COMMAND: HIDDEN_KEY_SSH, GIT_SSH_VARIANT: "ssh" };
+}
+
 export interface SandboxedCommand {
   readonly executable: string;
   readonly argv: readonly string[];
 }
+
+/**
+ * The folders holding a hidden path that a command could rename: the hidden path is known by name,
+ * so moving one of them would show its contents under a new one.
+ */
+const holders = (hidden: readonly string[], folders: readonly string[]) =>
+  unique(
+    hidden.flatMap((path) => {
+      const found = [];
+      for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir))
+        if (folders.some((folder) => dir === folder || below(dir, folder))) found.push(dir);
+      return found;
+    }),
+  );
 
 /** A mount point cannot be renamed. Parents go first: a later bind covers the mounts below it. */
 const mountedPins = (pinned: readonly string[]) => pinned.toSorted((a, b) => a.length - b.length);
@@ -652,13 +729,17 @@ export function sandboxed(
       if (basename(path) === WORKTREE_CONFIG && !on.exists(path)) createUnlessReadOnly(path, on);
   }
   const kept = concealedPaths(on);
+  const pinned = unique([
+    ...(git?.pinned ?? []),
+    ...holders([...hidden, ...kept.concealed], folders),
+  ]);
   const inSecret = (path: string) => kept.concealed.some((folder) => below(path, folder));
   const workspace = on.exists(root) ? on.real(root) : root;
   // A workspace (and its repository) below a hidden folder stays usable.
   const repository = git ?? (inSecret(workspace) ? gitAccess(root, on) : undefined);
   const concealment = {
     concealed: kept.concealed,
-    shownWritable: unique([...folders, ...(git?.pinned ?? [])]).filter(inSecret),
+    shownWritable: unique([...folders, ...pinned]).filter(inSecret),
     shown: unique([
       ...kept.shown,
       ...(readonly ? [workspace, ...(repository?.writable ?? [])] : []),
@@ -668,35 +749,20 @@ export function sandboxed(
   if (name === "sandbox-exec") {
     const profile = seatbeltProfile(folders, {
       readOnly: git?.readOnly ?? [],
-      pinned: git?.pinned ?? [],
+      pinned,
       hidden,
+      sockets: serviceSockets(on, blockNetwork),
       blockNetwork,
       ...concealment,
     });
     return { executable: tool, argv: ["-p", profile, command.executable, ...command.argv] };
   }
-  const prefix = bwrapArguments([...folders, ...mountedPins(git?.pinned ?? [])], command.cwd, {
+  const prefix = bwrapArguments([...folders, ...mountedPins(pinned)], command.cwd, {
     readOnly: (git?.readOnly ?? []).filter((path) => on.exists(path)),
-    hidden: unique([
-      ...hidden,
-      ...(blockNetwork ? serviceSockets(on).map((path) => on.real(path)) : []),
-      ...deniedPrograms(on),
-    ]),
+    hidden: unique([...hidden, ...serviceSockets(on, blockNetwork), ...deniedPrograms(on)]),
     blockNetwork,
     isFolder: on.isFolder,
     ...concealment,
   });
-  const ssh = join(on.home, ".ssh");
-  // A user's own ssh command may use keys kept elsewhere, so it is left as it is.
-  const own = process.env["GIT_SSH_COMMAND"] ?? process.env["GIT_SSH"];
-  if (own === undefined && on.exists(ssh) && kept.concealed.includes(on.real(ssh)))
-    prefix.unshift(
-      "--setenv",
-      "GIT_SSH_COMMAND",
-      HIDDEN_KEY_SSH,
-      "--setenv",
-      "GIT_SSH_VARIANT",
-      "ssh",
-    );
   return { executable: tool, argv: [...prefix, command.executable, ...command.argv] };
 }

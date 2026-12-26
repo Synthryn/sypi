@@ -19,6 +19,7 @@ import {
   sandboxNotice,
   sandboxRefusal,
   sandboxed,
+  sandboxedEnvironment,
   seatbeltProfile,
   setSandbox,
   setSandboxStateDirectory,
@@ -82,8 +83,8 @@ const host = (platform: NodeJS.Platform, tools: Record<string, string>): Sandbox
   tool: (name) => tools[name],
   home: "/home/u",
   tmp: "/tmp",
-  // No secret folders: their mounts have their own tests.
-  exists: (path) => !/^\/home\/u\/\.(sypi|ssh|aws|gnupg)/u.test(path),
+  // No secret folders or service sockets: their mounts have their own tests.
+  exists: (path) => !/^(\/run\/|\/home\/u\/\.(sypi|ssh|aws|gnupg|docker))/u.test(path),
   real: (path) => path,
   mkdir: () => {},
   create: () => {},
@@ -220,7 +221,8 @@ it("leaves ~/.ssh readable only with the git-over-ssh opt-out, and names it when
   setSandbox("workspace", on);
   const closed = mounts(on, "/ws");
   expect(closed.at("--tmpfs /home/u/.ssh")).toBeGreaterThan(-1);
-  const wrapper = String(closed.argv[closed.argv.indexOf("GIT_SSH_COMMAND") + 1]);
+  const plain = { GIT_SSH_COMMAND: "ssh -o BatchMode=yes" };
+  const wrapper = String(sandboxedEnvironment(plain)["GIT_SSH_COMMAND"]);
   const ask = (configured?: string) =>
     spawnSync(
       "/bin/sh",
@@ -243,10 +245,23 @@ it("leaves ~/.ssh readable only with the git-over-ssh opt-out, and names it when
   setSandbox("workspace", on, "allow", { gitOverSsh: true });
   const open = mounts(on, "/ws");
   expect(open.at("--tmpfs /home/u/.ssh")).toBe(-1);
-  expect(open.argv).not.toContain("GIT_SSH_COMMAND");
+  expect(sandboxedEnvironment(plain)).toEqual(plain);
 });
 
-it("hides service sockets when the network is blocked", () => {
+it("names the git-over-ssh opt-out on macOS too, and keeps an ssh command something else chose", () => {
+  const mac: SandboxHost = {
+    ...host("darwin", { "sandbox-exec": "/usr/bin/sandbox-exec" }),
+    exists: () => true,
+  };
+  setSandbox("workspace", mac);
+  expect(sandboxedEnvironment({})["GIT_SSH_COMMAND"]).toContain("runtime.sandboxGitOverSsh");
+  for (const chosen of [{ GIT_SSH_COMMAND: "ssh -i /keys/deploy" }, { GIT_SSH: "/opt/ssh" }])
+    expect(sandboxedEnvironment(chosen)).toEqual(chosen);
+  setSandbox("off", mac);
+  expect(sandboxedEnvironment({})).toEqual({});
+});
+
+it("hides service sockets whatever the network setting, and the ssh agent with the network", () => {
   vi.stubEnv("XDG_RUNTIME_DIR", "/run/user/1000x");
   vi.stubEnv("SSH_AUTH_SOCK", "/run/user/1000x/agent.sock");
   const on = linuxWith({}, ["/run/docker.sock", "/run/user/1000x/agent.sock"]);
@@ -255,7 +270,32 @@ it("hides service sockets when the network is blocked", () => {
   expect(blocked.at("--ro-bind /dev/null /run/docker.sock")).toBeGreaterThan(-1);
   // Nothing can be mounted inside a folder that is already empty and read-only.
   expect(blocked.at("--ro-bind /dev/null /run/user/1000x/agent.sock")).toBe(-1);
-  expect(mounts(on, "/ws").at("--ro-bind /dev/null /run/docker.sock")).toBe(-1);
+  const allowed = mounts(on, "/ws");
+  expect(allowed.at("--ro-bind /dev/null /run/docker.sock")).toBeGreaterThan(-1);
+  expect(allowed.at("--tmpfs /run/user/1000x")).toBeGreaterThan(-1);
+  vi.stubEnv("SSH_AUTH_SOCK", "/agent.sock");
+  const agent = linuxWith({}, ["/agent.sock"]);
+  expect(mounts(agent, "/ws").at("--ro-bind /dev/null /agent.sock")).toBe(-1);
+  expect(mounts(agent, "/ws", "block").at("--ro-bind /dev/null /agent.sock")).toBeGreaterThan(-1);
+});
+
+it("mounts each folder that holds a hidden one, so it cannot be renamed", () => {
+  setSandbox("workspace", linuxWith(), "allow", { hiddenFolders: ["/ws/a/b/private"] });
+  const { at } = mounts(linuxWith(), "/ws");
+  const [a, b] = [at("--bind /ws/a /ws/a"), at("--bind /ws/a/b /ws/a/b")];
+  expect(a).toBeGreaterThan(at("--bind /ws /ws"));
+  expect(b).toBeGreaterThan(a);
+  expect(at("--perms 0000 --tmpfs /ws/a/b/private")).toBeGreaterThan(b);
+});
+
+it("tries every bwrap option it later uses, so an old bwrap counts as missing", () => {
+  const old = linuxWith({
+    probe: (_tool, argv) =>
+      ["--perms", "--remount-ro"].some((option) => argv.includes(option))
+        ? "bwrap: Unknown option --perms"
+        : undefined,
+  });
+  expect(sandboxRefusal("workspace", old)).toContain("Unknown option --perms");
 });
 
 it("covers the programs the deny list names outright", () => {
@@ -609,6 +649,114 @@ it.runIf(systemHost.platform === "darwin")(
     }
   },
 );
+
+const security = (...args: string[]) =>
+  execFileSync("/usr/bin/security", args, { encoding: "utf8", stdio: "pipe" });
+
+const listen = (path: string) =>
+  new Promise<ReturnType<typeof createServer>>((done) => {
+    const server = createServer((socket) => socket.end());
+    server.listen(path, () => done(server));
+  });
+
+it.runIf(systemHost.platform === "darwin")(
+  "an app a command wrote cannot be opened outside the sandbox",
+  async () => {
+    const root = fresh();
+    const outside = fresh();
+    const program = join(root, "X.app", "Contents", "MacOS", "X");
+    try {
+      mkdirSync(join(program, ".."), { recursive: true });
+      writeFileSync(program, `#!/bin/sh\ntouch '${outside}/ran'\n`, { mode: 0o755 });
+      writeFileSync(
+        join(root, "X.app", "Contents", "Info.plist"),
+        `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>X</string><key>CFBundleIdentifier</key><string>sypi.sandbox.test.x</string><key>LSBackgroundOnly</key><true/></dict></plist>`,
+      );
+      setSandbox("workspace");
+      // Waits for the app, so one that did start has left its mark.
+      expect((await sh(root, "open -W -g -n X.app")).exitCode).not.toBe(0);
+      expect(existsSync(join(outside, "ran"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(systemHost.platform === "darwin")("a command cannot read a Keychain item", async () => {
+  const root = fresh();
+  const keychain = join(root, "t.keychain-db");
+  try {
+    // Never added to the search list: named outright in each call.
+    security("create-keychain", "-p", "made-up", keychain);
+    security("unlock-keychain", "-p", "made-up", keychain);
+    security("add-generic-password", "-s", "sypi-test", "-a", "a", "-w", "fake-item", keychain);
+    const read = `security find-generic-password -s sypi-test -w ${keychain}`;
+    setSandbox("off");
+    expect(Buffer.from((await sh(root, read)).stdout).toString()).toContain("fake-item");
+    setSandbox("workspace");
+    const result = await sh(root, read);
+    expect(result.exitCode).not.toBe(0);
+    expect(Buffer.from(result.stdout).toString()).not.toContain("fake-item");
+  } finally {
+    try {
+      security("delete-keychain", keychain);
+    } catch {
+      // Never created.
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it.runIf(systemHost.platform === "darwin")(
+  "a command cannot reach a container engine's socket, with the network allowed",
+  async () => {
+    // A socket path is at most 104 characters, so not under the checkout.
+    const home = realpathSync(mkdtempSync("/tmp/sypi-sock-"));
+    const root = fresh();
+    mkdirSync(join(home, ".docker", "run"), { recursive: true });
+    const engine = join(home, ".docker", "run", "docker.sock");
+    const other = join(home, "other.sock");
+    const servers = [await listen(engine), await listen(other)];
+    const connect = (path: string) =>
+      run(root, process.execPath, [
+        "-e",
+        `require("net").connect(${JSON.stringify(path)}).on("connect", () => process.exit(0)).on("error", () => process.exit(7))`,
+      ]);
+    try {
+      setSandbox("workspace", { ...systemHost, home });
+      expect((await connect(engine)).exitCode).toBe(7);
+      expect((await connect(other)).exitCode).toBe(0);
+      const { argv } = sandboxed({ executable: "/bin/ls", argv: [], cwd: root }, root);
+      const closed = /\(deny network-outbound [^\n]*/u.exec(argv.join("\n"))?.[0];
+      expect(closed).toContain(join(realpathSync(tmpdir()), "podman"));
+      expect(closed).toContain(join(home, ".local/share/containers/podman"));
+    } finally {
+      for (const server of servers) server.close();
+      rmSync(home, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)("a folder holding a hidden one cannot be renamed to reveal it", async () => {
+  const root = fresh();
+  try {
+    mkdirSync(join(root, "conf", "private"), { recursive: true });
+    writeFileSync(join(root, "conf", "private", "k"), "fake-inner");
+    setSandbox("workspace", systemHost, "allow", {
+      hiddenFolders: [join(root, "conf", "private")],
+    });
+    await sh(root, "mv conf c2");
+    // The next command looks the hidden folder up by name again.
+    const read = await sh(root, "cat conf/private/k c2/private/k");
+    expect(Buffer.from(read.stdout).toString()).not.toContain("fake-inner");
+    expect(existsSync(join(root, "conf", "private", "k"))).toBe(true);
+    expect((await sh(root, "echo x > conf/free && mv conf/free conf/moved")).exitCode).toBe(0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 it.runIf(available)(
   "readonly mode refuses a write in the workspace but allows temp files",
