@@ -1,6 +1,7 @@
 import { rowStart } from "../../ui/long-text.ts";
 import type { ReactElement } from "react";
 import { maskForDisplay } from "../../redaction.ts";
+import { showHidden } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import {
   selectMessage,
@@ -59,7 +60,9 @@ function NestedRow({
             }
           : { glyph: theme.icons.danger, color: "bg-danger-soft text-danger" };
   const name = t.titles[kind] === "" ? call.name : t.titles[kind];
-  const summary = rowStart(maskForDisplay(summarize(kind, parsed, t.summaryKeys), config));
+  const summary = rowStart(
+    showHidden(maskForDisplay(summarize(kind, parsed, t.summaryKeys), config)),
+  );
   return (
     <div className="flex flex-col w-full">
       <div className={`flex flex-col w-full bg-surface px-2 rounded-block`}>

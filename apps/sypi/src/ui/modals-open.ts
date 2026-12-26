@@ -9,6 +9,15 @@ export const modalsOpen = createStore(0);
 /** True while a card floats above the open sheets (an approval): a press on it is not a press on a sheet's scrim, so no sheet closes. */
 export const aboveSheets = createStore(false);
 
+/** Holds {@link aboveSheets} true while `raised`. */
+export function useRaised(raised: boolean): void {
+  useEffect(() => {
+    if (!raised) return;
+    aboveSheets.set(true);
+    return () => aboveSheets.set(false);
+  }, [raised]);
+}
+
 /** Puts the keys back inside the open sheet; set by the sheet on top (for a card that floated above it and closed). */
 export const sheetRefocus: { current: (() => void) | null } = { current: null };
 

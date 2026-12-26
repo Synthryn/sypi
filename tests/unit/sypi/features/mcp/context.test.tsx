@@ -71,6 +71,26 @@ const browse = async (m: Mounted) => {
 };
 
 describe("MCP context selection", () => {
+  it("writes out hidden characters in what a read asks consent for", async () => {
+    const m = await mount(
+      inMemoryMcpContext({
+        owner: "profile-a",
+        chunk: 4096,
+        items: [
+          {
+            serverId: "peer",
+            item: { reference: "r9", family: "resource", name: "safe\u200Bnote" },
+            content: "text",
+          },
+        ],
+      }),
+    );
+    await browse(m);
+    await press(m, /^Read selected resource$/u);
+    expect(m.view.frame()).toContain("Exact context consent");
+    expect(m.view.frame()).toMatch(/resource\.read safe\S*200b\S*note/iu);
+  });
+
   it("listing reads nothing, every read asks for consent and a denial reads nothing", async () => {
     const m = await mount();
     await browse(m);

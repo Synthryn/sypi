@@ -134,10 +134,6 @@ queue carry over):
   hyperlinks. With them off, `chat.showLinkUrl = "auto"` writes each link's address after it.
 - `environment.textSizing` (off): `#` headings in replies draw at twice the size with Kitty's text
   sizing (OSC 66) while `chat.headingStyle` is `sized`. Kitty only, outside tmux and Mosh.
-- `environment.resizeScrollback` (`preserve` or `rebuild`): in Zen, what a width change does to
-  the conversation already written above the footer. `preserve` leaves the terminal's reflow;
-  `rebuild` clears the screen and its scrollback (earlier shell output too) and writes the last 500
-  messages again at the new width.
 - `environment.frameBudgetMs` (16, 4 to 100): target milliseconds per frame; raise it to repaint less.
 - `environment.renderer` (`auto`, `kitty`, `cell`), `environment.colorDepth` (`auto` or a cap from
   `monochrome` to `truecolor`; `NO_COLOR` always wins), `environment.locale` (empty follows the
@@ -192,6 +188,13 @@ still. Animations run only while something is running: an idle screen has no tim
 a second, faster when it falls behind, never more than about a second late) instead of in the bursts it
 arrives in. Only the drawing is paced: the saved and copied text is complete as received, and the reply shows
 in full the moment the run ends. Reduce motion, and a motion length (`ui.motionScale`) of 0, turn it off.
+
+## Small containers
+
+On one core or a small CPU quota, `UV_THREADPOOL_SIZE=1` and the Node flags `--v8-pool-size=1` and
+`--single-threaded-gc` can lower the slowest key-press times. SyPi does not set them: on one core
+they make the start slower, one slow file or name lookup then holds up all others, and collecting a
+large heap takes longer. Measure before keeping them.
 
 ## Agent command environment
 

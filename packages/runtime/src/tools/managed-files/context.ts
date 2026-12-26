@@ -17,6 +17,7 @@ import {
   executionSnapshot,
   inside,
   journalScopeSnapshot,
+  needsOwnConfirmation,
 } from "./identity.ts";
 import { cancelIntent, priorEffect } from "./intent.ts";
 
@@ -74,6 +75,7 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
       readonly base: PermissionGrant;
       readonly operation: "read" | "write" | "edit";
       readonly path: string;
+      readonly file: string;
     }
   >();
   const activeCalls = new Map<
@@ -96,6 +98,7 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
       base,
       operation,
       path: options.addedRoot ? path : relative(root, path).split(sep).join("/"),
+      file: path,
     });
     return { ...base, id };
   };
@@ -115,11 +118,13 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
     if (!consent) return request();
     const resource = consentGrants.get(id);
     if (!resource || !consentCurrent(id)) return undefined;
-    const persistent = consent.enforcement.match(execution.profileId, consent.authority, {
-      family: "file",
-      operation: resource.operation,
-      path: resource.path,
-    });
+    const persistent = needsOwnConfirmation(resource.file, resource.operation)
+      ? undefined
+      : consent.enforcement.match(execution.profileId, consent.authority, {
+          family: "file",
+          operation: resource.operation,
+          path: resource.path,
+        });
     if (persistent) {
       claims.set(id, persistent);
       return remembered();

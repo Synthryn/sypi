@@ -1,4 +1,12 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -187,5 +195,31 @@ describe("session delete and helper agents", () => {
 
     expect(await journal.deleteSession(identity("parent"))).toEqual({ status: "deleted" });
     expect(tablesHolding("helper-secret")).toEqual([]);
+  });
+});
+
+describe("the journal's files", () => {
+  const files = () => ["", "-wal", "-shm"].map((suffix) => `${path()}${suffix}`);
+  const modes = () => files().map((file) => statSync(file).mode & 0o777);
+
+  it("are private when new, and tightened when an existing journal is opened", async () => {
+    await chat("kept");
+    expect(modes()).toEqual([0o600, 0o600, 0o600]);
+    for (const file of files()) chmodSync(file, 0o644);
+    const again = await openJournal(path());
+    expect(modes()).toEqual([0o600, 0o600, 0o600]);
+    await again.close();
+  });
+
+  it("no longer hold an erased session's text, in the database or its log", async () => {
+    const marker = "erase-me-marker-7f3a";
+    await chat("kept");
+    await chat("gone");
+    for (let n = 0; n < 40; n++) await decide("gone", `${marker}-${n}`, "once");
+    const holding = () =>
+      files().filter((file) => existsSync(file) && readFileSync(file).includes(marker));
+    expect(holding()).not.toEqual([]);
+    expect(await journal.deleteSession(identity("gone"))).toEqual({ status: "deleted" });
+    expect(holding()).toEqual([]);
   });
 });

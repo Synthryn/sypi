@@ -1,4 +1,5 @@
 import { sanitizeCommandOutput } from "../../commands/command-review.ts";
+import { completeLength } from "../../commands/job-output.ts";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { MAX_SHELL_COMMAND } from "../../sessions/user-shell.ts";
@@ -117,6 +118,13 @@ export function installUserShell(ctx: RuntimeContext): void {
       const denyPending = () => denyPendingApprovals(execution.runId);
       signal.addEventListener("abort", denyPending, { once: true });
       const decoder = new TextDecoder();
+      let pending = "";
+      const show = (text: string) => {
+        const shown = sanitizeCommandOutput(text, false, (value) =>
+          ctx.redactor.text("transcript", value),
+        );
+        ctx.userShell.append(id, readableOutput(shown.text));
+      };
       const executor = folder.commands.createTurnExecutor({
         admitted,
         journal: ctx.journal,
@@ -128,12 +136,11 @@ export function installUserShell(ctx: RuntimeContext): void {
         session: {
           maxPendingStdinBytes: 1,
           onStdout: (chunk) => {
-            ctx.userShell.append(
-              id,
-              readableOutput(
-                sanitizeCommandOutput(decoder.decode(chunk, { stream: true }), false).text,
-              ),
-            );
+            pending += decoder.decode(chunk, { stream: true });
+            const ready = completeLength(pending);
+            if (ready === 0) return;
+            show(pending.slice(0, ready));
+            pending = pending.slice(ready);
             announceUserShell(false);
           },
           // The line is the whole input; nothing is typed to it afterwards.
@@ -194,6 +201,7 @@ export function installUserShell(ctx: RuntimeContext): void {
           signal.removeEventListener("abort", denyPending);
           ctx.mcpCommandOperations.delete(execution.runId);
           ctx.commandApprovalChannels.delete(execution.runId);
+          if (pending !== "") show(pending);
           ctx.userShell.finish(id, { ...settled, durationMs: Date.now() - startedAt });
           if (ctx.userShellRun?.id === id) ctx.userShellRun = undefined;
           announceUserShell(true);

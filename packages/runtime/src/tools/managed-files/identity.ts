@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+import { lstatSync } from "node:fs";
 import { lstat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type JournalScope } from "../../storage/journal.ts";
 import { MAX_FILE_READ_BYTES, type FileReadRange } from "../file-read.ts";
@@ -231,6 +233,31 @@ export function checkText(value: unknown): { readonly text: string; readonly byt
  * A file path as a model may name it: relative to the workspace, or absolute with no empty, dot or
  * parent segment. Whether an absolute one lies inside a root the session added is the tools' call.
  */
+/** Folders whose files git or a package store links on purpose; a second name there is not suspect. */
+const LINKING_FOLDERS = new Set([".git", "node_modules", ".pnpm", ".venv", "target"]);
+
+/**
+ * Whether a person confirms this file call even when a saved permission covers it: a write under
+ * `.git/` or the settings folder changes what runs later, and a file with a second name (hard link)
+ * may be a file from somewhere the permission does not reach.
+ */
+export function needsOwnConfirmation(path: string, operation: "read" | "write" | "edit"): boolean {
+  const parts = path.split(sep).map((part) => part.toLowerCase());
+  if (operation !== "read") {
+    if (parts.includes(".git") || parts.includes(".sypi")) return true;
+    const given = process.env["SYPI_HOME"];
+    const home = given && isAbsolute(given) ? given : join(homedir(), ".sypi");
+    if (path === home || path.startsWith(home + sep)) return true;
+  }
+  if (parts.some((part) => LINKING_FOLDERS.has(part))) return false;
+  try {
+    const stats = lstatSync(path);
+    return stats.isFile() && stats.nlink > 1;
+  } catch {
+    return false;
+  }
+}
+
 export function validateManagedFilePath(value: unknown, label: string): void {
   if (typeof value === "string" && isAbsolute(value) && !value.includes("\0")) {
     if (

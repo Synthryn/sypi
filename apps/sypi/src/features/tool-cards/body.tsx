@@ -1,6 +1,7 @@
 import { LongCode, LongMarkdown, LongText } from "../../ui/long-text-view.tsx";
 import type { ReactElement } from "react";
 import { parseMetaAddress } from "../../../../../packages/protocol/src/meta-address.ts";
+import { showSmuggled } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import { useAddressKinds } from "../addresses/use-kinds.ts";
 import type { ToolKind } from "../../config/domains/tools.ts";
 import {
@@ -140,8 +141,8 @@ export function Body(props: BodyProps): ReactElement | null {
     <LongText className={`text-ink break-words ${theme.typography.mono}`} text={text} />
   );
   // Secrets in a call's text are masked as drawn; the call the runtime ran is untouched.
-  const mask = (text: string): string => maskForDisplay(text, config);
-  const output = maskResultForDisplay(props.output, config);
+  const mask = (text: string): string => showSmuggled(maskForDisplay(text, config));
+  const output = showSmuggled(maskResultForDisplay(props.output, config));
   const rows = (
     lines: readonly string[],
     render: RowsProps["render"],
@@ -206,7 +207,7 @@ export function Body(props: BodyProps): ReactElement | null {
       }
       const first = readRange(args)?.first ?? 1;
       const bytes = byteRange(args);
-      const lines = linesOf(maskFileForDisplay(output, path, config));
+      const lines = linesOf(showSmuggled(maskFileForDisplay(output, path, config)));
       return (
         <div className="flex flex-col">
           {bytes !== undefined && (
@@ -219,7 +220,8 @@ export function Body(props: BodyProps): ReactElement | null {
     }
     case "write": {
       const path = str(args, "path", "file", "filePath", "file_path") || call.text;
-      const content = maskFileForDisplay(str(args, "content", "text"), path, config) || output;
+      const content =
+        showSmuggled(maskFileForDisplay(str(args, "content", "text"), path, config)) || output;
       const mode = str(args, "mode");
       return (
         <div className="flex flex-col">
@@ -234,7 +236,7 @@ export function Body(props: BodyProps): ReactElement | null {
       const raw = diffOf(call, output);
       // A summary line instead of a diff has no markers to keep; it is masked as text.
       const lines = linesOf(
-        /^[+@-]/mu.test(raw) ? maskPatchForDisplay(raw, path, config) : mask(raw),
+        /^[+@-]/mu.test(raw) ? showSmuggled(maskPatchForDisplay(raw, path, config)) : mask(raw),
       );
       const { modalLines } = config.diff;
       const whole = lines.join("\n");

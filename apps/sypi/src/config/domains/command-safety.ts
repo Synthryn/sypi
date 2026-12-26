@@ -103,7 +103,7 @@ export const sandboxMode = sensitive(
     id: "runtime.sandbox",
     default: "off",
     options: ["off", "workspace", "readonly", "auto"] as const,
-    description: `Run commands in an operating-system sandbox; it uses sandbox-exec on macOS and bubblewrap (bwrap) on Linux. "workspace" lets commands read broadly but write only in the workspace (the copy, for an isolated subagent), temp folders and cache folders (~/.cache, ~/.npm, ~/Library/Caches); when the tool is missing, commands are refused rather than run unsandboxed. "readonly" lets commands read broadly but write only in temp and cache folders: not in the workspace and not in git directories (so git cannot commit); a missing tool refuses commands too. "auto" is "workspace" where the tool exists and runs commands unsandboxed where it does not (or on another platform). With "workspace", git can commit, but .git/hooks and .git/config stay read-only. Plain folder and file entries of permissions.deniedPaths are hidden from commands; globs are not. Reads are not restricted, nor is the network unless runtime.sandboxNetwork says so, and services reachable by socket or Mach lookup can still act for a command. Background jobs are sandboxed too.${RESTART}`,
+    description: `Run commands in an operating-system sandbox; it uses sandbox-exec on macOS and bubblewrap (bwrap) on Linux. "workspace" lets commands read broadly but write only in the workspace (the copy, for an isolated subagent), temp folders and cache folders (~/.cache, ~/.npm, ~/Library/Caches); when the tool is missing, commands are refused rather than run unsandboxed. "readonly" lets commands read broadly but write only in temp and cache folders: not in the workspace and not in git directories (so git cannot commit); a missing tool refuses commands too. The sandbox is tried once when the runtime starts; a tool that is installed but cannot work counts as missing. "auto" is "workspace" where the sandbox works and runs commands unsandboxed, with a notice, where it does not (or on another platform); with runtime.sandboxNetwork "block" it refuses them instead. A sandboxed command cannot read SyPi's own folder and state (scratch files, skills and installed plugins stay readable) or runtime.sandboxHiddenFolders. With "workspace", git can commit, but .git/hooks and .git/config stay read-only. Plain folder and file entries of permissions.deniedPaths are hidden from commands; globs are not. Reads are not restricted, nor is the network unless runtime.sandboxNetwork says so, and services reachable by socket or Mach lookup can still act for a command. Background jobs are sandboxed too.${RESTART}`,
     ui: { tab: "Runtime", group: "Commands", label: "Command sandbox" },
     ...knob,
   }),
@@ -114,8 +114,31 @@ const sandboxNetwork = sensitive(
     id: "runtime.sandboxNetwork",
     default: "allow",
     options: ["allow", "block"] as const,
-    description: `Whether sandboxed commands may use the network. "block" gives them none: sandbox-exec denies network access, bubblewrap unshares the network namespace. On macOS, Unix sockets to local services may still work. It has no effect when runtime.sandbox is off, or is "auto" and the sandbox tool is missing, since those commands are not sandboxed.${RESTART}`,
+    description: `Whether sandboxed commands may use the network. "block" gives them none: sandbox-exec denies network access, bubblewrap unshares the network namespace. The SSH agent is hidden too. Sockets of services that could act for a command (Docker, Podman, and on Linux D-Bus and systemd) are hidden whatever this says; other Unix sockets may stay reachable. It has no effect when runtime.sandbox is off; with "auto" and no working sandbox, commands are refused.${RESTART}`,
     ui: { tab: "Runtime", group: "Commands", label: "Command network" },
+    ...knob,
+  }),
+);
+
+const sandboxHiddenFolders = sensitive(
+  textSetting({
+    id: "runtime.sandboxHiddenFolders",
+    default: "~/.ssh,~/.aws,~/.gnupg",
+    empty: true,
+    pattern: LIST,
+    expect: "a comma-separated list of folders or files",
+    description: `Secret folders and files a sandboxed command cannot read; "~" is your home folder. SyPi's own folder and state are hidden whatever this says.${RESTART}`,
+    ui: { tab: "Runtime", group: "Commands", label: "Folders hidden from commands" },
+    ...knob,
+  }),
+);
+
+const sandboxGitOverSsh = sensitive(
+  boolSetting({
+    id: "runtime.sandboxGitOverSsh",
+    default: false,
+    description: `Lets sandboxed commands read ~/.ssh, so git can push and fetch over ssh with your key files.${RESTART}`,
+    ui: { tab: "Runtime", group: "Commands", label: "Sandbox: git over ssh" },
     ...knob,
   }),
 );
@@ -123,6 +146,8 @@ const sandboxNetwork = sensitive(
 export const COMMAND_SAFETY_SETTINGS = [
   sandboxMode,
   sandboxNetwork,
+  sandboxHiddenFolders,
+  sandboxGitOverSsh,
   commandDeny,
   commandAsk,
   gitGuard,
@@ -143,6 +168,8 @@ export function commandSafetyTuning(get: ReadSetting): Record<string, unknown> {
     commandDirenv: get(commandDirenv),
     sandboxMode: get(sandboxMode),
     sandboxNetwork: get(sandboxNetwork),
+    sandboxHiddenFolders: commaList(get(sandboxHiddenFolders)),
+    sandboxGitOverSsh: get(sandboxGitOverSsh),
     gitGuard: get(gitGuard),
     gitGuardAllow: commaList(get(gitGuardAllow)),
     gitGuardDeny: commaList(get(gitGuardDeny)),

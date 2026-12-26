@@ -322,7 +322,7 @@ old tombstone. This is managed enforcement, not an OS sandbox.
 
 ## Denied paths
 
-`permissions.deniedPaths` (Settings, Grants, empty by default) is a comma-separated list of folders and
+`permissions.deniedPaths` (Settings, Grants, `~/.ssh,~/.aws,~/.gnupg` by default) is a comma-separated list of folders and
 globs the agent can never touch, whatever a grant, a remembered answer or an approval mode says.
 Like `grants.commandDeny` it is a sensitive setting: only your own files set it, so a project file
 cannot empty it. The runtime reads it at start.
@@ -351,8 +351,10 @@ cannot empty it. The runtime reads it at start.
 ## Dotenv files
 
 The file tools (read, search, edit, write, and each file in a patch set) ask before they open a
-dotenv file: `.env`, `.env.<anything>` or `<anything>.env`. Templates ending in `.example`,
-`.sample`, `.template` or `.dist` are not dotenv files and are not asked about. The card offers
+dotenv or secret file: `.env`, `.env.<anything>`, `<anything>.env`, `.envrc`, `.netrc`, `.npmrc`,
+`.pypirc`, `.git-credentials`, `.dockercfg`, `.docker/config.json`, `.kube/config`, `kubeconfig`,
+SSH private keys (`id_rsa`, `id_ed25519` and the like) and `*.pem`, `*.key`, `*.p12`, `*.pfx`.
+Names ending in `.example`, `.sample`, `.template` or `.dist` are templates and are not asked about. The card offers
 exactly four choices: **Yes** (this once), **No** (refuse this call), **Always** (allow dotenv
 files from now on) and **Never** (refuse them from now on).
 
@@ -383,6 +385,16 @@ it, and the runtime reads it at start.
 - **Which rule.** The rule with the most literal characters wins; on a tie the later entry wins
   (`*=ask,read=allow` asks for everything but `read`).
 - **Commands.** `command` keeps its own approval; `ask` adds nothing there, `deny` refuses it.
+
+## Always confirmed
+
+Some things are asked even when a saved permission would cover them:
+
+- A file tool writing under `.git/` or the SyPi settings folder, or touching a file that has a
+  second name (hard link).
+- A path pattern ("positions") permission is offered only for programs that read data, and does not
+  answer for a symlink or a path that does not exist.
+- An "any arguments" permission expires 30 days after you save it.
 
 ## Command safety
 
@@ -445,8 +457,8 @@ macOS, program names match regardless of case.
   access to the workspace or any git directory (so `git commit` fails); commands write only in the
   temp and cache folders below. `auto` behaves as `workspace` where the platform tool exists and
   runs commands unsandboxed where it is missing or the platform is unsupported; `workspace` and
-  `readonly` refuse commands there instead. Commands can read the whole filesystem but
-  write only in the workspace (for an isolated subagent, its copy), the temp folders (the system
+  `readonly` refuse commands there instead. Commands can read the filesystem except the
+  credential folders listed in [security](security.md), but write only in the workspace (for an isolated subagent, its copy), the temp folders (the system
   temp folder, `/tmp`, `/var/tmp`, and on macOS `/private/var/folders`) and the cache folders
   `~/.cache`, `~/.npm` and, on macOS, `~/Library/Caches`. A write anywhere else fails inside the
   command. macOS uses `/usr/bin/sandbox-exec` with a generated profile; Linux uses `bwrap`
@@ -473,16 +485,20 @@ macOS, program names match regardless of case.
   replaced by an empty read-only folder with mode 000), a file cannot be written (on Linux it is
   covered by a read-only bind of `/dev/null`; a read may fail or give nothing, do not rely on
   either). Bare names that match elsewhere, glob entries, entries that appear after start
-  and isolated copies stay enforced only by the runtime's own tools. On macOS the profile also
-  denies Apple events; on Linux bwrap runs with `--new-session` and `--die-with-parent` (the
+  and isolated copies stay enforced only by the runtime's own tools. A folder that
+  holds a hidden one cannot be renamed. On macOS the profile also denies Apple events, opening apps
+  (`open`) and the Keychain, so tools that keep their login there (such as `gh`) are signed out in
+  a sandboxed command. Container engine sockets (Docker, Podman and similar) and those of
+  terminal servers (tmux, screen, Zellij, WezTerm, kitty) are closed on both systems whatever
+  `runtime.sandboxNetwork` says, so `docker` does not work in the sandbox, and tmux only with a
+  socket of its own (`tmux -S ./t.sock`). On macOS a folder above a hidden one cannot be cloned
+  (`cp -c`), and app preferences (`defaults write`) cannot be changed. On Linux bwrap runs with `--new-session` and `--die-with-parent` (the
   folder hiding needs bubblewrap 0.5 or newer). Not covered: a repository the command itself
   creates (a nested `.git` folder or gitlink that a parent `git status` recurses into, and
   a worktree it adds with `git worktree add`) is not protected, since it did not exist at start;
-  the sandbox does not hide the
-  filesystem (it is readable, including secrets in your home folder), does not restrict the
-  network, and a command can still ask a service that runs outside the sandbox to act for it (on
-  Linux, anything reachable through a mounted socket such as D-Bus or the X server; on macOS,
-  other services reachable by Mach lookup). The host's own inspection and diff of an isolated worktree refuse
+  other files in your home folder stay readable, and a command can still ask a service that runs
+  outside the sandbox and is not named here to act for it (on Linux, one reachable through another
+  mounted socket, such as the X server; on macOS, other services reachable by Mach lookup). The host's own inspection and diff of an isolated worktree refuse
   one whose common directory no longer leads back to its repository; it still trusts the
   repository's config and the worktree's `.gitattributes`. When the mode is `workspace` and the
   tool is missing (or the platform is another one), commands are refused with the reason and are

@@ -165,6 +165,7 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
       ctx.clientInstances.set(connectionId, clientInstanceId);
       ctx.clientActivity.set(connectionId, { sessionId: undefined, lastActiveMs: Date.now() });
       clearDetachTimer();
+      ctx.promoteQueue();
     }
     updateIdle();
   };

@@ -33,6 +33,13 @@ import {
   saveResponse,
   workspaceFile,
 } from "./network-files.ts";
+import {
+  packedBody,
+  PUBLIC_WEB_BYTES,
+  PUBLIC_WEB_DESTINATION,
+  PUBLIC_WEB_REVISION,
+  publicWebUrl,
+} from "./public-web.ts";
 
 const REQUEST_BYTES = 16 * 1024;
 const RESPONSE_BYTES = 16 * 1024;
@@ -120,18 +127,21 @@ export class NetworkRequestBackend implements EffectBackend {
   private readonly saveRoot: string | undefined;
   /** A package's manifest-declared default response cap, by origin and id. */
   private readonly responseBytes: ((origin: string, id: string) => number | undefined) | undefined;
+  private readonly https: typeof httpsRequest;
   constructor(
     destinations: PrivateNetworkDestinations,
     credentials: NetworkCredentialResolver,
     resolver: NetworkResolver = (hostname) => lookup(hostname, { all: true, verbatim: true }),
     saveRoot?: string,
     responseBytes?: (origin: string, id: string) => number | undefined,
+    https: typeof httpsRequest = httpsRequest,
   ) {
     this.destinations = destinations;
     this.credentials = credentials;
     this.resolver = resolver;
     this.saveRoot = saveRoot;
     this.responseBytes = responseBytes;
+    this.https = https;
   }
   async prepare(effect: PluginHostEffectSpec, context: EffectBackendContext) {
     if (effect.kind !== "network.request") throw new EffectRefusal("unavailable");
@@ -144,6 +154,11 @@ export class NetworkRequestBackend implements EffectBackend {
     let bodyFile: string | undefined;
     let saveTo: string | undefined;
     let packageResponseBytes: number | undefined;
+    const publicWeb = request.destinationId === PUBLIC_WEB_DESTINATION;
+    /** A destination a person can revoke is looked up again; the host's own cannot be. */
+    const stillConnected = () => {
+      if (!publicWeb) this.destinations.resolve(destination.id, destination.revision);
+    };
     const controller = new AbortController();
     const stop = () => controller.abort();
     context.signal.addEventListener("abort", stop, { once: true });
@@ -182,7 +197,18 @@ export class NetworkRequestBackend implements EffectBackend {
           REQUEST_BYTES
       )
         throw new EffectRefusal("not-authorized");
-      destination = this.destinations.resolve(request.destinationId, request.destinationRevision);
+      destination = publicWeb
+        ? {
+            id: PUBLIC_WEB_DESTINATION,
+            revision: PUBLIC_WEB_REVISION,
+            url: publicWebUrl(request).href,
+            method: "GET",
+            allowPrivateAddresses: false,
+            loopbackDevelopment: false,
+            credentialReference: null,
+            maxResponseBytes: PUBLIC_WEB_BYTES,
+          }
+        : this.destinations.resolve(request.destinationId, request.destinationRevision);
       const base = new URL(destination.url);
       if (this.responseBytes) {
         const { package: pkg } = context.occurrence.instance;
@@ -232,7 +258,11 @@ export class NetworkRequestBackend implements EffectBackend {
       } catch {
         throw new EffectRefusal("not-authorized");
       }
-      headers = { ...request.headers, "Accept-Encoding": "identity" };
+      headers = {
+        ...request.headers,
+        "Accept-Encoding": "identity",
+        ...(publicWeb ? { "User-Agent": "SyPi" } : {}),
+      };
       if (destination.credentialReference !== null) {
         const secret = await bounded(
           this.credentials(destination.credentialReference, destination, context),
@@ -308,7 +338,7 @@ export class NetworkRequestBackend implements EffectBackend {
         try {
           context.assertCurrent();
           // Re-read after asynchronous DNS/credential acquisition, immediately before sending.
-          this.destinations.resolve(destination.id, destination.revision);
+          stillConnected();
         } catch {
           return Promise.reject(new EffectRefusal("not-authorized"));
         }
@@ -356,7 +386,7 @@ export class NetworkRequestBackend implements EffectBackend {
           try {
             // https through a configured proxy is a tunnel to the address validated above.
             const proxy = url.protocol === "https:" ? proxyFor(url, address.address) : undefined;
-            req = (url.protocol === "https:" ? httpsRequest : httpRequest)(
+            req = (url.protocol === "https:" ? this.https : httpRequest)(
               url,
               {
                 method: request.method,
@@ -404,6 +434,10 @@ export class NetworkRequestBackend implements EffectBackend {
                     statusCode,
                     body: "",
                     bodyWithheld: "redirect refused; new destination consent required",
+                    // Following it is a new effect, so it is checked and consented like any other.
+                    ...(publicWeb
+                      ? { location: (response.headers.location ?? "").slice(0, 4096) }
+                      : {}),
                   });
                   response.destroy();
                   return;
@@ -478,13 +512,15 @@ export class NetworkRequestBackend implements EffectBackend {
                     body = boundedDecoder.write(Buffer.from(body).subarray(0, responseLimit));
                   }
                   // JSON escaping can multiply a body; it still has to fit one host frame.
-                  const fitted = fitFrame(body);
+                  let fitted: { body: string; cut: boolean } = fitFrame(body);
+                  if (publicWeb && fitted.cut) fitted = packedBody(body, FRAME_BODY_BYTES - 2);
+                  const { cut, ...framed } = fitted;
                   finish({
                     ...metadata,
                     statusCode,
-                    body: fitted.body,
+                    ...framed,
                     ...(request.method === "GET" || request.responseHeaders === true
-                      ? { truncated: size === responseLimit || fitted.cut }
+                      ? { truncated: size === responseLimit || cut }
                       : {}),
                   });
                 };
@@ -512,7 +548,7 @@ export class NetworkRequestBackend implements EffectBackend {
                 }
                 try {
                   context.assertCurrent();
-                  this.destinations.resolve(destination.id, destination.revision);
+                  stillConnected();
                 } catch {
                   finish();
                   req.destroy();

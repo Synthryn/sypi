@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
 import { sypiHome } from "../config/home.ts";
+import { confirmFoldersTrusted } from "../config/trust.ts";
 import { formatProblem, type Settings } from "../config/settings.ts";
 import type { ExtensionsSource } from "../runtime/extensions.ts";
 import type { ModelsSource } from "../runtime/models.ts";
@@ -108,10 +109,11 @@ async function connectFor(stateDirectory: string | undefined, where: Where) {
   const { configFrom } = await import("../config/schema.ts");
   const io = processIo();
   const settings = openSettings(io, where);
-  const { runtime, extensions } = configFrom(settings, sypiHome(process.env));
+  const { runtime, extensions, projectConfig } = configFrom(settings, sypiHome(process.env));
   settings.close();
   const client = createClientStore();
   const workspace = realpathSync(resolvePath(io.cwd, where.workspace ?? "."));
+  await confirmFoldersTrusted(projectConfig.requireTrust, sypiHome(process.env), [workspace], io);
   const session = await connectRuntimeFor(
     {
       stateDirectory,

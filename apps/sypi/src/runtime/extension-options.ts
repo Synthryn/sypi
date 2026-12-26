@@ -7,6 +7,7 @@ export function extensionOptions(
   configStore: Store<SypiConfig>,
 ): Omit<ExtensionsOptions, "checkout"> {
   return {
+    interactive: true,
     policy: () => {
       const { enableScope, settleMode, purgeOnRemove } = configStore.get().extensions;
       return { enableScope, settleMode, purgeOnRemove };

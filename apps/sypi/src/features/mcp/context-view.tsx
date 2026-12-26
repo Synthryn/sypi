@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { showForApproval } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import type { McpContextConfig } from "../../config/domains/mcp-context.ts";
 import type { McpGrantDecision } from "../../runtime/mcp-context.ts";
 import { useStore } from "../../state/store.ts";
@@ -33,12 +34,14 @@ function Consent({
       <Heading>{labels.consentBanner}</Heading>
       <span className="text-ink break-words">
         {fill(labels.operationLine, {
-          operation: asked.operation,
-          target: asked.target,
-          server: asked.serverId,
+          operation: showForApproval(asked.operation),
+          target: showForApproval(asked.target),
+          server: showForApproval(asked.serverId),
         })}
       </span>
-      <span className="text-subtle break-words">{JSON.stringify(asked.arguments)}</span>
+      <span className="text-subtle break-words">
+        {showForApproval(JSON.stringify(asked.arguments) ?? "")}
+      </span>
       {offer !== undefined && (
         <span className={offer.highRisk ? "text-warning" : "text-subtle"}>
           {`${offer.scope}${ascii ? " - " : " \u00b7 "}${offer.risk}`}

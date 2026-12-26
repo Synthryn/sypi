@@ -229,3 +229,49 @@ it("sends a long paste and a 500 KB diff, and refuses a longer prompt with both 
   await answered(`+ const a = "b";\n`.repeat(30_000));
   expect(requests).toEqual(["model", "model"]);
 });
+
+it("a message whose reply was lost is sent again under the same ID and runs once", async () => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-prompts-")));
+  mkdirSync(join(root, "workspace"));
+  mkdirSync(join(root, "state"), { mode: 0o700 });
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const requests: string[] = [];
+  const app = await open(root, binding("a", "model", requests), []);
+  cleanups.push(app.close);
+  const profileId = (await app.peer.openWorkspace()).runtime.profile.id;
+  await app.peer.loadDraft(profileId);
+  const done = notification(app.connection, "runtime.session.terminal");
+  let lose = true;
+  const sent: string[] = [];
+  const control = promptControl({
+    connection: {
+      ...app.connection,
+      sendFrame: async (bytes) => {
+        const reply = await app.connection.sendFrame(bytes);
+        if (lose) {
+          lose = false;
+          throw new Error("private runtime connection closed");
+        }
+        return reply;
+      },
+    },
+    peer: app.peer,
+    profileId: () => profileId,
+    sessionId: () => "s",
+    live: (turn) => sent.push(turn.submissionId),
+    client: { withdraw: () => undefined },
+    reread: async () => {},
+  });
+  expect((await control.send("once")).ok).toBe(false);
+  await done;
+  expect(await control.send("once")).toEqual({ ok: true });
+  // Runs are served in order, so a second copy of "once" would reach the model before "next".
+  const next = notification(
+    app.connection,
+    "runtime.session.terminal",
+    (notice) => (notice.params as { submissionId?: string }).submissionId === sent[2],
+  );
+  expect(await control.send("next")).toEqual({ ok: true });
+  await next;
+  expect(requests).toHaveLength(2);
+});

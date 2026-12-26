@@ -329,15 +329,30 @@ const PIECE_CHARS = 4000;
 const BATCH_CHARS = 12_000;
 const BATCH_PIECES = 64;
 
-/** Cuts after a line break when one is near the end, and never inside a surrogate pair. */
+/** The longest text a hook can be given (`plugin-hook-guards.ts`). */
+const HOOK_TEXT_CHARS = 8192;
+const KEY_BLOCK =
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/gu;
+
+/**
+ * Cuts after a line break when one is near the end, never inside a surrogate pair, and not inside a
+ * private key block a hook can be given whole: no pattern finds a key cut in two.
+ */
 function cutPieces(value: string): string[] {
   const parts: string[] = [];
+  const keys = value.includes("PRIVATE KEY") ? [...value.matchAll(KEY_BLOCK)] : [];
   for (let at = 0; at < value.length;) {
     let end = Math.min(at + PIECE_CHARS, value.length);
     if (end < value.length) {
       const lineEnd = value.lastIndexOf("\n", end - 1);
       if (lineEnd >= at + PIECE_CHARS / 2) end = lineEnd + 1;
       else if ((value.charCodeAt(end) & 0xfc00) === 0xdc00) end--;
+      const key = keys.find((found) => found.index < end && end < found.index + found[0].length);
+      if (key) {
+        const after = key.index + key[0].length;
+        if (after - at <= HOOK_TEXT_CHARS) end = after;
+        else if (key.index > at) end = key.index;
+      }
     }
     parts.push(value.slice(at, end));
     at = end;

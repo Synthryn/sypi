@@ -51,6 +51,16 @@ node scripts/test.mjs --files tests/platform/permission-probe.test.ts \
   --process-scope group --case "denied operation has no external effect" --deadline-ms 120000
 ```
 
-Linux and Windows mechanisms are not probed here; their cells stay `unavailable`
-until a host-specific probe records them. The probe uses synthetic temporary
+`runSandboxReadProbe()` runs the runtime's own command wrapper on macOS or Linux with a made-up home
+and state folder, and reports whether a command reads the runtime token and `~/.ssh` and sees another
+process in `ps aux`, with the sandbox off and on. On a Linux host with `bwrap`, run it twice, as
+installed and with user namespaces refused:
+
+```sh
+node_modules/.bin/vitest run -c vitest.base.ts tests/platform/permission-probe.test.ts
+sudo sysctl -w user.max_user_namespaces=0   # restore the previous value afterwards
+node_modules/.bin/vitest run -c vitest.base.ts tests/platform/permission-probe.test.ts
+```
+
+No Linux run is recorded yet. Windows is not probed; its cells stay `unavailable`. The probe uses synthetic temporary
 paths only and never touches a user's home or project directories.
