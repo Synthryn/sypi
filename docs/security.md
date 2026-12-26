@@ -69,7 +69,7 @@ lasting answer would cover. If several wait, the panel says how many more are qu
 
 | Answer            | Key    | Effect                                                           |
 | ----------------- | ------ | ---------------------------------------------------------------- |
-| Allow once        | Alt+O  | This request only                                                |
+| Allow once        | Alt+W  | This request only                                                |
 | Allow for session | Alt+Y  | This exact command again, without asking, until the session ends |
 | Always allow      | Ctrl+G | This exact request from now on, across sessions                  |
 | Deny              | Ctrl+X | Refuse                                                           |

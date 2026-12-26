@@ -95,7 +95,8 @@ export function defaultMeta(keys: SypiConfig["keys"]): ActionMeta[] {
     {
       id: "approval.allowOnce",
       title: "Approval: allow once",
-      keys: ["alt+o"],
+      // Konsole takes Alt+O for its own menu, so the chord the card shows is one it leaves alone.
+      keys: ["alt+w", "alt+o"],
       keyScope: "session",
       applies: (context) => context.approvalPending === true,
       notApplicable: "No approval is waiting",
