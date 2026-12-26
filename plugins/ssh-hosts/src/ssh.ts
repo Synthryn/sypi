@@ -146,6 +146,8 @@ export function sshArgs(host: Host, settings: Settings, remote: string, home = "
     "-o",
     "BatchMode=yes",
     "-o",
+    "PermitLocalCommand=no",
+    "-o",
     `ConnectTimeout=${settings.connectTimeout}`,
     "-o",
     "ClearAllForwardings=yes",
@@ -154,6 +156,101 @@ export function sshArgs(host: Host, settings: Settings, remote: string, home = "
     host.destination,
     remote,
   ];
+}
+
+/** The settings that name where ssh goes, or code it runs or loads on this machine. */
+const APPROVED = [
+  "hostname",
+  "user",
+  "port",
+  "proxyjump",
+  "proxycommand",
+  "knownhostscommand",
+  "localcommand",
+  "permitlocalcommand",
+  "pkcs11provider",
+  "securitykeyprovider",
+  "xauthlocation",
+];
+
+/** ssh's `[ssh://][user@]host[:port]` form of a jump, as arguments to `ssh -G`. */
+function jumpArgs(jump: string): string[] {
+  const spec = jump
+    .trim()
+    .replace(/^ssh:\/\//u, "")
+    .replace(/\/$/u, "");
+  const at = spec.lastIndexOf("@");
+  const [, bracketed, name, port] =
+    /^(?:\[([^\]]*)\]|([^:]*))(?::(\d+))?$/u.exec(spec.slice(at + 1)) ?? [];
+  return [
+    ...(at < 0 ? [] : ["-l", spec.slice(0, at)]),
+    ...(port === undefined ? [] : ["-p", port]),
+    "--",
+    bracketed ?? name ?? spec.slice(at + 1),
+  ];
+}
+
+/**
+ * The settings of one destination as `ssh -G` reads them, with the `Match exec` commands it ran on the
+ * way (only `-v` shows them).
+ */
+async function effective(target: string[], settings: Settings, home: string) {
+  const result = await runProgram(
+    settings.sshPath,
+    [...configArgs(settings, home), "-v", "-G", ...target],
+    settings,
+    { timeoutMs: 10_000, outputBytes: 65_536, home },
+  );
+  const values = new Map(
+    result.stdout.split("\n").map((line) => {
+      const space = line.indexOf(" ");
+      return [line.slice(0, space), line.slice(space + 1)];
+    }),
+  );
+  if (result.exitCode !== 0 || !values.has("hostname")) {
+    const said = result.stderr.replaceAll(/^(?:debug\d|OpenSSH_).*\n?/gmu, "").trim();
+    throw new Error(`ssh cannot resolve ${target.at(-1)}: ${said.slice(0, 200)}`);
+  }
+  const executed = [...result.stderr.matchAll(/^debug\d: Executing command: (.*?)\r?$/gmu)].map(
+    (match) => match[1],
+  );
+  return { values, approved: [...APPROVED.map((key) => values.get(key) ?? ""), ...executed] };
+}
+
+/**
+ * What ssh itself would connect to (`ssh -G`, so Host, Match and Include all count), as the digest an
+ * approval is bound to. No connection is made. Jump hosts count too: ssh starts them with the same
+ * config but without our `-o` options.
+ */
+export async function resolveHost(host: Host, settings: Settings, home = ""): Promise<Host> {
+  const { values, approved } = await effective(
+    [...(host.port === null ? [] : ["-p", String(host.port)]), "--", host.destination],
+    settings,
+    home,
+  );
+  const seen = new Set<string>();
+  const jumps = values.get("proxyjump")?.split(",") ?? [];
+  // shortcut: stops after 8 jump hosts; a longer chain is approved by its names only past that.
+  for (let at = 0; at < jumps.length && seen.size < 8; at++) {
+    const jump = jumps[at] ?? "";
+    if (jump === "none" || jump === "" || seen.has(jump)) continue;
+    seen.add(jump);
+    const next = await effective(jumpArgs(jump), settings, home);
+    approved.push(jump, ...next.approved);
+    jumps.push(...(next.values.get("proxyjump")?.split(",") ?? []));
+  }
+  const approval = createHash("sha256")
+    .update(JSON.stringify([host.source, ...approved]))
+    .digest("hex");
+  const jump = values.get("proxyjump");
+  const command = values.get("proxycommand");
+  const proxy =
+    jump && jump !== "none"
+      ? `via ${jump}`
+      : command && command !== "none"
+        ? `proxy command: ${command}`
+        : undefined;
+  return { ...host, approval, ...(proxy === undefined ? {} : { proxy }) };
 }
 
 /** scp between a local file and `remote` on the host; non-interactive like every ssh call here. */
@@ -173,6 +270,8 @@ export function scpArgs(
     ...configArgs(settings, home),
     "-o",
     "BatchMode=yes",
+    "-o",
+    "PermitLocalCommand=no",
     "-o",
     `ConnectTimeout=${settings.connectTimeout}`,
     "-o",

@@ -78,10 +78,10 @@ existing subsection and never repeating a line.
 
 ## Model tools
 
-| Tool               | What it does                                                                                                                                                                                             |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `docs_gen_missing` | Read-only. Lists undocumented exports of a file or folder: path, line, name, kind, language, signature. Arguments: `path`, `limit`.                                                                      |
-| `docs_gen_apply`   | Proposes doc comments for one file: per symbol a `summary`, optional `params` and `returns`. The plugin renders them in your style and asks the host to write the file, so you see the diff and approve. |
+| Tool               | What it does                                                                                                                                                                                                            |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs_gen_missing` | Read-only. Lists undocumented exports of a file or folder: path, line, name, kind, language, signature. Arguments: `path`, `limit`.                                                                                     |
+| `docs_gen_apply`   | Proposes doc comments for one file: per symbol a `summary`, optional `params` and `returns`. The plugin renders them in your style and asks the host to write the file, so you see the diff and approve, on every call. |
 
 `docs_gen_apply` writes nothing on its own: a declined write returns `status: "declined"`. Entries that name
 a symbol that is missing or already documented come back in `unmatched`.

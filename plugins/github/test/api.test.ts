@@ -195,7 +195,7 @@ process.stdin.on("end", () => {
     const env = ghEnvironment({ PATH: "/custom/bin", GH_TOKEN: "t", OTHER_SECRET: "no" });
     expect(env["PATH"]).toBe(`/custom/bin:${DEFAULT_PATH}`);
     expect(env["HOME"]).toBe(homedir());
-    expect(env["GH_TOKEN"]).toBe("t");
+    expect(env).not.toHaveProperty("GH_TOKEN");
     expect(env).not.toHaveProperty("OTHER_SECRET");
     expect(ghEnvironment({})["PATH"]).toBe(DEFAULT_PATH);
   });

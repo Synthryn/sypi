@@ -36,6 +36,11 @@ describe("bundle catalog", () => {
     );
   });
 
+  it("keeps the migration runner out of first-run bundles", () => {
+    const { bundles } = parseBundleCatalog(read("bundles.json"), packages);
+    expect(bundles.flatMap(({ plugins }) => plugins)).not.toContain("db-migrations");
+  });
+
   it("keeps the assistant and agent personas apart", () => {
     const { bundles } = parseBundleCatalog(read("bundles.json"), packages);
     const members = (id: string) => bundles.find((b) => b.id === id)?.plugins ?? [];

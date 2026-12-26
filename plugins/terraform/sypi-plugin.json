@@ -10,7 +10,8 @@
     "tf.apply": "Apply a saved plan",
     "tf.plan.summary": "Page through a plan",
     "tf.workspace.list": "List workspaces",
-    "tf.workspace.select": "Select a workspace"
+    "tf.workspace.select": "Select a workspace",
+    "tf.plan.destroy": "Plan destroy"
   },
   "identity": {
     "origin": "local:sypi-terraform",
@@ -45,7 +46,7 @@
     {
       "kind": "tool",
       "contributionId": "tf.plan",
-      "description": "Plan a Terraform directory: runs plan -out into the plugin's private folder, then reads it as a table of resources with create/update/delete/replace and per-attribute differences in text (sensitive and secret-named values are hidden). Returns a digest naming the saved plan; tf.apply takes only that digest. destroy plans a teardown; refresh false skips refreshing. If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded.",
+      "description": "Plan a Terraform directory: runs plan -out into the plugin's private folder, then reads it as a table of resources with create/update/delete/replace and per-attribute differences in text (sensitive and secret-named values are hidden). Returns a digest naming the saved plan; tf.apply takes only that digest. tf.plan.destroy plans a teardown; refresh false skips refreshing. If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded. It starts the provider programs installed in the project's .terraform folder.",
       "handler": {
         "id": "tf.plan",
         "inputContract": "json-v1",
@@ -67,10 +68,6 @@
             "maxLength": 90,
             "minLength": 1,
             "description": "Terraform workspace (default: the one selected in that directory)"
-          },
-          "destroy": {
-            "type": "boolean",
-            "description": "Plan to destroy everything"
           },
           "refresh": {
             "type": "boolean",
@@ -195,7 +192,161 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "everyCall": true
+      }
+    },
+    {
+      "kind": "tool",
+      "contributionId": "tf.plan.destroy",
+      "description": "Plan the destruction of everything a Terraform directory manages (plan -destroy), shown and saved like tf.plan; nothing is destroyed until tf.apply takes the digest. If refused is true nothing ran; text says why.",
+      "handler": {
+        "id": "tf.plan.destroy",
+        "inputContract": "json-v1",
+        "outputContract": "json-v1"
+      },
+      "inputSchemaRevision": "json-v1",
+      "outputSchemaRevision": "json-v1",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "description": "Directory inside the workspace (default: the dir setting)"
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 90,
+            "minLength": 1,
+            "description": "Terraform workspace (default: the one selected in that directory)"
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "Set false to skip refreshing the state first"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "command": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 16,
+            "enum": ["ok", "failed", "timed_out", "refused", "running"]
+          },
+          "exitCode": {
+            "type": ["integer", "null"]
+          },
+          "tool": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "dir": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "protected": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "create": {
+            "type": "integer"
+          },
+          "update": {
+            "type": "integer"
+          },
+          "delete": {
+            "type": "integer"
+          },
+          "replace": {
+            "type": "integer"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 32
+            }
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "array",
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 65000
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "refused": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "type",
+          "summary",
+          "command",
+          "status",
+          "exitCode",
+          "tool",
+          "dir",
+          "workspace",
+          "protected",
+          "digest",
+          "create",
+          "update",
+          "delete",
+          "replace",
+          "columns",
+          "rows",
+          "text",
+          "truncated",
+          "job",
+          "refused"
+        ],
+        "additionalProperties": false
+      },
+      "consent": {
+        "family": "plugin",
+        "capability": "tool.invoke",
+        "everyCall": true
       }
     },
     {
@@ -351,7 +502,7 @@
     {
       "kind": "tool",
       "contributionId": "tf.validate",
-      "description": "Run validate on a directory (it must have been initialised): diagnostics as a table, details as text. If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded.",
+      "description": "Run validate on a directory (it must have been initialised): diagnostics as a table, details as text. If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded. It starts the provider programs installed in the project's .terraform folder.",
       "handler": {
         "id": "tf.validate",
         "inputContract": "json-v1",
@@ -488,7 +639,7 @@
       "consent": {
         "family": "plugin",
         "capability": "tool.invoke",
-        "readOnly": true
+        "everyCall": true
       }
     },
     {
@@ -796,7 +947,7 @@
     {
       "kind": "tool",
       "contributionId": "tf.state.show",
-      "description": "Show one resource as the state records it (read-only; sensitive values are hidden by Terraform, secret-named ones by the plugin). If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded.",
+      "description": "Show one resource as the state records it (read-only; sensitive values are hidden by Terraform, secret-named ones by the plugin). If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded. It starts the provider programs installed in the project's .terraform folder.",
       "handler": {
         "id": "tf.state.show",
         "inputContract": "json-v1",
@@ -945,7 +1096,7 @@
       "consent": {
         "family": "plugin",
         "capability": "tool.invoke",
-        "readOnly": true
+        "everyCall": true
       }
     },
     {
@@ -1236,13 +1387,14 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "everyCall": true
       }
     },
     {
       "kind": "tool",
       "contributionId": "tf.apply",
-      "description": "Apply a saved plan: pass the digest tf.plan returned after the changes were reviewed. Only that exact plan file runs, for the directory and workspace it was made for (a changed or old plan is refused; Terraform also refuses a stale one). Asks the user every time; refused in a protected directory or workspace unless allowProtected is true. Runs as a host job and the output streams to the Jobs tray; the call waits while the host allows. If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded.",
+      "description": "Apply a saved plan: pass the digest tf.plan returned after the changes were reviewed. Only that exact plan file runs, for the directory and workspace it was made for (a changed or old plan is refused; Terraform also refuses a stale one). Asks the user every time; in a protected directory or workspace the user is also asked to confirm it. Runs as a host job and the output streams to the Jobs tray; the call waits while the host allows. If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded.",
       "handler": {
         "id": "tf.apply",
         "inputContract": "json-v1",
@@ -1264,10 +1416,6 @@
             "maxLength": 1024,
             "minLength": 1,
             "description": "Must match the directory the plan was made for"
-          },
-          "allowProtected": {
-            "type": "boolean",
-            "description": "Allow applying in a protected directory or workspace"
           }
         },
         "required": ["digest"],
@@ -1411,7 +1559,7 @@
     "schema": 0,
     "concurrentGenerationWrites": false
   },
-  "requestedCapabilities": ["job.register", "presentation.publish"],
+  "requestedCapabilities": ["job.register", "presentation.publish", "dialog.ask"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

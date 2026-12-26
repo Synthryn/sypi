@@ -324,7 +324,7 @@ never ask: they use a server only if it is listed or you already agreed in this 
 otherwise. Declining refuses the request and starts nothing. Presets add convenience only: the cards still
 mark these servers as candidates, and TypeScript and JavaScript use the compiler downloaded from `/diagnostics` instead.
 
-Project servers: `localBinaries` (on by default) looks in the workspace's `node_modules/.bin`, `.venv/bin`,
+Project servers: `localBinaries` (off by default, because the workspace supplies those programs) looks in the workspace's `node_modules/.bin`, `.venv/bin`,
 `venv/bin` and `vendor/bin` before the machine-wide folders, so the server matches the repository's own
 version. `projectServers` (on by default) reads `.sypi/lsp.json`,
 `{"servers": {"<language>": {"command": "...", "args": []}}}`; `command` is an absolute path, a path relative to

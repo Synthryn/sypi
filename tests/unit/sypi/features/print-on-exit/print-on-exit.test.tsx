@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { printOnExitFeature } from "../../../../../apps/sypi/src/features/print-on-exit/index.ts";
+import type { UiEvent } from "../../../../../apps/sypi/src/state/events.ts";
 import { mountFeature } from "../testing.tsx";
 
 const S = "s1";
 
-async function exitWith(settings: Record<string, Record<string, unknown>>, interactive = true) {
+async function exitWith(
+  settings: Record<string, Record<string, unknown>>,
+  interactive = true,
+  more: readonly UiEvent[] = [],
+) {
   const written: string[] = [];
   const inner = printOnExitFeature({
     write: (text) => written.push(text),
@@ -45,6 +50,7 @@ async function exitWith(settings: Record<string, Record<string, unknown>>, inter
       input: "{}",
     },
   );
+  m.emit(...more);
   m.client.switchSession(S);
   await m.settle();
   await m.view.unmount();
@@ -54,12 +60,43 @@ async function exitWith(settings: Record<string, Record<string, unknown>>, inter
 
 describe("ui.printOnExit", () => {
   it("prints your messages, the replies and the tool calls when the app closes", async () => {
-    const out = await exitWith({ ui: { printOnExit: true } });
+    const out = await exitWith({});
     expect(out).toContain("> fix it\n> please\n\nDone.\n* edit\n");
   });
 
   it("prints nothing when off, or when output is not a terminal", async () => {
-    expect(await exitWith({})).toBe("");
+    expect(await exitWith({ ui: { printOnExit: false } })).toBe("");
     expect(await exitWith({ ui: { printOnExit: true } }, false)).toBe("");
+  });
+
+  it("prints nothing for a private session", async () => {
+    expect(await exitWith({ session: { private: true } })).toBe("");
+  });
+
+  it("keeps the last turns of a long session and says how to get the rest", async () => {
+    const later = Array.from({ length: 11 }, (_, turn): UiEvent[] => [
+      {
+        sessionId: S,
+        seq: 10 + turn * 2,
+        type: "message.started",
+        messageId: `u${turn}`,
+        role: "user",
+      },
+      {
+        sessionId: S,
+        seq: 11 + turn * 2,
+        type: "block.delta",
+        messageId: `u${turn}`,
+        blockId: `ub${turn}`,
+        text: `question ${turn}.`,
+      },
+    ]).flat();
+    const out = await exitWith({}, true, later);
+    expect(out).toContain(
+      "(2 earlier turns not shown; sypi --continue=s1 opens the whole conversation)\n\n> question 1.",
+    );
+    expect(out).toContain("> question 10.");
+    expect(out).not.toContain("question 0.");
+    expect(out).not.toContain("Done.");
   });
 });

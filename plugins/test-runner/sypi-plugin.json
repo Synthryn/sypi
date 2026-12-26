@@ -117,11 +117,26 @@
           "meta": {
             "type": "object",
             "properties": {
-              "framework": { "type": "string", "maxLength": 16 },
-              "command": { "type": "string", "maxLength": 400 },
-              "scope": { "type": "string", "maxLength": 400 },
-              "duration": { "type": "string", "maxLength": 32 },
-              "exit": { "type": "string", "maxLength": 32 }
+              "framework": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "command": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "scope": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "duration": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "exit": {
+                "type": "string",
+                "maxLength": 32
+              }
             },
             "required": [],
             "additionalProperties": false
@@ -167,7 +182,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "everyCall": true
       }
     }
   ],

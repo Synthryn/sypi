@@ -21,7 +21,7 @@ const verdict = (output: string): string =>
  * for it while the host's deadline allows; past that the apply keeps running and the result says so.
  */
 export const apply: Tool = async (input, ctx) => {
-  const args = argumentsOf(input, ["digest", "dir", "allowProtected"]);
+  const args = argumentsOf(input, ["digest", "dir"]);
   const { config } = ctx;
   const digest = args["digest"];
   if (!isDigest(digest)) throw new Refusal("digest is the 32 characters tf.plan returned");
@@ -38,7 +38,12 @@ export const apply: Tool = async (input, ctx) => {
     protected: place(config, saved.dir, saved.workspace).protected,
     program,
   };
-  guard(config, target, args["allowProtected"]);
+  const asked = Date.now();
+  await guard(config, target, ctx.confirm);
+  // The plan file could have been replaced while the question was open.
+  ctx.plans.load(digest, config.planMaxAgeMinutes * 60_000);
+  // The question came out of the time the host leaves this call.
+  const remainingMs = ctx.remainingMs - (Date.now() - asked);
   if (program.name !== saved.tool)
     throw new Refusal(
       `That plan was made by ${saved.tool}, which is not the program the settings select (${program.name}): run tf.plan again.`,
@@ -90,7 +95,7 @@ export const apply: Tool = async (input, ctx) => {
   const giveUp = Promise.withResolvers<undefined>();
   const timer = setTimeout(
     () => giveUp.resolve(undefined),
-    Math.max(1000, Math.min(config.applyTimeoutSeconds * 1000, ctx.remainingMs - MARGIN_MS)),
+    Math.max(1000, Math.min(config.applyTimeoutSeconds * 1000, remainingMs - MARGIN_MS)),
   );
   timer.unref();
   ctx.signal?.addEventListener("abort", () => giveUp.resolve(undefined), { once: true });

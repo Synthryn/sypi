@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
-import type {
-  PluginHostEffectSpec,
-  PluginHostInstance,
-  PluginHostJson,
-  PluginHostMethodMap,
-  PluginHostScope,
+import {
+  confirmDialog,
+  expectDialogValue,
+  type PluginHostEffectSpec,
+  type PluginHostInstance,
+  type PluginHostJson,
+  type PluginHostMethodMap,
+  type PluginHostScope,
 } from "@synthryn/sypi/sdk/host";
 import { configuration, type Configuration } from "./config.ts";
+import { hostOf } from "./guard.ts";
 import { IDLE, root, VIEW } from "./declarations.ts";
 import { HostJobs, Jobs, Refusal, type Notify } from "./jobs.ts";
 import { everything, interactionsOf, type Drawn } from "./nodes.ts";
@@ -35,9 +38,9 @@ const HANDOFF_MS = 15_000;
 /** How long a cancelled call waits for the command it stopped to end. */
 const STOP_MS = 5000;
 const OFF = "Database migrations are turned off in the package settings.";
-const USAGE =
-  "Use /migrate, /migrate apply, /migrate rollback or /migrate create <name> (add --confirm-production for a production database)";
-const CONFIRM = "--confirm-production";
+/** Longest a production question waits for its answer. */
+const DIALOG_MS = 120_000;
+const USAGE = "Use /migrate, /migrate apply, /migrate rollback or /migrate create <name>";
 
 export class Consumer {
   private readonly configs = new Map<string, Configuration>();
@@ -116,6 +119,30 @@ export class Consumer {
     if (result.status !== "completed")
       throw new Error(`${effect.kind}: ${result.status} (${result.reason ?? "unknown"})`);
     return result.value;
+  }
+
+  /** Asks the user before a production database is changed; false when it cannot be asked. */
+  private async confirm(
+    occurrenceId: string,
+    action: string,
+    target: string,
+    why: string,
+    budget: number,
+  ): Promise<boolean> {
+    try {
+      const value = await this.effect(
+        occurrenceId,
+        confirmDialog("Change a production database?", {
+          message: `Run "${action}" against ${target}: ${why}.`,
+          confirmLabel: "Run",
+          declineLabel: "Refuse",
+        }),
+        Math.min(budget, DIALOG_MS),
+      );
+      return expectDialogValue(value).confirmed === true;
+    } catch {
+      return false;
+    }
   }
 
   private viewOf(session: string): View {
@@ -249,9 +276,21 @@ export class Consumer {
     budget: number,
     signal?: AbortSignal,
   ): Promise<PluginHostJson> {
-    const request = parseApply(argumentsOf(input, ["action", "name", "confirmProduction"]));
+    const request = parseApply(argumentsOf(input, ["action", "name"]));
     const scan = await this.scanner.scan(config, signal ? { signal } : {});
     const command = plan(scan, request, config, this.workspace);
+    const asked = Date.now();
+    // `production` is only set when the guard is on; creating a migration file changes no database.
+    if (request.action !== "create" && scan.production !== "") {
+      const target = scan.target
+        ? `${hostOf(scan.target.url) || "a file"} (from ${scan.target.source})`
+        : "";
+      if (!(await this.confirm(occurrenceId, request.action, target, scan.production, budget)))
+        throw new Refusal(
+          `Refused: the database looks like production (${scan.production}) and the user did not confirm.`,
+        );
+      budget = Math.max(0, budget - (Date.now() - asked));
+    }
     const job = this.jobs.start(request.action, command, config, scope.sessionId, (text) =>
       mask(text, scan.target),
     );
@@ -264,7 +303,7 @@ export class Consumer {
   }
 
   /**
-   * `/migrate` shows the panel; `/migrate apply|rollback|create <name> [--confirm-production]` hands the run
+   * `/migrate` shows the panel; `/migrate apply|rollback|create <name>` hands the run
    * to `migrations.apply` as a run of its own: the tool's approval prompt, guard, limits and job apply.
    */
   async command(occurrenceId: string, scope: PluginHostScope, argument: unknown) {
@@ -278,8 +317,7 @@ export class Consumer {
     const words = (typeof argument === "string" ? argument.trim() : "")
       .split(/\s+/u)
       .filter(Boolean);
-    const confirm = words.includes(CONFIRM);
-    const [verb = "", ...rest] = words.filter((word) => word !== CONFIRM);
+    const [verb = "", ...rest] = words;
     const config = await this.settings(occurrenceId, scope);
     const view = this.viewOf(scope.sessionId);
     let notice = "";
@@ -297,7 +335,6 @@ export class Consumer {
           input: {
             action: verb as Action,
             ...(verb === "create" ? { name } : {}),
-            ...(confirm ? { confirmProduction: true } : {}),
           },
         },
         HANDOFF_MS,

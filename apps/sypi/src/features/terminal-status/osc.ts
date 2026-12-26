@@ -7,15 +7,31 @@ import { clipLine } from "../../../../../packages/plugin-sdk/src/text.ts";
 export type RunState = "idle" | "working" | "blocked" | "done" | "error";
 
 const ST = "\x1b\\";
-/** Indeterminate progress, and cleared (OSC 9;4). */
+/** Indeterminate progress, paused, and cleared (OSC 9;4). Kitty before 1.0 keeps a bar whose clear ends in `;`. */
 export const PROGRESS_ACTIVE = "\x1b]9;4;3\x07";
-export const PROGRESS_CLEAR = "\x1b]9;4;0;\x07";
+export const PROGRESS_PAUSED = "\x1b]9;4;4;100\x07";
+export const PROGRESS_CLEAR = "\x1b]9;4;0\x07";
 /** Removes every status record the terminal holds for this program. */
 export const STATUS_CLEAR = `\x1b]7501;state=clear${ST}`;
 
 /** Terminals known to read OSC 7501 and 7577: Rex sets `REX_BLOCK`, and a token means a host that reads resume records. */
 export const supportsStatusProtocol = (env: NodeJS.ProcessEnv, token?: string): boolean =>
   env["REX_BLOCK"] !== undefined || token !== undefined;
+
+/**
+ * Terminals known to draw OSC 9;4 progress. Others may show each update as a popup (Kitty before
+ * 0.38, which the environment cannot tell from a newer one). tmux reads it or swallows it; screen
+ * is left out. WezTerm draws it only in builds after 20240203.
+ */
+export function supportsProgress(env: NodeJS.ProcessEnv): boolean {
+  if (env["TMUX"]) return true;
+  if (env["STY"]) return false;
+  if (env["REX_BLOCK"] !== undefined || env["WT_SESSION"] || env["TERM"] === "xterm-ghostty")
+    return true;
+  const program = env["TERM_PROGRAM"];
+  if (program === "WezTerm") return Number(env["TERM_PROGRAM_VERSION"]?.slice(0, 8)) > 20_240_203;
+  return program === "ghostty" || program === "iTerm.app";
+}
 
 /** Makes a value safe as a record field: no control bytes, and `%`, `:`, `=`, `;` percent-encoded so fields split cleanly. */
 export function escapeField(value: string): string {
@@ -38,14 +54,17 @@ export interface StatusFields {
 }
 
 const MSG_LIMIT = 120;
+const base64 = (value: string) => Buffer.from(value, "utf8").toString("base64");
+/** Free text of a record: base64, and without control characters, for which a terminal drops the whole record. */
+const recordText = (value: string) => base64(clipLine(value.replace(/\p{Cc}+/gu, " "), MSG_LIMIT));
 /** The Program Status Protocol record: `state=<state>:app=sypi` plus what is known; a blocked run says what it waits on. */
 export function statusRecord(fields: StatusFields): string {
   const parts = [`state=${fields.state}`];
   if (fields.state === "blocked" && fields.kind) parts.push(`kind=${fields.kind}`);
   parts.push("app=sypi");
   if (fields.id !== undefined) parts.push(`id=${escapeField(fields.id)}`);
-  if (fields.title) parts.push(`title=${escapeField(clipLine(fields.title, MSG_LIMIT))}`);
-  if (fields.msg) parts.push(`msg=${escapeField(clipLine(fields.msg, MSG_LIMIT))}`);
+  if (fields.title) parts.push(`title=${recordText(fields.title)}`);
+  if (fields.msg) parts.push(`msg=${recordText(fields.msg)}`);
   if (fields.model) parts.push(`model=${escapeField(fields.model)}`);
   if (fields.tokens !== undefined) parts.push(`tokens=${Math.max(0, Math.round(fields.tokens))}`);
   return `\x1b]7501;${parts.join(":")}${ST}`;
@@ -57,7 +76,6 @@ export const childClear = (id: string): string =>
 
 /** The longest OSC 7577 record a terminal accepts. */
 const RECORD_LIMIT = 2048;
-const base64 = (value: string) => Buffer.from(value, "utf8").toString("base64");
 
 /** One OSC 7577 record (revision 0.6): the token only signs it and is never written. */
 function signed(token: string, keys: string, pid: number, time: number): string {

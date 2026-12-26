@@ -218,10 +218,17 @@ export function app(dir: string, kubectl: string, config: Record<string, unknown
   const panels: { children: Node[]; fallback: string; required: string[] }[] = [];
   const statuses: { text: string; tone: string }[] = [];
   let revision = 0;
+  /** What the user answers to a confirmation; `asks` collects the questions. */
+  const answer = { yes: false };
+  const asks: string[] = [];
+  let admitted = "";
   const request = (async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
       return { configRevision: `rev-${revision}`, configuration: settings };
     if (method === "host.effect.admit") {
+      const effect = params["effect"] as { kind: string; message?: string };
+      admitted = effect.kind;
+      if (effect.kind === "dialog.ask") asks.push(effect.message ?? "");
       const delivery = (params["effect"] as { delivery?: { view: never } }).delivery;
       if (delivery) {
         const view = delivery.view as {
@@ -258,6 +265,11 @@ export function app(dir: string, kubectl: string, config: Record<string, unknown
       }
       return { actionId: "a", actionRevision: "r", remainingMs: 1000 };
     }
+    if (method === "host.effect.execute" && admitted === "dialog.ask")
+      return {
+        status: "completed",
+        value: { outcome: "answered", selected: [], text: null, confirmed: answer.yes },
+      };
     if (method === "host.effect.execute")
       return { status: "completed", value: { revision: `v${++revision}` } };
     throw new Error(`Unexpected host call ${method}`);
@@ -290,6 +302,8 @@ export function app(dir: string, kubectl: string, config: Record<string, unknown
     } as PluginHostMethodMap["plugin.view.action"]["params"]);
   return {
     consumer,
+    answer,
+    asks,
     panels,
     statuses,
     latest,

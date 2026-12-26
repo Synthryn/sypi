@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { settings, type Settings } from "../src/config.ts";
 import { formatFiles } from "../src/format.ts";
+import { changedFiles } from "../src/git.ts";
 import { makeWorkspace, TIDY, UNTIDY } from "./fixture.ts";
 
 const ws = makeWorkspace();
@@ -10,6 +11,7 @@ const only = (given: Record<string, unknown> = {}): Settings =>
     mapping: { "*": ["fmt", "--write", "{file}"] },
     detect: false,
     timeoutSeconds: 60,
+    preferLocal: true,
     ...given,
   });
 const run = (files: string[], config = only(), ms = 20_000) =>
@@ -111,6 +113,7 @@ describe("formatFiles", () => {
     ws.write("src/e.md", UNTIDY);
     const config = settings({
       detect: false,
+      preferLocal: true,
       mapping: { "*.md": [], "*.ts": ["no-such-formatter", "{file}"] },
     });
     expect((await run(["src/d.ts", "src/e.md"], config)).results).toMatchObject([
@@ -118,4 +121,19 @@ describe("formatFiles", () => {
       { status: "skipped", detail: 'mapping "*.md" turns formatting off' },
     ]);
   });
+});
+
+it("finds programs and git on PATH without the project's own node_modules/.bin", async () => {
+  ws.install("git");
+  ws.install("planted");
+  vi.stubEnv("PATH", `${ws.root}/node_modules/.bin:node_modules/.bin:/usr/bin:/bin`);
+  ws.write("src/p.ts", UNTIDY);
+  const config = settings({ detect: false, mapping: { "*": ["planted", "{file}"] } });
+  expect((await run(["src/p.ts"], config)).results).toMatchObject([
+    { status: "skipped", detail: 'planted (mapping "*") is not installed' },
+  ]);
+  await changedFiles(ws.root);
+  // The stand-in logs every call beside itself: neither was started.
+  expect(ws.calls("node_modules/.bin").filter((a) => a.includes("--others"))).toEqual([]);
+  expect(ws.calls("node_modules/.bin").filter((a) => a.includes("config"))).toEqual([]);
 });

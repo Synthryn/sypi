@@ -6,7 +6,7 @@ import { formatterEnv } from "./format.ts";
 /** NUL-separated output of a git command in `cwd`; empty outside a repository or on any failure. */
 async function git(cwd: string, args: readonly string[]): Promise<string[]> {
   const { promise, resolve: done } = Promise.withResolvers<string[]>();
-  const safe = await safeGit(cwd, args, { env: formatterEnv() }).catch(() => undefined);
+  const safe = await safeGit(cwd, args, { env: formatterEnv(cwd) }).catch(() => undefined);
   if (safe === undefined) return [];
   const child = spawn("git", safe.args, {
     cwd,

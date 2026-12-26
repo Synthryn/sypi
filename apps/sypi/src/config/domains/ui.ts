@@ -175,9 +175,9 @@ const launchResumeLast = boolSetting({
 
 const printOnExit = boolSetting({
   id: "ui.printOnExit",
-  default: false,
+  default: true,
   description:
-    "When the app closes, print the conversation (your messages, the replies and one line per tool call) to the terminal so it stays in the scrollback. Nothing is printed when output is not a terminal.",
+    "When the app closes, print the last 10 turns of the conversation (your messages, the replies and one line per tool call) to the terminal so they stay in the scrollback. Off leaves only the resume hint. Nothing is printed for a private session or when output is not a terminal.",
   ui: { tab: "Behaviour", group: "Quit", label: "Print transcript on exit" },
 });
 

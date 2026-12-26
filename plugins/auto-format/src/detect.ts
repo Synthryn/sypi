@@ -1,7 +1,8 @@
 import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { globMatcher, type Settings } from "./config.ts";
+import { PRETTIER_RC, projectCodeRisk } from "./trust.ts";
 
 /** Plugin processes get no inherited environment, so PATH is usually absent. */
 export const DEFAULT_PATH = [
@@ -32,6 +33,13 @@ const runnable = (path: string): boolean => {
   } catch {
     return false;
   }
+};
+
+/** Not the project's own programs: a relative entry, or a `node_modules` folder inside the workspace. */
+export const outsideProject = (dir: string, root: string): boolean => {
+  if (!isAbsolute(dir)) return false;
+  const inner = relative(root, dir);
+  return inner.startsWith(`..${sep}`) || !inner.split(sep).includes("node_modules");
 };
 
 /** The directories from `file`'s folder up to `root`, nearest first. */
@@ -81,13 +89,6 @@ function nearest(file: string, root: string, match: (dir: string) => boolean): s
 
 const has = (dir: string, names: readonly string[]) =>
   names.some((name) => existsSync(join(dir, name)));
-const PRETTIER_RC = [
-  ".prettierrc",
-  ...["json", "json5", "yaml", "yml", "toml", "js", "cjs", "mjs", "ts", "cts", "mts"].map(
-    (ext) => `.prettierrc.${ext}`,
-  ),
-  ...["js", "cjs", "mjs", "ts", "cts", "mts"].map((ext) => `prettier.config.${ext}`),
-];
 function packageNamesPrettier(dir: string): boolean {
   try {
     const manifest: unknown = JSON.parse(text(join(dir, "package.json")) || "{}");
@@ -194,6 +195,13 @@ export function choose(file: string, root: string, config: Settings, search: str
   const found = configured(file, root);
   if (found === undefined)
     return { kind: "skip", why: "no formatter configured for this file type" };
+  // `preferLocal` is the person saying this project's code may run; without it, only plain settings.
+  const risk = config.preferLocal ? undefined : projectCodeRisk(found.tool, ancestors(file, root));
+  if (risk !== undefined)
+    return {
+      kind: "skip",
+      why: `${found.tool} not started, since its configuration can run code from the project (${risk}); add a mapping or set preferLocal if you trust it`,
+    };
   const exe = findExecutable(found.tool, file, root, config.preferLocal, search);
   return exe === undefined
     ? { kind: "skip", why: `${found.tool} is configured but not installed` }

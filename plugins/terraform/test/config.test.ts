@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { configuration, DEFAULTS } from "../src/config.ts";
 
 it("an empty configuration is the defaults and a value replaces only its own setting", () => {
@@ -31,4 +31,14 @@ it.each([
   [{ nothing: 1 }, "unknown nothing"],
 ])("%j is refused", (value, why) => {
   expect(() => configuration(value)).toThrow(why);
+});
+
+describe("the default production pattern", () => {
+  const pattern = new RegExp(DEFAULTS.protectedWorkspaces, "iu");
+  it.each(["prodeu", "prodblue", "app-prd", "eu-live", "production"])("matches %s", (name) => {
+    expect(pattern.test(name)).toBe(true);
+  });
+  it.each(["delivery", "dev", "staging"])("leaves %s alone", (name) => {
+    expect(pattern.test(name)).toBe(false);
+  });
 });

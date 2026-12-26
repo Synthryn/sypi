@@ -2,10 +2,13 @@ import type { Feature } from "../feature.ts";
 import { transcriptText } from "./transcript.ts";
 import { writeStdout } from "../../terminal-text.ts";
 
+/** A long session would flood the terminal, so only its last turns are printed. */
+const TURNS = 10;
+
 /**
- * With `ui.printOnExit` on, writes the conversation to the terminal's normal screen once the app has
+ * With `ui.printOnExit` on, writes the end of the conversation to the terminal's normal screen once the app has
  * closed and given the terminal back (this feature's cleanup runs after the app exits), so it stays
- * in the scrollback. Nothing is written when output is not a terminal.
+ * in the scrollback. Nothing is written for a private session or when output is not a terminal.
  */
 export function printOnExitFeature(
   deps: {
@@ -20,8 +23,9 @@ export function printOnExitFeature(
     install:
       ({ client, config }) =>
       () => {
-        if (!config.get().ui.printOnExit || !interactive()) return;
-        const text = transcriptText(client.get());
+        const { ui, privacy } = config.get();
+        if (!ui.printOnExit || privacy.private || !interactive()) return;
+        const text = transcriptText(client.get(), TURNS);
         if (text !== "") write(`\n${text}`);
       },
   };

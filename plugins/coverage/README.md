@@ -85,3 +85,5 @@ To keep the panel beside the conversation, name `coverage` under _Plugins > Pane
 - Line coverage is the base measure for every format (Go's own tool counts statements; this counts lines).
 - The panel does not refresh by itself when the command ends (no timers run while idle).
 - The command comes only from the reviewed package settings, never from a tool call.
+- The project's `node_modules/.bin` is never searched, and `git` comes from `PATH`. To run a test runner installed in the
+  project, write it as a path: `["node_modules/.bin/vitest","run","--coverage"]`.

@@ -358,16 +358,16 @@ describe("project language servers", () => {
     process.env["PATH"] = "/usr/bin:/bin";
   });
 
-  it("localBinaries starts the workspace's own server before PATH, and can be turned off", async () => {
+  it("starts the workspace's own server only when localBinaries is turned on", async () => {
     program("node_modules/.bin");
     const who = new Backend({ workspace: root });
-    expect(await hover(who)).toMatchObject({ contents: { kind: "markdown" } });
+    expect(await hover(who, { ...DEFAULT_LIMITS, localBinaries: true })).toMatchObject({
+      contents: { kind: "markdown" },
+    });
     expect(launches()).toBe(1);
     await who.dispose();
     const off = new Backend({ workspace: root });
-    await expect(hover(off, { ...DEFAULT_LIMITS, localBinaries: false })).rejects.toThrow(
-      "Unavailable",
-    );
+    await expect(hover(off)).rejects.toThrow("Unavailable");
     await off.dispose();
   });
 

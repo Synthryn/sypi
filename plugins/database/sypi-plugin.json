@@ -385,7 +385,7 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["presentation.publish", "secret.read"],
+  "requestedCapabilities": ["presentation.publish", "secret.read", "dialog.ask"],
   "settings": [
     {
       "id": "connections",

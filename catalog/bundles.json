@@ -97,7 +97,7 @@
       "title": "Data",
       "icon": "data",
       "description": "Databases, data files, notebooks and an evaluation kernel",
-      "plugins": ["database", "db-migrations", "reader-formats", "notebook", "eval-kernel"]
+      "plugins": ["database", "reader-formats", "notebook", "eval-kernel"]
     },
     {
       "id": "docs",

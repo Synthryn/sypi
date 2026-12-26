@@ -9,7 +9,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### General: Quit
 
-- `ui.printOnExit` (boolean, default `false`): When the app closes, print the conversation (your messages, the replies and one line per tool call) to the terminal so it stays in the scrollback. Nothing is printed when output is not a terminal.
+- `ui.printOnExit` (boolean, default `true`): When the app closes, print the last 10 turns of the conversation (your messages, the replies and one line per tool call) to the terminal so they stay in the scrollback. Off leaves only the resume hint. Nothing is printed for a private session or when output is not a terminal.
 - `quit.runtimeWaitMs` (integer, default `1500`; 200 to 60000): Milliseconds quitting waits for the runtime to answer before it gives up on the answer: a quit the runtime cannot answer leaves anyway; a stop it cannot confirm reports that.
 - `quit.rememberDefault` (boolean, default `false`): Start the quit dialog with "remember my choice" ticked.
 - `quit.printResume` (boolean, default `true`): After SyPi closes, print the command that continues the session. Empty and private sessions print nothing.
@@ -715,8 +715,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `environment.colorDepth` (enum, default `"auto"`; one of `"auto"`, `"monochrome"`, `"ansi16"`, `"ansi256"`, `"truecolor"`): Caps the colours the terminal reports; auto uses what it reports. NO\_COLOR always wins. Applies after the client remounts, which happens on change.
 - `environment.locale` (string, default `""`): BCP 47 locale (such as de-DE) that components format and navigate for; empty follows the terminal environment. Applies after the client remounts, which happens on change.
 - `environment.notificationSequence` (enum, default `"auto"`; one of `"auto"`, `"off"`): The terminal notification sequence: auto follows the detected terminal, off sends none. Applies after the client remounts, which happens on change.
-- `environment.busyIndicator` (boolean, default `false`): Show the terminal's busy indicator (OSC 9;4, a tab or taskbar spinner in terminals that draw one) while a turn runs. Under tmux it needs allow-passthrough.
-- `environment.programStatus` (enum, default `"auto"`; one of `"auto"`, `"on"`, `"off"`): Report whether the agent is working, waiting on you, done or failed over OSC 7501 (the Program Status Protocol), with its message, model, tokens and one record per child agent, for terminal tab indicators and agent inboxes. auto reports only inside a terminal that reads it (Rex). Under tmux it needs allow-passthrough.
+- `environment.busyIndicator` (boolean, default `false`): Show the terminal's busy indicator (OSC 9;4, a tab or taskbar spinner in terminals known to draw one) while a turn runs, paused while it waits on you.
+- `environment.programStatus` (enum, default `"auto"`; one of `"auto"`, `"on"`, `"off"`): Report whether the agent is working, waiting on you, done or failed over OSC 7501 (the Program Status Protocol), with its message, model, tokens and one record per child agent, for terminal tab indicators and agent inboxes. auto reports only inside a terminal that reads it (Rex).
 
 ### Environment and editors: Multiplexers
 

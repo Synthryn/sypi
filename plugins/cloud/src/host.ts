@@ -18,11 +18,15 @@ export class Host {
     private readonly request: Request,
   ) {}
 
-  async effect(occurrenceId: string, effect: PluginHostEffectSpec): Promise<unknown> {
+  async effect(
+    occurrenceId: string,
+    effect: PluginHostEffectSpec,
+    remainingMs = 5000,
+  ): Promise<unknown> {
     const admitted = await this.request("host.effect.admit", {
       instanceId: this.instance.instanceId,
       occurrenceId,
-      remainingMs: 5000,
+      remainingMs,
       effect,
     });
     const result = await this.request("host.effect.execute", {

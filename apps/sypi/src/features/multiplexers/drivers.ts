@@ -120,17 +120,49 @@ const tmux: Driver = {
     const pane = ctx.env["TMUX_PANE"];
     const scope = pane === undefined ? [] : ["-t", pane];
     if (target === "tab") {
-      await call(ctx, "rename-window", ...scope, literal(text));
+      const format = "#{automatic-rename} #{window_name}";
+      const before = (await call(ctx, "display-message", "-p", ...scope, format)).trimEnd();
+      await call(ctx, "rename-window", ...scope, "--", literal(text));
       return async () =>
-        void (await call(ctx, "set-option", "-w", ...scope, "automatic-rename", "on"));
+        void (await (before.startsWith("1 ")
+          ? call(ctx, "set-option", "-w", ...scope, "automatic-rename", "on")
+          : call(ctx, "rename-window", ...scope, "--", literal(before.slice(2)))));
     }
     const before = (await call(ctx, "display-message", "-p", ...scope, "#{pane_title}")).trim();
     await call(ctx, "select-pane", ...scope, "-T", literal(text));
     return async () => void (await call(ctx, "select-pane", ...scope, "-T", literal(before)));
   },
+  // A message also goes through strftime, where `%%` is a plain `%`.
   notify: async (ctx, title, body) =>
-    void (await call(ctx, "display-message", "-d", "5000", literal(`${title}: ${body}`))),
+    void (await call(
+      ctx,
+      "display-message",
+      "-d",
+      "5000",
+      literal(`${title}: ${body}`).replaceAll("%", "%%"),
+    )),
 };
+
+/** The tab holding pane `self`; undefined where Zellij is too old to list its panes as JSON. */
+async function zellijTab(
+  ctx: Ctx,
+  self: string | undefined,
+): Promise<{ readonly id: string; readonly name: string } | undefined> {
+  let panes: unknown;
+  try {
+    panes = JSON.parse(await call(ctx, "action", "list-panes", "--tab", "--json"));
+  } catch {
+    return undefined;
+  }
+  for (const pane of Array.isArray(panes) ? (panes as unknown[]) : []) {
+    if (typeof pane !== "object" || pane === null) continue;
+    const { id, is_plugin, tab_id, tab_name } = pane as Readonly<Record<string, unknown>>;
+    if (is_plugin === true || `terminal_${String(id)}` !== self) continue;
+    if (typeof tab_id === "number" && typeof tab_name === "string")
+      return { id: String(tab_id), name: tab_name };
+  }
+  return undefined;
+}
 
 const zellij: Driver = {
   id: "zellij",
@@ -140,9 +172,15 @@ const zellij: Driver = {
   async open(ctx, spawn, where) {
     const rest = ["--", spawn.command, ...spawn.args];
     if (where.place === "tab") {
-      return (
-        await call(ctx, "action", "new-tab", "-n", spawn.title, "-c", spawn.cwd, ...rest)
-      ).trim();
+      const tab = ["action", "new-tab", "-n", spawn.title, "-c", spawn.cwd];
+      if (where.focus) return (await call(ctx, ...tab, ...rest)).trim();
+      try {
+        return (await call(ctx, ...tab, "--no-focus", ...rest)).trim();
+      } catch (error) {
+        // An older Zellij refuses the option before it opens anything.
+        if (!String(error).includes("--no-focus")) throw error;
+        return (await call(ctx, ...tab, ...rest)).trim();
+      }
     }
     return (
       await call(
@@ -165,8 +203,14 @@ const zellij: Driver = {
   async title(ctx, text, target) {
     const self = zellij.self(ctx.env);
     if (target === "tab") {
-      await call(ctx, "action", "rename-tab", text);
-      return async () => void (await call(ctx, "action", "undo-rename-tab"));
+      const own = await zellijTab(ctx, self);
+      if (own === undefined) {
+        await call(ctx, "action", "rename-tab", text);
+        return async () => void (await call(ctx, "action", "undo-rename-tab"));
+      }
+      const rename = ["action", "rename-tab", "--tab-id", own.id];
+      await call(ctx, ...rename, text);
+      return async () => void (await call(ctx, ...rename, own.name));
     }
     const pane = self === undefined ? [] : ["-p", self];
     await call(ctx, "action", "rename-pane", ...pane, text);

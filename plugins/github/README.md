@@ -84,7 +84,8 @@ reads, asks for the same consent, and exists only while the package is enabled.
    (`gh auth login`), so there is no token to store. Plugin processes get no inherited
    environment, so `gh` is found on `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/snap/bin`
    (override with `ghCommand`) and is started with your real `HOME`; a login kept only in a desktop
-   keyring or in `GH_TOKEN` (neither is visible to plugin processes) is not seen. `gh` talks to
+   keyring or in `GH_TOKEN` (neither is visible to plugin processes) is not seen; on Linux,
+   `gh auth login --insecure-storage` keeps the login where the plugin can read it. `gh` talks to
    GitHub directly: those requests do **not** go through SyPi's network destinations. Job logs need
    this way.
 2. **A stored token** over network destinations. Run the palette action **Connect a Git API** and
