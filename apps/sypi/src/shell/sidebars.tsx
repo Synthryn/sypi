@@ -114,7 +114,6 @@ export function PanelsButton({
     <IconButton
       icon="panels"
       {...(size === undefined ? {} : { size })}
-      tabStop={false}
       variant={isOpen ? "secondary" : "quiet"}
       className={isOpen ? "bg-selected text-ink" : ""}
       testId="header-panels-toggle"

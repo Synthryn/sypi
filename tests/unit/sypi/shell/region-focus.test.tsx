@@ -73,6 +73,8 @@ describe("F6 region focus", () => {
     const m = await mount("zen");
     try {
       expect(m.view.frame()).not.toContain("header-button");
+      // Launch focus is the header's first control: the conversation comes first, then the composer.
+      await m.actions.run(FOCUS_NEXT);
       await m.actions.run(FOCUS_NEXT);
       expect(m.log.at(-1)).toBe("composer");
       const composer = () => m.log.filter((entry) => entry === "composer").length;
@@ -90,7 +92,8 @@ describe("F6 region focus", () => {
   it("F6 leaves the composer for the header and Shift+F6 comes back to it", async () => {
     const m = await mount();
     try {
-      // The first element drawn takes focus at launch (the transcript's); F6 goes on from there.
+      // The first element drawn takes focus at launch (a header control); F6 goes on from there.
+      await m.actions.run(FOCUS_NEXT);
       await m.actions.run(FOCUS_NEXT);
       expect(m.log.at(-1)).toBe("composer");
       const composerFocuses = m.log.filter((entry) => entry === "composer").length;

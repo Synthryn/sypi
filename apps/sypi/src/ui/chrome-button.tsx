@@ -17,8 +17,6 @@ interface ChromeButtonProps {
   /** Full width with centred content, two rows tall on pixels and three on cells (the outline's
    * rows, kept in ASCII mode too so the label sits centred and the rows below stay put). */
   readonly block?: boolean;
-  /** Left out of the Tab order (a header shortcut that has its own key). */
-  readonly skipTab?: boolean;
   /** Accessible name when it differs from the visible label. */
   readonly ariaLabel?: string;
 }
@@ -35,7 +33,6 @@ export function ChromeButton(props: ChromeButtonProps): ReactElement {
     <Pressable
       variant="quiet"
       size="sm"
-      excludeFromTabOrder={props.skipTab === true}
       aria-label={props.ariaLabel ?? props.label}
       data-testid={props.testId}
       onPress={props.onPress}
