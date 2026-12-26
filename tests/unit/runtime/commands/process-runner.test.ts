@@ -318,6 +318,33 @@ it("owned session pipes stdin and reports exit promptly", async () => {
   }
 });
 
+// A container without a reaping init keeps a killed server's children as zombies. They can run no
+// code, so they must not hold the group open. Perl leaves one behind: its parent quits the group
+// and never waits for it.
+it("a dead member nobody has reaped does not keep the group open", async () => {
+  const result = await runOwnedCommand({
+    executable: realpathSync("/usr/bin/perl"),
+    argv: [
+      "-MPOSIX",
+      "-e",
+      "pipe($r, $w); $p = fork; if (!$p) { exit 0 unless fork; setpgid(0, 0); " +
+        'close STDIN; close STDOUT; close STDERR; syswrite($w, "x"); sleep 60; exit 0 } ' +
+        'close $w; sysread($r, $x, 1); print "$p\n"',
+    ],
+    cwd,
+    env,
+    ...unhurried,
+    maxStdoutBytes: 256,
+    maxStderrBytes: 256,
+  });
+  const reaper = Number(result.stdout.toString());
+  try {
+    expect(result.cleanup).toMatchObject({ status: "complete", groupEmpty: true });
+  } finally {
+    if (reaper > 0) process.kill(reaper, "SIGKILL");
+  }
+});
+
 async function reconcileDescendant(pid: number | undefined): Promise<void> {
   expect(pid, "descendant readiness must identify cleanup ownership").toBeDefined();
   const alive = () =>
