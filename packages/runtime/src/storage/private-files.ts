@@ -1,4 +1,5 @@
 import { isRecord } from "../../../protocol/src/value-guards.ts";
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -249,7 +250,48 @@ export function writePrivateJsonAtomic(
 }
 
 const lockToken = (): string =>
-  JSON.stringify({ pid: process.pid, token: randomBytes(16).toString("hex") });
+  JSON.stringify({
+    pid: process.pid,
+    token: randomBytes(16).toString("hex"),
+    startedAt: Math.round(Date.now() - process.uptime() * 1000),
+  });
+
+/** A process starting this much after a lock's owner did is another one that was given its id. */
+const REUSED_PID_MARGIN_MS = 60_000;
+const sameProcess = new Set<string>();
+
+/** When a process started, from `ps`; undefined where that cannot be asked. */
+function processStartedAt(pid: number): number | undefined {
+  if (process.platform === "win32") return undefined;
+  const { stdout } = spawnSync("ps", ["-o", "etime=", "-p", String(pid)], { encoding: "utf8" });
+  const match = /^\s*(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)\s*$/u.exec(stdout ?? "");
+  if (!match) return undefined;
+  const [, days = 0, hours = 0, minutes = 0, seconds = 0] = match;
+  return (
+    Date.now() -
+    (((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds)) * 1000
+  );
+}
+
+/**
+ * Whether the process a lock names still holds it: "same" when its start time matches the recorded
+ * one, "unknown" when it is alive and that cannot be compared (an older lock, another user's process).
+ */
+export function lockOwnerState(pid: number, startedAt: unknown): "dead" | "same" | "unknown" {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if (errno(error) === "ESRCH") return "dead";
+  }
+  if (typeof startedAt !== "number") return "unknown";
+  const key = `${pid}:${startedAt}`;
+  if (sameProcess.has(key)) return "same";
+  const started = processStartedAt(pid);
+  if (started === undefined) return "unknown";
+  if (started - startedAt > REUSED_PID_MARGIN_MS) return "dead";
+  sameProcess.add(key);
+  return "same";
+}
 
 /** Publishes a fully written lock, so none is ever seen half-made; false when one is there. */
 function publishLock(lock: string, token: string): boolean {
@@ -315,14 +357,8 @@ function reconcileDeadLock(lock: string, onDeadOwner?: () => void): void {
     )
       throw new PrivateFileBusyError();
     const owner = { pid: parsed["pid"], token: parsed["token"] };
-    let alive = true;
-    try {
-      process.kill(owner.pid, 0);
-    } catch (error) {
-      // PID reuse and permission failures are deliberately treated as live/unknown.
-      alive = errno(error) !== "ESRCH";
-    }
-    if (alive) throw new PrivateFileBusyError(owner.pid);
+    if (lockOwnerState(owner.pid, parsed["startedAt"]) !== "dead")
+      throw new PrivateFileBusyError(owner.pid);
     generation = owner.token;
   }
   // The guard is itself a lock, so one left by a dead reclaimer is reclaimed the same way.

@@ -5,7 +5,7 @@ import type { ClientStore } from "../state/client-store.ts";
 import type { UiEvent } from "../state/events.ts";
 import { activityEvents } from "./adapter-activity.ts";
 import { spentReply } from "./rounds.ts";
-import { FAILURE_FLAGS } from "./adapter-failure.ts";
+import { failureOf } from "./adapter-failure.ts";
 
 /** A transcript row as the real client and the fixture produce it; `refused` and `original` are its tool call's. */
 export interface RuntimeEntry extends Pick<ToolCallEntity, "refused" | "original"> {
@@ -256,16 +256,7 @@ export function createRuntimeAdapter(
           entry.status === "failed" &&
           entities.messages[messageId]?.failure === undefined
         ) {
-          const reason = [entry.reason, entry.error].find(
-            (text) => text !== undefined && text !== "",
-          );
-          emit({
-            type: "message.failed",
-            messageId,
-            ...(reason === undefined ? {} : { reason }),
-            ...(entry.reason === undefined ? {} : { partial: true }),
-            ...(entry.title === undefined ? {} : FAILURE_FLAGS[entry.title]),
-          });
+          emit({ type: "message.failed", messageId, ...failureOf(entry) });
         }
         const kind = entry.kind === "reasoning" ? "thinking" : "text";
         const blockId = `${messageId}:${kind}`;
@@ -291,7 +282,9 @@ export function createRuntimeAdapter(
         if (isPromptSlot(submission.submissionId)) continue;
         const runId = submission.submissionId;
         const known = entities.runs[runId];
-        if (known === undefined && submission.disposition === "started") {
+        // A lost connection marks a run cancelled; one the runtime still runs shows again.
+        const resumed = known?.status === "cancelled" && submission.terminal === null;
+        if ((known === undefined || resumed) && submission.disposition === "started") {
           emit({ type: "run.started", runId });
         }
         if (submission.terminal !== null && (known === undefined || known.status === "running")) {

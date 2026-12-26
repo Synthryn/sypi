@@ -60,9 +60,7 @@ export type UiEvent =
       readonly exitCode?: number;
       /** The call's arguments as the runtime now reads them back; the ones seen while it ran may have been a stub. */
       readonly input?: string;
-      /** Where the runtime stored the call's full output, known once the call ended. */
-      readonly original?: { readonly submissionId: string; readonly effectId: string };
-    } & Pick<ToolCallEntity, "refused">)
+    } & Pick<ToolCallEntity, "refused" | "original">)
   | (Base & {
       readonly type: "approval.requested";
       readonly approvalId: string;
@@ -338,6 +336,8 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
         if (tables.runs[event.runId] === undefined) {
           add("runs", { id: event.runId, sessionId: event.sessionId, status: "running" });
           append(session, "runIds", event.runId);
+        } else {
+          (edit("runs", event.runId) ?? { status: "" }).status = "running";
         }
         if (tables.activity[event.sessionId] !== undefined) {
           (edit("activity", event.sessionId) ?? { intent: "" }).intent = "";

@@ -314,6 +314,7 @@ export async function handleSessionRunRequest(
               profileId: current.profile.id,
               releaseCustomization,
               receipt,
+              forget: () => folder.files.forget(admitted.admission.scope),
               resumeAfterStop:
                 queuePauses.get(pauseKey(admitted.admission.scope.identity))?.reason ===
                   "stopped" && !delegation,

@@ -112,7 +112,11 @@ export function PaneTerminal({
           stopAsking();
           void actions.run(PANE_ESCAPE);
         }}
-        onExit={(exit) => host.exited(pane.id, pane.run, exit)}
+        onExit={(exit) => {
+          // A program that ends at once: the next ask would take focus back from the composer.
+          stopAsking();
+          host.exited(pane.id, pane.run, exit);
+        }}
       />
       {pane.exit !== undefined && (
         <div className="flex flex-row items-center gap-2 px-2 bg-surface">

@@ -1,3 +1,4 @@
+import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import { silenceSqliteExperimentalWarning } from "../sqlite-warning.ts";
 import {
   getSessionMetadata,
@@ -8,9 +9,11 @@ import { applyChildStoreCommand } from "./child-work.ts";
 import { applyCompactionCommand } from "./compaction.ts";
 import { applyGrantCommand } from "../permissions/grants.ts";
 import { rmSync } from "node:fs";
+import { dirname } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import { forkConversation, linkHandoff, readForkLinks } from "./conversation-fork.ts";
 import { dropContext, readContextBlocks, stampProviderRequest } from "./session-context.ts";
+import { removeSessionFiles } from "./session-files.ts";
 import { purgeSession } from "./session-purge.ts";
 import { repairBackupPath } from "./journal/repair-backup.ts";
 import type { SessionDeleteResult } from "../../../protocol/src/session-catalog.ts";
@@ -368,14 +371,17 @@ async function startWorker(databasePath: string): Promise<void> {
               message.limit,
             );
             break;
-          case "session-delete":
-            value = transaction(database, () => purgeSession(database, message.identity));
+          case "session-delete": {
+            const erased: EventHistoryIdentity[] = [];
+            value = transaction(database, () => purgeSession(database, message.identity, erased));
+            removeSessionFiles(dirname(databasePath), erased);
             if ((value as SessionDeleteResult).status === "deleted") {
               // The copy from before the first repair and the write-ahead log still hold it.
               rmSync(repairBackupPath(databasePath), { force: true });
               database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
             }
             break;
+          }
           case "context-blocks":
             value = readContextBlocks(database, message.identity);
             break;

@@ -248,6 +248,7 @@ export interface RuntimeContext {
       run?: () => Promise<void>;
       lease?: GenerationLease;
       releaseCustomization?: () => void;
+      forget?: () => void;
     }
   >;
   /** The hosts of each submission between request and queue entry; they must stay. */

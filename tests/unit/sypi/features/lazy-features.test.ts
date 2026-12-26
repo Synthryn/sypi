@@ -25,6 +25,9 @@ import {
 } from "../../../../apps/sypi/src/features/lazy-features.ts";
 import { lazyExplorer } from "../../../../apps/sypi/src/features/explorer/lazy.ts";
 import { lazyTour } from "../../../../apps/sypi/src/features/tour/lazy.ts";
+import { lazySettings } from "../../../../apps/sypi/src/features/settings/lazy.ts";
+import { buildCatalog } from "../../../../apps/sypi/src/theme/registry.ts";
+import { builtinThemes } from "../../../../apps/sypi/src/theme/themes/builtin.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -133,5 +136,26 @@ describe("lazy features", () => {
     });
     expect(actions.get("session.timeline")).not.toBe(before);
     stop();
+  });
+
+  it("settings: closing loads nothing, and an open pressed while it loads is not lost", async () => {
+    const actions = createActionRegistry();
+    actions.provide({ id: "settings.open", title: "Settings", run: () => undefined });
+    const parts = context(actions);
+    const stop = lazySettings({
+      settings: new Settings({ registry: SETTINGS, home }),
+      catalog: buildCatalog(builtinThemes()),
+    }).install(parts);
+    const shown = () => parts.slots.contributors("transcript").map((c) => c.owner);
+    expect(await actions.run("settings.close")).toEqual({ ok: true });
+    expect(shown()).toEqual([]);
+
+    const first = actions.run("settings.open");
+    const second = actions.run("settings.open");
+    expect(await first).toEqual({ ok: true });
+    expect(await second).toEqual({ ok: true });
+    expect(shown()).toEqual(["settings"]);
+    stop();
+    expect(shown()).toEqual([]);
   });
 });

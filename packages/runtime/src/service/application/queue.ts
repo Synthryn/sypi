@@ -1,3 +1,4 @@
+import { INTERFACE_CLIENT_PREFIX } from "../../../../protocol/src/private-stream.ts";
 import { encodeRpcNotification, parseRpcEnvelope } from "../../../../protocol/src/rpc-envelope.ts";
 import {
   parseControlFrame,
@@ -323,12 +324,24 @@ export function installQueue(ctx: RuntimeContext): void {
     const pause = ctx.queuePauses.get(pauseKey(entry.receipt.scope.identity));
     return pause !== undefined && !(pause.reason === "stopped" && entry.resumeAfterStop === true);
   }
+  /** D16: a person's queue sends nothing while no window shows it; other submitters' goes on. */
+  function unwatched(clientId: string): boolean {
+    return (
+      clientId.startsWith(INTERFACE_CLIENT_PREFIX) &&
+      ![...ctx.clientInstances.values()].some((id) => id.startsWith(INTERFACE_CLIENT_PREFIX))
+    );
+  }
   function promoteQueue(): void {
     let attempted: { readonly receipt: JournalQueueReceipt } | undefined;
     void serializeQueue(async () => {
       if (ctx.closing || ctx.queueBusy || ctx.activeTurns.size >= MAX_ACTIVE_SESSIONS) return;
       const head = [...ctx.queue.values()]
-        .filter((entry) => entry.receipt.state === "queued" && !heldByPause(entry))
+        .filter(
+          (entry) =>
+            entry.receipt.state === "queued" &&
+            !heldByPause(entry) &&
+            !unwatched(entry.receipt.scope.clientId),
+        )
         .toSorted((a, b) =>
           BigInt(a.receipt.admissionSequence) < BigInt(b.receipt.admissionSequence) ? -1 : 1,
         )[0];
