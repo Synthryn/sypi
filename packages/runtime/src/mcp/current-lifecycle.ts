@@ -18,7 +18,8 @@ export const MCP_PROTOCOL_VERSIONS = Object.freeze([
   "2025-11-25",
 ] as const);
 export type McpProtocolVersion = (typeof MCP_PROTOCOL_VERSIONS)[number];
-function isMcpProtocolVersion(value: unknown): value is McpProtocolVersion {
+/** A revision that begins with `initialize`, whether we asked for it or the server counter-offers. */
+export function isMcpProtocolVersion(value: unknown): value is McpProtocolVersion {
   return typeof value === "string" && MCP_PROTOCOL_VERSIONS.some((version) => version === value);
 }
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -127,13 +128,19 @@ function loggingNotification(params: ControlValue | undefined): boolean {
   );
 }
 
+/** Sent by a transport, never by a server we rely on, after it had to start a new session. */
+export const MCP_SESSION_RESTARTED = "notifications/sypi/session_restarted";
+
 function initializationResult(
   value: ControlValue,
-  version: McpProtocolVersion,
+  pinned: McpProtocolVersion | undefined,
 ): CurrentMcpInitialization {
   const result = object(value);
+  const version = result?.["protocolVersion"];
   if (
-    result?.["protocolVersion"] !== version ||
+    !result ||
+    !isMcpProtocolVersion(version) ||
+    (pinned !== undefined && version !== pinned) ||
     !serverInfo(result["serverInfo"]) ||
     !capabilities(result["capabilities"])
   ) {
@@ -151,6 +158,8 @@ export async function initializeCurrentMcp(
   transport: CurrentMcpTransport,
   options: {
     readonly protocolVersion?: McpProtocolVersion;
+    /** The user chose the revision: a counter-offer is refused. */
+    readonly exactProtocolVersion?: boolean;
     readonly signal?: AbortSignal;
     readonly timeoutMs?: number;
     readonly maxInitializationFrames?: number;
@@ -234,7 +243,10 @@ export async function initializeCurrentMcp(
           if ("error" in response) {
             throw new Error(`MCP initialization failed: ${response.error.message}`);
           }
-          const result = initializationResult(response.result, version);
+          const result = initializationResult(
+            response.result,
+            options.exactProtocolVersion ? version : undefined,
+          );
           if (cancellationReason) throw cancellationReason;
 
           await transport.send(encodeRpcNotification("notifications/initialized"));

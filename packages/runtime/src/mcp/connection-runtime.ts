@@ -38,6 +38,7 @@ import {
 } from "./tool-catalogue.ts";
 import { createLegacySseTransport } from "./legacy-sse-transport.ts";
 import { createStatelessHttpTransport } from "./streamable-http-transport.ts";
+import { httpLimits } from "./http-transport-shared.ts";
 import { openMcpStdioTransport } from "./stdio-transport.ts";
 import { preparePinnedMcpFetch } from "./pinned-http.ts";
 
@@ -63,6 +64,9 @@ const CONTEXT_FAMILIES = ["resources", "prompts"] as const;
 const EMPTY_EXCLUDED_TOOLS: readonly string[] = Object.freeze([]);
 
 /** How long a server may take to answer a request, and how long an HTTP session may live, in ms. */
+/** One call may take longer than starting the server; progress notices restart it. */
+const CALL_TIMEOUT_MS = 60_000;
+
 export interface McpBudget {
   readonly connectMs: number;
   readonly sessionMs: number;
@@ -71,18 +75,6 @@ export const DEFAULT_MCP_BUDGET: McpBudget = Object.freeze({
   connectMs: 10_000,
   sessionMs: 30 * 60_000,
 });
-const httpLimits = (budget: McpBudget) => ({
-  maxResponseBytes: 4 * 1024 * 1024,
-  maxSseEventBytes: 4 * 1024 * 1024,
-  maxSseLineBytes: 1024 * 1024,
-  maxQueuedFrames: 256,
-  maxQueuedBytes: 8 * 1024 * 1024,
-  maxReceivedFrames: 16384,
-  maxReceivedBytes: 64 * 1024 * 1024,
-  maxActiveRequests: 16,
-  maxLifetimeMs: budget.sessionMs,
-});
-
 /** Reading or saving settings never connects. */
 export class McpConnectionRuntime {
   readonly #connections = new Map<string, Connection>();
@@ -352,6 +344,7 @@ export class McpConnectionRuntime {
           await catalogue.enable({
             ...(connection.client ? { client: connection.client } : {}),
             protocolVersion,
+            exactProtocolVersion: definition.transport.protocolVersion !== undefined,
             source: serverId,
             context: profileId,
             account: "user-configured",
@@ -362,6 +355,10 @@ export class McpConnectionRuntime {
             signal: connection.controller.signal,
             isCurrentAuthority: current,
             timeoutMs: budget.connectMs,
+            callTimeoutMs:
+              definition.timeoutSeconds === undefined
+                ? CALL_TIMEOUT_MS
+                : definition.timeoutSeconds * 1000,
             createTransport: async (signal) => {
               if (definition.transport.kind === "remote") {
                 if (!connection.fetch) throw new Error("MCP destination is not prepared");
@@ -376,7 +373,7 @@ export class McpConnectionRuntime {
                     : {}),
                   signal,
                   isCurrentAuthority: current,
-                  limits: httpLimits(budget),
+                  limits: httpLimits(budget.sessionMs),
                 };
                 return options.protocolVersion === "2024-11-05"
                   ? createLegacySseTransport(options)
@@ -485,7 +482,7 @@ export class McpConnectionRuntime {
         clientInfo: { name: "SyPi", version: version() },
         signal: AbortSignal.any([connection.controller.signal, timeout.signal]),
         isCurrentAuthority: () => this.#live(connection),
-        limits: httpLimits(budget),
+        limits: httpLimits(budget.sessionMs),
       });
       if (
         !generation.toolsSupported &&

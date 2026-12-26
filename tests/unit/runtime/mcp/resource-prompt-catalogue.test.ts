@@ -344,23 +344,19 @@ it("current MCP resource and prompt catalogues preserve scoped lifecycle", async
     const stalePageWait = transport.waitForRequest(scenario.method, transport.sent.length);
     const staleRefresh = catalogue.refresh();
     const stalePage = await stalePageWait;
-    const staleOutcome = staleRefresh.then(
-      (value) => ({ value }),
-      (error: unknown) => ({ error }),
-    );
     invalidated = deferred<void>();
     transport.push(encodeRpcNotification(scenario.listChanged));
     await invalidated.promise;
 
-    const queuedPageWait = transport.waitForRequest(scenario.method, transport.sent.length);
-    const queuedRefresh = catalogue.refresh();
+    // The listing that was overtaken starts again, and a second caller shares it.
+    const retryPageWait = transport.waitForRequest(scenario.method, transport.sent.length);
+    const joinedRefresh = catalogue.refresh();
     response(transport, stalePage.id, listResult(scenario.resultField, [scenario.stale]));
-    const staleResult = await staleOutcome;
-    expect(staleResult).toHaveProperty("error");
-    const queuedPage = await queuedPageWait;
-    expect(queuedPage.id).not.toBe(stalePage.id);
-    response(transport, queuedPage.id, listResult(scenario.resultField, [scenario.fresh]));
-    const fresh = await queuedRefresh;
+    const retryPage = await retryPageWait;
+    expect(retryPage.id).not.toBe(stalePage.id);
+    response(transport, retryPage.id, listResult(scenario.resultField, [scenario.fresh]));
+    const fresh = await joinedRefresh;
+    expect(await staleRefresh).toBe(fresh);
     expect(fresh).toHaveLength(1);
     expect(fresh[0]?.descriptor).not.toMatchObject(scenario.stale);
     expect(catalogue.entries).toBe(fresh);

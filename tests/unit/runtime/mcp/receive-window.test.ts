@@ -14,7 +14,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const note = encodeRpcNotification("notifications/message", { level: "info", data: "tick" });
+// Log and progress notices are bounded by bytes alone, so the frame counts use another notice.
+const note = encodeRpcNotification("notifications/resources/updated", { uri: "file:///tick" });
 const event = `data: ${new TextDecoder().decode(note).trimEnd()}\n\n`;
 const LIMITS = {
   maxResponseBytes: 4096,
@@ -73,9 +74,9 @@ it("stdio byte allowance renews over time", async () => {
 
 it("stdio failure names what the peer did wrong", async () => {
   const { transport, push } = await stdio();
-  push(Buffer.from("not protocol\n"));
+  push(Buffer.from("{}\n"));
   await expect(transport.receive()).rejects.toThrow(
-    /invalid or excessive protocol output: invalid control frame/,
+    /invalid or excessive protocol output: invalid JSON-RPC envelope/,
   );
 });
 

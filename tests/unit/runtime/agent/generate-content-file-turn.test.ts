@@ -44,6 +44,9 @@ import type { ContributorObservation } from "../../../../packages/runtime/src/us
 import type { SelectedMcpTool } from "../../../../packages/runtime/src/agent/file-turn-core.ts";
 import { runAdmittedGenerateContentFileLoop } from "../../../../packages/runtime/src/agent/generate-content-file-turn.ts";
 
+// Every MCP call asks for progress under a fresh token.
+const anyMeta: unknown = expect.any(Object);
+
 const identity = { runtimeId: "runtime-generate-content", historyId: "history-generate-content" };
 const execution: ExecutionIdentity = {
   profileId: "profile-generate-content",
@@ -1491,6 +1494,7 @@ it("Generate Content MCP calls preserve admitted binding without replay", async 
         sentArguments.map((argumentsValue) => ({
           name: "echo",
           arguments: argumentsValue,
+          _meta: anyMeta,
         })),
       );
       expect(declarations.filter((declaration) => declaration["name"] === "selected_echo")).toEqual(

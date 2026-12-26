@@ -562,9 +562,18 @@ it("selected MCP tool dispatch preserves admitted authority and exact binding", 
           scope: admitted.admission.scope,
         })),
       );
+      const progressMeta: unknown = expect.objectContaining({ progressToken: expect.any(String) });
       expect(mutationWrites).toEqual(mode === "mutation" ? [false, false, false, false] : []);
       expect(sentParameters).toEqual(
-        effectSent ? [{ name: "echo", arguments: { text: "safe" } }] : [],
+        effectSent
+          ? [
+              {
+                name: "echo",
+                arguments: { text: "safe" },
+                _meta: progressMeta,
+              },
+            ]
+          : [],
       );
       if (effectSent) expectedEffects++;
       expect(effects).toBe(expectedEffects);
@@ -663,7 +672,7 @@ it.each([
         deliver(frame);
       } else frames.push(frame);
     };
-    const notification = encodeRpcNotification("notifications/progress", { progress: 1 });
+    const notification = encodeRpcNotification("notifications/unsolicited");
     const transport: CurrentMcpTransport = {
       send: (frame) => {
         const call = parseRpcEnvelope(frame);
@@ -842,7 +851,7 @@ it.each([
                 ]),
         });
       const result = await invoke();
-      const projected = mode === "permit" || mode === "tool-error";
+      const projected = mode === "permit" || mode === "tool-error" || mode === "rpc-error";
       const known =
         projected ||
         mode === "list-changed" ||
@@ -868,13 +877,27 @@ it.each([
                 result: {
                   status: "completed",
                   operation: "mcp-tool",
-                  value: mode === "tool-error" ? { ...valid, isError: true } : valid,
+                  value:
+                    mode === "rpc-error"
+                      ? {
+                          isError: true,
+                          content: [
+                            { type: "text", text: "MCP error -32603: unknown tool outcome" },
+                          ],
+                        }
+                      : mode === "tool-error"
+                        ? { ...valid, isError: true }
+                        : valid,
                 },
               },
             ]
           : [],
       );
-      expect(sentParameters).toEqual({ name: "echo", arguments: { text: "safe" } });
+      expect(sentParameters).toEqual({
+        name: "echo",
+        arguments: { text: "safe" },
+        _meta: { progressToken: expect.any(String) },
+      });
       expect(await invoke()).toBe(result);
       expect(effects).toBe(1);
       const cancelled =

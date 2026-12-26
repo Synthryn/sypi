@@ -31,6 +31,9 @@ import {
   completeConversationSubmission,
 } from "../../../../packages/runtime/src/context/request-conversation.ts";
 
+// Every MCP call asks for progress under a fresh token.
+const anyMeta: unknown = expect.any(Object);
+
 const identity = { runtimeId: "runtime-1", historyId: "history-1", sessionId: "session-1" };
 const execution: ExecutionIdentity = {
   profileId: "profile-a",
@@ -240,7 +243,8 @@ async function withMcpPrivacyCase(
         sent.push(call.params);
         push(
           encodeRpcResponse(
-            call.id,
+            // A reply to some other request leaves this call's outcome unknown.
+            mode === "unknown" ? "foreign" : call.id,
             mode === "unknown"
               ? { error: { code: -32603, message: "Unknown effect outcome" } }
               : {
@@ -515,7 +519,9 @@ async function assertRuntimeOutcome(
     mode === "unknown" ||
     mode.startsWith("result-");
   expect(fixture.effects).toBe(effectSent ? 1 : 0);
-  expect(sent).toEqual(effectSent ? [{ name: "echo", arguments: { text: "safe" } }] : []);
+  expect(sent).toEqual(
+    effectSent ? [{ name: "echo", arguments: { text: "safe" }, _meta: anyMeta }] : [],
+  );
   expect(turn.toolResults).toEqual(
     permitted
       ? [

@@ -1,9 +1,21 @@
 import { createParser } from "eventsource-parser";
-import { parseRpcEnvelope, type RpcEnvelope } from "../../../protocol/src/rpc-envelope.ts";
-import type { CurrentMcpTransport } from "./current-lifecycle.ts";
+import {
+  encodeRpcNotification,
+  parseRpcEnvelope,
+  type RpcEnvelope,
+  type RpcId,
+} from "../../../protocol/src/rpc-envelope.ts";
+import {
+  isMcpProtocolVersion,
+  MCP_SESSION_RESTARTED,
+  type CurrentMcpTransport,
+} from "./current-lifecycle.ts";
 import {
   McpSubmissionDeniedError,
   McpHttpConnectionError,
+  McpResultTooLargeError,
+  errorReplyFrame,
+  isMcpNotice,
   MODERN_PROTOCOL_VERSION,
   VERSION_META,
   CAPABILITIES_META,
@@ -28,6 +40,8 @@ import {
 } from "./http-transport-shared.ts";
 
 /** No lifecycle, discovery or replay: callers drive the protocol. */
+const LISTENER_RETRY_MS = 1_000;
+
 export function createStatelessHttpTransport(
   options: StatelessHttpTransportOptions,
 ): CurrentMcpTransport {
@@ -74,6 +88,7 @@ export function createStatelessHttpTransport(
     for (const reader of readers) cancelReader(reader, error);
     readers.clear();
     clientRequestIds.clear();
+    requestIds.clear();
     queue.length = 0;
     queuedBytes = 0;
     clientRequests.clear();
@@ -118,7 +133,14 @@ export function createStatelessHttpTransport(
     throw error;
   };
 
-  const deliver = (frame: Uint8Array) => {
+  let negotiated: string = protocolVersion;
+  let sessionId: string | undefined;
+  let initialization: { readonly id: RpcId; readonly body: string } | undefined;
+  let renewing: Promise<void> | undefined;
+  let listening = false;
+  const requestIds = new Map<string, RpcId>();
+
+  const deliver = (frame: Uint8Array, notice = false) => {
     assertCurrent();
     const now = performance.now();
     if (now - windowStart >= RECEIVE_WINDOW_MS) {
@@ -126,13 +148,22 @@ export function createStatelessHttpTransport(
       receivedFrames = 0;
       receivedBytes = 0;
     }
+    // Notices count only against bytes, and are dropped rather than fatal when nobody keeps up.
+    // They get half the queue at most, so a flood leaves room for the reply behind it.
     if (
-      receivedFrames + 1 > limits.maxReceivedFrames ||
+      notice &&
+      !receivers.length &&
+      (queue.length >= limits.maxQueuedFrames / 2 ||
+        queuedBytes + frame.byteLength > limits.maxQueuedBytes / 2)
+    )
+      return;
+    if (
+      (!notice && receivedFrames + 1 > limits.maxReceivedFrames) ||
       receivedBytes + frame.byteLength > limits.maxReceivedBytes
     ) {
       stopWith(new RangeError("MCP HTTP transport exceeded its received-frame budget"));
     }
-    receivedFrames++;
+    if (!notice) receivedFrames++;
     receivedBytes += frame.byteLength;
     const receiver = receivers.shift();
     if (receiver) {
@@ -167,6 +198,11 @@ export function createStatelessHttpTransport(
         stopWith(new TypeError("MCP HTTP response ID was unsolicited, duplicate, or mismatched"));
       }
       clientResponses.add(key);
+      if (initialization && key === rpcIdKey(initialization.id) && "result" in message) {
+        // The server may answer with an older revision; later requests speak that one.
+        const offered = objectValue(message.result)?.["protocolVersion"];
+        if (!modern && isMcpProtocolVersion(offered)) negotiated = offered;
+      }
     } else if (message.kind === "request") {
       if (modern) {
         stopWith(new TypeError("Modern MCP HTTP does not accept independent server requests"));
@@ -181,7 +217,7 @@ export function createStatelessHttpTransport(
     } else if (message.kind !== "notification") {
       stopWith(new TypeError("MCP HTTP server sent an unmatched JSON-RPC error"));
     }
-    deliver(frame);
+    deliver(frame, isMcpNotice(message));
   };
 
   const readBoundedBody = async (body: ReadableStream<Uint8Array> | null): Promise<Uint8Array> => {
@@ -196,11 +232,14 @@ export function createStatelessHttpTransport(
         if (next.done) break;
         assertCurrent();
         if (total + next.value.byteLength > limits.maxResponseBytes) {
-          stopWith(new RangeError("MCP HTTP response exceeded its raw byte limit"));
+          throw new McpResultTooLargeError("MCP HTTP response exceeded its raw byte limit");
         }
         total += next.value.byteLength;
         chunks.push(next.value.slice());
       }
+    } catch (error) {
+      cancelReader(reader, asError(error));
+      throw error;
     } finally {
       readers.delete(reader);
       try {
@@ -216,6 +255,13 @@ export function createStatelessHttpTransport(
       offset += chunk.byteLength;
     }
     return bytes;
+  };
+
+  const reopenListener = () => {
+    // A failed reopen is left for the next request, which finds out about the session.
+    setTimeout(() => {
+      if (!stopped) void openListener().catch(() => undefined);
+    }, LISTENER_RETRY_MS).unref();
   };
 
   const consumeSse = async (
@@ -251,7 +297,7 @@ export function createStatelessHttpTransport(
       },
       onError(error) {
         if (error.type === "max-buffer-size-exceeded") {
-          parserError = new RangeError("MCP HTTP SSE event exceeded its parser limit");
+          parserError = new McpResultTooLargeError("MCP HTTP SSE event exceeded its parser limit");
         }
       },
     });
@@ -275,11 +321,11 @@ export function createStatelessHttpTransport(
           lineBytes += byteLength;
           eventBytes += byteLength;
           if (lineBytes > limits.maxSseLineBytes || eventBytes > limits.maxSseEventBytes) {
-            throw new RangeError("MCP HTTP SSE line or event exceeded its byte limit");
+            throw new McpResultTooLargeError("MCP HTTP SSE line or event exceeded its byte limit");
           }
         }
         if (eventBytes > limits.maxSseEventBytes) {
-          throw new RangeError("MCP HTTP SSE event exceeded its byte limit");
+          throw new McpResultTooLargeError("MCP HTTP SSE event exceeded its byte limit");
         }
         lastTextCharacter = character;
       }
@@ -304,6 +350,8 @@ export function createStatelessHttpTransport(
             throw new TypeError("MCP HTTP SSE ended with an unfinished line");
           }
           if (ownerRequest === "") {
+            // A server with sessions may close this stream at will: open another.
+            if (sessionId !== undefined) return reopenListener();
             throw new Error("MCP HTTP notification stream ended unexpectedly");
           }
           if (!clientResponses.has(ownerRequest)) {
@@ -320,7 +368,7 @@ export function createStatelessHttpTransport(
           rawBytes = 0;
         }
         if (rawBytes + next.value.byteLength > limits.maxResponseBytes) {
-          stopWith(new RangeError("MCP HTTP response exceeded its raw byte limit"));
+          throw new McpResultTooLargeError("MCP HTTP response exceeded its raw byte limit");
         }
         rawBytes += next.value.byteLength;
         feed(decoder.decode(next.value, { stream: true }));
@@ -332,7 +380,11 @@ export function createStatelessHttpTransport(
         }
       }
     } catch (error) {
-      stopWith(asError(error));
+      if (ownerRequest === "" && sessionId !== undefined && !stopped) return reopenListener();
+      if (ownerRequest === "" || !(error instanceof McpResultTooLargeError))
+        stopWith(asError(error));
+      cancelReader(reader, asError(error));
+      refuseResult(ownerRequest, asError(error));
     } finally {
       readers.delete(reader);
       if (ownerRequest !== "" && activePosts > 0) activePosts--;
@@ -344,7 +396,16 @@ export function createStatelessHttpTransport(
     }
   };
 
-  const validateResponse = (response: Response) => {
+  /** Answers one request with an error in place of a result that was too large to take. */
+  const refuseResult = (ownerRequest: string, error: Error) => {
+    const id = requestIds.get(ownerRequest);
+    if (id === undefined || clientResponses.has(ownerRequest)) stopWith(error);
+    else deliver(errorReplyFrame(id, `${error.message}; the result was discarded`));
+    clientRequests.delete(ownerRequest);
+    clientResponses.delete(ownerRequest);
+  };
+
+  const validateResponse = (response: Response, initializing: boolean) => {
     if (
       response.redirected ||
       response.type === "opaqueredirect" ||
@@ -352,11 +413,15 @@ export function createStatelessHttpTransport(
     ) {
       throw new TypeError("MCP HTTP redirects are not supported");
     }
-    if (response.headers.has("mcp-session-id")) {
-      throw new TypeError("MCP HTTP server issued an unsupported session ID");
+    // The session ID is a secret: it is never put into an error or a log line.
+    const issued = response.headers.get("mcp-session-id");
+    if (issued !== null && issued !== sessionId) {
+      if (modern || !initializing || !/^[\x21-\x7e]{1,1024}$/u.test(issued))
+        throw new TypeError("MCP HTTP server issued an unsupported session ID");
+      sessionId = issued;
     }
     const peerVersion = response.headers.get("mcp-protocol-version");
-    if (peerVersion !== null && peerVersion !== protocolVersion) {
+    if (!initializing && peerVersion !== null && peerVersion !== negotiated) {
       throw new TypeError("MCP HTTP server returned a different protocol version");
     }
   };
@@ -364,6 +429,81 @@ export function createStatelessHttpTransport(
   const fenceResponse = (response: Response): Response => {
     if (stopped) void response.body?.cancel(stopped).catch(() => undefined);
     return response;
+  };
+
+  const post = async (body: string, headers: Record<string, string>): Promise<Response> => {
+    const response = await raceStopped(
+      fetch(endpoint, {
+        method: "POST",
+        headers,
+        body,
+        credentials: "omit",
+        redirect: "error",
+        signal: requestController.signal,
+      })
+        .catch((error: unknown) => {
+          throw httpRequestError(error);
+        })
+        .then(fenceResponse),
+    );
+    if (response === undefined) {
+      throw new TypeError("MCP HTTP request did not return a response");
+    }
+    if (response.status === 401 || response.status === 403)
+      throw new McpHttpConnectionError(response.status);
+    return response;
+  };
+
+  const sessionHeaders = (): Record<string, string> => ({
+    "mcp-protocol-version": negotiated,
+    ...(sessionId === undefined ? {} : { "mcp-session-id": sessionId }),
+  });
+
+  /** A forgotten session is initialised again with the same request the client first sent. */
+  const renewSession = (): Promise<void> => {
+    renewing ??= (async () => {
+      const first = initialization;
+      if (!first) throw new Error("MCP HTTP server forgot a session that was never initialised");
+      sessionId = undefined;
+      const headers = {
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+        ...authHeaders,
+      };
+      const response = await post(first.body, {
+        ...headers,
+        "mcp-protocol-version": protocolVersion,
+      });
+      if (!response.ok) throw new TypeError("MCP HTTP server refused a new session");
+      validateResponse(response, true);
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(
+        await readBoundedBody(response.body),
+      );
+      let reply: RpcEnvelope | undefined;
+      const inspect = (data: string) => {
+        const { message } = normalizeRpc(data, authentication);
+        if (message.kind === "response") reply = message;
+      };
+      if (response.headers.get("content-type")?.startsWith("text/event-stream")) {
+        createParser({ onEvent: (event) => event.data && inspect(event.data) }).feed(text);
+      } else inspect(text);
+      if (
+        !reply ||
+        !("result" in reply) ||
+        objectValue(reply.result)?.["protocolVersion"] !== negotiated
+      )
+        throw new TypeError("MCP HTTP server did not restart the session");
+      const ready = await post(
+        new TextDecoder().decode(encodeRpcNotification("notifications/initialized")),
+        { ...headers, ...sessionHeaders() },
+      );
+      if (ready.status !== 202) throw new TypeError("MCP HTTP server refused a new session");
+      await readBoundedBody(ready.body);
+      if (listening) await openListener();
+    })().finally(() => {
+      renewing = undefined;
+    });
+    return renewing;
   };
 
   const send = async (frame: Uint8Array): Promise<void> => {
@@ -380,7 +520,7 @@ export function createStatelessHttpTransport(
     const headers: Record<string, string> = {
       accept: "application/json, text/event-stream",
       "content-type": "application/json",
-      "mcp-protocol-version": protocolVersion,
+      ...sessionHeaders(),
       ...authHeaders,
     };
     if (modern) {
@@ -426,6 +566,8 @@ export function createStatelessHttpTransport(
       }
       clientRequestIds.add(requestKey);
       clientRequests.add(requestKey);
+      requestIds.set(requestKey, message.id);
+      if (message.method === "initialize") initialization = { id: message.id, body };
     } else if (message.kind === "response") {
       serverResponseKey = rpcIdKey(message.id);
       if (!serverRequests.has(serverResponseKey)) {
@@ -453,27 +595,31 @@ export function createStatelessHttpTransport(
         if (authorized !== true)
           throw new McpSubmissionDeniedError("MCP submission authority is no longer current");
       }
-      response = await raceStopped(
-        fetch(endpoint, {
-          method: "POST",
-          headers,
-          body,
-          credentials: "omit",
-          redirect: "error",
-          signal: requestController.signal,
-        })
-          .catch((error: unknown) => {
-            throw httpRequestError(error);
-          })
-          .then(fenceResponse),
-      );
+      response = await post(body, headers);
       assertCurrent();
-      if (response === undefined) {
-        throw new TypeError("MCP HTTP request did not return a response");
+      const forgotten = response.status === 404 && headers["mcp-session-id"] !== undefined;
+      if (forgotten) {
+        void response.body?.cancel().catch(() => undefined);
+        await renewSession();
+        if (message.kind !== "request") return;
+        // The server may have restarted with other tools: have them listed again.
+        if (!message.method.endsWith("/list"))
+          deliver(encodeRpcNotification(MCP_SESSION_RESTARTED));
+        // A call is not repeated: what it names may not be what the user approved.
+        if (message.method === "tools/call") {
+          if (requestKey !== undefined) clientRequests.delete(requestKey);
+          deliver(
+            errorReplyFrame(
+              message.id,
+              "The MCP session expired and was restarted. The call was not run; try it again.",
+            ),
+          );
+          return;
+        }
+        response = await post(body, { ...headers, ...sessionHeaders() });
+        assertCurrent();
       }
-      if (response.status === 401 || response.status === 403)
-        throw new McpHttpConnectionError(response.status);
-      validateResponse(response);
+      validateResponse(response, message.kind === "request" && message.method === "initialize");
 
       if (message.kind !== "request") {
         if (response.status !== 202) {
@@ -542,6 +688,15 @@ export function createStatelessHttpTransport(
       if (response?.body && !response.body.locked) {
         void response.body.cancel(asError(error)).catch(() => undefined);
       }
+      if (
+        !stopped &&
+        requestKey !== undefined &&
+        response?.ok &&
+        error instanceof McpResultTooLargeError
+      ) {
+        refuseResult(requestKey, error);
+        return;
+      }
       if (!stopped) terminate(asError(error));
       throw stopped ?? asError(error);
     } finally {
@@ -550,35 +705,32 @@ export function createStatelessHttpTransport(
     }
   };
 
+  const openListener = async (): Promise<void> => {
+    assertCurrent();
+    const response = await raceStopped(
+      fetch(endpoint, {
+        method: "GET",
+        headers: { accept: "text/event-stream", ...sessionHeaders(), ...authHeaders },
+        credentials: "omit",
+        redirect: "error",
+        signal: requestController.signal,
+      }).then(fenceResponse),
+    );
+    assertCurrent();
+    validateResponse(response, false);
+    if (response.status !== 200 || mediaType(response) !== "text/event-stream" || !response.body) {
+      await response.body?.cancel();
+      throw new Error("MCP server advertised updates but its notification stream is unavailable");
+    }
+    void consumeSse(response.body, "", true).catch((error: unknown) => terminate(asError(error)));
+  };
+
   return {
     send,
     async listen() {
       if (modern) throw new TypeError("Modern MCP uses subscriptions/listen");
-      assertCurrent();
-      const response = await raceStopped(
-        fetch(endpoint, {
-          method: "GET",
-          headers: {
-            accept: "text/event-stream",
-            "mcp-protocol-version": protocolVersion,
-            ...authHeaders,
-          },
-          credentials: "omit",
-          redirect: "error",
-          signal: requestController.signal,
-        }).then(fenceResponse),
-      );
-      assertCurrent();
-      validateResponse(response);
-      if (
-        response.status !== 200 ||
-        mediaType(response) !== "text/event-stream" ||
-        !response.body
-      ) {
-        await response.body?.cancel();
-        throw new Error("MCP server advertised updates but its notification stream is unavailable");
-      }
-      void consumeSse(response.body, "", true).catch((error: unknown) => terminate(asError(error)));
+      listening = true;
+      await openListener();
     },
     receive() {
       assertCurrent();
@@ -599,7 +751,22 @@ export function createStatelessHttpTransport(
       });
     },
     close() {
+      // The owner aborts its signal before closing, so a stopped transport still ends its session.
+      const ending =
+        sessionId === undefined || !isCurrentAuthority() ? undefined : sessionHeaders();
+      sessionId = undefined;
       terminate(new Error("MCP HTTP transport closed"));
+      // Best effort: the server drops the session by itself if this never arrives.
+      if (ending)
+        void fetch(endpoint, {
+          method: "DELETE",
+          headers: { ...ending, ...authHeaders },
+          credentials: "omit",
+          redirect: "error",
+          signal: AbortSignal.timeout(2_000),
+        })
+          .then((response) => response.body?.cancel())
+          .catch(() => undefined);
     },
   };
 }
