@@ -47,7 +47,7 @@
     {
       "kind": "tool",
       "contributionId": "k8s.contexts",
-      "description": "List the kubeconfig's contexts with their cluster and default namespace, mark the current one and those the settings protect (protected contexts refuse changes unless a call says allowProtected).",
+      "description": "List the kubeconfig's contexts with their cluster and default namespace, mark the current one and those the settings protect (a change on a protected context asks the user to confirm it).",
       "handler": {
         "id": "k8s.contexts",
         "inputContract": "json-v1",
@@ -736,7 +736,7 @@
     {
       "kind": "tool",
       "contributionId": "k8s.rollout",
-      "description": "Restart, check or undo a rollout of a deployment, statefulset or daemonset. status waits up to the rolloutSeconds setting and changes nothing; restart and undo change the cluster and ask the user every time. A protected context refuses restart and undo unless allowProtected is true.",
+      "description": "Restart, check or undo a rollout of a deployment, statefulset or daemonset. status waits up to the rolloutSeconds setting and changes nothing; restart and undo change the cluster and ask the user every time. On a protected context the user is also asked to confirm restart and undo.",
       "handler": {
         "id": "k8s.rollout",
         "inputContract": "json-v1",
@@ -782,10 +782,6 @@
             "maxLength": 63,
             "minLength": 1,
             "description": "Namespace (default: the settings' pinned namespace, else the context's default)"
-          },
-          "allowProtected": {
-            "type": "boolean",
-            "description": "Set true only when the user explicitly wants this change on a protected context (one matching protectedContexts); otherwise the call is refused"
           }
         },
         "required": ["action", "name"],
@@ -866,7 +862,7 @@
     {
       "kind": "tool",
       "contributionId": "k8s.scale",
-      "description": "Set the replica count of a deployment, statefulset or replicaset. Asks the user every time; refused above the maxReplicas setting, and on a protected context unless allowProtected is true.",
+      "description": "Set the replica count of a deployment, statefulset or replicaset. Asks the user every time; refused above the maxReplicas setting; on a protected context the user is also asked to confirm.",
       "handler": {
         "id": "k8s.scale",
         "inputContract": "json-v1",
@@ -906,10 +902,6 @@
             "maxLength": 63,
             "minLength": 1,
             "description": "Namespace (default: the settings' pinned namespace, else the context's default)"
-          },
-          "allowProtected": {
-            "type": "boolean",
-            "description": "Set true only when the user explicitly wants this change on a protected context (one matching protectedContexts); otherwise the call is refused"
           }
         },
         "required": ["name", "replicas"],
@@ -990,7 +982,7 @@
     {
       "kind": "tool",
       "contributionId": "k8s.delete_pod",
-      "description": "Delete one pod; its controller starts a replacement (a bare pod is gone for good). Asks the user every time; refused on a protected context unless allowProtected is true.",
+      "description": "Delete one pod; its controller starts a replacement (a bare pod is gone for good). Asks the user every time; on a protected context the user is also asked to confirm.",
       "handler": {
         "id": "k8s.delete_pod",
         "inputContract": "json-v1",
@@ -1018,10 +1010,6 @@
             "maxLength": 63,
             "minLength": 1,
             "description": "Namespace (default: the settings' pinned namespace, else the context's default)"
-          },
-          "allowProtected": {
-            "type": "boolean",
-            "description": "Set true only when the user explicitly wants this change on a protected context (one matching protectedContexts); otherwise the call is refused"
           }
         },
         "required": ["name"],
@@ -1210,7 +1198,7 @@
     {
       "kind": "tool",
       "contributionId": "k8s.apply",
-      "description": "Apply a workspace manifest after k8s.diff showed its changes: pass the digest k8s.diff returned (it ties the apply to the exact file and target that were reviewed; a changed file is refused). Asks the user every time; refused on a protected context unless allowProtected is true.",
+      "description": "Apply a workspace manifest after k8s.diff showed its changes: pass the digest k8s.diff returned (only those are taken; it ties the apply to the exact file and target that were reviewed; a changed file is refused). Asks the user every time; on a protected context the user is also asked to confirm.",
       "handler": {
         "id": "k8s.apply",
         "inputContract": "json-v1",
@@ -1245,10 +1233,6 @@
             "maxLength": 63,
             "minLength": 1,
             "description": "Namespace (default: the settings' pinned namespace, else the context's default)"
-          },
-          "allowProtected": {
-            "type": "boolean",
-            "description": "Set true only when the user explicitly wants this change on a protected context (one matching protectedContexts); otherwise the call is refused"
           }
         },
         "required": ["path", "digest"],
@@ -1348,7 +1332,7 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["presentation.publish"],
+  "requestedCapabilities": ["presentation.publish", "dialog.ask"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

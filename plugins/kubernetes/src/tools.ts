@@ -22,6 +22,10 @@ export interface Call {
   readonly workspace: string;
   readonly signal: AbortSignal | undefined;
   readonly now: () => number;
+  /** Asks the user a yes/no question; false when it cannot be asked. */
+  readonly confirm: (title: string, message: string) => Promise<boolean>;
+  /** Digests k8s.diff returned since the plugin started; k8s.apply takes no other. */
+  readonly diffed: Set<string>;
 }
 
 export const TARGET_KEYS = ["context", "namespace"];

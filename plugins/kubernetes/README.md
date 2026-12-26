@@ -25,7 +25,7 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 | `k8s.scale`         | Replicas of a deployment, statefulset or replicaset, up to the `maxReplicas` setting.                                                                                                                                                                                                     |
 | `k8s.delete_pod`    | Deletes one pod; its controller starts a replacement.                                                                                                                                                                                                                                     |
 | `k8s.diff`          | What applying a workspace manifest (`.yaml`, `.yml`, `.json`) would change, computed by the cluster with a server-side dry run (`kubectl diff`); nothing is changed. Returns the diff and a **digest**.                                                                                   |
-| `k8s.apply`         | Applies that manifest. It needs the digest `k8s.diff` returned, which names the exact file contents, context and namespace that were reviewed: a manifest edited since, or a different target, is refused and nothing is applied.                                                         |
+| `k8s.apply`         | Applies that manifest. It takes only a digest `k8s.diff` returned since the plugin started, which names the exact file contents, context and namespace that were reviewed: a manifest edited since, or a different target, is refused and nothing is applied.                             |
 | `/k8s`              | A panel: the context and namespace as badges (danger tone on a protected context), choices for context, namespace and resource kind, the resources as a table, a describe box (`kind/name`) and a manifest diff box. Read-only. `/k8s <kind>` and `/k8s diff <path>` jump straight there. |
 | status line segment | The context kubectl would use now (`k8s dev`), in the danger tone when it is protected. Refreshed whenever a message is committed.                                                                                                                                                        |
 
@@ -33,9 +33,9 @@ Reads (`k8s.contexts`, `k8s.namespaces`, `k8s.get`, `k8s.describe`, `k8s.logs`, 
 
 ## Protected contexts
 
-A context whose name matches `protectedContexts` (a case-insensitive regular expression, default `prod`) is protected. A mutation there is refused **before kubectl is asked to change anything** unless the call itself sets `allowProtected: true`, which the model should do only when you explicitly asked for that change. The check uses the context the call will actually run in: every kubectl call gets `--context=<that context>`, so switching kubectl's current context elsewhere cannot redirect a call that was checked.
+A context whose name matches `protectedContexts` (a case-insensitive regular expression, default `prod`, `prd`, `production` or `live` as a word) is protected. A mutation there is refused **before kubectl is asked to change anything** unless you confirm it in a separate question that names the target; no argument of the call can skip it, and a session that cannot show the question refuses the change. The check uses the context the call will actually run in: every kubectl call gets `--context=<that context>`, so switching kubectl's current context elsewhere cannot redirect a call that was checked.
 
-`protectedMutations` sets the policy: `call` (default, the rule above), `never` (refused even with `allowProtected`) or `allow` (no guard).
+`protectedMutations` sets the policy: `call` (default, the rule above), `never` (always refused, without asking) or `allow` (no guard).
 
 ## Pinning
 

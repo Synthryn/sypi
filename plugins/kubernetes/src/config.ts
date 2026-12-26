@@ -13,7 +13,7 @@ export interface Configuration {
   readonly namespace: string;
   /** A regular expression (case-insensitive) a context name matches to be protected. Empty: none is. */
   readonly protectedContexts: string;
-  /** `call`: a mutation on a protected context needs `allowProtected: true`; `never`: refused; `allow`: no guard. */
+  /** `call`: a mutation on a protected context asks the user to confirm; `never`: refused; `allow`: no guard. */
   readonly protectedMutations: MutationPolicy;
   /** Seconds a kubectl call may run before it is stopped. */
   readonly timeoutSeconds: number;
@@ -44,7 +44,7 @@ export const DEFAULTS: Configuration = {
   kubeconfig: "",
   context: "",
   namespace: "",
-  protectedContexts: "prod",
+  protectedContexts: "(^|[^a-z])(prod|prd|production|live)([^a-z]|$)",
   protectedMutations: "call",
   timeoutSeconds: 30,
   rolloutSeconds: 60,
