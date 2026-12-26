@@ -8,6 +8,7 @@ import {
 } from "./types.ts";
 import { conflict, findSubmission, nextSequence, transaction } from "./events.ts";
 import { storedEnqueue } from "./validators.ts";
+import { CREDENTIAL_ECHO_EFFECT } from "../conversation.ts";
 
 export function readQueue(
   database: Database,
@@ -108,11 +109,35 @@ export function suspendQueuedAdmissions(database: Database): void {
   });
 }
 
+/** Ended turns whose submission was never closed, except those fenced for an echoed credential. */
+const UNCLOSED_TURNS = `WHERE completed = 0
+      AND admission_sequence IN (SELECT admission_sequence FROM journal_queue_v3
+        WHERE state IN ('failed', 'cancelled', 'completed'))
+      AND NOT EXISTS (SELECT 1 FROM journal_queue_v3 AS q JOIN journal_effects AS e
+        ON e.runtime_id = conversation_submissions_v1.runtime_id AND e.history_id = conversation_submissions_v1.history_id
+          AND e.session_id = conversation_submissions_v1.session_id AND e.client_id = conversation_submissions_v1.client_id
+          AND e.submission_id = conversation_submissions_v1.submission_id
+        WHERE q.admission_sequence = conversation_submissions_v1.admission_sequence AND q.state = 'failed'
+          AND (e.effect_id = '${CREDENTIAL_ECHO_EFFECT}'
+            OR e.result_sequence IS NULL AND substr(e.effect_id, 1, 7) = '__sypi_'))`;
+
+/** Whether `closeInterruptedTurns` would rewrite anything. */
+export function hasInterruptedTurns(database: Database): boolean {
+  return (
+    database.prepare("SELECT 1 FROM journal_queue_v3 WHERE state = 'running' LIMIT 1").get() !==
+      undefined ||
+    database
+      .prepare(`SELECT 1 FROM conversation_submissions_v1 ${UNCLOSED_TURNS} LIMIT 1`)
+      .get() !== undefined
+  );
+}
+
 /**
  * Turns a dead process left `running`, and turns that ended without closing their submission. Only the
  * lock-holding runtime opens this journal, so at open nothing can still be running. Effects without a
  * recorded result keep their unknown outcome; nothing is replayed. A failed turn with an unanswered model
- * request (`__sypi_`) stays fenced: that is what a response that echoed the credential leaves behind.
+ * request (`__sypi_`) stays fenced: that is what a response that echoed the credential leaves behind. A
+ * tool result that echoed it leaves `CREDENTIAL_ECHO_EFFECT`.
  */
 export function closeInterruptedTurns(database: Database): number {
   return transaction(database, () => {
@@ -140,15 +165,7 @@ export function closeInterruptedTurns(database: Database): number {
       if (!receipt) throw new Error("running admission disappeared during recovery");
       advanceQueue(database, receipt, "cancelled");
     }
-    database.exec(`UPDATE conversation_submissions_v1 SET completed = 1 WHERE completed = 0
-      AND admission_sequence IN (SELECT admission_sequence FROM journal_queue_v3
-        WHERE state IN ('failed', 'cancelled', 'completed'))
-      AND NOT EXISTS (SELECT 1 FROM journal_queue_v3 AS q JOIN journal_effects AS e
-        ON e.runtime_id = conversation_submissions_v1.runtime_id AND e.history_id = conversation_submissions_v1.history_id
-          AND e.session_id = conversation_submissions_v1.session_id AND e.client_id = conversation_submissions_v1.client_id
-          AND e.submission_id = conversation_submissions_v1.submission_id
-        WHERE q.admission_sequence = conversation_submissions_v1.admission_sequence AND q.state = 'failed'
-          AND e.result_sequence IS NULL AND substr(e.effect_id, 1, 7) = '__sypi_')`);
+    database.exec(`UPDATE conversation_submissions_v1 SET completed = 1 ${UNCLOSED_TURNS}`);
     return rows.length;
   });
 }

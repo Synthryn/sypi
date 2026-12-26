@@ -191,7 +191,11 @@ export function installQueue(ctx: RuntimeContext): void {
           ...childProgress(ctx, snapshot),
         };
       }),
-      rows: receipts.map(queueRow),
+      rows: receipts.map((receipt) => {
+        const entry = ctx.queue.get(JSON.stringify(receipt.scope));
+        const held = receipt.state === "queued" && entry !== undefined && heldByPause(entry);
+        return held ? { ...queueRow(receipt), held } : queueRow(receipt);
+      }),
     };
   }
   /** Prompts that show a call's arguments go only to windows that control the session. */
@@ -313,16 +317,17 @@ export function installQueue(ctx: RuntimeContext): void {
     }
     return issueClientSelectionToken(trustedSelection(current, connectionId));
   }
+  /** Whether a pause of its session keeps this queued message from starting. */
+  function heldByPause(entry: { receipt: JournalQueueReceipt; resumeAfterStop?: boolean }) {
+    const pause = ctx.queuePauses.get(pauseKey(entry.receipt.scope.identity));
+    return pause !== undefined && !(pause.reason === "stopped" && entry.resumeAfterStop === true);
+  }
   function promoteQueue(): void {
     let attempted: { readonly receipt: JournalQueueReceipt } | undefined;
     void serializeQueue(async () => {
       if (ctx.closing || ctx.queueBusy || ctx.activeTurns.size >= MAX_ACTIVE_SESSIONS) return;
       const head = [...ctx.queue.values()]
-        .filter((entry) => {
-          if (entry.receipt.state !== "queued") return false;
-          const pause = ctx.queuePauses.get(pauseKey(entry.receipt.scope.identity));
-          return !pause || (pause.reason === "stopped" && entry.resumeAfterStop);
-        })
+        .filter((entry) => entry.receipt.state === "queued" && !heldByPause(entry))
         .toSorted((a, b) =>
           BigInt(a.receipt.admissionSequence) < BigInt(b.receipt.admissionSequence) ? -1 : 1,
         )[0];

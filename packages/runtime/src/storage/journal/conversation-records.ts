@@ -2,6 +2,7 @@ import {
   decodeAssistantText,
   decodeToolCard,
   conversationSegmentLimit,
+  CREDENTIAL_ECHO_EFFECT,
   IMPORTED_BINDING,
   type ConversationSegment,
   type ConversationScope,
@@ -394,6 +395,14 @@ export function completeConversationSubmission(
            AND submission_id = ? AND outcome IS NULL AND effect_id IS NOT ? LIMIT 1`,
       )
       .get(...identityValues(scope), interruptedEffectId ?? null);
+    const echoed = database
+      .prepare(
+        `SELECT 1 AS present FROM journal_effects
+         WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND client_id = ?
+           AND submission_id = ? AND effect_id = ?`,
+      )
+      .get(...identityValues(scope), CREDENTIAL_ECHO_EFFECT);
+    if (echoed) conflict("conversation submission is fenced for an echoed credential");
     if (unresolvedEffect && !acceptUnknown)
       conflict("conversation submission has an effect with unknown outcome");
     const updated = database

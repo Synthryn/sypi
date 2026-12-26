@@ -219,6 +219,23 @@ export async function runPrint(
       else if (!stopped) void refuseMcp(consent, mcpRefusal(consent));
     },
   );
+  /** A held message never starts by itself: withdraw it, so that sending it again cannot run it twice. */
+  const stopHeld = session.queue.view.subscribe(() => {
+    const held = session.queue.view
+      .get()
+      .rows.find((row) => row.held === true && row.sessionId === prepared.sessionId);
+    if (held === undefined || stopped) return;
+    stopped = true;
+    const paused = "the session's queue is paused, so the message was not run";
+    void session.queue.remove(held.id).then((removed) =>
+      settle({
+        ok: false,
+        error: removed.ok
+          ? `${paused}; open the session in SyPi and use /continue-queue`
+          : `${paused} and is still queued: ${removed.reason}`,
+      }),
+    );
+  });
   await guard.begin();
   const sent = await control.send(prompt).catch((error: unknown) => {
     // A run stopped by a limit can end its own request with a failure.
@@ -239,6 +256,7 @@ export async function runPrint(
   guard.end();
   watch.stop();
   stopMcp();
+  stopHeld();
   if (thinking) out.stderr("\n");
   if (!options.json && text !== "" && !text.endsWith("\n")) out.stdout("\n");
   return finish(

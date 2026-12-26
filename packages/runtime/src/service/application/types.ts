@@ -227,6 +227,8 @@ export interface PrivateRuntimeSnapshot {
       readonly version: string;
       readonly profileId: string;
       readonly text: string;
+      /** Queued, and will not start until the person continues the session's queue. */
+      readonly held?: true;
     }[];
   };
   readonly frame: string;

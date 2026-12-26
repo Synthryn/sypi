@@ -11,6 +11,7 @@ import { withholdEnvEcho } from "../mcp/env-echo.ts";
 import { noteRefusal } from "../sessions/unattended-refusals.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
+import { CREDENTIAL_ECHO_EFFECT } from "../storage/conversation.ts";
 import type { ManagedFileToolResult } from "../tools/managed-files/types.ts";
 import { contextSettings } from "../profiles/context-settings.ts";
 import { callDeadlineMs } from "../sessions/command-policy.ts";
@@ -582,12 +583,16 @@ async function runBatchCalls(
               authorization === true &&
               binding.catalogue.entries?.includes(binding.entry) === true &&
               !signal?.aborted;
-            if (
-              !projectable ||
-              (selectedMcpCredentials.get(binding) ?? []).some((credential) =>
-                mcpValueReflectsCredential(invocation.value, credential),
-              )
-            ) {
+            const echoedCredential = (selectedMcpCredentials.get(binding) ?? []).some(
+              (credential) => mcpValueReflectsCredential(invocation.value, credential),
+            );
+            if (echoedCredential) {
+              await journal.recordIntent(scope, CREDENTIAL_ECHO_EFFECT, {
+                kind: "credential-echo",
+              });
+              await journal.recordResult(scope, CREDENTIAL_ECHO_EFFECT, "completed");
+            }
+            if (!projectable || echoedCredential) {
               return { status: "reconcile", toolResults: Object.freeze(toolResults) };
             }
           }

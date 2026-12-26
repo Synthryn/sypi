@@ -850,7 +850,10 @@ it("oversized planning refuses before materializing large record payloads", asyn
 it.each([
   { effect: "call-1", closed: true },
   { effect: "__sypi_chat_completions_file_loop_round_1", closed: false },
-])("a restart closes a failed turn with an unanswered effect %o", async ({ effect, closed }) => {
+  // A tool result that echoed the credential: the effect is settled, the turn is still fenced.
+  { effect: "__sypi_credential_echo__", settled: true, closed: false },
+  { effect: "call-1", settled: true, closed: true },
+])("a restart closes a failed turn unless it is fenced %o", async ({ effect, settled, closed }) => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-conversation-close-"));
   const path = join(root, "journal.sqlite");
   let journal: QueueJournal | undefined;
@@ -885,6 +888,7 @@ it.each([
     const first = await begin(journal, "first");
     // A provider round without a result is how a turn fenced for a credential echo is stored.
     await journal.recordIntent(first.scope, effect, { kind: "tool" });
+    if (settled) await journal.recordResult(first.scope, effect, "completed");
     await journal.transitionQueue({
       scope: first.scope,
       expectedVersion: first.running.version,

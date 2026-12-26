@@ -17,6 +17,8 @@ export interface QueueRow {
   readonly state: QueueRowState;
   readonly profile: string;
   readonly text: string;
+  /** This window sent it, and the runtime will not start it until the person continues the queue. */
+  readonly held?: true;
 }
 
 export interface QueueView {
@@ -168,6 +170,7 @@ export function createQueueSource(
           state: row.state as QueueRowState,
           profile: row.profileId,
           text: row.text,
+          ...(row.held === true && row.scope.clientId === self?.clientId ? { held: true } : {}),
         })),
       });
     },

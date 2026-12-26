@@ -109,6 +109,12 @@ export type ConversationSegment =
       readonly card?: ToolCard;
     };
 
+/**
+ * The settled effect a turn records when a tool result echoed the credential. A turn that holds it is
+ * never closed, neither live nor at the next start.
+ */
+export const CREDENTIAL_ECHO_EFFECT = "__sypi_credential_echo__";
+
 /** The most records one submission's segment read returns (the latest ones), bounding what a transcript carries. */
 export const conversationSegmentLimit = 512;
 

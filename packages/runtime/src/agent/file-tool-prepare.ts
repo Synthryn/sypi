@@ -1,3 +1,4 @@
+import { CREDENTIAL_ECHO_EFFECT } from "../storage/conversation.ts";
 import type { SelectedModelTool } from "../plugins/tools.ts";
 import {
   parseControlFrame,
@@ -382,6 +383,7 @@ export type FileToolBatchExecution =
   | { readonly status: "reconcile"; readonly toolResults: readonly FileTurnToolResult[] };
 
 const RESERVED_CALL_IDS = new Set([
+  CREDENTIAL_ECHO_EFFECT,
   "__sypi_file_turn_provider_initial__",
   "__sypi_file_turn_provider_continuation__",
 ]);

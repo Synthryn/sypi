@@ -30,7 +30,12 @@ describe("sypi --mode ndjson host tools", () => {
     expect(refusal["message"]).toContain("headless.hostTools is off");
     session.input.send({ type: "prompt", text: "hello" });
     await session.next({ type: "done" });
-    expect(runtime.bodies.join("")).not.toContain("lookup");
+    // The fake model calls the tool anyway, so its refused call is in the history; no request offers it.
+    expect(runtime.bodies.length).toBeGreaterThan(0);
+    for (const body of runtime.bodies) {
+      const { tools } = JSON.parse(body) as { tools?: unknown };
+      expect(JSON.stringify(tools ?? [])).not.toContain("lookup");
+    }
     session.input.end();
     await session.finished;
   });
