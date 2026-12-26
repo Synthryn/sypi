@@ -16,6 +16,7 @@ import type { IconId } from "../theme/tokens.ts";
 import { Icon, IconSlot } from "./icon.tsx";
 import { fieldInk } from "./text-box.tsx";
 import { useMetrics } from "./metrics.ts";
+import { ROW_FOCUS } from "./surfaces.tsx";
 import { graphemes } from "../text/graphemes.ts";
 import { gap, gapY, px, py } from "./space.ts";
 import { testIdKey } from "./test-id.ts";
@@ -120,7 +121,7 @@ export function ListRow({
         );
         // Centred: under NO_COLOR SyTUI wraps the content in "[ " and " ]", which must meet the words, not a card's padding row.
         const own = `${selected ? "bg-selected" : card ? "bg-raised" : ""} ${states} w-full items-center`;
-        return `${own} ${px(tight ? 1 : 2)} ${card ? `rounded-card ${py(1)}` : ""}`;
+        return `${own} ${px(tight ? 1 : 2)} ${card ? `rounded-card ${py(1)}` : ""} ${ROW_FOCUS}`;
       }}
     >
       {content}

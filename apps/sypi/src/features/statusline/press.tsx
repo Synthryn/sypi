@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import { Button as Pressable } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { useMetrics } from "../../ui/metrics.ts";
+import { ROW_FOCUS } from "../../ui/surfaces.tsx";
 import type { Placed } from "./layout.ts";
 
 /**
@@ -30,7 +31,7 @@ function PressSegment({
       onPress={() => void actions.run(action)}
       // A desktop segment drops the kit's column of padding: the separator alone spaces the bar.
       className={({ defaultClassName }) =>
-        `${metrics.touch ? defaultClassName : (defaultClassName ?? "").replace("px-2", "")} ${className}`
+        `${metrics.touch ? defaultClassName : (defaultClassName ?? "").replace("px-2", "")} ${className} ${ROW_FOCUS}`
       }
     >
       {children}

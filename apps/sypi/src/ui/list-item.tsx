@@ -5,7 +5,7 @@ import type { IconId } from "../theme/tokens.ts";
 import { Icon, IconSlot } from "./icon.tsx";
 import { useRevealSelf } from "./reveal-on-select.ts";
 import { gap, px, py } from "./space.ts";
-import { PRESSED } from "./surfaces.tsx";
+import { PRESSED, ROW_FOCUS } from "./surfaces.tsx";
 import { testIdKey } from "./test-id.ts";
 import { TONE_TEXT, type Tone } from "./tone.ts";
 
@@ -75,6 +75,13 @@ interface ListItemProps {
   readonly className?: string;
   readonly children?: ReactNode;
 }
+
+/** The focus states of the kit's button, without its sizes and fills. */
+const focusClasses = (classes: string): string =>
+  classes
+    .split(" ")
+    .filter((name) => name.startsWith("data-[focus"))
+    .join(" ");
 
 export function ListItem({
   icon,
@@ -168,7 +175,10 @@ export function ListItem({
       {...(resolvedTestId === undefined ? {} : { "data-testid": resolvedTestId })}
       data-selected={selected ? "true" : undefined}
       onPress={activate}
-      className={() => `${rowClasses} text-left`}
+      // The library's focus classes stay; its sizes and fills are this row's own.
+      className={({ defaultClassName = "" }) =>
+        `${focusClasses(defaultClassName)} ${rowClasses} ${ROW_FOCUS} text-left`
+      }
     >
       {inner}
     </Pressable>
