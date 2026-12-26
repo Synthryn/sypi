@@ -38,15 +38,16 @@ describe("known causes of exits", () => {
   });
 
   it("draws coloured command output", async () => {
-    const m = await mount([
-      {
-        id: "c1",
-        name: "command",
-        input: JSON.stringify({ executable: "/bin/ls", argv: [], cwd: "." }),
-        output: "\u001b[31mred\u001b[0m and \u001b[32mgreen\u001b[0m\n",
-        ok: true,
-      },
-    ]);
+    const output = {
+      command: "ls",
+      exitCode: 0,
+      stdout: "\u001b[31mred\u001b[0m and \u001b[32mgreen\u001b[0m\n",
+    };
+    const m = await mount(
+      [{ id: "c1", name: "ssh_exec", input: "{}", output: JSON.stringify(output), ok: true }],
+      { tools: { collapsedOther: false } },
+    );
     expect(m.view.frame()).toMatch(/red\s*and\s*green/u);
+    expect(m.view.frame()).not.toContain("x1b[31m");
   });
 });
