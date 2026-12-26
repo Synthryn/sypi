@@ -366,7 +366,7 @@ it.each([
   ["url.insteadOf", ["push", "origin", "main:other"]],
   ["remote.pushDefault", ["push"]],
   ["a path argument", ["push", "../origin.git", "main:other"]],
-  ["remote.pushDefault=.", ["push"]],
+  ["this repository", ["push", ".", "main:other"]],
 ])("runs no receiving hook on a push that goes local through %s", async (way, args) => {
   const lab = setup();
   const { dir, origin } = withRemote(lab);
@@ -380,7 +380,8 @@ it.each([
     lab.plain(dir, "remote", "set-url", "origin", "host.invalid:repo");
   }
   if (way === "remote.pushDefault") lab.plain(dir, "config", way, origin);
-  if (way === "remote.pushDefault=.") lab.plain(dir, "config", "remote.pushDefault", ".");
+  // Something new to send, or git runs no hook at all.
+  lab.plain(dir, "commit", "-q", "--allow-empty", "-m", "two");
   await lab.attempt(dir, args);
   expect(lab.ran()).toBe("");
 });
