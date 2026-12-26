@@ -12,7 +12,10 @@ import type {
   PluginHostMethod,
   PluginHostMethodMap,
   PluginHostRequest,
+  PluginHostScope,
 } from "../../protocol/src/plugin-host-contract.ts";
+import type { PublicNode } from "../../protocol/src/public-session-nodes.ts";
+import { viewPublisher } from "./define-view.ts";
 import { trackEffects, type HostRequest } from "./effects.ts";
 import { hostFrameId, hostSender } from "./send.ts";
 import { Pending } from "./pending.ts";
@@ -33,6 +36,13 @@ export interface PluginCall extends PluginContext {
   readonly input: PluginHostJson;
   /** Aborts when the host cancels the call or shuts the plugin down. */
   readonly signal: AbortSignal;
+  /** The session, run and profile the call was admitted for. */
+  readonly scope: PluginHostScope;
+  /**
+   * Draws a declared `view` for this call's session. Needs the `presentation.publish` permission.
+   * `fallback` is the text shown where the tree cannot be drawn.
+   */
+  readonly publish: (contributionId: string, root: PublicNode, fallback: string) => Promise<void>;
 }
 
 /** One observed event, for the `observer` declarations. */
@@ -69,6 +79,7 @@ const PROTOCOL = { major: 1, minor: 1 };
  */
 export function definePlugin(plugin: PluginDefinition): void {
   const observes = plugin.declarations.some((declaration) => declaration.kind === "observer");
+  const draws = plugin.declarations.some((declaration) => declaration.kind === "view");
   const hostFeatures: readonly PluginHostFeature[] = [
     "host.supervision.v1",
     "host.effects.v1",
@@ -78,13 +89,8 @@ export function definePlugin(plugin: PluginDefinition): void {
   ];
   const contributionFeatures: readonly ContributionFeature[] = [
     "contribution.registry.v1",
-    ...(observes
-      ? ([
-          "contribution.portable.v1",
-          "contribution.hooks.v1",
-          "contribution.observers.v1",
-        ] as const)
-      : []),
+    ...(observes || draws ? (["contribution.portable.v1"] as const) : []),
+    ...(observes ? (["contribution.hooks.v1", "contribution.observers.v1"] as const) : []),
   ];
   const running = new Map<string, AbortController>();
   const cancelled = new Set<string>();
@@ -130,7 +136,14 @@ export function definePlugin(plugin: PluginDefinition): void {
         protocols: [PROTOCOL],
         requiredFeatures: contributionFeatures,
         optionalFeatures: [],
-        requiredInteractions: observes ? ["text"] : [],
+        requiredInteractions: [
+          ...new Set([
+            ...(observes ? (["text"] as const) : []),
+            ...plugin.declarations.flatMap((declaration) =>
+              declaration.kind === "view" ? declaration.requiredInteractions : [],
+            ),
+          ]),
+        ],
         optionalInteractions: [],
         limits: { ...LIMITS, queueEvents: 32 },
       },
@@ -144,6 +157,10 @@ export function definePlugin(plugin: PluginDefinition): void {
       mutations: plugin.declarations.map((descriptor) => ({ kind: "add", descriptor })),
     });
     if (described.status !== "described") throw new Error(described.reason);
+    for (const [index, declaration] of plugin.declarations.entries()) {
+      const registration = described.results[index];
+      if (declaration.kind === "view" && registration) views.add(declaration, registration);
+    }
     const context = { instance: handshake.instance, request: tracker.request, diagnostic };
     await plugin.start?.(context);
     if (plugin.observe)
@@ -160,6 +177,7 @@ export function definePlugin(plugin: PluginDefinition): void {
       }
     return context;
   };
+  const views = viewPublisher(tracker.request);
   let registered: Promise<PluginContext>;
 
   const invoke = async (frame: Frame<"plugin.invoke">): Promise<void> => {
@@ -181,6 +199,16 @@ export function definePlugin(plugin: PluginDefinition): void {
         handlerId,
         input: params.input,
         signal: controller.signal,
+        scope: params.scope,
+        publish: (contributionId, root, fallback) =>
+          views.publish(
+            context.instance,
+            occurrenceId,
+            params.scope,
+            contributionId,
+            root,
+            fallback,
+          ),
       });
       send({
         jsonrpc: "2.0",
