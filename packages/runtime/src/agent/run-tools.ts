@@ -304,8 +304,19 @@ export function derivedIntent(call: IntentSubject): string {
 
 type ToolResultLike = { readonly status: string; readonly reason?: string };
 
+const MISFITS: Readonly<Record<string, string>> = {
+  exists: "A file is already there, so nothing was written.",
+  missing: "The file or its folder does not exist, so nothing was written.",
+};
+
+/** Why a file call did not fit what is on disk. It comes back as denied, yet nobody refused it. */
+export function fileMisfit(result: ToolResultLike): string | undefined {
+  return result.status === "denied" ? MISFITS[result.reason ?? ""] : undefined;
+}
+
 function outcomeOf(result: ToolResultLike): ToolOutcome {
   if (result.status === "completed" || result.status === "started") return "completed";
+  if (fileMisfit(result) !== undefined) return "failed";
   if (result.status === "denied") return result.reason === "stopped" ? "stopped" : "denied";
   return "failed";
 }
@@ -457,8 +468,10 @@ export class BatchActivity {
     const named = this.#runTools
       .refusedCalls(this.#scope.submissionId)
       .some((refused) => refused.callId === callId);
+    const misfit = fileMisfit(result);
     if (!named) {
-      if (outcome === "denied")
+      if (misfit !== undefined) this.refuse(callId, undefined, misfit, "Refused");
+      else if (outcome === "denied")
         this.refuse(callId, undefined, deniedMessage(result.reason), "Denied");
       else if (outcome === "stopped")
         this.refuse(callId, undefined, "You stopped the turn before this ran.", "Stopped");

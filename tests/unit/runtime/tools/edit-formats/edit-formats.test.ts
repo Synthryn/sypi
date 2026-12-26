@@ -227,3 +227,12 @@ describe("format choice", () => {
     for (const id of ["n1", "n2", "n3"]) clearRunEditFormat(id);
   });
 });
+
+describe("quoting a line in a refusal", () => {
+  it.each(["hashline", "patch"] as const)("never cuts a token in half (%s)", (format) => {
+    const token = `sk-${"A1b2C3d4".repeat(6)}`;
+    const reason = refused(format, SOURCE, `bogus ${"x".repeat(38)} ${token}`);
+    expect(reason).toContain("bogus");
+    expect(reason).not.toContain("sk-");
+  });
+});

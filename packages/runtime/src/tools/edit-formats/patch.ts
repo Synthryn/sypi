@@ -3,6 +3,7 @@ import {
   type EditOutcome,
   joinLines,
   payloadLines,
+  quoteLine,
   refuse,
   similarWindows,
   splitLines,
@@ -40,7 +41,7 @@ function parseHunks(payload: string): Hunk[] | string {
         raw.startsWith("index ")
       )
         continue;
-      return `expected a hunk header like "@@ -1,3 +1,4 @@", got: ${raw.slice(0, 60)}`;
+      return `expected a hunk header like "@@ -1,3 +1,4 @@", got: ${quoteLine(raw)}`;
     }
     if (raw.startsWith("\\")) continue;
     const mark = raw[0];
@@ -60,7 +61,7 @@ function parseHunks(payload: string): Hunk[] | string {
       open.before.push("");
       open.after.push("");
       open.ops.push(" ");
-    } else return `hunk line must start with ' ', '+' or '-': ${raw.slice(0, 60)}`;
+    } else return `hunk line must start with ' ', '+' or '-': ${quoteLine(raw)}`;
   }
   // A trailing newline in the payload leaves one phantom blank context line on the last hunk.
   const last = hunks.at(-1);
