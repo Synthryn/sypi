@@ -117,10 +117,8 @@ async function main(): Promise<void> {
     ...(fixture === undefined ? { stateDirectory: stateDirectoryFor(args) } : {}),
   });
   const catalog = themes.catalog;
-  const open = async (target: string): Promise<RuntimeSession> => {
-    const { requireTrust } = configStore.get().projectConfig;
-    await confirmFoldersTrusted(requireTrust, home, [target]); // a switch: refused, never asked
-    return connectRuntimeFor(
+  const open = (target: string): Promise<RuntimeSession> =>
+    connectRuntimeFor(
       args,
       target,
       client,
@@ -129,7 +127,6 @@ async function main(): Promise<void> {
       extensionOptions(configStore),
       (entry) => systemEntryText(configStore.get().session, entry),
     );
-  };
   // The screen is drawn at once on a stand-in session; the runtime's attach finishes behind it.
   // The connection (its code, the handshake, the first snapshot) starts once the first frame is
   // painted: its work would otherwise compete with drawing the screen.
@@ -147,6 +144,9 @@ async function main(): Promise<void> {
       initial: early.session,
       pending: ready,
       open,
+      // Refused, never asked.
+      admit: (to) =>
+        confirmFoldersTrusted(configStore.get().projectConfig.requireTrust, home, [to]),
       released: () => waitForRuntimeExit(stateDirectoryFor(args)),
     });
   } else {

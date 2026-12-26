@@ -100,7 +100,7 @@ the folder. `--print`, `--mode` and ACP runs cannot ask and stop with a message;
 folders from inside the terminal. Start `sypi` in the folder once to answer. `--add-dir` folders are
 asked about too; `/add-dir` during a session is your own act and does not ask. Each folder is
 trusted by its real path (symlinks resolved, subfolders ask again); the list is
-`trusted-folders.json` in the SyPi home, never in the folder.
+`trust/folders.json` in the SyPi home, never in the folder.
 
 ## Hot reload
 

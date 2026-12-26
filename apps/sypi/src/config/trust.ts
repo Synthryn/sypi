@@ -1,5 +1,5 @@
-import { realpathSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { UsageError } from "../cli/usage.ts";
 import {
   readPrivateJson,
@@ -37,7 +37,8 @@ export async function confirmFoldersTrusted(
   prompt: TrustPrompt = NOBODY,
 ): Promise<void> {
   if (!required) return;
-  const file = join(home, "trusted-folders.json");
+  // Its own private folder: the home itself may have been made by hand with wider permissions.
+  const file = join(home, "trust", "folders.json");
   for (const folder of folders) {
     const real = realpathSync(folder);
     const trusted = trustedFolders(file);
@@ -49,6 +50,7 @@ export async function confirmFoldersTrusted(
         `Do you trust the folder ${name}? Its files can steer the model and git can run programs it names. [y/N] `,
       );
       if (/^y(es)?$/iu.test(answer.trim())) {
+        mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
         writePrivateJsonAtomic(file, [...trusted, real], MAX_BYTES);
         continue;
       }

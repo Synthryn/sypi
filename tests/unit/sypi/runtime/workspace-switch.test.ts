@@ -156,6 +156,28 @@ describe("withWorkspaceSwitch", () => {
     expect(t.first.log.sent).toEqual(["still here"]);
   });
 
+  it("keeps the current runtime when the new directory is not admitted", async () => {
+    const first = fakeSession("/a", "sa");
+    const opened: string[] = [];
+    const switched = withWorkspaceSwitch({
+      initial: first.session,
+      open: (workspace) => {
+        opened.push(workspace);
+        return Promise.reject(new Error("cannot open"));
+      },
+      admit: () => Promise.reject(new Error("not trusted")),
+      released: () => Promise.resolve(),
+    });
+    expect(await switched.control.changeDirectory?.("/b")).toEqual({
+      ok: false,
+      reason: "not trusted",
+    });
+    expect(opened).toEqual([]);
+    expect(first.log.detached).toBe(false);
+    await switched.control.send("still here");
+    expect(first.log.sent).toEqual(["still here"]);
+  });
+
   it("reopens the previous directory when the new one cannot be opened", async () => {
     const t = setup("/bad");
     const result = await t.switched.control.changeDirectory?.("/bad");

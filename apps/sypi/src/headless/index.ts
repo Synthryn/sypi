@@ -6,6 +6,7 @@ import { headlessHostTools } from "../config/domains/headless.ts";
 import { sypiHome } from "../config/home.ts";
 import { configFrom } from "../config/schema.ts";
 import { confirmSettingsReadable } from "../cli/shared-io.ts";
+import { existingDirectories } from "../features/session-commands/directory.ts";
 import { confirmFoldersTrusted } from "../config/trust.ts";
 import { formatProblem, Settings } from "../config/settings.ts";
 import { beginEarlyLaunch } from "../runtime/attach.ts";
@@ -73,7 +74,7 @@ export async function openRuntime(
   const from = options.launchDirectory ?? workspace;
   await confirmFoldersTrusted(projectConfig.requireTrust, home, [
     workspace,
-    ...(options.addDirs ?? []).map((dir) => resolve(from, dir)),
+    ...existingDirectories(options.addDirs ?? [], from),
   ]);
   const hostToolsEnabled = settings.get(headlessHostTools);
   settings.close();

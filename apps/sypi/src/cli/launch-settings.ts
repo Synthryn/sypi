@@ -1,7 +1,7 @@
-import { resolve } from "node:path";
 import { configFrom } from "../config/schema.ts";
 import { confirmFoldersTrusted } from "../config/trust.ts";
 import { diagnostics } from "../diagnostics.ts";
+import { existingDirectories } from "../features/session-commands/directory.ts";
 import type { LaunchArguments } from "../runtime/launch-args.ts";
 import { openSettings } from "./overrides.ts";
 import { confirmSettingsReadable, processIo } from "./shared-io.ts";
@@ -18,7 +18,7 @@ export async function openLaunchSettings(
   await confirmSettingsReadable(settings);
   const config = configFrom(settings, home);
   // An untrusted folder is read by nothing: no git, no rule file, no plugin.
-  const folders = [workspace, ...args.addDirs.map((dir) => resolve(workspace, dir))];
+  const folders = [workspace, ...existingDirectories(args.addDirs, workspace)];
   await confirmFoldersTrusted(config.projectConfig.requireTrust, home, folders, processIo());
   return { settings, config };
 }

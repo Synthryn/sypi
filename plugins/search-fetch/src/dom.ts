@@ -81,53 +81,99 @@ function attributes(source: string): Record<string, string> {
   return attrs;
 }
 
-const TOKEN =
-  /<!--[\s\S]*?-->|<![^>]*>|<\?[^>]*>|<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/gu;
+const TAG_START = /<(?:[!?]|(\/?)([a-zA-Z][a-zA-Z0-9:-]*))/gu;
+/** Deeper elements stay siblings: the converter does work for every level around a text. */
+const MAX_DEPTH = 64;
+
+/**
+ * Where the tag holding each position ends (its `>` outside quotes), or -1. One pass from the end:
+ * searching forward from every `<` of an unfinished tag takes minutes on a hostile page.
+ */
+function tagEnds(html: string): Int32Array {
+  const ends = new Int32Array(html.length + 1).fill(-1);
+  const quotes = { '"': -1, "'": -1 };
+  for (let at = html.length - 1; at >= 0; at--) {
+    const char = html[at];
+    if (char === ">") ends[at] = at;
+    else if (char === '"' || char === "'") {
+      const closing = quotes[char];
+      ends[at] = closing < 0 ? -1 : (ends[closing + 1] ?? -1);
+      quotes[char] = at;
+    } else ends[at] = ends[at + 1] ?? -1;
+  }
+  return ends;
+}
+
+/** `indexOf` for positions that only grow: text already searched is not searched again. */
+function finder(html: string, wanted: string): (from: number) => number {
+  let found = -2;
+  return (from) => {
+    if (found !== -1 && found < from) found = html.indexOf(wanted, from);
+    return found;
+  };
+}
 
 export function parse(html: string): El {
   const root: El = { tag: "#root", attrs: {}, children: [], parent: undefined };
   let current = root;
+  let depth = 0;
   let last = 0;
+  const ends = tagEnds(html);
+  const commentEnd = finder(html, "-->");
+  const bracket = finder(html, ">");
+  /** Closes the nearest open element of these tags, unless a `boundary` element comes first. */
+  const close = (tags: readonly string[], boundary?: RegExp) => {
+    let up = 1;
+    for (let open: El | undefined = current; open && open !== root; open = open.parent, up++) {
+      if (tags.includes(open.tag)) {
+        current = open.parent ?? root;
+        depth -= up;
+        return;
+      }
+      if (boundary?.test(open.tag)) return;
+    }
+  };
   const text = (end: number) => {
     if (end > last) current.children.push(html.slice(last, end));
   };
-  TOKEN.lastIndex = 0;
-  for (let match = TOKEN.exec(html); match; match = TOKEN.exec(html)) {
-    text(match.index);
-    last = TOKEN.lastIndex;
+  TAG_START.lastIndex = 0;
+  for (let match = TAG_START.exec(html); match; match = TAG_START.exec(html)) {
+    const inside = TAG_START.lastIndex;
     const name = match[2]?.toLowerCase();
+    let end = name === undefined ? bracket(inside) : (ends[inside] ?? -1);
+    if (html.startsWith("<!--", match.index)) {
+      const comment = commentEnd(match.index + 4);
+      if (comment >= 0) end = comment + 2;
+    }
+    // Never finished: the `<` is text.
+    if (end < 0) continue;
+    text(match.index);
+    last = end + 1;
+    TAG_START.lastIndex = last;
     if (name === undefined) continue;
     if (match[1]) {
-      // Close the nearest open element with this name; a stray end tag is ignored.
-      for (let open: El | undefined = current; open && open !== root; open = open.parent)
-        if (open.tag === name) {
-          current = open.parent ?? root;
-          break;
-        }
+      // A stray end tag is ignored.
+      close([name]);
       continue;
     }
     const closes = Object.hasOwn(IMPLIED_CLOSE, name) ? IMPLIED_CLOSE[name] : undefined;
-    if (closes)
-      for (let open: El | undefined = current; open && open !== root; open = open.parent) {
-        if (closes.includes(open.tag)) {
-          current = open.parent ?? root;
-          break;
-        }
-        if (SCOPE.test(open.tag)) break;
-      }
-    const el: El = { tag: name, attrs: attributes(match[3] ?? ""), children: [], parent: current };
+    if (closes) close(closes, SCOPE);
+    const source = html.slice(inside, end);
+    const el: El = { tag: name, attrs: attributes(source), children: [], parent: current };
     current.children.push(el);
-    if (VOID.test(name) || (match[3] ?? "").endsWith("/")) continue;
+    if (VOID.test(name) || source.endsWith("/")) continue;
     if (RAW.test(name)) {
-      const close = new RegExp(`</${name}\\s*>`, "giu");
-      close.lastIndex = last;
-      const end = close.exec(html);
-      const body = html.slice(last, end ? end.index : html.length);
+      const closing = new RegExp(`</${name}\\s*>`, "giu");
+      closing.lastIndex = last;
+      const found = closing.exec(html);
+      const body = html.slice(last, found ? found.index : html.length);
       if (name === "title" || name === "textarea") el.children.push(body);
-      last = end ? end.index + end[0].length : html.length;
-      TOKEN.lastIndex = last;
+      last = found ? found.index + found[0].length : html.length;
+      TAG_START.lastIndex = last;
       continue;
     }
+    if (depth >= MAX_DEPTH) continue;
+    depth++;
     current = el;
   }
   // A page cut at the response cap may end inside a tag: that fragment is not text.
@@ -145,5 +191,14 @@ export function walk(el: El, visit: (el: El) => void): void {
       walk(child, visit);
     }
 }
-export const textOf = (el: El | string): string =>
-  typeof el === "string" ? decode(el) : el.children.map((child) => textOf(child)).join("");
+export function textOf(el: El | string): string {
+  if (typeof el === "string") return decode(el);
+  const parts: string[] = [];
+  const collect = (from: El): void => {
+    for (const child of from.children)
+      if (typeof child === "string") parts.push(decode(child));
+      else collect(child);
+  };
+  collect(el);
+  return parts.join("");
+}
