@@ -1,7 +1,9 @@
+import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
   constants,
+  fchmodSync,
   fstatSync,
   lstatSync,
   openSync,
@@ -17,6 +19,8 @@ import type { ReviewHunk } from "./model.ts";
 /** Most characters of either side of a change, and bytes of a file a revert will rewrite. */
 const MAX_SIDE = 12_000;
 const MAX_FILE = 1_000_000;
+/** What the runtime saves in place of a credential (`DEFAULT_MASK`, or a numbered placeholder). */
+const MASKED = /\[redacted(?::\d+)?\]/u;
 
 /** A revert worked out against the file as it is now; `digest` names that exact text. */
 export interface RevertPlan {
@@ -59,7 +63,10 @@ function readPlain(workspace: string, file: string): { path: string; text: strin
     const now = lstatSync(path, { throwIfNoEntry: false });
     if (used > opened.size || now?.dev !== opened.dev || now.ino !== opened.ino)
       throw new Error(`${file}: the file changed while it was read. Nothing was written.`);
-    return { path, text: buffer.toString("utf8", 0, used), mode: opened.mode & 0o777 };
+    const bytes = buffer.subarray(0, used);
+    // A byte that is not UTF-8 decodes to U+FFFD and would be written back as one.
+    if (!isUtf8(bytes)) throw new Error(`${file}: not valid UTF-8 text. Nothing was written.`);
+    return { path, text: bytes.toString("utf8"), mode: opened.mode & 0o777 };
   } finally {
     closeSync(fd);
   }
@@ -75,6 +82,11 @@ export function planRevert(workspace: string, file: string, hunk: ReviewHunk): R
   const { before: was, after: now } = hunk;
   if (now.length > MAX_SIDE || was.length > MAX_SIDE)
     throw new Error(`${file}: the change is too large to revert. Nothing was written.`);
+  // Writing the saved text back would put the mask where the credential was.
+  if (MASKED.test(was) || MASKED.test(now))
+    throw new Error(
+      `${file}: the saved change contains "[redacted]", which is also how credentials are hidden, so its old text cannot be trusted. Nothing was written.`,
+    );
   const { path, text, mode } = readPlain(workspace, file);
   const at = text.indexOf(now);
   const end = at + now.length;
@@ -105,7 +117,13 @@ export function writeRevert(plan: RevertPlan): void {
   if (plan.remove) return unlinkSync(plan.path);
   const temporary = `${plan.path}.${randomUUID().slice(0, 8)}.tmp`;
   try {
-    writeFileSync(temporary, plan.next, { flag: "wx", mode: plan.mode });
+    const fd = openSync(temporary, "wx", plan.mode);
+    try {
+      fchmodSync(fd, plan.mode); // the mode given to open went through the umask
+      writeFileSync(fd, plan.next);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(temporary, plan.path);
   } catch (error) {
     try {
