@@ -1,6 +1,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  accessSync,
   closeSync,
+  constants,
   existsSync,
   mkdirSync,
   openSync,
@@ -245,34 +247,43 @@ const isDirectory = (path: string) => {
   }
 };
 
-/** Submodule git directories under `<dir>/modules` (a name may contain slashes), found by their
- * `HEAD`, or by their `config` file, which a sandboxed command cannot take away. */
-function submoduleGitDirs(
-  dir: string,
-  on: SandboxHost,
-  depth = 0,
-): { dirs: string[]; parents: string[] } {
+/** Git's own folders in a git directory: large, or read-only already, and never a submodule's parent. */
+const GIT_FOLDERS = new Set(["objects", "refs", "logs", "lfs", "hooks", "modules", "worktrees"]);
+
+const isPermissionError = (error: unknown) =>
+  ["EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "");
+
+/**
+ * Submodule git directories under `<dir>/modules` (a name may contain slashes), found by their
+ * `HEAD`, or by their `config` file, which a sandboxed command cannot take away. The search goes on
+ * below one, as either file may have been planted in `vendor` to hide `vendor/lib`. Links are not
+ * followed: git makes none here, and one could name any folder.
+ */
+function submoduleGitDirs(dir: string, depth = 0): { dirs: string[]; parents: string[] } {
   const found = { dirs: [] as string[], parents: [] as string[] };
   const modules = join(dir, "modules");
-  if (depth > 4 || !isDirectory(modules)) return found;
+  if (depth > 4 || !lstatSync(modules, { throwIfNoEntry: false })?.isDirectory()) return found;
   found.parents.push(modules);
-  const walk = (folder: string, level: number) => {
-    for (const name of readdirSync(folder)) {
-      const child = join(folder, name);
-      if (!isDirectory(child)) continue;
-      const config = join(child, "config");
-      if (on.exists(join(child, "HEAD")) || (on.exists(config) && !isDirectory(config))) {
+  const walk = (folder: string, level: number, inside: boolean) => {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const child = join(folder, entry.name);
+      const files = readdirSync(child, { withFileTypes: true }).filter((one) => !one.isDirectory());
+      const has = (name: string) => files.some((one) => one.name === name);
+      const own = inside && GIT_FOLDERS.has(entry.name);
+      // `logs` has a HEAD of its own.
+      const module = has("config") || (!own && has("HEAD"));
+      if (own && !module) continue;
+      if (module) {
         found.dirs.push(child);
-        const nested = submoduleGitDirs(child, on, depth + 1);
+        const nested = submoduleGitDirs(child, depth + 1);
         found.dirs.push(...nested.dirs);
         found.parents.push(...nested.parents);
-      } else if (level < 4) {
-        found.parents.push(child);
-        walk(child, level + 1);
-      }
+      } else found.parents.push(child);
+      if (level < 4) walk(child, level + 1, module);
     }
   };
-  walk(modules, 0);
+  walk(modules, 0, false);
   return found;
 }
 
@@ -337,9 +348,12 @@ function gitAccess(root: string, on: SandboxHost = host): GitAccess {
           pinned.push(found);
         };
         if (realCommon !== undefined) {
+          // Without search permission everything below looks missing instead of failing.
+          readdirSync(realCommon);
+          accessSync(realCommon, constants.X_OK);
           protect(realCommon);
           ensure.push(join(realCommon, "hooks"));
-          const modules = submoduleGitDirs(realCommon, on);
+          const modules = submoduleGitDirs(realCommon);
           for (const parent of modules.parents) {
             writable.push(parent);
             pinned.push(parent);
@@ -378,8 +392,13 @@ function gitAccess(root: string, on: SandboxHost = host): GitAccess {
         const at = path === undefined ? undefined : (real(path) ?? path);
         if (at !== undefined && inside.some((area) => at === area || at.startsWith(area + sep)))
           readOnly.push(at);
-      } catch {
-        // An unreadable .git leaves git unusable rather than the sandbox weaker.
+      } catch (error) {
+        // A command can take away the right to read a git folder, and the next one give it back.
+        if (isPermissionError(error))
+          throw new Error(
+            `The command was not run: SyPi cannot read all of the git folder of ${dir}, so the sandbox cannot protect it (${(error as Error).message}). Make the folder readable, then try again.`,
+            { cause: error },
+          );
       }
       break;
     }
@@ -758,8 +777,7 @@ function createUnlessReadOnly(path: string, on: SandboxHost): void {
   try {
     on.create(path);
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "EACCES" && code !== "EPERM" && code !== "EROFS") throw error;
+    if (!isPermissionError(error) && (error as NodeJS.ErrnoException).code !== "EROFS") throw error;
   }
 }
 

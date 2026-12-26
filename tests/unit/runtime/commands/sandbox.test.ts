@@ -1,5 +1,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -549,6 +550,47 @@ it.runIf(available)(
     }
   },
 );
+
+it.runIf(available)(
+  "a file planted beside a submodule's git folder does not take its protection away",
+  async () => {
+    const root = repo();
+    try {
+      const module = ".git/modules/vendor/lib";
+      git(root, "init", "-q", "--bare", join(root, module));
+      setSandbox("workspace");
+      for (const name of ["HEAD", "config"]) {
+        await sh(root, `touch .git/modules/vendor/${name}`);
+        expect((await sh(root, configAttack(module))).exitCode).not.toBe(0);
+        expect((await sh(root, hookAttack(module))).exitCode).not.toBe(0);
+        rmSync(join(root, ".git/modules/vendor", name), { force: true });
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)("a git folder made unreadable refuses the next command", async () => {
+  const root = repo();
+  try {
+    setSandbox("workspace");
+    expect((await sh(root, "mkdir -p .git/modules/x && chmod 000 .git/modules/x")).exitCode).toBe(
+      0,
+    );
+    // macOS keeps a command from doing the same to the two folders above it.
+    for (const folder of [".git/modules/x", ".git/modules", ".git"]) {
+      chmodSync(join(root, folder), 0o000);
+      expect(() => sandboxed({ executable: "/bin/sh", argv: [], cwd: root }, root)).toThrow(
+        "cannot read all of the git folder",
+      );
+      chmodSync(join(root, folder), 0o700);
+    }
+    expect((await sh(root, "true")).exitCode).toBe(0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 it.runIf(available)(
   "a .git link or file does not open a folder that is no repository",
