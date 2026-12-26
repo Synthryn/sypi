@@ -51,6 +51,15 @@ export class Consumer {
       );
     const config = await this.host.settings(occurrenceId, scope);
     switch (handlerId) {
+      case "http.run.preview": {
+        const args = input as Record<string, Json>;
+        const name = text(args, "name", true);
+        const collection = this.collectionOf(args, config);
+        const saved = this.store.collection(collection).requests[name];
+        if (saved === undefined) return null;
+        const env = text(args, "env") || "the default environment";
+        return `Sends ${saved.method} ${saved.url} (saved request ${name} in ${collection}, ${env}).`;
+      }
       case "http.request":
       case "http.get":
       case "http.run":

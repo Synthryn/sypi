@@ -89,8 +89,9 @@ export function pluginConsentPreparation(
   effect: PluginHostEffectSpec | ToolConsentEffect,
   context: EffectBackendContext,
   epoch: number,
+  preview?: () => Promise<string | undefined>,
 ) => Promise<{ epoch: number; current(): boolean; revalidate(): Promise<boolean> }> {
-  return async (effect, context, epoch) => {
+  return async (effect, context, epoch, preview) => {
     const { occurrence } = context;
     // A pre-approved unattended run's effects see only its listed grants and are never put to a person.
     const listed = occurrence.runId ? unattendedRunGrants(occurrence.runId) : undefined;
@@ -160,6 +161,8 @@ export function pluginConsentPreparation(
           ? undefined
           : enforced.match(profileId, snapshot, selector);
     if (!claim) {
+      // Asked for only when a person will see the card; it is never part of what is granted.
+      const said = listed || !preview ? undefined : await preview();
       const approvalId = randomUUID();
       const binding = createHash("sha256")
         .update(
@@ -202,7 +205,8 @@ export function pluginConsentPreparation(
           actionRevision: context.actionRevision,
           operation: webUrl
             ? `Read ${webUrl.href}\nAllowing for the session or always covers every address on ${webUrl.origin}; the whole address is sent to that site.`
-            : (describe?.(effect, context) ?? JSON.stringify(effect)),
+            : (describe?.(effect, context) ??
+              JSON.stringify(said === undefined ? effect : { ...effect, preview: said })),
           selector,
         },
       };

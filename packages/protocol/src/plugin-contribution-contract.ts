@@ -137,6 +137,8 @@ export type ContributionDescriptor = NamedContribution &
         readonly kind: "tool";
         readonly description: string;
         readonly handler: PluginHostHandler;
+        /** Says what a call would do, for its approval card. It gets no host effects but its settings. */
+        readonly preview?: PluginHostHandler;
         readonly inputSchemaRevision: PluginHostRevision;
         readonly outputSchemaRevision: PluginHostRevision;
         readonly inputSchema: ToolSchema;

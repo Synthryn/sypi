@@ -12,6 +12,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { toolCallMs, consentWaitMs } from "./tool-deadlines.ts";
 import { performance } from "node:perf_hooks";
 import { pluginConsentPreparation } from "./dispatch-effects.ts";
+import { toolPreview } from "./tool-preview.ts";
 
 export async function invokeTool(
   d: DispatchState,
@@ -29,6 +30,7 @@ export async function invokeTool(
   if (!record || record.descriptor.kind !== "tool" || !consent)
     throw new EffectRefusal("not-authorized");
   const descriptor = record.descriptor;
+  const { preview } = descriptor;
   const args = structuredClone(input);
   if (!matchesToolSchema(descriptor.inputSchema, args))
     throw new EffectRefusal("undeclared-contribution");
@@ -108,6 +110,21 @@ export async function invokeTool(
         assertCurrent: current,
       },
       snapshot.epoch,
+      preview &&
+        (() =>
+          toolPreview(d, {
+            operation: {
+              owner,
+              scope,
+              registryLease: lease.id,
+              instanceId: binding.instance.instanceId,
+              contributionId: descriptor.contributionId,
+            },
+            host: binding.host,
+            handler: preview,
+            input: args,
+            signal: controller.signal,
+          })),
     );
     current();
     if (!claim.current()) throw new EffectRefusal("not-authorized");
