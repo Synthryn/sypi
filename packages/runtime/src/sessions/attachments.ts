@@ -4,7 +4,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { insideSypiState } from "../context/added-root-policy.ts";
 import { fileBlock, harBlock } from "./user-context.ts";
-import { safeGit } from "../commands/safe-git.ts";
+import { GitRefused, safeGit } from "../commands/safe-git.ts";
 
 /** A file the user mentioned: a workspace path and optional 1-based inclusive line range. */
 export interface AttachmentRef {
@@ -62,15 +62,16 @@ export function parseAttachmentRefs(value: unknown): AttachmentRef[] | undefined
   return refs;
 }
 
-/** Whether git, when the workspace is a repository, ignores `relativePath`. */
-async function gitIgnored(root: string, relativePath: string): Promise<boolean> {
+/** Why git keeps `relativePath` out, when the workspace is a repository that ignores it. */
+async function gitIgnored(root: string, relativePath: string): Promise<string | undefined> {
   try {
     const safe = await safeGit(root, ["check-ignore", "-q", "--", relativePath]);
     await git("git", safe.args, { cwd: root, env: safe.env });
-    return true;
-  } catch {
+    return "ignored by the workspace's ignore rules";
+  } catch (error) {
+    if (error instanceof GitRefused) return error.message;
     // Exit 1 means not ignored; any other failure (not a repository, no git) means no ignore rules.
-    return false;
+    return undefined;
   }
 }
 
@@ -142,8 +143,8 @@ async function resolveOne(
     return { ok: false, reason: `${label}: SyPi's own state is not available to attach` };
   if (slash === ".git" || slash.startsWith(".git/"))
     return { ok: false, reason: `${label}: not available to attach` };
-  if (await gitIgnored(root, slash))
-    return { ok: false, reason: `${label}: ignored by the workspace's ignore rules` };
+  const ignored = await gitIgnored(root, slash);
+  if (ignored !== undefined) return { ok: false, reason: `${label}: ${ignored}` };
 
   if (attachHar && slash.toLowerCase().endsWith(".har")) {
     if (ref.from !== undefined)

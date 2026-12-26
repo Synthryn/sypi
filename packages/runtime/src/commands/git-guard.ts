@@ -15,7 +15,8 @@ export interface GitGuardConfig {
 
 const PROBE_MS = 5000;
 
-function git(cwd: string, args: readonly string[]): string | undefined {
+/** Git's answer; undefined when it says no, null when it could not be asked. */
+function git(cwd: string, args: readonly string[]): string | undefined | null {
   try {
     const safe = safeGitSync(cwd, args);
     const run = spawnSync("git", safe.args, {
@@ -24,16 +25,19 @@ function git(cwd: string, args: readonly string[]): string | undefined {
       timeout: PROBE_MS,
       env: safe.env,
     });
+    if (run.error) throw run.error;
     return run.status === 0 ? run.stdout : undefined;
-  } catch {
+  } catch (error) {
     // git or the folder is missing: the same answer as a probe that failed.
-    return undefined;
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : null;
   }
 }
 
 /** `cwd`'s checkout: undefined outside a repository, else whether it is a linked worktree. */
 function checkout(cwd: string): { linked: boolean } | undefined {
   const out = git(cwd, ["rev-parse", "--git-dir", "--git-common-dir"]);
+  // The guard must not open because its probe was refused or cut short.
+  if (out === null) return { linked: false };
   if (out === undefined) return undefined;
   const [dir, common] = out.trim().split("\n");
   if (dir === undefined || common === undefined) return undefined;
@@ -51,7 +55,7 @@ function dirty(cwd: string, untracked: boolean): boolean {
     `--untracked-files=${untracked ? "normal" : "no"}`,
   ]);
   // An unreadable status is treated as changes present: the guard must not open on a failed probe.
-  return out === undefined || out.trim() !== "";
+  return typeof out !== "string" || out.trim() !== "";
 }
 
 /** Whether `arg` is the long option `name`, or an abbreviation of it, which git also accepts. */

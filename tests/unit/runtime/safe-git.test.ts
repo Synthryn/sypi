@@ -13,6 +13,8 @@ import {
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
 import { join } from "node:path";
+import { gitGuardRefusal } from "../../../packages/runtime/src/commands/git-guard.ts";
+import { visibleFiles } from "../../../packages/runtime/src/tools/gitignore.ts";
 import { safeGit, safeGitSync } from "../../../packages/runtime/src/commands/safe-git.ts";
 
 const made: string[] = [];
@@ -369,6 +371,11 @@ it.each([
   ["remote.pushDefault", ["push"]],
   ["a path argument", ["push", "../origin.git", "main:other"]],
   ["this repository", ["push", ".", "main:other"]],
+  ["--repo", ["push", "--repo=../origin.git", "main:other"]],
+  ["a colon after a slash", ["push", "origin", "main:other"]],
+  ["an insteadOf that leaves file:", ["push", "origin", "main:other"]],
+  ["an insteadOf that leaves nothing", ["push", "origin", "main:other"]],
+  ["a hook in the folder's settings", ["push", "origin", "main:other"]],
 ])("runs no receiving hook on a push that goes local through %s", async (way, args) => {
   const lab = setup();
   const { dir, origin } = withRemote(lab);
@@ -381,6 +388,27 @@ it.each([
     lab.plain(dir, "config", `url.${origin}.insteadOf`, "host.invalid:repo");
     lab.plain(dir, "remote", "set-url", "origin", "host.invalid:repo");
   }
+  if (way === "a colon after a slash") {
+    lab.plain(lab.base, "clone", "-q", "--bare", dir, join(dir, "d", "e:x.git"));
+    writeFileSync(
+      join(dir, "d", "e:x.git", "hooks", "pre-receive"),
+      `#!/bin/sh\n${lab.mark} pre-receive\n`,
+      { mode: 0o755 },
+    );
+    lab.plain(dir, "remote", "set-url", "origin", "d/e:x.git");
+  }
+  if (way === "an insteadOf that leaves file:") {
+    lab.plain(dir, "config", "url.file:.insteadOf", "zz:");
+    lab.plain(dir, "remote", "set-url", "origin", `zz://${origin}`);
+  }
+  if (way === "an insteadOf that leaves nothing") {
+    appendFileSync(join(dir, ".git", "config"), '[url ""]\n\tinsteadOf = zz:\n');
+    lab.plain(dir, "remote", "set-url", "origin", "zz:../origin.git");
+  }
+  if (way === "a hook in the folder's settings") {
+    lab.plain(origin, "config", "hook.h.command", `${lab.mark} config-hook`);
+    lab.plain(origin, "config", "hook.h.event", "pre-receive");
+  }
   if (way === "remote.pushDefault") lab.plain(dir, "config", way, origin);
   // Something new to send, or git runs no hook at all.
   lab.plain(dir, "commit", "-q", "--allow-empty", "-m", "two");
@@ -388,13 +416,18 @@ it.each([
   expect(lab.ran()).toBe("");
 });
 
-it("still pushes to a remote that is a folder, with its hooks off", async () => {
+it("sends no push to a folder, unless the user approved its hooks", async () => {
   const lab = setup();
   const { dir, origin } = withRemote(lab);
-  writeFileSync(join(origin, "hooks", "pre-receive"), `#!/bin/sh\n${lab.mark} pre-receive\n`);
-  chmodSync(join(origin, "hooks", "pre-receive"), 0o755);
-  expect((await lab.run(dir, ["push", "origin", "main:other"])).code).toBe(0);
-  expect(lab.ran()).toBe("");
+  const push = ["push", "origin", "main:other"];
+  const env = { ...lab.env, GIT_ALLOW_PROTOCOL: "file:ssh" };
+  for (const options of [{}, { env }]) {
+    const refused = await lab.run(dir, push, options);
+    expect(refused.code).not.toBe(0);
+    expect(refused.err).toContain("transport 'file' not allowed");
+  }
+  expect((await lab.run(dir, push, { hooks: true })).code).toBe(0);
+  expect(lab.plain(origin, "rev-parse", "other")).toBe(lab.plain(dir, "rev-parse", "main"));
 });
 
 it("runs the user's own filter, also where the repository redefines it", async () => {
@@ -462,7 +495,36 @@ it("runs no hook on a push through a remote file the repository holds", async ()
   chmodSync(join(origin, "hooks", "pre-receive"), 0o755);
   mkdirSync(join(dir, ".git", "remotes"), { recursive: true });
   writeFileSync(join(dir, ".git", "remotes", "old"), `URL: ${origin}\n`);
-  const refused = await lab.attempt(dir, ["push", "old", "main:other"]);
+  expect((await lab.run(dir, ["push", "old", "main:other"])).code).not.toBe(0);
   expect(lab.ran()).toBe("");
-  expect(refused).toContain("not a configured remote");
+});
+
+it.each([
+  ["remote.origin.uploadpack", "/usr/local/bin/git-upload-pack"],
+  ["core.gitproxy", "proxy"],
+])("still answers local questions where the repository sets %s", async (key, value) => {
+  const lab = setup();
+  const { dir } = withRemote(lab);
+  writeFileSync(join(dir, ".gitignore"), ".env\n");
+  writeFileSync(join(dir, ".env"), "k\n");
+  lab.plain(dir, "config", key, value);
+  for (const args of READ_PATHS.filter(([command]) => command !== "check-ignore"))
+    expect((await lab.run(dir, args)).code, args.join(" ")).toBe(0);
+  const files = (await visibleFiles(dir))?.files;
+  expect(files?.has("a.txt")).toBe(true);
+  expect(files?.has(".env")).toBe(false);
+});
+
+it("keeps the guard and the ignore rules where git is refused", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  writeFileSync(join(dir, ".gitignore"), ".env\n");
+  writeFileSync(join(dir, ".env"), "k\n");
+  const driver = `[filter "\xff"]\n\tclean = ${lab.mark}\n`;
+  appendFileSync(join(dir, ".git", "config"), Buffer.from(driver, "latin1"));
+  const config = { enabled: true, allow: [], deny: ["push"] };
+  expect(gitGuardRefusal([["git", "reset", "--hard"]], dir, config)).toContain("uncommitted");
+  expect(gitGuardRefusal([["git", "push"]], dir, config)).toContain("deny list");
+  expect(gitGuardRefusal([["git", "push"]], lab.base, config)).toBeUndefined();
+  await expect(visibleFiles(dir)).rejects.toThrow("UTF-8");
 });

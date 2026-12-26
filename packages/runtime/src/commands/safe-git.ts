@@ -66,6 +66,22 @@ const NESTING = new Set([
 ]);
 const DIFFS = new Set(["diff", "diff-files", "diff-index", "diff-tree", "log", "show"]);
 const READS = new Set([...DIFFS, "blame", "grep", "ls-files", "status"]);
+/** Commands that reach a remote only to fill in a partial clone. */
+const OFFLINE = new Set([
+  ...READS,
+  ...[...NESTING].filter((command) => command !== "pull"),
+  "branch",
+  "cat-file",
+  "check-ignore",
+  "config",
+  "for-each-ref",
+  "merge-base",
+  "rev-list",
+  "rev-parse",
+  "symbolic-ref",
+]);
+/** What makes a repository a partial clone, whose missing content git fetches on demand. */
+const PARTIAL = /^(?:extensions\.partialclone|remote\..+\.(?:promisor|partialclonefilter))$/su;
 /** The filter `git lfs install` writes: the program comes from the PATH, so it stays on. */
 const LFS = new Map([
   ["clean", "git-lfs clean -- %f"],
@@ -90,8 +106,8 @@ const RESTORED: Readonly<Record<string, string>> = {
 const LISTS = /^credential\.(?:.*\.)?helper$/su;
 /** git keeps the first of these it reads: a later setting cannot take the repository's back. */
 const FIRST_WINS = /^(?:core\.gitproxy|remote\..+\.(?:uploadpack|receivepack))$/su;
-/** A remote's address, or a name git could only read as one, that is a folder on this machine. */
-const LOCAL = /^(?:file:\/\/|[/.~]|[A-Za-z]:[\\/])|^[^:]*$/u;
+/** A remote's address that is a folder on this machine: git's rule, no colon before a slash. */
+const LOCAL = /^(?:file:\/\/|[^:/]*(?:\/|$)|[A-Za-z]:[\\/])/u;
 /** The receiving end of such a push, with the programs that folder's own settings name off. */
 const SAFE_RECEIVE = [
   "git",
@@ -106,9 +122,12 @@ const SAFE_RECEIVE = [
 ].join(" ");
 const DRIVER = /^(filter|diff|merge|hook)\.(.+)\.([a-z]+)$/su;
 
+/** Git was not started: a caller must not read this as "no repository here". */
+export class GitRefused extends Error {}
+
 /** Git is not started at all where its programs cannot be switched off. */
 function refuse(reason: string): never {
-  throw new Error(`SyPi does not run git here: ${reason}`);
+  throw new GitRefused(`SyPi does not run git here: ${reason}`);
 }
 
 /** Refuses text that lost bytes when it was read: handed back to git it would name something else. */
@@ -140,7 +159,15 @@ function entries(listed: string): Entry[] {
 }
 
 /** The settings that switch off every program `listed` (`git config --list`) names. */
-function overrides(all: readonly Entry[], options: SafeGitOptions, write: boolean) {
+function overrides(all: readonly Entry[], options: SafeGitOptions, command: string) {
+  const write = !READS.has(command);
+  const offline = OFFLINE.has(command) && !all.some((entry) => PARTIAL.test(entry.key));
+  /** Whether every address of `remote` is a folder: a server gets no command line of ours. */
+  const folder = (remote: string) =>
+    all.every(
+      ({ key, value }) =>
+        (key !== `remote.${remote}.url` && key !== `remote.${remote}.pushurl`) || LOCAL.test(value),
+    );
   const set: [key: string, value: string][] = [];
   const skipped = new Set<string>();
   // git-lfs itself runs programs these name, so a repository that sets one loses the exemption.
@@ -158,10 +185,13 @@ function overrides(all: readonly Entry[], options: SafeGitOptions, write: boolea
       found.entries.push(entry);
       drivers.set(id, found);
     } else if (entry.repository) {
-      if (FIRST_WINS.test(entry.key)) refuse(`the repository sets ${entry.key}`);
+      if (FIRST_WINS.test(entry.key)) {
+        if (offline) continue;
+        refuse(`the repository sets ${entry.key}`);
+      }
       const remote = /^remote\.(.+)\.(?:url|pushurl)$/su.exec(entry.key);
       // Pushing to a folder runs git there: its programs are switched off too.
-      if (remote && LOCAL.test(entry.value))
+      if (remote?.[1] !== undefined && folder(remote[1]))
         set.push([`remote.${remote[1]}.receivepack`, SAFE_RECEIVE]);
       else if (entry.key in RESTORED || LISTS.test(entry.key)) restore.add(entry.key);
     }
@@ -214,30 +244,6 @@ function overrides(all: readonly Entry[], options: SafeGitOptions, write: boolea
   return { set, skipped: [...skipped] };
 }
 
-/**
- * A push that reaches a folder without naming a remote for it: no setting can switch that
- * folder's hooks off, so it is refused. Returns the override for the one such remote that can.
- */
-function localPush(all: readonly Entry[], rest: readonly string[]) {
-  const remotes = new Set(all.map((entry) => /^remote\.(.+)\.[a-z]+$/su.exec(entry.key)?.[1]));
-  for (const { repository, key, value } of all) {
-    if (!repository) continue;
-    const base = /^url\.(.+)\.(?:push)?insteadof$/su.exec(key)?.[1];
-    const names = /^(?:remote\.pushdefault|branch\..+\.(?:push)?remote)$/su.test(key);
-    if (
-      (base !== undefined && LOCAL.test(base)) ||
-      (names && value !== "." && !remotes.has(value) && LOCAL.test(value))
-    )
-      refuse(`${key} sends a push to a folder, which would run its hooks`);
-  }
-  // A folder, or a file under `.git/remotes` that names one.
-  const to = rest.find((arg) => !arg.startsWith("-"));
-  if (to !== undefined && to !== "." && !remotes.has(to) && LOCAL.test(to))
-    refuse(`${to} is not a configured remote, and a push to a folder would run its hooks`);
-  // `.` is this repository itself.
-  return ["remote...receivepack", SAFE_RECEIVE] as const;
-}
-
 /** Splits `args` at the subcommand: global options before it decide which repository is read. */
 function split(args: readonly string[]) {
   let at = 0;
@@ -285,9 +291,20 @@ const LINKS_LIMITS = { ...CONFIG_LIMITS, maxBuffer: 256 * 1024 * 1024 } as const
 function prepare(args: readonly string[], options: SafeGitOptions, found: Entry[]): SafeGit {
   const { global, command, rest } = split(args);
   const read = READS.has(command);
-  const { set, skipped } = overrides(found, options, !read);
+  const { set, skipped } = overrides(found, options, command);
   const env = environment(options, read);
-  if (command === "push" && !options.hooks) set.push([...localPush(found, rest)]);
+  if (command === "push" && !options.hooks) {
+    // A folder's own settings can name programs for a push it receives, and nothing sent from here
+    // switches all of them off: git itself, which knows where the push ends up, refuses it.
+    set.push(["protocol.file.allow", "never"]);
+    // This variable outranks the setting.
+    const allowed = env["GIT_ALLOW_PROTOCOL"];
+    if (allowed !== undefined)
+      env["GIT_ALLOW_PROTOCOL"] = allowed
+        .split(":")
+        .filter((name) => name !== "file")
+        .join(":");
+  }
   // `--config-env` splits at the last `=`, so a driver name cannot smuggle a value in; a git
   // too old to know it fails instead of running unprotected.
   const dynamic = set.map(([key, value], index) => {
@@ -328,7 +345,8 @@ const folders = (moves: readonly string[]) => moves.filter((_, at) => at % 2 ===
 /** What a second git, in another folder, could run that the outer settings do not switch off. */
 const nested = (config: readonly Entry[]) =>
   config.filter(
-    (entry) => entry.repository && (entry.key.startsWith("filter.") || FIRST_WINS.test(entry.key)),
+    ({ repository, key }) =>
+      repository && (key.startsWith("filter.") || FIRST_WINS.test(key) || PARTIAL.test(key)),
   );
 
 /** The reads `safeGit` needs, answered by the caller; a failed read is thrown back in. */

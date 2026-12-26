@@ -16,7 +16,7 @@ import {
 import type { Reference } from "./references.ts";
 import type { ModelEntry } from "../../runtime/models.ts";
 import { helperModelSource } from "./helper-models.ts";
-import { safeGit } from "../../../../../packages/runtime/src/commands/safe-git.ts";
+import { GitRefused, safeGit } from "../../../../../packages/runtime/src/commands/safe-git.ts";
 
 export type { SkillInfo };
 
@@ -74,8 +74,9 @@ async function gitFiles(workspace: string): Promise<string[] | undefined> {
       maxBuffer: 64 * 1024 * 1024,
     });
     return stdout.split("\0").filter(Boolean);
-  } catch {
-    return undefined;
+  } catch (error) {
+    // Listing from disk instead would offer the files the repository ignores.
+    return error instanceof GitRefused ? [] : undefined;
   }
 }
 
