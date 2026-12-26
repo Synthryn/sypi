@@ -152,7 +152,9 @@ export function invokeCommand(
         async (result) => {
           await Promise.allSettled(delegated);
           release();
-          return result;
+          if (result.status !== "unknown" || result.reason !== undefined) return result;
+          const reason = await binding.host.lostReason();
+          return reason === undefined ? result : { ...result, reason };
         },
         async (error: unknown) => {
           await Promise.allSettled(delegated);
