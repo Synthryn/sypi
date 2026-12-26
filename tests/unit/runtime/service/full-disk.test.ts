@@ -76,7 +76,7 @@ vi.mock("../../../../packages/runtime/src/storage/session-views.ts", async (impo
 });
 
 /** A runtime whose disk fills while the model answers the second message. */
-async function filledDuringSecond() {
+async function filledDuringSecond(beforeSecond?: "stop all work") {
   disk.full = false;
   disk.refused = 0;
   const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-full-disk-"));
@@ -144,6 +144,10 @@ async function filledDuringSecond() {
   await rpc("client.runtime.open");
   await send("one");
   await settled("one", "completed");
+  if (beforeSecond) {
+    await rpc("client.runtime.quit", { behavior: "stop" });
+    await rpc("client.queue.continue");
+  }
   await send("two");
   await eventually(() => {
     expect(disk.refused).toBeGreaterThan(0);
@@ -157,26 +161,29 @@ async function filledDuringSecond() {
   return { ended, quit, root, send, settled, snapshot };
 }
 
-it("a session goes on by itself after the disk was full and has space again", async () => {
-  const run = await filledDuringSecond();
-  try {
-    disk.full = false;
-    await run.settled("two", "failed");
-    // The client learns that the run ended, so it stops saying "a run is active".
-    await eventually(() => {
-      expect(run.ended.some((event) => event.includes('"submissionId":"two"'))).toBe(true);
-    });
-    expect((await run.snapshot())["pausedSessions"]).toEqual([]);
-    await run.send("three");
-    await run.settled("three", "completed");
-    await run.send("four");
-    await run.settled("four", "completed");
-  } finally {
-    disk.full = false;
-    await run.quit();
-    rmSync(run.root, { recursive: true, force: true });
-  }
-});
+it.each([undefined, "stop all work"] as const)(
+  "a session goes on by itself after the disk was full and has space again (before: %s)",
+  async (before) => {
+    const run = await filledDuringSecond(before);
+    try {
+      disk.full = false;
+      await run.settled("two", "failed");
+      // The client learns that the run ended, so it stops saying "a run is active".
+      await eventually(() => {
+        expect(run.ended.some((event) => event.includes('"submissionId":"two"'))).toBe(true);
+      });
+      expect((await run.snapshot())["pausedSessions"]).toEqual([]);
+      await run.send("three");
+      await run.settled("three", "completed");
+      await run.send("four");
+      await run.settled("four", "completed");
+    } finally {
+      disk.full = false;
+      await run.quit();
+      rmSync(run.root, { recursive: true, force: true });
+    }
+  },
+);
 
 it("quitting does not wait for space on a full disk", async () => {
   const run = await filledDuringSecond();

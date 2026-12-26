@@ -12,6 +12,11 @@ export function stopWaitingForSpace(journal: object): void {
   quitting.add(journal);
 }
 
+/** The work was stopped but the runtime stays: later turns wait for space again. */
+export function resumeWaitingForSpace(journal: object): void {
+  quitting.delete(journal);
+}
+
 /**
  * Runs a write that closes a turn, and repeats it until the disk has space again. Without this the
  * turn stays open: its session then refuses every later message although space came back.
