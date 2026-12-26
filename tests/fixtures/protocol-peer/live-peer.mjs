@@ -639,6 +639,23 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
             }),
           120,
         );
+      else if (request.params.input?.outputBytes) void sendLongOutput(request);
+      else if (request.params.input === "invalid-output")
+        // Sent past the shared sender: a fraction is not host JSON.
+        reply(request, {
+          instanceId,
+          invocationId: request.params.invocationId,
+          status: "completed",
+          output: { ratio: 0.5 },
+        });
+      else if (request.params.input === "failed-after-effect")
+        reply(request, {
+          instanceId,
+          invocationId: request.params.invocationId,
+          status: "failed",
+          effects: "known",
+          reason: "stopped halfway",
+        });
       else if (mode === "hang" || request.params.input === "wait")
         waiting.set(request.params.invocationId, request);
       else
@@ -664,4 +681,19 @@ if (mode === "migrate" || mode === "migrate-fail" || mode === "migrate-held") {
       process.exit(0);
     }
   });
+}
+
+// The shared sender refuses what fits no frame; a package then reports the failure. Imported here
+// because tests copy this file away from the packages.
+async function sendLongOutput(request) {
+  const { hostSender } = await import("../../../packages/plugin-sdk/src/send.ts");
+  const sdkSend = hostSender((line) => process.stdout.write(line));
+  const { instanceId, invocationId, input } = request.params;
+  const settle = (result) =>
+    sdkSend({ jsonrpc: "2.0", id: request.id, result: { instanceId, invocationId, ...result } });
+  try {
+    settle({ status: "completed", output: { text: "x".repeat(input.outputBytes) } });
+  } catch (error) {
+    settle({ status: "failed", effects: "unknown", reason: error.message });
+  }
 }

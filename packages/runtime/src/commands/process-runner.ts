@@ -306,15 +306,21 @@ async function groupState(pid: number): Promise<GroupState> {
   try {
     // A census cannot signal a recycled PGID. After the anchor dies, even signal
     // zero is forbidden; a reused group conservatively prevents certification.
-    const { stdout: groups } = await census("/bin/ps", ["-axo", "pgid="], {
+    const { stdout: rows } = await census("/bin/ps", ["-axo", "pgid=,stat="], {
       encoding: "utf8",
       timeout: 500,
       maxBuffer: 4 * 1024 * 1024,
     });
     // A live system always lists at least ps itself; under host load ps can exit 0 with no rows,
     // which says nothing about the group and must not certify it empty.
-    if (groups.trim() === "") return "unknown";
-    return groups.split("\n").some((line) => Number(line.trim()) === pid) ? "present" : "empty";
+    if (rows.trim() === "") return "unknown";
+    // A zombie runs no code. Where nothing reaps it (a container without an init) it stays listed.
+    return rows.split("\n").some((row) => {
+      const [group, state] = row.trim().split(/\s+/);
+      return Number(group) === pid && !state?.startsWith("Z");
+    })
+      ? "present"
+      : "empty";
   } catch {
     return "unknown";
   }

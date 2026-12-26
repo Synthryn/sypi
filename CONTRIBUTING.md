@@ -20,6 +20,9 @@ pnpm check:fast            # typecheck, lint, format and affected tests for your
 pnpm test --files <path>   # one test file; repeat --files for more
 ```
 
+Plugin tests install built archives. After `node scripts/setup.mjs`, prepare them all with
+`pnpm run prepare:plugin-tests`; run it again when SyPi or a plugin changes.
+
 If `pnpm test --files` refuses a plugin test, run
 `node_modules/.bin/vitest run -c vitest.base.ts plugins/<id>/test/<name>.test.ts`.
 

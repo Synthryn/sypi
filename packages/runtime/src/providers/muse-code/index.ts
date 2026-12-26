@@ -39,7 +39,7 @@ async function mintKey(
   try {
     response = await fetcher(KEY_URL, {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       headers: {
         accept: "application/json",
         authorization: `Bearer ${accountToken}`,

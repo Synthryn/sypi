@@ -84,8 +84,12 @@ Five layers combine, lowest precedence first:
 - Package (plugin) settings are not in any project file: they are saved in the active profile, so a
   repository cannot set them.
 - An unknown key, a wrong type or an out-of-range value is rejected with the file, line and key
-  (`file:line [group.key]: message`). A layer with problems keeps contributing its last valid
-  values, so a typo never resets the interface.
+  (`file:line [group.key]: message`). Only that key is dropped (a refused value keeps the last
+  valid one); the rest of the file stays in force, so a typo never switches `runtime.sandbox` or
+  `offline` off.
+- A file that cannot be read or parsed keeps its last valid values while SyPi runs. At start,
+  SyPi asks before going on without it, and a run with nobody to ask (`--print`, `--mode`) stops.
+- A saved `theme.id` that does not load is reported, and SyPi starts with the default theme.
 
 ## Hot reload
 

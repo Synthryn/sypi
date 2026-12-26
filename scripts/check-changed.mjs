@@ -14,7 +14,7 @@ import {
   scanCoupling,
   sourceFiles,
 } from "./affected-tests.mjs";
-import { selectUnitTests } from "./unit-selection.mjs";
+import { notImported, selectUnitTests } from "./unit-selection.mjs";
 
 const ROOT = realpathSync(
   execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 5000 }).trim(),
@@ -170,6 +170,12 @@ function planFor(paths) {
     uncovered.push(...found.reasons);
     selected = [...new Set([...selected, ...found.files])].toSorted(compare);
   }
+  // A test can name a file, or read its folder, without ever loading it.
+  const code = existing.filter((path) => /\.[cm]?[jt]sx?$/u.test(path) && !tests.includes(path));
+  if (code.length)
+    uncovered.push(
+      ...notImported(ROOT, selected, code).map((path) => `no selected test imports: ${path}`),
+    );
   const lint = existing.filter(
     (path) =>
       /\.(?:[cm]?js|jsx|ts|tsx)$/u.test(path) &&

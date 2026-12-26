@@ -96,3 +96,26 @@ describe("action registry inapplicable", () => {
     expect(actions.inapplicable({ id: "plain", title: "Plain" })).toBeUndefined();
   });
 });
+
+describe("an action that fails", () => {
+  it.each([
+    [
+      "throws",
+      () => {
+        throw new Error("disk is full");
+      },
+    ],
+    ["rejects", () => Promise.reject(new Error("disk is full"))],
+  ])("%s: the result names the reason and a toast shows it", async (_how, run) => {
+    const shown: unknown[] = [];
+    const actions = createActionRegistry();
+    actions.register({ id: "save", title: "Save", run });
+    actions.register({
+      id: "toast.show",
+      title: "Toast",
+      run: (argument) => void shown.push(JSON.parse(argument ?? "")),
+    });
+    expect(await actions.run("save")).toEqual({ ok: false, reason: "Save failed: disk is full" });
+    expect(shown).toEqual([{ text: "Save failed: disk is full", tone: "danger" }]);
+  });
+});

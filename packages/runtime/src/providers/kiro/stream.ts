@@ -277,7 +277,8 @@ export async function* streamKiro(input: KiroStreamInput): AsyncGenerator<KiroSt
     method: "POST",
     headers: kiroHeaders("GenerateAssistantResponse", input.token),
     body: JSON.stringify(input.request),
-    redirect: "error",
+    // Not "error": Node 22 loses the abort of such a request after a garbage collection.
+    redirect: "manual",
     signal: input.signal ?? null,
   });
   if (!response.ok) throw await kiroResponseError(response);

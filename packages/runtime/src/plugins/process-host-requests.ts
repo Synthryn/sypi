@@ -7,7 +7,7 @@ import {
   type PluginHostRequest,
   type PluginHostHandler,
 } from "../../../protocol/src/plugin-host-contract.ts";
-import { isPluginHostJson } from "../../../protocol/src/plugin-host-guards.ts";
+import { effectResultJson, isPluginHostJson } from "../../../protocol/src/plugin-host-guards.ts";
 import { EffectRefusal } from "./effects.ts";
 import {
   negotiateContributions,
@@ -45,7 +45,7 @@ export function reviewedHandlers(
 
 export function registerHandlers(host: HostCore, handlers: Map<string, PluginHostHandler>): void {
   for (const handler of handlers.values()) {
-    const validators = { input: isPluginHostJson, output: isPluginHostJson };
+    const validators = { input: isPluginHostJson, output: effectResultJson };
     host.model.registerHandlerModel(handler, validators);
     host.handlerValidators.set(handler.id, validators);
   }

@@ -47,8 +47,11 @@ export interface HostTransport {
   readonly send: (request: HostRequest, context: HostContext) => Promise<Response>;
 }
 
-/** Fetch options every host-side call uses: no redirects, so a credential never follows one. */
-export const NO_REDIRECT = { redirect: "error" } as const;
+/**
+ * Fetch options every host-side call uses: a redirect is returned, never followed, so a credential never follows one.
+ * Not `"error"`: on Node 22 an abort no longer reaches such a request once its Request object is garbage collected.
+ */
+export const NO_REDIRECT = { redirect: "manual" } as const;
 
 export function bodyText(body: RequestInit["body"]): string {
   if (typeof body !== "string") throw new Error("Provider request body must be JSON text");

@@ -12,7 +12,10 @@ function describeFatal(error: unknown): string {
       typeof code === "string" && !message.includes(code) ? `${message} [${code}]` : message,
     );
   }
-  return parts.join(" (cause: ") + ")".repeat(parts.length - 1);
+  const text = parts.join(" (cause: ") + ")".repeat(parts.length - 1);
+  // Several failures of one run arrive as one AggregateError whose own message says nothing.
+  const members = error instanceof AggregateError ? error.errors : [];
+  return [text, ...members.map((member) => `  - ${describeFatal(member)}`)].join("\n");
 }
 
 export function exitFatal(error: unknown): never {

@@ -167,10 +167,13 @@ describe("session grant", () => {
 
   it("cuts a long command to the configured rows and shows all of it on request", async () => {
     const long = { ...COMMAND, arguments: `command: ${"word ".repeat(40)}end-of-command` };
-    const t = await mount({
-      approvals: { codeRows: 2, expand: "Show all", collapse: "Fold" },
-      layout: { dockMaxRows: 40 },
-    });
+    const t = await mount(
+      {
+        approvals: { codeRows: 2, expand: "Show all", collapse: "Fold" },
+        layout: { dockMaxRows: 40 },
+      },
+      48,
+    );
     try {
       await t.ask("c1", long);
       expect(t.view.frame()).toContain("Show all");

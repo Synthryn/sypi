@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -84,7 +85,7 @@ it("installs through review, reads under consent, edits only after approval and 
     const manifest = JSON.parse(
       readFileSync(join(packageRoot, "sypi-plugin.json"), "utf8"),
     ) as PluginManifest;
-    const artifact = join(packageRoot, `sypi-notebook-${version()}.tgz`);
+    const artifact = builtArtifact(join(packageRoot, `sypi-notebook-${version()}.tgz`));
     const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
     const reviewed = await management.review("user", artifact, digest);
     await management.approve("user", reviewed.reviewId, "profile");

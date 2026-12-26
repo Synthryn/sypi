@@ -29,6 +29,8 @@ export async function openLaunchSession(deps: {
   readonly client: ClientStore;
   readonly actions: Pick<ActionRegistry, "run">;
   readonly diagnostics: { report(problem: string): void };
+  /** What was wrong with the settings or theme at start; shown before the launch prompt is sent. */
+  readonly startProblems?: readonly string[];
 }): Promise<void> {
   const { real, args, where, config, client, control, carry } = deps;
   const problems: string[] = [];
@@ -48,6 +50,7 @@ export async function openLaunchSession(deps: {
             ? await startNew(control, real.sessionId, report)
             : await resumeLastSession(real, where, config, deps.diagnostics);
   adoptSession(client, opened, carry);
+  for (const problem of deps.startProblems ?? []) postNotice(client, problem);
   await addLaunchDirectories(real.control, args.addDirs, where.workspace, report);
   if (args.resume?.kind === "pick") void deps.actions.run(LIBRARY_OPEN);
   if (args.model !== undefined || args.effort !== undefined) {

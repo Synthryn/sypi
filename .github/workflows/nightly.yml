@@ -40,3 +40,21 @@ jobs:
     secrets: inherit
     with:
       version: ${{ needs.plan.outputs.version }}
+
+  # Unit CI skips the measurement workloads and most consumer tests; this shows they still run.
+  workloads:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: staging
+          fetch-depth: 0 # the build checks package sources against their pinned catalog commit
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.23.2"
+      - run: corepack enable pnpm
+      - run: node scripts/setup.mjs
+      - run: pnpm run build
+      - run: node scripts/run-workloads.mjs

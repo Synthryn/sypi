@@ -8,7 +8,7 @@ import { postNotice } from "../../state/notice.ts";
 import { GRANTS_OPEN } from "../grants/index.tsx";
 import { startersOf } from "../onboarding/flow.ts";
 import { createEditorPage } from "./editor-model.ts";
-import { hideForPage } from "../page.ts";
+import { hideForPage, pageContained } from "../page.ts";
 import { createProfilesPage } from "./page.ts";
 import { ProfileStore } from "./store.ts";
 import { ProfilesHost } from "./host.tsx";
@@ -68,7 +68,11 @@ export function profilesFeature(deps: {
             owner: OWNER,
             op: { kind: "replace" },
             priority: 1000,
-            render: () => createElement(ProfilesHost, { page, store, editor }),
+            render: pageContained(
+              OWNER,
+              () => editor.close(),
+              () => createElement(ProfilesHost, { page, store, editor }),
+            ),
           }),
           ...hideForPage(slotsOf, OWNER, 1000),
         ];

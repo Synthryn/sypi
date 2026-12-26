@@ -37,6 +37,7 @@ import { planReview } from "./review.ts";
 import { MoreMenu, type MoreItem } from "./more-menu.tsx";
 import { ReviewButtons, ReviewKeys, ReviewList } from "./review-view.tsx";
 import { useUiMode } from "../../slots/slot.tsx";
+import { cardIsShort, cardRows } from "../../shell/shell-classes.ts";
 
 /** The panel above the composer: the oldest waiting approval, what it asks for, and the answers. */
 export function ApprovalDock({
@@ -60,6 +61,8 @@ export function ApprovalDock({
   // The card sits beside any docked sidebar, so the answers fit the width left to it, not the window's.
   const room = useCardRoom(app, columns, rows);
   const narrow = columns < config.responsive.narrowColumns;
+  const short = cardIsShort(rows);
+  const maxRows = Math.min(config.layout.dockMaxRows, cardRows(rows));
   const wide = !narrow && room >= config.approvals.inlineColumns;
   const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
   const [diffOpenId, setDiffOpenId] = useState<string | undefined>(undefined);
@@ -107,7 +110,9 @@ export function ApprovalDock({
   const fullCommand = mode === "full" && asCommand;
   const shown = lines.slice(0, settings.maxArgumentLines).map(asCommand ? shellLine : (l) => l);
   // The Full card names the folder first, then the command, as the transcript's card does.
-  if (fullCommand) shown.sort((a, b) => Number(b.startsWith("in ")) - Number(a.startsWith("in ")));
+  // On a short window the command comes first: its folder may have to be scrolled to.
+  if (fullCommand && !short)
+    shown.sort((a, b) => Number(b.startsWith("in ")) - Number(a.startsWith("in ")));
   const hidden = lines.length - shown.length;
   const patch =
     change === undefined
@@ -154,12 +159,12 @@ export function ApprovalDock({
   // Each answer takes its label and its key cap (4 cells of padding); the card keeps 7 of border, padding and page margin.
   const rowNeed = choices.reduce((sum, [choice]) => sum + chordLabel(choice).length + 4, 7);
   const fits = wide && (!fullCommand || room >= rowNeed);
-  const inlineChoices = fits
-    ? choices
-    : choices.filter(([choice]) => choice === "once" || choice === "deny");
-  const menuChoices = fits
-    ? []
-    : choices.filter(([choice]) => choice !== "once" && choice !== "deny");
+  // Until the details arrive the card cannot say what it asks for: allowing it takes the menu.
+  const loading = detail === undefined;
+  const inline = (choice: ApprovalChoice): boolean =>
+    choice === "deny" || (!loading && (fits || choice === "once"));
+  const inlineChoices = choices.filter(([choice]) => inline(choice));
+  const menuChoices = choices.filter(([choice]) => !inline(choice));
   const more: MoreItem[] = [
     ...menuChoices.map(([choice]) => ({
       id: choice,
@@ -192,6 +197,8 @@ export function ApprovalDock({
       run: () => void approvals.decide(current.id, "always", pattern.id),
     })),
   ];
+  // Without its call the runtime has no name for the request, only its id.
+  const unnamed = loading && current.prompt === current.id;
   const noting = ui.note?.approvalId === current.id ? ui.note : undefined;
   const status = (
     <>
@@ -204,12 +211,18 @@ export function ApprovalDock({
   const argLines = (
     <ArgumentLines lines={shown} command={asCommand} clipped={clipped} indent={minimal} />
   );
-  // The panel scrolls inside its height limit; the answers stay below the scrolling part, in reach.
+  const scope = detail !== undefined && !asCommand && !minimal && (
+    <span className={`shrink-0 text-subtle ${theme.typography.callout}`}>
+      {`${settings.scopeLabel}: ${detail.scope}`}
+    </span>
+  );
+  const loadingNote = loading && <span className="shrink-0 text-subtle">{settings.loading}</span>;
+  // The panel scrolls inside its height limit; a refused answer's reason and the answers stay below the scrolling part.
   const panel = fullCommand ? (
     <FullCommandCard
       title={settings.fullCommandTitle}
       waiting={settings.waiting}
-      maxRows={config.layout.dockMaxRows}
+      maxRows={maxRows}
       scrollBox={approvals.scrollBox}
       body={
         <>
@@ -222,9 +235,9 @@ export function ApprovalDock({
               onPress={() => setExpandedId(clipped ? current.id : undefined)}
             />
           )}
-          {status}
         </>
       }
+      status={status}
       answers={
         <FullAnswers
           choices={inlineChoices.map(([choice]) => choice)}
@@ -239,17 +252,21 @@ export function ApprovalDock({
       }
     />
   ) : (
-    <DockCard maxRows={config.layout.dockMaxRows}>
+    <DockCard maxRows={maxRows}>
       <DockHeader
         icon="warning"
         tone="warning"
-        title={asCommand ? settings.commandTitle : (detail?.tool ?? current.prompt)}
+        title={
+          asCommand
+            ? settings.commandTitle
+            : (detail?.tool ?? (unnamed ? settings.title : current.prompt))
+        }
         middle={
           change !== undefined && !narrow ? (
             <span className={`flex-1 min-w-0 truncate text-subtle ${theme.typography.mono}`}>
               {named ? "" : file}
             </span>
-          ) : asCommand ? undefined : (
+          ) : asCommand || unnamed ? undefined : (
             <span className={`flex-1 min-w-0 truncate ${theme.typography.footnote}`}>
               {settings.title}
             </span>
@@ -269,15 +286,11 @@ export function ApprovalDock({
           !named && (
             <span className={`truncate shrink-0 text-subtle ${theme.typography.mono}`}>{file}</span>
           )
-        : detail !== undefined &&
-          !asCommand &&
-          !minimal && (
-            <span className={`shrink-0 text-subtle ${theme.typography.callout}`}>
-              {`${settings.scopeLabel}: ${detail.scope}`}
-            </span>
-          )}
-      <ApprovalNotes detail={detail} />
+        : !short && scope}
+      {!short && <ApprovalNotes detail={detail} />}
       <div ref={approvals.scrollBox} className="flex flex-col min-h-0 shrink overflow-y-auto">
+        {short && change === undefined && scope}
+        {short && <ApprovalNotes detail={detail} />}
         {argLines}
         {reviewing && plan !== undefined ? (
           <ReviewList hunks={plan.hunks} masked={plan.masked} approvals={approvals} />
@@ -311,8 +324,8 @@ export function ApprovalDock({
             onPress={() => setExpandedId(clipped ? current.id : undefined)}
           />
         )}
-        {status}
       </div>
+      {status}
       {detail?.runsTool === true && (
         <span
           className={`shrink-0 text-subtle ${theme.typography.footnote} ${touch || roomy ? "pt-row-1" : ""}`}
@@ -337,16 +350,21 @@ export function ApprovalDock({
           />
         </>
       ) : minimal ? (
-        <span className="shrink-0 text-warning break-words pl-col-2">
-          {choices
-            .map(([choice]) => {
-              const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
-              return chord === undefined ? choice : `${chord.toLowerCase()} ${choice}`;
-            })
-            .join(" \u00b7 ")}
-        </span>
+        <div className="flex flex-row items-center shrink-0 gap-col-1 pl-col-2">
+          {loadingNote}
+          <span className="min-w-0 text-warning break-words">
+            {(loading ? inlineChoices : choices)
+              .map(([choice]) => {
+                const chord = chords.get(APPROVAL_ACTIONS[choice])?.[0];
+                return chord === undefined ? choice : `${chord.toLowerCase()} ${choice}`;
+              })
+              .join(" \u00b7 ")}
+          </span>
+          {loading && <MoreMenu items={more} approvals={approvals} />}
+        </div>
       ) : (
         <DockActions>
+          {loadingNote}
           {inlineChoices.map(([choice]) => (
             <Button
               key={choice}

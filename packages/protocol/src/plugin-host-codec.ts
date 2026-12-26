@@ -89,7 +89,9 @@ function selectedBounds(
     return !idFields.has(field) || text(value, limits.identifierBytes, 1);
   if (value === null || typeof value !== "object") return true;
   if (depth > limits.nesting) return false;
-  if (field === "input" || field === "output") return json(value, limits, depth);
+  if (field === "input") return json(value, limits, depth);
+  // A handler's output is bounded by the frame, like an effect's result.
+  if (field === "output") return json(value, limits, depth, limits.frameBytes);
   if (Array.isArray(value))
     return list(
       value,
@@ -313,7 +315,7 @@ export function hostJsonFault(
  * surrogate, an id of the wrong shape), so the package fails it locally instead of being shut down.
  */
 export function channelFrameFault(
-  value: PluginHostEnvelope | { readonly method: string },
+  value: PluginHostEnvelope | { readonly method: string } | { readonly result: unknown },
 ): string | undefined {
   if (!("method" in value) || !value.method.startsWith("plugin.channel.")) return undefined;
   const guard = guardFor(notifications, value.method);

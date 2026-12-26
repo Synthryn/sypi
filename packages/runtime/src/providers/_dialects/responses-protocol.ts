@@ -6,9 +6,10 @@ import { isObject } from "../_shared/wire-values.ts";
 import type { ItemIdentity } from "./responses.ts";
 
 export const ENCRYPTED_REASONING = "reasoning.encrypted_content";
-export const MAX_STREAM_BYTES = 4 * 1_048_576;
+/** A frame per token at the largest output limits (128k tokens) must fit, with room to spare. */
+export const MAX_STREAM_BYTES = 128 * 1_048_576;
 export const MAX_EVENT_BYTES = MAX_CONTROL_FRAME_BYTES;
-export const MAX_EVENTS = 4096;
+export const MAX_EVENTS = 524_288;
 export const MAX_OUTPUT_ITEMS = 256;
 export const MAX_TEXT_BYTES = 1_048_576;
 export const MAX_ARGUMENT_BYTES = 1_048_576;

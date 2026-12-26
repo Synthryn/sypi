@@ -1,5 +1,6 @@
+import { LongCode } from "../../ui/long-text-view.tsx";
 import { useMemo, useRef, type ReactElement } from "react";
-import { CodeBlock, useRenderContext, type DirectHandle } from "@synthryn/sytui";
+import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import type { OriginalsConfig } from "../../config/domains/originals.ts";
 import type { CaptureNote } from "../../runtime/originals.ts";
 import { maskForDisplay } from "../../redaction.ts";
@@ -157,7 +158,7 @@ export function OriginalsView({ page }: { readonly page: Originals }): ReactElem
       {stored !== undefined ? (
         <div ref={scrollBox} className="flex flex-col flex-1 min-h-0 overflow-y-auto px-2">
           {state.raw ? (
-            <CodeBlock code={maskForDisplay(shownText, config)} language="json" />
+            <LongCode code={maskForDisplay(shownText, config)} language="json" />
           ) : (
             <StoredBody page={page} stored={stored} />
           )}

@@ -88,6 +88,8 @@
     "format:check": "oxfmt --check .",
     "test": "node scripts/test.mjs",
     "test:unit": "node scripts/test-unit.mjs",
+    "prepare:plugin-tests": "node scripts/prepare-plugin-tests.mjs",
+    "test:workloads": "node scripts/run-workloads.mjs",
     "check:fast": "node scripts/check-changed.mjs",
     "release:pack": "node scripts/release-pack.mjs",
     "changelog": "git-cliff --output CHANGELOG.md",

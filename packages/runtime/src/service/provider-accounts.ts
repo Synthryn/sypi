@@ -182,6 +182,7 @@ export class ProviderAccounts {
   /** Holds requests for an account whose provider-stated usage window is exhausted. */
   readonly pause = new SubscriptionPause();
   private readonly latestLimits = new Map<string, string>();
+  private readonly skipped = new Set<string>();
   constructor(
     stateDirectory: string,
     workspaceDirectory: string,
@@ -644,8 +645,23 @@ export class ProviderAccounts {
     const record = this.auth.store.save(next, secret);
     return { credentialReference: record.id, modelReference: accountModelReference(record) };
   }
+  /** An account that cannot be built is left out, so it never stops the others (or the start). */
   providers(): PrivateRuntimeProvider[] {
-    return this.auth.store.records().map((record) => this.provider(record));
+    return this.auth.store.records().flatMap((record) => {
+      try {
+        return [this.provider(record)];
+      } catch (error) {
+        const { provider, accountId } = record.binding;
+        // A providers-file account waits for the file, which the settings load after the start.
+        if (accountId !== "custom-file" && !this.skipped.has(record.id)) {
+          this.skipped.add(record.id);
+          process.stderr.write(
+            `SyPi runtime: account ${provider}/${accountId} skipped: ${error instanceof Error ? error.message : "could not be set up"}\n`,
+          );
+        }
+        return [];
+      }
+    });
   }
   references(): { credentialReference: string; modelReference: string }[] {
     return this.auth.store.identities().map((identity) => ({
@@ -869,7 +885,8 @@ export class ProviderAccounts {
                   ...init,
                   ...(body === undefined ? {} : { body }),
                   headers,
-                  redirect: "error",
+                  // Not "error": Node 22 loses the abort of such a request after a garbage collection.
+                  redirect: "manual",
                 });
           const protectedResponse = museCodeResponse(
             protectResponse(response, protectedValues),

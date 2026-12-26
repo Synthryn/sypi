@@ -20,7 +20,9 @@ import test from "node:test";
 const CASE = "packed tool-output workflow retrieves bounded original ranges without replay";
 const matchedCost = process.env["SYPI_MATCHED_TASK_COST"] === "1";
 const sourceRoot = realpathSync(fileURLToPath(new URL("../../../", import.meta.url)));
-const sampleSource = fileURLToPath(new URL("tool-output-sample.mjs", import.meta.url));
+const sampleSource = fileURLToPath(
+  new URL("../../../bench/tool-output-sample.mjs", import.meta.url),
+);
 const checkoutRoot = sourceRoot.includes(`${sep}.worktrees${sep}`)
   ? sourceRoot.split(`${sep}.worktrees${sep}`)[0]
   : sourceRoot;

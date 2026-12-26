@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { selectUnitTests } from "../../../scripts/unit-selection.mjs";
+import { notImported, selectUnitTests } from "../../../scripts/unit-selection.mjs";
 
 // A small tracked repository: the selection reads `git ls-files` and every tracked file's text.
 function repository(files) {
@@ -164,5 +164,23 @@ void test("the command writes the selection and step outputs; a missing base run
   } finally {
     repo.remove();
     rmSync(out, { recursive: true, force: true });
+  }
+});
+
+void test("a file a test only names, without importing it, is reported as not imported", () => {
+  const repo = repository(sources);
+  try {
+    const tests = ["tests/unit/runtime/turns.test.ts", "tests/unit/sypi/launch.test.tsx"];
+    const paths = [
+      "packages/runtime/src/ids.ts",
+      "packages/runtime/src/shapes.ts",
+      "apps/sypi/src/main.ts",
+    ];
+    assert.deepEqual(notImported(repo.root, tests, paths), [
+      "packages/runtime/src/shapes.ts",
+      "apps/sypi/src/main.ts",
+    ]);
+  } finally {
+    repo.remove();
   }
 });

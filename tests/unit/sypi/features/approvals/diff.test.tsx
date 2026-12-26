@@ -55,10 +55,13 @@ describe("approval dock diff for an edit", () => {
 
   it("cuts a long diff to the configured lines and shows all of it on request", async () => {
     const lines = Array.from({ length: 12 }, (_, index) => `line ${index}`).join("\n");
-    const t = await mount({
-      approvals: { showArguments: false, diffLines: 3, expand: "Show all", collapse: "Fold" },
-      layout: { dockMaxRows: 60 },
-    });
+    const t = await mount(
+      {
+        approvals: { showArguments: false, diffLines: 3, expand: "Show all", collapse: "Fold" },
+        layout: { dockMaxRows: 60 },
+      },
+      40,
+    );
     try {
       await t.ask("a1", withDiff("", `${lines}\n`));
       expect(t.view.frame()).toContain("line 2");
@@ -76,7 +79,7 @@ const numbered = (count: number, prefix: string) =>
 
 describe("how much of the dock the diff gets", () => {
   it("fits fourteen changed rows beside the answers in the default dock height, with no header rows", async () => {
-    const t = await mount({ approvals: { showArguments: false }, layout: { dockMaxRows: 18 } }, 18);
+    const t = await mount({ approvals: { showArguments: false }, layout: { dockMaxRows: 18 } }, 26);
     try {
       await t.ask("a1", withDiff("", `${numbered(16, "row")}\n`));
       const frame = t.view.frame();
@@ -135,7 +138,7 @@ const open = () =>
       approvals: { showArguments: false, diffLines: 100, smoothScroll: false },
       layout: { dockMaxRows: 18 },
     },
-    18,
+    26,
   );
 
 // A drawn diff row ends its line, so `row 1` never matches `row 15`.

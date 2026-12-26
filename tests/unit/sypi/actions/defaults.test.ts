@@ -27,7 +27,10 @@ describe("theme actions", () => {
     const { store, registry } = setup();
     await registry.run("theme.set", "ember");
     expect(store.get().themeId).toBe("ember");
-    expect(() => registry.run("theme.set", "nope")).toThrow(/unknown theme/u);
+    expect(await registry.run("theme.set", "nope")).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("unknown theme: nope") as string,
+    });
     expect(store.get().themeId).toBe("ember");
   });
 

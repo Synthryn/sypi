@@ -1,7 +1,14 @@
 import { useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import { regionsFor } from "./regions.ts";
-import { cappedClass, panelRows, sidebarClass, transcriptClass } from "./shell-classes.ts";
+import {
+  cappedClass,
+  cardClass,
+  conversationRows,
+  panelRows,
+  sidebarClass,
+  transcriptClass,
+} from "./shell-classes.ts";
 import { Slot, useSlots, useUiMode } from "../slots/slot.tsx";
 import type { SlotRegistry } from "../slots/registry.ts";
 import type { AppStore } from "../state/app-state.ts";
@@ -9,7 +16,7 @@ import { useStore } from "../state/store.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { Header } from "./header.tsx";
 import { HeaderRegion } from "./header-region.tsx";
-import { regionProps, useRegionFocus } from "./region-focus.ts";
+import { regionProps, useRegionFocus, useFocusAfterResize } from "./region-focus.ts";
 import { panesBeside } from "./responsive.ts";
 import { RightRail } from "./right-rail.tsx";
 import { SessionSidebar } from "./session-sidebar.tsx";
@@ -62,26 +69,14 @@ function Capped({
   min,
   max,
   scroll = true,
-  keep = false,
-  region,
   children,
 }: {
   min: number;
   max: number;
   scroll?: boolean;
-  /** Never gives rows back: the panels around it yield first. */
-  keep?: boolean;
-  region?: TourRegion;
   children: ReactNode;
 }): ReactElement {
-  return (
-    <div
-      {...(region === undefined ? {} : { ref: regionRef(region) })}
-      className={cappedClass(min, max, scroll, keep)}
-    >
-      {children}
-    </div>
-  );
+  return <div className={cappedClass(min, max, scroll)}>{children}</div>;
 }
 
 /** Whether a full-screen page (Settings, the library...) stands in for the conversation; `owner` asks for that page only. */
@@ -110,6 +105,8 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
     void actions.run("composer.focus");
     return true;
   });
+  useFocusAfterResize(config.composer.autoFocus, columns, rows, actions);
+  const keptRows = conversationRows(rows, layout.minTranscriptRows);
   const focus = useStore(app, (state) => state.focus === true);
   const prefs = useStore(app, (state) => state.sidebars);
   const hasClient = useShellClient(app) !== undefined;
@@ -220,12 +217,12 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
             )}
             <div
               {...regionProps("transcript")}
-              className={`${transcriptClass(layout.minTranscriptRows)} relative ${show.drawer === "right" ? "hidden" : ""}`}
+              className={`${transcriptClass(keptRows)} relative ${show.drawer === "right" ? "hidden" : ""}`}
               {...(staged === undefined
                 ? {}
                 : {
                     style: {
-                      minHeight: `${Math.max(layout.minTranscriptRows, rows >= layout.condenseRows && !crowded ? (stage?.artRows ?? 0) : 0)}rem`,
+                      minHeight: `${Math.max(keptRows, rows >= layout.condenseRows && !crowded ? (stage?.artRows ?? 0) : 0)}rem`,
                     },
                   })}
             >
@@ -279,22 +276,19 @@ export function Shell({ app }: { readonly app: AppStore }): ReactElement {
                 <Slot id="plugin.views" />
               </Capped>
             </div>
-            <Capped min={config.ask.minRows} max={config.ask.maxRows} scroll={false} keep>
+            <div className={cardClass(config.ask.minRows, config.ask.maxRows, rows)}>
               <Slot id="ask" />
-            </Capped>
-            <Capped
-              min={layout.dockMinRows}
-              max={layout.dockMaxRows}
-              scroll={false}
-              keep
-              region="approvals"
+            </div>
+            <div
+              ref={regionRef("approvals")}
+              className={cardClass(layout.dockMinRows, layout.dockMaxRows, rows)}
             >
               <Slot id="approval" />
-            </Capped>
+            </div>
             {show.dock && (!focus || config.focus.todos) && <Slot id="intent" />}
             <div
               {...regionProps("composer")}
-              className={`flex flex-col ${staged === undefined ? "" : "self-center w-full"}`}
+              className={`flex flex-col shrink-0 ${staged === undefined ? "" : "self-center w-full"}`}
               {...(staged === undefined
                 ? {}
                 : { style: { maxWidth: `${staged.composerWidth + 2 * page}ch` } })}

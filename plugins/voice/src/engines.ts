@@ -126,7 +126,7 @@ const BASE_TIMEOUT_MS = 60_000;
 async function local(url: URL, init: RequestInit, signal?: AbortSignal): Promise<Response> {
   const response = await fetch(url, {
     ...init,
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.any([AbortSignal.timeout(BASE_TIMEOUT_MS), ...(signal ? [signal] : [])]),
   });
   if (!response.ok) throw new Error(`${url.host} answered ${response.status}`);

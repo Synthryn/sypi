@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { createConnection, type Socket } from "node:net";
 import { MAX_CONTROL_FRAME_BYTES } from "../../protocol/src/session-contract.ts";
 import { encodeRpcRequest, parseRpcEnvelope, type RpcId } from "../../protocol/src/rpc-envelope.ts";
@@ -36,33 +37,47 @@ function userId(): number {
   return process.getuid();
 }
 
-async function readCredential(path: string): Promise<string> {
+const CREDENTIAL_BYTES = 44;
+/** A starting runtime may not have finished writing its credential. */
+const CREDENTIAL_WAIT_MS = 2_000;
+const CREDENTIAL_POLL_MS = 50;
+
+const refused = (problem: string): Error => new Error(`private runtime credential ${problem}`);
+
+/** The token, or why it is not there yet; anything that waiting cannot cure throws. */
+async function readCredentialOnce(
+  path: string,
+): Promise<{ readonly token: string } | { readonly missing: string }> {
   try {
-    const info = await lstat(path);
     const directory = await lstat(dirname(path));
-    if (
-      !info.isFile() ||
-      info.size !== 44 ||
-      info.uid !== userId() ||
-      (info.mode & 0o077) !== 0 ||
-      (info.mode & 0o400) !== 0o400 ||
-      !directory.isDirectory() ||
-      directory.uid !== userId() ||
-      (directory.mode & 0o077) !== 0 ||
-      (directory.mode & 0o700) !== 0o700
-    ) {
-      throw new Error("private runtime credential is not owner-only");
-    }
+    if (!directory.isDirectory()) throw refused("directory is not a directory");
+    if (directory.uid !== userId()) throw refused("directory belongs to another user");
+    if ((directory.mode & 0o777) !== 0o700) throw refused("directory is not owner-only (0700)");
+    const info = await lstat(path);
+    if (!info.isFile()) throw refused("is not a regular file");
+    if (info.uid !== userId()) throw refused("belongs to another user");
+    if ((info.mode & 0o077) !== 0) throw refused("is open to other users");
+    if ((info.mode & 0o400) === 0) throw refused("is not readable by its owner");
+    if (info.size < CREDENTIAL_BYTES) return { missing: "is incomplete" };
     const contents = await readFile(path, "utf8");
-    if (!contents.endsWith("\n") || contents.slice(0, -1).includes("\n")) {
-      throw new Error("private runtime credential is invalid");
+    if (!/^[A-Za-z0-9_-]{43}\n$/u.test(contents)) throw refused("is malformed");
+    return { token: contents.slice(0, -1) };
+  } catch (error) {
+    if (error instanceof Error && "code" in error) {
+      if (error.code === "ENOENT") return { missing: "is missing" };
+      throw refused(`could not be read (${String(error.code)})`);
     }
-    const token = contents.slice(0, -1);
-    if (!/^[A-Za-z0-9_-]{43}$/u.test(token))
-      throw new Error("private runtime credential is invalid");
-    return token;
-  } catch {
-    throw new Error("private runtime credential is unavailable or insecure");
+    throw error;
+  }
+}
+
+async function readCredential(path: string): Promise<string> {
+  const deadline = performance.now() + CREDENTIAL_WAIT_MS;
+  for (;;) {
+    const read = await readCredentialOnce(path);
+    if ("token" in read) return read.token;
+    if (performance.now() >= deadline) throw refused(read.missing);
+    await sleep(CREDENTIAL_POLL_MS);
   }
 }
 

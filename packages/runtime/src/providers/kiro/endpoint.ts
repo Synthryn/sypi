@@ -156,7 +156,7 @@ export async function kiroListModelsPage(call: ManagementCall): Promise<Record<s
     method: "POST",
     headers: kiroHeaders("ListAvailableModels", call.token),
     body: JSON.stringify(call.body),
-    redirect: "error",
+    redirect: "manual",
     signal: call.signal ? AbortSignal.any([call.signal, timeout]) : timeout,
   });
   if (!response.ok) throw await kiroResponseError(response);

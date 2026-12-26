@@ -35,7 +35,7 @@ export const ADDRESS_INPUT_SCHEMA: ToolSchema = {
 /** The `outputSchema` the tool declares. */
 export const ADDRESS_OUTPUT_SCHEMA: ToolSchema = {
   type: "object",
-  properties: { text: { type: "string", maxLength: 262_144 } },
+  properties: { text: { type: "string", maxLength: 65_000 } },
   required: ["text"],
   additionalProperties: false,
 };
@@ -66,8 +66,8 @@ export interface AddressWriteRequest extends AddressRequest {
   readonly content: string;
 }
 
-/** The most text one address write carries, as characters (the runtime caps bytes at 1 MiB). */
-export const ADDRESS_WRITE_MAX_LENGTH = 1_048_576;
+/** The most text one address write carries: a host frame takes no longer string as input. */
+export const ADDRESS_WRITE_MAX_LENGTH = 16_384;
 
 /** The `inputSchema` of the `address-write` tool; the reply is `{ text }`, the receipt the model sees, within `ADDRESS_REPLY_MAX_BYTES` bytes. */
 export const ADDRESS_WRITE_INPUT_SCHEMA: ToolSchema = {

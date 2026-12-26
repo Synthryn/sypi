@@ -4,6 +4,23 @@ import type { SypiConfig } from "../config/schema.ts";
 export const transcriptClass = (rows: number): string =>
   `flex flex-col flex-1 overflow-hidden min-h-[${rows}rem]`;
 
+/** Header, working line, one transcript row, the composer with its buttons, the status bar. */
+export const CHROME_ROWS = 8;
+
+/** The most rows a waiting card may take: the message box and the bars keep theirs. */
+export const cardRows = (rows: number): number => Math.max(4, rows - CHROME_ROWS);
+
+/** Whether a waiting card has too few rows for its hints and its framed field beside its answers. */
+export const cardIsShort = (rows: number): boolean => cardRows(rows) < 12;
+
+/** Rows the conversation always keeps: a short window gives them to the message box. */
+export const conversationRows = (rows: number, wanted: number): number =>
+  Math.min(wanted, rows < 14 ? 0 : rows < 30 ? 1 : wanted);
+
+/** The height of a waiting card's wrapper: its settings, held to what the window can give. */
+export const cardClass = (min: number, max: number, rows: number): string =>
+  cappedClass(Math.min(min, cardRows(rows)), Math.min(max, cardRows(rows)), false, true);
+
 /**
  * A panel that keeps `min` rows and grows to `max` rows before it scrolls. A panel that scrolls
  * its own body (so its buttons stay in reach) passes `scroll` false and is only bounded here. One
@@ -55,15 +72,25 @@ export function layoutClasses(
   pluginMaxRows: number,
 ): string[] {
   return [
-    transcriptClass(layout.minTranscriptRows),
+    ...new Set(
+      [0, 14, 30].map((rows) => transcriptClass(conversationRows(rows, layout.minTranscriptRows))),
+    ),
     cappedClass(1, layout.todoMaxRows),
     cappedClass(1, layout.dockMaxRows),
-    cappedClass(askMinRows, askMaxRows, false, true),
     cappedClass(1, pluginMaxRows, false),
     ...Array.from({ length: Math.max(0, pluginMaxRows - 3) }, (_, i) =>
       cappedClass(1, i + 3, false),
     ),
-    cappedClass(layout.dockMinRows, layout.dockMaxRows, false, true),
+    // One for each window height, up to the first that gives both cards their full size.
+    ...new Set(
+      Array.from(
+        { length: Math.max(askMaxRows, layout.dockMaxRows) + CHROME_ROWS + 1 },
+        (_, rows) => [
+          cardClass(askMinRows, askMaxRows, rows),
+          cardClass(layout.dockMinRows, layout.dockMaxRows, rows),
+        ],
+      ).flat(),
+    ),
     sidebarClass(layout.leftSidebarWidth, "left"),
     sidebarClass(layout.rightSidebarWidth, "right"),
   ];

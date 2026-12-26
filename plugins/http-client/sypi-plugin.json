@@ -913,7 +913,7 @@
         "properties": {
           "text": {
             "type": "string",
-            "maxLength": 60000
+            "maxLength": 16384
           },
           "path": {
             "type": "string",

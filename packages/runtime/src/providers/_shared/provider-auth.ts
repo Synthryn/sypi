@@ -382,7 +382,7 @@ export class ProviderAuth {
     try {
       response = await this.fetcher(url, {
         method: "POST",
-        redirect: "error",
+        redirect: "manual",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
         signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
@@ -768,7 +768,7 @@ export class ProviderAuth {
       const anthropic = provider === "anthropic";
       const response = await this.fetcher(endpoint ?? this.strategyOf(provider).token, {
         method: "POST",
-        redirect: "error",
+        redirect: "manual",
         signal: signal
           ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
           : AbortSignal.timeout(30_000),
