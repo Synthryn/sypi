@@ -282,6 +282,8 @@ type ManagedFileResult =
   | {
       readonly status: "denied";
       readonly reason: "policy" | "revoked" | "approval" | "exists" | "missing";
+      /** Why, when the model can correct the call. */
+      readonly detail?: string;
     }
   | { readonly status: "stale"; readonly revision: string }
   | {
