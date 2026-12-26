@@ -130,7 +130,10 @@ export function PaletteSheet({
     activeScopeWord === undefined
       ? undefined
       : scopeChips?.find((chip) => chip.label.toLowerCase() === activeScopeWord)?.id;
-  const topRows = spotlight === undefined ? 0 : Math.round((viewportRows * spotlight.top) / 100);
+  // Below 30 rows the list needs the space: no top offset, one-row entries.
+  const short = viewportRows < 30;
+  const topRows =
+    spotlight === undefined || short ? 0 : Math.round((viewportRows * spotlight.top) / 100);
   const bodyRows = airy
     ? Math.max(
         10,
@@ -187,7 +190,7 @@ export function PaletteSheet({
   }, [submits]);
   // Rows are as tall as a tap target on a touch window; dense on a desktop.
   // Airy rows are two rows tall, their one line centred: SyTUI lifts the highlight half a row on pixels.
-  const tall = airy ? "min-h-[2rem]" : metrics.touch ? "py-row-1" : "";
+  const tall = airy && !short ? "min-h-[2rem]" : metrics.touch && !short ? "py-row-1" : "";
   const row = ({ key, testId, item }: Result): ReactElement => (
     <ListBoxItem
       key={key}
@@ -226,6 +229,9 @@ export function PaletteSheet({
       )}
       {item.owner === undefined || metrics.touch ? null : (
         <span className={`shrink-0 ${theme.typography.footnote}`}>{item.owner}</span>
+      )}
+      {item.alternate === undefined || narrow ? null : (
+        <span className={`shrink-0 ${theme.typography.footnote}`}>{item.alternate}</span>
       )}
       {item.shortcut === undefined ? null : (
         <span className={`shrink-0 ${theme.typography.footnote}`}>{item.shortcut}</span>
