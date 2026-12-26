@@ -167,12 +167,20 @@ describe("/compact", () => {
   it("asks consent when the runtime's own policy does, and relays the answer", async () => {
     const t = await mount();
     try {
+      let returned = 0;
+      t.actions.provide({
+        id: "composer.focus",
+        title: "Focus the composer",
+        run: () => void returned++,
+      });
       t.control.report({ ...ready("req-1", 0.95), phase: "awaiting-consent" });
       await t.settle();
       expect(t.view.frame()).toContain("Compaction needs your consent");
       await t.view.user.press(t.view.getByRole("button", { name: "Not now" }));
       await t.settle();
       expect(t.control.consent).toEqual(["decline"]);
+      // The pressed button is gone; typing must not land on whatever took the keys instead.
+      expect(returned).toBe(1);
     } finally {
       await t.close();
     }

@@ -147,6 +147,7 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
   const labels = config.session.compact;
   const handoff = config.handoff.compactLabel;
   const { gap } = theme.spacing[config.density];
+  useReturnFocus(actions, compact.phase === "awaiting");
   switch (compact.phase) {
     case "idle":
       return null;

@@ -40,9 +40,11 @@ import {
   historyKey,
   recordText,
   snapSource,
+  RECORD_LIMIT_BLOCKED,
   splitPrompts,
   withPrompts,
 } from "./compaction-text.ts";
+import { keptSpan, notWorthSummarizing, recordBytes } from "./compaction-keep.ts";
 import { methodOrder, type CompactionMethodName } from "./compaction-methods.ts";
 import {
   checkpointSource,
@@ -172,12 +174,6 @@ export class ContextBlockedError extends Error {
     this.consentedPlan = consentedPlan;
   }
 }
-
-const recordBytes = (record: ConversationRecord): number =>
-  Buffer.byteLength(JSON.stringify(record.content)) +
-  (record.provider?.opaque === undefined
-    ? 0
-    : Buffer.byteLength(JSON.stringify(record.provider.opaque)));
 
 /** Shrinks the model's window and input limit by the profile's reserved headroom (never below 1). */
 const withReserve = (limits: ModelContextLimits, reserve: number): ModelContextLimits => {
@@ -358,6 +354,8 @@ export async function preflightCompaction(input: {
     return input.body;
   // Without pressure (a manual compaction on a small context) a refusal must not block the message.
   const optional = capacity.trigger === "warning" || capacity.trigger === "none";
+  // At the record limit progress is counted in records: many short messages may not get smaller in bytes.
+  const byRecords = capacity.trigger === "conversation-record-limit";
   const order: readonly CompactionMethodName[] =
     manual?.method === "shake" ? ["shake"] : methodOrder(settings);
   const modelOrder = order.filter((name) => name !== "shake");
@@ -411,32 +409,24 @@ export async function preflightCompaction(input: {
     if (optional) return input.body;
     throw new ContextBlockedError("context blocked until next run");
   }
-  const activeStart = cut.records.findLastIndex((record) => record.kind === "user-message");
+  const span = keptSpan({
+    records: cut.records,
+    capacity,
+    keepRecentTokens: settings.keepRecentTokens,
+  });
+  const { keepFrom } = span;
   const dispatchLimits = conversationCutLimits("dispatch");
-  // A kept span starts at a user message so a tool call is never separated from its result.
-  let keepFrom = activeStart;
-  if (activeStart >= 0 && settings.keepRecentTokens > 0) {
-    let bytes = cut.records
-      .slice(activeStart)
-      .reduce((sum, record) => sum + recordBytes(record), 0);
-    for (let at = activeStart - 1; at >= 0; at--) {
-      bytes += recordBytes(cut.records[at] as ConversationRecord);
-      if (cut.records[at]?.kind !== "user-message") continue;
-      if (
-        Math.ceil(bytes / 3) > settings.keepRecentTokens ||
-        cut.records.length - at > dispatchLimits.records ||
-        bytes > dispatchLimits.bytes
-      )
-        break;
-      keepFrom = at;
-    }
-  }
   let retained = keepFrom < 0 ? [] : cut.records.slice(keepFrom);
   let removed = keepFrom < 0 ? [...cut.records] : cut.records.slice(0, keepFrom);
-  if (removed.length === 0 && optional) {
-    if (manual !== undefined)
-      publish("blocked", "Nothing older than the newest message to compact.");
-    return input.body;
+  if (optional) {
+    const idle =
+      removed.length === 0 || (manual !== undefined && manual.method !== "shake")
+        ? notWorthSummarizing(span, removed, retained)
+        : undefined;
+    if (idle !== undefined) {
+      if (manual !== undefined) publish("blocked", idle);
+      return input.body;
+    }
   }
   const priorAttempts = await journal.compaction.attempts(scope, cut.requestId);
   if (priorAttempts.length > 0) {
@@ -624,17 +614,16 @@ export async function preflightCompaction(input: {
     );
   }
   const retainedBytes = retained.reduce((bytes, record) => bytes + recordBytes(record), 0);
-  if (retained.length > dispatchLimits.records || retainedBytes > dispatchLimits.bytes) {
-    publish("blocked", "Irreducible context: active continuation exceeds the request-cut limit.");
+  const irreducible = (reason: string): never => {
+    publish("blocked", byRecords ? RECORD_LIMIT_BLOCKED : reason);
     throw new ContextBlockedError("irreducible-context");
-  }
-  if (removed.length === 0) {
-    publish(
-      "blocked",
+  };
+  if (retained.length > dispatchLimits.records || retainedBytes > dispatchLimits.bytes)
+    irreducible("Irreducible context: active continuation exceeds the request-cut limit.");
+  if (removed.length === 0)
+    irreducible(
       "Irreducible context: active continuation and required instructions cannot be reduced.",
     );
-    throw new ContextBlockedError("irreducible-context");
-  }
   await journal.compaction.appendAttempt({
     plan,
     status: "approved",
@@ -746,8 +735,9 @@ export async function preflightCompaction(input: {
       throw new ContextBlockedError("compaction cancelled");
     }
     if (
+      !byRecords &&
       Buffer.byteLength(withoutSource(text)) - frameCredit(text, method) >=
-      Buffer.byteLength(recordText(cut, new Set(plan.sourceSequences)))
+        Buffer.byteLength(recordText(cut, new Set(plan.sourceSequences)))
     ) {
       await journal.compaction.appendAttempt({
         plan,
@@ -786,13 +776,16 @@ export async function preflightCompaction(input: {
     credit = frameCredit(text, method);
     const projected = await input.project(checkpoint);
     const after = assess(projected);
-    if ((after.input.tokens ?? 0) >= (capacity.input.tokens ?? 0) || overflows(after)) {
+    if (
+      (!byRecords && (after.input.tokens ?? 0) >= (capacity.input.tokens ?? 0)) ||
+      overflows(after)
+    ) {
       await journal.compaction.appendAttempt({
         plan,
         status: "no-progress",
         reason: "insufficient reduction; previous context remains installed",
       });
-      publish("blocked", INSUFFICIENT_REDUCTION);
+      publish("blocked", byRecords ? RECORD_LIMIT_BLOCKED : INSUFFICIENT_REDUCTION);
       if (optional) return input.body;
       throw new ContextBlockedError("insufficient-reduction", undefined, consentedPlan);
     }

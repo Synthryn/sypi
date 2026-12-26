@@ -3,6 +3,7 @@ import {
   type ConversationScope,
   type JournalDiscoveryBatch,
 } from "../../storage/journal.ts";
+import { RECORD_LIMIT_BLOCKED } from "../../context/compaction-text.ts";
 import { providerExplanation } from "../provider-failure.ts";
 import {
   BLOCKED_SESSION_TITLE,
@@ -52,6 +53,10 @@ const STATUS_MESSAGES: Readonly<Record<string, string>> = {
     "The model asked for tools in a way the runtime could not run, so nothing ran.",
 };
 
+/** A detail that is the whole message, not a reason behind a general one. */
+const saysItself = (view: { failure?: string; detail?: string }): boolean =>
+  view.failure === "request-refused" ||
+  (view.failure === "context-unavailable" && view.detail === RECORD_LIMIT_BLOCKED);
 const withReason = (message: string, detail: string | undefined): string =>
   detail === undefined ? message : `${message}\nReason: ${detail}`;
 
@@ -121,14 +126,14 @@ export function visibleTranscriptEntries(
                 ? providerExplanation(view.detail)
                 : undefined) ??
               withReason(
-                (view.failure === "request-refused" ? view.detail : undefined) ??
+                (saysItself(view) ? view.detail : undefined) ??
                   (view.failure === undefined ? undefined : FAILURE_MESSAGES[view.failure]) ??
                   (view.effectStatus === "outcome-unknown"
                     ? "Operation outcome unknown. No automatic replay was attempted."
                     : view.status === "provider-failed"
                       ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
                       : (STATUS_MESSAGES[view.status] ?? view.status)),
-                view.failure === "request-refused" ? undefined : view.detail,
+                saysItself(view) ? undefined : view.detail,
               )),
     },
   }));

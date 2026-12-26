@@ -59,6 +59,24 @@ const intentWorking = text(
   "Shown while a run is active and no intent or tool is known.",
   "Working label",
 );
+const intentAwaitingAnswer = text(
+  "awaitingAnswer",
+  "Waiting for your answer",
+  "Shown instead of the spinner and stop hint while a compaction question is open.",
+  "Waiting for your answer",
+);
+const intentPromptWaits = text(
+  "promptWaits",
+  "1 prompt waits",
+  'Follows "Waiting for your answer" when one prompt is queued.',
+  "One queued prompt",
+);
+const intentPromptsWait = text(
+  "promptsWait",
+  "{count} prompts wait",
+  'Follows "Waiting for your answer" when several prompts are queued; {count} is their number.',
+  "Queued prompts",
+);
 const intentSeparator = text(
   "separator",
   "  \u00b7  ",
@@ -81,6 +99,9 @@ export const INTENT_SETTINGS = [
   intentSpinnerStyle,
   intentSpinnerMs,
   intentWorking,
+  intentAwaitingAnswer,
+  intentPromptWaits,
+  intentPromptsWait,
   intentSeparator,
   intentUnitSeconds,
   intentUnitMinutes,
@@ -93,6 +114,9 @@ export interface IntentConfig {
   readonly spinnerStyle: string;
   readonly spinnerMs: number;
   readonly working: string;
+  readonly awaitingAnswer: string;
+  readonly promptWaits: string;
+  readonly promptsWait: string;
   readonly separator: string;
   readonly unitSeconds: string;
   readonly unitMinutes: string;
@@ -107,6 +131,9 @@ export function intentConfig(get: ReadSetting): IntentConfig {
     spinnerStyle: style,
     spinnerMs: get(intentSpinnerMs),
     working: get(intentWorking),
+    awaitingAnswer: get(intentAwaitingAnswer),
+    promptWaits: get(intentPromptWaits),
+    promptsWait: get(intentPromptsWait),
     separator: get(intentSeparator),
     unitSeconds: get(intentUnitSeconds),
     unitMinutes: get(intentUnitMinutes),

@@ -229,4 +229,17 @@ describe("intent line", () => {
     expect(view.frame()).toContain("working");
     expect(view.frame()).not.toMatch(/\bask\b/u);
   });
+
+  it("says it waits for your answer, without spinner or stop hint, while compaction asks", async () => {
+    const { view, app, emit, settle } = await mount({ intent: { spinner: "*" } });
+    emit({ type: "run.started", sessionId: "s1", seq: 1, runId: "r1" });
+    app.set((state) => ({ ...state, compactionAsked: "s1", queuedPrompts: 2 }));
+    await settle();
+    expect(view.frame()).toContain("Waiting for your answer \u00b7 2 prompts wait");
+    expect(view.frame()).not.toContain("*");
+    expect(view.frame()).not.toContain("Esc");
+    app.set((state) => ({ ...state, compactionAsked: undefined }));
+    await settle();
+    expect(view.frame()).toContain("* working");
+  });
 });

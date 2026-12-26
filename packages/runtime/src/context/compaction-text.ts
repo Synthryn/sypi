@@ -27,6 +27,9 @@ export function snapSource(
 const PROMPTS_MARK = "\n\n[User prompts from the compacted history, verbatim, oldest first";
 /** The most bytes of kept prompts, and the stored bound of a non-snapcompact checkpoint. */
 const RETAINED_PROMPT_BYTES = 16_000;
+/** Why a turn stopped when compaction could not get the conversation under its record limit. */
+export const RECORD_LIMIT_BLOCKED =
+  "The conversation is at its record limit. Hand off or fork; compacting again will not help.";
 const CHECKPOINT_TEXT_BYTES = 65_536;
 
 /** A checkpoint's text without its kept prompts, and those prompts. */
