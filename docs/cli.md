@@ -284,6 +284,11 @@ Storage):
   `gc.coldArchiveAfterDays` (default 30). Pinned sessions and sessions with unfinished work are
   skipped, and so is a session SyPi has no activity record for, since its age is unknown. Archived
   sessions stay in the library.
+- **Age limit** (`gc.deleteSessionsAfterDays`, 0 = off): deletes, for good, unpinned finished
+  sessions with no message for that many days, with their stored originals, saved views and request
+  receipts. Deleting one session from the library removes the same files.
+
+`--apply` then compacts the journal, so the space of removed rows returns to the disk.
 
 ## Checking storage
 

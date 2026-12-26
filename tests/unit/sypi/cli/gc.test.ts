@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -9,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, it } from "vitest";
 import { run } from "../../../../apps/sypi/src/cli/gc.ts";
 import { runGc, type GcInput } from "../../../../apps/sypi/src/cli/gc-run.ts";
@@ -94,7 +95,13 @@ it("gc lists what is past retention, and only --apply removes it, never pinned o
     const running = await store(root, journal, "running", old, "running");
     const input: GcInput = {
       stateDirectory: root,
-      storage: { blobs: true, archive: false, coldArchiveAfterDays: 30, retentionDays: 0 },
+      storage: {
+        blobs: true,
+        archive: false,
+        coldArchiveAfterDays: 30,
+        retentionDays: 0,
+        deleteSessionsAfterDays: 0,
+      },
       activity: {},
       now: NOW,
       apply: false,
@@ -145,7 +152,13 @@ it("gc archives cold sessions only on --apply, keeping pinned, recent, unfinishe
     const DAY = ORIGINAL_DAY_MS;
     const input: GcInput = {
       stateDirectory: root,
-      storage: { blobs: false, archive: true, coldArchiveAfterDays: 30, retentionDays: 0 },
+      storage: {
+        blobs: false,
+        archive: true,
+        coldArchiveAfterDays: 30,
+        retentionDays: 0,
+        deleteSessionsAfterDays: 0,
+      },
       activity: Object.fromEntries(
         [
           ["cold", NOW - 40 * DAY],
@@ -167,6 +180,67 @@ it("gc archives cold sessions only on --apply, keeping pinned, recent, unfinishe
       archived: 1,
     });
     expect(await archived()).toEqual(["cold"]);
+  } finally {
+    await journal.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("gc deletes a session past the age limit with its files, only on --apply", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-gc-"));
+  const journal = await openJournal(join(root, "journal.sqlite"));
+  try {
+    const files = ["old", "new"].map((id) => {
+      const identity = sessionIdentity(root, id);
+      const key = JSON.stringify([identity.runtimeId, identity.historyId, identity.sessionId]);
+      const view = `session-views/${createHash("sha256").update(key).digest("hex")}.a.json`;
+      const receipt = `contributor-receipts/${id}.json`;
+      const original = `originals/${id}.json`;
+      for (const path of [view, receipt, original, `${original}.lifetime`]) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        writeFileSync(join(root, path), JSON.stringify({ scope: { identity } }));
+      }
+      return { id, identity, paths: [view, receipt, original, `${original}.lifetime`] };
+    });
+    for (const { id, identity } of files) {
+      const turn = { identity, clientId: "user", submissionId: id };
+      await journal.admit({ scope: turn, payload: { text: id } });
+      await journal.recordIntent(turn, "call", { kind: "x" });
+      await journal.recordResult(turn, "call", "completed");
+    }
+    const at = (days: number) => ({
+      workspace: undefined,
+      messages: 1,
+      title: undefined,
+      at: NOW - days * ORIGINAL_DAY_MS,
+    });
+    const input: GcInput = {
+      stateDirectory: root,
+      storage: {
+        blobs: false,
+        archive: true,
+        coldArchiveAfterDays: 30,
+        retentionDays: 0,
+        deleteSessionsAfterDays: 60,
+      },
+      activity: { old: at(61), new: at(2) },
+      now: NOW,
+      apply: false,
+    };
+    const present = () =>
+      files.map((file) => file.paths.map((path) => existsSync(join(root, path))));
+
+    expect((await runGc(input, journal)).expired).toEqual({ eligible: 1, deleted: 0 });
+    expect(present().flat()).not.toContain(false);
+
+    expect((await runGc({ ...input, apply: true }, journal)).expired).toEqual({
+      eligible: 1,
+      deleted: 1,
+    });
+    expect(present()).toEqual([
+      [false, false, false, false],
+      [true, true, true, true],
+    ]);
   } finally {
     await journal.close();
     rmSync(root, { recursive: true, force: true });
@@ -248,7 +322,13 @@ it("gc keeps an original whose retention record is corrupt, reports it, and stil
     writeFileSync(`${broken}.lifetime`, "{not json", { mode: 0o600 });
     const input: GcInput = {
       stateDirectory: root,
-      storage: { blobs: true, archive: false, coldArchiveAfterDays: 30, retentionDays: 0 },
+      storage: {
+        blobs: true,
+        archive: false,
+        coldArchiveAfterDays: 30,
+        retentionDays: 0,
+        deleteSessionsAfterDays: 0,
+      },
       activity: {},
       now: NOW,
       apply: false,

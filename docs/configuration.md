@@ -365,8 +365,9 @@ the order the provider gave. A model its source marks deprecated carries the
 
 ## Storage cleanup
 
-`gc.blobs`, `gc.archive`, `gc.coldArchiveAfterDays` and `gc.retentionDays` (Settings, Behaviour,
-Storage) steer `sypi --gc`, which only ever runs when you run it; see [command line](cli.md#cleaning-up-storage).
+`gc.blobs`, `gc.archive`, `gc.coldArchiveAfterDays`, `gc.retentionDays` and
+`gc.deleteSessionsAfterDays` (Settings, Behaviour, Storage) steer `sypi --gc`, which only ever runs
+when you run it; see [command line](cli.md#cleaning-up-storage).
 
 ## Updates and release notes
 
