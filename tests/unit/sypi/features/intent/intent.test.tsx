@@ -149,6 +149,7 @@ describe("intent line", () => {
     ["dots", "\u280b"],
   ])("the %s spinner style draws its own frames", async (style, glyph) => {
     const { view, emit, settle } = await mount({ intent: { spinnerStyle: style } });
+    vi.useFakeTimers({ toFake: [...CLOCK] });
     emit({ type: "run.started", sessionId: "s1", seq: 1, runId: "r1" });
     await settle();
     expect(view.frame()).toContain(`${glyph} working`);
