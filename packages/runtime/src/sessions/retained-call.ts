@@ -123,10 +123,10 @@ function describeSearchOrWrite(
 }
 
 /** A program that PATH finds by its bare name shows as that name, as the model wrote it; any other keeps its path. */
-function shownProgram(executable: unknown): unknown {
+function shownProgram(executable: unknown, root: string): unknown {
   if (typeof executable !== "string") return executable;
   const name = basename(executable);
-  return resolveProgram(name, passedCommandEnvironment()) === executable ? name : executable;
+  return resolveProgram(name, passedCommandEnvironment(root)) === executable ? name : executable;
 }
 
 /**
@@ -151,7 +151,7 @@ export function retainedCall(
     return {
       tool: "command",
       input: {
-        executable: shownProgram(action["executable"]),
+        executable: shownProgram(action["executable"], original.root),
         argv: action["argv"],
         // The stored directory is absolute; a client shows it as the workspace-relative path the model gave.
         cwd:

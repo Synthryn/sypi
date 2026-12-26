@@ -456,7 +456,7 @@ export function createCommandTurnExecutor(
             input.agentEnvironment,
             signal,
           )),
-          ...passedCommandEnvironment(),
+          ...passedCommandEnvironment(owner.workspaceRoot),
           ...atSpawn.authorization.action.environment,
           ...secrets.get(inputCommand.callId),
         },

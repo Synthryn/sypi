@@ -35,9 +35,9 @@ afterEach(() => {
 
 it("a command starts with only the host variables the setting names, and never a credential-like one", () => {
   const host = { PATH: "/bin", HOME: "/h", API_TOKEN: "t" };
-  expect(passedCommandEnvironment(host)).toEqual({});
-  setCommandEnvironmentPass(["PATH", "MISSING"]);
-  expect(passedCommandEnvironment(host)).toEqual({ PATH: "/bin" });
+  expect(passedCommandEnvironment(undefined, host)).toEqual({ PATH: "/bin" });
+  setCommandEnvironmentPass(["HOME", "MISSING"]);
+  expect(passedCommandEnvironment(undefined, host)).toEqual({ PATH: "/bin", HOME: "/h" });
   expect(() => setCommandEnvironmentPass(["API_TOKEN"])).toThrow(/./u);
   expect(() => setCommandEnvironmentPass(["bad name"])).toThrow(/./u);
 });
