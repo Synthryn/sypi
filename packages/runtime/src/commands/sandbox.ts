@@ -597,11 +597,11 @@ function deniedPrograms(on: SandboxHost): string[] {
 }
 
 /**
- * git's ssh, saying on failure why the keys are missing. git appends its arguments to the command,
- * so they reach the function.
+ * git's ssh (the repository's `core.sshCommand` if it has one), saying on failure why the keys are
+ * missing. git appends its arguments to the command, so they reach the function.
  */
 const HIDDEN_KEY_SSH =
-  'sypi_ssh() { ssh -o BatchMode=yes "$@" || { s=$?; echo "The command sandbox hides ~/.ssh. For git over ssh with your keys, set runtime.sandboxGitOverSsh to true and restart." >&2; return $s; }; }; sypi_ssh';
+  'sypi_ssh() { c=$(git config core.sshCommand) || c=ssh; eval "$c -o BatchMode=yes \\"\\$@\\"" || { s=$?; echo "The command sandbox hides ~/.ssh. For git over ssh with your keys, set runtime.sandboxGitOverSsh to true and restart." >&2; return $s; }; }; sypi_ssh';
 
 export interface SandboxedCommand {
   readonly executable: string;
@@ -687,7 +687,9 @@ export function sandboxed(
     ...concealment,
   });
   const ssh = join(on.home, ".ssh");
-  if (on.exists(ssh) && kept.concealed.includes(on.real(ssh)))
+  // A user's own ssh command may use keys kept elsewhere, so it is left as it is.
+  const own = process.env["GIT_SSH_COMMAND"] ?? process.env["GIT_SSH"];
+  if (own === undefined && on.exists(ssh) && kept.concealed.includes(on.real(ssh)))
     prefix.unshift(
       "--setenv",
       "GIT_SSH_COMMAND",

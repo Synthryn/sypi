@@ -221,15 +221,25 @@ it("leaves ~/.ssh readable only with the git-over-ssh opt-out, and names it when
   const closed = mounts(on, "/ws");
   expect(closed.at("--tmpfs /home/u/.ssh")).toBeGreaterThan(-1);
   const wrapper = String(closed.argv[closed.argv.indexOf("GIT_SSH_COMMAND") + 1]);
-  const said = spawnSync(
-    "/bin/sh",
-    ["-c", `ssh() { return 255; }; ${wrapper} "$@"`, "sh", "host"],
-    {
-      encoding: "utf8",
-    },
-  );
+  const ask = (configured?: string) =>
+    spawnSync(
+      "/bin/sh",
+      ["-c", `ssh() { return 255; }; mine() { echo "mine $*"; }; ${wrapper} "$@"`, "sh", "a host"],
+      {
+        cwd: tmpdir(),
+        encoding: "utf8",
+        env: {
+          PATH: process.env["PATH"],
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+          ...(configured && { GIT_CONFIG_PARAMETERS: `'core.sshCommand=${configured}'` }),
+        },
+      },
+    );
+  const said = ask();
   expect(said.status).toBe(255);
   expect(said.stderr).toContain("runtime.sandboxGitOverSsh");
+  expect(ask("mine -i /keys/id").stdout).toBe("mine -i /keys/id -o BatchMode=yes a host\n");
   setSandbox("workspace", on, "allow", { gitOverSsh: true });
   const open = mounts(on, "/ws");
   expect(open.at("--tmpfs /home/u/.ssh")).toBe(-1);
