@@ -255,6 +255,8 @@ export interface PrivateRuntimeSnapshot {
     readonly status: "completed" | "failed" | "cancelled" | "unknown" | "running";
     readonly title: string;
     readonly content: string;
+    /** Why a failed reply ended, when `content` is the text that had arrived before it did. */
+    readonly reason?: string;
     readonly original?: { readonly submissionId: string; readonly effectId: string };
     readonly canonicalMessage?: true;
     /** The tool's name, when the runtime could read the call back. */

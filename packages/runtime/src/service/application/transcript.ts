@@ -62,6 +62,50 @@ const saysItself = (view: { failure?: string; detail?: string }): boolean =>
 const withReason = (message: string, detail: string | undefined): string =>
   detail === undefined ? message : `${message}\nReason: ${detail}`;
 
+/** Why a reply that did not finish ended, in the words shown to the person. */
+function failureMessage(view: SavedSessionView): string {
+  // An unserved model or an unaffordable reply: the provider's words say what to change.
+  const explained =
+    view.status === "provider-failed" && view.failure === undefined
+      ? providerExplanation(view.detail)
+      : undefined;
+  if (explained !== undefined) return explained;
+  const own = saysItself(view) ? view.detail : undefined;
+  // A reply that broke off leaves only the model request open, which changed nothing.
+  const broke = view.status === "provider-failed" && streamBroke(view.detail);
+  const message =
+    own ??
+    (view.failure === undefined ? undefined : FAILURE_MESSAGES[view.failure]) ??
+    (broke
+      ? "The reply broke off before it finished."
+      : view.effectStatus === "outcome-unknown"
+        ? "Operation outcome unknown. No automatic replay was attempted."
+        : view.status === "provider-failed"
+          ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
+          : (STATUS_MESSAGES[view.status] ?? view.status));
+  return withReason(message, own === undefined ? view.detail : undefined);
+}
+
+const streamBroke = (detail: string | undefined): boolean =>
+  /^(?:connection lost|protocol error:|provider error:)/u.test(detail ?? "");
+
+/** The entry's text; `reason` when that text is what had arrived before the reply failed. */
+function shown(
+  view: SavedSessionView,
+  journaled: string | undefined,
+): { readonly content: string; readonly reason?: string } {
+  if (view.status === "continuation-required")
+    return {
+      content: [view.text, STATUS_MESSAGES["continuation-required"]].filter(Boolean).join("\n\n"),
+    };
+  if (view.status === "stopped" && !view.text) return { content: "Stopped before any reply" };
+  const said = (view.text ?? journaled)?.slice(0, MAX_HISTORY_TEXT);
+  if (said === undefined) return { content: failureMessage(view) };
+  return view.status === "completed" || view.status === "stopped"
+    ? { content: said }
+    : { content: said, reason: failureMessage(view) };
+}
+
 export function assistantDisplayKey(scope: ConversationScope): string {
   return JSON.stringify([
     scope.identity.runtimeId,
@@ -114,29 +158,7 @@ export function visibleTranscriptEntries(
                 : view.effectStatus === "outcome-unknown"
                   ? OUTCOME_UNKNOWN_TITLE
                   : "saved run status",
-      content:
-        view.status === "stopped" && !view.text
-          ? "Stopped before any reply"
-          : view.status === "continuation-required"
-            ? [view.text, STATUS_MESSAGES["continuation-required"]].filter(Boolean).join("\n\n")
-            : ((view.text ?? assistantText?.get(assistantDisplayKey(view)))?.slice(
-                0,
-                MAX_HISTORY_TEXT,
-              ) ??
-              // An unserved model or an unaffordable reply: the provider's words say what to change.
-              (view.status === "provider-failed" && view.failure === undefined
-                ? providerExplanation(view.detail)
-                : undefined) ??
-              withReason(
-                (saysItself(view) ? view.detail : undefined) ??
-                  (view.failure === undefined ? undefined : FAILURE_MESSAGES[view.failure]) ??
-                  (view.effectStatus === "outcome-unknown"
-                    ? "Operation outcome unknown. No automatic replay was attempted."
-                    : view.status === "provider-failed"
-                      ? "Provider request failed or saved context was incompatible. Check the provider/account, or start a new session before retrying."
-                      : (STATUS_MESSAGES[view.status] ?? view.status)),
-                saysItself(view) ? undefined : view.detail,
-              )),
+      ...shown(view, assistantText?.get(assistantDisplayKey(view))),
     },
   }));
   for (const submission of recovery?.submissions ?? []) {

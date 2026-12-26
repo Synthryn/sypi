@@ -618,7 +618,12 @@ export class SseParser {
     }
     if (++this.#frames > MAX_EVENTS) protocolError("event-count-limit-exceeded");
     const data = this.#data.join("\n");
-    const parsed = parseControlFrame(new TextEncoder().encode(`${data}\n`)).value;
+    let parsed: ReturnType<typeof parseControlFrame>["value"];
+    try {
+      parsed = parseControlFrame(new TextEncoder().encode(`${data}\n`)).value;
+    } catch {
+      protocolError("invalid-json");
+    }
     if (!isObject(parsed)) protocolError("event-payload-not-object");
     const type = requiredText(parsed["type"], "malformed-event-type");
     const event = freezeTree({

@@ -87,6 +87,8 @@ export type UiEvent =
   | (Base & { readonly type: "job.updated"; readonly job: Omit<JobEntity, "sessionId"> })
   | (Base & {
       readonly type: "message.failed";
+      /** The message's text is what had arrived before it failed, not a failure message. */
+      readonly partial?: boolean;
       readonly messageId: string;
       readonly reason?: string;
       /** The session cannot continue: retrying the same request cannot work. */
@@ -220,6 +222,7 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
             ...(event.unknown === true ? { unknown: true } : {}),
             ...(event.limit === true ? { limit: true } : {}),
             ...(event.interrupted === true ? { interrupted: true } : {}),
+            ...(event.partial === true ? { partial: true } : {}),
           };
         }
         break;

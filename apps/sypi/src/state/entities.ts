@@ -39,6 +39,8 @@ export interface MessageEntity {
     readonly unknown?: true;
     /** A crash cut the turn off: the card offers to continue it, only when the person chooses. */
     readonly interrupted?: true;
+    /** The text is the reply that had arrived before the failure. */
+    readonly partial?: true;
   };
 }
 

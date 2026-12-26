@@ -166,9 +166,62 @@ describe("a failed provider turn", () => {
         await peer.loadDraft(profileId);
         const shown = await say();
         expect(shown).toContain("Provider request failed");
-        expect(shown).toContain("Reason: HTTP 400 invalid_request: Instructions are required");
+        expect(shown).toContain("Reason: HTTP 400 invalid_request - Instructions are required");
         expect(shown).not.toContain(API_KEY);
         expect(shown).not.toContain("sk-abcdefghijklmnopqrstuvwx");
+      },
+    );
+  });
+
+  it.each([
+    ["connection lost", "disconnect"],
+    ["protocol error: invalid-json", "malformed"],
+  ])("keeps the text that arrived and says why: %s", async (why, fault) => {
+    const item = { id: "cut-item", type: "message", status: "in_progress", role: "assistant" };
+    const begun =
+      frame("response.output_item.added", {
+        response_id: "cut",
+        output_index: 0,
+        item: { ...item, content: [] },
+      }) +
+      frame("response.output_text.delta", {
+        response_id: "cut",
+        output_index: 0,
+        content_index: 0,
+        item_id: "cut-item",
+        delta: "Half an answer",
+      });
+    await launch(
+      directories(),
+      async () => {
+        let sent = false;
+        return new Response(
+          new ReadableStream({
+            pull(controller) {
+              if (!sent) {
+                sent = true;
+                controller.enqueue(new TextEncoder().encode(begun));
+              } else if (fault === "disconnect")
+                controller.error(Object.assign(new Error("reset"), { code: "ECONNRESET" }));
+              else {
+                controller.enqueue(
+                  new TextEncoder().encode("event: response.output_text.delta\ndata: {nope\n\n"),
+                );
+                controller.close();
+              }
+            },
+          }),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      },
+      async (peer, profileId, say) => {
+        await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
+        await peer.loadDraft(profileId);
+        expect(await say()).toBe("Half an answer");
+        const failed = (await peer.openWorkspace()).runtime.transcript.at(-1);
+        expect(failed?.status).toBe("failed");
+        expect(failed?.reason).toContain(why);
+        expect(failed?.reason).not.toContain("outcome unknown");
       },
     );
   });
@@ -278,8 +331,6 @@ describe("a failed provider turn", () => {
     });
     expect((await describeRejection(long, [], plainRedact)).length).toBeLessThanOrEqual(400);
     const reset = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
-    expect(describeTransportFailure(reset, [], plainRedact)).toBe(
-      "Error ECONNRESET read ECONNRESET",
-    );
+    expect(describeTransportFailure(reset, [], plainRedact)).toBe("ECONNRESET read ECONNRESET");
   });
 });

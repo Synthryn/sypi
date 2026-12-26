@@ -262,6 +262,7 @@ export function createRuntimeAdapter(
             type: "message.failed",
             messageId,
             ...(reason === undefined ? {} : { reason }),
+            ...(entry.reason === undefined ? {} : { partial: true }),
             ...(entry.title === undefined ? {} : FAILURE_FLAGS[entry.title]),
           });
         }

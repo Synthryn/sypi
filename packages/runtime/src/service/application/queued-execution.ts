@@ -11,7 +11,11 @@ import { providerSlots } from "../../profiles/child-work.ts";
 import { isDiskFull, onceSpaceReturns } from "../../storage/full-disk.ts";
 import { bindingForRole, isModelRole, turnRoleFor } from "../../profiles/model-roles.ts";
 import { userImages } from "../../sessions/image-parts.ts";
-import { describeRejection, describeTransportFailure } from "../provider-failure.ts";
+import {
+  describeRejection,
+  describeStreamFailure,
+  describeTransportFailure,
+} from "../provider-failure.ts";
 import { RECORD_LIMIT_BLOCKED } from "../../context/compaction-text.ts";
 import { contextSettings, requestBudget } from "../../profiles/context-settings.ts";
 import { handoffTool } from "../../plugins/handoff.ts";
@@ -31,7 +35,7 @@ import { neutralUsage, type UsageObservation } from "../../usage/reported.ts";
 import { addCall } from "./dispatch/command-invoke-callbacks.ts";
 import { toolDefinitionsWithDescriptions } from "../../agent/file-turn.ts";
 import type { ControlObject } from "../../../../protocol/src/session-contract.ts";
-import type { SessionViewFailure } from "../../storage/session-views.ts";
+import { keptText, type SessionViewFailure } from "../../storage/session-views.ts";
 import {
   projectRuntimeCommandResult,
   type RuntimeCommandApprovalOptions,
@@ -883,6 +887,8 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     }
     const stopped = result?.status === "stopped";
     const interrupted = stopped || activeTurn.controller.signal.aborted;
+    if (observed.responded && !observed.rejection && !interrupted)
+      Object.assign(observed, describeStreamFailure(result, credentials, redactText));
     const status = stopped
       ? "stopped"
       : interrupted
@@ -966,7 +972,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         current,
         admitted,
         status,
-        status === "completed" || status === "stopped" ? text : undefined,
+        keptText(status, text, capturedText ?? ""),
         ctx.journal,
         ctx.views,
         observed.rejection,
@@ -989,7 +995,6 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         () => undefined,
       );
   }
-
   const packageSubmissions: RuntimeContext["packageSubmissions"] = new Map();
   ctx.packageSubmissions = packageSubmissions;
 }
