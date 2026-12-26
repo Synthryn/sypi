@@ -33,7 +33,7 @@ export interface Configuration {
   readonly urlVariable: string;
   /** Workspace files read for the variable, first one that has it wins. */
   readonly envFiles: readonly string[];
-  /** Pieces of the address (case-insensitive) that make it production. */
+  /** Regular expressions (case-insensitive) on the address that make it production. */
   readonly productionPatterns: readonly string[];
   /** Whether a database on a host other than this machine counts as production. */
   readonly remoteIsProduction: boolean;
@@ -71,7 +71,7 @@ export const DEFAULTS: Configuration = {
   guard: "refuse",
   urlVariable: "DATABASE_URL",
   envFiles: [".env.local", ".env"],
-  productionPatterns: ["prod", "prd", "live"],
+  productionPatterns: ["(^|[^a-z])(prod|prd|production|live)([^a-z]|$)"],
   remoteIsProduction: true,
   timeoutSeconds: 60,
   cacheSeconds: 30,
@@ -131,6 +131,14 @@ function words(value: unknown, key: string): string[] {
   return value as string[];
 }
 
+const compiles = (pattern: string) => {
+  try {
+    return new RegExp(pattern, "iu") instanceof RegExp;
+  } catch {
+    return false;
+  }
+};
+
 /** A workspace-relative folder: no leading slash, no `..` step. */
 const relative = (value: string) => !value.startsWith("/") && !value.split(/[\\/]/u).includes("..");
 
@@ -177,6 +185,8 @@ export function configuration(value: unknown): Configuration {
   for (const key of ["appliedTone", "pendingTone", "failedTone"] as const)
     if (input[key] !== undefined) out[key] = choose(TONES, key, input[key]);
   for (const key of LISTS) if (input[key] !== undefined) out[key] = words(input[key], key);
+  if (!out.productionPatterns.every(compiles))
+    throw fail("productionPatterns entries must be valid regular expressions");
   if (out.path.some((entry) => !entry.startsWith("/") && !/^[A-Za-z]:[\\/]/u.test(entry)))
     throw fail("path entries must be absolute folders");
   if (out.envFiles.some((entry) => !relative(entry)))

@@ -46,7 +46,7 @@ export function databaseTarget(root: string, config: Configuration): Target | un
 }
 
 const LOCAL =
-  /^(localhost|127(\.\d+){3}|\[?::1\]?|0\.0\.0\.0|host\.docker\.internal|[^.]*|.*\.(local|localhost|internal|test))$/iu;
+  /^(localhost|127(\.\d+){3}|\[?::1\]?|0\.0\.0\.0|host\.docker\.internal|[^.]*|.*\.(local|localhost|test))$/iu;
 
 /** The host of an address (a URL or a `user:pass@host:port` style string); empty for a file database. */
 export function hostOf(url: string): string {
@@ -57,9 +57,11 @@ export function hostOf(url: string): string {
 
 /** Why an address looks like production, or "" when it does not. Never includes the address itself. */
 export function productionReason(url: string, config: Configuration): string {
-  const lowered = url.toLowerCase();
-  const pattern = config.productionPatterns.find((one) => lowered.includes(one.toLowerCase()));
-  if (pattern !== undefined) return `the address contains "${pattern}"`;
+  for (const pattern of config.productionPatterns) {
+    const found = new RegExp(pattern, "iu").exec(url)?.[0];
+    if (found !== undefined)
+      return `the address contains "${found.replace(/^[^a-z]+|[^a-z]+$/giu, "")}"`;
+  }
   const host = hostOf(url);
   if (config.remoteIsProduction && host !== "" && !LOCAL.test(host))
     return `the host ${host} is not this machine`;

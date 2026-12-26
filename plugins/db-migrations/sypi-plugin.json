@@ -30,7 +30,7 @@
     {
       "id": "migrate",
       "name": "migrate",
-      "description": "Database migrations of the project (Prisma, Drizzle, Knex, TypeORM, Sequelize, Alembic, Django, Rails, Diesel, SQLx, Flyway, goose, golang-migrate) with applied/pending status and the SQL of each; apply, roll back or create one after approval. /migrate [apply|rollback|create <name>] [--confirm-production]",
+      "description": "Database migrations of the project (Prisma, Drizzle, Knex, TypeORM, Sequelize, Alembic, Django, Rails, Diesel, SQLx, Flyway, goose, golang-migrate) with applied/pending status and the SQL of each; apply, roll back or create one after approval. /migrate [apply|rollback|create <name>]",
       "icon": "database"
     }
   ],
@@ -134,7 +134,7 @@
     {
       "kind": "tool",
       "contributionId": "migrations.apply",
-      "description": "Change the database through the project's migration tool: action apply runs the pending migrations, rollback undoes the newest applied one (not every tool can), create writes a new empty migration called name. Apply and rollback change the database schema and data, so each call needs the person approval. When the database address in the env files looks like production the call is refused unless confirmProduction is true (only set it when the person said so). It waits up to the configured time and then keeps running as a background job (Jobs tray). Returns the exit code and the output; refused is true when nothing ran and text says why.",
+      "description": "Change the database through the project's migration tool: action apply runs the pending migrations, rollback undoes the newest applied one (not every tool can), create writes a new empty migration called name. Apply and rollback change the database schema and data, so each call needs the person approval. When the database address in the env files looks like production the user is asked to confirm, naming the host. It waits up to the configured time and then keeps running as a background job (Jobs tray). Returns the exit code and the output; refused is true when nothing ran and text says why.",
       "handler": {
         "id": "migrations.apply",
         "inputContract": "json-v1",
@@ -153,9 +153,6 @@
           "name": {
             "type": "string",
             "maxLength": 64
-          },
-          "confirmProduction": {
-            "type": "boolean"
           }
         },
         "required": ["action"],
@@ -245,7 +242,7 @@
     "schema": 0,
     "concurrentGenerationWrites": false
   },
-  "requestedCapabilities": ["child.delegate", "job.register", "presentation.publish"],
+  "requestedCapabilities": ["child.delegate", "job.register", "presentation.publish", "dialog.ask"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

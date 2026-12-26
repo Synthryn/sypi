@@ -76,12 +76,16 @@ export function app(root: string, config: unknown = null, refuseJobs = false) {
   const effects: { kind: string; [key: string]: unknown }[] = [];
   let admitted: { kind: string; [key: string]: unknown } = { kind: "" };
   let revision = 0;
+  /** What the user answers to a confirmation; `asks` collects the questions. */
+  const answer = { yes: false };
+  const asks: string[] = [];
   const request = (async (method: string, params: Record<string, unknown>) => {
     if (method === "host.configuration.read")
       return { configRevision: `rev-${revision}`, configuration: config };
     if (method === "host.effect.admit") {
       admitted = params["effect"] as typeof admitted;
       effects.push(admitted);
+      if (admitted.kind === "dialog.ask") asks.push(String(admitted["message"]));
       const delivery = (admitted as { delivery?: { view: never } }).delivery;
       if (delivery) {
         const view = delivery.view as { root: { children: Node[] }; fallback: { text: string } };
@@ -91,6 +95,11 @@ export function app(root: string, config: unknown = null, refuseJobs = false) {
       }
       return { actionId: "a", actionRevision: "r", remainingMs: 1000 };
     }
+    if (method === "host.effect.execute" && admitted.kind === "dialog.ask")
+      return {
+        status: "completed",
+        value: { outcome: "answered", selected: [], text: null, confirmed: answer.yes },
+      };
     if (method === "host.effect.execute") {
       if (admitted.kind === "job.register" && refuseJobs)
         return { status: "refused", reason: "not-authorized" };
@@ -121,6 +130,8 @@ export function app(root: string, config: unknown = null, refuseJobs = false) {
   return {
     consumer,
     effects,
+    answer,
+    asks,
     panels,
     latest,
     call: (tool: string, input: unknown, remainingMs = 60000, signal?: AbortSignal) =>

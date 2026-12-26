@@ -76,11 +76,15 @@ describe("production guard", () => {
     expect(reason("postgres://u:p@db/app")).toBe("");
     expect(reason("sqlite:./dev.db")).toBe("");
     expect(reason("postgres://u:p@host.docker.internal/app")).toBe("");
-    expect(reason("postgres://u:p@localhost/PRODUCTION")).toContain('contains "prod"');
+    expect(reason("postgres://u:p@localhost/PRODUCTION")).toContain('contains "PRODUCTION"');
     expect(reason("postgres://u:p@db.rds.amazonaws.com/app")).toContain("not this machine");
     expect(reason("postgres://u:p@db.rds.amazonaws.com/app", { remoteIsProduction: false })).toBe(
       "",
     );
     expect(reason("postgres://u:p@localhost/qa", { productionPatterns: ["qa"] })).toContain('"qa"');
+    for (const name of ["live-eu", "prd-eu-1", "eu-prod"])
+      expect(reason(`postgres://u:p@localhost/${name}`)).not.toBe("");
+    expect(reason("postgres://u:p@localhost/nonprod-dev")).toBe("");
+    expect(reason("postgres://u:p@db.internal/app")).toContain("not this machine");
   });
 });
