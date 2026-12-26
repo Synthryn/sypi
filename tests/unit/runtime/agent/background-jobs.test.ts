@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -26,6 +26,7 @@ import { RuntimeFileExecutionOwner } from "../../../../packages/runtime/src/sess
 import { createOriginalStore } from "../../../../packages/runtime/src/artifacts/originals.ts";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import { todoSessionKey, TodoStore } from "../../../../packages/runtime/src/tools/todo.ts";
+import { setSandbox, systemHost } from "../../../../packages/runtime/src/commands/sandbox.ts";
 import { JobManager, type JobLimits } from "../../../../packages/runtime/src/commands/jobs.ts";
 import { configureRunTools, RunTools } from "../../../../packages/runtime/src/agent/run-tools.ts";
 import { eventually } from "../../../helpers/eventually.ts";
@@ -328,6 +329,39 @@ it("refuses a background command past the running cap without starting it", asyn
     },
   );
 });
+
+it
+  .runIf(systemHost.platform === "darwin" || systemHost.tool("bwrap") !== undefined)
+  .each([true, false])(
+  "a command the sandbox refuses is a failure that says why (background: %s)",
+  async (later) => {
+    await withRun(
+      {},
+      [[background("c-one", "console.log(1)", { background: later })]],
+      async ({ workspace, turn, tools, sessionKey }) => {
+        const locked = join(workspace, ".git", "modules");
+        mkdirSync(locked, { recursive: true });
+        writeFileSync(join(workspace, ".git", "HEAD"), "ref: refs/heads/main\n");
+        for (const name of ["objects", "refs"]) mkdirSync(join(workspace, ".git", name));
+        chmodSync(locked, 0o000);
+        setSandbox("workspace");
+        try {
+          const result = await turn();
+          expect(result.toolResults[0]?.result).toMatchObject({
+            status: "failed",
+            reason: "runner-rejected",
+            stderr: expect.stringContaining("cannot read all of the git folder"),
+            cleanup: { status: "not_started" },
+          });
+          expect(tools.jobs.list(sessionKey)).toHaveLength(0);
+        } finally {
+          setSandbox("off");
+          chmodSync(locked, 0o700);
+        }
+      },
+    );
+  },
+);
 
 it("a background command needs the same grant and approval as a foreground one", async () => {
   await withRun(

@@ -1,6 +1,6 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { sandboxed } from "../../commands/sandbox.ts";
+import { SandboxRefused, sandboxed } from "../../commands/sandbox.ts";
 import { commandSafety } from "../../sessions/command-policy.ts";
 import { EffectFailure, EffectRefusal, type EffectBackend } from "../effects.ts";
 
@@ -66,8 +66,12 @@ export function createCommandBackend(
           context.assertCurrent();
           // Judged again: the person may have changed a rule while the question was open.
           const { command, root, gitWrites } = check();
-          const run = sandboxed({ ...command, gitWrites }, root);
-          return Promise.resolve({ executable: run.executable, argv: [...run.argv] });
+          try {
+            const run = sandboxed({ ...command, gitWrites }, root);
+            return Promise.resolve({ executable: run.executable, argv: [...run.argv] });
+          } catch (error) {
+            throw error instanceof SandboxRefused ? refused(error.message) : error;
+          }
         },
         release() {},
       };

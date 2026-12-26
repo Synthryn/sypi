@@ -167,6 +167,18 @@ function notStartedCleanup(): OwnedCommandCleanup {
   };
 }
 
+/** The result of a command something refused before it could start; `message` is its error output. */
+export function refusedResult(message: string): OwnedCommandResult {
+  return {
+    ...emptyOutput(),
+    stderr: Buffer.from(message),
+    status: "rejected",
+    exitCode: null,
+    signal: null,
+    cleanup: notStartedCleanup(),
+  };
+}
+
 function notStartedResult(
   status: "rejected" | "unsupported" | "spawn_error" | "cancelled" | "timed_out",
   details: { readonly reason?: string; readonly error?: string; readonly platform?: string } = {},

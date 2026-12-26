@@ -11,6 +11,7 @@ import {
   realpathSync,
   lstatSync,
   statSync,
+  type Dirent,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
@@ -247,44 +248,105 @@ const isDirectory = (path: string) => {
   }
 };
 
-/** Git's own folders in a git directory: large, or read-only already, and never a submodule's parent. */
-const GIT_FOLDERS = new Set(["objects", "refs", "logs", "lfs", "hooks", "modules", "worktrees"]);
+/** Git's own folders in a git directory: large, or read-only already, and rarely a submodule's parent. */
+const GIT_FOLDERS = new Set([
+  "objects",
+  "refs",
+  "logs",
+  "lfs",
+  "annex",
+  "rr-cache",
+  "hooks",
+  "modules",
+  "worktrees",
+]);
 
-const isPermissionError = (error: unknown) =>
-  ["EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "");
+const hasCode = (error: unknown, ...codes: string[]) =>
+  codes.includes((error as NodeJS.ErrnoException).code ?? "");
+const isPermissionError = (error: unknown) => hasCode(error, "EACCES", "EPERM");
+
+/** The command was not started, because the sandbox could not protect what it must. */
+export class SandboxRefused extends Error {}
 
 /**
- * Submodule git directories under `<dir>/modules` (a name may contain slashes), found by their
- * `HEAD`, or by their `config` file, which a sandboxed command cannot take away. The search goes on
- * below one, as either file may have been planted in `vendor` to hide `vendor/lib`. Links are not
- * followed: git makes none here, and one could name any folder.
+ * What a folder holds; nothing when it has just gone. Without search permission its entries would
+ * look missing instead of failing, so that is asked for as well.
+ */
+function entriesOf(folder: string): Dirent[] {
+  try {
+    accessSync(folder, constants.R_OK | constants.X_OK);
+    return readdirSync(folder, { withFileTypes: true });
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) return [];
+    throw error;
+  }
+}
+
+/** The submodules `<dir>/config` names. A sandboxed command cannot write that file. */
+function submoduleNames(dir: string): string[] {
+  let text: string;
+  try {
+    text = readFileSync(join(dir, "config"), "utf8");
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) return [];
+    throw error;
+  }
+  return [...text.matchAll(/^\s*\[submodule\s+"((?:[^"\\]|\\.)*)"\]/gimu)].map((match) =>
+    (match[1] ?? "").replaceAll(/\\(.)/gu, "$1"),
+  );
+}
+
+/** A folder reached without following a link. */
+function isPlainFolder(path: string): boolean {
+  try {
+    return realpathSync(path) === path && statSync(path).isDirectory();
+  } catch (error) {
+    if (hasCode(error, "ENOENT", "ENOTDIR")) return false;
+    throw error;
+  }
+}
+
+/**
+ * Submodule git directories under `<dir>/modules` (a name may contain slashes): those the config
+ * names, and any other folder with a `HEAD` or `config` file, as one no longer in use can come back.
+ * The search goes on below one, since either file may have been planted in `vendor` to hide
+ * `vendor/lib`. Links are not followed: git makes none here, and one could name any folder.
+ * `parents` lead to one. Other folders are left out: git must be able to remove `rebase-merge`.
  */
 function submoduleGitDirs(dir: string, depth = 0): { dirs: string[]; parents: string[] } {
-  const found = { dirs: [] as string[], parents: [] as string[] };
   const modules = join(dir, "modules");
-  if (depth > 4 || !lstatSync(modules, { throwIfNoEntry: false })?.isDirectory()) return found;
-  found.parents.push(modules);
+  if (depth > 4 || !lstatSync(modules, { throwIfNoEntry: false })?.isDirectory())
+    return { dirs: [], parents: [] };
+  const dirs = new Set<string>();
+  const parents = new Set([modules]);
+  const add = (child: string) => {
+    if (dirs.has(child)) return;
+    dirs.add(child);
+    for (let up = dirname(child); below(up, modules); up = dirname(up)) parents.add(up);
+    const nested = submoduleGitDirs(child, depth + 1);
+    for (const one of nested.dirs) dirs.add(one);
+    for (const one of nested.parents) parents.add(one);
+  };
+  for (const name of submoduleNames(dir)) {
+    const child = join(modules, name);
+    if (below(child, modules) && isPlainFolder(child)) add(child);
+  }
   const walk = (folder: string, level: number, inside: boolean) => {
-    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    for (const entry of entriesOf(folder)) {
       if (!entry.isDirectory()) continue;
       const child = join(folder, entry.name);
-      const files = readdirSync(child, { withFileTypes: true }).filter((one) => !one.isDirectory());
+      const files = entriesOf(child).filter((one) => !one.isDirectory());
       const has = (name: string) => files.some((one) => one.name === name);
       const own = inside && GIT_FOLDERS.has(entry.name);
       // `logs` has a HEAD of its own.
       const module = has("config") || (!own && has("HEAD"));
       if (own && !module) continue;
-      if (module) {
-        found.dirs.push(child);
-        const nested = submoduleGitDirs(child, depth + 1);
-        found.dirs.push(...nested.dirs);
-        found.parents.push(...nested.parents);
-      } else found.parents.push(child);
+      if (module) add(child);
       if (level < 4) walk(child, level + 1, module);
     }
   };
   walk(modules, 0, false);
-  return found;
+  return { dirs: [...dirs], parents: [...parents] };
 }
 
 /** The `core.hooksPath` git itself resolves for `root` (includes, comments, global config), relative to `base`. */
@@ -368,9 +430,11 @@ function gitAccess(root: string, on: SandboxHost = host): GitAccess {
           // shell or the host's sweep: its `commondir`, `gitdir` and config must not be repointed.
           if (isDirectory(worktrees)) {
             pinned.push(worktrees);
-            for (const id of readdirSync(worktrees)) {
+            for (const { name: id } of entriesOf(worktrees)) {
               const folder = join(worktrees, id);
               if (!isDirectory(folder)) continue;
+              // Fails for a folder made unreadable, whose files would look missing below.
+              entriesOf(folder);
               pinned.push(folder);
               readOnly.push(
                 ...["commondir", "gitdir", WORKTREE_CONFIG].map((n) => join(folder, n)),
@@ -393,10 +457,11 @@ function gitAccess(root: string, on: SandboxHost = host): GitAccess {
         if (at !== undefined && inside.some((area) => at === area || at.startsWith(area + sep)))
           readOnly.push(at);
       } catch (error) {
-        // A command can take away the right to read a git folder, and the next one give it back.
-        if (isPermissionError(error))
-          throw new Error(
-            `The command was not run: SyPi cannot read all of the git folder of ${dir}, so the sandbox cannot protect it (${(error as Error).message}). Make the folder readable, then try again.`,
+        // A command can make a git folder unreadable (by its permissions, or a path too long to
+        // open), and the next one undo that. Only a repository that is gone needs no protection.
+        if (!hasCode(error, "ENOENT"))
+          throw new SandboxRefused(
+            `The command was not run: SyPi cannot read all of the git folder of ${dir}, so the sandbox cannot protect it (${(error as Error).message.slice(0, 200)}). Make the folder readable, then try again.`,
             { cause: error },
           );
       }
@@ -802,7 +867,7 @@ export function sandboxed(
   if (tool === undefined || unusable(on, net) !== undefined) {
     const refusal = sandboxRefusal(current, on, net);
     if (refusal === undefined) return command;
-    throw new Error(refusal);
+    throw new SandboxRefused(refusal);
   }
   const readonly = current === "readonly";
   const access = readonly ? undefined : gitAccess(root, on);

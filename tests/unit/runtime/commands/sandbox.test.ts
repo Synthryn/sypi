@@ -571,6 +571,53 @@ it.runIf(available)(
   },
 );
 
+it.runIf(available)(
+  "a submodule stays protected below a planted file and one of git's own folder names",
+  async () => {
+    const root = repo();
+    try {
+      const module = ".git/modules/vendor/objects/lib";
+      git(root, "init", "-q", "--bare", join(root, module));
+      git(root, "config", "submodule.vendor/objects/lib.url", "/nowhere");
+      setSandbox("workspace");
+      await sh(root, "touch .git/modules/vendor/HEAD");
+      const config = readFileSync(join(root, module, "config"), "utf8");
+      expect((await sh(root, configAttack(module))).exitCode).not.toBe(0);
+      expect((await sh(root, hookAttack(module))).exitCode).not.toBe(0);
+      expect(readFileSync(join(root, module, "config"), "utf8")).toBe(config);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)("a stopped rebase in a submodule can be aborted and finished", async () => {
+  const [root, source] = [repo(), repo()];
+  try {
+    git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "lib");
+    const lib = join(root, "lib");
+    const commit = (text: string) => {
+      writeFileSync(join(lib, "clash"), text);
+      git(lib, "add", "clash");
+      git(lib, "commit", "-q", "-m", text);
+    };
+    git(lib, "checkout", "-q", "-b", "one");
+    commit("one");
+    git(lib, "checkout", "-q", "-b", "two", "HEAD~1");
+    commit("two");
+    setSandbox("workspace");
+    const state = join(root, ".git/modules/lib/rebase-merge");
+    for (const end of ["git rebase --abort", "git rebase --skip"]) {
+      expect((await sh(root, "cd lib && git rebase one")).exitCode).not.toBe(0);
+      expect(existsSync(state)).toBe(true);
+      expect((await sh(root, `cd lib && ${end}`)).exitCode).toBe(0);
+      expect(existsSync(state)).toBe(false);
+    }
+  } finally {
+    for (const path of [root, source]) rmSync(path, { recursive: true, force: true });
+  }
+});
+
 it.runIf(available)("a git folder made unreadable refuses the next command", async () => {
   const root = repo();
   try {
