@@ -3,17 +3,21 @@ import { lstat, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createConnection, type Socket } from "node:net";
+import { isRecord } from "../../protocol/src/value-guards.ts";
 import { MAX_CONTROL_FRAME_BYTES } from "../../protocol/src/session-contract.ts";
 import { encodeRpcRequest, parseRpcEnvelope, type RpcId } from "../../protocol/src/rpc-envelope.ts";
-import { createPrivateStreamReader } from "../../protocol/src/private-stream.ts";
+import {
+  createPrivateStreamReader,
+  PRIVATE_PROTOCOL_VERSION,
+} from "../../protocol/src/private-stream.ts";
 
 const AUTH_METHOD = "runtime.private.authenticate";
 const AUTH_ID = "private-auth";
 const MAX_WRITABLE_BYTES = MAX_CONTROL_FRAME_BYTES;
 const MAX_PENDING_REQUESTS = 64;
 
-function disconnected(): Error {
-  return new Error("private runtime connection closed");
+function disconnected(reason?: string): Error {
+  return new Error(`private runtime connection closed${reason ? ` (${reason})` : ""}`);
 }
 
 export interface PrivateLocalConnection {
@@ -111,9 +115,23 @@ function exactAuthResponse(frame: Uint8Array): boolean {
     response.result !== null &&
     typeof response.result === "object" &&
     !Array.isArray(response.result) &&
-    Reflect.ownKeys(response.result).length === 1 &&
     Reflect.get(response.result, "authenticated") === true
   );
+}
+
+const shown = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+
+/** A runtime from before versions were sent speaks the first one. */
+function versionMismatch(frame: Uint8Array): Error | undefined {
+  const response = parseRpcEnvelope(frame);
+  if (response.kind !== "response" || !("result" in response)) return undefined;
+  const result = isRecord(response.result) ? response.result : {};
+  const theirs = result["protocol"] ?? 1;
+  return theirs === PRIVATE_PROTOCOL_VERSION
+    ? undefined
+    : new Error(
+        `the running SyPi runtime speaks protocol ${shown(theirs)} (build ${shown(result["build"])}) and this SyPi speaks protocol ${PRIVATE_PROTOCOL_VERSION}; quit every SyPi window and start it again`,
+      );
 }
 
 function settlePending(
@@ -167,6 +185,9 @@ export async function connectPrivateLocalService(input: {
   let authenticated = false;
   let closed = false;
   let disconnectError: Error | undefined;
+  let mismatch: Error | undefined;
+  /** Why the runtime said it was closing this connection. */
+  let closingReason: string | undefined;
   let authResolve!: () => void;
   let authReject!: (error: Error) => void;
   const authReady = new Promise<void>((resolveAuth, rejectAuth) => {
@@ -198,6 +219,8 @@ export async function connectPrivateLocalService(input: {
     const envelope = parseRpcEnvelope(frame);
     if (!authenticated) {
       if (!exactAuthResponse(frame)) throw new Error("private runtime authentication failed");
+      mismatch = versionMismatch(frame);
+      if (mismatch) throw mismatch;
       authenticated = true;
       authResolve();
       return;
@@ -210,6 +233,11 @@ export async function connectPrivateLocalService(input: {
     }
     if (envelope.kind !== "notification")
       throw new Error("private runtime sent an unsupported RPC message");
+    if (envelope.method === "runtime.connection.closing") {
+      const reason = isRecord(envelope.params) ? envelope.params["reason"] : undefined;
+      closingReason = typeof reason === "string" ? reason : undefined;
+      return;
+    }
     for (const listener of listeners) {
       try {
         listener(frame);
@@ -228,26 +256,26 @@ export async function connectPrivateLocalService(input: {
   });
   socket.once("end", () => {
     void reader.finish().then(
-      () => terminate(disconnected(), true),
+      () => terminate(disconnected(closingReason), true),
       () => terminate(new Error("private runtime ended with a partial frame"), true),
     );
   });
   socket.once("close", () => {
     void reader.finish().catch(() => undefined);
-    terminate(disconnected(), true);
+    terminate(disconnected(closingReason), true);
   });
-  socket.on("error", () => terminate(disconnected(), true));
+  socket.on("error", () => terminate(disconnected(closingReason), true));
 
   const auth = encodeRpcRequest(AUTH_METHOD, AUTH_ID, {
     token: credential,
     clientInstanceId: input.clientInstanceId ?? randomUUID(),
   });
-  if (!writeBounded(socket, auth)) terminate(disconnected(), true);
+  if (!writeBounded(socket, auth)) terminate(disconnected(closingReason), true);
   try {
     await authReady;
   } catch {
     socket.destroy();
-    throw new Error("private runtime authentication failed");
+    throw mismatch ?? new Error("private runtime authentication failed");
   }
   if (closed) throw disconnected();
 
@@ -270,7 +298,7 @@ export async function connectPrivateLocalService(input: {
       }
       return new Promise<Uint8Array>((resolveResponse, rejectResponse) => {
         pending.set(id, { resolve: resolveResponse, reject: rejectResponse });
-        if (!writeBounded(socket, frame)) terminate(disconnected(), true);
+        if (!writeBounded(socket, frame)) terminate(disconnected(closingReason), true);
       });
     },
     onFrame(listener): () => void {

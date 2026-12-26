@@ -47,6 +47,8 @@ export function installSharedState(ctx: RuntimeContext): void {
       run?: () => Promise<void>;
       lease?: GenerationLease;
       releaseCustomization?: () => void;
+      /** Releases what admission holds for this turn, once it ended. */
+      forget?: () => void;
     }
   >();
   ctx.queue = queue;
@@ -79,6 +81,11 @@ export function installSharedState(ctx: RuntimeContext): void {
       visibleQueue.delete(key);
       recentTerminal.delete(key);
       recentTerminal.set(key, receipt);
+      // A finished turn is only shown from here on. A child's row keeps its place.
+      if (!receipt.enqueue.child) {
+        queue.get(key)?.forget?.();
+        queue.delete(key);
+      }
       if (recentTerminal.size > 64) {
         const oldest = [...recentTerminal].reduce((a, b) =>
           BigInt(a[1].version) < BigInt(b[1].version) ? a : b,
@@ -157,6 +164,7 @@ export function installSharedState(ctx: RuntimeContext): void {
   /** The runtime-wide holds: a failed promotion with no known session, a detach, a quit. */
   const pauseAllSessions = () => {
     for (const entry of queue.values()) pauseSession(entry.receipt.scope.identity, "blocked");
+    for (const { scope } of recentTerminal.values()) pauseSession(scope.identity, "blocked");
     for (const active of activeTurns.values()) pauseSession(active.identity, "blocked");
   };
   ctx.pauseAllSessions = pauseAllSessions;

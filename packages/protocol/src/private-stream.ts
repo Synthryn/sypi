@@ -1,5 +1,10 @@
 import { MAX_CONTROL_FRAME_BYTES } from "./session-contract.ts";
 
+/** Sent in the authentication reply; raise it when an older client cannot use a newer runtime. */
+export const PRIVATE_PROTOCOL_VERSION = 1;
+/** Starts the instance id of a window a person looks at; its queue waits while none is attached. */
+export const INTERFACE_CLIENT_PREFIX = "ui:";
+
 interface PrivateStreamReader {
   push(chunk: Uint8Array): Promise<void>;
   finish(): Promise<void>;

@@ -34,6 +34,16 @@ const gcRetentionDays = intSetting({
   ui: ui("Original retention (days)"),
 });
 
+const gcDeleteDays = intSetting({
+  id: "gc.deleteSessionsAfterDays",
+  default: 0,
+  min: 0,
+  max: 36500,
+  description:
+    "Days without a message after which `sypi --gc --apply` deletes a session for good, with its stored files. 0 (the default) never deletes one. Pinned sessions and unfinished work are kept.",
+  ui: ui("Delete sessions after (days)"),
+});
+
 const packFiles = boolSetting({
   id: "sessions.packIncludeFiles",
   default: true,
@@ -56,6 +66,7 @@ export const STORAGE_SETTINGS = [
   gcArchive,
   gcColdDays,
   gcRetentionDays,
+  gcDeleteDays,
   packFiles,
   packMegabytes,
 ];
@@ -74,6 +85,7 @@ export interface StorageConfig {
   readonly archive: boolean;
   readonly coldArchiveAfterDays: number;
   readonly retentionDays: number;
+  readonly deleteSessionsAfterDays: number;
 }
 
 export function storageConfig(get: ReadSetting): StorageConfig {
@@ -82,5 +94,6 @@ export function storageConfig(get: ReadSetting): StorageConfig {
     archive: get(gcArchive),
     coldArchiveAfterDays: get(gcColdDays),
     retentionDays: get(gcRetentionDays),
+    deleteSessionsAfterDays: get(gcDeleteDays),
   };
 }

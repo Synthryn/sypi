@@ -289,7 +289,9 @@ export function createRuntimeAdapter(
         if (isPromptSlot(submission.submissionId)) continue;
         const runId = submission.submissionId;
         const known = entities.runs[runId];
-        if (known === undefined && submission.disposition === "started") {
+        // A lost connection marks a run cancelled; one the runtime still runs shows again.
+        const resumed = known?.status === "cancelled" && submission.terminal === null;
+        if ((known === undefined || resumed) && submission.disposition === "started") {
           emit({ type: "run.started", runId });
         }
         if (submission.terminal !== null && (known === undefined || known.status === "running")) {
