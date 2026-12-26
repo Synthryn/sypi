@@ -6,7 +6,7 @@ import { detectEnvironment, run, type SytuiHandle } from "@synthryn/sytui";
 import { hostname } from "node:os";
 import { registerDefaultActions, shippedCatalog } from "./actions/defaults.ts";
 import { redraw } from "./redraw.ts";
-import { CLOSE_GRACE_MS, closeOnSignals, endProcess } from "./close-signals.ts";
+import { CLOSE_GRACE_MS, closeOnSignals, endProcess, terminalReleased } from "./close-signals.ts";
 import { compiles, keysKey, mountKey, terminalOptions } from "./bindings-key.ts";
 import { NO_OVERRIDES } from "./actions/catalog.ts";
 import { buildKeymap } from "./actions/keymap.ts";
@@ -332,8 +332,7 @@ async function main(): Promise<void> {
       handle.exit();
     });
     diagnostics.hold();
-    // Before the mount, which takes the terminal: a signal in between would leave it in raw mode.
-    closeOnSignals(() => handle.exit());
+    closeOnSignals(() => handle.exit()); // before the mount: a signal in between would leave raw mode
     handle = mount();
     // The stand-in session is replaced once the runtime attached; a failed attach ends the run.
     let attachFailure: { readonly error: unknown } | undefined;
@@ -368,6 +367,7 @@ async function main(): Promise<void> {
       handle = mount();
       receipt = await handle.waitUntilExit();
     }
+    terminalReleased(); // an uncaught error throws here, which keeps the resume record
     const kept = await privates.erase(control);
     diagnostics.release();
     stopRebinding();

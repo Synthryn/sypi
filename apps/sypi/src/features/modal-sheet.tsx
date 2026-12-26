@@ -9,6 +9,7 @@ import {
   type DirectHandle,
 } from "@synthryn/sytui";
 import { SheetFrame } from "../ui/sheet.tsx";
+import { Contained } from "../ui/contained.tsx";
 import { useEnvironment } from "../theme/context.tsx";
 import { aboveSheets, sheetRefocus, useModalOpen } from "../ui/modals-open.ts";
 import { useStore } from "../state/store.ts";
@@ -108,6 +109,11 @@ export function ModalSheet({
     },
     [scrollRef],
   );
+  const body = (
+    <Contained what={label} onClose={onClose}>
+      {children}
+    </Contained>
+  );
   const frame = (
     <SheetFrame
       title={title}
@@ -122,7 +128,7 @@ export function ModalSheet({
       {...(footer === undefined ? {} : { footer })}
     >
       {fixedBodyHeight === undefined ? (
-        children
+        body
       ) : (
         <div
           ref={fixedBox}
@@ -130,7 +136,7 @@ export function ModalSheet({
           className="flex flex-col min-h-0 overflow-y-auto"
           style={{ height: `${fixedBodyHeight}rem` }}
         >
-          {children}
+          {body}
         </div>
       )}
     </SheetFrame>

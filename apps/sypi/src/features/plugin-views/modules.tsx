@@ -5,6 +5,7 @@ import { useStore } from "../../state/store.ts";
 import type { Store } from "../../state/create-store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { Button } from "../../ui/button.tsx";
+import { Contained } from "../../ui/contained.tsx";
 import { Card, SectionHeader } from "../../ui/surfaces.tsx";
 import { useClipboardText, useCopy } from "../tool-cards/copy.ts";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
@@ -105,12 +106,13 @@ export function Modules({
           />
           {module.expanded &&
             module.components.map((node) => (
-              <Nodes
-                key={node.nodeId}
-                node={node}
-                control={controlOf(module)}
-                titles={[frameOf(module), displayNameOf(names, module.packageId)]}
-              />
+              <Contained key={node.nodeId} what="This part" resetKeys={[node]}>
+                <Nodes
+                  node={node}
+                  control={controlOf(module)}
+                  titles={[frameOf(module), displayNameOf(names, module.packageId)]}
+                />
+              </Contained>
             ))}
         </Card>
       ))}

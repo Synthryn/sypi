@@ -11,6 +11,7 @@ import {
 import type { PublicActionValue } from "../../../../../packages/protocol/src/public-session-views.ts";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { useStore } from "../../state/store.ts";
+import { Contained } from "../../ui/contained.tsx";
 import { displayNameOf, pluginNames } from "../tool-cards/plugin-names.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import type { ViewDelivery } from "../../runtime/plugin-views.ts";
@@ -163,8 +164,17 @@ function Group({
   );
 }
 
+/** One published view or notice: a panel that cannot be drawn says so and tries again with its next delivery. */
+export function PortableView(props: Parameters<typeof GuardedView>[0]): ReactElement {
+  return (
+    <Contained what="This panel" resetKeys={[props.delivery]}>
+      <GuardedView {...props} />
+    </Contained>
+  );
+}
+
 /** One published view or notice inside the host's own frame. */
-export function PortableView({
+function GuardedView({
   model,
   delivery,
   client,

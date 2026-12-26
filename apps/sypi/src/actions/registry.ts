@@ -1,3 +1,5 @@
+import { attempts } from "../state/attempts.ts";
+
 export type ActionOwner = "core" | `plugin:${string}`;
 
 export type ActionResult =
@@ -89,6 +91,8 @@ function normalize(result: ActionResult | void): ActionResult {
   return result ?? OK;
 }
 
+const TOAST_SHOW = "toast.show";
+
 export function createActionRegistry(
   getContext: () => ActionContext = () => ({}),
   /** The user's title for an id (`commands.<id>.title`), read when a name is shown. */
@@ -164,8 +168,22 @@ export function createActionRegistry(
       if (action.when !== undefined && !action.when(context)) {
         return { ok: false, reason: action.whyNot ?? `${title(action)} is not available now` };
       }
-      const result = action.run(argument, context);
-      return result instanceof Promise ? result.then(normalize) : normalize(result);
+      const failed = (cause: unknown): ActionResult => {
+        const reason = `${title(action)} failed: ${cause instanceof Error ? cause.message : String(cause)}`;
+        // Keys and buttons drop the result, so the failure is also shown.
+        if (id !== TOAST_SHOW)
+          void actions
+            .get(TOAST_SHOW)
+            ?.run(JSON.stringify({ text: reason, tone: "danger" }), context);
+        return { ok: false, reason };
+      };
+      attempts.set((count) => count + 1);
+      try {
+        const result = action.run(argument, context);
+        return result instanceof Promise ? result.then(normalize, failed) : normalize(result);
+      } catch (cause: unknown) {
+        return failed(cause);
+      }
     },
   };
 }

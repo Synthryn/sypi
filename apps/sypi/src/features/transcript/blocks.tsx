@@ -6,6 +6,7 @@ import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MarkedText } from "../find-bar/marked.tsx";
 import { useFound } from "../find-bar/marks.ts";
+import { Contained } from "../../ui/contained.tsx";
 import { CheckpointCard } from "./checkpoint-card.tsx";
 import { MessageMarkdown } from "./code-toolbar.tsx";
 import { useRevealedText } from "./reveal.ts";
@@ -47,8 +48,15 @@ function TextBlock({
   const found = useFound(blockId, block?.text);
   const shown = useRevealedText(block?.text ?? "", streaming);
   if (block === undefined) return null;
-  if (found !== undefined) return <MarkedText text={block.text} found={found} />;
-  return <MessageMarkdown client={client} text={splitLong(shown)} streaming={streaming} />;
+  return (
+    <Contained what="This text" resetKeys={[shown, found]}>
+      {found === undefined ? (
+        <MessageMarkdown client={client} text={splitLong(shown)} streaming={streaming} />
+      ) : (
+        <MarkedText text={block.text} found={found} />
+      )}
+    </Contained>
+  );
 }
 
 export function ToolCalls({
@@ -64,9 +72,13 @@ export function ToolCalls({
   return (
     <>
       {message?.toolCallIds.map((id) => (
-        <ToolCall key={id} client={client} id={id} />
+        <Contained key={id} what="This tool call">
+          <ToolCall client={client} id={id} />
+        </Contained>
       ))}
-      <CheckpointCard client={client} messageId={messageId} group={group} />
+      <Contained what="The checkpoint">
+        <CheckpointCard client={client} messageId={messageId} group={group} />
+      </Contained>
     </>
   );
 }
