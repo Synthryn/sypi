@@ -8,6 +8,7 @@ import { Settings } from "../../../../../apps/sypi/src/config/settings.ts";
 import type { Feature } from "../../../../../apps/sypi/src/features/feature.ts";
 import { settingsFeature } from "../../../../../apps/sypi/src/features/settings/index.tsx";
 import { statusline } from "../../../../../apps/sypi/src/features/statusline/index.tsx";
+import { bareSegment } from "../../../../../apps/sypi/src/features/statusline/press.tsx";
 import { themeStudioFeature } from "../../../../../apps/sypi/src/features/themes/index.tsx";
 import { createAppStore } from "../../../../../apps/sypi/src/state/app-state.ts";
 import { buildCatalog } from "../../../../../apps/sypi/src/theme/registry.ts";
@@ -68,4 +69,11 @@ describe("pressing a status line segment", () => {
     expect(m.view.frame()).toContain("Search themes");
     expect(m.view.frame()).toContain("Themes and appearance");
   });
+});
+
+it("leaves a bare segment no padding and no corners, which would cut its letters on pixels", () => {
+  expect(bareSegment("flex px-2 rounded text-ink").split(/\s+/u).filter(Boolean)).toEqual([
+    "flex",
+    "text-ink",
+  ]);
 });

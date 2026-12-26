@@ -5,6 +5,10 @@ import { useMetrics } from "../../ui/metrics.ts";
 import { ROW_FOCUS } from "../../ui/surfaces.tsx";
 import type { Placed } from "./layout.ts";
 
+/** A desktop segment drops the kit's column of padding, so the separator alone spaces the bar.
+ * Its rounded corners go too: with no padding they cut the first and last letters on pixels. */
+export const bareSegment = (kit: string): string => kit.replace("px-2", "").replace("rounded", "");
+
 /**
  * A segment that runs an action when pressed: a quiet button, so hover, focus and Tab come from
  * the kit, one row tall on a desktop and a full tap target on a phone.
@@ -29,10 +33,8 @@ function PressSegment({
       variant="quiet"
       size={metrics.touch ? metrics.button : "sm"}
       onPress={() => void actions.run(action)}
-      // A desktop segment drops the kit's column of padding: the separator alone spaces the bar.
-      // Its rounded corners go too: with no padding they cut the first and last letters on pixels.
       className={({ defaultClassName }) =>
-        `${metrics.touch ? defaultClassName : (defaultClassName ?? "").replace("px-2", "").replace("rounded", "")} ${className} ${ROW_FOCUS}`
+        `${metrics.touch ? defaultClassName : bareSegment(defaultClassName ?? "")} ${className} ${ROW_FOCUS}`
       }
     >
       {children}
