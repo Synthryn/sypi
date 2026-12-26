@@ -13,8 +13,8 @@ not authentication performed by this storage module.
 
 Approval binds the entire manifest, archive digest, declared exact capabilities or
 explicit profile inheritance, `unsigned` source label and `full-user-access` label.
-All packages have full user access; no OS sandbox or same-user tamper resistance is
-claimed. Manifest identity digests remain metadata identity fields: the separately
+Packages have full user access unless [`plugins.sandbox`](security.md#plugins-in-a-sandbox) is on and
+covers them; no same-user tamper resistance is claimed. Manifest identity digests remain metadata identity fields: the separately
 reviewed archive digest identifies the complete `.tgz` bytes (a manifest cannot
 contain the digest of its own enclosing archive).
 
@@ -22,8 +22,9 @@ Use the catalog's `manifestSha256` and `artifactSha256` pins, and the reviewed
 archive digest, for their respective byte identities.
 Manifest `platforms` and runtime ranges declare admission compatibility, not
 passing host qualification. Process packages retain full user access even when
-`requestedCapabilities` is empty: that array limits managed SyPi effects,
-not arbitrary filesystem, network or subprocess access by package code.
+`requestedCapabilities` is empty, unless [`plugins.sandbox`](security.md#plugins-in-a-sandbox) is on:
+that array limits managed SyPi effects, not arbitrary filesystem, network or subprocess access by
+package code.
 
 The private runtime review also binds the installed graph used for its disclosure.
 If another approval changes that graph during inspection or before confirmation,

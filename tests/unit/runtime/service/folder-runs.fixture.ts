@@ -26,7 +26,7 @@ import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
 // A run works in the folder of the window that sent it, though the runtime started in another.
 
 export interface Window {
-  /** What `client.runtime.open` returned to this window. */
+  /** What `client.runtime.open` returned to this window; its selection revision goes with each run. */
   opened: ControlObject;
   rpc: (method: string, params?: ControlObject) => Promise<ControlObject>;
   /** Every notification this window was sent, as JSON, in order. */
@@ -303,12 +303,12 @@ export async function withFolders(
         const answer = await rpc("client.session.submit", {
           sequenceId,
           payload,
-          selectionRevision: opened["selectionRevision"],
+          selectionRevision: shown.opened["selectionRevision"],
         });
         if (answer["status"] !== "admitted")
           throw new Error(`client.session.submit was not admitted: ${JSON.stringify(answer)}`);
       };
-      return {
+      const shown: Window = {
         opened,
         rpc,
         notices,
@@ -331,6 +331,7 @@ export async function withFolders(
             );
           }),
       };
+      return shown;
     }
     try {
       await run({

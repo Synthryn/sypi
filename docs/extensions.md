@@ -18,7 +18,8 @@ disabling and removing apply at once: there is no reload step.
 
 1. Choose a catalog package (**Details**) or give the path of a local extension folder (**Review**).
 2. Read the review: origin, version, digest, the permission declaration and the **unsigned**
-   label. Packages run with full user access; managed permissions are not an OS sandbox.
+   label. Packages run with full user access; managed permissions are not an OS sandbox
+   (see [Plugins in a sandbox](security.md#plugins-in-a-sandbox) for the optional one).
 3. **Install**. Editing the path discards the review.
 
 **Catalog sources.** Under the installed list, **Catalog sources** takes `owner/repo` (read as the
