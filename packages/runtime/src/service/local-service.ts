@@ -7,18 +7,22 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { MAX_CONTROL_FRAME_BYTES } from "../../../protocol/src/session-contract.ts";
 import {
+  encodeRpcNotification,
   encodeRpcResponse,
   parseRpcEnvelope,
   type RpcCallEnvelope,
   type RpcId,
 } from "../../../protocol/src/rpc-envelope.ts";
-import { createPrivateStreamReader } from "../../../protocol/src/private-stream.ts";
+import {
+  createPrivateStreamReader,
+  PRIVATE_PROTOCOL_VERSION,
+} from "../../../protocol/src/private-stream.ts";
 import {
   acquirePrivateFileLock,
   PrivateFileBusyError,
   type PrivateFileLease,
 } from "../storage/private-files.ts";
-import { clearRuntimeWorkspace, recordRuntimeWorkspace } from "./runtime-workspace.ts";
+import { buildStamp, clearRuntimeWorkspace, recordRuntimeWorkspace } from "./runtime-workspace.ts";
 
 const AUTH_METHOD = "runtime.private.authenticate";
 const SOCKET_NAME = "runtime.sock";
@@ -32,6 +36,12 @@ const RESPONSE_DRAIN_TIMEOUT_MS = 30_000;
 const MAX_PENDING_INPUT_BYTES = MAX_CONTROL_FRAME_BYTES;
 // Joins tiny reads early so a trickling peer holds one buffer, not one object per read.
 const MAX_QUEUED_INPUT_CHUNKS = 64;
+const AUTH_DEADLINE_MS = 5_000;
+const MAX_UNAUTHENTICATED = 64;
+/** Past this backlog only the newest progress frame of each submission is kept. */
+const PROGRESS_HOLD_BYTES = 64 * 1024;
+/** How long a closing peer may take to read the reason before it is cut off. */
+const CLOSE_NOTICE_MS = 1_000;
 
 const OWNER_CONFLICT =
   "private runtime credentials already exist; inspect the current owner before retrying";
@@ -225,9 +235,7 @@ function exactTokenParameter(call: RpcCallEnvelope): string | undefined {
   ) {
     return undefined;
   }
-  const keys = Reflect.ownKeys(params);
-  if (keys.length !== 2 || !keys.includes("token") || !keys.includes("clientInstanceId"))
-    return undefined;
+  // Other parameters are ignored, so a newer client can say more about itself.
   const clientInstanceId = Reflect.get(params, "clientInstanceId");
   if (
     typeof clientInstanceId !== "string" ||
@@ -252,24 +260,76 @@ function isMatchingResponse(frame: Uint8Array, id: RpcId): boolean {
   return response.kind === "response" && response.id === id;
 }
 
+/** Say why, then close: a peer that does not read is still cut off. */
+function closeWith(socket: Socket, frame: Uint8Array): void {
+  if (socket.destroyed || !socket.writable) return;
+  const timer = setTimeout(() => socket.destroy(), CLOSE_NOTICE_MS);
+  timer.unref();
+  socket.once("close", () => clearTimeout(timer));
+  socket.end(Buffer.from(frame), () => socket.destroy());
+}
+
+function refuse(socket: Socket, code: -32700 | -32600, message: string): void {
+  closeWith(socket, encodeRpcResponse(null, { error: { code, message } }));
+}
+
+function write(socket: Socket, frame: Uint8Array): void {
+  socket.write(Buffer.from(frame), (error) => {
+    if (error) socket.destroy();
+  });
+}
+
+const fits = (socket: Socket, frame: Uint8Array): boolean =>
+  socket.writableLength + frame.byteLength <= MAX_WRITABLE_BYTES;
+
+/** The newest progress frame of each submission that a slow peer has not been sent yet. */
+const heldProgress = new WeakMap<Socket, Map<string, Uint8Array>>();
+
+/** Progress carries the whole text so far, so a held frame that no longer fits is simply dropped. */
+function flushProgress(socket: Socket): void {
+  const held = heldProgress.get(socket);
+  if (held === undefined) return;
+  heldProgress.delete(socket);
+  for (const frame of held.values())
+    if (!socket.destroyed && socket.writable && fits(socket, frame)) write(socket, frame);
+}
+
 function writeBounded(socket: Socket, frame: Uint8Array): boolean {
+  let envelope: ReturnType<typeof parseRpcEnvelope>;
   try {
-    parseRpcEnvelope(frame);
+    envelope = parseRpcEnvelope(frame);
   } catch {
     socket.destroy();
     return false;
   }
-  if (
-    frame.byteLength > MAX_WRITABLE_BYTES ||
-    socket.writableLength + frame.byteLength > MAX_WRITABLE_BYTES
-  ) {
-    socket.destroy();
+  if (socket.destroyed || !socket.writable) return false;
+  const params = envelope.kind === "notification" ? envelope.params : undefined;
+  const submission =
+    params !== undefined && !Array.isArray(params) ? params["submissionId"] : undefined;
+  if (typeof submission === "string" && envelope.kind === "notification") {
+    if (envelope.method === "runtime.session.progress") {
+      let held = heldProgress.get(socket);
+      if (held === undefined && socket.writableLength > PROGRESS_HOLD_BYTES) {
+        held = new Map();
+        heldProgress.set(socket, held);
+        socket.once("drain", () => flushProgress(socket));
+      }
+      if (held !== undefined) {
+        held.set(submission, frame);
+        return true;
+      }
+    } else if (envelope.method === "runtime.session.terminal") {
+      heldProgress.get(socket)?.delete(submission);
+    }
+  }
+  flushProgress(socket);
+  if (!fits(socket, frame)) {
+    const notice = encodeRpcNotification("runtime.connection.closing", { reason: "slow-client" });
+    if (fits(socket, notice)) closeWith(socket, notice);
+    else socket.destroy();
     return false;
   }
-  if (socket.destroyed || !socket.writable) return false;
-  socket.write(Buffer.from(frame), (error) => {
-    if (error) socket.destroy();
-  });
+  write(socket, frame);
   return true;
 }
 
@@ -399,6 +459,8 @@ export async function startPrivateLocalService(input: {
     | { readonly path: string; readonly device: number; readonly inode: number }
     | undefined;
   const sockets = new Set<Socket>();
+  /** Oldest first: a flood of silent connections pushes out itself, not a client that speaks. */
+  const unauthenticated = new Set<Socket>();
 
   const cleanupCredentials = async () => {
     const errors: unknown[] = [];
@@ -435,6 +497,21 @@ export async function startPrivateLocalService(input: {
       const connectionId = randomUUID();
       sockets.add(socket);
       socket.once("close", () => sockets.delete(socket));
+      if (unauthenticated.size >= MAX_UNAUTHENTICATED) {
+        const [oldest] = unauthenticated;
+        if (oldest) {
+          unauthenticated.delete(oldest);
+          oldest.destroy();
+        }
+      }
+      unauthenticated.add(socket);
+      const authDeadline = setTimeout(() => socket.destroy(), AUTH_DEADLINE_MS);
+      authDeadline.unref();
+      const identified = () => {
+        clearTimeout(authDeadline);
+        unauthenticated.delete(socket);
+      };
+      socket.once("close", identified);
 
       let principal: PrivateLocalPrincipal | undefined;
       let closed = false;
@@ -449,8 +526,21 @@ export async function startPrivateLocalService(input: {
         pendingInputBytes -= frame.byteLength;
         if (stopping) throw new Error("private runtime is stopping");
         if (closed || socket.destroyed) throw new Error("private runtime connection is closed");
-        const call = parseRpcEnvelope(frame);
+        let call: ReturnType<typeof parseRpcEnvelope>;
+        try {
+          call = parseRpcEnvelope(frame);
+        } catch (error) {
+          try {
+            JSON.parse(Buffer.from(frame).toString("utf8"));
+          } catch {
+            refuse(socket, -32700, "parse error");
+            throw error;
+          }
+          refuse(socket, -32600, "invalid request");
+          throw error;
+        }
         if (call.kind !== "request" && call.kind !== "notification") {
+          refuse(socket, -32600, "invalid request");
           throw new Error("private runtime accepts only RPC calls");
         }
         if (principal === undefined) {
@@ -462,9 +552,14 @@ export async function startPrivateLocalService(input: {
           );
           if (!authenticated) throw new Error("private runtime authentication failed");
           principal = authenticated.principal;
-          if (
-            !writeBounded(socket, encodeRpcResponse(call.id, { result: { authenticated: true } }))
-          )
+          identified();
+          const hello = {
+            authenticated: true,
+            protocol: PRIVATE_PROTOCOL_VERSION,
+            build: buildStamp(process.argv[1] ?? ""),
+            features: [],
+          };
+          if (!writeBounded(socket, encodeRpcResponse(call.id, { result: hello })))
             throw new Error("private runtime authentication response could not be sent");
           input.onConnectionAuthenticated?.(
             connectionId,
@@ -577,17 +672,18 @@ export async function startPrivateLocalService(input: {
           },
           () => {
             readingInput = false;
-            socket.destroy();
+            // A refusal already on its way closes the connection by itself.
+            if (!socket.writableEnded) socket.destroy();
             return undefined;
           },
         );
       };
       socket.on("data", (chunk) => {
-        if (closed || socket.destroyed) return;
+        if (closed || socket.destroyed || socket.writableEnded) return;
         const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
         if (pendingInputBytes + bytes.byteLength > MAX_PENDING_INPUT_BYTES) {
           // Pausing at the bound can hide EOF behind a pending dispatch.
-          socket.destroy();
+          refuse(socket, -32600, "request is too large");
           return;
         }
         pendingInputBytes += bytes.byteLength;
