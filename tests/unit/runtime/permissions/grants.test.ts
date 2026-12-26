@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  readsDataOnly,
   matchesGrant,
   validateGrantSelector,
   type GrantRecord,
@@ -300,4 +301,9 @@ it("never lets a positional pattern widen what a shell or interpreter runs", () 
     };
     expect(matchesGrant(record(selector), "p1", "w1", operation)).toBe(false);
   }
+});
+
+it("does not count rg as a program that only reads: --pre starts another", () => {
+  expect(readsDataOnly("/usr/bin/rg")).toBe(false);
+  expect(readsDataOnly("/usr/bin/grep")).toBe(true);
 });

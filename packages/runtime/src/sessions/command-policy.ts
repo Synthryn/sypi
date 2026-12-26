@@ -6,6 +6,7 @@ import { matchedDenyPattern } from "../commands/command-deny.ts";
 import {
   commandPieces,
   resolveProgram,
+  runPieces,
   shellScript,
   splitAndChain,
   UNRECOGNISED_WRAPPER,
@@ -259,7 +260,7 @@ function unreadable(piece: readonly string[]): boolean {
   if (head === undefined || head === UNRECOGNISED_WRAPPER || head === "[" || head === "[[")
     return false;
   // A program name the shell builds at run time (a variable, a substitution, a glob).
-  if (/[$`*?[]/u.test(head)) return true;
+  if (/[$`*?[]/u.test(head.replace(/^\$(?:HOME|\{HOME\})(?=\/)/u, ""))) return true;
   const name = basename(head);
   if (EXEC_WRAPPERS.has(name) || LOADER.test(name)) return true;
   if (name === "find") return args.some((arg) => /^-(?:exec|execdir|ok|okdir)$/u.test(arg));
@@ -291,7 +292,9 @@ export function commandSafety(action: {
   const unsandboxed = sandboxRefusal();
   if (unsandboxed !== undefined) return { refusal: unsandboxed };
   const read = commandPieces(action.executable, action.argv);
-  for (const piece of read) {
+  // A heredoc that only feeds a file or a message is text: it neither elevates nor hides a program.
+  const run = runPieces(action.executable, action.argv);
+  for (const piece of run) {
     const elevated = elevation(piece);
     if (elevated !== undefined)
       return {
@@ -299,7 +302,7 @@ export function commandSafety(action: {
       };
   }
   // An unreadable piece is listed a second time behind the marker, so a person is asked.
-  const hidden = read.filter(unreadable).map((piece) => [UNRECOGNISED_WRAPPER, ...piece]);
+  const hidden = run.filter(unreadable).map((piece) => [UNRECOGNISED_WRAPPER, ...piece]);
   const pieces = hidden.length === 0 ? read : [...read, ...hidden];
   if (isDeniedPath(action.cwd)) return { refusal: `The working directory ${DENIED_PATH_REASON}.` };
   const denied = matchedDenyPattern(pieces, commandSafetySettings.deny);

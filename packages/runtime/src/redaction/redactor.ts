@@ -50,10 +50,21 @@ const KEY_TEXT =
 export const maskedLength = (secret: string, mask = DEFAULT_MASK): string =>
   `${mask}(${secret.length}-chars)`;
 
+/** `approvalMask` for a shell script: an unquoted value ends at the first operator, and the rest is shown. */
+export function scriptMask(secret: string, mask = DEFAULT_MASK): string {
+  const end = /^(["'])[^"']*\1$/u.test(secret) ? -1 : secret.search(/[|;&<>\n]/u);
+  if (end < 0 || SUBSTITUTION.test(secret) || KEY_TEXT.test(secret))
+    return approvalMask(secret, mask);
+  return end === 0 ? secret : `${approvalMask(secret.slice(0, end), mask)}${secret.slice(end)}`;
+}
+
 /** What a person who approves something sees in place of `secret`: its length, never a program. */
 export function approvalMask(secret: string, mask = DEFAULT_MASK): string {
   // Already masked: a second pass must keep the length the first one stated.
   if (secret.replace(/^["']|["']$/gu, "").replace(/\(\d+-chars\)$/u, "") === mask) return secret;
+  // The part of a script `scriptMask` left in view stays in view.
+  if (secret.startsWith(`${mask}(`) && /^\(\d+-chars\)[|;&<>\n]/u.test(secret.slice(mask.length)))
+    return secret;
   const key = KEY_TEXT.exec(secret)?.[0];
   if (key === undefined) return SUBSTITUTION.test(secret) ? secret : maskedLength(secret, mask);
   const rest = secret.slice(key.length);

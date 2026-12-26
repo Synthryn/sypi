@@ -472,7 +472,12 @@ export class CredentialStore {
   }
   /** Whether the account's secret comes from an environment variable and is never written. */
   fromEnv(id: string): boolean {
-    return this.stored().some((record) => record.id === id && record.vault === "env");
+    return this.envOf(id) !== undefined;
+  }
+  /** The variable the secret of `id` is read from, when it comes from the environment. */
+  envOf(id: string): string | undefined {
+    const record = this.stored().find((one) => one.id === id);
+    return record?.vault === "env" ? record.env : undefined;
   }
   /**
    * Uses a secret read from the variable `env`: it stays in memory, and the file gets only the

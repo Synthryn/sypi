@@ -642,7 +642,9 @@ export class ProviderAccounts {
       },
       !isKeyless(binding),
     );
-    const record = this.auth.store.save(next, secret);
+    const env = this.auth.store.envOf(id);
+    if (env !== undefined) this.auth.store.hold(next, secret, env);
+    const record = env === undefined ? this.auth.store.save(next, secret) : this.auth.store.get(id);
     return { credentialReference: record.id, modelReference: accountModelReference(record) };
   }
   /** An account that cannot be built is left out, so it never stops the others (or the start). */

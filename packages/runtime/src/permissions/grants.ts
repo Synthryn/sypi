@@ -362,7 +362,7 @@ function pathMatches(selector: PathSelector, value: string, root = false): boole
 }
 /** Programs that only read the files they are given; only these take a "positions" grant. */
 const DATA_READERS = new Set(
-  "cat head tail wc ls stat du grep rg diff cmp cksum md5sum sha1sum sha256sum shasum nl od strings jq".split(
+  "cat head tail wc ls stat du grep diff cmp cksum md5sum sha1sum sha256sum shasum nl od strings jq".split(
     " ",
   ),
 );

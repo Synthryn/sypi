@@ -1,7 +1,17 @@
 import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
 import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from "node:path";
 
-const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "csh", "tcsh", "fish"]);
+export const SHELLS: ReadonlySet<string> = new Set([
+  "sh",
+  "bash",
+  "zsh",
+  "dash",
+  "ksh",
+  "mksh",
+  "csh",
+  "tcsh",
+  "fish",
+]);
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/u;
 /** Words that may stand before a command in a script; `function` and `repeat` also take one. */
 const LEADING_KEYWORDS = new Set(
@@ -27,6 +37,8 @@ const ARRAY_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=$/u;
 export interface ParseBudget {
   work: number;
   depth: number;
+  /** Leaves out heredoc bodies no shell reads. */
+  readonly runsOnly?: boolean;
 }
 const SPENT = Symbol("parse budget spent");
 
@@ -269,7 +281,7 @@ function looseWords(
       spend(budget, owner.length);
       const program = normalizePiece(owner)[0];
       const fed = program !== undefined && SHELLS.has(foldCase(basename(program)));
-      looseWords(body, dialect, pieces, strict && fed, budget);
+      if (fed || budget.runsOnly !== true) looseWords(body, dialect, pieces, strict && fed, budget);
       if (!literal) looseWords(body, dialect, pieces, false, budget, true);
     }
     return i;
@@ -295,6 +307,8 @@ function looseWords(
     let reserved = true;
     // Inside `[[`; zsh runs what follows `]]` in the short form of `if`.
     let inTest = false;
+    // Whether a pipe feeds the next command.
+    let piped = false;
     const add = (text: string, seen = "_") => {
       word = (word ?? "") + text;
       bare += seen;
@@ -315,6 +329,10 @@ function looseWords(
           (opaque.has(head) || (foldCase(basename(head)) === "git" && hidesGit(args, opaque)))
         )
           pieces.push([UNRECOGNISED_WRAPPER, ...words]);
+        // What a shell reads from a pipe is a script nobody can see here.
+        else if (strict && piped && head !== undefined && readsScriptFromStdin(head, args))
+          pieces.push([UNRECOGNISED_WRAPPER, ...words]);
+        piped = false;
       }
       words = [];
       opaque.clear();
@@ -442,11 +460,14 @@ function looseWords(
               : (outer ?? "group"),
         );
       } else if (char === ")") {
+        // `a|sh)` is a `case` pattern.
+        if (cases > 0 && parens.length === 0) piped = false;
         endPiece();
         if (parens.length > 0) parens.pop();
         else if (close === ")" && cases === 0) break;
       } else if (";&|\n".includes(char)) {
         endPiece();
+        if (char === "|") piped = next !== "|" && script[i - 1] !== "|";
         if (char === "\n" && heredocs.length > 0) i = heredocBodies(i + 1, close === ")") - 1;
       } else if (BLANKS.includes(char)) {
         endWord();
@@ -474,6 +495,13 @@ function expands(seen: string): boolean {
   );
 }
 
+/** Whether a shell started with `args` takes its script from standard input. */
+function readsScriptFromStdin(head: string, args: readonly string[]): boolean {
+  const name = foldCase(basename(head));
+  if (!SHELLS.has(name) || scriptsOf(name, args).scripts.length > 0) return false;
+  return args.every((arg) => /^[-+]/u.test(arg)) || args.some((arg) => /^-[a-z]*s/iu.test(arg));
+}
+
 /** Whether an unexpanded word could be git's subcommand, a global option or one of its options. */
 function hidesGit(args: readonly string[], opaque: ReadonlySet<string>): boolean {
   const { rest } = gitArguments(args);
@@ -496,6 +524,8 @@ export const UNRECOGNISED_WRAPPER = "<unrecognised-wrapper-option>";
 interface WrapperOptions {
   readonly short: { readonly value: string; readonly flag: string };
   readonly long: { readonly value: readonly string[]; readonly flag: readonly string[] };
+  /** Long names written with one dash. */
+  readonly single?: { readonly value: readonly string[]; readonly flag: readonly string[] };
 }
 const WRAPPER_OPTIONS: Record<string, WrapperOptions> = {
   env: {
@@ -521,6 +551,35 @@ const WRAPPER_OPTIONS: Record<string, WrapperOptions> = {
   },
   // `nice -10 cmd` is a numeric flag.
   nice: { short: { value: "n", flag: "0123456789" }, long: { value: ["--adjustment"], flag: [] } },
+  arch: {
+    short: { value: "ed", flag: "ch" },
+    long: { value: [], flag: [] },
+    single: { value: ["-arch"], flag: ["-arm64", "-arm64e", "-x86_64", "-i386", "-32", "-64"] },
+  },
+  caffeinate: { short: { value: "tw", flag: "dimsu" }, long: { value: [], flag: [] } },
+  "sandbox-exec": { short: { value: "fnpD", flag: "" }, long: { value: [], flag: [] } },
+  xcrun: {
+    short: { value: "", flag: "hvlfrnk" },
+    long: {
+      value: ["--sdk", "--toolchain"],
+      flag: [
+        "--help",
+        "--version",
+        "--verbose",
+        "--log",
+        "--find",
+        "--run",
+        "--no-cache",
+        "--kill-cache",
+        "--show-sdk-path",
+        "--show-sdk-version",
+        "--show-sdk-build-version",
+        "--show-sdk-platform-path",
+        "--show-sdk-platform-version",
+      ],
+    },
+    single: { value: ["-sdk", "-toolchain"], flag: ["-find", "-run", "-log", "-verbose"] },
+  },
 };
 
 /** Words after a wrapper's name up to its command, or undefined when an option is not one the wrapper is known to have. */
@@ -531,6 +590,8 @@ function skipWrapperOptions(words: readonly string[], options: WrapperOptions): 
     if (word === "--") return i + 1;
     if (ASSIGNMENT.test(word)) i++;
     else if (word === "-") i++;
+    else if (options.single?.value.includes(word) === true) i += 2;
+    else if (options.single?.flag.includes(word) === true) i++;
     else if (word.startsWith("--")) {
       const [name = ""] = word.split("=", 1);
       if (options.long.value.includes(name)) i += word.includes("=") ? 1 : 2;
@@ -574,6 +635,9 @@ function normalizePiece(piece: readonly string[]): string[] {
     if (!Object.hasOwn(WRAPPER_OPTIONS, name)) break;
     const skipped = skipWrapperOptions(words.slice(1), WRAPPER_OPTIONS[name] as WrapperOptions);
     if (skipped === undefined) return [UNRECOGNISED_WRAPPER, ...words];
+    // `command -v name` looks the name up and runs nothing.
+    if (name === "command" && words.slice(1, 1 + skipped).some((arg) => /^-\w*v/iu.test(arg)))
+      break;
     // `timeout` takes a duration before the command.
     words = words.slice(1 + skipped + (name === "timeout" ? 1 : 0));
   }
@@ -632,6 +696,11 @@ export function commandPieces(
     const direct = normalizePiece([executable, ...argv]);
     return [direct, [UNRECOGNISED_WRAPPER, ...direct]];
   }
+}
+
+/** `commandPieces` without the heredoc bodies that no shell reads: text such as a file or a message. */
+export function runPieces(executable: string, argv: readonly string[]): string[][] {
+  return commandPieces(executable, argv, { work: MAX_WORK, depth: 0, runsOnly: true });
 }
 
 /** `commandPieces` for a command started by the shell named `shell`, `depth` scripts down. */

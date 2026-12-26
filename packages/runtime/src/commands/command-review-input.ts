@@ -1,6 +1,8 @@
+import { basename } from "node:path";
+import { SHELLS } from "./compound-command.ts";
 import { redactStructured } from "../redaction/structured.ts";
 import { showForApproval } from "../redaction/hidden-text.ts";
-import { approvalMask, maskedLength, SUBSTITUTION } from "../redaction/redactor.ts";
+import { approvalMask, maskedLength, scriptMask, SUBSTITUTION } from "../redaction/redactor.ts";
 import type {
   CommandAction,
   CommandAuthorizationSnapshot,
@@ -128,23 +130,27 @@ function escapeControls(value: string): string {
 
 /**
  * `value` masked and bounded. With `approval` it is for a person who decides what runs: hidden
- * characters are written out, a mask states its length and never covers a substitution.
+ * characters are written out, a mask states its length and never covers a substitution, nor, in a
+ * shell "script", an operator.
  */
 export function boundedText(
   value: unknown,
   label: string,
   maxBytes = MAX_CONTEXT_FIELD_BYTES,
-  approval = false,
+  approval: boolean | "script" = false,
 ): {
   readonly value: string;
   readonly redacted: boolean;
   readonly truncated: boolean;
 } {
   const valid = text(value, label, Number.MAX_SAFE_INTEGER);
-  const sanitized = redactStructured(valid, approval ? { mask: approvalMask } : {});
-  const redacted = approval ? sanitized.value !== valid : sanitized.changed;
+  const sanitized = redactStructured(
+    valid,
+    approval === false ? {} : { mask: approval === "script" ? scriptMask : approvalMask },
+  );
+  const redacted = approval !== false ? sanitized.value !== valid : sanitized.changed;
   const escaped = escapeControls(sanitized.value);
-  const visible = approval ? showForApproval(escaped) : escaped;
+  const visible = approval !== false ? showForApproval(escaped) : escaped;
   const bytes = Buffer.from(visible, "utf8");
   if (bytes.length <= maxBytes) {
     return { value: visible, redacted, truncated: false };
@@ -292,6 +298,7 @@ function isBareCurlCredential(value: string): boolean {
 function safeCommandArguments(
   argumentsList: readonly string[],
   curl: boolean,
+  shell: boolean,
 ): {
   readonly values: readonly string[];
   readonly redacted: boolean;
@@ -315,7 +322,12 @@ function safeCommandArguments(
   for (let index = 0; index < argumentsList.length; index++) {
     const raw = argumentsList[index];
     if (raw === undefined) throw new TypeError("command argv contains a missing value");
-    const current = boundedText(raw, `command argument ${index}`, 8 * 1024, true);
+    const current = boundedText(
+      raw,
+      `command argument ${index}`,
+      8 * 1024,
+      shell ? "script" : true,
+    );
     truncated ||= current.truncated;
     if (curl && (raw === "--user" || raw === "--proxy-user" || raw === "-u")) {
       // A curl credential flag keeps the call away from the reviewer, with or without a value.
@@ -370,7 +382,14 @@ export function reviewAction(inputAction: CommandAction): {
   }
   const executable = boundedText(inputAction.executable, "command executable", 8 * 1024, true);
   const cwd = boundedText(inputAction.cwd, "command cwd", 8 * 1024, true);
-  const argv = safeCommandArguments(inputAction.argv, isCurlExecutable(inputAction.executable));
+  const argv = safeCommandArguments(
+    inputAction.argv,
+    isCurlExecutable(inputAction.executable),
+    // Also `env sh -c ...`.
+    [inputAction.executable, ...inputAction.argv].some(
+      (word) => typeof word === "string" && SHELLS.has(basename(word).toLowerCase()),
+    ),
+  );
   const environment = inputAction.environment;
   if (!isPlainRecord(environment) || Reflect.ownKeys(environment).length > 128) {
     throw new TypeError("command environment is not bounded");
