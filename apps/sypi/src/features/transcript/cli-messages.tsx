@@ -150,6 +150,8 @@ function cliThinkingBlock(client: ClientStore): (props: ThinkingProps) => ReactE
     const t = config.transcript;
     const block = useStore(client, (s) => selectBlock(s, blockId));
     const sessionId = useStore(client, (s) => selectMessage(s, block?.messageId ?? "")?.sessionId);
+    const messageId = block?.messageId;
+    const live = useStore(client, (s) => messageId !== undefined && isStreaming(s, messageId));
     const toggled = useStore(
       client,
       (s) => sessionId !== undefined && blockId in selectSessionUi(s, sessionId).expanded,
@@ -169,7 +171,7 @@ function cliThinkingBlock(client: ClientStore): (props: ThinkingProps) => ReactE
         </button>
         {open && (
           <div className="italic text-subtle">
-            <LongMarkdown source={block.text} streaming={false} />
+            <LongMarkdown source={block.text} streaming={live} />
           </div>
         )}
       </div>

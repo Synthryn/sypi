@@ -85,7 +85,7 @@ export function thinkingBlock(
           <div
             className={`ml-col-1 ${side} pl-col-2 italic text-subtle ${theme.typography.footnote}`}
           >
-            <LongMarkdown source={block.text} streaming={false} />
+            <LongMarkdown source={block.text} streaming={live} />
           </div>
         </Collapse>
       </div>

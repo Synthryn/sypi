@@ -1,5 +1,5 @@
 import { LongCode, LongMarkdown } from "../../ui/long-text-view.tsx";
-import { useMemo, useState, type ReactElement } from "react";
+import { memo, useCallback, useMemo, useRef, useState, type ReactElement } from "react";
 import { Chart, useRenderContext } from "@synthryn/sytui";
 import { Button } from "../../ui/button.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -9,7 +9,7 @@ import { runItem } from "../context-menu/run.ts";
 import { barItems } from "../message-actions/bar.tsx";
 import { useCopy } from "../tool-cards/copy.ts";
 import type { ClientStore } from "../../state/client-store.ts";
-import { segments, type CodeBlock as Block } from "./code-blocks.ts";
+import { keepSegments, segments, type CodeBlock as Block, type Segment } from "./code-blocks.ts";
 import { chartTables, type TablePiece } from "./table-chart.ts";
 import { useAddressKinds } from "../addresses/use-kinds.ts";
 import { ADDRESS_VIEW } from "../addresses/model.ts";
@@ -121,7 +121,8 @@ function Fenced({
   );
 }
 
-function Part({
+/** Memoised: a finished block of a reply that still streams is not rendered again. */
+const Part = memo(function Part({
   client,
   block,
   index,
@@ -148,19 +149,17 @@ function Part({
   const code = <Fenced client={client} block={block} index={index} />;
   const kind = diagramKind(block.language);
   return kind === undefined ? code : <DiagramBlock kind={kind} block={block} code={code} />;
-}
+});
 
-export function MessageMarkdown({
-  client,
+/** The prose of a reply between two fenced blocks. */
+const Prose = memo(function Prose({
   text,
   streaming,
 }: {
-  readonly client: ClientStore;
   readonly text: string;
   readonly streaming: boolean;
 }): ReactElement {
   const { config, actions } = useEnvironment();
-  const parts = useMemo(() => segments(text, streaming), [text, streaming]);
   const codeBlock = codeBlockProps(config.chat, config.transcript.codeLineNumbers);
   // `#` headings double in size where the terminal draws Kitty text sizing; elsewhere this is a no-op.
   const headings = config.environment.textSizing && config.chat.headingStyle === "sized" ? 1 : 0;
@@ -171,19 +170,72 @@ export function MessageMarkdown({
   const classes = look === undefined ? base : { ...base, ...look };
   const { columns } = useRenderContext().viewport;
   // A table is charted once its text is whole: a streaming table would redraw a chart per row.
-  const prose = (source: string): readonly TablePiece[] =>
+  const pieces: readonly TablePiece[] =
     config.diagrams.tableCharts && !streaming
-      ? chartTables(source, config.diagrams.tableChartRows)
-      : [{ kind: "prose", text: source }];
-  const open = (uri: string): void => {
-    const address = addressOfLink(uri);
-    if (address !== undefined) void actions.run(ADDRESS_VIEW, address);
-  };
+      ? chartTables(text, config.diagrams.tableChartRows)
+      : [{ kind: "prose", text }];
+  const open = useCallback(
+    (uri: string): void => {
+      const address = addressOfLink(uri);
+      if (address !== undefined) void actions.run(ADDRESS_VIEW, address);
+    },
+    [actions],
+  );
+  return (
+    <>
+      {pieces.map((piece, sub) => {
+        if (piece.kind === "chart")
+          return (
+            <Chart
+              key={sub}
+              label={piece.chart.title}
+              points={piece.chart.points}
+              height={config.diagrams.tableChartHeight}
+              width={Math.min(60, Math.max(20, columns - 8))}
+            />
+          );
+        const chipped = config.transcript.commitChips ? chipCommits(piece.text) : piece.text;
+        return (
+          <LongMarkdown
+            key={sub}
+            source={showLinkUrls(
+              links ? linkAddresses(chipped, kinds) : chipped,
+              config.chat,
+              config.environment.hyperlinks,
+            )}
+            streaming={streaming}
+            {...(links ? { onOpenLink: open, appLinkSchemes: ADDRESS_SCHEMES } : {})}
+            codeBlock={codeBlock}
+            scaleHeadings={headings}
+            {...(classes === undefined ? {} : { classes })}
+          />
+        );
+      })}
+    </>
+  );
+});
+
+export function MessageMarkdown({
+  client,
+  text,
+  streaming,
+}: {
+  readonly client: ClientStore;
+  readonly text: string;
+  readonly streaming: boolean;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const before = useRef<readonly Segment[]>([]);
+  const parts = useMemo(
+    () => keepSegments(before.current, segments(text, streaming)),
+    [text, streaming],
+  );
+  before.current = parts;
   return (
     <div className={`flex flex-col ${markdownGap(config.chat)}`}>
       {parts.map((part, at) =>
+        // Parts have no identity but their position in the text.
         part.kind === "code" ? (
-          // Parts have no identity but their position in the text.
           <Part
             key={at}
             client={client}
@@ -192,38 +244,7 @@ export function MessageMarkdown({
             unclosed={part.unclosed}
           />
         ) : (
-          prose(part.text).map((piece, sub) =>
-            piece.kind === "chart" ? (
-              <Chart
-                key={`${at}.${sub}`}
-                label={piece.chart.title}
-                points={piece.chart.points}
-                height={config.diagrams.tableChartHeight}
-                width={Math.min(60, Math.max(20, columns - 8))}
-              />
-            ) : (
-              <LongMarkdown
-                key={`${at}.${sub}`}
-                source={showLinkUrls(
-                  links
-                    ? linkAddresses(
-                        config.transcript.commitChips ? chipCommits(piece.text) : piece.text,
-                        kinds,
-                      )
-                    : config.transcript.commitChips
-                      ? chipCommits(piece.text)
-                      : piece.text,
-                  config.chat,
-                  config.environment.hyperlinks,
-                )}
-                streaming={streaming}
-                {...(links ? { onOpenLink: open, appLinkSchemes: ADDRESS_SCHEMES } : {})}
-                codeBlock={codeBlock}
-                scaleHeadings={headings}
-                {...(classes === undefined ? {} : { classes })}
-              />
-            ),
-          )
+          <Prose key={at} text={part.text} streaming={streaming} />
         ),
       )}
     </div>

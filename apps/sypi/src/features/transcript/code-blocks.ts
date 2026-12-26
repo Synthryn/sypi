@@ -16,7 +16,7 @@ interface Located extends CodeBlock {
 }
 
 /** What a text is made of, in order: prose to draw as markdown, and closed fenced blocks. */
-type Segment =
+export type Segment =
   | { readonly kind: "prose"; readonly text: string }
   | {
       readonly kind: "code";
@@ -116,6 +116,26 @@ export function segments(source: string, streaming = false): readonly Segment[] 
   }
   prose(lines.length);
   return out;
+}
+
+const sameBlock = (a: CodeBlock, b: CodeBlock): boolean =>
+  a.language === b.language && a.code === b.code && a.path === b.path;
+
+const sameSegment = (a: Segment | undefined, b: Segment): boolean => {
+  if (a?.kind === "prose" && b.kind === "prose") return a.text === b.text;
+  if (a?.kind !== "code" || b.kind !== "code") return false;
+  return a.index === b.index && a.unclosed === b.unclosed && sameBlock(a.block, b.block);
+};
+
+/** `next` with every segment equal to the one before it at the same place replaced by that one. */
+export function keepSegments(
+  previous: readonly Segment[],
+  next: readonly Segment[],
+): readonly Segment[] {
+  return next.map((segment, at) => {
+    const kept = previous[at];
+    return kept !== undefined && sameSegment(kept, segment) ? kept : segment;
+  });
 }
 
 /** A shell block's command: a leading `$ ` prompt on every line is not part of it. */
