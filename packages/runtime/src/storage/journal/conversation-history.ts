@@ -1,10 +1,15 @@
-import type { HistoryPart, HistoryPosition, HistoryRead } from "../../sessions/history-page.ts";
+import type {
+  HistoryPosition,
+  HistoryRead,
+  HistoryRecordPart,
+} from "../../sessions/history-page.ts";
 import { conversationTextLimits, type ConversationTextPart } from "../conversation-text.ts";
 import { isConversationSearchQuery } from "../conversation-search.ts";
 import { decodeAssistantText } from "../conversation.ts";
 import { MAX_SEQUENCE_DIGITS, sequenceValue } from "./events.ts";
 import { HISTORY_ANCHOR_INDEX } from "./schema.ts";
 import { type Database, type JournalCommand, type RawConversationSearchMessage } from "./types.ts";
+import { historyCut } from "./history-cut.ts";
 import { readAdmissionMetadata } from "./submissions.ts";
 import { checkSessionDiscoveryScope } from "./discovery.ts";
 import {
@@ -113,6 +118,9 @@ export function readConversationAdmissionsPage(
   };
 }
 
+/** A page stops growing here, so a page of long parts still fits one frame. */
+const MAX_PAGE_BYTES = 98_304;
+
 export function readConversationHistoryPage(
   database: Database,
   command: Extract<JournalCommand, { type: "conversation-history-page" }>,
@@ -152,6 +160,7 @@ export function readConversationHistoryPage(
   const rows = database
     .prepare(
       `SELECT records.sequence, records.kind, records.content_json, records.submission_id,
+       records.client_id,
        canonical.admission_sequence, admission.admission_sequence AS journal_sequence
      FROM conversation_records_v1 AS records
      JOIN conversation_submissions_v1 AS canonical
@@ -181,15 +190,44 @@ export function readConversationHistoryPage(
     kind: "user-message" | "assistant-message";
     content_json: string;
     submission_id: string;
+    client_id: string;
     admission_sequence: string;
     journal_sequence: string | null;
   }[];
+  // INDEXED BY: one seek per kind to the turn's next message.
+  const following = (row: (typeof rows)[number]): string | null => {
+    const found = ["user-message", "assistant-message"].flatMap((kind) => {
+      const next = database
+        .prepare(
+          `SELECT sequence FROM conversation_records_v1 INDEXED BY ${HISTORY_ANCHOR_INDEX}
+         WHERE runtime_id = ? AND history_id = ? AND session_id = ? AND profile_id = ?
+           AND submission_id = ? AND kind = '${kind}' AND client_id = ?
+           AND (length(sequence), sequence) > (?, ?)
+         ORDER BY length(sequence), sequence LIMIT 1`,
+        )
+        .get(
+          identity.runtimeId,
+          identity.historyId,
+          identity.sessionId,
+          profileId,
+          row.submission_id,
+          row.client_id,
+          row.sequence.length,
+          row.sequence,
+        ) as { sequence: string } | undefined;
+      return next === undefined ? [] : [next.sequence];
+    });
+    const [first, second] = found;
+    if (first === undefined) return null;
+    return second === undefined || BigInt(first) < BigInt(second) ? first : second;
+  };
   if (before !== null && before.end !== null && rows[0]?.sequence !== before.sequence)
     throw new Error("history continuation unavailable");
-  const entries: HistoryPart[] = [];
+  const entries: HistoryRecordPart[] = [];
+  let pageBytes = 0;
   let position: HistoryPosition | null = null;
   for (const row of rows) {
-    if (entries.length === limit) break;
+    if (entries.length === limit || pageBytes >= MAX_PAGE_BYTES) break;
     if (
       !validSequenceCut(row.sequence) ||
       row.sequence === "0" ||
@@ -200,9 +238,9 @@ export function readConversationHistoryPage(
     let end = row.sequence === before?.sequence ? (before.end ?? bytes.length) : bytes.length;
     if (end > bytes.length || (end < bytes.length && ((bytes[end] ?? 0) & 0xc0) === 0x80))
       throw new Error("invalid history byte boundary");
+    const until = following(row);
     do {
-      let start = Math.max(0, end - 4096);
-      while (start > 0 && ((bytes[start] ?? 0) & 0xc0) === 0x80) start++;
+      const start = historyCut(bytes, end);
       const messageId = `${row.kind === "user-message" ? "user" : "assistant"}-${row.submission_id}`;
       entries.push({
         id: `history-${row.sequence}-${start}`,
@@ -211,10 +249,18 @@ export function readConversationHistoryPage(
         content: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
           bytes.subarray(start, end),
         ),
+        record: {
+          clientId: row.client_id,
+          submissionId: row.submission_id,
+          sequence: row.sequence,
+          until,
+          last: end === bytes.length,
+        },
       });
+      pageBytes += end - start;
       position = { sequence: row.sequence, end: start === 0 ? null : start };
       end = start;
-    } while (end > 0 && entries.length < limit);
+    } while (end > 0 && entries.length < limit && pageBytes < MAX_PAGE_BYTES);
   }
   const oldestSequence = position?.sequence;
   const more =

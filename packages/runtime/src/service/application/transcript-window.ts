@@ -1,3 +1,4 @@
+import type { TurnRows } from "./history-tools.ts";
 import { configureRunTools, inFlightKey, RunTools, runToolsFor } from "../../agent/run-tools.ts";
 import { HostToolRegistry } from "../../host-tools/registry.ts";
 import { TodoStore, todoSessionKey } from "../../tools/todo.ts";
@@ -64,9 +65,27 @@ function firstUserText(page: ConversationTextPage | undefined): string {
   return text;
 }
 
+/** An imported call's row: it has no effect here, only the card its result carries. */
+const cardRow = (
+  scope: ConversationScope,
+  effectId: string,
+  card: ToolCard,
+): PrivateRuntimeSnapshot["transcript"][number] => ({
+  id: `tool-${scope.submissionId}-${effectId}`,
+  kind: "tool",
+  status: card.status,
+  title: effectId,
+  content: card.content,
+  ...(card.tool === undefined ? {} : { tool: card.tool }),
+  ...(card.input === undefined ? {} : { input: card.input }),
+  ...(card.exitCode === undefined ? {} : { exitCode: card.exitCode }),
+  ...(card.durationMs === undefined ? {} : { durationMs: card.durationMs }),
+});
+
 export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void> {
   ctx.childEntries = childEntries;
   ctx.toolCards = toolCards;
+  ctx.turnRows = turnRows;
   ctx.recordedTurns = recordedTurns;
   ctx.refreshAssistantWindow = refreshAssistantWindow;
   ctx.refreshRunningWindow = refreshRunningWindow;
@@ -289,6 +308,15 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         profileId: scope.profileId,
       }),
     ]);
+  async function turnRows(scope: ConversationScope): Promise<TurnRows> {
+    const [tools, segments] = await turnParts(scope);
+    const imported = segments.flatMap((segment) =>
+      segment.kind === "tool-result" && segment.card !== undefined
+        ? [cardRow(scope, segment.effectId, segment.card)]
+        : [],
+    );
+    return { tools: [...tools, ...imported], segments };
+  }
   /** A submission's rows between its prompt and closing reply: round text and tool calls in the order they happened. */
   async function roundEntries(
     scope: ConversationScope,
@@ -301,17 +329,7 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
       segments,
       MAX_HISTORY_TEXT,
       dropClosing,
-      (effectId, card): PrivateRuntimeSnapshot["transcript"][number] => ({
-        id: `tool-${scope.submissionId}-${effectId}`,
-        kind: "tool",
-        status: card.status,
-        title: effectId,
-        content: card.content,
-        ...(card.tool === undefined ? {} : { tool: card.tool }),
-        ...(card.input === undefined ? {} : { input: card.input }),
-        ...(card.exitCode === undefined ? {} : { exitCode: card.exitCode }),
-        ...(card.durationMs === undefined ? {} : { durationMs: card.durationMs }),
-      }),
+      (effectId, card) => cardRow(scope, effectId, card),
     );
   }
   /** The cards a submission's tool calls show, by effect id: what a pack carries in their place. */

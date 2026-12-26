@@ -1,3 +1,4 @@
+import type { HistoryMessage } from "../state/history.ts";
 import type { ModelRole } from "../../../../packages/protocol/src/model-controls.ts";
 import type { TurnsControl } from "./turns-control.ts";
 import type { AddressControl } from "./address-types.ts";
@@ -287,11 +288,7 @@ export interface RecordedControl extends TurnsControl {
 }
 
 /** One saved message of the active session, as a page of older history returns it. */
-export interface HistoryEntry {
-  readonly id: string;
-  readonly role: "user" | "assistant";
-  readonly text: string;
-}
+export type HistoryEntry = HistoryMessage;
 
 export interface HistoryPage {
   readonly cursor: string;
