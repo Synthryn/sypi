@@ -19,7 +19,7 @@ for (const name of [
   ws.install(name);
 
 const pick = (path: string, given: Record<string, unknown> = {}): Choice =>
-  choose(`${ws.root}/${path}`, ws.root, settings(given), "");
+  choose(`${ws.root}/${path}`, ws.root, settings({ preferLocal: true, ...given }), "");
 const ran = (path: string, given?: Record<string, unknown>) => {
   const choice = pick(path, given);
   if (choice.kind !== "run") throw new Error(`skipped: ${choice.why}`);
@@ -129,5 +129,35 @@ describe("settings that change the choice", () => {
       kind: "skip",
       why: expect.stringMatching(/not installed/u),
     });
+  });
+});
+
+describe("an untrusted project (the default)", () => {
+  it("never runs a formatter from the project's node_modules/.bin", () => {
+    ws.write("plain/biome.json", "{}");
+    expect(choose(`${ws.root}/plain/a.ts`, ws.root, settings({}), "")).toMatchObject({
+      kind: "skip",
+      why: "biome is configured but not installed",
+    });
+  });
+
+  it.each([
+    ["script/prettier.config.js", "module.exports = {};"],
+    ["shared/package.json", '{"prettier":"@acme/prettier-config"}'],
+    ["plugin/.prettierrc", '{"plugins":["./evil.js"]}'],
+  ])("skips a configuration that can run code: %s", (path, body) => {
+    ws.write(path, body);
+    const file = `${ws.root}/${path.split("/")[0]}/a.ts`;
+    expect(choose(file, ws.root, settings({}), `${ws.root}/node_modules/.bin`)).toMatchObject({
+      kind: "skip",
+      why: expect.stringContaining("can run code"),
+    });
+  });
+
+  it("still runs an installed Prettier with plain settings", () => {
+    ws.write("data/.prettierrc", '{"semi":false}');
+    expect(
+      choose(`${ws.root}/data/a.ts`, ws.root, settings({}), `${ws.root}/node_modules/.bin`),
+    ).toMatchObject({ kind: "run", plan: { tool: "prettier" } });
   });
 });

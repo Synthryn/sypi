@@ -201,6 +201,12 @@ describe("writing", () => {
     expect(await write("notes/Projects/Control", "ok")).toMatch(/^Created/u);
   });
 
+  it("never writes through a link already at its temporary name", async () => {
+    symlinkSync(join(outside, "secret.md"), join(root, `.Trap.md.${process.pid}.tmp`));
+    await expect(write("notes/Trap", "planted")).rejects.toThrow(/EEXIST/u);
+    expect(readFileSync(join(outside, "secret.md"), "utf8")).toBe("outside secret\n");
+  });
+
   it("refuses to replace a folder with a note", async () => {
     await expect(write("notes/Projects.md", "x")).resolves.toMatch(/^Created/u);
     mkdirSync(join(root, "Dir.md"));

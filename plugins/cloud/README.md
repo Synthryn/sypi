@@ -26,7 +26,7 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 | `/cloud`            | A panel: provider, account and region as badges (danger tone on production), choices for provider, account and resource kind, the resources as a table, a describe box and a recent-logs box. Read-only. `/cloud aws functions` jumps straight there.                                                   |
 | status line segment | The account the next call would act as (`aws prod-main`), in the danger tone on a production account. Refreshed whenever a message is committed; AWS needs no client call for it, gcloud and az are asked at most once per `identitySeconds`. No timers run at idle.                                    |
 
-`cloud.whoami`, `cloud.list`, `cloud.describe`, `cloud.logs` and `cloud.query` are marked read-only: plan mode lets them run.
+`cloud.whoami`, `cloud.list`, `cloud.describe` and `cloud.logs` are marked read-only: plan mode lets them run. `cloud.query` is not, because the model writes its command: it asks for consent and plan mode blocks it.
 
 ## Commands are not shell lines
 
@@ -51,7 +51,7 @@ A `command` starts with the client (`aws ec2 describe-instances --output json`).
 
 ## Production accounts
 
-A profile, project or subscription (or its account id) matching `productionPattern` (case-insensitive regular expression, default `prod|prd|live`) is production. It shows in the danger tone in the status line, the panel and `cloud.whoami`. A change there is refused **before the client runs** unless the call sets `allowProduction: true`, which the model should do only when you asked for that change on that account. `productionMutations` sets the policy: `call` (default), `never` or `allow`.
+A profile, project or subscription (or its account id) matching `productionPattern` (case-insensitive regular expression, default `(^|[^a-z])(prod|prd|production|live)([^a-z]|$)`) is production. It shows in the danger tone in the status line, the panel and `cloud.whoami`. Before a change there the client does not run until you confirm it in a dialog that names the account; without an answer nothing runs. `productionMutations` sets the policy: `call` (default), `never` or `allow`.
 
 ## Pinning
 

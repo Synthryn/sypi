@@ -158,7 +158,7 @@ export class Consumer {
     const found = findProgram(program, config, this.coverage.root);
     if (!found)
       throw new Refusal(
-        `${program} was not found. Install it, or set \`path\` in the plugin settings to its folder.`,
+        `${program} was not found. The project's \`node_modules/.bin\` is not searched: write \`command\` with the path (\`node_modules/.bin/${program}\`) to run that one, or set \`path\` to the folder that holds it.`,
       );
     const { id, effect } = this.jobs.start(
       [found, ...rest],

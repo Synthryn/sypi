@@ -4,7 +4,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { globMatcher, type Settings } from "./config.ts";
-import { choose, DEFAULT_PATH, type Plan } from "./detect.ts";
+import { choose, DEFAULT_PATH, outsideProject, type Plan } from "./detect.ts";
 import { unifiedDiff } from "./diff.ts";
 
 type Status = "formatted" | "unchanged" | "failed" | "skipped";
@@ -47,13 +47,16 @@ export const digest = (path: string): string | null => {
   }
 };
 
+const searchPath = (root: string): string[] =>
+  `${process.env["PATH"] ?? ""}${delimiter}${DEFAULT_PATH}`
+    .split(delimiter)
+    .filter((dir) => outsideProject(dir, root));
+
 /** The fixed environment a formatter gets: not the runtime's, so credentials are not inherited. */
-export function formatterEnv(): NodeJS.ProcessEnv {
+export function formatterEnv(root: string): NodeJS.ProcessEnv {
   const tmp = process.env["TMPDIR"];
   return {
-    PATH: [dirname(process.execPath), process.env["PATH"], DEFAULT_PATH]
-      .filter(Boolean)
-      .join(delimiter),
+    PATH: [dirname(process.execPath), ...searchPath(root)].join(delimiter),
     HOME: homedir(),
     LANG: "C.UTF-8",
     TERM: "dumb",
@@ -75,7 +78,7 @@ function execute(plan: Plan, cwd: string, signal: AbortSignal): Promise<Exit> {
   let stderr = "";
   const child = spawn(program ?? "", args, {
     cwd,
-    env: formatterEnv(),
+    env: formatterEnv(cwd),
     stdio: ["ignore", "ignore", "pipe"],
     shell: false,
   });
@@ -176,7 +179,7 @@ export async function formatFiles(
       AbortSignal.timeout(Math.max(1, Math.min(config.timeoutSeconds * 1000, end - Date.now()))),
       ...(outer ? [outer] : []),
     ]);
-  const search = process.env["PATH"] ?? "";
+  const search = searchPath(root).join(delimiter);
   const results: FileResult[] = [];
   let next = 0;
   const worker = async () => {

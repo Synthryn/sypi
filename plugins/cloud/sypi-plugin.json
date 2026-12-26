@@ -617,14 +617,13 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke",
-        "readOnly": true
+        "capability": "tool.invoke"
       }
     },
     {
       "kind": "tool",
       "contributionId": "cloud.run",
-      "description": "Run one command that may CHANGE cloud resources. It runs only when the package settings' allowCommands list has a pattern matching it (else it is refused and nothing runs), and the person approves this exact call every time. On a production account (productionPattern) also set allowProduction: true, only when the user explicitly asked for it there.",
+      "description": "Run one command that may CHANGE cloud resources. It runs only when the package settings' allowCommands list has a pattern matching it (else it is refused and nothing runs), and the person approves this exact call every time. On a production account (productionPattern) the user is asked to confirm in a dialog first.",
       "handler": {
         "id": "cloud.run",
         "inputContract": "json-v1",
@@ -652,10 +651,6 @@
             "maxLength": 41,
             "minLength": 1,
             "description": "Region (default: the settings' pin, else the client's own; not for Azure)"
-          },
-          "allowProduction": {
-            "type": "boolean",
-            "description": "Set true only when the user explicitly wants this change on a production account; otherwise the call is refused"
           }
         },
         "required": ["command"],
@@ -755,7 +750,7 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["presentation.publish"],
+  "requestedCapabilities": ["presentation.publish", "dialog.ask"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

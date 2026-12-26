@@ -22,7 +22,7 @@ export interface Configuration {
   readonly azureSubscription: string;
   /** A regular expression (case-insensitive) an account, project or subscription matches to count as production. */
   readonly productionPattern: string;
-  /** `call`: a change on production needs `allowProduction: true`; `never`: refused; `allow`: no guard. */
+  /** `call`: the person is asked before a change on production; `never`: refused; `allow`: no guard. */
   readonly productionMutations: MutationPolicy;
   /** Commands `cloud.run` may execute at all: words with `*` wildcards, such as `aws ec2 start-instances`. */
   readonly allowCommands: readonly string[];
@@ -66,7 +66,7 @@ export const DEFAULTS: Configuration = {
   gcloudRegion: "",
   gcloudConfiguration: "",
   azureSubscription: "",
-  productionPattern: "prod|prd|live",
+  productionPattern: "(^|[^a-z])(prod|prd|production|live)([^a-z]|$)",
   productionMutations: "call",
   allowCommands: [],
   readCommands: [],

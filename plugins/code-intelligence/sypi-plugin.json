@@ -2316,8 +2316,8 @@
       "id": "localBinaries",
       "kind": "boolean",
       "label": "Prefer project language servers",
-      "help": "On by default: a server found in the workspace (node_modules/.bin, .venv/bin, venv/bin, vendor/bin) is used before one on PATH, so its version matches the repository.",
-      "default": true
+      "help": "Off by default: the workspace supplies these programs. On: a server found in the workspace (node_modules/.bin, .venv/bin, venv/bin, vendor/bin) is used before one on PATH; turn it on only for a project you trust.",
+      "default": false
     },
     {
       "id": "projectServers",

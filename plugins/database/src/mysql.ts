@@ -35,6 +35,8 @@ export function mysql(context: Context): Engine {
         : []),
     // The session itself refuses writes, whatever the statement says.
     ...(readOnly ? ["--init-command=SET SESSION TRANSACTION READ ONLY"] : []),
+    // `system <cmd>` is a client command that runs a local shell; "loose" lets older clients ignore the flag.
+    "--loose-skip-system-command",
     "-e",
     sql,
   ];
