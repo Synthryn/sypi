@@ -524,6 +524,55 @@ it.runIf(available)(
 );
 
 it.runIf(available)(
+  "hooks and config stay read-only after a command took the HEAD of a repository in the workspace",
+  async () => {
+    const [root, main] = [fresh(), repo()];
+    try {
+      git(root, "init", "-q", "--separate-git-dir", join(root, ".bare"));
+      const module = join(main, ".git", "modules", "m");
+      git(main, "init", "-q", "--bare", module);
+      setSandbox("workspace");
+      for (const [workspace, gitDir] of [
+        [root, ".bare"],
+        [main, ".git/modules/m"],
+      ] as const) {
+        expect((await sh(workspace, `mv ${gitDir}/HEAD ${gitDir}/gone`)).exitCode).toBe(0);
+        const config = readFileSync(join(workspace, gitDir, "config"), "utf8");
+        expect((await sh(workspace, configAttack(gitDir))).exitCode).not.toBe(0);
+        expect((await sh(workspace, hookAttack(gitDir))).exitCode).not.toBe(0);
+        expect((await sh(workspace, `mv ${gitDir} moved`)).exitCode).not.toBe(0);
+        expect(readFileSync(join(workspace, gitDir, "config"), "utf8")).toBe(config);
+        expect((await sh(workspace, `mv ${gitDir}/gone ${gitDir}/HEAD`)).exitCode).toBe(0);
+      }
+    } finally {
+      for (const path of [root, main]) rmSync(path, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
+  "a .git link or file does not open a folder that is no repository",
+  async () => {
+    const outside = fresh();
+    try {
+      setSandbox("workspace");
+      for (const plant of [`ln -s ${outside} .git`, `echo gitdir: ${outside} > .git`]) {
+        const root = fresh();
+        try {
+          expect((await sh(root, plant)).exitCode).toBe(0);
+          expect((await sh(root, `echo x > ${outside}/planted`)).exitCode).not.toBe(0);
+          expect(existsSync(join(outside, "planted"))).toBe(false);
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      }
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
   "a commondir planted in a plain .git folder does not open the folder it names",
   async () => {
     const [root, outside] = [fresh(), fresh()];

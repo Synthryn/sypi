@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  lstatSync,
   statSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -244,7 +245,8 @@ const isDirectory = (path: string) => {
   }
 };
 
-/** Submodule git directories under `<dir>/modules` (a name may contain slashes), found by their `HEAD`. */
+/** Submodule git directories under `<dir>/modules` (a name may contain slashes), found by their
+ * `HEAD`, or by their `config` file, which a sandboxed command cannot take away. */
 function submoduleGitDirs(
   dir: string,
   on: SandboxHost,
@@ -258,7 +260,8 @@ function submoduleGitDirs(
     for (const name of readdirSync(folder)) {
       const child = join(folder, name);
       if (!isDirectory(child)) continue;
-      if (on.exists(join(child, "HEAD"))) {
+      const config = join(child, "config");
+      if (on.exists(join(child, "HEAD")) || (on.exists(config) && !isDirectory(config))) {
         found.dirs.push(child);
         const nested = submoduleGitDirs(child, on, depth + 1);
         found.dirs.push(...nested.dirs);
@@ -296,6 +299,7 @@ function gitAccess(root: string, on: SandboxHost = host): GitAccess {
   const readOnly: string[] = [];
   const pinned: string[] = [];
   const ensure: string[] = [];
+  let opens = true;
   for (let dir = root; ; dir = dirname(dir)) {
     const dotGit = join(dir, ".git");
     if (on.exists(dotGit)) {
@@ -319,13 +323,12 @@ function gitAccess(root: string, on: SandboxHost = host): GitAccess {
             // A submodule: the git directory is the common directory.
           }
         const real = (one: string) => (on.exists(one) ? on.real(one) : undefined);
-        // A planted pointer must not open a folder that is no repository.
-        const isRepository = [
-          join(gitDir, "HEAD"),
-          join(common, "HEAD"),
-          join(common, "objects"),
-        ].every((path) => on.exists(path));
-        if (linked && !isRepository) break;
+        // A planted pointer or link must not open a folder that is no repository. One that only
+        // lost its HEAD keeps its protection: the next command could restore it.
+        opens = [join(gitDir, "HEAD"), join(common, "HEAD"), join(common, "objects")].every(
+          (path) => on.exists(path),
+        );
+        opens ||= lstatSync(dotGit).isDirectory();
         const realCommon = real(common);
         const realGit = real(gitDir);
         const protect = (found: string) => {
@@ -382,11 +385,14 @@ function gitAccess(root: string, on: SandboxHost = host): GitAccess {
     }
     if (dirname(dir) === dir) break;
   }
+  const already = opens ? [] : writableFolders(root, on);
+  const kept = (paths: string[]) =>
+    unique(opens ? paths : paths.filter((path) => already.some((folder) => below(path, folder))));
   return {
-    writable: unique(writable).toSorted((a, b) => a.length - b.length),
-    readOnly: unique(readOnly),
-    pinned: unique(pinned),
-    ensure: unique(ensure),
+    writable: opens ? unique(writable).toSorted((a, b) => a.length - b.length) : [],
+    readOnly: kept(readOnly),
+    pinned: kept(pinned),
+    ensure: kept(ensure),
   };
 }
 

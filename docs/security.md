@@ -31,7 +31,9 @@ lies under one of them, and a listed folder inside the workspace stays hidden.
   `git push`) cannot be run by any route. The per-user socket folder and the Docker, containerd,
   Podman, CRI-O, D-Bus and systemd sockets are hidden, and so are those of running tmux, screen,
   Zellij, WezTerm and kitty servers; `runtime.sandboxNetwork` `block` hides the SSH agent too. Unix
-  sockets elsewhere, and ones created after the command started, stay reachable.
+  sockets elsewhere, and ones created after the command started, stay reachable. A command can create
+  a `commondir` file in an ordinary repository's `.git` folder; git then reads its configuration from
+  the folder named there, and that configuration can start programs outside the sandbox.
 - macOS (Seatbelt): the command cannot read the Keychain, open apps, run Shortcuts, change app
   preferences, attach a debugger to a process outside the sandbox, or connect to the usual Docker,
   Podman, Colima, Lima, OrbStack and Rancher Desktop sockets or to tmux, screen, Zellij, WezTerm,
