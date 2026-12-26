@@ -156,7 +156,9 @@ export function inMemoryModels(options: MemoryModelsOptions): ModelsSource & Mem
         .filter((model) => model.provider === provider.id)
         .map((model) => ({ ...model, credentialId, key: `${credentialId}/${model.model}` }));
       return Promise.resolve(
-        models.length === 0 ? { ok: true } : { ok: true, models, start: models[0]?.key },
+        models.length === 0
+          ? { ok: true }
+          : { ok: true, models, ...(account.model === "" ? {} : { start: models[0]?.key }) },
       );
     },
     signOut(credentialId) {

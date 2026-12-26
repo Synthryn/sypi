@@ -64,13 +64,15 @@ export function OnboardingView({
   const first = step === 0;
   const field = useRef<DirectHandle>(null);
   const keyBox = useRef<DirectHandle>(null);
+  const search = useRef<DirectHandle>(null);
   const { below, scroller: body, track } = useMoreBelow();
   const root = useRef<DirectHandle>(null);
   const [keysHere, setKeysHere] = useState(false);
   const rootFocus = useFocusManagerRef(root);
 
   useLayoutEffect(() => {
-    field.current?.focus();
+    // The provider step is typed into: its search field takes the focus, the others' keys do.
+    (search.current ?? field.current)?.focus();
     body.current?.scrollTo(0, { smooth: false });
   }, [step, body]);
 
@@ -268,6 +270,7 @@ export function OnboardingView({
                           phone={phone}
                           primary={false}
                           button={false}
+                          searchRef={search}
                         />
                       )}
                       {id === "provider" && <div className="shrink-0 border-t border-hair" />}

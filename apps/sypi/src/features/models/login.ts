@@ -184,7 +184,8 @@ export function createLogin(deps: {
         provider,
         // The account is named after its provider; a second one of the same provider is numbered.
         accountId: freeLabel(config.signInAccounts[provider.id] ?? provider.id, provider),
-        model: config.signInModels[provider.id] ?? provider.models?.[0]?.id ?? "",
+        // No model is filled in that nobody chose: the first of a list is only the first.
+        model: config.signInModels[provider.id] ?? "",
         choosingModel: false,
         options: "",
         settings:
