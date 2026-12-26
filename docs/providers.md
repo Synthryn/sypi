@@ -410,8 +410,8 @@ usual way. Unlike other requests, this connection does not go through the networ
 
 ## Network proxy
 
-Model requests, sign-in calls, MCP servers, plugin network requests and the plugin index go
-through an HTTP or HTTPS proxy when one is set. `network.proxy` (Settings, Runtime tab, read when
+Model requests, sign-in calls, MCP servers, plugin network requests, the plugin index, the version
+check and notification webhooks go through an HTTP or HTTPS proxy when one is set. `network.proxy` (Settings, Runtime tab, read when
 the runtime starts; a project file cannot set it, because it reroutes all traffic) is:
 
 - empty (default): use `HTTPS_PROXY` for https and `HTTP_PROXY` for http, in either case (the lower
