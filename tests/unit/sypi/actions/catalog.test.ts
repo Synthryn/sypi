@@ -30,7 +30,7 @@ const meta = (id: string, extra: Partial<ActionMeta> = {}): ActionMeta => ({
  * written reason for that action id. One line per violation; empty means the registry is at parity.
  */
 function checkParity(
-  specs: readonly ActionMeta[],
+  specs: readonly Pick<ActionMeta, "id" | "keys" | "slash" | "palette">[],
   exceptions: Readonly<Record<string, string>> = {},
 ): string[] {
   const problems: string[] = [];
