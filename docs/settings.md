@@ -149,7 +149,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `providers.maxInFlightByProvider` (object, default `{}`): Requests in flight at once for one provider, as provider id to number (for example ollama-cloud = 1), on top of providers.maxInFlight: a slow or metered provider waits for its own slot while the others go on. A provider not listed has no cap of its own; a cap never raises the overall limit.
 - `providers.customFile` (boolean, default `true`): Read your own providers file (providers.json in your SyPi config folder): custom OpenAI-, Anthropic- or Responses-compatible endpoints with their models. The file names where each key comes from (an environment variable or a stored account), never the key itself. Turning this off removes those providers and their accounts; the file is kept.
 - `providers.customFilePath` (string, default `""`): Absolute path of the providers file; empty uses providers.json in your SyPi config folder. Only your own settings can change it, because the file decides which hosts receive your prompts and which environment variables are read as keys.
-- `providers.openaiResponsesWebsockets` (boolean, default `false`): Send turns to the official OpenAI Responses endpoint over one reused WebSocket, chaining each turn from the last when the history only grew. Applies only to an OpenAI API key; the conversation is not stored at OpenAI. It does not use your HTTPS\_PROXY, like every other request. A second request in the session goes the usual way.
+- `providers.openaiResponsesWebsockets` (boolean, default `false`): Send turns to the official OpenAI Responses endpoint over one reused WebSocket, chaining each turn from the last when the history only grew. Applies only to an OpenAI API key; the conversation is not stored at OpenAI. Unlike other requests, it does not go through the network proxy. A second request in the session goes the usual way.
 - `providers.museCodeStoreResponses` (boolean, default `false`): Ask Meta to store Muse Code responses, so a turn whose connection dropped can be recovered on the host. Stored responses keep prompts and outputs on Meta's side; off sends store:false.
 
 ### Model: Package model calls
@@ -1508,7 +1508,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `statusline.modelFormat` (enum, default `"name"`; one of `"name"`, `"id"`, `"id+effort"`, `"short"`, `"short+effort"`, `"short+provider"`): How the model segment reads: name (the model with its effort, as the Effort format words it), id (the model id alone), id+effort, short (provider prefix and date or version suffix dropped), short+effort, short+provider (short with the provider after it).
 - `statusline.providerIcon` (boolean, default `false`): Draw the provider's icon (from the icon pack) before the model's name in the model segment.
 - `goal.statusSegment` (boolean, default `false`): Show the goal in the status line while the session has one. The segment is named `goal`; list it in a status line group to place it.
-- `tokenRate.statusSegment` (boolean, default `false`): Show the live answer speed (for example `42 tok/s`) in the status line while a reply streams. The segment is named `tokrate`; list it in a status line group to place it. It estimates from the answer text the client receives (about four characters a token), so reasoning that is not streamed to the client is not counted and shows nothing until the answer starts.
+- `tokenRate.statusSegment` (boolean, default `false`): Show the live answer speed (for example `live ~42 tok/s`) in the status line while a reply streams. The segment is named `tokrate`; list it in a status line group to place it. It estimates from the answer text the client receives (about four characters a token), so reasoning that is not streamed to the client is not counted and shows nothing until the answer starts.
 - `tokenRate.idle` (enum, default `"last"`; one of `"last"`, `"hidden"`): What the live token rate segment shows between turns: the last turn's figure, or nothing.
 
 ### Layout: Spacing
@@ -2723,7 +2723,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `subscription.segment` (default `"paused {window} · {countdown}"`): Segment text
 - `subscription.resuming` (default `"resuming…"`): Resuming text
-- `subscription.bannerText` (default `"{provider} {window} limit reached. Resuming in {countdown}."`): Banner text
+- `subscription.bannerText` (default `"{provider} account {account}: {window} limit reached. Resuming in {countdown}."`): Banner text
 - `subscription.resumeLabel` (default `"Resume now"`): Resume button
 - `subscription.cancelLabel` (default `"Cancel"`): Cancel button
 - `subscription.failed` (default `"Not sent"`): Failure prefix
@@ -2762,7 +2762,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `usage.toolsHeading` (default `"Tools"`): Tools heading
 - `usage.toolsTotal` (default `"Total"`): Tools total
 - `usage.nameOnly` (default `"name only"`): Name-only tag
-- `usage.toolsNote` (default `"Estimates at about four bytes a token; plugin and MCP tools are sized by name only."`): Tools note
+- `usage.toolsNote` (default `"Estimates at about three bytes a token; plugin and MCP tools are sized by name only."`): Tools note
 - `usage.known` (default `"known"`): Known tag
 - `usage.estimated` (default `"estimated"`): Estimated tag
 - `usage.unavailable` (default `"unavailable"`): Unavailable tag
@@ -2992,6 +2992,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `approvals.denyNotePlaceholder` (default `"What should it do instead? Enter sends, Esc cancels"`): Denial note hint
 - `approvals.diffCut` (default `"The change is longer than this preview"`): Preview cut label
 - `approvals.createsFolder` (default `"Creates folder {folders}"`): Creates folder label
+- `approvals.removesMost` (default `"Removes most of the file: {from} lines become {to}."`): Large removal warning
 - `approvals.runsTool` (default `"This lets the plugin run the tool; anything it changes still asks you separately."`): Plugin tool note
 - `approvals.moreLabel` (default `"More answers"`): More answers label
 
@@ -3586,7 +3587,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `stats.rangeLabel` (default `"Last {days} days"`): Range label
 - `stats.rangeLabelShort` (default `"{days}d"`): Short range label
 - `stats.tokensHeading` (default `"Tokens per day"`): Tokens heading
-- `stats.costHeading` (default `"Cost per day"`): Cost heading
+- `stats.costHeading` (default `"Cost per day, estimates included"`): Cost heading
 - `stats.sessionsHeading` (default `"Sessions per day"`): Sessions heading
 - `stats.messagesHeading` (default `"Messages per day"`): Messages heading
 - `stats.modelsHeading` (default `"By model and provider"`): Models heading
@@ -3838,6 +3839,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `receipts.spend` (default `"Provider-reported API spend (USD): {value}"`): Call spend
 - `receipts.spendTotal` (default `"Saved request API spend (USD): {value}"`): Request spend
 - `receipts.spendPartial` (default `"partial; missing receipt spend unknown"`): Partial spend note
+- `receipts.spendEstimate` (default `"{value} (estimated from listed prices)"`): Estimated spend
+- `receipts.spendIncludesEstimate` (default `"includes estimates from listed prices"`): Estimated spend note
 - `receipts.field` (default `"Provider-reported {label}: {value}"`): Count line
 - `receipts.unknown` (default `"unknown"`): Unknown
 - `receipts.allowance` (default `"{account}Allowance observed {observed} (age {age} s){failed}: {windows}"`): Allowance line
