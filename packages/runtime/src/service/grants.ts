@@ -217,6 +217,8 @@ export interface GrantEnforcement {
     profileId: string,
     snapshot: AuthoritySnapshot,
     operation: GrantOperation,
+    /** Only these grants count. */
+    only?: ReadonlySet<string>,
   ): GrantClaim | undefined;
   approved(
     profileId: string,
@@ -274,7 +276,8 @@ export function createGrantService(options: {
     live.set(profileId, snapshot);
     return structuredClone(snapshot);
   };
-  const current = (
+  /** Nothing about authority changed since: what a claim on one effect rests on. */
+  const unchanged = (
     profileId: string,
     snapshot: Pick<AuthoritySnapshot, "incarnation" | "epoch">,
   ): boolean => {
@@ -283,6 +286,19 @@ export function createGrantService(options: {
       !fenced.has(profileId) &&
       now?.incarnation === snapshot.incarnation &&
       now.epoch === snapshot.epoch
+    );
+  };
+  /**
+   * What a turn's permissions rest on: nothing was revoked since. A grant adds one epoch and one
+   * record, a revocation only an epoch, so saving "Always allow" keeps them.
+   */
+  const current = (profileId: string, snapshot: AuthoritySnapshot): boolean => {
+    const now = live.get(profileId);
+    return (
+      !fenced.has(profileId) &&
+      now?.incarnation === snapshot.incarnation &&
+      now.epoch >= snapshot.epoch &&
+      now.epoch - now.grants.length === snapshot.epoch - snapshot.grants.length
     );
   };
   const starters = new Map<string, StarterOffer>();
@@ -311,7 +327,7 @@ export function createGrantService(options: {
     const fence = fences.get(profileId) ?? 0;
     return {
       id,
-      current: () => current(profileId, snapshot),
+      current: () => unchanged(profileId, snapshot),
       async revalidate(execution, operationId) {
         if (execution.profileId !== profileId || fenced.has(profileId)) return false;
         const fresh = await capture(profileId);
@@ -339,7 +355,7 @@ export function createGrantService(options: {
           if (nextEpoch === undefined) return false;
           epoch = nextEpoch;
         }
-        if (!current(profileId, fresh)) return false;
+        if (!unchanged(profileId, fresh)) return false;
         snapshot = fresh;
         return true;
       },
@@ -378,7 +394,7 @@ export function createGrantService(options: {
       return offer;
     },
     async confirmStarter(offer) {
-      if (!isDeepStrictEqual(starters.get(offer.id), offer) || !current(offer.profileId, offer))
+      if (!isDeepStrictEqual(starters.get(offer.id), offer) || !unchanged(offer.profileId, offer))
         throw new Error("stale or forged starter offer");
       const offers: ConsentOffer[] = offer.selectors.map((selector) => ({
         approvalId: randomUUID(),
@@ -412,13 +428,15 @@ export function createGrantService(options: {
       snapshotClaim(profileId, snapshot) {
         return makeClaim("admitted-authority", profileId, snapshot);
       },
-      match(profileId, snapshot, operation) {
+      match(profileId, snapshot, operation, only) {
         if (!current(profileId, snapshot)) return undefined;
-        const grant = snapshot.grants.find((candidate) =>
-          matchesGrant(candidate, profileId, workspaceId, operation),
+        const grant = snapshot.grants.find(
+          (candidate) =>
+            (only?.has(candidate.id) ?? true) &&
+            matchesGrant(candidate, profileId, workspaceId, operation),
         );
         if (!grant) return undefined;
-        return makeClaim(grant.id, profileId, snapshot);
+        return makeClaim(grant.id, profileId, live.get(profileId) ?? snapshot);
       },
       async approved(profileId, snapshot, approvalId, execution, binding) {
         if (claimed.has(approvalId)) return undefined;
@@ -426,7 +444,7 @@ export function createGrantService(options: {
         const result = resolved.get(approvalId);
         if (!result) {
           return current(profileId, snapshot)
-            ? makeClaim(approvalId, profileId, snapshot)
+            ? makeClaim(approvalId, profileId, live.get(profileId) ?? snapshot)
             : undefined;
         }
         const receipt = result.result.receipt;

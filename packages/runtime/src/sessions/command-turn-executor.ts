@@ -882,6 +882,8 @@ export function createCommandTurnExecutor(
       requestUserApproval: async (approval) => {
         // Nobody is there to answer: a command outside the pre-approved grants is refused.
         if (consent?.unattended) return { status: "denied", binding: approval.bindings.decision };
+        // Read before asking: grants saved earlier in this turn must not void this answer.
+        const asked = await consent?.capture(execution.profileId);
         const response = await input.requestUserApproval(
           {
             ...approval,
@@ -903,7 +905,8 @@ export function createCommandTurnExecutor(
           !isRecord(response) ||
           response["status"] !== "approved" ||
           typeof response["approvalId"] !== "string" ||
-          !authority
+          !authority ||
+          !asked
         )
           return {
             status: "denied",
@@ -911,7 +914,7 @@ export function createCommandTurnExecutor(
           };
         const claim = await consent.approved(
           execution.profileId,
-          authority,
+          asked,
           response["approvalId"],
           execution,
           approval.bindings.decision,
