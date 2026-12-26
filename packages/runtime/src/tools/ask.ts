@@ -95,6 +95,8 @@ interface AskSettings {
   readonly enabled: boolean;
   /** Seconds a question without its own timeout waits; 0 waits for ever. */
   readonly timeoutSeconds: number;
+  /** Longest time limit a question of the model may have; 0 lets no question time out. */
+  readonly maxTimeoutSeconds?: number;
   /** Minutes with no interactive client attached before a question without a deadline is skipped; 0 never skips. */
   readonly unattendedMinutes?: number;
 }
@@ -102,6 +104,8 @@ interface AskSettings {
 /** Minutes without an attached client before a waiting question is skipped, unless configured. */
 const DEFAULT_UNATTENDED_MINUTES = 10;
 const WATCH_INTERVAL_MS = 5000;
+/** How often a deadline is compared with the wall clock, which a sleeping machine moves and timers do not. */
+const CLOCK_CHECK_MS = 5000;
 
 type AskResult = {
   readonly outcome: Exclude<AskOutcome, "cancelled">;
@@ -116,6 +120,8 @@ type Pending = {
   readonly sessionKey: string;
   readonly request: AskRequest;
   readonly settle: (result: AskResult | "cancelled") => void;
+  /** Stops the time limit: the question waits for its answer. */
+  readonly hold: () => void;
 };
 
 type AskVerdict = "accepted" | "unknown" | "invalid";
@@ -219,18 +225,37 @@ export class AskBroker {
       ...(input.origin ? { origin: input.origin } : {}),
       ...(input.change ? { change: input.change } : {}),
     };
-    this.#pending.set(askId, { args, sessionKey: todoSessionKey(scope.identity), request, settle });
+    const entry: Pending = {
+      args,
+      sessionKey: todoSessionKey(scope.identity),
+      request,
+      settle,
+      hold: () => {
+        // A question asked again after a timeout keeps its limit: nobody is answered by it.
+        if (input.timeoutAnswersNothing) return;
+        clearTimeout(timer);
+        this.#pending.set(askId, { ...entry, request: { ...request, deadline: null } });
+      },
+    };
+    this.#pending.set(askId, entry);
     this.#watch ??= setInterval(() => this.#sweep(), WATCH_INTERVAL_MS);
     this.#watch.unref();
     signal?.addEventListener("abort", onAbort, { once: true });
-    if (deadline !== null) {
-      timer = setTimeout(
-        () => settle({ outcome: "timed-out", selected: args.recommended, text: null }),
-        seconds * 1000,
-      );
-    }
+    const expire = (at: number): void => {
+      const left = at - Date.now();
+      if (left <= 0) settle({ outcome: "timed-out", selected: args.recommended, text: null });
+      else timer = setTimeout(() => expire(at), Math.min(left, CLOCK_CHECK_MS));
+    };
+    if (deadline !== null) expire(deadline);
     sink(request);
     return promise;
+  }
+
+  /** The person started on the question: it no longer answers itself. False when it is gone. */
+  hold(askId: string): boolean {
+    const pending = this.#pending.get(askId);
+    pending?.hold();
+    return pending !== undefined;
   }
 
   /** Delivers the person's answer; null `answer` skips the question. */
@@ -292,7 +317,15 @@ export async function executeAsk(input: {
   };
   const intent = await journal.recordIntent(scope, callId, operation);
   if (!intent.created) return { status: "reconcile", reason: "prior-effect" };
-  const result = await broker.ask({ sink, scope, callId, args, ...(signal ? { signal } : {}) });
+  const { timeoutSeconds, maxTimeoutSeconds = MAX_TIMEOUT_SECONDS } = broker.settings;
+  const limit = Math.min(args.timeoutSeconds ?? timeoutSeconds, maxTimeoutSeconds);
+  const result = await broker.ask({
+    sink,
+    scope,
+    callId,
+    args: { ...args, timeoutSeconds: limit },
+    ...(signal ? { signal } : {}),
+  });
   if (result !== "cancelled" && input.originals && intent.effect) {
     try {
       await input.originals.capture(intent.effect, {

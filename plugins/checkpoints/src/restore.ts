@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chmodSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Checkpoints } from "./checkpoints.ts";
 import type { Configuration } from "./config.ts";
@@ -41,6 +42,21 @@ export function lastUndone(turns: readonly Turn[]): Target[] {
 
 export const lastRevertible = (turns: readonly Turn[]): Turn | undefined =>
   turns.findLast((turn) => revertible(turn).some((file) => file.after !== undefined));
+
+/** Replaces the file in one step, so a failure leaves the old bytes, never half of the new ones. */
+function replace(path: string, bytes: Uint8Array, mode: number | undefined) {
+  mkdirSync(dirname(path), { recursive: true });
+  const temporary = `${path}.${randomUUID().slice(0, 8)}.restore`;
+  const current = statSync(path, { throwIfNoEntry: false })?.mode;
+  try {
+    writeFileSync(temporary, bytes, { flag: "wx" });
+    const keep = mode ?? (current === undefined ? undefined : current & 0o7777);
+    if (keep !== undefined) chmodSync(temporary, keep);
+    renameSync(temporary, path);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
 
 function missing(file: FileChange, direction: Direction): string | undefined {
   if (direction === "undo") {
@@ -95,13 +111,18 @@ export function apply(
         why:
           now === null ? "was deleted since" : expected === null ? "exists again" : "changed since",
       });
+    else if (direction === "undo" && file.mixed)
+      conflicts.push({ path: file.path, why: "was changed between the agent's edits" });
     expectedNow.set(file.path, goal);
     steps.push({ target, now, goal });
   }
   if (conflicts.length > 0 && !force) return { done: [], conflicts, unavailable };
   const done: string[] = [];
+  // A later step on a file that failed would expect what was never written.
+  const failed = new Set<string>();
   for (const { target, now, goal } of steps) {
     const { file } = target;
+    if (failed.has(file.path)) continue;
     const absolute = inside(cp.workspace, file.path) as string;
     // What the file holds now is kept, so the step can be undone again (a redo of an undo).
     let from: string | null | undefined = now === null ? null : undefined;
@@ -111,19 +132,23 @@ export function apply(
     }
     const bytes = goal === null ? undefined : cp.store.get(goal);
     if (goal !== null && bytes === undefined) {
+      failed.add(file.path);
       unavailable.push({ path: file.path, why: "its saved copy is gone" });
       continue;
     }
-    if (bytes === undefined) rmSync(absolute, { force: true });
-    else {
-      mkdirSync(dirname(absolute), { recursive: true });
-      writeFileSync(absolute, bytes);
-      if (direction === "undo" && file.mode !== undefined) chmodSync(absolute, file.mode);
+    try {
+      if (bytes === undefined) rmSync(absolute, { force: true });
+      else replace(absolute, bytes, direction === "undo" ? file.mode : undefined);
+    } catch (error) {
+      failed.add(file.path);
+      const code = (error as NodeJS.ErrnoException).code ?? "error";
+      unavailable.push({ path: file.path, why: `could not be written (${code})` });
+      continue;
     }
     if (direction === "undo") file.undone = { from, seq: ++index.seq };
     else delete file.undone;
+    cp.store.save(sessionId);
     done.push(file.path);
   }
-  cp.store.save(sessionId);
   return { done, conflicts: force ? conflicts : [], unavailable };
 }

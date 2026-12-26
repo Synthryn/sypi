@@ -1,5 +1,9 @@
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import {
+  frontmatterText,
+  parseFrontmatter,
+} from "../../../../packages/runtime/src/skills/frontmatter.ts";
 
 export interface SkillInfo {
   readonly name: string;
@@ -10,13 +14,8 @@ export interface SkillInfo {
   readonly path?: string;
   /** `project` when found inside the workspace, else `global`. */
   readonly scope?: "global" | "project";
-}
-
-/** `key: value` from the YAML-style header of a SKILL.md; quotes around the value are dropped. */
-function header(text: string, key: string): string {
-  const block = /^---\r?\n([\s\S]*?)\r?\n---/u.exec(text)?.[1] ?? "";
-  const line = new RegExp(`^${key}:[ \\t]*(.*)$`, "mu").exec(block)?.[1] ?? "";
-  return line.trim().replace(/^(["'])(.*)\1$/u, "$2");
+  /** Why its front matter cannot be read. */
+  readonly refused?: string;
 }
 
 /** The short name of a skill root: its parent folder when it is called `skills` (`.claude/skills` is `claude`), else its own name. */
@@ -50,9 +49,11 @@ export async function listSkills(
       if (text === undefined) continue;
       seen.add(path);
       const held = byFolder.get(entry.name) ?? [];
+      const header = parseFrontmatter(text);
       held.push({
-        name: header(text, "name") || entry.name,
-        description: header(text, "description"),
+        name: frontmatterText(header?.fields.get("name")) || entry.name,
+        description: frontmatterText(header?.fields.get("description")),
+        ...(header?.error === undefined ? {} : { refused: header.error }),
         id: entry.name,
         path,
         scope: relative(workspace, directory).startsWith("..") ? "global" : "project",

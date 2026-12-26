@@ -24,6 +24,11 @@ export interface RuntimeSkillInstruction {
   readonly execution: ManagedFileExecution;
 }
 
+export interface SkippedSkill {
+  readonly skillId: string;
+  readonly reason: string;
+}
+
 export interface RuntimeSkillInstructions {
   readonly status: "ready" | "unavailable";
   readonly skills: readonly RuntimeSkillInstruction[];
@@ -32,6 +37,8 @@ export interface RuntimeSkillInstructions {
 }
 
 export interface CapturedSkillInstructions {
+  /** Selected skills that were not loaded. */
+  readonly skipped?: readonly SkippedSkill[];
   readonly status: "ready" | "unavailable";
   readonly skills: readonly Omit<RuntimeSkillInstruction, "execution">[];
   readonly isCurrent: () => Promise<boolean>;
@@ -58,12 +65,22 @@ export function unavailableSkillInstructions(): RuntimeSkillInstructions {
   });
 }
 
+async function grantWithdrawn(owner: ManagedFileOwnerPort, grantId: string): Promise<boolean> {
+  try {
+    return (await owner.isRevoked(grantId)) || owner.isRevokedNow(grantId);
+  } catch {
+    return true;
+  }
+}
+
 export async function captureSkillInstructions(input: {
   readonly workspaceRoot: string;
   readonly selectedSkillIds: readonly string[];
   readonly policy: ManagedFileUserPolicy;
   readonly owner: ManagedFileOwnerPort;
   readonly canRead?: (path: string) => boolean;
+  /** Skills named for this launch: all of them or none, since nothing else would say one is absent. */
+  readonly requireAll?: boolean;
 }): Promise<CapturedSkillInstructions> {
   const ids = [...new Set(input.selectedSkillIds)];
   if (ids.length === 0) {
@@ -100,21 +117,31 @@ export async function captureSkillInstructions(input: {
   }
 
   const skills: Omit<RuntimeSkillInstruction, "execution">[] = [];
+  const skipped: SkippedSkill[] = [];
   let totalBytes = 0;
+  // One skill that cannot be loaded is left out and named; it never takes the others with it.
   for (const skillId of ids) {
+    const skip = (reason: string): void => void skipped.push(Object.freeze({ skillId, reason }));
     const candidates: {
       readonly grant: ManagedFileUserPolicy["grants"][number];
       readonly inspection: Extract<SkillDocumentInspection, { status: "available" }>;
     }[] = [];
+    let unsafe = false;
     for (const grant of readGrants) {
       if (input.canRead && !input.canRead(skillPath(grant.directory, skillId))) continue;
       const inspection = await inspectSkillDocument(join(workspaceRoot, grant.directory), skillId);
-      if (inspection.status === "unsafe") return unavailableSkillInstructions();
+      if (inspection.status === "unsafe") unsafe = true;
       if (inspection.status === "available") candidates.push({ grant, inspection });
-      if (candidates.length > 1) return unavailableSkillInstructions();
     }
     const candidate = candidates[0];
-    if (!candidate) return unavailableSkillInstructions();
+    if (unsafe) {
+      skip("unsafe path, such as a link leading out of its folder");
+      continue;
+    }
+    if (!candidate || candidates.length > 1) {
+      skip(candidate ? "found in more than one folder" : "not found");
+      continue;
+    }
 
     let snapshot: ManagedFileAdmissionSnapshot;
     let directoryIdentity: ManagedFileAdmissionSnapshot["identity"];
@@ -136,24 +163,38 @@ export async function captureSkillInstructions(input: {
         after.isSymbolicLink() ||
         before.dev !== after.dev ||
         before.ino !== after.ino
-      )
-        return unavailableSkillInstructions();
+      ) {
+        skip("changed while it was read");
+        continue;
+      }
       directoryIdentity = Object.freeze({ device: String(before.dev), inode: String(before.ino) });
     } catch {
-      return unavailableSkillInstructions();
+      // A withdrawn permission is not a bad skill: the whole selection stops, as before.
+      if (await grantWithdrawn(input.owner, candidate.grant.id))
+        return unavailableSkillInstructions();
+      skip("cannot be read");
+      continue;
     }
     if (
       snapshot.path !== candidate.inspection.source.skillFile ||
       snapshot.identity.device !== candidate.inspection.identity.device ||
       snapshot.identity.inode !== candidate.inspection.identity.inode
     ) {
-      return unavailableSkillInstructions();
+      skip("changed while it was read");
+      continue;
     }
 
     const instructions = parseSkillInstructions(snapshot.text, skillId);
-    if (instructions === undefined) return unavailableSkillInstructions();
-    totalBytes += Buffer.byteLength(snapshot.text, "utf8");
-    if (totalBytes > MAX_SELECTED_SKILL_BYTES) return unavailableSkillInstructions();
+    if (instructions === undefined) {
+      skip("its front matter is missing or invalid");
+      continue;
+    }
+    const bytes = Buffer.byteLength(snapshot.text, "utf8");
+    if (totalBytes + bytes > MAX_SELECTED_SKILL_BYTES) {
+      skip("over the size limit for loaded skills");
+      continue;
+    }
+    totalBytes += bytes;
     skills.push(
       Object.freeze({
         skillId,
@@ -171,11 +212,13 @@ export async function captureSkillInstructions(input: {
     );
   }
 
+  if (input.requireAll && skipped.length > 0) return unavailableSkillInstructions();
   const frozenSkills = Object.freeze(skills);
   const grantIds = Object.freeze([...new Set(frozenSkills.map((skill) => skill.source.grantId))]);
   return Object.freeze({
     status: "ready",
     skills: frozenSkills,
+    skipped: Object.freeze(skipped),
     hasCurrentAuthority: () => {
       try {
         const revoked: unknown = input.owner.isRevokedNow(...grantIds);

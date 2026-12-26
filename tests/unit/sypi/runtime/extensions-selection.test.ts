@@ -126,21 +126,21 @@ it("a session keeps sending after a package is installed or removed through the 
       await peer.loadDraft(profileId);
     },
   });
-  expect(await send()).toEqual({ ok: true });
+  expect(await send()).toEqual({ ok: true, submissionId: expect.any(String) });
   const reviewed = await source.review({ kind: "path", path: archive });
   if (!reviewed.ok) throw new Error(reviewed.reason);
   expect(await source.install(reviewed.review.token)).toEqual({ ok: true });
-  expect(await send()).toEqual({ ok: true });
+  expect(await send()).toEqual({ ok: true, submissionId: expect.any(String) });
   expect(await source.remove("clock")).toEqual({ ok: true });
-  expect(await send()).toEqual({ ok: true });
+  expect(await send()).toEqual({ ok: true, submissionId: expect.any(String) });
 });
 
 it("a send after a package changed behind the client's back reads the selection again and goes", async () => {
   const { plugins, send, archive } = await world();
-  expect(await send()).toEqual({ ok: true });
+  expect(await send()).toEqual({ ok: true, submissionId: expect.any(String) });
   // The package arrives by a route that never told this client (another window, a plugin command).
   const sha256 = `sha256:${createHash("sha256").update(readFileSync(archive)).digest("hex")}`;
   const reviewed = await plugins.reviewPlugin(archive, sha256);
   await plugins.approvePlugin(reviewed.reviewId);
-  expect(await send()).toEqual({ ok: true });
+  expect(await send()).toEqual({ ok: true, submissionId: expect.any(String) });
 });

@@ -30,7 +30,22 @@ export const RULE_FILE_SOURCES = [
   ".windsurfrules",
   ".github/copilot-instructions.md",
   ".clinerules",
+  ".claude/rules",
+  ".github/instructions",
+  ".windsurf/rules",
 ] as const;
+
+/** Sources that are folders of rule files, with the endings read in them. */
+const FOLDER_SOURCES: Readonly<Record<string, readonly string[]>> = {
+  ".cursor/rules": [".mdc", ".md"],
+  ".clinerules": [".md", ".txt"],
+  ".claude/rules": [".md"],
+  ".github/instructions": [".instructions.md"],
+  ".windsurf/rules": [".md"],
+};
+
+/** Why a file that exists is listed as not read; the Instructions page offers to turn it on. */
+export const SOURCE_OFF = "present, not turned on";
 export const DEFAULT_RULE_FILES = "AGENTS.md";
 /** The personal rule file's default name, inside SyPi's home folder. */
 export const DEFAULT_RULE_USER_FILE = "rules.md";
@@ -319,7 +334,8 @@ function parseRule(text: string): Rule {
   const front = match[1] as string;
   const always = /^alwaysApply:\s*true\s*$/imu.test(front);
   const globs: string[] = [];
-  const line = /^globs:[ \t]*(.*)$/imu.exec(front);
+  // Cursor and Windsurf say `globs`, Claude Code `paths`, Copilot `applyTo`.
+  const line = /^(?:globs|paths|applyTo):[ \t]*(.*)$/imu.exec(front);
   if (line !== null) {
     const inline = (line[1] as string).trim();
     if (inline !== "") globs.push(...splitGlobs(inline.replace(/^\[|\]$/gu, "")));
@@ -527,22 +543,38 @@ export async function loadRuleFiles(
       if (add(label, file.text, file.truncated)) await follow(file.real, file.text, 0, [home, dir]);
     }
   }
+  /** Files of the sources that are off, so that a person can see what is not being read. */
+  const listUnread = async (dir: string, standIn: boolean): Promise<void> => {
+    for (const name of RULE_FILE_SOURCES) {
+      if (enabled.includes(name) || (standIn && name === "CLAUDE.md")) continue;
+      const real = await realpath(join(dir, name)).catch(() => undefined);
+      if (real !== undefined && !outside(dir, real))
+        skip(dir === root ? name : shown(join(dir, name)), SOURCE_OFF);
+    }
+  };
   // Farthest folder first, so the nearest one's files come last and win.
   for (const dir of folders.toReversed()) {
+    // A folder written for Claude Code only is still followed.
+    const standIn =
+      enabled.includes("AGENTS.md") &&
+      !enabled.includes("CLAUDE.md") &&
+      (await stat(join(dir, "AGENTS.md")).then(
+        () => false,
+        () => true,
+      ));
+    // Rule files switched off altogether are not reported.
+    if (enabled.length > 0) await listUnread(dir, standIn);
     for (const name of RULE_FILE_SOURCES) {
-      if (!enabled.includes(name)) continue;
-      const folder =
-        name === ".cursor/rules"
-          ? await folderFiles(dir, name, [".mdc", ".md"])
-          : name === ".clinerules"
-            ? await folderFiles(dir, name, [".md", ".txt"])
-            : [];
+      if (!enabled.includes(name) && !(standIn && name === "CLAUDE.md")) continue;
+      const suffixes = FOLDER_SOURCES[name];
+      const folder = suffixes === undefined ? [] : await folderFiles(dir, name, suffixes);
       if (folder === OUTSIDE) {
         skip(dir === root ? name : shown(join(dir, name)), OUTSIDE);
         continue;
       }
+      // `.clinerules` may be one file or a folder.
       const paths =
-        name === ".cursor/rules" ? folder : name === ".clinerules" ? [name, ...folder] : [name];
+        suffixes === undefined ? [name] : name === ".clinerules" ? [name, ...folder] : folder;
       for (const path of paths) {
         if (dir !== root && isDeniedPath(join(dir, path))) {
           skip(shown(join(dir, path)), "denied path");
@@ -555,6 +587,11 @@ export async function loadRuleFiles(
           continue;
         }
         await load(dir, path, file, name === ".cursor/rules");
+        if (standIn && name === "CLAUDE.md")
+          sources.push({
+            kind: "rule-file",
+            id: `${dir === root ? path : shown(join(dir, path))} (read because this folder has no AGENTS.md)`,
+          });
       }
     }
   }

@@ -41,7 +41,8 @@ Replies render as Markdown with code blocks, lists and tables. Tool calls are ca
 
 ### Review changes before they land
 
-See an edit as a diff, keep or drop it change by change, then approve or deny.
+See an edit as a diff, keep or drop it change by change, then approve or deny. Your keep and revert
+marks stay over a restart, and after a revert the next prompt tells the agent about it.
 
 ![A diff waiting for review, with the Apply and Deny buttons](docs/public/media/diff.png)
 

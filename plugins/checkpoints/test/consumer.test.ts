@@ -79,7 +79,7 @@ function app(files: Record<string, string>, config: unknown = null) {
     panels,
     delivered,
     settled: () => consumer.settled("occ", scope()),
-    command: (which: "rewind" | "undo" | "redo" | "changes") =>
+    command: (which: "rewind" | "undo" | "redo" | "checkpoints") =>
       consumer.command("occ", scope(), which),
     texts: () =>
       flat(panels.at(-1)?.children ?? []).flatMap((n) =>
@@ -215,7 +215,7 @@ describe("commands and panel", () => {
   it("/changes lists the last turn's files with line counts", async () => {
     const t = app({ "a.txt": "one\n" });
     t.box.agentWrites("run-1", "a.txt", "one\ntwo\n", undefined, "add a line");
-    await t.command("changes");
+    await t.command("checkpoints");
     expect(t.latest().fallback).toContain("Files changed in turn #1: 1 (+1 -0)");
     expect(t.latest().fallback).toContain("- a.txt");
   });

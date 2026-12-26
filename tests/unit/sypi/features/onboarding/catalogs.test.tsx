@@ -16,6 +16,8 @@ async function atProvider(globalToml = "", columns = 120): Promise<Mounted> {
   });
   await m.keys("{ArrowRight}{ArrowRight}{ArrowRight}");
   expect(m.frame()).toContain("Sign in to providers");
+  // The search field holds the focus; the step's keys are for the buttons past it.
+  await m.keys("{Tab}");
   return m;
 }
 

@@ -45,6 +45,11 @@ function Skill({
       <span className="text-subtle break-words">
         {skill.description === "" ? labels.noDescription : skill.description}
       </span>
+      {skill.refused !== undefined && (
+        <span className="text-danger break-words">
+          {fill(labels.refusedLabel, { reason: skill.refused })}
+        </span>
+      )}
       {labels.showPath && skill.path !== undefined && (
         <span className="text-subtle break-words">
           {fill(labels.sourceLabel, { path: skill.path })}

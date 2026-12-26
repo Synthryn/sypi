@@ -1,12 +1,15 @@
+import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { refusalReason } from "./refusal-reason.ts";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { importedSkillsDirectory } from "../config/home.ts";
 import type { RemoteProfilePeerWithTransfer as Peer } from "../../../../packages/client/src/remote-profile-peer.ts";
 import { StaleProfileReply } from "../../../../packages/client/src/remote-profile-peer/peer-state.ts";
 import type { McpServerSetting } from "../../../../packages/runtime/src/mcp/settings.ts";
 import {
   previewExternalImport,
   type ExternalImportPreview,
+  type ImportedSkill,
 } from "../../../../packages/runtime/src/profiles/external-import.ts";
 import {
   combineExternalItems,
@@ -74,11 +77,39 @@ export interface ImportView extends ExportView {
   readonly secretReferences: readonly string[];
   /** MCP servers the copy would add, all switched off. */
   readonly servers: readonly McpServerSetting[];
+  /** Skills the copy would add to SyPi's own skill folder. */
+  readonly skills: readonly ImportedSkill[];
 }
 
 interface Imported {
   readonly profile: ProfileSummary;
   readonly warnings: readonly ProfileTransferWarning[];
+  /** Names of the imported skills, and of those already there, which were left as they are. */
+  readonly skills: { readonly added: readonly string[]; readonly kept: readonly string[] };
+}
+
+/**
+ * Writes each skill's SKILL.md into SyPi's own skill folder, never over an existing one. The text is
+ * only read, when someone types `$name`, as any other skill's is.
+ */
+async function writeSkills(
+  directory: string,
+  skills: ImportView["skills"],
+): Promise<Imported["skills"]> {
+  const added: string[] = [],
+    kept: string[] = [];
+  for (const { name, source } of skills) {
+    const folder = join(directory, name);
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    try {
+      await writeFile(join(folder, "SKILL.md"), source, { flag: "wx", mode: 0o600 });
+      added.push(name);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      kept.push(name);
+    }
+  }
+  return { added, kept };
 }
 
 export interface TransferSource {
@@ -121,7 +152,11 @@ async function guarded<T>(work: () => Promise<T>): Promise<Reply<T>> {
 }
 
 /** Profile transfer over the private peer; the outside file is read here, the profile is made there. */
-export function peerTransfer(peer: Peer, roots: ScanRoots = defaultRoots()): TransferSource {
+export function peerTransfer(
+  peer: Peer,
+  roots: ScanRoots = defaultRoots(),
+  skillsDirectory: string = importedSkillsDirectory(),
+): TransferSource {
   return {
     exportPreview: (profileId) => guarded(() => exportRead(peer, profileId)),
     scanSources: (folder) =>
@@ -141,10 +176,12 @@ export function peerTransfer(peer: Peer, roots: ScanRoots = defaultRoots()): Tra
     confirmImport: (view, name, serve = true) =>
       guarded(async () => {
         const made = await peer.importProfile(view.document, name, view.servers);
+        const skills = await writeSkills(skillsDirectory, view.skills);
         if (serve) await peer.selectProfile(made.profile.id);
         return {
           profile: { id: made.profile.id, name: made.profile.displayName },
           warnings: made.warnings,
+          skills,
         };
       }),
   };
@@ -192,7 +229,8 @@ export function inMemoryTransfer(
       const made = create === undefined ? undefined : await create(name);
       if (made !== undefined && !made.ok) return { ok: false, reason: made.reason };
       const profile = made?.ok === true ? made.profile : { id: name.toLowerCase(), name };
-      return { ok: true, value: { profile, warnings: view.warnings } };
+      const skills = { added: view.skills.map((skill) => skill.name), kept: [] };
+      return { ok: true, value: { profile, warnings: view.warnings, skills } };
     },
   };
 }

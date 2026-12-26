@@ -31,6 +31,15 @@ const TEXT = textTable(
     ],
     changed: ["{n} changed", "Changed count", "Added to the summary in a git repository; {n}."],
     clean: ["no changes", "No changes", "Added to the summary when git sees no change."],
+    searching: ["Searching", "Searching", "Summary while the typed filter has no answer yet."],
+    noStatus: [
+      "git markers unavailable",
+      "No git status",
+      "Added to the summary when git status fails or takes too long; ignore rules still apply.",
+    ],
+    cut: ["list cut", "Cut tree", "Added to the summary when the tree stops at its row limit."],
+    rowsAbove: ["{n} more rows above", "Rows above", "Above a long list; {n} rows not drawn."],
+    rowsBelow: ["{n} more rows below", "Rows below", "Below a long list; {n} rows not drawn."],
     empty: [
       "Nothing to list here (check the hidden files and ignore settings).",
       "Empty folder",

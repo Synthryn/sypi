@@ -43,14 +43,18 @@ async function mountPreview(
 ) {
   const send = vi.fn<() => void>();
   const control = { instructionPreview: preview, send } as unknown as RuntimeControl;
-  const m = await mountFeature(instructionsFeature({ control }), ["transcript", "composer"], {
-    columns: options.columns ?? 100,
-    shellRows: options.shellRows ?? false,
-    before: ({ slots }) => {
-      slots.declare("transcript", () => <span>TRANSCRIPT</span>);
-      slots.declare("composer", () => <span>COMPOSER</span>);
+  const m = await mountFeature(
+    instructionsFeature({ control, admin: {} as never }),
+    ["transcript", "composer"],
+    {
+      columns: options.columns ?? 100,
+      shellRows: options.shellRows ?? false,
+      before: ({ slots }) => {
+        slots.declare("transcript", () => <span>TRANSCRIPT</span>);
+        slots.declare("composer", () => <span>COMPOSER</span>);
+      },
     },
-  });
+  );
   unmounts.push(() => m.view.unmount());
   const open = async (): Promise<void> => {
     void m.actions.run(INSTRUCTIONS_PREVIEW);

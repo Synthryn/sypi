@@ -6,6 +6,7 @@ import type {
 import type { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
 import type { CatalogEntry } from "../../../../packages/runtime/src/plugins/catalog.ts";
 import { changePreview } from "../../../../packages/runtime/src/service/approval-preview.ts";
+import { taskLine } from "../../../../packages/protocol/src/child-work-contract.ts";
 import { parseRpcEnvelope } from "../../../../packages/protocol/src/rpc-envelope.ts";
 import { isRecord } from "../config/files.ts";
 import type { ApprovalDetail, ApprovalDiff } from "../state/entities.ts";
@@ -66,6 +67,18 @@ const delegationAutoApproved = (
   );
 };
 
+/** One line per task of a parallel call, so the card says what each agent will do. */
+function taskLines(tasks: unknown): string[] {
+  if (!Array.isArray(tasks)) return [];
+  return tasks.flatMap((item, index) =>
+    isRecord(item) && typeof item["task"] === "string"
+      ? [
+          `task ${index + 1}: ${typeof item["role"] === "string" ? `${item["role"]}: ` : ""}${taskLine(item["task"])}`,
+        ]
+      : [],
+  );
+}
+
 /** The lines of what an effect asks to do: a tool call's arguments, else its flat fields. */
 function operationLines(operation: string): string[] {
   const effect = parseEffect(operation);
@@ -79,9 +92,10 @@ function operationLines(operation: string): string[] {
         ["oldText", "newText", "expectedDigest", "createsFolders"].includes(key)
       ),
   );
-  return [...Object.entries(args), ...fields].map(([key, value]) =>
-    showForApproval(`${key}: ${show(value)}`, "\n\t"),
-  );
+  return [
+    ...taskLines(args["tasks"]),
+    ...[...Object.entries(args), ...fields].map(([key, value]) => `${key}: ${show(value)}`),
+  ].map((line) => showForApproval(line, "\n\t"));
 }
 
 /** Arguments that say which text a change is about, not what it changes. */

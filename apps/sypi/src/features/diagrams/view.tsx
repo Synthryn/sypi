@@ -6,6 +6,7 @@ import { Button } from "../../ui/button.tsx";
 import { ImageView, undrawable } from "../images/view.tsx";
 import type { Drawn } from "./draw.ts";
 import type { Kind } from "./engine/render.ts";
+import { openImage } from "../images/open.ts";
 import type { CodeBlock } from "../transcript/code-blocks.ts";
 import { fill } from "../../text/template.ts";
 
@@ -93,7 +94,17 @@ export function DiagramBlock({
     return () => controller.abort();
     // `look` stands for the settings and theme read above.
   }, [wanted, kind, block.code, look]);
-  if (!wanted) return code;
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+  if (!wanted)
+    // A terminal view without graphics says why the block stayed code; a choice made in Settings does not.
+    return !graphics && config.images.enabled && t[kind] ? (
+      <div className="flex flex-col w-full">
+        <span className="text-subtle break-words">{fill(t.notDrawn, { why: t.cellRoute })}</span>
+        {code}
+      </div>
+    ) : (
+      code
+    );
   if (drawn === undefined) {
     // The picture's size is unknown until drawn: hold about a row per source line, so the
     // transcript does not jump much when it arrives.
@@ -122,6 +133,18 @@ export function DiagramBlock({
           {config.copy.showLanguage && !showing ? block.language : " "}
         </span>
         <Button
+          testId="diagram-open"
+          label={t.openLarger}
+          variant="quiet"
+          size="compact"
+          iconOnly={false}
+          onPress={() =>
+            void openImage(drawn.image, undefined).then((result) =>
+              setFailure(result.ok ? undefined : result.reason),
+            )
+          }
+        />
+        <Button
           testId="diagram-source-toggle"
           label={showing ? t.diagramLabel : t.sourceLabel}
           variant="quiet"
@@ -130,6 +153,7 @@ export function DiagramBlock({
           onPress={() => setSource(!showing)}
         />
       </div>
+      {failure !== undefined && <span className="text-danger break-words">{failure}</span>}
       {showing ? code : <ImageView image={drawn.image} columns={t.columns} rows={t.rows} />}
     </div>
   );

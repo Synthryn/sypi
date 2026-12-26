@@ -1,5 +1,9 @@
 import type { ControlObject, ControlValue } from "../../../protocol/src/session-contract.ts";
-import { tuneToolSchemas, withheldToolNames } from "../agent/session-tool-definitions.ts";
+import {
+  tuneToolSchemas,
+  withheldToolNames,
+  WITHHOLDABLE_TOOLS,
+} from "../agent/session-tool-definitions.ts";
 import { unattendedRunsOf } from "../profiles/unattended.ts";
 import type { ClientSubmitResult } from "./client-submit.ts";
 
@@ -62,10 +66,17 @@ function withoutUnusable(
     const declarations = object(tool)?.["functionDeclarations"];
     return Array.isArray(declarations) ? declarations.map(nameOf) : [nameOf(tool)];
   });
+  // A helper is offered only the core tools its role holds; the others would only be refused.
+  const role = admitted.admission.receipt.queue?.enqueue.child?.snapshot.role;
+  const held = role?.tools.flatMap((tool) => (tool.kind === "core" ? [tool.id] : []));
+  const beyondRole = held
+    ? WITHHOLDABLE_TOOLS.filter((name) => name !== "wait" && !held.includes(name))
+    : [];
   // `wait` only follows background commands, so a run that cannot run commands never sees it.
   const dropped = new Set<ControlValue | undefined>([
+    ...beyondRole,
     ...(admitted.tools.askUser === true ? [] : ["ask"]),
-    ...(names.includes("command") ? [] : ["wait"]),
+    ...(names.includes("command") && !beyondRole.includes("command") ? [] : ["wait"]),
     ...withheldToolNames(),
   ]);
   if (dropped.size === 0) return definitions;

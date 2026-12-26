@@ -1,4 +1,6 @@
+import { join } from "node:path";
 import type { Feature } from "../feature.ts";
+import { fileStorage } from "../ledger/file-storage.ts";
 import { bindPage } from "../page.ts";
 import { createReview } from "./review.ts";
 import { ReviewView } from "./view.tsx";
@@ -11,7 +13,7 @@ export const CHANGES_REVIEW_OPEN = "changes.review";
  * the file to start on. Reverting writes the file only on a second press that confirms the first,
  * and only while the file still holds the change exactly once.
  */
-export function changesReviewFeature(): Feature {
+export function changesReviewFeature(deps: { readonly home?: string } = {}): Feature {
   return {
     id: "changes-review",
     install({ slots, client, actions, config, app }) {
@@ -20,6 +22,9 @@ export function changesReviewFeature(): Feature {
         actions,
         config,
         workspace: () => app.get().runtime?.workspace ?? process.cwd(),
+        ...(deps.home === undefined
+          ? {}
+          : { storage: fileStorage(join(deps.home, "changes-review.json")) }),
       });
       const unbind = bindPage(
         slots,

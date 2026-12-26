@@ -213,13 +213,13 @@ describe("provider sign-in", () => {
     expect(m.frame()).toContain("Signed in to Claude subscription.");
   });
 
-  it("starts from the provider's first model and takes another from its list, never typed", async () => {
+  it("fills in no model nobody chose, and takes one from the provider's list, never typed", async () => {
     const source = seededSource();
     const m = await open(source);
     await m.keys("Claude{Enter}");
-    expect(m.frame()).toContain("Claude A");
+    expect(m.frame()).not.toContain("Claude A");
     expect(m.frame()).not.toContain("textbox");
-    await m.press(/Claude A/u);
+    await m.press(/Choose a model/u);
     expect(m.frame()).toContain("Claude B");
     await m.keys("{ArrowDown}{Enter}");
     expect(m.frame()).toContain("Claude B");
@@ -239,6 +239,8 @@ describe("provider sign-in", () => {
     const reason = "Provider token exchange failed (HTTP 401 unauthorized); login again";
     const m = await open(seededSource({ finish: reason }));
     await m.keys("Claude{Enter}");
+    await m.press(/Choose a model/u);
+    await m.keys("{Enter}");
     await m.press(/Start sign-in/u);
     await focus(m, /Code or final address/u);
     await m.keys("bad-code");
@@ -251,6 +253,8 @@ describe("provider sign-in", () => {
   it("confirms a finished sign-in with a Continue that closes the sheet", async () => {
     const m = await open();
     await m.keys("Claude{Enter}");
+    await m.press(/Choose a model/u);
+    await m.keys("{Enter}");
     await m.press(/Start sign-in/u);
     await focus(m, /Code or final address/u);
     await m.keys("the-code");
@@ -315,7 +319,7 @@ describe("provider sign-in", () => {
     expect(m.frame()).toContain("Groq Small");
     await m.view.user.press(m.view.getByText(/Groq Small/u));
     await m.settle();
-    expect(source.selected.map(({ entry }) => entry.model)).toEqual(["groq-large", "groq-small"]);
+    expect(source.selected.map(({ entry }) => entry.model)).toEqual(["groq-small"]);
     expect(source.selected[0]?.entry.credentialId).toBe(
       source.keys[0] && `credential-groq-${source.keys[0].accountId}`,
     );

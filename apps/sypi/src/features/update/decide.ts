@@ -19,10 +19,24 @@ export function taggedVersion(body: unknown, tag: DistTag): string | undefined {
 }
 
 export interface Upgrade {
-  readonly command: string;
+  /** Absent when the install method is not clear: only the release page is shown. */
+  readonly command: string | undefined;
   /** A source checkout upgrades from inside itself; a package manager runs anywhere. */
   readonly checkout: boolean;
 }
+
+const PACKAGE = "@synthryn/sypi";
+/** Package managers that keep their global installs under a folder of their own. */
+const MANAGERS = [
+  ["/.volta/", "volta install"],
+  ["/.bun/install/global/", "bun add -g"],
+  ["/pnpm/global/", "pnpm add -g"],
+  ["/yarn/global/", "yarn global add"],
+] as const;
+/** Where npm installs globally without being told. */
+const NPM_PREFIXES = new Set(["/usr", "/usr/local", "/opt/homebrew"]);
+
+const installed = (command: string | undefined): Upgrade => ({ command, checkout: false });
 
 /** How to upgrade the copy of SyPi that the file `path` belongs to, told from where it is installed. */
 export function upgradeCommand(
@@ -30,17 +44,27 @@ export function upgradeCommand(
   path: string = fileURLToPath(import.meta.url),
   userHome: string = homedir(),
 ): Upgrade {
-  if (path.includes("/Cellar/sypi/")) return { command: "brew upgrade sypi", checkout: false };
-  if (path.includes("/node_modules/@synthryn/sypi/")) {
-    // The curl installer's prefix is not npm's global one. shortcut: a custom SYPI_PREFIX is not
-    // recognised; have the installer record its prefix if that matters.
-    const prefix = path.startsWith(`${userHome}/.local/lib/`) ? " --prefix ~/.local" : "";
-    return { command: `npm i -g${prefix} @synthryn/sypi@${tag}`, checkout: false };
-  }
-  return {
-    command: "git pull && pnpm install --frozen-lockfile && pnpm run build",
-    checkout: true,
-  };
+  const at = path.replaceAll("\\", "/");
+  const home = userHome.replaceAll("\\", "/");
+  if (at.includes("/Cellar/sypi/")) return installed("brew upgrade sypi");
+  if (!at.includes("/node_modules/"))
+    return {
+      command: "git pull && pnpm install --frozen-lockfile && pnpm run build",
+      checkout: true,
+    };
+  const target = `${PACKAGE}@${tag}`;
+  const manager = MANAGERS.find(([folder]) => at.includes(folder));
+  if (manager !== undefined) return installed(`${manager[1]} ${target}`);
+  if (at.includes("/AppData/Roaming/npm/node_modules/")) return installed(`npm i -g ${target}`);
+  const end = at.indexOf(`/lib/node_modules/${PACKAGE}/`);
+  // The npx cache, a project's own dependency and anything unknown have no prefix to name.
+  if (end < 0 || at.includes("/_npx/")) return installed(undefined);
+  const prefix = at.slice(0, end);
+  if (NPM_PREFIXES.has(prefix)) return installed(`npm i -g ${target}`);
+  const named = prefix.startsWith(`${home}/`) ? `~${prefix.slice(home.length)}` : prefix;
+  // The command goes to a shell, so a prefix that would need quoting is not offered.
+  if (!/^~?[\w./@+-]*$/u.test(named)) return installed(undefined);
+  return installed(`npm i -g --prefix ${named} ${target}`);
 }
 export const DAY_MS = 24 * 60 * 60 * 1000;
 

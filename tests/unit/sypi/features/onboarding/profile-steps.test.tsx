@@ -268,7 +268,7 @@ describe("onboarding starter and permissions", () => {
   it("choosing no starter makes no profile and offers no permissions", async () => {
     const m = await mountOnboarding(freshRoot());
     await forward(m, 4);
-    expect(m.frame()).toContain("No starter was chosen, so nothing is allowed.");
+    expect(m.frame()).toContain("The sandbox switch keeps commands");
     expect(m.frame()).not.toContain("Allow these");
     const listing = await m.admin.editor.list();
     expect(listing.ok && listing.profiles.map((p) => p.id)).toEqual(["default"]);

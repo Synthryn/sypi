@@ -56,30 +56,49 @@ it("servers connected in a folder make its windows' install impact unobservable,
   }
 });
 
-it("a Skill selected for one folder's project counts in that folder's install impact only", async () => {
-  await withFolders(async ({ folders, window }) => {
-    mkdirSync(join(folders.b, "reader"));
-    writeFileSync(
-      join(folders.b, "reader", "SKILL.md"),
-      "---\nname: reader\ndescription: Bounded guidance\n---\nRead b carefully.\n",
-    );
-    const a = await window("window-a", folders.a);
-    const b = await window("window-b", folders.b);
-    const profileId = (b.opened["profile"] as ControlObject)["id"];
-    const { revision } = await b.rpc("client.skills.settings.get", { profileId });
-    await b.rpc("client.skills.settings.set", {
+const SKILL = "---\nname: reader\ndescription: Bounded guidance\n---\nRead me carefully.\n";
+
+/**
+ * The size of the first request, before the install, in a window of each folder. Both folders hold
+ * the same Skill and only b's project selects it; a read of it is allowed in both, for good if `allowed`.
+ */
+async function sizesWithSkillInB(allowed: boolean) {
+  const sizes = { a: 0, b: 0 };
+  await withFolders(async ({ folders, keep, window }) => {
+    const windows = {
+      a: await window("window-a", folders.a),
+      b: await window("window-b", folders.b),
+    };
+    if (allowed) keep.scope = "workspace";
+    for (const name of ["a", "b"] as const) {
+      mkdirSync(join(folders[name], "reader"));
+      writeFileSync(join(folders[name], "reader", "SKILL.md"), SKILL);
+      await expect(windows[name].run("read:reader/SKILL.md")).resolves.toBe("completed");
+    }
+    const profileId = (windows.b.opened["profile"] as ControlObject)["id"];
+    const { revision } = await windows.b.rpc("client.skills.settings.get", { profileId });
+    await windows.b.rpc("client.skills.settings.set", {
       scope: "project",
       expectedRevision: revision,
       selectedSkillIds: ["reader"],
     });
-    // The selected Skill's snapshot needs a read grant this runtime does not hold, so b's
-    // impact cannot be worked out; a selects nothing and is estimated.
-    await expect(impact(b)).resolves.toMatchObject({
-      status: "unobservable",
-      reason: "selected Skill request snapshot unavailable",
-    });
-    await expect(impact(a)).resolves.toMatchObject({ status: "estimated" });
+    for (const name of ["a", "b"] as const) {
+      const shown = await impact(windows[name]);
+      expect(shown).toMatchObject({ status: "estimated" });
+      sizes[name] = (shown["before"] as ControlObject)["bytes"] as number;
+    }
   });
+  return sizes;
+}
+
+it("a Skill selected for one folder's project counts in that folder's install impact only", async () => {
+  const { a, b } = await sizesWithSkillInB(true);
+  expect(b - a).toBeGreaterThanOrEqual("Read me carefully.".length);
+});
+
+it("a selected Skill whose read was only allowed once is left out of the install impact", async () => {
+  const { a, b } = await sizesWithSkillInB(false);
+  expect(b).toBe(a);
 });
 
 it("a command grant kept for one folder lets its windows' install impact count commands", async () => {

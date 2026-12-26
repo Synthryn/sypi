@@ -154,6 +154,7 @@ export function runtimePolicy(config: SypiConfig): RuntimePolicy {
     ask: {
       enabled: ask.enabled,
       timeoutSeconds: ask.timeoutSeconds,
+      maxTimeoutSeconds: ask.maxTimeoutSeconds,
       unattendedMinutes: ask.unattendedMinutes,
     },
   };

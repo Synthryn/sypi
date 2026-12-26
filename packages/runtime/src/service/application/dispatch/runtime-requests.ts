@@ -210,12 +210,21 @@ export async function handleRuntimeRequest(
       if (
         ask !== undefined &&
         (!isRecord(ask) ||
-          !exactKeys(ask, ["enabled", "timeoutSeconds", "unattendedMinutes"]) ||
+          !exactKeys(ask, [
+            "enabled",
+            "timeoutSeconds",
+            "maxTimeoutSeconds",
+            "unattendedMinutes",
+          ]) ||
           typeof ask["enabled"] !== "boolean" ||
           typeof ask["timeoutSeconds"] !== "number" ||
           !Number.isInteger(ask["timeoutSeconds"]) ||
           ask["timeoutSeconds"] < 0 ||
           ask["timeoutSeconds"] > 3600 ||
+          typeof ask["maxTimeoutSeconds"] !== "number" ||
+          !Number.isInteger(ask["maxTimeoutSeconds"]) ||
+          ask["maxTimeoutSeconds"] < 0 ||
+          ask["maxTimeoutSeconds"] > 3600 ||
           typeof ask["unattendedMinutes"] !== "number" ||
           !Number.isInteger(ask["unattendedMinutes"]) ||
           ask["unattendedMinutes"] < 0 ||
@@ -468,6 +477,7 @@ export async function handleRuntimeRequest(
         runTools.asks.configure({
           enabled: ask["enabled"] as boolean,
           timeoutSeconds: ask["timeoutSeconds"] as number,
+          maxTimeoutSeconds: ask["maxTimeoutSeconds"] as number,
           unattendedMinutes: ask["unattendedMinutes"] as number,
         });
       let catalogStale = false;

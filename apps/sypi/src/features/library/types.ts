@@ -27,6 +27,8 @@ export interface LibraryState {
   readonly importing: string | undefined;
   /** The last refusal or failure, until the next change. */
   readonly notice: string | undefined;
+  /** The notice that reports something done; it is drawn in the success tone. */
+  readonly succeeded?: string | undefined;
   /** A deletion waiting for the user's answer: the sessions it would remove and whether it is "delete all". */
   readonly deleting: { readonly ids: readonly string[]; readonly all: boolean } | undefined;
   readonly marked: ReadonlySet<string>;

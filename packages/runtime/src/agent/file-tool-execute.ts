@@ -9,7 +9,6 @@ import {
 import { isReadOnlySubmission, isUnattendedSubmission } from "../sessions/admission-ceiling.ts";
 import { withholdEnvEcho } from "../mcp/env-echo.ts";
 import { noteRefusal } from "../sessions/unattended-refusals.ts";
-import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type { Journal, JournalScope } from "../storage/journal.ts";
 import { CREDENTIAL_ECHO_EFFECT } from "../storage/conversation.ts";
 import type { ManagedFileToolResult } from "../tools/managed-files/types.ts";
@@ -40,6 +39,8 @@ import {
   argumentsObject,
   capturedCommandCall,
 } from "./file-tool-prepare.ts";
+import { notRunResult, ParallelPluginCalls, runPluginCall } from "./file-tool-plugin-call.ts";
+import { isSubagentCall } from "../plugins/delegation-note.ts";
 import { gateToolCall, toolApprovalActive } from "./tool-approval.ts";
 import {
   type AdmittedSubmission,
@@ -231,12 +232,14 @@ async function runFileToolBatch(
   activity?: BatchActivity,
 ): Promise<FileToolBatchExecution> {
   const overlapped = new Map<string, Promise<ManagedFileToolResult>>();
+  const parallel = new ParallelPluginCalls();
   try {
     return await runBatchCalls(
       admitted,
       calls,
       toolResults,
       overlapped,
+      parallel,
       signal,
       commandExecutor,
       requestId,
@@ -244,7 +247,7 @@ async function runFileToolBatch(
       activity,
     );
   } finally {
-    await Promise.allSettled(overlapped.values());
+    await Promise.allSettled([...overlapped.values(), parallel.settled()]);
   }
 }
 
@@ -254,6 +257,7 @@ async function runBatchCalls(
   toolResults: FileTurnToolResult[],
   // Read-only calls of a run start together and are answered in call order.
   overlapped: Map<string, Promise<ManagedFileToolResult>>,
+  parallel: ParallelPluginCalls,
   signal?: AbortSignal,
   commandExecutor?: CommandToolExecutor,
   requestId?: string,
@@ -261,8 +265,16 @@ async function runBatchCalls(
   activity?: BatchActivity,
 ): Promise<FileToolBatchExecution> {
   const batchId = calls[0]?.callId ?? "batch";
+  // Answers the subagent calls under way before anything else is answered.
+  const drain = () =>
+    parallel.drain((callId, result) => toolResults.push(Object.freeze({ callId, result })));
+  const unsettledBatch = (): FileToolBatchExecution => ({
+    status: "reconcile",
+    toolResults: Object.freeze(toolResults),
+  });
   for (const [index, original] of calls.entries()) {
     let call = original;
+    if (!isSubagentCall(original) && (await drain())) return unsettledBatch();
     if (
       call.kind !== "todo" &&
       call.kind !== "har" &&
@@ -322,6 +334,7 @@ async function runBatchCalls(
         }
       } catch (error) {
         if (!(error instanceof RequestTransformRefusal)) throw error;
+        if (await drain()) return unsettledBatch();
         if (error.by) activity?.refuse(call.callId, error.by.packageId, error.by.message);
         // Nothing started, so the no-effect refusal keeps provider history paired.
         toolResults.push(
@@ -340,7 +353,7 @@ async function runBatchCalls(
     if (signal?.aborted) {
       // Calls that never started have no journal effect; the only result the journal accepts for
       // them is the no-effect refusal shape. A read already under way is settled first.
-      let unsettled = false;
+      let unsettled = await drain();
       for (const unrun of calls.slice(index)) {
         const running = overlapped.get(unrun.callId);
         const result = running
@@ -359,6 +372,7 @@ async function runBatchCalls(
     // The one admission point for every tool call: core, plugin and MCP calls all run through here.
     const gated = await gateToolCall(call, commandExecutor, requestId, signal);
     if (gated !== undefined) {
+      if (await drain()) return unsettledBatch();
       toolResults.push(Object.freeze({ callId: call.callId, result: gated }));
       continue;
     }
@@ -402,118 +416,26 @@ async function runBatchCalls(
       | HarCallResult
       | AskToolResult
       | WaitToolResult;
-    // Set as a plugin call advances: whether it is one, whether it may have run, how to record why not.
-    let pluginCall = false;
-    let pluginInvoked = false;
-    let retainPluginFailure:
-      | ((outcome: "failed" | "unknown", reason: string) => Promise<void>)
-      | undefined;
     try {
       if (call.kind === "mcp-tool") {
         const binding = call.binding;
-        const execution = admitted.execution;
-        const authorizeInvocation = binding.authorizeInvocation;
         if ("plugin" in binding) {
-          pluginCall = true;
-          if (
-            !journal ||
-            !binding.authorizeInvocation() ||
-            binding.execution.profileId !== execution.profileId ||
-            binding.execution.runId !== execution.runId ||
-            binding.execution.generation !== execution.generation ||
-            binding.execution.configRevision !== execution.configRevision
-          ) {
-            toolResults.push({
-              callId: call.callId,
-              result: { status: "denied", reason: "policy" },
-            });
+          const pluginCall = { ...call, binding };
+          const run = (onDispatched?: () => void) =>
+            runPluginCall(admitted, pluginCall, journal, signal, onDispatched);
+          const next = calls[index + 1];
+          if (isSubagentCall(call) && (parallel.size > 0 || (next && isSubagentCall(next)))) {
+            await parallel.start(call.callId, signal, run);
             continue;
           }
-          const scope = admitted.admission.scope;
-          const operation = {
-            kind: "plugin-tool",
-            alias: binding.alias,
-            binding: binding.plugin as unknown as ControlValue,
-            execution: { ...execution },
-            arguments: call.arguments,
-          };
-          const intent = await journal.recordIntent(scope, call.callId, operation);
-          if (!intent.created)
-            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
-          const { effect } = intent;
-          if (effect)
-            retainPluginFailure = (outcome, reason) => {
-              retainPluginFailure = undefined; // one original per effect
-              return binding.retainFailure(effect, operation, outcome, reason);
-            };
-          pluginInvoked = true;
-          const invocation = await binding.invoke(call.arguments, signal, call.callId);
-          if (invocation.status === "completed" && intent.effect) {
-            retainPluginFailure = undefined;
-            await binding.retain(intent.effect, operation, invocation.output ?? null);
-          }
-          if (invocation.status === "unknown") {
-            const diagnostic =
-              invocation.reason === undefined
-                ? undefined
-                : failureReason(journal, invocation.reason);
-            await retainPluginFailure?.("unknown", diagnostic ?? "The outcome is unknown");
-            toolResults.push({
-              callId: call.callId,
-              result: {
-                status: "reconcile",
-                reason: "outcome-unknown",
-                ...(diagnostic === undefined ? {} : { diagnostic }),
-              },
-            });
-            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
-          }
-          const failure =
-            invocation.status === "failed"
-              ? failureReason(journal, invocation.reason ?? "")
-              : undefined;
-          if (failure !== undefined) await retainPluginFailure?.("failed", failure);
-          const settled = await journal.recordResult(
-            scope,
-            call.callId,
-            invocation.status === "completed"
-              ? "completed"
-              : failure === undefined
-                ? "cancelled"
-                : "failed",
-          );
-          // The dispatcher settles admitted work under its lease and live consent, not discovery.
-          if (!settled.created)
-            return { status: "reconcile", toolResults: Object.freeze(toolResults) };
-          toolResults.push({
-            callId: call.callId,
-            result:
-              invocation.status === "completed"
-                ? {
-                    status: "completed",
-                    operation: "plugin-tool",
-                    value: invocation.output ?? null,
-                    trust: "untrusted",
-                    provenance: {
-                      key: { ...binding.plugin.key },
-                      version: { ...binding.plugin.package.version },
-                      registrationId: binding.plugin.registrationId,
-                      registrationRevision: binding.plugin.registrationRevision,
-                    },
-                  }
-                : failure === undefined
-                  ? signal?.aborted
-                    ? notRunResult()
-                    : { status: "denied", reason: "policy" }
-                  : {
-                      status: "failed",
-                      operation: "plugin-tool",
-                      reason: failure,
-                      trust: "untrusted",
-                    },
-          });
+          const outcome = await run();
+          if (outcome.result)
+            toolResults.push(Object.freeze({ callId: call.callId, result: outcome.result }));
+          if (outcome.reconcile) return unsettledBatch();
           continue;
         }
+        const execution = admitted.execution;
+        const authorizeInvocation = binding.authorizeInvocation;
         if (
           !journal ||
           !authorizeInvocation ||
@@ -739,29 +661,7 @@ async function runBatchCalls(
               })
             : { status: "denied", reason: "policy" };
       }
-    } catch (error) {
-      if (pluginCall) {
-        const reason = failureReason(journal, error);
-        // Only a call that was handed to the plugin may have run; anything earlier provably did not.
-        await retainPluginFailure?.(pluginInvoked ? "unknown" : "failed", reason);
-        if (pluginInvoked) {
-          toolResults.push({
-            callId: call.callId,
-            result: { status: "reconcile", reason: "outcome-unknown", diagnostic: reason },
-          });
-          return { status: "reconcile", toolResults: Object.freeze(toolResults) };
-        }
-        try {
-          await journal?.recordResult(admitted.admission.scope, call.callId, "failed");
-        } catch {
-          // Without a recorded intent there is nothing to settle.
-        }
-        toolResults.push({
-          callId: call.callId,
-          result: { status: "failed", operation: "plugin-tool", reason, trust: "untrusted" },
-        });
-        continue;
-      }
+    } catch {
       return { status: "reconcile", toolResults: Object.freeze(toolResults) };
     }
     if (
@@ -779,27 +679,8 @@ async function runBatchCalls(
       return { status: "reconcile", toolResults: Object.freeze(toolResults) };
     }
   }
+  if (await drain()) return unsettledBatch();
   return { status: "completed", toolResults: Object.freeze(toolResults) };
-}
-
-function failureReason(journal: Journal | undefined, cause: unknown): string {
-  const raw = cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "";
-  const redacted = builtinRedact(raw);
-  const text = runToolsFor(journal)?.redactor.text("transcript", redacted) ?? redacted;
-  return clip(text.trim(), 300) || "The tool call failed";
-}
-
-/** Cuts at the last word boundary within `max` characters and marks the cut with an ellipsis. */
-function clip(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const head = text.slice(0, max - 1);
-  const space = head.search(/\s\S*$/u);
-  return `${(space > max / 2 ? head.slice(0, space) : head).trimEnd()}…`;
-}
-
-/** Not run because the user stopped the task; distinct from a policy denial. */
-function notRunResult(): McpToolResult {
-  return Object.freeze({ status: "denied", reason: "stopped" });
 }
 
 async function effectCancelled(

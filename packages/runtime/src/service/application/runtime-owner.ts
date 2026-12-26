@@ -17,7 +17,7 @@ import {
   DEFAULT_STREAM_STALL,
   DEFAULT_TRANSIENT_RETRY,
 } from "../../providers/_shared/transient-retry.ts";
-import { resolveChildWork } from "../../profiles/child-work.ts";
+import { resolveChildWork, startChildParallel } from "../../profiles/child-work.ts";
 import { refsOf, roleRef, routeForRole } from "../../profiles/model-roles.ts";
 import { isLocalRole, localRoleMayUse } from "../../sessions/provider-fallback.ts";
 import { AccountAffinity, accountForTurn } from "./account-routing.ts";
@@ -184,12 +184,22 @@ export async function installRuntimeOwner(ctx: RuntimeContext): Promise<void> {
   ctx.childPolicyApplied = false;
   void ctx.sweepLeftovers();
   ctx.childSettings = DEFAULT_CHILD_SETTINGS;
+  ctx.childParallel = startChildParallel();
   ctx.helperModels = new Map();
   const childWork = new RuntimeChildWork({
     fallbacks: () => ctx.childFallbacks,
     roleModel: (parent, role) => {
-      const bound = roleRef(rolesOf(parent.admission.profile.profile), role);
-      return bound && refsOf(bound);
+      const profile = parent.admission.profile.profile;
+      const bound = roleRef(rolesOf(profile), role);
+      if (bound) return refsOf(bound);
+      // Unbound: a suggested helper runs on the main model as it is now, not as it was copied.
+      const own = providerBindingFor(profile, ctx.providers);
+      return (
+        own && {
+          credentialReference: own.credentialReference,
+          modelReference: own.modelReference,
+        }
+      );
     },
     profileModels: (parent) => {
       const profile = parent.admission.profile.profile;

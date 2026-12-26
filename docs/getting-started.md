@@ -45,6 +45,7 @@ model; see [providers and sign-in](providers.md). To sign in from the shell, use
 - `/` lists commands, `@` mentions a file, `$` mentions a skill and a prompt starting with `!` runs a
   shell command yourself ([the composer](composer.md)).
 - Ctrl+K opens the command palette and Ctrl+, the settings page ([keyboard](keyboard.md)).
+- Used Claude Code, Codex, Gemini CLI or OpenCode? See [coming from another tool](coming-from-another-tool.md).
 
 SyPi asks before it runs commands. Managed permissions are not an OS sandbox; read
 [security](security.md) before you widen them.

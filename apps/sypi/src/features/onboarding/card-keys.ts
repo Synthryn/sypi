@@ -41,9 +41,9 @@ export function cardKeys(
         (event.key === "Previous" && event.modifiers.length === 0) ||
         (event.key === "Tab" && event.modifiers.length === 1 && event.modifiers[0] === "shift");
       if (back || (event.key === "Tab" && event.modifiers.length === 0)) {
-        // Tab skips the key field and its clickable box; the card's only text input is that field.
+        // Tab skips the hidden key field and its clickable box.
         const accept = (handle: DirectHandle): boolean =>
-          handle.kind !== "input" && handle !== keyBox.current;
+          handle !== field.current && handle !== keyBox.current;
         if (back) focus.focusPrevious({ wrap: true, accept });
         else focus.focusNext({ wrap: true, accept });
       } else if (event.key === "Escape" && event.modifiers.length === 0) {

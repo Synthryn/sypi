@@ -71,12 +71,12 @@ async function handle(frame: PluginHostRequest) {
     const p = frame.params;
     const { event } = p;
     try {
-      if (
-        !cancelled.delete(p.observationId) &&
-        event.phase === "run.settled" &&
-        event.context.kind === "operation"
-      )
-        await consumer.settled(p.occurrenceId, event.context.scope);
+      if (!cancelled.delete(p.observationId) && event.context.kind === "operation") {
+        const { scope } = event.context;
+        if (event.phase === "run.settled") await consumer.settled(p.occurrenceId, scope);
+        else if (event.phase === "tool.finished" && event.relatedId !== null)
+          await consumer.finished(p.occurrenceId, scope, event.relatedId);
+      }
       send({
         jsonrpc: "2.0",
         id: frame.id,
@@ -190,7 +190,7 @@ process.stdin.on("data", (bytes: Buffer) => {
               : { instanceId: frame.params.instanceId, observationId: id, status: "accepted" },
         });
       } else if (frame.method === "host.events.closed") {
-        // The run observer is the only subscription; a closed one is not resubscribed.
+        // A closed observer subscription is not resubscribed: the next request still settles.
       } else if ("id" in frame) {
         // A hook runs beside a waiting command: the agent's own tool calls call it.
         if (isHook(frame) || frame.method === "plugin.observe")
@@ -268,13 +268,15 @@ initialized = (async () => {
   hooks = new Hooks(checkpoints, context, (occurrenceId, scope) =>
     consumer.settings(occurrenceId, scope),
   );
-  const settled = registration("checkpoints-run-settled");
-  await request("host.events.subscribe", {
-    instanceId,
-    registrationId: settled.registrationId,
-    expectedRevision: settled.revision,
-    remainingMs: 30000,
-  });
+  for (const id of ["checkpoints-run-settled", "checkpoints-tool-finished"]) {
+    const observer = registration(id);
+    await request("host.events.subscribe", {
+      instanceId,
+      registrationId: observer.registrationId,
+      expectedRevision: observer.revision,
+      remainingMs: 30000,
+    });
+  }
 })();
 void initialized.catch((error) => {
   diagnostic(error);

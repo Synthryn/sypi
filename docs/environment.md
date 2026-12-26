@@ -174,7 +174,7 @@ turns. `/files [filter]` (`explorer.*`) opens the workspace file tree in a sheet
 `explorer.sidebar`, in the left sidebar: folders are read when opened, git markers (`M A ? D R U`) and a `◆` on files the agent
 edited this session mark the rows, typing filters across every folder (git's own list inside a repository), and a selected file
 can be attached to the message as `@path`, opened in the editor pane, shown on the review page or copied. It reads again
-when a run starts or ends and when the agent's edits change, only while it is on screen; there is no timer. `/timeline` (`replay.*`) opens a read-only page over the open session (or `/timeline <session id>` for
+when a run starts or ends and when the agent's edits change, only while it is on screen; there is no timer. A long list draws only the rows around the cursor (a line above and below says how many more there are), one file list is kept while you type, a cut walk says so, and a slow `git status` leaves the markers out but keeps the ignore rules. `/timeline` (`replay.*`) opens a read-only page over the open session (or `/timeline <session id>` for
 another session the client holds, such as one the library opened): every message, tool call with its measured
 duration, approval, file change and failure as a scrubbable list with a strip over it, the selected step's detail
 beside the list (the tool card's own body, the diff of an edit), per-kind filters, statistics (time per tool kind,

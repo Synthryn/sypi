@@ -22,13 +22,19 @@ const job = (source: string): Job => ({
   maxHeight: 2000,
 });
 const draw = (source: string, directory: string, signal?: AbortSignal) =>
-  render({ source, kind: "mermaid" }, optionsOf({}), paletteOf("synthryn"), directory, signal);
+  render(
+    { source, kind: "mermaid" },
+    optionsOf({ maxWidth: 8000, maxHeight: 8000 }),
+    paletteOf("synthryn"),
+    directory,
+    signal,
+  );
 
 describe("built-in drawing worker", () => {
   it("answers later, not during the call: the event loop keeps turning meanwhile", async () => {
     let turns = 0;
     const state = { finished: false };
-    const pending = draw(big(150), scratch("async")).finally(() => (state.finished = true));
+    const pending = draw(big(40), scratch("async")).finally(() => (state.finished = true));
     while (!state.finished) {
       await new Promise((next) => setImmediate(next));
       turns += 1;
@@ -48,7 +54,7 @@ describe("built-in drawing worker", () => {
 
   it("stops a drawing the caller no longer wants, and still draws the next", async () => {
     const stop = new AbortController();
-    const running = draw(big(150), scratch("stopped"), stop.signal);
+    const running = draw(big(40), scratch("stopped"), stop.signal);
     const queued = draw(FLOW, scratch("queued"));
     const outcome = running.catch((error: Error) => error.message);
     stop.abort();

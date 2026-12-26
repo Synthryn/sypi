@@ -42,7 +42,8 @@ it("reading is offered only where a read grant exists and the role asks for it",
   const work = resolveChildWork(withDefaultChildRoles(undefined, manifest, auth, ["files"]));
   const scout = work.roles.find((role) => role.roleId === "scout");
   expect(scout?.fileGrantIds).toEqual(["files"]);
-  expect(scout?.tools).toContainEqual({ kind: "core", id: "read" });
+  for (const id of ["read", "search", "workspace_search", "glob"])
+    expect(scout?.tools).toContainEqual({ kind: "core", id });
   const plain = work.roles.find((role) => role.roleId === "plain");
   expect(plain?.fileGrantIds).toEqual([]);
   expect(plain?.tools).toEqual([]);

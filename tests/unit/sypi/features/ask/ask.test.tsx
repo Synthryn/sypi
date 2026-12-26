@@ -179,6 +179,19 @@ describe("question card", () => {
       await t.view.unmount();
     }
   });
+
+  it("stops the countdown at the first key on the card and says so", async () => {
+    const t = await mount();
+    try {
+      await t.ask("q1", PACKAGE_MANAGER, Date.now() + 90_000);
+      await t.keys("{ArrowDown}{ArrowDown}");
+      expect(t.control.held).toEqual(["q1"]);
+      expect(t.view.frame()).toContain("No time limit now");
+      expect(t.view.frame()).not.toContain("Answers itself");
+    } finally {
+      await t.view.unmount();
+    }
+  });
 });
 
 describe("question card settings", () => {

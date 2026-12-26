@@ -97,3 +97,23 @@ it("never skips while a client is attached, with 0 minutes, or when the question
   await vi.advanceTimersByTimeAsync(200_000);
   expect(await result).toMatchObject({ outcome: "timed-out", selected: ["a"] });
 });
+
+it("times out by the wall clock, so a deadline passed while asleep ends the wait on waking", async () => {
+  const broker = new AskBroker();
+  const { result } = ask(broker, "s1", 600);
+  // Asleep: the wall clock jumps, timers only see the time awake.
+  vi.setSystemTime(Date.now() + 3_600_000);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(broker.pendingFor(identity)).toHaveLength(0);
+  expect(await result).toMatchObject({ outcome: "timed-out", selected: ["a"] });
+});
+
+it("stops counting once the person starts on the question", async () => {
+  const broker = new AskBroker();
+  const { events } = ask(broker, "s1", 10);
+  const [waiting] = broker.pendingFor(identity);
+  expect(broker.hold(waiting?.askId ?? "")).toBe(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(broker.pendingFor(identity)).toMatchObject([{ deadline: null }]);
+  expect(events).toHaveLength(1);
+});

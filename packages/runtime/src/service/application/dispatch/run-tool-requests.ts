@@ -15,6 +15,13 @@ export async function handleRunToolRequest(
   const { call } = rpcRequest;
   const { runTools } = ctx;
 
+  if (call.method === "client.ask.hold") {
+    const params = objectParams(call.params, ["askId"]);
+    if (!params || !identifier(params["askId"])) return rpcError(call, -32602, "invalid question");
+    return runTools.asks.hold(params["askId"])
+      ? response(call, { status: "ok" })
+      : rpcError(call, -32008, "that question is no longer waiting");
+  }
   if (call.method === "client.ask.answer") {
     const params = objectParams(call.params, ["askId", "answer"]);
     const answer = params?.["answer"];

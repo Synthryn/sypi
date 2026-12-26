@@ -20,6 +20,21 @@ interface Picture {
   readonly height: number;
 }
 
+/** A picture shrunk below this share of its natural size cannot be read; its source is shown instead. */
+export const MIN_SCALE = 0.5;
+
+/** How much of its natural size a picture `width` x `height` keeps inside the pixel limits. */
+export const fitFactor = (
+  width: number,
+  height: number,
+  maxWidth: number,
+  maxHeight: number,
+): number => Math.min(1, maxWidth / width, maxHeight / height);
+
+/** Why a picture shrunk to `fit` is not shown. */
+export const tooLarge = (fit: number): string =>
+  `too large to read here (it would be shrunk to ${Math.round(fit * 100)}% of its size)`;
+
 /**
  * Paints `scene` at `pixelsPerUnit`, or smaller when the result would pass `maxWidth` x `maxHeight`
  * pixels, so the whole diagram always fits.
@@ -31,10 +46,11 @@ export function draw(
   maxWidth: number,
   maxHeight: number,
 ): Picture {
-  const fit = Math.min(
-    1,
-    maxWidth / (scene.width * pixelsPerUnit),
-    maxHeight / (scene.height * pixelsPerUnit),
+  const fit = fitFactor(
+    scene.width * pixelsPerUnit,
+    scene.height * pixelsPerUnit,
+    maxWidth,
+    maxHeight,
   );
   const canvas = new Canvas(scene, pixelsPerUnit * fit, look.palette.canvas);
   scene.paint(canvas);

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, onTestFinished, vi } from "vitest";
+import { expect, it } from "vitest";
 import type { ActivityEvent } from "../../../../packages/protocol/src/event-contract.ts";
 import type { ExecutionIdentity } from "../../../../packages/protocol/src/handshake-contract.ts";
 import { encodeRpcRequest } from "../../../../packages/protocol/src/rpc-envelope.ts";
@@ -275,14 +275,14 @@ it("reports a skip as a skip", async () => {
 });
 
 it("answers with the recommended option when the question times out", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  onTestFinished(() => void vi.useRealTimers());
   await withRun(
     () => undefined,
     async ({ turn, asked, events }) => {
+      const started = Date.now();
       const running = turn();
       const question = await asked();
-      expect(question.deadline).toBe(Date.now() + 1000);
+      expect(question.deadline).toBeGreaterThanOrEqual(started + 1000);
+      expect(question.deadline).toBeLessThanOrEqual(Date.now() + 1000);
       const finished = await running;
       expect(resultOf(finished)).toMatchObject({
         value: { outcome: "timed-out", selected: ["pnpm"], text: null },
@@ -367,4 +367,23 @@ it("normalises what the model sends and refuses what cannot be asked", () => {
   expect(parseAskArguments({ ...base, mode: "dial" })).toBeUndefined();
   expect(parseAskArguments({ ...base, timeoutSeconds: 0 })).toBeUndefined();
   expect(parseAskArguments({ ...base, options: [{ label: "a" }, { label: "a" }] })).toBeUndefined();
+});
+
+it("lowers a longer time limit to the user's cap, and a cap of 0 removes it", async () => {
+  const limits: (number | null)[] = [];
+  for (const maxTimeoutSeconds of [60, 0]) {
+    await withRun(
+      (tools) => tools.asks.configure({ enabled: true, timeoutSeconds: 0, maxTimeoutSeconds }),
+      async ({ tools, turn, asked }) => {
+        const started = Date.now();
+        const running = turn();
+        const { askId, deadline } = await asked();
+        limits.push(deadline === null ? null : Math.round((deadline - started) / 10_000) * 10);
+        tools.asks.answer(askId, null);
+        await running;
+      },
+      [ask({ timeoutSeconds: 3600 })],
+    );
+  }
+  expect(limits).toEqual([60, null]);
 });

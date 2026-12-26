@@ -14,6 +14,7 @@ import {
   trackEffects,
 } from "@synthryn/sypi/sdk/host";
 import type { ContributionMode } from "@synthryn/sypi/sdk/contributions";
+import { clipBytes, RESULT_BYTES } from "./clip.ts";
 import { configuration } from "./config.ts";
 import { declarations } from "./declarations.ts";
 import {
@@ -60,7 +61,8 @@ async function effect(occurrenceId: string, spec: PluginHostEffectSpec) {
     throw new Error(`${spec.kind}: ${result.status} (${result.reason ?? "unknown"})`);
   return result.value;
 }
-async function publish(occurrenceId: string, scope: PluginHostScope, text: string) {
+async function publish(occurrenceId: string, scope: PluginHostScope, full: string) {
+  const text = clipBytes(full, 12000);
   const published = (await effect(occurrenceId, {
     kind: "presentation.publish",
     registrationId: view.registrationId,
@@ -89,8 +91,8 @@ async function publish(occurrenceId: string, scope: PluginHostScope, text: strin
           viewRevision: randomUUID(),
         },
         requiredInteractions: ["text"],
-        fallback: { kind: "text", text: text.slice(0, 12000) },
-        root: { kind: "text", nodeId: "status", text: text.slice(0, 12000) },
+        fallback: { kind: "text", text: text },
+        root: { kind: "text", nodeId: "status", text: text },
       },
     },
   })) as { revision: string };
@@ -150,7 +152,7 @@ async function invoke(frame: Extract<PluginHostRequest, { method: "plugin.invoke
       const input = p.input as { agents: string[]; wait?: boolean };
       text = await collectAgents(host, p.occurrenceId, p.scope, input.agents, input.wait === true);
     } else throw new Error("Unknown handler");
-    text = text.slice(0, 24000);
+    text = clipBytes(text, RESULT_BYTES);
     await publish(p.occurrenceId, p.scope, text);
     send({
       jsonrpc: "2.0",

@@ -162,6 +162,7 @@ function CliToolLine({
           count={header.batch}
           running={call.status === "running"}
           labels={header.labels}
+          tasks={header.tasks}
         />
       )}
       {open && (

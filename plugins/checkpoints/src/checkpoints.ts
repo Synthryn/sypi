@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Configuration } from "./config.ts";
 import { inside, snapshot } from "./files.ts";
@@ -30,6 +31,7 @@ export class Checkpoints {
     path: string,
     batchId: string,
     config: Configuration,
+    callId = batchId,
     now = Date.now(),
   ) {
     const absolute = inside(this.workspace, path);
@@ -49,11 +51,26 @@ export class Checkpoints {
     }
     const known = current.files.find((file) => file.path === path);
     if (known) {
+      if (known.undone) delete known.mixed;
+      // Settled, yet the disk holds something else: a user's (or a command's) edit sits in between.
+      const expected = known.undone ? known.before : known.after;
+      if (known.pending === undefined && expected !== undefined) {
+        const seen = snapshot(absolute, 0);
+        const holds = seen.kind === "file" ? seen.hash : seen.kind === "absent" ? null : undefined;
+        if (holds !== expected) known.mixed = true;
+      }
       known.pending = batchId;
+      known.call = callId;
       delete known.undone;
     } else {
       const seen = snapshot(absolute, config.maxFileBytes);
-      const file: FileChange = { path, before: undefined, after: undefined, pending: batchId };
+      const file: FileChange = {
+        path,
+        before: undefined,
+        after: undefined,
+        pending: batchId,
+        call: callId,
+      };
       if (seen.kind === "absent") file.before = null;
       else if (seen.kind === "other") file.skipped = "unreadable";
       else if (seen.bytes === undefined) file.skipped = "too-large";
@@ -71,11 +88,12 @@ export class Checkpoints {
     sessionId: string,
     turn: { readonly id: string; readonly label: string; readonly prompt?: string },
     batchId: string,
+    maxBytes: number,
     now = Date.now(),
   ) {
     const index = this.store.load(sessionId);
     if (index.capture?.batch === batchId) return;
-    const tree = workTree(this.workspace);
+    const tree = workTree(this.workspace, this.objects(sessionId), maxBytes);
     if (tree === undefined) return;
     index.capture = {
       turnId: turn.id,
@@ -88,16 +106,24 @@ export class Checkpoints {
     this.store.save(sessionId);
   }
 
+  /** Where command snapshots put their objects, so none lands in the user's repository. */
+  private objects(sessionId: string) {
+    return join(this.store.directory, `objects-${sessionId.replace(/[^A-Za-z0-9-]/gu, "_")}`);
+  }
+
   /** Files that differ between the tree kept before the last command and the tree now join that turn. */
   private settleCommands(sessionId: string, config: Configuration, exceptBatch?: string): boolean {
     const index = this.store.load(sessionId);
     const { capture } = index;
     if (!capture || capture.batch === exceptBatch) return false;
     delete index.capture;
-    const now = workTree(this.workspace);
-    const paths = now === undefined ? undefined : treeDiff(this.workspace, capture.tree, now);
+    const objects = this.objects(sessionId);
+    const now = workTree(this.workspace, objects, config.maxTotalBytes);
+    const paths =
+      now === undefined ? undefined : treeDiff(this.workspace, capture.tree, now, objects);
     if (paths === undefined || paths.length === 0) {
       this.store.save(sessionId);
+      rmSync(objects, { recursive: true, force: true });
       return false;
     }
     let turn = index.turns.find((candidate) => candidate.id === capture.turnId);
@@ -116,7 +142,7 @@ export class Checkpoints {
         continue;
       }
       const file: FileChange = { path, before: undefined, after: undefined };
-      const was = treeBlob(this.workspace, capture.tree, path, config.maxFileBytes);
+      const was = treeBlob(this.workspace, capture.tree, path, config.maxFileBytes, objects);
       if (was === null) file.before = null;
       else if (was === undefined) file.skipped = "unreadable";
       else if (was === "too-large") file.skipped = "too-large";
@@ -141,17 +167,41 @@ export class Checkpoints {
       }
       turn.files.push(file);
     }
+    rmSync(objects, { recursive: true, force: true });
     return true;
   }
 
   /** Reads the result of every change recorded before `exceptBatch`; a change that left the file as it was is dropped. */
   settle(sessionId: string, config: Configuration, exceptBatch?: string) {
-    const index = this.store.load(sessionId);
-    let changed = this.settleCommands(sessionId, config, exceptBatch);
-    for (const turn of index.turns)
+    const commands = this.settleCommands(sessionId, config, exceptBatch);
+    const read = this.read(
+      sessionId,
+      config,
+      (file) => file.pending !== undefined && file.pending !== exceptBatch,
+    );
+    if (commands || read) this.tidy(sessionId, config);
+  }
+
+  /** True while a change of this tool call is still unread. */
+  awaits(sessionId: string, callId: string): boolean {
+    return this.store
+      .load(sessionId)
+      .turns.some((turn) => turn.files.some((file) => file.pending && file.call === callId));
+  }
+
+  /** A tool call ended: what its file holds right now is what the agent wrote, not a later edit. */
+  finished(sessionId: string, callId: string, config: Configuration) {
+    if (this.read(sessionId, config, (file) => file.pending !== undefined && file.call === callId))
+      this.tidy(sessionId, config);
+  }
+
+  private read(sessionId: string, config: Configuration, due: (file: FileChange) => boolean) {
+    let changed = false;
+    for (const turn of this.store.load(sessionId).turns)
       for (const file of turn.files) {
-        if (file.pending === undefined || file.pending === exceptBatch) continue;
+        if (!due(file)) continue;
         delete file.pending;
+        delete file.call;
         changed = true;
         const absolute = inside(this.workspace, file.path);
         const seen =
@@ -165,10 +215,15 @@ export class Checkpoints {
           if (seen.bytes !== undefined) this.store.put(seen.bytes);
         }
       }
-    if (!changed) return;
+    return changed;
+  }
+
+  private tidy(sessionId: string, config: Configuration) {
+    const index = this.store.load(sessionId);
     for (const turn of index.turns)
       turn.files = turn.files.filter(
-        (file) => file.before === undefined || file.before !== file.after,
+        (file) =>
+          file.pending !== undefined || file.before === undefined || file.before !== file.after,
       );
     index.turns = index.turns.filter((turn) => turn.files.length > 0);
     this.prune(sessionId, config);

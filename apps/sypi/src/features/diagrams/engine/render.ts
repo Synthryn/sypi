@@ -24,6 +24,8 @@ import {
 import { builtin } from "./pool.ts";
 import { BUILTIN_TYPES, mermaidType } from "./mermaid.ts";
 import type { Palette } from "../../../../../../packages/plugin-sdk/src/draw/hex.ts";
+import { drawable } from "../../../../../../packages/plugin-sdk/src/draw/font.ts";
+import { fitFactor, MIN_SCALE, tooLarge } from "./scene.ts";
 
 export type Kind = "mermaid" | "dot" | "plantuml" | "svg";
 
@@ -72,6 +74,16 @@ interface Plan {
   readonly program: string;
 }
 
+/** The first few characters the built-in font cannot draw; comment lines are never drawn. */
+function undrawableChars(source: string): string {
+  const lost = new Set<string>();
+  for (const char of source.replace(/^\s*%%.*$/gmu, "")) {
+    if (char === "?" || /\s/u.test(char) || drawable(char) !== "?") continue;
+    if (lost.add(char).size === 8) break;
+  }
+  return [...lost].join(" ");
+}
+
 function plan(kind: Kind, source: string, config: Options): Plan {
   if (kind !== "mermaid") {
     const setting = `${kind}Path` as const;
@@ -81,8 +93,14 @@ function plan(kind: Kind, source: string, config: Options): Plan {
   }
   const type = mermaidType(source);
   const known = (BUILTIN_TYPES as readonly string[]).includes(type);
-  if (config.mermaidEngine !== "mmdc" && known)
+  if (config.mermaidEngine !== "mmdc" && known) {
+    const lost = undrawableChars(source);
+    if (lost !== "")
+      throw new RenderProblem(
+        `The diagram font has Latin letters only, so these would be drawn as "?": ${lost}. mermaid-cli draws them (diagrams.mermaidEngine mmdc).`,
+      );
     return { kind, type, engine: "builtin", program: "" };
+  }
   if (config.mermaidEngine === "builtin")
     throw new RenderProblem(
       `The built-in renderer draws ${BUILTIN_TYPES.join(", ")} diagrams; "${type}" is not one of them. Set diagrams.mermaidEngine to auto or mmdc in Settings and install mermaid-cli.`,
@@ -226,6 +244,8 @@ async function produce(
   const size = pngSize(first);
   if (!size || (size.width <= config.maxWidth && size.height <= config.maxHeight)) return first;
   // Too big: once more, smaller by the factor that fits.
-  const factor = Math.min(config.maxWidth / size.width, config.maxHeight / size.height) * 0.98;
+  const fit = fitFactor(size.width, size.height, config.maxWidth, config.maxHeight);
+  if (fit < MIN_SCALE) throw new RenderProblem(tooLarge(fit));
+  const factor = fit * 0.98;
   return run({ ...request, factor });
 }
