@@ -434,3 +434,35 @@ it("incomplete adapter responses retain validated USD spend through persistence"
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it("counts the model call that summarized the context", async () => {
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), "sypi-summary-usage-"));
+  const stateDirectory = join(directory, "state");
+  const workspaceDirectory = join(directory, "workspace");
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(workspaceDirectory, { mode: 0o700 });
+  const scope = {
+    identity: { runtimeId: "runtime", historyId: "history", sessionId: "profile" },
+    clientId: "client",
+    submissionId: "submission",
+  };
+  try {
+    const store = openUsageReceiptStore({ stateDirectory, workspaceDirectory });
+    const effectId = "context-summary:plan";
+    const call = reportedUsage("messages", 1, { usage: { input_tokens: 900, output_tokens: 80 } });
+    store.record({ scope, effectId, resultSequence: "2", call });
+    const readback = readSubmissionUsage({
+      scope,
+      profileId: "profile",
+      submission: {
+        scope,
+        effects: [{ effectId, resultSequence: "2", outcome: "completed" }],
+      } as unknown as Parameters<typeof readSubmissionUsage>[0]["submission"],
+      store,
+      classify,
+    });
+    expect(readback).toMatchObject({ status: "available", calls: [{ effectId, call }] });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

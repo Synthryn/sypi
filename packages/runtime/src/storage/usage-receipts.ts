@@ -248,7 +248,10 @@ export function readSubmissionUsage(input: {
   if (input.submission && !sameScope(input.submission.scope, input.scope))
     return { ...base, status: "unavailable", calls: [] };
   const effects = (input.submission?.effects ?? []).flatMap((effect) => {
-    const classification = classifyReviewer(effect.effectId) ?? input.classify(effect.effectId);
+    const classification =
+      classifyReviewer(effect.effectId) ??
+      classifySummary(input, effect) ??
+      input.classify(effect.effectId);
     return classification ? [{ effect, classification }] : [];
   });
   if (effects.length > 256) return { ...base, status: "unavailable", calls: [] };
@@ -301,6 +304,22 @@ export function readSubmissionUsage(input: {
       ? "unknown"
       : "available";
   return Object.freeze({ ...base, status, calls: Object.freeze(calls) });
+}
+
+/** A summary's effect id names no API format: the receipt it has says which one answered. */
+function classifySummary(
+  { scope, store }: Parameters<typeof readSubmissionUsage>[0],
+  { effectId, resultSequence }: JournalSubmission["effects"][number],
+) {
+  if (!effectId.startsWith("context-summary:") || resultSequence === null) return undefined;
+  return (
+    ["responses", "messages", "generate-content", "bedrock-converse", "chat-completions"] as const
+  )
+    .map((provider) => ({ provider, request: 1 }))
+    .find(({ provider }) => {
+      const call = reportedUsage(provider, 1, {});
+      return store?.read({ scope, effectId, resultSequence, call }).status === "present";
+    });
 }
 
 function classifyReviewer(

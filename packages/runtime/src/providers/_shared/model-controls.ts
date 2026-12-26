@@ -366,10 +366,10 @@ const MAX_BREAKPOINTS = 4;
 const EXTENDED_RETENTION =
   /^(?:gpt-5(?:\.\d+)?(?:-codex(?:-mini)?)?|gpt-5\.1-chat-latest|gpt-4\.1)$/u;
 
-/** Anthropic's own account caches the system prompt, the tool list and the newest message. */
 const isTail = (value: unknown): boolean =>
   typeof value === "string" && value.startsWith(TRAILING_CONTEXT_MARK);
 
+/** Anthropic's own account caches the system prompt, the tool list and the newest message. */
 function cacheEdit(
   provider: PrivateRuntimeProvider,
   retention: RequestTuning["cacheRetention"],
