@@ -141,7 +141,7 @@
     "schema": 0,
     "concurrentGenerationWrites": false
   },
-  "hostValues": ["dataDirectory"],
+  "hostValues": ["dataDirectory", "environmentPassthrough"],
   "requestedCapabilities": ["presentation.publish"],
   "impact": {
     "staticPrompt": [],

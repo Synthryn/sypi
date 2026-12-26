@@ -41,7 +41,8 @@ export interface Configuration {
   /** Regular expression (case-insensitive) on attribute names whose values are hidden in plan and state text. Empty: none. */
   readonly maskAttributes: string;
   /** Environment variables whose names start with one of these are handed to the program. */
-  readonly passEnv: readonly string[];
+  /** Read by the host (environmentPassthrough): runtime variables with these prefixes reach the program. */
+  readonly envPassthroughPrefixes: readonly string[];
   readonly fmtDiff: boolean;
   readonly panelRows: number;
   readonly panelAttributes: number;
@@ -75,7 +76,7 @@ export const DEFAULTS: Configuration = {
   attributeLimit: 20,
   valueChars: 80,
   maskAttributes: "password|secret|token|private_key|access_key|api_key|credential",
-  passEnv: ["TF_", "TOFU_", "AWS_", "ARM_", "GOOGLE_", "CLOUDFLARE_", "DIGITALOCEAN_", "HCLOUD_"],
+  envPassthroughPrefixes: [],
   fmtDiff: true,
   panelRows: 12,
   panelAttributes: 12,
@@ -118,7 +119,7 @@ const KNOWN = [
   ...FORMATS,
   ...BOOLEANS,
   "path",
-  "passEnv",
+  "envPassthroughPrefixes",
   "protectedApply",
   "actionLabels",
 ];
@@ -178,15 +179,15 @@ export function configuration(value: unknown): Configuration {
       throw fail("path is a list of up to 16 absolute folders");
     out["path"] = path;
   }
-  const pass = input["passEnv"];
+  const pass = input["envPassthroughPrefixes"];
   if (pass !== undefined) {
     if (
       !Array.isArray(pass) ||
       pass.length > 32 ||
       pass.some((name) => typeof name !== "string" || !/^[A-Z][A-Z0-9_]{0,63}$/u.test(name))
     )
-      throw fail("passEnv is a list of up to 32 upper-case variable name prefixes");
-    out["passEnv"] = pass;
+      throw fail("envPassthroughPrefixes is a list of up to 32 upper-case variable name prefixes");
+    out["envPassthroughPrefixes"] = pass;
   }
   const labels = input["actionLabels"];
   if (labels !== undefined) {

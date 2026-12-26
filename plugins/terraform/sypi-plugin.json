@@ -1540,7 +1540,7 @@
       }
     }
   ],
-  "hostValues": ["dataDirectory"],
+  "hostValues": ["dataDirectory", "environmentPassthrough"],
   "loops": [],
   "providers": [],
   "hooks": [

@@ -23,7 +23,7 @@ it.each([
   [{ dir: "/etc" }, "dir"],
   [{ dir: "-chdir=/" }, "dir"],
   [{ path: ["relative"] }, "path"],
-  [{ passEnv: ["lowercase_"] }, "passEnv"],
+  [{ envPassthroughPrefixes: ["lowercase_"] }, "envPassthroughPrefixes"],
   [{ statusFormat: "a\nb" }, "statusFormat"],
   [{ actionLabels: { rename: "x" } }, "actionLabels"],
   [{ actionLabels: { create: "" } }, "actionLabels.create"],

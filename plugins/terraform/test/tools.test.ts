@@ -68,12 +68,12 @@ it("plan reads the saved plan into a table of changes with a digest and attribut
 it("plan hands Terraform an automation environment, the workspace, and only the passed variables", async () => {
   const box = project();
   process.env["TF_CLI_ARGS_apply"] = "-auto-approve";
-  process.env["AWS_REGION"] = "eu-west-1";
+  process.env["SYPI_PLUGIN_ENVIRONMENT"] = JSON.stringify({ AWS_REGION: "eu-west-1" });
   try {
     await app(box).call("tf.plan");
   } finally {
     delete process.env["TF_CLI_ARGS_apply"];
-    delete process.env["AWS_REGION"];
+    delete process.env["SYPI_PLUGIN_ENVIRONMENT"];
   }
   expect(box.calls()[0]).toContain("ws=default|dir=infra|cli=|eu-west-1|plan|");
 });

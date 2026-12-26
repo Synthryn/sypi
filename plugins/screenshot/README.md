@@ -47,8 +47,9 @@ original. With no resizer the panel says the capture is too large and offers no 
 Programs are looked for in `path`, then `PATH` and the usual folders (`systemPath` off searches `path` only);
 `backend` pins one. If none can take the kind of capture you asked for, the answer says what to install and
 which kind each program can do. The programs run without a shell and with a fixed environment; on Linux the
-display session (`DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `XAUTHORITY`) is taken from the usual places or
-from the `environment` setting (`["DISPLAY=:1"]`).
+display session (`DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `XAUTHORITY`) is taken from the usual places, from
+the `environment` setting (`["DISPLAY=:1"]`), or from the runtime's own variables when `envPassthroughNames`
+names them (`["XAUTHORITY"]`; none are passed by default).
 
 ## Where capture happens
 
