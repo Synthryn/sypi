@@ -274,19 +274,40 @@ function prepare(args: readonly string[], options: SafeGitOptions, found: Entry[
 /** One git call that only reads settings or the index, and its output limit. */
 type Query = readonly [argv: string[], limits: typeof CONFIG_LIMITS | typeof LINKS_LIMITS];
 
+/** The paths of a list of `-C <path>` options. */
+const folders = (moves: readonly string[]) => moves.filter((_, at) => at % 2 === 1);
+/** What a second git, in another folder, could run that the outer settings do not switch off. */
+const nested = (config: readonly Entry[]) =>
+  config.filter(
+    (entry) => entry.repository && (entry.key.startsWith("filter.") || FIRST_WINS.test(entry.key)),
+  );
+
 /** The reads `safeGit` needs, answered by the caller; a failed read is thrown back in. */
 function* discover(
   cwd: string,
   args: readonly string[],
   options: SafeGitOptions,
 ): Generator<Query, SafeGit, string> {
-  const { global, command } = split(args);
+  const { global, command, rest } = split(args);
   const found = entries(yield [listing(global), CONFIG_LIMITS]);
+  const adds = command === "worktree" && rest[0] === "add";
+  // Such a file is read only once git is inside the new worktree, so it is not listed here.
+  const later = adds
+    ? found.find((entry) => entry.repository && /^includeif\.(?:gitdir|onbranch)/u.test(entry.key))
+    : undefined;
+  if (later) refuse(`a new worktree could read more settings, through ${later.key}`);
   // A nested repository's filters are the only programs of its own that a second git would run.
   if (NESTING.has(command)) {
     // `--git-dir` and `--work-tree` would keep every nested read on the outer repository.
     const moves = global.filter((_, at) => global[at] === "-C" || global[at - 1] === "-C");
     const pending = [{ links: global, at: moves }];
+    // Removing a worktree runs `git status` inside it, under that worktree's own settings.
+    const target = command === "worktree" && rest[0] === "remove" ? rest.at(-1) : undefined;
+    if (target !== undefined && existsSync(resolvePath(cwd, ...folders(moves), target))) {
+      const there = [...moves, "-C", target];
+      found.push(...nested(entries(yield [listing(there), CONFIG_LIMITS])));
+      pending.push({ links: there, at: there });
+    }
     for (const { links, at } of pending) {
       let listed: string;
       try {
@@ -299,14 +320,8 @@ function* discover(
         if (!line.startsWith("160000 ")) continue;
         const inner = [...at, "-C", exact(line.slice(line.indexOf("\t") + 1))];
         // Only a checked-out repository has settings of its own for git to enter.
-        if (!existsSync(resolvePath(cwd, ...inner.filter((_, i) => i % 2 === 1), ".git"))) continue;
-        const config = entries(yield [listing(inner), CONFIG_LIMITS]);
-        found.push(
-          ...config.filter(
-            (entry) =>
-              entry.repository && (entry.key.startsWith("filter.") || FIRST_WINS.test(entry.key)),
-          ),
-        );
+        if (!existsSync(resolvePath(cwd, ...folders(inner), ".git"))) continue;
+        found.push(...nested(entries(yield [listing(inner), CONFIG_LIMITS])));
         pending.push({ links: inner, at: inner });
       }
     }
