@@ -268,7 +268,12 @@ export function recordedControl(
       : {
           async turns(sessionId: string) {
             const page = await pageRecordedTurns(scope(sessionId));
-            return page.turns.map(({ prompt, answered, tools }) => ({ prompt, answered, tools }));
+            return page.turns.map(({ submissionId, prompt, answered, tools }) => ({
+              submissionId,
+              prompt,
+              answered,
+              tools,
+            }));
           },
         }),
     recent: (sessionId, count) => recentStored(peer, scope(sessionId), count),
