@@ -4,10 +4,12 @@ import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manife
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+const READ_TOOLS = ["read", "search", "workspace_search", "glob"];
+
 /**
  * Enabling a package whose manifest suggests child roles, in a profile that binds none of its
- * roles, binds the suggestions to the profile's own model. `read` is added only where the host
- * already holds a read grant. Explicit bindings are never touched.
+ * roles, binds the suggestions to the profile's own model. `read` brings the other read-only
+ * file tools with it, and applies only where the host already holds a read grant. Explicit bindings are never touched.
  */
 export function withDefaultChildRoles(
   stored: unknown,
@@ -38,7 +40,7 @@ export function withDefaultChildRoles(
       modelReference,
       effort: null,
       tools: tools
-        .filter((tool) => tool !== "read" || files)
+        .flatMap((tool) => (tool !== "read" ? [tool] : files ? READ_TOOLS : []))
         .map((id) => ({ kind: "core" as const, id })),
       fileGrantIds: files && tools.includes("read") ? [...readGrantIds] : [],
     })),
