@@ -278,10 +278,10 @@ describe("notebook.edit", () => {
   });
 });
 
-describe("notebook.run", () => {
+describe("notebook.cell_code", () => {
   it("hands the cell's language and code to the code kernels package without running it", () => {
     write(workspace, "u.ipynb");
-    const result = call("notebook.run", { path: "u.ipynb", id: "plot" });
+    const result = call("notebook.cell_code", { path: "u.ipynb", id: "plot" });
     expect(result).toMatchObject({
       ok: true,
       delegate: "eval.run",
@@ -298,7 +298,7 @@ describe("notebook.run", () => {
     const withTools = (installed: string[]) =>
       runTool(
         workspace,
-        "notebook.run",
+        "notebook.cell_code",
         { path: "k.ipynb", id: "plot" },
         configuration(null),
         installed,
@@ -311,18 +311,20 @@ describe("notebook.run", () => {
     expect(absent).toMatchObject({ ok: true, kernel: "missing", code: "plt.plot([1, 2])" });
     expect(absent["summary"]).toContain("is not installed");
     // A host that does not list tools leaves the answer open.
-    expect(call("notebook.run", { path: "k.ipynb", id: "plot" })).not.toHaveProperty("kernel");
+    expect(call("notebook.cell_code", { path: "k.ipynb", id: "plot" })).not.toHaveProperty(
+      "kernel",
+    );
   });
 
   it("explains when a cell cannot run: markdown, an unsupported kernel, magics", () => {
     write(workspace, "v.ipynb");
-    expect(call("notebook.run", { path: "v.ipynb", index: 0 })["summary"]).toContain(
+    expect(call("notebook.cell_code", { path: "v.ipynb", index: 0 })["summary"]).toContain(
       "only code cells run",
     );
     const julia = sample();
     julia.metadata.kernelspec.language = "julia";
     write(workspace, "j.ipynb", julia);
-    expect(call("notebook.run", { path: "j.ipynb", index: 1 })["summary"]).toContain(
+    expect(call("notebook.cell_code", { path: "j.ipynb", index: 1 })["summary"]).toContain(
       "julia kernel",
     );
     const magic = sample();
@@ -331,7 +333,7 @@ describe("notebook.run", () => {
       source: "%matplotlib inline\nplt.plot([1])",
     } as never);
     write(workspace, "m.ipynb", magic);
-    expect(call("notebook.run", { path: "m.ipynb", index: 2 })["summary"]).toContain(
+    expect(call("notebook.cell_code", { path: "m.ipynb", index: 2 })["summary"]).toContain(
       "% or ! lines",
     );
   });

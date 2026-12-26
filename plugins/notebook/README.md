@@ -2,7 +2,7 @@
 
 Read and edit Jupyter notebooks (`.ipynb`, nbformat 4) from SyPi as the cells they are, not as one long JSON blob.
 
-- **Tools** (each separately consented by the host): `notebook.read`, `notebook.edit`, `notebook.run`.
+- **Tools** (each separately consented by the host): `notebook.read`, `notebook.edit`, `notebook.cell_code`.
 - **Cards**: a read draws as a notebook: each cell is an `In [n]` input (code, rendered Markdown, raw text) with the `Out [n]` block it printed under it, and output pictures inline. An edit asks for approval showing the change as a diff, and its result card shows the diff again.
 
 Nothing is downloaded and the package makes no network request. Paths are workspace-relative; a path (or a link) that leaves the workspace is refused.
@@ -49,7 +49,7 @@ A call is refused, and the file left as it was, when the file changed since `exp
 
 Everything else in the file is kept: metadata (notebook and cell), the other cells and their outputs, cell ids (a new cell gets a random 8-hex id when the notebook uses ids, i.e. nbformat 4.5 or newer), the file's indent and final newline. A replaced code cell loses its outputs and run count because they no longer match the code (the `clearOutputsOnEdit` setting keeps them). JSON numbers are written the way JavaScript writes them (`1.0` becomes `1`), the only formatting a rewrite can change.
 
-## notebook.run
+## notebook.cell_code
 
 `path` and one of `index` / `id`. This package does not run code. It returns the cell's `language` and `code` with `delegate: "eval.run"`, to be run with `eval.run` from the code kernels package (`eval-kernel`), whose kernel keeps variables between cells. The summary says what to do when that package is not installed (tell the user to install it), warns about `%` and `!` lines (IPython magics the kernel does not understand), and refuses markdown and raw cells, empty cells and kernels other than Python and JavaScript. The kernel's output is not written back into the notebook.
 
