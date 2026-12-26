@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { onFrame } from "../state/frame.ts";
+import { everyShared, onFrame } from "../state/frame.ts";
 import { useStore } from "../state/store.ts";
 import { createStore } from "../state/create-store.ts";
 
@@ -14,11 +14,11 @@ export function useTicker(active: boolean, ms: number): number {
     if (!active) return undefined;
     const step = (): void => count.set((current) => current + 1);
     let cancel: (() => void) | undefined;
-    const timer = setInterval(() => {
+    const stop = everyShared(ms, () => {
       cancel = onFrame(step);
-    }, ms);
+    });
     return () => {
-      clearInterval(timer);
+      stop();
       cancel?.();
     };
   }, [active, ms, count]);

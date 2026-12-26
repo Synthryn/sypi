@@ -46,20 +46,24 @@ afterEach(async () => {
 });
 
 describe("the live reply", () => {
-  it("animates only while it streams: no timer once the run ends or while idle", async () => {
+  it("animates only until it has text: no timer once it does, the run ends or while idle", async () => {
     const { emit, settle } = await mount();
     const idle = vi.getTimerCount();
-    emit(...start());
+    const events = start();
+    const text = events.pop() as UiEvent;
+    emit(...events);
     await settle();
     expect(vi.getTimerCount()).toBeGreaterThan(idle);
+    emit(text);
+    await settle();
+    expect(vi.getTimerCount()).toBe(idle);
     emit(finish());
     await settle();
     expect(vi.getTimerCount()).toBe(idle);
   });
 
   it.each([
-    // Only the header's running time may tick when the pulse is off; nothing at all when motion is reduced.
-    ["off", { progress: { livePulse: "off" } }, 1],
+    ["off", { progress: { livePulse: "off" } }, 0],
     ["reduced motion", { progress: { reduceMotion: true } }, 0],
   ])("holds still with %s", async (_name, settings, most) => {
     const { emit, settle } = await mount(settings);
@@ -70,10 +74,9 @@ describe("the live reply", () => {
   });
 
   it("rests the shimmer and typing mark while a question waits on the person, and resumes after", async () => {
-    // A paused turn keeps only its reply clock (at the slow waiting tick); the pulse is the other timer.
     const { emit, settle } = await mount({ progress: { livePulse: "pulse", typingMark: true } });
     const base = vi.getTimerCount();
-    emit(...start(), {
+    emit(...start().slice(0, -1), {
       sessionId: S,
       seq: ++seq,
       type: "ask.requested",
@@ -86,10 +89,10 @@ describe("the live reply", () => {
       deadline: null,
     });
     await settle();
-    expect(vi.getTimerCount() - base).toBe(1);
+    expect(vi.getTimerCount() - base).toBe(0);
     emit({ sessionId: S, seq: ++seq, type: "ask.resolved", askId: "q1" });
     await settle();
-    expect(vi.getTimerCount() - base).toBe(2);
+    expect(vi.getTimerCount() - base).toBe(1);
   });
 
   it("keeps the reply readable while the shimmer sweeps and when the setting changes", async () => {

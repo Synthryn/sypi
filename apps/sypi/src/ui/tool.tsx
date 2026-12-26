@@ -29,6 +29,8 @@ interface ToolCardFrameProps {
   readonly status?: Tone;
   /** Pulses the status dot. */
   readonly running?: boolean;
+  /** The user is being asked: the running mark holds still. */
+  readonly asked?: boolean;
   readonly badge?: ReactNode;
   readonly collapsible?: boolean;
   readonly open?: boolean;
@@ -51,6 +53,7 @@ export function ToolCardFrame({
   duration,
   status,
   running = false,
+  asked = false,
   badge,
   collapsible = false,
   open: controlled,
@@ -101,7 +104,7 @@ export function ToolCardFrame({
         <span className={`shrink-0 ${theme.typography.footnote}`}>{duration}</span>
       )}
       {running ? (
-        <StatusDot tone={status ?? "accent"} pulse label="Running" />
+        <StatusDot tone={status ?? "accent"} pulse={!asked} label="Running" />
       ) : glyph !== undefined && status !== undefined ? (
         <Icon name={glyph} className={TONE_TEXT[status]} />
       ) : null}

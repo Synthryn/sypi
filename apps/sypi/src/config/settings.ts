@@ -18,6 +18,7 @@ import {
 } from "./files.ts";
 import { SCOPES, type Scope, type SettingDefinition, type SettingsRegistry } from "./registry.ts";
 import { PROJECT_WALK_UP_ID } from "./domains/project-config.ts";
+import { pollShared } from "../state/frame.ts";
 import { writeStderr } from "../terminal-text.ts";
 
 export { formatProblem, type Problem } from "./files.ts";
@@ -103,7 +104,7 @@ export class Settings {
   /** `.sypi` folders above the workspace read this load, farthest first. */
   #parents: readonly string[] = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
-  #poll: ReturnType<typeof setInterval> | undefined;
+  #stopPoll: (() => void) | undefined;
   #stamp = "";
   readonly #stamps = new LayerStamp();
   #watching = false;
@@ -292,17 +293,17 @@ export class Settings {
   start(): void {
     this.#watching = true;
     this.#stamp = this.#fileStamp();
-    this.#poll = setInterval(() => {
+    this.#stopPoll?.();
+    this.#stopPoll = pollShared(() => {
       // A reload already waiting keeps its time: re-arming it every poll would starve it.
       if (this.#timer === undefined && this.#fileStamp() !== this.#stamp) this.#schedule();
-    }, this.#options.pollMs ?? 250);
-    this.#poll.unref();
+    }, this.#options.pollMs);
   }
 
   close(): void {
     this.#watching = false;
     clearTimeout(this.#timer);
-    clearInterval(this.#poll);
+    this.#stopPoll?.();
     this.#observers.clear();
     this.#listeners.clear();
   }
