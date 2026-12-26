@@ -40,13 +40,15 @@ export function noteEffectRefusal(runId: string | null, effect: PluginHostEffect
   const target =
     effect.kind === "workspace.write"
       ? effect.path
-      : effect.kind === "url.open"
-        ? effect.url
-        : effect.kind === "network.request"
-          ? `${effect.method} ${effect.destinationId}`
-          : "key" in effect
-            ? effect.key
-            : "";
+      : effect.kind === "command.prepare"
+        ? effect.argv.join(" ")
+        : effect.kind === "url.open"
+          ? effect.url
+          : effect.kind === "network.request"
+            ? `${effect.method} ${effect.destinationId}`
+            : "key" in effect
+              ? effect.key
+              : "";
   record(run.submissionId, `effect ${effect.kind}${target ? ` ${target}` : ""}`, run.why);
 }
 

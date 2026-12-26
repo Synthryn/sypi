@@ -205,7 +205,7 @@
     "schema": 1,
     "concurrentGenerationWrites": true
   },
-  "requestedCapabilities": ["presentation.publish"],
+  "requestedCapabilities": ["command.prepare", "presentation.publish"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [

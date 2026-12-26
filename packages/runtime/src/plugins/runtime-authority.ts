@@ -28,6 +28,7 @@ export const effectCapabilities: readonly EffectCapability[] = [
   "job.register",
   "workspace.open",
   "url.open",
+  "command.prepare",
   "session.handoff",
   "dialog.ask",
   "workspace.write",
@@ -187,11 +188,13 @@ export function effectLedger(ctx: PluginRuntimeContext) {
                         (hosts.get(occurrence.instance.instanceId)?.folder ?? launch).root,
                         shown,
                       )
-                    : shown.kind === "url.open"
-                      ? `Open ${shown.url} in your browser`
-                      : shown.kind === "session.handoff"
-                        ? `Start a new session from this note: ${shown.note}`
-                        : undefined,
+                    : shown.kind === "command.prepare"
+                      ? `Run  in `
+                      : shown.kind === "url.open"
+                        ? `Open ${shown.url} in your browser`
+                        : shown.kind === "session.handoff"
+                          ? `Start a new session from this note: ${shown.note}`
+                          : undefined,
               )(...args);
             },
           }

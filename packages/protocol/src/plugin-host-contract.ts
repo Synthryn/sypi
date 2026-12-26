@@ -161,6 +161,16 @@ interface PluginHostUrlOpen {
   readonly url: string;
 }
 /**
+ * Applies the person's command rules to `argv` and, once approved, returns the program and arguments
+ * to start in its place, wrapped in the sandbox the person chose.
+ */
+interface PluginHostCommandPrepare {
+  readonly kind: "command.prepare";
+  readonly argv: readonly string[];
+  /** The workspace or a folder inside it. */
+  readonly cwd: string;
+}
+/**
  * Starts a new session in the same workspace and profile, handed off from this one (the same link
  * `/handoff` makes) and seeded with `note` as its first message, once the person approves it. The
  * current session keeps its history; the note is what the new one starts from.
@@ -360,6 +370,7 @@ export type PluginHostEffectSpec =
   | PluginHostJobRegister
   | PluginHostWorkspaceOpen
   | PluginHostUrlOpen
+  | PluginHostCommandPrepare
   | PluginHostSessionHandoff
   | PluginHostWorkspaceWrite
   | PluginHostSecretRead

@@ -542,17 +542,19 @@ export function createGrantService(options: {
                     : selector.family === "plugin"
                       ? selector.capability === "network.request"
                         ? `Network request to exact destination ${target.networkDestination ?? selector.destinationId} (${selector.revision}); data leaves the machine.`
-                        : selector.capability === "url.open"
-                          ? `Open an address on ${selector.targetId} in your browser.`
-                          : selector.capability === "session.handoff"
-                            ? "Leave this session for a new one that starts from a note the package wrote."
-                            : selector.capability === "workspace.write"
-                              ? `Write the workspace file ${selector.targetId}; the package decides its new content.`
-                              : selector.capability === "desktop.submit"
-                                ? `Submit a desktop notification to target ${selector.targetId}.`
-                                : selector.capability === "presentation.publish"
-                                  ? `Publish presentation ${selector.targetId}.`
-                                  : `${selector.capability === "state.read" ? "Read" : "Write"} plugin state in namespace ${selector.namespace} (key ${selector.targetId}).`
+                        : selector.capability === "command.prepare"
+                          ? "Start a program in this folder, in your command sandbox and under your command rules."
+                          : selector.capability === "url.open"
+                            ? `Open an address on ${selector.targetId} in your browser.`
+                            : selector.capability === "session.handoff"
+                              ? "Leave this session for a new one that starts from a note the package wrote."
+                              : selector.capability === "workspace.write"
+                                ? `Write the workspace file ${selector.targetId}; the package decides its new content.`
+                                : selector.capability === "desktop.submit"
+                                  ? `Submit a desktop notification to target ${selector.targetId}.`
+                                  : selector.capability === "presentation.publish"
+                                    ? `Publish presentation ${selector.targetId}.`
+                                    : `${selector.capability === "state.read" ? "Read" : "Write"} plugin state in namespace ${selector.namespace} (key ${selector.targetId}).`
                       : "Files may disclose workspace data or modify files; existing resource and revision guards still apply.",
           };
           displayed.offers.push(offer);
