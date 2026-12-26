@@ -1,16 +1,25 @@
+import { plural } from "../../../../../packages/plugin-sdk/src/text.ts";
 import type { ClientState } from "../../state/client-store.ts";
 
 /**
  * The conversation as plain text for the normal screen after the app has closed: your messages
  * after `> `, replies as written (thinking left out), each tool call as one `* name` line, and a
- * blank line between turns. Only ASCII markers, so it reads in any terminal. Empty when the
- * session has no messages.
+ * blank line between turns. Only ASCII markers, so it reads in any terminal. Only the last `limit`
+ * of your messages and what followed them are kept, under a line that says how to get the rest.
+ * Empty when the session has no messages.
  */
-export function transcriptText(state: ClientState): string {
+export function transcriptText(state: ClientState, limit: number): string {
   const session = state.entities.sessions[state.activeSessionId ?? ""];
   if (session === undefined) return "";
+  const asked = session.messageIds.filter((id) => state.entities.messages[id]?.role === "user");
+  const cut = asked.length - limit;
+  const first = cut > 0 ? session.messageIds.indexOf(asked[cut] ?? "") : 0;
   const turns: string[] = [];
-  for (const id of session.messageIds) {
+  if (cut > 0)
+    turns.push(
+      `(${plural(cut, "earlier turn")} not shown; sypi --continue=${session.id} opens the whole conversation)`,
+    );
+  for (const id of session.messageIds.slice(first)) {
     const message = state.entities.messages[id];
     if (message === undefined || message.role === "system") continue;
     const lines: string[] = [];
