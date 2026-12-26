@@ -262,6 +262,12 @@ function checkModes(manifest: Manifest): void {
 }
 
 function checkDeclarations(manifest: Manifest, declarations: readonly Declared[]): void {
+  // The runtime refuses a package whose tool differs from its manifest, consent included.
+  for (const tool of declarations.filter(({ kind }) => kind === "tool"))
+    expect(
+      manifest.tools.find(({ contributionId }) => contributionId === tool.contributionId),
+      `${tool.contributionId} differs between the manifest and the declarations`,
+    ).toEqual(tool);
   for (const descriptor of declarations)
     expect(
       isContributionDescriptor(descriptor, portableContributionMode),
