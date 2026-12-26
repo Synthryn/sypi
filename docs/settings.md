@@ -160,7 +160,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 ### Model: Subscription limits
 
 - `subscription.resumeJitterSeconds` (integer, default `15`; 0 to 600): Largest random delay after the provider's reset time before the runtime resumes by itself.
-- `subscription.unstatedBackoffSeconds` (object, default `[30,120,600]`): Seconds to pause after each consecutive rate limit whose reply states no reset time or Retry-After; the last step repeats until a request succeeds. An empty list never pauses on such a reply.
+- `subscription.unstatedBackoffSeconds` (object, default `[30,120,600]`): Seconds to pause a subscription account after each consecutive rate limit whose reply states no reset time or Retry-After; the last step repeats until a request succeeds. An empty list never pauses on such a reply.
 - `usage.refreshInterval` (enum, default `"5m"`; one of `"30s"`, `"1m"`, `"5m"`, `"off"`): How often the runtime re-reads each signed-in account's usage and limits from the provider, so a limit is known before a request meets it. Off relies on the limits that replies carry.
 - `subscription.autoWait` (boolean, default `true`): Pause requests until a subscription usage window or rate limit resets, then resume by itself. Off, the request fails with the provider's rejection instead; you can still retry by hand. Read when the runtime starts.
 

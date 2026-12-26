@@ -364,9 +364,10 @@ client mirrors the wait:
 - `/resume-waiting` resumes now and `/stop-waiting` cancels the waiting requests.
 
 `subscription.countdownFormat` is `compact` (`1h 05m`), `clock` (`01:05:00`) or `long`
-(`1 hour 5 minutes`). When a rate limit states neither a reset time nor a Retry-After, the runtime
+(`1 hour 5 minutes`). When a subscription's rate limit states neither a reset time nor a Retry-After, the runtime
 pauses for each step of `subscription.unstatedBackoffSeconds` (default `[30, 120, 600]`, the last
-step repeating until a request succeeds; an empty list never pauses on such a reply). A
+step repeating until a request succeeds; an empty list never pauses on such a reply). On an API key such a
+limit pauses nothing: only the request that met it is sent again, under the retry settings below. A
 notification fires on pause and resume (`notifications.onSubscription`).
 
 `usage.refreshInterval` (`30s`, `1m`, `5m` default, or `off`) makes the runtime re-read each signed-in

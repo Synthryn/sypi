@@ -67,8 +67,8 @@ export function nextPause(
 /** `template` with `{window}`, `{provider}`, `{account}`, `{plan}` and `{countdown}` filled in. */
 function fillPause(template: string, summary: PauseSummary, config: SubscriptionConfig): string {
   const values: Record<string, string> = {
-    // A rate limit that names no usage window is just that.
-    window: summary.view.window === "unknown" ? "rate" : summary.view.window,
+    // A rate limit that names no usage window ("retry": it only states a wait) is just that.
+    window: ["unknown", "retry"].includes(summary.view.window) ? "rate" : summary.view.window,
     account: summary.view.accountId,
     provider: summary.view.provider,
     plan: summary.view.plan ?? "",

@@ -62,7 +62,7 @@ const subscriptionUnstatedBackoff = objectSetting<readonly number[]>({
   id: "subscription.unstatedBackoffSeconds",
   default: [30, 120, 600],
   description:
-    "Seconds to pause after each consecutive rate limit whose reply states no reset time or Retry-After; the last step repeats until a request succeeds. An empty list never pauses on such a reply.",
+    "Seconds to pause a subscription account after each consecutive rate limit whose reply states no reset time or Retry-After; the last step repeats until a request succeeds. An empty list never pauses on such a reply.",
   ui: { tab: "Runtime", group: "Subscription", label: "Backoff without a stated reset (seconds)" },
   parse: (value) =>
     Array.isArray(value) &&

@@ -4,6 +4,9 @@ import type {
   SubscriptionPauseView,
 } from "../../../protocol/src/subscription-pause.ts";
 
+import { limitsFromHeaders } from "../providers/_shared/header-limits.ts";
+import { OWN_LIMIT_HEADER } from "../providers/_shared/transient-retry.ts";
+
 export interface PauseClock {
   now(): number;
   setTimeout(run: () => void, milliseconds: number): unknown;
@@ -33,6 +36,32 @@ export class SubscriptionPauseCancelled extends Error {
   constructor() {
     super("The paused subscription was cancelled; the request was not sent");
   }
+}
+
+/**
+ * The limits one reply states. A subscription's 429 without a stated wait takes the account's next
+ * backoff step; an API key's holds only the request that met it, so the reply is marked instead.
+ */
+export function limitsOfReply(
+  pause: SubscriptionPause,
+  account: { readonly provider: string; readonly accountId: string },
+  reply: Response,
+  billing: NonNullable<ProviderLimits["billing"]>,
+): ProviderLimits | undefined {
+  const { provider, accountId } = account;
+  return limitsFromHeaders({
+    provider,
+    accountId,
+    headers: reply.headers,
+    status: reply.status,
+    now: Date.now(),
+    billing,
+    unstatedWaitMs: () => {
+      if (billing === "subscription") return pause.unstatedWaitMs(provider, accountId);
+      reply.headers.set(OWN_LIMIT_HEADER, "1");
+      return undefined;
+    },
+  });
 }
 
 interface Waiter {
