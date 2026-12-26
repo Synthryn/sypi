@@ -27,7 +27,7 @@ export type ControlResult =
       readonly continuation?: "armed" | "denied" | "refused";
       readonly shellId?: string;
     }
-  | { readonly ok: false; readonly reason: string };
+  | { readonly ok: false; readonly reason: string; readonly fix?: string };
 
 /** The session the runtime serves after a switch, or why it did not switch. */
 export type SessionSwitch =

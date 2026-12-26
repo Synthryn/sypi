@@ -79,7 +79,7 @@ export function Composer(props: ComposerProps): ReactElement {
   const [width, setWidth] = useState(0);
   const [picked, setPicked] = useState(0);
   const [dismissedFor, setDismissedFor] = useState<string | undefined>(undefined);
-  const [notice, setNotice] = useToastedNotice(app.toasts.durationMs);
+  const [notice, setNotice, noticeFix] = useToastedNotice(app.toasts.durationMs, actions);
   const cursor = useRef(0);
   const [vimPending, setVimPending] = useState("");
   const vimRegister = useRef<VimRegister>({ text: "", linewise: false });
@@ -325,6 +325,7 @@ export function Composer(props: ComposerProps): ReactElement {
       }
       pastes={pasteMenu.chips}
       notice={notice}
+      noticeFix={noticeFix}
       vimPending={app.keyPresets.pendingHint ? vimPending : undefined}
       completion={open || pasteMenu.open ? undefined : ghost.word}
       running={running}

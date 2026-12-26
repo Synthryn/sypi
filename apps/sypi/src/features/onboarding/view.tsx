@@ -14,6 +14,7 @@ import {
   py,
   useBarRule,
   useMoreBelow,
+  Button,
 } from "../../ui/index.ts";
 import { revealIn } from "../extensions/reveal.ts";
 import { wrapRows } from "../page-shell.tsx";
@@ -53,7 +54,10 @@ export function OnboardingView({
   const { config, theme } = useEnvironment();
   const ascii = config.appearance.ascii;
   const text = config.onboarding.text;
-  const { step, steps, notice, flow, firstRun, busy } = useStore(page.state, (s) => s);
+  const { step, steps, skipped, connected, notice, flow, firstRun, busy } = useStore(
+    page.state,
+    (s) => s,
+  );
   const intro = useIntro();
   const id = steps[step] ?? "";
   const last = step === steps.length - 1;
@@ -114,6 +118,7 @@ export function OnboardingView({
           Enter: () => void page.next(),
           ArrowLeft: () => page.back(),
           s: () => (last ? undefined : page.skipStep()),
+          t: () => (id === "done" ? page.tour() : undefined),
           a: () => (action === undefined ? undefined : void page.act(action)),
           m: () => (id === "provider" ? page.toggleCatalogs() : undefined),
           c: () => (id === "grants" ? void page.confirmStarter() : undefined),
@@ -216,7 +221,12 @@ export function OnboardingView({
           />
           <div className="flex flex-row flex-1 min-h-0">
             {rail && (
-              <StepRail steps={steps} current={step} onSelect={(index) => page.goTo(index)} />
+              <StepRail
+                steps={steps}
+                current={step}
+                skipped={skipped}
+                onSelect={(index) => page.goTo(index)}
+              />
             )}
             <div className="flex flex-col flex-1 min-w-0 min-h-0">
               <Reveal.Provider value={(target) => revealIn(body.current, target)}>
@@ -234,10 +244,22 @@ export function OnboardingView({
                         <WelcomeSlot p={intro.p} screenRows={screenRows} />
                       ) : (
                         <StepHead
-                          id={id}
+                          id={id === "done" && connected === false ? "doneNoProvider" : id}
                           airy={!tight}
                           badge={importing ? flow.picked.length : 0}
                         />
+                      )}
+                      {id === "done" && (
+                        <div className="flex flex-row shrink-0">
+                          <Button
+                            size="compact"
+                            variant="secondary"
+                            iconOnly={false}
+                            label={text["tourButton"] ?? "Take the tour"}
+                            testId="onboarding-tour"
+                            onPress={() => page.tour()}
+                          />
+                        </div>
                       )}
                       {action !== undefined && (
                         <ProviderList
