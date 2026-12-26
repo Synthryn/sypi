@@ -17,9 +17,9 @@ it("plan, teardown plan and apply ask on every call; only the tools that start n
     "tf.apply": { everyCall: true },
     "tf.plan": { everyCall: true },
     "tf.plan.destroy": { everyCall: true },
-    "tf.validate": {},
-    "tf.state.show": {},
-    "tf.workspace.select": {},
+    "tf.validate": { everyCall: true },
+    "tf.state.show": { everyCall: true },
+    "tf.workspace.select": { everyCall: true },
   };
   expect(manifest.tools.length).toBeGreaterThan(0);
   for (const tool of manifest.tools)

@@ -42,14 +42,27 @@ interface Declared {
 }
 
 /**
- * Tools that run commands, write, or change what a later run sends: each call is asked on its own,
- * because a saved grant covers a tool with any arguments.
+ * Tools that run programs, write files, send data out or change what a later run does: each call is
+ * asked on its own, because a saved grant covers a tool with any arguments.
  */
 const EVERY_CALL: Readonly<Record<string, readonly string[]>> = {
-  "ssh-hosts": ["ssh.exec", "ssh.upload", "ssh.download", "address-write"],
-  "task-runner": ["tasks.run", "tasks.service"],
-  "test-runner": ["tests.run"],
-  terraform: ["tf.plan", "tf.plan.destroy", "tf.apply"],
+  "api-mock": ["mock.start"],
+  "auto-format": ["format.run"],
+  browser: [
+    "browser.click",
+    "browser.type",
+    "browser.select",
+    "browser.drag",
+    "browser.dialog",
+    "browser.har",
+  ],
+  checkpoints: ["new-context"],
+  cloud: ["cloud.query"],
+  "code-tour": ["code_tour_write"],
+  "db-migrations": ["migrations.apply", "migrations.status"],
+  debugger: ["debug.breakpoints"],
+  "dep-updates": ["deps.outdated", "deps.upgrade"],
+  "docs-gen": ["docs_gen_apply"],
   github: [
     "github.issue.create",
     "github.issue.comment",
@@ -60,42 +73,117 @@ const EVERY_CALL: Readonly<Record<string, readonly string[]>> = {
     "github.pr.checkout",
     "github.pr.review",
   ],
-  "db-migrations": ["migrations.apply"],
-  "dep-updates": ["deps.upgrade"],
-  "http-client": ["http.request", "http.run", "http.saved.save", "http.env.set", "http.import"],
+  "http-client": [
+    "http.request",
+    "http.run",
+    "http.saved.save",
+    "http.saved.delete",
+    "http.env.set",
+    "http.import",
+  ],
   kubernetes: ["k8s.rollout", "k8s.scale", "k8s.delete_pod", "k8s.apply"],
+  loop: ["ratchet"],
+  memory: ["memory.write", "memory.edit", "memory.delete"],
+  "ssh-hosts": ["ssh.exec", "ssh.upload", "ssh.download", "address-write"],
+  subagents: ["delegate-apply"],
+  "task-runner": ["tasks.run", "tasks.service"],
+  terraform: [
+    "tf.plan",
+    "tf.plan.destroy",
+    "tf.apply",
+    "tf.validate",
+    "tf.state.show",
+    "tf.workspace.select",
+  ],
+  "test-runner": ["tests.run"],
 };
+
+const OWN_SESSION = "changes only this session's own notes or progress";
+const READS_SESSION = "reads what this session's own earlier calls produced";
+const DRIVES_APPROVED_DEBUGGEE = "only drives a program whose launch or attach was asked";
+const OWN_CHILDREN =
+  "reaches only this session's subagents, on the role and grants they started with";
+const USER_CONFIRMS = "only proposes; nothing changes until the user confirms it in the panel";
 
 /**
- * In the packages above, every other tool is `readOnly` or listed here with the reason one grant
- * may cover later calls. No plugin tool declares a held-write view yet, so none is excused that way.
+ * Every other tool is `readOnly` or listed here with the reason one grant may cover later calls with
+ * any arguments. No plugin tool declares a held-write view yet, so none is excused that way.
  */
 const GRANTABLE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  "task-runner": { "tasks.stop": "only stops a task this session started" },
-  terraform: {
-    "tf.validate": "starts the providers `terraform init` installed; git-tracked ones are refused",
-    "tf.state.show":
-      "starts the providers `terraform init` installed; git-tracked ones are refused",
-    "tf.workspace.select": "changes only the selected workspace; apply asks and names it",
+  "api-mock": { "mock.stop": "only stops the mock server this plugin started" },
+  browser: {
+    "browser.open": "the host asks for each destination host before anything is loaded from it",
+    "browser.tabs":
+      "lists and switches tabs; attaching to the user's tab asks per destination, closing only detaches it",
+    "browser.close": "only stops the browser this plugin started",
+    "browser.snapshot": READS_SESSION,
+    "browser.frames": READS_SESSION,
+    "browser.console": READS_SESSION,
   },
-  "db-migrations": {
-    "migrations.status": "runs the project's own migration tool to read, and applies nothing",
+  checkpoints: {
+    "context-checkpoint": OWN_SESSION,
+    "context-rewind": "shortens this session's context to a report; files are not touched",
   },
-  "http-client": { "http.saved.delete": "removes a saved request; nothing is sent" },
+  "code-intelligence": {
+    "code.servers": "lists or restarts the language servers the settings already select",
+  },
+  "custom-tools": {
+    "custom.run":
+      "runs nothing itself: the argv goes through the command tool, which asks about that exact command",
+  },
+  debugger: {
+    "debug.continue": DRIVES_APPROVED_DEBUGGEE,
+    "debug.step": DRIVES_APPROVED_DEBUGGEE,
+    "debug.pause": DRIVES_APPROVED_DEBUGGEE,
+    "debug.threads": DRIVES_APPROVED_DEBUGGEE,
+    "debug.output": READS_SESSION,
+    "debug.stop": "only ends the debugging session this plugin started",
+  },
+  "eval-kernel": {
+    "eval.result": READS_SESSION,
+    "eval.reset": "only stops this session's own kernels and drops their variables",
+  },
+  goal: { "goal-checkpoint": OWN_SESSION, "goal-complete": OWN_SESSION },
+  jira: { jira_link: "links an issue to this session; nothing is changed in Jira or in git" },
+  linear: { "linear.link": "links an issue to this session; nothing is changed in Linear" },
+  memory: {
+    "memory.pin": "only changes how a stored memory ranks",
+    "memory.reflect": "sends stored memories to the configured model; nothing is saved",
+  },
+  "skills-registry": {
+    "skill.create": USER_CONFIRMS,
+    "skill.update": USER_CONFIRMS,
+    "skill.delete": USER_CONFIRMS,
+  },
+  subagents: {
+    "delegate-tool":
+      "starts only the roles the user pre-approved, whose own tool calls ask; an outside agent needs the user's acpCommand setting",
+    "agent-message": OWN_CHILDREN,
+    "agent-revive": OWN_CHILDREN,
+    "agent-collect": OWN_CHILDREN,
+  },
+  "task-runner": {
+    "tasks.stop": "only stops a task or service tasks.run or tasks.service started",
+  },
+  voice: { "voice.speak": "plays text on this computer's speakers" },
+  "web-preview": {
+    "preview.screenshot":
+      "loads a path of the dev server the user started and shows it to the user",
+  },
 };
 
-/** A listed tool must keep `everyCall`; a new tool that is not read-only must pick a side. */
+/** A listed tool must keep `everyCall`; every other tool that is not read-only must give a reason. */
 export function checkConsent(manifest: Pick<Manifest, "identity" | "tools">): void {
-  const required = EVERY_CALL[manifest.identity.id];
-  if (required === undefined) return;
-  const tools = new Map(manifest.tools.map((tool) => [tool.contributionId, tool.consent]));
-  for (const id of required)
+  const { id: owner } = manifest.identity;
+  const tools = new Map((manifest.tools ?? []).map((tool) => [tool.contributionId, tool.consent]));
+  for (const id of EVERY_CALL[owner] ?? [])
     expect(tools.get(id)?.everyCall, `${id} must ask on every call`).toBe(true);
+  const reasons = GRANTABLE[owner] ?? {};
+  for (const id of Object.keys(reasons))
+    expect(tools.has(id), `${id} has a consent reason but is not a ${owner} tool`).toBe(true);
   for (const [id, consent] of tools)
     expect(
-      consent?.readOnly === true ||
-        consent?.everyCall === true ||
-        Object.hasOwn(GRANTABLE[manifest.identity.id] ?? {}, id),
+      consent?.readOnly === true || consent?.everyCall === true || Object.hasOwn(reasons, id),
       `${id} is not readOnly: set everyCall, or list why one grant may cover later calls`,
     ).toBe(true);
 }

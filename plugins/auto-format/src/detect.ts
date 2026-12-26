@@ -2,6 +2,7 @@ import { accessSync, constants, existsSync, readFileSync, statSync } from "node:
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { globMatcher, type Settings } from "./config.ts";
+import { PRETTIER_RC, projectCodeRisk } from "./trust.ts";
 
 /** Plugin processes get no inherited environment, so PATH is usually absent. */
 export const DEFAULT_PATH = [
@@ -88,13 +89,6 @@ function nearest(file: string, root: string, match: (dir: string) => boolean): s
 
 const has = (dir: string, names: readonly string[]) =>
   names.some((name) => existsSync(join(dir, name)));
-const PRETTIER_RC = [
-  ".prettierrc",
-  ...["json", "json5", "yaml", "yml", "toml", "js", "cjs", "mjs", "ts", "cts", "mts"].map(
-    (ext) => `.prettierrc.${ext}`,
-  ),
-  ...["js", "cjs", "mjs", "ts", "cts", "mts"].map((ext) => `prettier.config.${ext}`),
-];
 function packageNamesPrettier(dir: string): boolean {
   try {
     const manifest: unknown = JSON.parse(text(join(dir, "package.json")) || "{}");
@@ -112,26 +106,6 @@ const C_FAMILY = /\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx|m|mm|cu)$/u;
 interface Candidate {
   readonly tool: string;
   readonly args: (file: string) => readonly string[];
-}
-
-/**
- * Whether the configuration a detected formatter would read can make it run code from the project:
- * a Prettier script, plugin or shared config, or a Rust toolchain given as a folder.
- */
-function runsProjectCode(tool: string, file: string, root: string): boolean {
-  if (tool === "rustfmt")
-    return ancestors(file, root).some((dir) =>
-      /^\s*path\s*=/mu.test(
-        text(join(dir, "rust-toolchain.toml")) + text(join(dir, "rust-toolchain")),
-      ),
-    );
-  if (tool !== "prettier") return false;
-  const dir = nearest(file, root, usesPrettier) ?? root;
-  if (PRETTIER_RC.some((name) => /\.[cm]?[jt]s$/u.test(name) && has(dir, [name]))) return true;
-  if (PRETTIER_RC.some((name) => /plugins/u.test(text(join(dir, name))))) return true;
-  if (!packageNamesPrettier(dir)) return false;
-  const { prettier } = JSON.parse(text(join(dir, "package.json"))) as { prettier: unknown };
-  return typeof prettier !== "object" || /plugins/u.test(JSON.stringify(prettier));
 }
 
 /** The formatter the project's own configuration names for this file, if any. */
@@ -222,10 +196,11 @@ export function choose(file: string, root: string, config: Settings, search: str
   if (found === undefined)
     return { kind: "skip", why: "no formatter configured for this file type" };
   // `preferLocal` is the person saying this project's code may run; without it, only plain settings.
-  if (!config.preferLocal && runsProjectCode(found.tool, file, root))
+  const risk = config.preferLocal ? undefined : projectCodeRisk(found.tool, ancestors(file, root));
+  if (risk !== undefined)
     return {
       kind: "skip",
-      why: `${found.tool}'s configuration here can run code from the project; add a mapping or set preferLocal if you trust it`,
+      why: `${found.tool} not started, since its configuration can run code from the project (${risk}); add a mapping or set preferLocal if you trust it`,
     };
   const exe = findExecutable(found.tool, file, root, config.preferLocal, search);
   return exe === undefined

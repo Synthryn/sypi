@@ -19,7 +19,7 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Request hooks             | Note each `edit`/`write` before it happens; on the next model request, once the change is on disk, format the files that really changed and add one instruction with the formatter's diff. |
 | `/format [paths]`         | Format now: the named files, else the files the agent changed in this session, else the files git reports as changed. Shows a panel: summary, one line per file, the diff, earlier runs.   |
-| `format.run` (model tool) | The same, asked by the model. The result is a card: a table of files and the formatter's diff. `paths` is optional (workspace files only).                                                 |
+| `format.run` (model tool) | The same, asked by the model. The result is a card: a table of files and the formatter's diff. `paths` is optional (workspace files only). Asks on every call: it rewrites files.          |
 
 The hooks change nothing about a request unless a formatter actually changed or failed on a file the agent
 just wrote. A change that was refused or failed leaves the file as it was and is not formatted.
@@ -43,9 +43,17 @@ just wrote. A change that was refused or failed leaves the file as it was and is
 | C, C++, Objective-C                                   | `.clang-format`                                                          | `clang-format -i <file>`                     |
 
 A tool is looked up on `PATH`, then in the usual install folders (`/opt/homebrew/bin`, `/usr/local/go/bin`,
-`~/.cargo/bin`); the project's own `node_modules/.bin` is used only with `preferLocal: true`. Without it a Prettier
-configuration that runs code (a `.js` or `.ts` file, a shared config name, `plugins`) or a `rust-toolchain` naming a
-folder is skipped too. A file with no mapping and no
+`~/.cargo/bin`); the project's own `node_modules/.bin` is used only with `preferLocal: true`. Without it a detected formatter is
+not started when its configuration could load code from the project, and the run says why:
+
+- Prettier: only `.prettierrc`, `.prettierrc.json` or `.prettierrc.json5` holding a JSON object of ordinary style
+  options. Script, YAML and TOML configurations, a shared config name, `plugins`, `overrides`, any other key, a
+  `prettier` key in package.json and a `package.yaml` are refused.
+- oxfmt: only `.oxfmtrc.json(c)` without `overrides`, `sortTailwindcss`, `svelte`, `astro` or unknown keys, and no
+  `oxfmt.config.*` script.
+- rustfmt: no `rust-toolchain` file that may name a folder.
+
+Every folder from the file to the workspace root is checked. A mapping is your own command and is not checked. A file with no mapping and no
 configuration, or a configured tool that is not installed, is skipped and the run says why. Nothing is downloaded.
 
 ## Consent

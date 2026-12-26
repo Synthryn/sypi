@@ -33,7 +33,7 @@ Reads (`k8s.contexts`, `k8s.namespaces`, `k8s.get`, `k8s.describe`, `k8s.logs`, 
 
 ## Protected contexts
 
-A context whose name matches `protectedContexts` (a case-insensitive regular expression, default `prod`, `prd`, `production` or `live` as a word) is protected. A mutation there is refused **before kubectl is asked to change anything** unless you confirm it in a separate question that names the target; no argument of the call can skip it, and a session that cannot show the question refuses the change. The check uses the context the call will actually run in: every kubectl call gets `--context=<that context>`, so switching kubectl's current context elsewhere cannot redirect a call that was checked.
+A context whose name matches `protectedContexts` (a case-insensitive regular expression, default `prod` anywhere in the name, or `prd` or `live` as a word) is protected. A mutation there is refused **before kubectl is asked to change anything** unless you confirm it in a separate question that names the target; no argument of the call can skip it, and a session that cannot show the question refuses the change. The check uses the context the call will actually run in: every kubectl call gets `--context=<that context>`, so switching kubectl's current context elsewhere cannot redirect a call that was checked.
 
 `protectedMutations` sets the policy: `call` (default, the rule above), `never` (always refused, without asking) or `allow` (no guard).
 
@@ -55,25 +55,25 @@ Set under Settings > Plugins tab > Package settings > Kubernetes settings; every
 }
 ```
 
-| Setting              | Meaning                                                               | Default         |
-| -------------------- | --------------------------------------------------------------------- | --------------- |
-| `kubectl`            | The kubectl program (found on PATH and the usual install folders)     | `kubectl`       |
-| `kubeconfig`         | A kubeconfig file (`KUBECONFIG`); empty is kubectl's own lookup       | empty           |
-| `context`            | Pin every call to this context                                        | empty           |
-| `namespace`          | Pin every namespaced call to this namespace                           | empty           |
-| `protectedContexts`  | Regular expression naming the protected contexts; empty protects none | `prod`          |
-| `protectedMutations` | `call`, `never` or `allow`                                            | `call`          |
-| `timeoutSeconds`     | Seconds a kubectl call may run (1-600)                                | 30              |
-| `rolloutSeconds`     | Seconds `rollout status` waits (1-600)                                | 60              |
-| `maxReplicas`        | The most replicas `k8s.scale` sets (1-1000)                           | 50              |
-| `rows`               | Rows in a table result (1-200)                                        | 50              |
-| `cellChars`          | Characters of a cell kept (10-300)                                    | 120             |
-| `outputChars`        | Characters of describe, logs and diff text kept (500-16000)           | 8000            |
-| `logLines`           | Log lines read when the call gives no `tail` (1-2000)                 | 100             |
-| `panelRows`          | Rows of the panel's table (1-60)                                      | 12              |
-| `statusSegment`      | Show the status line segment                                          | true            |
-| `statusFormat`       | Its text; `{context}` and `{namespace}` are replaced                  | `k8s {context}` |
-| `statusTone`         | Draw it in the danger tone on a protected context                     | true            |
+| Setting              | Meaning                                                               | Default                                   |
+| -------------------- | --------------------------------------------------------------------- | ----------------------------------------- |
+| `kubectl`            | The kubectl program (found on PATH and the usual install folders)     | `kubectl`                                 |
+| `kubeconfig`         | A kubeconfig file (`KUBECONFIG`); empty is kubectl's own lookup       | empty                                     |
+| `context`            | Pin every call to this context                                        | empty                                     |
+| `namespace`          | Pin every namespaced call to this namespace                           | empty                                     |
+| `protectedContexts`  | Regular expression naming the protected contexts; empty protects none | `prod\|(^\|[^a-z])(prd\|live)([^a-z]\|$)` |
+| `protectedMutations` | `call`, `never` or `allow`                                            | `call`                                    |
+| `timeoutSeconds`     | Seconds a kubectl call may run (1-600)                                | 30                                        |
+| `rolloutSeconds`     | Seconds `rollout status` waits (1-600)                                | 60                                        |
+| `maxReplicas`        | The most replicas `k8s.scale` sets (1-1000)                           | 50                                        |
+| `rows`               | Rows in a table result (1-200)                                        | 50                                        |
+| `cellChars`          | Characters of a cell kept (10-300)                                    | 120                                       |
+| `outputChars`        | Characters of describe, logs and diff text kept (500-16000)           | 8000                                      |
+| `logLines`           | Log lines read when the call gives no `tail` (1-2000)                 | 100                                       |
+| `panelRows`          | Rows of the panel's table (1-60)                                      | 12                                        |
+| `statusSegment`      | Show the status line segment                                          | true                                      |
+| `statusFormat`       | Its text; `{context}` and `{namespace}` are replaced                  | `k8s {context}`                           |
+| `statusTone`         | Draw it in the danger tone on a protected context                     | true                                      |
 
 ## Limits
 

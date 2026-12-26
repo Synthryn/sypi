@@ -57,14 +57,14 @@ The database address is read from the workspace's env files (`envFiles`, default
 variable `urlVariable` (default `DATABASE_URL`); it is passed to the tool, and the commands get no other inherited
 environment. When `guard` is `refuse` (default), **apply and rollback ask you first** if the address looks like
 production, naming the host; declining, or a session that cannot show the question, refuses the run. It looks like
-production when it matches one of `productionPatterns` (`prod`, `prd`, `production` or `live` as a word) or, with
+production when it matches one of `productionPatterns` (by default `prod`, `prd` or `live` anywhere) or, with
 `remoteIsProduction`, when its host is not this machine (`localhost`, loopback, `*.local`, `host.docker.internal`, a bare
 service name such as `db`). Creating a migration is not guarded. No address found means no guard; the status note says
 so. The address and its password are never shown: tool output and notes have them replaced by `[redacted]`.
 
 ## Consent
 
-`migrations.status` and the panel only read (the status command may connect to the database). `migrations.apply` changes
+`migrations.status` asks on every call, because the status command runs the project's own code and connects to the database; the panel runs the same command for you. `migrations.apply` changes
 the database or the project, so the host asks for each call until you grant it for the session; `/migrate apply` reaches
 it the same way. Only one migration command runs at a time.
 
@@ -81,20 +81,20 @@ it the same way. Only one migration command runs at a time.
 
 Settings > Plugins tab > Package settings > Database migrations settings; every field is optional.
 
-| Setting                                        | Default                                               | Meaning                                                                  |
-| ---------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------ |
-| `enabled`                                      | `true`                                                | Turn the tools and panel off without removing the plugin.                |
-| `tool`                                         | `auto`                                                | One of the tools above to use instead of the first detected.             |
-| `directory`                                    | empty                                                 | The migrations folder (workspace-relative); empty uses the tool's own.   |
-| `path`                                         | `[]`                                                  | Absolute folders searched for programs first.                            |
-| `guard`                                        | `refuse`                                              | `refuse` or `off`.                                                       |
-| `urlVariable` / `envFiles`                     | `DATABASE_URL` / `.env.local`, `.env`                 | The variable and the files it is read from.                              |
-| `productionPatterns`                           | `(^\|[^a-z])(prod\|prd\|production\|live)([^a-z]\|$)` | Regular expressions on the address that make it production.              |
-| `remoteIsProduction`                           | `true`                                                | A host other than this machine counts as production.                     |
-| `timeoutSeconds` / `cacheSeconds`              | 60 / 30                                               | Status command time limit; how long a scan is reused.                    |
-| `waitSeconds` / `runTimeoutSeconds`            | 60 / 600                                              | How long a call waits for a run; how long a run may take.                |
-| `outputBytes`                                  | 12000                                                 | Output kept per stream.                                                  |
-| `hostJobs`                                     | `true`                                                | List runs in the host's Jobs tray.                                       |
-| `rowsShown` / `toolRows` / `previewBytes`      | 10 / 100 / 6000                                       | Migrations per panel page; rows `migrations.status` returns; text shown. |
-| `applyLabel` / `rollbackLabel` / `createLabel` | Apply pending / Roll back one / Create migration      | Button labels.                                                           |
-| `appliedTone` / `pendingTone` / `failedTone`   | success / warning / danger                            | Chip tones (`neutral`, `info`, `success`, `warning`, `danger`).          |
+| Setting                                        | Default                                          | Meaning                                                                  |
+| ---------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------ |
+| `enabled`                                      | `true`                                           | Turn the tools and panel off without removing the plugin.                |
+| `tool`                                         | `auto`                                           | One of the tools above to use instead of the first detected.             |
+| `directory`                                    | empty                                            | The migrations folder (workspace-relative); empty uses the tool's own.   |
+| `path`                                         | `[]`                                             | Absolute folders searched for programs first.                            |
+| `guard`                                        | `refuse`                                         | `refuse` or `off`.                                                       |
+| `urlVariable` / `envFiles`                     | `DATABASE_URL` / `.env.local`, `.env`            | The variable and the files it is read from.                              |
+| `productionPatterns`                           | `prod(uction)?`, `prd`, `live`                   | Regular expressions on the address that make it production.              |
+| `remoteIsProduction`                           | `true`                                           | A host other than this machine counts as production.                     |
+| `timeoutSeconds` / `cacheSeconds`              | 60 / 30                                          | Status command time limit; how long a scan is reused.                    |
+| `waitSeconds` / `runTimeoutSeconds`            | 60 / 600                                         | How long a call waits for a run; how long a run may take.                |
+| `outputBytes`                                  | 12000                                            | Output kept per stream.                                                  |
+| `hostJobs`                                     | `true`                                           | List runs in the host's Jobs tray.                                       |
+| `rowsShown` / `toolRows` / `previewBytes`      | 10 / 100 / 6000                                  | Migrations per panel page; rows `migrations.status` returns; text shown. |
+| `applyLabel` / `rollbackLabel` / `createLabel` | Apply pending / Roll back one / Create migration | Button labels.                                                           |
+| `appliedTone` / `pendingTone` / `failedTone`   | success / warning / danger                       | Chip tones (`neutral`, `info`, `success`, `warning`, `danger`).          |

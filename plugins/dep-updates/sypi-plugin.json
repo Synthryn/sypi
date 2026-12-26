@@ -141,7 +141,7 @@
       "consent": {
         "family": "plugin",
         "capability": "tool.invoke",
-        "readOnly": true
+        "everyCall": true
       }
     },
     {
