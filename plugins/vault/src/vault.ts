@@ -320,7 +320,8 @@ export class Vault {
     if (existed && !statSync(absolute).isFile()) throw new VaultError(`${path} is a folder.`);
     mkdirSync(dirname(absolute), { recursive: true });
     const temporary = join(dirname(absolute), `.${basename(absolute)}.${process.pid}.tmp`);
-    writeFileSync(temporary, content);
+    // Exclusive: a symlink or file already at this path is never written through.
+    writeFileSync(temporary, content, { flag: "wx" });
     renameSync(temporary, absolute);
     return `${existed ? "Replaced" : "Created"} ${this.name}/${path} (${Buffer.byteLength(content)} bytes)`;
   }
