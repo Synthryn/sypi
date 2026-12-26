@@ -13,6 +13,7 @@ import {
   where,
   type Ctx,
   type Target,
+  assertProvidersUntracked,
 } from "./target.ts";
 
 export type Tool = (input: PluginHostJson, ctx: Ctx) => Promise<Result>;
@@ -54,6 +55,7 @@ const planner =
   async (input, ctx) => {
     const args = argumentsOf(input, ["dir", "workspace", "refresh"]);
     const target = targetOf(ctx, args);
+    await assertProvidersUntracked(target.cwd);
     const { config } = ctx;
     const scratch = ctx.plans.scratch();
     const argv = [
@@ -232,6 +234,7 @@ function parseValidate(stdout: string): ValidateReport {
 
 export const validate: Tool = async (input, ctx) => {
   const target = targetOf(ctx, argumentsOf(input, ["dir"]));
+  await assertProvidersUntracked(target.cwd);
   const argv = ["validate", "-json", "-no-color"];
   const command = display([target.program.file, ...argv]);
   const outcome = await run(ctx, target, argv, ctx.config.readTimeoutSeconds);
@@ -355,6 +358,7 @@ export const stateShow: Tool = async (input, ctx) => {
   const target = targetOf(ctx, args);
   const what = address(args, "address");
   if (what === undefined) throw new Refusal("address is required");
+  await assertProvidersUntracked(target.cwd);
   const argv = ["state", "show", "-no-color", what];
   const command = display([target.program.file, ...argv]);
   const outcome = await run(ctx, target, argv, ctx.config.readTimeoutSeconds);

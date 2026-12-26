@@ -46,7 +46,7 @@ export async function confirm(session: Session, ctx: Ctx): Promise<void> {
   }
   session.pending = undefined;
   // The person confirmed this very plan; a protectedApply of "never" still refuses it.
-  const result = await apply({ digest: pending.digest, allowProtected: true }, ctx);
+  const result = await apply({ digest: pending.digest }, { ...ctx, confirm: async () => true });
   session.notice = result.summary;
   if (result.status === "ok") {
     Object.assign(session, { planned: undefined, selected: undefined });

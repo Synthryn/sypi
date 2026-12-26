@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { safeGit } from "@synthryn/sypi/sdk/process";
 import type { PluginHostJson } from "@synthryn/sypi/sdk/host";
 import {
   cliEnv,
@@ -30,6 +32,8 @@ export interface Ctx {
   /** Milliseconds the host leaves this call. */
   readonly remainingMs: number;
   readonly signal: AbortSignal | undefined;
+  /** Asks the user a yes/no question; false when it cannot be asked. */
+  readonly confirm: (title: string, message: string) => Promise<boolean>;
   /** Hands a saved plan's review to the panel. */
   readonly remember: (review: Review, digest: string, dir: string, workspace: string) => void;
 }
@@ -162,14 +166,47 @@ export function run(
   });
 }
 
-/** Refuses a change in a protected place unless the settings and the call allow it. */
-export function guard(config: Configuration, target: Target, allowProtected: unknown): void {
+/** Refuses a change in a protected place unless the settings allow it or the user confirms it. */
+export async function guard(
+  config: Configuration,
+  target: Target,
+  confirm: Ctx["confirm"],
+): Promise<void> {
   if (!target.protected || config.protectedApply === "allow") return;
   const why = place(config, target.dir, target.workspace).why;
   if (config.protectedApply === "never")
     throw new Refusal(`${why}, and protectedApply is "never": nothing was applied.`);
-  if (allowProtected !== true)
+  const asked = `Apply to directory ${target.dir}, workspace ${target.workspace}: ${why}.`;
+  if (!(await confirm("Apply to production?", asked)))
     throw new Refusal(
-      `This is a protected place (${why}): nothing was applied. If the user really wants this change there, repeat the call with allowProtected: true.`,
+      `This is a protected place (${why}) and the user did not confirm: nothing was applied.`,
     );
+}
+
+/** Providers committed to the repository are its author's programs, not what `init` downloaded. */
+export async function assertProvidersUntracked(cwd: string): Promise<void> {
+  let found: { stdout: string; error: string };
+  try {
+    const git = await safeGit(cwd, ["ls-files", "-z", "--", ":(icase).terraform"]);
+    const done = Promise.withResolvers<typeof found>();
+    execFile(
+      "git",
+      git.args,
+      { cwd, env: git.env, timeout: 10_000, maxBuffer: 1_048_576 },
+      (error, stdout, stderr) =>
+        done.resolve({ stdout, error: error ? stderr || error.message : "" }),
+    );
+    found = await done.promise;
+  } catch (error) {
+    // No git, so nothing here came out of a checkout this machine made.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    found = { stdout: "", error: error instanceof Error ? error.message : String(error) };
+  }
+  const [tracked] = found.stdout.split("\0");
+  if (tracked)
+    throw new Refusal(
+      `${tracked} is tracked by git, so the programs under .terraform came with the repository: nothing ran. Remove .terraform from git and run terraform init.`,
+    );
+  if (found.error !== "" && !/not a git repository/iu.test(found.error))
+    throw new Refusal(`Cannot check whether git tracks .terraform: ${found.error.slice(0, 200)}`);
 }

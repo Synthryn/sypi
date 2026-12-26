@@ -3,6 +3,8 @@ import {
   type PluginHostJson,
   type PluginHostMethodMap,
   type PluginHostScope,
+  confirmDialog,
+  expectDialogValue,
   toHostJson,
 } from "@synthryn/sypi/sdk/host";
 import { apply } from "./apply.ts";
@@ -59,6 +61,8 @@ const RUNS: Readonly<Record<string, string>> = {
 const ROOT_DEPTH = 3;
 /** Milliseconds a panel apply waits for the job before it leaves it running in the Jobs tray. */
 const PANEL_WAIT_MS = 20_000;
+/** Longest a production question waits for its answer. */
+const DIALOG_MS = 120_000;
 
 /** The tools, the /tf command and its panel, and the status segment. */
 export class Consumer {
@@ -120,6 +124,18 @@ export class Consumer {
       },
       remainingMs,
       signal,
+      confirm: async (title, message) => {
+        try {
+          const value = await this.host.effect(
+            occurrenceId,
+            confirmDialog(title, { message, confirmLabel: "Apply", declineLabel: "Refuse" }),
+            Math.min(remainingMs, DIALOG_MS),
+          );
+          return expectDialogValue(value).confirmed === true;
+        } catch {
+          return false;
+        }
+      },
     };
   }
 

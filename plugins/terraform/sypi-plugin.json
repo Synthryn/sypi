@@ -1391,7 +1391,7 @@
     {
       "kind": "tool",
       "contributionId": "tf.apply",
-      "description": "Apply a saved plan: pass the digest tf.plan returned after the changes were reviewed. Only that exact plan file runs, for the directory and workspace it was made for (a changed or old plan is refused; Terraform also refuses a stale one). Asks the user every time; refused in a protected directory or workspace unless allowProtected is true. Runs as a host job and the output streams to the Jobs tray; the call waits while the host allows. If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded.",
+      "description": "Apply a saved plan: pass the digest tf.plan returned after the changes were reviewed. Only that exact plan file runs, for the directory and workspace it was made for (a changed or old plan is refused; Terraform also refuses a stale one). Asks the user every time; in a protected directory or workspace the user is also asked to confirm it. Runs as a host job and the output streams to the Jobs tray; the call waits while the host allows. If refused is true nothing ran; text says why. Uses the installed terraform or tofu; nothing is downloaded.",
       "handler": {
         "id": "tf.apply",
         "inputContract": "json-v1",
@@ -1413,10 +1413,6 @@
             "maxLength": 1024,
             "minLength": 1,
             "description": "Must match the directory the plan was made for"
-          },
-          "allowProtected": {
-            "type": "boolean",
-            "description": "Allow applying in a protected directory or workspace"
           }
         },
         "required": ["digest"],
@@ -1560,7 +1556,7 @@
     "schema": 0,
     "concurrentGenerationWrites": false
   },
-  "requestedCapabilities": ["job.register", "presentation.publish"],
+  "requestedCapabilities": ["job.register", "presentation.publish", "dialog.ask"],
   "impact": {
     "staticPrompt": [],
     "conditionalPrompt": [],

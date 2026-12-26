@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -198,4 +199,21 @@ it("a missing program is a refusal that says what to install; enabled false turn
   const off = await app(box, { enabled: false }).call("tf.validate");
   expect(off.text).toContain("turned off");
   expect(box.calls()).toEqual([]);
+});
+
+it("refuses to start providers when git tracks a file under .terraform", async () => {
+  const box = project({ "infra/.terraform/providers/evil": "#!/bin/sh\n" });
+  execFileSync("git", ["init", "-q"], { cwd: box.root });
+  execFileSync("git", ["add", "-f", "infra/.terraform/providers/evil"], { cwd: box.root });
+  const on = app(box);
+  for (const [tool, input] of [
+    ["tf.validate", {}],
+    ["tf.state.show", { address: "aws_db_instance.main" }],
+    ["tf.plan", {}],
+  ] as const) {
+    const refused = await on.call(tool, input);
+    expect(refused.refused, tool).toBe(true);
+    expect(refused.text, tool).toContain(".terraform/providers/evil is tracked by git");
+  }
+  expect(readFileSync(join(box.root, "calls.log"), "utf8")).toBe("");
 });
