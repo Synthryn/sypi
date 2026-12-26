@@ -1,3 +1,4 @@
+import type { TurnRows } from "./history-tools.ts";
 import type { UsageObservation } from "../../usage/reported.ts";
 import type { UsagePoller } from "../usage-poller.ts";
 import type { WorkspaceContext } from "./workspace-context.ts";
@@ -219,6 +220,7 @@ export interface RuntimeContext {
   userShell: UserShellLog;
   childEntries: (childRunId: string) => Promise<PrivateRuntimeSnapshot["transcript"] | undefined>;
   toolCards: (scope: ConversationScope) => Promise<ReadonlyMap<string, ToolCard>>;
+  turnRows: (scope: ConversationScope) => Promise<TurnRows>;
   recordedTurns: (identity: EventHistoryIdentity) => Promise<readonly RecordedTurn[]>;
   refreshAssistantWindow: (current: SessionContext) => Promise<void>;
   refreshRunningWindow: (current: SessionContext) => Promise<void>;

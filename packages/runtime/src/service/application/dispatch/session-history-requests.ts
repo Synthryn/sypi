@@ -22,6 +22,7 @@ import {
 import { sameHistoryIdentity, sessionIdentity } from "../session-state.ts";
 import { HISTORY_ID } from "../runtime-state.ts";
 import type { RuntimeContext } from "../context.ts";
+import { withHistoryTools } from "../history-tools.ts";
 import { type DispatchRequest, type DispatchResult, UNHANDLED } from "./request.ts";
 
 export async function handleSessionHistoryRequest(
@@ -99,6 +100,7 @@ export async function handleSessionHistoryRequest(
           typeof cursor === "string" ? cursor : undefined,
           limit,
           typeof beforeMessageId === "string" ? beforeMessageId : undefined,
+          (parts) => withHistoryTools(parts, captured.identity, captured.profile.id, ctx.turnRows),
         );
         // An internal caller has no window to leave; its read stands on the session it began on.
         if (

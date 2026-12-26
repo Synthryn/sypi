@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { PrivateJournal } from "../storage/journal.ts";
-import type { HistoryPosition, SessionHistoryPage } from "./history-page.ts";
+import type {
+  HistoryPart,
+  HistoryPosition,
+  HistoryRecordPart,
+  SessionHistoryPage,
+} from "./history-page.ts";
 
 /** Opaque, runtime-lifetime cursors retain positions, never message bodies. */
 export class SessionHistoryPages {
@@ -17,7 +22,8 @@ export class SessionHistoryPages {
     owner: string,
     cursor: string | undefined,
     limit: number,
-    beforeMessageId?: string,
+    beforeMessageId: string | undefined,
+    describe: (parts: readonly HistoryRecordPart[]) => Promise<readonly HistoryPart[]>,
   ): Promise<SessionHistoryPage> {
     const scope = JSON.stringify([identity, profileId, owner]);
     const position = cursor === undefined ? undefined : this.positions.get(cursor);
@@ -30,6 +36,7 @@ export class SessionHistoryPages {
       limit,
       beforeMessageId,
     );
+    const entries = await describe(page.entries);
     const remember = (before: HistoryPosition) => {
       for (const [key, known] of this.positions)
         if (
@@ -48,7 +55,7 @@ export class SessionHistoryPages {
     return {
       identity,
       profileId,
-      entries: page.entries,
+      entries,
       cursor: cursor ?? remember(page.from),
       nextCursor: page.before === null ? null : remember(page.before),
     };
