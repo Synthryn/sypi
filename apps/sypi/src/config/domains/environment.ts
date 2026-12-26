@@ -41,6 +41,13 @@ const environmentTextSizing = boolSetting({
   description: `Draw top-level headings in replies at twice the size with Kitty's text sizing (OSC 66), when Headings is sized. Kitty only, outside tmux and Mosh; elsewhere headings keep their size.${REMOUNT}`,
   ui: ui("Large headings"),
 });
+const environmentTextFont = choiceSetting({
+  id: "environment.textFont",
+  default: "terminal",
+  options: ["terminal", "proportional"] as const,
+  description: `Where Kitty graphics draw, proportional sets prose, sidebar and headers in the bundled sans face and keeps code monospace. It sends about four times the bytes of terminal text.${REMOUNT}`,
+  ui: ui("Text font"),
+});
 const environmentFrameBudgetMs = intSetting({
   id: "environment.frameBudgetMs",
   default: 16,
@@ -114,6 +121,7 @@ export const ENVIRONMENT_SETTINGS = [
   environmentMouse,
   environmentHyperlinks,
   environmentTextSizing,
+  environmentTextFont,
   environmentFrameBudgetMs,
   environmentRenderer,
   environmentColorDepth,
@@ -131,6 +139,7 @@ export interface EnvironmentConfig {
   readonly mouse: "auto" | "capture" | "passthrough";
   readonly hyperlinks: boolean | "auto";
   readonly textSizing: boolean;
+  readonly textFont: "terminal" | "proportional";
   readonly frameBudgetMs: number;
   readonly renderer: "auto" | "kitty" | "cell";
   /** Absent: the terminal's own report. */
@@ -155,6 +164,7 @@ export function environmentConfig(get: ReadSetting): EnvironmentConfig {
     mouse: get(environmentMouse),
     hyperlinks: links === "auto" ? "auto" : links === "on",
     textSizing: get(environmentTextSizing),
+    textFont: get(environmentTextFont),
     frameBudgetMs: get(environmentFrameBudgetMs),
     renderer: get(environmentRenderer),
     ...(colorDepth === "auto" ? {} : { colorDepth }),

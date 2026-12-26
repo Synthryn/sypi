@@ -4,6 +4,7 @@ import { Slot } from "../../slots/slot.tsx";
 import type { AppStore } from "../../state/app-state.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
+import { useProportionalText } from "../../shell/pixel-text.ts";
 import { useTranscriptLayout } from "../../ui/transcript-layout.ts";
 import { Badge } from "../../ui/badge.tsx";
 import { Button, ICON_INSET, IconButton } from "../../ui/button.tsx";
@@ -72,6 +73,7 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   // The meter belongs to the conversation: the landing composer has no context to measure yet.
   const landing = useStore(props.app, (s) => s.stage !== undefined);
   // The status line's context segment already says it; the meter stands in when that is not drawn.
+  const proportional = useProportionalText();
   const inStatus = useStore(props.app, (s) => s.statusDrawn?.split(",").includes("context"));
   const meter =
     !landing && !narrow && !inStatus && config.session.contextShow ? context?.percent : undefined;
@@ -79,7 +81,8 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const vimNormal = useStore(props.app, (s) => s.vimNormal);
   const vimActive = vimNormal !== undefined || config.keyPresets.preset === "vim";
   const outline = props.shell !== undefined ? "border-warning" : OUTLINE[composer.border];
-  const enterGlyph = ascii ? "Enter" : "\u23ce";
+  // Drawn as pixels, the return sign is a smear and makes the engine load installed fonts.
+  const enterGlyph = ascii || proportional ? "Enter" : "\u23ce";
 
   return (
     <div

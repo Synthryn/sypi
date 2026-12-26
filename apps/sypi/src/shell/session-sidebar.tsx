@@ -5,6 +5,7 @@ import { Slot } from "../slots/slot.tsx";
 import type { AppStore } from "../state/app-state.ts";
 import type { ClientStore } from "../state/client-store.ts";
 import { useEnvironment } from "../theme/context.tsx";
+import { useProportionalText } from "./pixel-text.ts";
 import {
   ChromeButton,
   Disclosure,
@@ -87,6 +88,7 @@ export function SessionSidebar({
   now,
 }: SessionSidebarProps): ReactElement {
   const { config, actions } = useEnvironment();
+  const proportional = useProportionalText();
   const { columns } = useRenderContext().viewport;
   const narrow = columns < config.responsive.narrowColumns;
   const notifications = config.notifications;
@@ -210,6 +212,8 @@ export function SessionSidebar({
       </div>
 
       <ListHeading>Sessions</ListHeading>
+      {/* Drawn as pixels, the lifted selected row covers half of a heading right above it. */}
+      {proportional && <div className="h-row-1 shrink-0" />}
 
       <div {...more.track} className="flex flex-col flex-1 min-h-0 overflow-y-auto pl-col-1">
         {entries.map((entry) => {
@@ -223,7 +227,15 @@ export function SessionSidebar({
                 selected={isSelected}
                 title={entry.title}
                 testId={`sidebar-session-${entry.id}`}
-                {...(age === "" ? {} : { accessory: <Muted size="xs">{age}</Muted> })}
+                {...(age === ""
+                  ? {}
+                  : {
+                      accessory: (
+                        <Muted size="xs" align="end">
+                          {age}
+                        </Muted>
+                      ),
+                    })}
                 onPress={() => handleSelectSession(entry.id)}
               />
             </div>

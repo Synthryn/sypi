@@ -228,7 +228,7 @@ export function PaletteSheet({
         </span>
       )}
       {item.owner === undefined || metrics.touch ? null : (
-        <span className={`shrink-0 ${theme.typography.footnote}`}>{item.owner}</span>
+        <span className={`shrink-0 text-right ${theme.typography.footnote}`}>{item.owner}</span>
       )}
       {item.alternate === undefined || narrow ? null : (
         <span className={`shrink-0 ${theme.typography.footnote}`}>{item.alternate}</span>

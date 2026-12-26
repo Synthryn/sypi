@@ -128,7 +128,7 @@ export function ListRow({
       )}
       {accessory}
       {shortcut === undefined ? null : (
-        <span className={`shrink-0 ${theme.typography.footnote}`}>{shortcut}</span>
+        <span className={`shrink-0 text-right ${theme.typography.footnote}`}>{shortcut}</span>
       )}
     </div>
   );

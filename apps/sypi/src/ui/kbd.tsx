@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import { useGraphics } from "../shell/graphics.tsx";
+import { useProportionalText } from "../shell/pixel-text.ts";
 import { useEnvironment } from "../theme/context.tsx";
 import { formatChord, useShortcut } from "./shortcut.ts";
 import { px } from "./space.ts";
@@ -38,6 +39,8 @@ export function Kbd({
 }: KbdProps): ReactElement | null {
   const { theme } = useEnvironment();
   const graphics = useGraphics();
+  // Monospace glyphs keep the full cell pitch at caption size, which reads as letter spacing.
+  const face = useProportionalText() ? "" : theme.typography.mono;
   const bound = useShortcut(action ?? "");
   const resolved =
     action !== undefined
@@ -63,7 +66,7 @@ export function Kbd({
   return (
     <span
       {...(testId === undefined ? {} : { "data-testid": testId })}
-      className={`shrink-0 ${px(1)} ${theme.typography.mono} ${theme.typography.caption.replace(/\btext-subtle\b/gu, "").trim()} ${surface} ${className}`}
+      className={`shrink-0 ${px(1)} ${face} ${theme.typography.caption.replace(/\btext-subtle\b/gu, "").trim()} ${surface} ${className}`}
     >
       {resolved}
     </span>
