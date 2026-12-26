@@ -23,6 +23,7 @@ import { captureChatCompletionsOptions } from "../_dialects/chat-completions-opt
 import { hostedWebSearch, useHostedSearch } from "./native-search.ts";
 import { warmSink } from "../anthropic/cache-warmer.ts";
 import { sharingUploadScope, uploadScopes } from "../anthropic/image-files.ts";
+import { TRAILING_CONTEXT_MARK } from "../../context/trailing-context.ts";
 import { validateChatCompletionsOptionsForModel } from "../_dialects/chat-completions-models.ts";
 
 export function providerFamily(provider: PrivateRuntimeProvider): string {
@@ -366,6 +367,9 @@ const EXTENDED_RETENTION =
   /^(?:gpt-5(?:\.\d+)?(?:-codex(?:-mini)?)?|gpt-5\.1-chat-latest|gpt-4\.1)$/u;
 
 /** Anthropic's own account caches the system prompt, the tool list and the newest message. */
+const isTail = (value: unknown): boolean =>
+  typeof value === "string" && value.startsWith(TRAILING_CONTEXT_MARK);
+
 function cacheEdit(
   provider: PrivateRuntimeProvider,
   retention: RequestTuning["cacheRetention"],
@@ -376,7 +380,15 @@ function cacheEdit(
     return (body) => {
       const blocks = (value: unknown): Block[] => (Array.isArray(value) ? (value as Block[]) : []);
       const messages = blocks(body["messages"]);
-      const last = messages.at(-1);
+      const tailOnly = (message: Block | undefined): boolean => {
+        const content = message?.["content"];
+        const parts = blocks(content);
+        return isTail(content) || (parts.length === 1 && isTail(parts[0]?.["text"]));
+      };
+      // The tail differs in every request, so an entry written there is never read again: the
+      // breakpoint goes on the last block before it.
+      const last =
+        messages.length > 1 && tailOnly(messages.at(-1)) ? messages.at(-2) : messages.at(-1);
       // A string turns into one text block, the form that can carry a breakpoint.
       if (typeof body["system"] === "string" && body["system"] !== "")
         body["system"] = [{ type: "text", text: body["system"] }];
@@ -385,7 +397,8 @@ function cacheEdit(
       const sections = [blocks(body["system"]), blocks(body["tools"]), blocks(last?.["content"])];
       let room = MAX_BREAKPOINTS - JSON.stringify(body).split('"cache_control"').length + 1;
       for (const section of sections) {
-        const block = section.at(-1);
+        const block =
+          section.length > 1 && isTail(section.at(-1)?.["text"]) ? section.at(-2) : section.at(-1);
         if (
           room > 0 &&
           block &&

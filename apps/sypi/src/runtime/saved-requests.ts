@@ -2,7 +2,10 @@ import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages
 import type { EventHistoryIdentity } from "../../../../packages/protocol/src/event-contract.ts";
 import type { SubscriptionUsage } from "../../../../packages/protocol/src/subscription-usage.ts";
 import type { ContributorReadback } from "../../../../packages/runtime/src/usage/contributors.ts";
-import type { UsageReadback } from "../../../../packages/runtime/src/usage/reported.ts";
+import {
+  neutralCounts,
+  type UsageReadback,
+} from "../../../../packages/runtime/src/usage/reported.ts";
 
 /** One request the runtime saved, with how far it got. */
 export interface SavedRequest {
@@ -255,3 +258,7 @@ export function savedRequestsControl(
         }),
   };
 }
+
+/** The one way the app counts a call's tokens: the same function the runtime uses. */
+export const countsOf = (call: ReceiptCall) =>
+  neutralCounts(Object.fromEntries(call.counts.map((count) => [count.field, count.value])));

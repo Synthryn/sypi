@@ -1,35 +1,15 @@
-import type {
-  ClientTurnUsageCall,
-  UsageReadback,
+import {
+  neutralUsage,
+  type ClientTurnUsageCall,
+  type UsageReadback,
 } from "../../../../packages/runtime/src/usage/reported.ts";
 import type { Measured, SessionUsage } from "./control.ts";
 
-const inputOf = (call: ClientTurnUsageCall): number | null =>
-  "inputTokens" in call ? call.inputTokens : call.promptTokens;
-
-const outputOf = (call: ClientTurnUsageCall): number | null =>
-  "outputTokens" in call
-    ? call.outputTokens
-    : "completionTokens" in call
-      ? call.completionTokens
-      : call.candidateTokens;
-
-const CACHE_READ_FIELDS = [
-  "cacheReadInputTokens",
-  "cachedInputTokens",
-  "cachedContentTokens",
-  "cachedPromptTokens",
-] as const;
-
+const inputOf = (call: ClientTurnUsageCall): number | null => neutralUsage(call).inputTokens;
+const outputOf = (call: ClientTurnUsageCall): number | null => neutralUsage(call).outputTokens;
 /** Tokens the provider says it read from its cache; `null` where the call states none. */
-function cacheReadOf(call: ClientTurnUsageCall): number | null {
-  const raw: Readonly<Record<string, unknown>> = call;
-  for (const field of CACHE_READ_FIELDS) {
-    const value = raw[field];
-    if (typeof value === "number") return value;
-  }
-  return null;
-}
+const cacheReadOf = (call: ClientTurnUsageCall): number | null =>
+  neutralUsage(call).cachedInputTokens;
 
 /**
  * Adds up what providers reported: known when every call reported the number, estimated (a lower

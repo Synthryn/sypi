@@ -12,6 +12,7 @@ import {
   type ModelControls,
   type ModelReasoning,
 } from "../../../../../packages/protocol/src/model-controls.ts";
+import { TRAILING_CONTEXT_MARK } from "../../../../../packages/runtime/src/context/trailing-context.ts";
 import type { PrivateRuntimeProvider } from "../../../../../packages/runtime/src/service/application/types.ts";
 import { captureChatCompletionsOptions } from "../../../../../packages/runtime/src/providers/_dialects/chat-completions-options.ts";
 import { serializeChatCompletionsRequestBody } from "../../../../../packages/runtime/src/providers/_dialects/chat-completions-body.ts";
@@ -744,4 +745,28 @@ test("with no reported maximum a non-Anthropic choice cannot be checked and is r
   );
   expect(contextWindowNotice(routed, undefined, { supportedWindow: () => undefined })).toBe("");
   expect(contextWindowNotice(routed, tuning, { supportedWindow: () => 128_000 })).toBe("");
+});
+
+test("the cache breakpoint goes before the context that differs in every request", async () => {
+  const tail = { type: "text", text: `${TRAILING_CONTEXT_MARK}\ntime 12:00` };
+  const result = { type: "tool_result", tool_use_id: "t", content: "ok" };
+  const mark = { type: "ephemeral", ttl: "5m" };
+  for (const messages of [
+    [{ role: "user", content: [result, tail] }],
+    [
+      { role: "user", content: [result] },
+      { role: "user", content: [tail] },
+    ],
+  ]) {
+    const { body } = await sentThrough(
+      "anthropic",
+      "messages",
+      { cacheRetention: "short" },
+      { model: "claude", messages },
+    );
+    const blocks = (body as { messages: { content: object[] }[] }).messages.flatMap(
+      (message) => message.content,
+    );
+    expect(blocks).toEqual([{ ...result, cache_control: mark }, tail]);
+  }
 });

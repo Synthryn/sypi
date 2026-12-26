@@ -1,4 +1,4 @@
-import type { Receipt, SavedRequestPage } from "../../runtime/saved-requests.ts";
+import { countsOf, type Receipt, type SavedRequestPage } from "../../runtime/saved-requests.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import type { ClientState, ClientStore } from "../../state/client-store.ts";
 import { tokensPerSecond } from "../ledger/rollups.ts";
@@ -43,23 +43,14 @@ export function tokensOf(receipt: Receipt): number | undefined {
   let total: number | undefined;
   for (const call of receipt.calls) {
     if (call.reviewer !== undefined) continue;
-    const count = (field: string): number | null =>
-      call.counts.find((entry) => entry.field === field)?.value ?? null;
+    const counts = countsOf(call);
     const one =
-      count("totalTokens") ??
-      sum([count("inputTokens"), count("outputTokens")]) ??
-      sum([count("promptTokens"), count("completionTokens") ?? count("candidateTokens")]);
+      sum([counts.inputTokens, counts.outputTokens]) ??
+      call.counts.find((entry) => entry.field === "totalTokens")?.value;
     if (one !== null && one !== undefined) total = (total ?? 0) + one;
   }
   return total;
 }
-
-const CACHE_READ_FIELDS = [
-  "cacheReadInputTokens",
-  "cachedInputTokens",
-  "cachedContentTokens",
-  "cachedPromptTokens",
-];
 
 /** Input tokens of a reply and how many the provider read from its cache; empty where no call reports cache reads. */
 export function cacheOf(receipt: Receipt): { input?: number; cacheRead?: number } {
@@ -67,13 +58,10 @@ export function cacheOf(receipt: Receipt): { input?: number; cacheRead?: number 
   let cacheRead: number | undefined;
   for (const call of receipt.calls) {
     if (call.reviewer !== undefined) continue;
-    const count = (fields: readonly string[]): number | undefined =>
-      call.counts.find((entry) => fields.includes(entry.field) && entry.value !== null)?.value ??
-      undefined;
-    const read = count(CACHE_READ_FIELDS);
-    if (read === undefined) continue;
-    cacheRead = (cacheRead ?? 0) + read;
-    input = (input ?? 0) + (count(["inputTokens", "promptTokens"]) ?? 0);
+    const counts = countsOf(call);
+    if (counts.cachedInputTokens === null) continue;
+    cacheRead = (cacheRead ?? 0) + counts.cachedInputTokens;
+    input = (input ?? 0) + (counts.inputTokens ?? 0);
   }
   return {
     ...(input === undefined ? {} : { input }),
@@ -94,12 +82,8 @@ export function speedOf(receipt: Receipt): {
   let generating = 0;
   for (const call of calls) {
     if (call.firstTokenAt === null || call.finishedAt === null) continue;
-    const tokens = call.counts.find(
-      (entry) =>
-        ["outputTokens", "completionTokens", "candidateTokens"].includes(entry.field) &&
-        entry.value !== null,
-    )?.value;
-    if (tokens === undefined || tokens === null) continue;
+    const tokens = countsOf(call).outputTokens;
+    if (tokens === null) continue;
     output += tokens;
     generating += call.finishedAt - call.firstTokenAt;
   }
