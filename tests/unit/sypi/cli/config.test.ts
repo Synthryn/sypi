@@ -1,11 +1,14 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { run } from "../../../../apps/sypi/src/cli/config.ts";
+import { confirmSettingsReadable } from "../../../../apps/sypi/src/cli/shared-io.ts";
 import { harness } from "./support.ts";
 
 const settingsFile = (io: ReturnType<typeof harness>): string =>
   join(io.home, "config", "settings.toml");
+
+const answer = (text: string) => () => Promise.resolve(text);
 
 describe("sypi --config", () => {
   it("sets a value, then reads it back with where it came from", async () => {
@@ -63,6 +66,35 @@ describe("sypi --config", () => {
     io.stdout.length = 0;
     await run(["list", "toasts.s"], io);
     expect(io.text()).toContain("toasts.slide = true  [default]");
+  });
+
+  it("keeps the rest of a file with an unknown key and names the key on stderr", async () => {
+    const io = harness();
+    mkdirSync(join(io.home, "config"));
+    writeFileSync(settingsFile(io), "[toasts]\nmax = 7\nbogus = 1\n");
+    expect(await run(["list", "toasts.max"], io)).toBe(0);
+    expect(io.text()).toContain("toasts.max = 7  [global]");
+    expect(io.stderr.join("")).toMatch(/settings\.toml:3 \[toasts\.bogus\]/u);
+  });
+
+  it("refuses a theme that does not exist", async () => {
+    const io = harness();
+    expect(await run(["set", "theme.id", "nosuch"], io)).toBe(2);
+    expect(io.stderr.join("")).toContain('unknown theme "nosuch"');
+    expect(existsSync(settingsFile(io))).toBe(false);
+  });
+
+  it("does not go on past a file that cannot be parsed without a yes", async () => {
+    const problems = [
+      { file: "s.toml", key: "", line: 1, message: "bad", unreadable: true },
+    ] as const;
+    await expect(
+      confirmSettingsReadable({ problems }, { interactive: false, ask: answer("y") }),
+    ).rejects.toThrow("s.toml:1: bad");
+    await expect(
+      confirmSettingsReadable({ problems }, { interactive: true, ask: answer("") }),
+    ).rejects.toThrow("nothing was sent");
+    await confirmSettingsReadable({ problems }, { interactive: true, ask: answer("y") });
   });
 
   describe("a sensitive setting", () => {

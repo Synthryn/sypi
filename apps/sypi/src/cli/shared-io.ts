@@ -2,11 +2,12 @@ import { realpathSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
 import { sypiHome } from "../config/home.ts";
-import type { Settings } from "../config/settings.ts";
+import { formatProblem, type Settings } from "../config/settings.ts";
 import type { ExtensionsSource } from "../runtime/extensions.ts";
 import type { ModelsSource } from "../runtime/models.ts";
 import type { PackControl } from "../runtime/pack-control.ts";
 import { openSettings as openRunSettings } from "./overrides.ts";
+import { UsageError } from "./usage.ts";
 
 export interface Where {
   readonly config?: string | undefined;
@@ -181,6 +182,26 @@ export function openSettings(io: Pick<Io, "env" | "cwd">, where: Where = {}): Se
     },
     () => undefined,
   );
+}
+
+/**
+ * A settings file that cannot be read may be the one that sandboxes the run: a person is asked
+ * before going on without it, and a run with nobody to ask stops.
+ */
+export async function confirmSettingsReadable(
+  settings: Pick<Settings, "problems">,
+  io: Pick<Io, "ask" | "interactive"> = processIo(),
+): Promise<void> {
+  const broken = settings.problems.filter((problem) => problem.unreadable === true);
+  if (broken.length === 0) return;
+  const what = broken.map(formatProblem).join("\n");
+  if (io.interactive) {
+    const answer = await io.ask(
+      `${what}\nNone of this file's settings are in force, including its sandbox and offline settings. Start anyway? [y/N] `,
+    );
+    if (/^y(es)?$/iu.test(answer.trim())) return;
+  }
+  throw new UsageError(`${what}\nfix the settings file; nothing was sent`, false);
 }
 
 /** `--flag value`, `--flag=value` and `--switch` out of `args`; what is left are the positional words (all of them after a `--`). */
