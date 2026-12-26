@@ -71,7 +71,10 @@ export function ComposerFrame(props: FrameProps): ReactElement {
   const context = useStore(props.app, (s) => s.context);
   // The meter belongs to the conversation: the landing composer has no context to measure yet.
   const landing = useStore(props.app, (s) => s.stage !== undefined);
-  const meter = !landing && !narrow && config.session.contextShow ? context?.percent : undefined;
+  // The status line's context segment already says it; the meter stands in when that is not drawn.
+  const inStatus = useStore(props.app, (s) => s.statusDrawn?.split(",").includes("context"));
+  const meter =
+    !landing && !narrow && !inStatus && config.session.contextShow ? context?.percent : undefined;
   const focused = useStore(props.app, (s) => s.focus === true);
   const vimNormal = useStore(props.app, (s) => s.vimNormal);
   const vimActive = vimNormal !== undefined || config.keyPresets.preset === "vim";

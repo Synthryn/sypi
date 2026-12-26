@@ -1393,7 +1393,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 ### Tool cards: Tool cards
 
-- `chat.toolDensity` (enum, default `"normal"`; one of `"compact"`, `"normal"`): Padding of tool cards: normal (default) pads the header by a row; compact draws them flush.
+- `chat.toolDensity` (enum, default `"compact"`; one of `"compact"`, `"normal"`): Padding of tool cards: compact (default) keeps the header to one row; normal pads it.
 - `chat.toolsOpen` (enum, default `"per-tool"`; one of `"per-tool"`, `"expanded"`, `"collapsed"`): Whether tool cards start open: as each tool's own setting says, all open, or all folded to their header line.
 - `chat.toolActivity` (enum, default `"detailed"`; one of `"detailed"`, `"concise"`, `"hidden"`): Tool calls in the transcript: detailed cards that open to their output, concise header rows that stay folded, or hidden. A failed call always shows, and approvals still appear in the approval panel.
 - `tools.collapsedRead` (boolean, default `true`): Read cards start collapsed to their header line.

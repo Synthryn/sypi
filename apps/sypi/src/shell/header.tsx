@@ -118,15 +118,22 @@ export function Header({
     undefined,
   );
 
-  const model = config.header.showModel
-    ? modelParts(runtime, config.modelRoles.effortFormat)
-    : undefined;
+  // Once on screen: the status line's model segment, when drawn, is the model picker.
+  const modelInStatus = useStore(app, (state) => state.statusDrawn?.split(",").includes("model"));
+  const model =
+    config.header.showModel && modelInStatus !== true
+      ? modelParts(runtime, config.modelRoles.effortFormat)
+      : undefined;
 
   const { menuButton, menuLabel } = config.responsive;
   const showMenu = menuButton === "always" || (menuButton === "narrow" && narrow);
   const commandsKey = useShortcut("palette.open") ?? formatChord("ctrl+k");
   const titleClass = theme.typography.body;
-  const showSessionTitle = pageTitle !== undefined || activeSessionTitle !== undefined;
+  // A docked sidebar already shows the selected session; the title would repeat it.
+  const paneCovers = useStore(app, (state) => state.paneFullscreen === true);
+  const sessionListed = !zen && show.left && !paneCovers && client !== undefined;
+  const showSessionTitle =
+    pageTitle !== undefined || (!sessionListed && activeSessionTitle !== undefined);
   const displayTitle = pageTitle ?? activeSessionTitle ?? "";
 
   // Folded: Sessions, the model, Settings and Plugins share one menu; the panels toggle and Commands stay.

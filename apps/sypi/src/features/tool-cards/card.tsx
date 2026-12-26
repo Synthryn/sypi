@@ -173,7 +173,9 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
     file !== "" && editorLabel !== "" && actions.get("panes.nvim.open") !== undefined;
   return (
     <div {...target} className="flex flex-col w-full">
-      <div className="flex flex-col w-full bg-canvas rounded-card ring-1 ring-hair">
+      <div
+        className={`flex flex-col w-full bg-canvas ring-1 ring-hair ${ascii ? "" : "rounded-card"}`}
+      >
         <OnCardProvider value>
           <div
             className={`flex flex-row flex-nowrap items-center w-full ${padX} ${compactDensity ? "" : "py-[0.5rem]"} ${gap} ${theme.typography.chrome} min-h-[${metrics.touch ? metrics.buttonRows : 1}rem] data-[hovered]:bg-mist`}

@@ -179,7 +179,9 @@ export function SessionSidebar({
 
   const handleSelectSession = (id: string): void => {
     if (id === resolvedActiveId) {
-      onClose?.();
+      // Docked, the header carries no title, so pressing the current session renames it.
+      if (onClose !== undefined) onClose();
+      else if (actions.get("session.rename") !== undefined) void actions.run("session.rename");
       return;
     }
     if (actions.get("session.resume") !== undefined) {
@@ -217,7 +219,7 @@ export function SessionSidebar({
             <div key={entry.id} className="flex flex-col">
               <ListRow
                 plain="inset"
-                className="px-col-1 min-h-[2rem]"
+                className="min-h-[2rem]"
                 selected={isSelected}
                 title={entry.title}
                 testId={`sidebar-session-${entry.id}`}
