@@ -291,3 +291,22 @@ describe("assertCredentialSecret", () => {
     expect(() => assertCredentialSecret(null)).toThrow(/token set/u);
   });
 });
+
+it("lets a short placeholder key appear in settings, and never a real-length one", () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "sypi-short-key-"));
+  temporaryRoots.push(root);
+  const state = join(root, "state");
+  const workspace = join(root, "workspace");
+  mkdirSync(state, { mode: 0o700 });
+  mkdirSync(workspace);
+  const store = new CredentialStore(
+    state,
+    workspace,
+    resolveSecretStorage({ platform: "linux", env: { PATH: "", SYPI_CREDENTIAL_STORE: "file" } }),
+  );
+  const account = { ...binding("none-server"), optionsJson: '{"route":"none"}' };
+  expect(() => store.save(account, { type: "api-key", apiKey: "none" })).not.toThrow();
+  expect(() =>
+    store.save(binding("sk-realistic-key"), { type: "api-key", apiKey: "sk-realistic-key" }),
+  ).toThrow("must not contain secret bytes");
+});

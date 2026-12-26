@@ -120,6 +120,9 @@ project file cannot, because the file decides which hosts receive your prompts a
 environment variables are read as keys. Turning the setting off removes the providers and their
 accounts and keeps the file.
 
+The file is read when SyPi starts, so `sypi --models` and `sypi --print` know its providers too, and
+`sypi --debug auth` lists every entry it had to skip and why.
+
 A small hosted gateway needs only `{ "preset": "helmcode" }`: the preset fills in the id, label,
 kind, address, key variable and a starting model, and any field you write beside it wins. Presets:
 `abliteration`, `arkanecloud`, `bifrost` (a local gateway on `127.0.0.1:8080`, no key),

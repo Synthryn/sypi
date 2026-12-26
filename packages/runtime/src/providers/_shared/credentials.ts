@@ -178,7 +178,9 @@ const jsonEscaped = (value: string) => JSON.stringify(value).slice(1, -1);
 function assertNoLeak(metadata: string, secret: CredentialSecret): void {
   if (
     secretValues(secret).some(
-      (value) => metadata.includes(value) || metadata.includes(jsonEscaped(value)),
+      (value) =>
+        // A shorter value, such as a local server's "none", is too likely to be an ordinary word.
+        value.length >= 12 && (metadata.includes(value) || metadata.includes(jsonEscaped(value))),
     )
   )
     throw new Error("Credential metadata must not contain secret bytes");
