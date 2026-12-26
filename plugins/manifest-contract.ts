@@ -46,6 +46,8 @@ interface Declared {
  * asked on its own, because a saved grant covers a tool with any arguments.
  */
 const EVERY_CALL: Readonly<Record<string, readonly string[]>> = {
+  // With toolStartsServer on, a call runs the project's own script.
+  "web-preview": ["preview.screenshot"],
   "api-mock": ["mock.start"],
   "auto-format": ["format.run"],
   browser: [
@@ -166,10 +168,6 @@ const GRANTABLE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     "tasks.stop": "only stops a task or service tasks.run or tasks.service started",
   },
   voice: { "voice.speak": "plays text on this computer's speakers" },
-  "web-preview": {
-    "preview.screenshot":
-      "loads a path of the dev server the user started and shows it to the user",
-  },
 };
 
 /** A listed tool must keep `everyCall`; every other tool that is not read-only must give a reason. */

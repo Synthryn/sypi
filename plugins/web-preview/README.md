@@ -62,8 +62,7 @@ viewport. The model cannot see the picture unless you attach it (or uses the bro
 
 ## Consent
 
-`preview.screenshot` goes through the host's ordinary plugin approval (Deny, Allow once, Always allow for
-this workspace, Always allow). Two settings decide more: `modelTool` (default on) lets the model call it at
+`preview.screenshot` asks for approval on every call, because it may start your project's dev script. Two settings decide more: `modelTool` (default on) lets the model call it at
 all, and `toolStartsServer` (default **off**) lets that call start the dev server, which runs your project's
 script. With it off the model is told to ask you to run `/preview`.
 

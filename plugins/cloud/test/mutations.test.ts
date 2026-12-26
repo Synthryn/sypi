@@ -131,6 +131,24 @@ describe("production accounts", () => {
     expect(h.dialogs).toEqual([]);
   });
 
+  it.each([
+    ["gcloud projects delete", "gcloud projects delete acme-prod"],
+    ["gcloud run services delete", "gcloud run services delete projects/acme-prod/services/api"],
+  ])("are also those the command names: %s", async (pattern, command) => {
+    const replies = {
+      gcloud: [
+        { when: "config list", out: { core: { project: "dev-proj" } } },
+        { when: "delete", out: "" },
+      ],
+    };
+    const h = start({ allowCommands: [pattern] }, replies);
+    expect(await refusal(h.call("cloud.run", { command }))).toContain("did not confirm");
+    expect(h.dialogs).toHaveLength(1);
+    expect(lines(h.dir).filter((line) => line.includes("delete"))).toEqual([]);
+    const never = start({ allowCommands: [pattern], productionMutations: "never" }, replies);
+    expect(await refusal(never.call("cloud.run", { command }))).toContain('is "never"');
+  });
+
   it("follow productionPattern, also for a project learned from the client", async () => {
     const h = start(
       { allowCommands: ["gcloud compute instances delete"] },

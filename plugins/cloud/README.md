@@ -51,7 +51,7 @@ A `command` starts with the client (`aws ec2 describe-instances --output json`).
 
 ## Production accounts
 
-A profile, project or subscription (or its account id) matching `productionPattern` (case-insensitive regular expression, default `prod|prd|live`, anywhere in the name) is production. It shows in the danger tone in the status line, the panel and `cloud.whoami`. Before a change there the client does not run until you confirm it in a dialog that names the account; without an answer nothing runs. `productionMutations` sets the policy: `call` (default), `never` or `allow`.
+A profile, project or subscription (or its account id) matching `productionPattern` (case-insensitive regular expression, default `prod|prd|live`, anywhere in the name) is production. It shows in the danger tone in the status line, the panel and `cloud.whoami`. The same applies to a change whose command names a matching project, subscription or resource. Before a change there the client does not run until you confirm it in a dialog that names the account; without an answer nothing runs. `productionMutations` sets the policy: `call` (default), `never` or `allow`.
 
 ## Pinning
 

@@ -20,6 +20,7 @@ import {
   SINCE,
   type Configuration,
   type Provider,
+  isProduction,
 } from "./config.ts";
 import type { Identities, Identity, Target } from "./identity.ts";
 import { KINDS, LOGS, SHAPES, type Kind } from "./shapes.ts";
@@ -288,19 +289,22 @@ export async function change(call: Call, input: unknown): Promise<Card> {
   if (policy !== "allow" && command.provider === "aws") {
     target = { ...target, identity: await callerIdentity(call, target) };
   }
-  if (target.identity.production && policy !== "allow") {
+  // A command can name another project, subscription or resource than the selected account.
+  const named = command.args.find((arg) => isProduction(config, arg));
+  if ((target.identity.production || named !== undefined) && policy !== "allow") {
+    const what = target.identity.production
+      ? `${target.identity.label} is a production account (it matches productionPattern)`
+      : `The command names "${named}", which matches productionPattern,`;
     if (policy === "never")
-      throw new CloudError(
-        `${target.identity.label} is a production account (it matches productionPattern) and productionMutations is "never": nothing ran.`,
-      );
+      throw new CloudError(`${what} and productionMutations is "never": nothing ran.`);
     const confirmed = await call.confirm?.(
-      `Change production account ${target.identity.label}?`,
+      target.identity.production
+        ? `Change production account ${target.identity.label}?`
+        : `Change a production target from ${target.identity.label}?`,
       command.line,
     );
     if (!confirmed)
-      throw new CloudError(
-        `${target.identity.label} is a production account (it matches productionPattern) and the user did not confirm this change: nothing ran.`,
-      );
+      throw new CloudError(`${what} and the user did not confirm this change: nothing ran.`);
   }
   const ran = await run(config, held(target, command), command.args, {
     signal: call.signal,

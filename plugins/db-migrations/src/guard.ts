@@ -85,13 +85,64 @@ export function productionReason(url: string, config: Configuration): string {
   return "";
 }
 
-/** A workspace file without its comment lines; empty when there is none. */
-function source(root: string, file: string): string {
+/** A workspace file; empty when there is none. */
+function read(root: string, file: string): string {
   try {
-    return readFileSync(join(root, file), "utf8").replaceAll(/^\s*(?:#|\/\/).*$/gmu, "");
+    return readFileSync(join(root, file), "utf8");
   } catch {
     return "";
   }
+}
+
+/** A workspace file without its comments. A comment opens a line or follows a space, unlike `://` or a glob. */
+const source = (root: string, file: string): string =>
+  read(root, file)
+    .replaceAll(/(^|\s)\/\*[\s\S]*?\*\//gu, "$1")
+    .replaceAll(/(^|\s)(?:#|\/\/).*$/gmu, "$1");
+
+const ENV_READ =
+  /(?:\bos\.)?(?:\bprocess\.env(?:\.(\w+)|\[["'`](\w+)["'`]\])|\b(?:env(?:\.\w+)?|getenv|environ(?:\.get)?)\s*[([]\s*["'](\w+)["'])|\buse_env_variable["']?\s*:\s*["'](\w+)["']/gu;
+const ADDRESS_KEY =
+  /(?:\b(url|uri|dsn|connection|connectionString)\b["']?\s*[:=](?!=)|\bsqlalchemy\.url["']\s*,|\bcreate_(?:async_)?engine\()\s*(?=([^,}\n]*))/gu;
+const HOST_KEY = /\b(?:host|hostname|server)\b["']?\s*[:=](?!=)\s*(?=([^,}\n]*))/giu;
+const SHORTHAND =
+  /[{,]\s*(url|uri|dsn|connection|connectionString|host|hostname|server)\s*(?=[,}])/gu;
+
+/**
+ * The literal addresses in a settings file whose every connection is `variable` or such a literal;
+ * undefined when one of them is anything else.
+ * shortcut: text search, not a parse of each config language; anything it cannot follow asks.
+ */
+function literalAddresses(code: string, variable: string): string[] | undefined {
+  const text = code.replaceAll(/\s*\n\s*(?=\?|\|\|)/gu, " ");
+  const names = [...text.matchAll(ENV_READ)].map((one) => one[1] ?? one[2] ?? one[3] ?? one[4]);
+  if (!names.includes(variable)) return undefined;
+  if (names.some((name) => name !== variable && name !== "NODE_ENV")) return undefined;
+  // An environment read by a computed name, and settings merged in from another file or value.
+  if (/\bprocess\.env\b(?!\.\w|\[["'`])/u.test(text)) return undefined;
+  if (/\.\.\.\s*[\w(]|(?:\brequire\(|\bfrom)\s*["']\.|\bimport\s+\*\s*$/mu.test(text))
+    return undefined;
+  const assigned = (key: string) =>
+    new RegExp(
+      `^\\s*(?:export\\s+)?(?:(?:const|let|var)\\s+)?${key}\\s*=\\s*(?!${key}\\b)`,
+      "mu",
+    ).test(text);
+  if ([...text.matchAll(SHORTHAND)].some((one) => !assigned(one[1] ?? ""))) return undefined;
+  for (const [, key, value = ""] of text.matchAll(ADDRESS_KEY)) {
+    if (value.startsWith("{") || (key !== undefined && value.trim() === key && assigned(key)))
+      continue;
+    const rest = value
+      .replaceAll(ENV_READ, "")
+      .replaceAll(/\bconfig\.get_main_option\(["']sqlalchemy\.url["']/gu, "")
+      .replaceAll(/"[^"]*"|'[^']*'|\bas string\b/gu, "");
+    if (!/^[\s!?|()[\];]*$/u.test(rest)) return undefined;
+  }
+  for (const [, value = ""] of text.matchAll(HOST_KEY)) {
+    const literal = /^(["'])(.*)\1[\s;)]*$/u.exec(value.trim())?.[2];
+    if (literal === undefined || (literal !== "" && !LOCAL.test(literal))) return undefined;
+  }
+  const literals = [...text.matchAll(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'`]*/giu)].map((one) => one[0]);
+  return literals.some((url) => /[{}%]/u.test(url)) ? undefined : literals;
 }
 
 const folders = (root: string): string[] => {
@@ -119,9 +170,17 @@ function ownTargets(
     urls,
     unknown: `${file} does not show that it connects to ${variable}, so the real target is unknown`,
   });
-  // shortcut: text search, not a parse of each config language; anything it cannot follow asks.
-  const reads = (...files: string[]) =>
-    files.some((file) => named.test(source(root, file))) ? { urls } : unknown(files[0] ?? kind);
+  /** Every one of these files that exists has to connect to the variable. */
+  const reads = (files: string[], part = (text: string) => text) => {
+    const found = files.filter((file) => source(root, file).trim() !== "");
+    if (found.length === 0) return unknown(files[0] ?? kind);
+    for (const file of found) {
+      const literals = literalAddresses(part(source(root, file)), variable);
+      if (!literals) return unknown(file);
+      urls.push(...literals);
+    }
+    return { urls };
+  };
   switch (kind) {
     case "prisma": {
       const other = ["ts", "js", "mjs"]
@@ -140,7 +199,7 @@ function ownTargets(
         if (literal !== undefined) urls.push(literal);
         else if (name !== variable) {
           const found = config.envFiles.flatMap(
-            (file) => envValue(source(root, file), name ?? "") ?? [],
+            (file) => envValue(read(root, file), name ?? "") ?? [],
           );
           if (found.length === 0)
             return { urls, unknown: `${schema} connects to ${name}, which no env file sets` };
@@ -149,45 +208,60 @@ function ownTargets(
       }
       return { urls };
     }
-    case "knex": {
-      const file =
-        ["js", "ts", "cjs", "mjs"].map((e) => `knexfile.${e}`).find((f) => source(root, f)) ??
-        "knexfile.js";
-      // Every environment's `connection` must be the variable: which one runs is not known here.
-      const connections = [
-        ...source(root, file).matchAll(/\bconnection\b["']?\s*:\s*([^,}\n]*)/gu),
-      ];
-      return connections.length > 0 && connections.every((one) => named.test(one[1] ?? ""))
-        ? { urls }
-        : unknown(file);
-    }
+    case "knex":
+      return reads(["js", "ts", "cjs", "mjs"].map((e) => `knexfile.${e}`));
     case "alembic": {
-      const env = source(root, dir.replace(/versions$/u, "env.py"));
-      if (named.test(env)) return { urls };
+      const file = dir.replace(/versions$/u, "env.py");
+      const env = source(root, file);
       const literal = /^\s*sqlalchemy\.url\s*=\s*(\S+)/mu.exec(source(root, "alembic.ini"))?.[1];
-      if (!literal || literal.includes("%(") || literal.startsWith("driver:"))
-        return unknown("alembic.ini");
-      urls.push(literal);
-      return /environ|getenv|set_main_option/u.test(env) ? unknown("env.py") : { urls };
+      const usable = literal && !literal.includes("%(") && !literal.startsWith("driver:");
+      if (usable) urls.push(literal);
+      if (named.test(env)) return reads([file]);
+      if (!usable) return unknown("alembic.ini");
+      return /environ|getenv|set_main_option|create_(?:async_)?engine/u.test(env)
+        ? unknown(file)
+        : { urls };
     }
     case "rails": {
       const yml = source(root, "config/database.yml");
       if (yml === "") return { urls };
-      const elsewhere = [...yml.matchAll(/^\s*(host|url)\s*:(.*)$/gmu)].some((line) =>
-        line[1] === "host" ? !LOCAL.test((line[2] ?? "").trim()) : !named.test(line[2] ?? ""),
+      const elsewhere = [...yml.matchAll(/^\s*(host|url)\s*:(.*)$/gmu)].some(
+        ([, key, raw = ""]) => {
+          const value = raw.trim().replaceAll(/^["']|["']$/gu, "");
+          if (key === "host") return value.includes("<%") || !LOCAL.test(value);
+          const names = [...value.matchAll(/\bENV(?:\.fetch)?\s*[([]\s*["'](\w+)["']/gu)];
+          urls.push(...(value.match(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"']*/giu) ?? []));
+          return names.length === 0 || names.some((one) => one[1] !== variable);
+        },
       );
       return !elsewhere && named.test(yml) ? { urls } : unknown("config/database.yml");
     }
     case "drizzle":
-      return reads(...["ts", "js", "mjs", "cjs", "json"].map((e) => `drizzle.config.${e}`));
+      return reads(["ts", "js", "mjs", "cjs", "json"].map((e) => `drizzle.config.${e}`));
     case "typeorm":
-      return reads(dataSource || "ormconfig.json");
-    case "sequelize":
-      return reads("config/config.json", "config/config.js", "config/database.js", ".sequelizerc");
+      return reads([dataSource || "ormconfig.json"]);
+    case "sequelize": {
+      const files = ["config/config.json", "config/config.js", "config/database.js"];
+      const rc = source(root, ".sequelizerc");
+      const moved =
+        /["']?\bconfig["']?\s*:/u.test(rc) &&
+        !files.some((file) => read(root, file) !== "" && rc.includes(file.slice(7)));
+      return moved ? unknown(".sequelizerc") : reads(files);
+    }
     case "django":
       return reads(
-        ...folders(root).flatMap((name) => [`${name}/settings.py`, `${name}/settings/base.py`]),
-        "settings.py",
+        [
+          ...folders(root).flatMap((name) => [`${name}/settings.py`, `${name}/settings/base.py`]),
+          "settings.py",
+        ],
+        // Only the database block: the rest of the settings reads other variables and addresses.
+        (text) =>
+          [
+            ...text.matchAll(/^[ \t]*DATABASES\b[\s\S]*?(?=^[A-Za-z_]|(?![\s\S]))/gmu),
+            ...text.matchAll(/^.*\bimport\s+\*\s*$/gmu),
+          ]
+            .map((one) => one[0])
+            .join("\n"),
       );
     case "flyway": {
       const literal = /^\s*flyway\.url\s*=\s*(\S+)/mu.exec(source(root, "flyway.conf"))?.[1];
