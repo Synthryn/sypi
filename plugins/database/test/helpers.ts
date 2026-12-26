@@ -82,6 +82,9 @@ export function app(
   secrets: Record<string, string> = {},
 ) {
   let asked: { kind: string; name?: string } = { kind: "" };
+  /** Every dialog the plugin raised; `confirm` is what the person answers. */
+  const dialogs: string[] = [];
+  const person = { confirm: false };
   const panels: { children: Node[]; fallback: string; required: string[] }[] = [];
   let revision = 0;
   const request = (async (method: string, params: Record<string, unknown>) => {
@@ -112,6 +115,14 @@ export function app(
     }
     if (method === "host.effect.execute" && asked.kind === "secret.read")
       return { status: "completed", value: { secret: secrets[asked.name ?? ""] ?? null } };
+    if (method === "host.effect.execute" && asked.kind === "dialog.ask") {
+      const { title, message } = asked as unknown as { title: string; message: string };
+      dialogs.push(`${title} ${message}`);
+      return {
+        status: "completed",
+        value: { outcome: "answered", selected: [], text: null, confirmed: person.confirm },
+      };
+    }
     if (method === "host.effect.execute") return { status: "completed", value: { revision: "v2" } };
     throw new Error(`Unexpected host call ${method}`);
   }) as Request;
@@ -143,6 +154,8 @@ export function app(
   return {
     consumer,
     panels,
+    dialogs,
+    person,
     latest,
     call: (tool: string, input: unknown, signal?: AbortSignal) =>
       consumer.invoke(
@@ -150,6 +163,7 @@ export function app(
         scope("run"),
         tool,
         input as never,
+        5000,
         signal,
       ) as unknown as Promise<Card>,
     command: (text?: string) => consumer.command("occ", scope(), text),

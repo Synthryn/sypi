@@ -46,9 +46,18 @@ const SQLITE_PRAGMAS = new Set([
 const WRITES = /\b(insert|update|delete|merge)\b/u;
 /** Server-side functions that change things outside a transaction; the read-only mode does not cover them. */
 const SIDE_EFFECTS =
-  /\b(pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|pg_switch_wal|pg_promote|pg_create_restore_point|set_config|dblink_exec|dblink_connect|lo_import|lo_export|lo_unlink|pg_file_write|pg_file_unlink|pg_advisory_lock|load_file|sys_exec|sys_eval)\b/u;
+  /\b(pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|pg_switch_wal|pg_promote|pg_create_restore_point|set_config|dblink\w*|pg_read_file|pg_read_binary_file|pg_ls_\w+|pg_stat_file|pg_logical_emit_message|query_to_xml\w*|ts_stat|ts_rewrite|get_lock|lo_import|lo_export|lo_unlink|pg_file_write|pg_file_unlink|pg_advisory_lock|load_file|sys_exec|sys_eval)\b/u;
 
 const blank = (length: number) => " ".repeat(length);
+/** Marks a quoted name until the scan is done: only then are the comments after it blanked, so `"f"/**\/(` reads as a call. */
+const [OPEN, CLOSE] = ["\uE000", "\uE001"];
+const marked = (sql: string, at: number, stop: number) =>
+  `${OPEN}${sql.slice(at + 1, stop - 1).replaceAll(/\W/g, "_")}${CLOSE}`;
+/** A quoted name right before `(` is a call: keep its letters, so quoting does not hide a listed function. Lengths stay equal. */
+const resolveNames = (code: string) =>
+  code.replaceAll(/\uE000([^\uE001]*)\uE001(?=(\s*\()?)/gu, (_all, name: string, call?: string) =>
+    call === undefined ? blank(name.length + 2) : ` ${name} `,
+  );
 
 // First of two guards for db.query; the database's read-only mode is what actually stops a write.
 // Strings, quoted names and comments are blanked so words inside them never count.
@@ -67,6 +76,8 @@ function scan(sql: string, kind: Kind): string {
     }
     throw new DbError("The statement has an unterminated string, name or comment.");
   };
+  if (sql.includes(OPEN) || sql.includes(CLOSE))
+    throw new DbError("The statement contains a reserved character.");
   while (at < end) {
     const c = sql[at] as string;
     const next = sql[at + 1];
@@ -80,11 +91,13 @@ function scan(sql: string, kind: Kind): string {
       stop = until("'", escaped);
       out += blank(stop - at);
     } else if (c === '"') {
+      if (kind === "postgres" && /u&$/iu.test(sql.slice(Math.max(0, at - 2), at)))
+        throw new DbError('A U&"..." name is not allowed: it can spell any function name.');
       stop = until('"', kind === "mysql");
-      out += blank(stop - at);
+      out += marked(sql, at, stop);
     } else if (c === "`" && kind !== "postgres") {
       stop = until("`", false);
-      out += blank(stop - at);
+      out += marked(sql, at, stop);
     } else if (c === "[" && kind === "sqlite") {
       const close = sql.indexOf("]", at);
       if (close < 0) throw new DbError("The statement has an unterminated [name].");
@@ -133,7 +146,7 @@ function scan(sql: string, kind: Kind): string {
     } else out += c;
     at = stop;
   }
-  return out.toLowerCase();
+  return resolveNames(out).toLowerCase();
 }
 
 export function single(sql: string, kind: Kind): Statement {

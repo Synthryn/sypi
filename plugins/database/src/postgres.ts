@@ -19,6 +19,9 @@ const NULL_MARK = "\u0001NULL\u0001";
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`;
 const identifier = (text: string) => `"${text.replaceAll('"', '""')}"`;
 
+/** `rolsuper` as read on the first use of each server, database and user. */
+const superusers = new Map<string, boolean>();
+
 export function postgres(context: Context): Engine {
   const { connection, config } = context;
   const argv = (statements: readonly string[], quiet: boolean) => [
@@ -78,6 +81,20 @@ export function postgres(context: Context): Engine {
   const lookup = async (sql: string, signal?: AbortSignal) =>
     plain((await read(sql, { offset: 0, limit: 5000, signal })).rows);
 
+  async function superuser(signal?: AbortSignal) {
+    const key = JSON.stringify([config.psql, connection]);
+    let known = superusers.get(key);
+    if (known === undefined) {
+      const rows = await lookup(
+        "SELECT rolsuper FROM pg_roles WHERE rolname = current_user",
+        signal,
+      );
+      known = rows[0]?.[0] === "t";
+      superusers.set(key, known);
+    }
+    return known;
+  }
+
   async function tables(signal?: AbortSignal): Promise<TableInfo[]> {
     const listed = await lookup(
       `SELECT n.nspname, c.relname,
@@ -122,6 +139,7 @@ export function postgres(context: Context): Engine {
   }
 
   return {
+    superuser,
     read,
     async write(sql, signal) {
       const ran = await exec([sql], false, signal, false);

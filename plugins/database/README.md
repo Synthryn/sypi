@@ -88,3 +88,7 @@ A result page holds `rows` rows (or `limit`), cut further to `outputChars`. A tr
 ## Limits
 
 NULL in MySQL output is indistinguishable from the text `NULL` (the batch format has no marker); Postgres and SQLite keep them apart. A table's row count is the catalog's estimate. Only the default schema's tables are listed bare in Postgres; others appear as `schema.table`. A SQLite statement is run in a child Node process, so a slow one is stopped at the timeout or on cancel; `db.execute` stopped that way may or may not have committed (the result says so).
+
+## Production and superusers
+
+`db.execute` on a connection whose id, host, database or file path names production (`prod`, `prd`, `production`, `live` as a word) runs only after you confirm it in a dialog. A PostgreSQL superuser gets a warning on results, and `db.query` is refused when the connection is read-only: use an ordinary role.

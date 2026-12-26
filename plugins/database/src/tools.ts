@@ -1,6 +1,6 @@
 import { readStatement, single } from "./classify.ts";
 import { cells, fit, MAX_META, MAX_ROWS, via, type Card, type Meta, pageCard } from "./card.ts";
-import { DbError, pick, type Configuration, type Connection } from "./config.ts";
+import { DbError, pick, PRODUCTION, type Configuration, type Connection } from "./config.ts";
 import { findTable, type Engine } from "./engine.ts";
 import { open } from "./engines.ts";
 import { clip, plural } from "@synthryn/sypi/sdk/host";
@@ -38,7 +38,12 @@ export interface Call {
   readonly signal: AbortSignal | undefined;
   /** The password the host keeps for a connection that asks for it; undefined when none is stored. */
   readonly secret?: (connection: Connection) => Promise<string | undefined>;
+  /** Asks the person in a host dialog; false when they refuse or nobody can answer. */
+  readonly confirm?: (title: string, message: string) => Promise<boolean>;
 }
+const SUPERUSER = "This role is a PostgreSQL superuser: no statement check can contain it.";
+const warned = (card: Card, superuser: boolean | undefined): Card =>
+  superuser ? { ...card, meta: [...card.meta, { key: "warning", value: SUPERUSER }] } : card;
 interface Opened {
   readonly connection: Connection;
   readonly engine: Engine;
@@ -64,9 +69,15 @@ export async function query(call: Call, input: unknown): Promise<Card> {
   const statement = readStatement(text(args, "sql", SQL_MAX, true) as string, connection.kind);
   const limit = whole(args, "limit", 1, MAX_ROWS) ?? call.config.rows;
   const offset = whole(args, "offset", 0, 10_000_000) ?? 0;
+  const superuser = await engine.superuser?.(call.signal);
+  if (connection.readOnly && superuser)
+    throw new DbError(
+      `${SUPERUSER} Connection ${connection.id} is read-only in the package settings, so db.query is refused: connect as an ordinary role.`,
+    );
   const started = Date.now();
   const page = await engine.read(statement.sql, { offset, limit, signal: call.signal });
-  return pageCard(page, call.config, connection, offset, Date.now() - started);
+  const card = pageCard(page, call.config, connection, offset, Date.now() - started);
+  return warned(card, superuser);
 }
 
 export async function execute(call: Call, input: unknown): Promise<Card> {
@@ -77,6 +88,18 @@ export async function execute(call: Call, input: unknown): Promise<Card> {
       `Connection ${connection.id} is read-only in the package settings (readOnly): db.execute is refused.`,
     );
   const statement = single(text(args, "sql", SQL_MAX, true) as string, connection.kind);
+  const { id, host, database, path } = connection;
+  if (
+    [id, host, database, path].some((name) => PRODUCTION.test(name)) &&
+    !(await call.confirm?.(
+      `Change production database ${id} (${[host, database, path].filter(Boolean).join("/")})?`,
+      statement.sql,
+    ))
+  )
+    throw new DbError(
+      `Connection ${id} is production and the user did not confirm this change: nothing ran.`,
+    );
+  const superuser = await engine.superuser?.(call.signal);
   const started = Date.now();
   const page = await engine.write(statement.sql, call.signal);
   const shown = cells(page, call.config);
@@ -85,7 +108,7 @@ export async function execute(call: Call, input: unknown): Promise<Card> {
     page.affected === undefined
       ? "The statement ran."
       : `${plural(page.affected, "row")} affected.`;
-  return {
+  const card: Card = {
     type: "result",
     summary: done,
     count: page.affected ?? shown.rows.length,
@@ -99,6 +122,7 @@ export async function execute(call: Call, input: unknown): Promise<Card> {
     ],
     text: page.note,
   };
+  return warned(card, superuser);
 }
 
 export async function schema(call: Call, input: unknown): Promise<Card> {
