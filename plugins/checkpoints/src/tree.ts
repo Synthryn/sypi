@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  utimesSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { safeGitSync } from "@synthryn/sypi/sdk/process";
@@ -58,7 +66,12 @@ export function workTree(workspace: string, objects: string, maxBytes: number): 
       .toString()
       .trim();
     // A warm copy of the real index keeps unchanged files from being hashed again.
-    if (existsSync(real)) copyFileSync(real, index);
+    if (existsSync(real)) {
+      copyFileSync(real, index);
+      // Git reads again only files as new as the index: a newer copy would hide a quick edit of the same size.
+      const written = Math.floor(statSync(real).mtimeMs / 1000);
+      utimesSync(index, written, written);
+    }
     const env = { GIT_INDEX_FILE: index, ...store(workspace, objects) };
     git(workspace, ["add", "-A", "--", "."], env);
     return git(workspace, ["write-tree"], env).toString().trim();
