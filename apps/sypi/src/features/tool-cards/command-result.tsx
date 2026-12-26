@@ -21,18 +21,21 @@ function Stream({
     <Limited
       items={lines}
       render={(shown) => (
-        <span className={`${tone} break-words ${theme.typography.mono}`}>
-          {ansiSpans(shown.join("\n"), config.tools.shellColors).map((piece, at) =>
-            piece.className === "" ? (
-              piece.text
-            ) : (
-              // Pieces have no identity but their position in the text.
-              <span key={at} className={piece.className}>
-                {piece.text}
-              </span>
-            ),
-          )}
-        </span>
+        <div className="flex flex-col">
+          {shown.map((line, row) => (
+            <div key={row} className="flex flex-row flex-wrap">
+              {ansiSpans(line === "" ? " " : line, config.tools.shellColors).map((piece, at) => (
+                // Pieces have no identity but their position in the text.
+                <span
+                  key={at}
+                  className={`${piece.className === "" ? tone : piece.className} break-words ${theme.typography.mono}`}
+                >
+                  {piece.text}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
       )}
     />
   );

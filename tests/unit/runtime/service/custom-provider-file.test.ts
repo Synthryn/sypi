@@ -43,6 +43,16 @@ const lab = {
 const box = (env: NodeJS.ProcessEnv = { MY_LAB_KEY: "lab-secret-value-1234" }) =>
   setup(() => new Response("{}"), env);
 
+it("starts with a saved account it cannot build yet, and builds it once the file loads", () => {
+  write([lab]);
+  const first = box();
+  first.accounts.customFile.configure(true, file);
+  setCustomProviders([], []);
+  expect(first.accounts.providers()).toEqual([]);
+  first.accounts.customFile.reload();
+  expect(first.accounts.providers()).toHaveLength(1);
+});
+
 it("lists the file's models and sends requests to its endpoint with the referenced key", async () => {
   write([lab]);
   const { accounts, seen } = box();
