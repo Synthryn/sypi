@@ -202,6 +202,70 @@ describe("find bar", () => {
     expect(t.view.frame()).toContain("No results");
   });
 
+  it("wraps a matched code line between words, in reading order", async () => {
+    const code =
+      "try { return await run(); } catch (error) { if (attempt === attempts - 1) throw new Error('retry gave up', { cause: error, attempts, lastDelay }); }";
+    await mount({}, (n) => (n === 29 ? `\`\`\`ts\n${code}\n\`\`\`` : `reply ${n}`));
+    const t = await search("catch");
+    expect(t.view.frame()).toContain("1 of 1");
+    const shown = t.view
+      .frame()
+      .replaceAll(/[^\S ]|[│▌▐█]/gu, " ")
+      .replaceAll(/\s+/gu, " ");
+    expect(shown).toContain(code);
+  });
+
+  it("finds a phrase across formatting and keeps the reply formatted", async () => {
+    await mount({}, (n) => (n === 29 ? "## Plan\n\nUse **ripe** `kiwi` fruit" : `reply ${n}`));
+    const t = await search("ripe kiwi fruit");
+    const frame = t.view.frame();
+    expect(frame).toContain("1 of 1");
+    expect(frame).not.toContain("**ripe**");
+    expect(frame).not.toContain("## Plan");
+  });
+
+  it("keeps a table a table while a cell of it is marked", async () => {
+    const table = "| Fruit | Stock |\n| --- | --- |\n| kiwi | twelve |";
+    await mount({}, (n) => (n === 29 ? table : `reply ${n}`));
+    const t = await search("kiwi");
+    expect(t.view.frame()).toContain("1 of 1");
+    const rows = t.view.frame().split("\n");
+    const head = rows.find((row) => row.includes("Fruit"));
+    const body = rows.find((row) => row.includes("twelve"));
+    expect(body).not.toContain("|");
+    expect(body).toContain("kiwi");
+    expect(body?.indexOf("twelve")).toBe(head?.indexOf("Stock"));
+  });
+
+  it("does not count characters that only format a reply", async () => {
+    await mount({}, (n) => (n === 29 ? "Use **ripe** kiwi" : `reply ${n}`));
+    const t = await search("**");
+    expect(t.view.frame()).toContain("No results");
+  });
+
+  it("searches a request as it was typed", async () => {
+    await mount();
+    mounted?.emit(
+      ...turn(30, "reply 30").map((event) =>
+        event.type === "block.delta" && event.messageId === "u30"
+          ? { ...event, text: "is **mango** ripe" }
+          : event,
+      ),
+    );
+    await mounted?.settle();
+    const t = await search("**mango**");
+    expect(t.view.frame()).toContain("1 of 1");
+    expect(t.view.frame()).toContain("**mango**");
+  });
+
+  it("says when a pattern takes too long", async () => {
+    await mount({}, (n) => (n === 29 ? `${"a".repeat(40)}!` : `reply ${n}`));
+    const t = await search("(a+)+$");
+    await t.view.user.keyboard(alt("r"));
+    await t.settle();
+    expect(t.view.frame()).toContain("Pattern too slow");
+  });
+
   it("turning the bar off refuses to open it", async () => {
     const t = await mount({ find: { enabled: false } });
     const result = await t.actions.run(FIND_OPEN);

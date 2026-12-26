@@ -1,15 +1,16 @@
-import type { ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 import { Slot } from "../../slots/slot.tsx";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectBlock, selectMessage } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { MarkedText } from "../find-bar/marked.tsx";
-import { useFound } from "../find-bar/marks.ts";
+import { findMarks, useFound } from "../find-bar/marks.ts";
 import { Contained } from "../../ui/contained.tsx";
 import { CheckpointCard } from "./checkpoint-card.tsx";
-import { MessageMarkdown } from "./code-toolbar.tsx";
+import { MarkedReply, MessageMarkdown } from "./code-toolbar.tsx";
 import { useRevealedText } from "./reveal.ts";
+import { partsText, visibleParts } from "./visible.ts";
 import { ToolCall } from "./tool-call.tsx";
 
 function TextBlock({
@@ -22,15 +23,25 @@ function TextBlock({
   streaming: boolean;
 }): ReactElement | null {
   const block = useStore(client, (s) => selectBlock(s, blockId));
-  const found = useFound(blockId, block?.text);
+  // Set only while the find bar searches, so a reply is read a second time only then.
+  const view = useStore(findMarks, (marks) => marks.view);
+  const raw = block?.text;
+  const parts = useMemo(
+    () => (view === undefined || raw === undefined ? undefined : visibleParts(raw, view)),
+    [raw, view],
+  );
+  const text = useMemo(() => (parts === undefined ? raw : partsText(parts)), [parts, raw]);
+  const found = useFound(blockId, text);
   const shown = useRevealedText(block?.text ?? "", streaming);
   if (block === undefined) return null;
   return (
     <Contained what="This text" resetKeys={[shown, found]}>
       {found === undefined ? (
         <MessageMarkdown client={client} text={shown} streaming={streaming} />
-      ) : (
+      ) : parts === undefined ? (
         <MarkedText text={block.text} found={found} />
+      ) : (
+        <MarkedReply client={client} parts={parts} found={found} />
       )}
     </Contained>
   );

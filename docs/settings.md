@@ -4465,6 +4465,7 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 - `find.capped` (default `"{at} of {total}+"`): Count when capped
 - `find.none` (default `"No results"`): No results
 - `find.invalid` (default `"Invalid pattern"`): Invalid pattern
+- `find.slow` (default `"Pattern too slow"`): Pattern too slow
 - `find.caseLabel` (default `"Aa"`): Match case button
 - `find.regexLabel` (default `".*"`): Regex button
 - `find.wordLabel` (default `"ab"`): Whole word button

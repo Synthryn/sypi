@@ -1,11 +1,14 @@
 import { LongCode, LongMarkdown } from "../../ui/long-text-view.tsx";
-import { memo, useCallback, useMemo, useRef, useState, type ReactElement } from "react";
+import { memo, useMemo, useRef, useState, type ReactElement } from "react";
 import { Chart, useRenderContext } from "@synthryn/sytui";
 import { Button } from "../../ui/button.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
-import { useGraphics } from "../../shell/graphics.tsx";
-import { linksOpen, useTerminalEnvironment } from "../environment/host.ts";
-import { codeBlockProps, markdownClasses, markdownGap, showLinkUrls } from "./chat-look.ts";
+import { codeBlockProps, markdownGap } from "./chat-look.ts";
+import { MarkedText, shownMatches } from "../find-bar/marked.tsx";
+import { foundIn, type Found } from "../find-bar/marks.ts";
+import { MarkedProse } from "./marked-prose.tsx";
+import { useProseLook, useProseSource } from "./prose-look.ts";
+import type { VisiblePart } from "./visible.ts";
 import { contextMenus } from "../context-menu/controller.ts";
 import { runItem } from "../context-menu/run.ts";
 import { barItems } from "../message-actions/bar.tsx";
@@ -13,15 +16,7 @@ import { useCopy } from "../tool-cards/copy.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import { keepSegments, segments, type CodeBlock as Block, type Segment } from "./code-blocks.ts";
 import { chartTables, type TablePiece } from "./table-chart.ts";
-import { useAddressKinds } from "../addresses/use-kinds.ts";
-import { ADDRESS_VIEW } from "../addresses/model.ts";
-import {
-  ADDRESS_SCHEMES,
-  addressOfLink,
-  chipCommits,
-  linkAddresses,
-  linkClasses,
-} from "./address-links.ts";
+import { ADDRESS_SCHEMES } from "./address-links.ts";
 import { DiagramBlock, diagramKind } from "../diagrams/view.tsx";
 import { fill } from "../../text/template.ts";
 
@@ -33,10 +28,13 @@ function Fenced({
   client,
   block,
   index,
+  found,
 }: {
   readonly client: ClientStore;
   readonly block: Block;
   readonly index: number;
+  /** The matches in the code while the find bar is searching. */
+  readonly found?: Found | undefined;
 }): ReactElement {
   const { config, theme, graphics } = useEnvironment();
   const copy = useCopy();
@@ -112,13 +110,19 @@ function Fenced({
           </div>
         </div>
       )}
-      <LongCode
-        code={block.code}
-        language={block.language}
-        {...codeBlockProps(config.chat, config.transcript.codeLineNumbers)}
-        showLanguage={false}
-        copyButton={false}
-      />
+      {found === undefined ? (
+        <LongCode
+          code={block.code}
+          language={block.language}
+          {...codeBlockProps(config.chat, config.transcript.codeLineNumbers)}
+          showLanguage={false}
+          copyButton={false}
+        />
+      ) : (
+        <div className="flex flex-col px-4">
+          <MarkedText text={block.code} found={found} code />
+        </div>
+      )}
     </div>
   );
 }
@@ -161,30 +165,15 @@ const Prose = memo(function Prose({
   readonly text: string;
   readonly streaming: boolean;
 }): ReactElement {
-  const { config, actions } = useEnvironment();
-  const codeBlock = codeBlockProps(config.chat, config.transcript.codeLineNumbers);
-  // `#` headings double in size where the terminal draws Kitty text sizing; elsewhere this is a no-op.
-  const headings = config.environment.textSizing && config.chat.headingStyle === "sized" ? 1 : 0;
-  const kinds = useAddressKinds();
-  const links = config.addresses.links && actions.get(ADDRESS_VIEW) !== undefined;
-  const base = markdownClasses(config.chat);
-  const look = linkClasses(config.addresses.linkStyle);
-  const classes = look === undefined ? base : { ...base, ...look };
+  const { config } = useEnvironment();
+  const { classes, codeBlock, headings, open } = useProseLook();
+  const drawn = useProseSource();
   const { columns } = useRenderContext().viewport;
-  const terminal = useTerminalEnvironment();
-  const clickable = linksOpen(config.environment.hyperlinks, terminal, useGraphics());
   // A table is charted once its text is whole: a streaming table would redraw a chart per row.
   const pieces: readonly TablePiece[] =
     config.diagrams.tableCharts && !streaming
       ? chartTables(text, config.diagrams.tableChartRows)
       : [{ kind: "prose", text }];
-  const open = useCallback(
-    (uri: string): void => {
-      const address = addressOfLink(uri);
-      if (address !== undefined) void actions.run(ADDRESS_VIEW, address);
-    },
-    [actions],
-  );
   return (
     <>
       {pieces.map((piece, sub) => {
@@ -198,17 +187,12 @@ const Prose = memo(function Prose({
               width={Math.min(60, Math.max(20, columns - 8))}
             />
           );
-        const chipped = config.transcript.commitChips ? chipCommits(piece.text) : piece.text;
         return (
           <LongMarkdown
             key={sub}
-            source={showLinkUrls(
-              links ? linkAddresses(chipped, kinds) : chipped,
-              config.chat,
-              clickable,
-            )}
+            source={drawn(piece.text)}
             streaming={streaming}
-            {...(links ? { onOpenLink: open, appLinkSchemes: ADDRESS_SCHEMES } : {})}
+            {...(open !== undefined ? { onOpenLink: open, appLinkSchemes: ADDRESS_SCHEMES } : {})}
             codeBlock={codeBlock}
             scaleHeadings={headings}
             {...(classes === undefined ? {} : { classes })}
@@ -251,6 +235,45 @@ export function MessageMarkdown({
           <Prose key={at} text={part.text} streaming={streaming} />
         ),
       )}
+    </div>
+  );
+}
+
+/** A reply while the find bar marks it: drawn as always, but for the parts that hold a match. */
+export function MarkedReply({
+  client,
+  parts,
+  found,
+}: {
+  readonly client: ClientStore;
+  readonly parts: readonly VisiblePart[];
+  readonly found: Found;
+}): ReactElement {
+  const { config } = useEnvironment();
+  const look = useProseLook();
+  // The limit on drawn matches is for the whole reply, not for each part.
+  const { first, ranges } = shownMatches(found);
+  const shown: Found = {
+    ranges,
+    current: found.current === undefined ? undefined : found.current - first,
+  };
+  return (
+    <div className={`flex flex-col ${markdownGap(config.chat)}`}>
+      {parts.map((part, at) => {
+        const within = foundIn(shown, part.from, part.text.length);
+        if (part.kind === "prose")
+          return within === undefined ? (
+            <Prose key={at} text={part.source} streaming={false} />
+          ) : (
+            <MarkedProse key={at} prose={part.prose} found={within} look={look} />
+          );
+        const { block, index, unclosed } = part.part;
+        return within === undefined ? (
+          <Part key={at} client={client} block={block} index={index} unclosed={unclosed} />
+        ) : (
+          <Fenced key={at} client={client} block={block} index={index} found={within} />
+        );
+      })}
     </div>
   );
 }
