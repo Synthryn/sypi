@@ -13,6 +13,8 @@ import {
   type PluginRole,
   type PluginHostValue,
   PLUGIN_HOST_VALUES,
+  PLUGIN_MACHINE_USE_KEYS,
+  type PluginMachineUse,
 } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import {
   object,
@@ -24,6 +26,8 @@ import {
   supportedRange,
   MAX_MANIFEST_BYTES,
   stringArray,
+  reject,
+  required,
 } from "./manifest-values.ts";
 import { COMMAND_ICON, COMMAND_NAME } from "../../../protocol/src/plugin-contribution-guards.ts";
 import {
@@ -35,7 +39,9 @@ import type { PluginSettingField } from "../../../protocol/src/schemas/plugin-se
 
 export function parseIdentity(value: unknown): PluginManifestIdentity | undefined {
   const fields = object(value);
-  if (!fields || !exactKeys(fields, ["origin", "id", "version", "digest"])) return undefined;
+  const stated = fields !== undefined && Object.hasOwn(fields, "digest");
+  const keys = ["origin", "id", "version", ...(stated ? ["digest"] : [])];
+  if (!fields || !exactKeys(fields, keys)) return undefined;
   const origin = text(fields["origin"], 2_048);
   const id = text(fields["id"]);
   const version = text(fields["version"], 128);
@@ -45,12 +51,11 @@ export function parseIdentity(value: unknown): PluginManifestIdentity | undefine
     id === undefined ||
     version === undefined ||
     !validPinnedVersion(version) ||
-    digest === undefined ||
-    !/^sha256:[a-f0-9]{64}$/u.test(digest)
+    (stated && (digest === undefined || !/^sha256:[a-f0-9]{64}$/u.test(digest)))
   ) {
     return undefined;
   }
-  return { origin, id, version, digest };
+  return { origin, id, version, ...(digest === undefined ? {} : { digest }) };
 }
 
 export function parseContribution(
@@ -345,10 +350,10 @@ export function parseMenus(
   for (const item of value) {
     const fields = object(item);
     if (!fields) return undefined;
-    const { prefill, ...required } = fields;
-    if (!exactKeys(required, ["id", "target", "label", "command"])) return undefined;
+    const { prefill, ...rest } = fields;
+    if (!exactKeys(rest, ["id", "target", "label", "command"])) return undefined;
     if (Object.hasOwn(fields, "prefill") && text(prefill, 128) === undefined) return undefined;
-    const { id, target, label, command } = required;
+    const { id, target, label, command } = rest;
     if (
       typeof id !== "string" ||
       !/^[a-z][a-z0-9-]{0,63}$/u.test(id) ||
@@ -411,4 +416,24 @@ export function parseToolTitles(
 
 export function isHostValue(value: unknown): value is PluginHostValue {
   return PLUGIN_HOST_VALUES.some((known) => known === value);
+}
+
+/** Every entry is one printable line, since the review shows it to the person as written. */
+export function parseMachineUse(value: unknown): PluginMachineUse {
+  const fields = required(object(value), "machineUse");
+  const known: readonly string[] = PLUGIN_MACHINE_USE_KEYS;
+  const result: Record<string, readonly string[]> = {};
+  for (const [key, entries] of Object.entries(fields)) {
+    if (!known.includes(key)) reject("invalid-metadata", `machineUse.${key}`);
+    result[key] = required(stringArray(entries, 128), `machineUse.${key}`);
+  }
+  return result;
+}
+
+export function parseEngines(value: unknown): { readonly sypi: string } {
+  const fields = required(object(value), "engines");
+  const sypi = text(fields["sypi"], 128);
+  if (!exactKeys(fields, ["sypi"]) || sypi === undefined || !supportedRange(sypi))
+    reject("invalid-metadata", "engines.sypi");
+  return { sypi };
 }

@@ -62,6 +62,8 @@ function canonicalJson(value: ControlValue): string {
 export function parseControlValue(
   input: Uint8Array,
   maxBytes = MAX_CONTROL_FRAME_BYTES,
+  /** A file on disk, not a wire line: it may be indented. Every other strictness stays. */
+  document = false,
 ): ControlValue {
   if (
     input.byteLength === 0 ||
@@ -76,7 +78,7 @@ export function parseControlValue(
   let contentEnd = frame.length - 1;
   if (frame[contentEnd - 1] === 0x0d) contentEnd--;
   for (let index = 0; index < contentEnd; index++) {
-    if (frame[index] === 0x0a || frame[index] === 0x0d) return invalidFrame();
+    if (!document && (frame[index] === 0x0a || frame[index] === 0x0d)) return invalidFrame();
   }
 
   let source: string;
@@ -89,8 +91,9 @@ export function parseControlValue(
   }
 
   let offset = 0;
+  const space: readonly number[] = document ? [0x20, 0x09, 0x0a, 0x0d] : [0x20, 0x09];
   const skipWhitespace = () => {
-    for (let code = source.charCodeAt(offset); code === 0x20 || code === 0x09;)
+    for (let code = source.charCodeAt(offset); space.includes(code);)
       code = source.charCodeAt(++offset);
   };
   // A run of ordinary characters is skipped natively; only quotes, escapes and controls stop it.

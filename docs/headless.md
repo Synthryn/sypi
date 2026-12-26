@@ -82,8 +82,9 @@ A headless run never approves anything on its own and never prompts (there may b
 - **Profile grants** (Settings -> Permissions, see [permissions](permissions.md)) apply as they do in
   the TUI: a granted request does not ask.
 - **`--allow <tool>`** allows every approval request of that tool, once each, for this run only. It
-  is not saved as a grant. The tool name is the one in the failure message (`command`, a file
-  operation, a package tool...).
+  is not saved as a grant. The tool name is the one in the failure message: `command`, a file
+  operation, or a plugin's tool as `<plugin>.<tool>`. The older `<plugin>: <tool>` spelling no longer
+  matches, so a script that still uses it has the call refused.
 - **Critical commands** (see [permissions](permissions.md)) are never covered by `--allow`: a `--print`
   run refuses one with the critical reason (`critical command refused (command: ...): it writes
   directly to a device; ...`), and `--mode ndjson` sends it to the caller as an `approval_request`

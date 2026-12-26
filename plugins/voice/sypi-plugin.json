@@ -7,8 +7,7 @@
   "identity": {
     "origin": "local:sypi-voice",
     "id": "voice",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -511,5 +510,20 @@
       "max": 100,
       "default": 30
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": [
+      "sound recorders and players",
+      "speech engines (whisper, piper, say)",
+      "/usr/bin/swiftc on macOS",
+      "ps"
+    ],
+    "network": ["huggingface.co for model downloads, and the speech server you configure"],
+    "outsideWrites": ["models and recordings in its own data folder under SyPi"],
+    "environment": [
+      "PATH",
+      "HOME",
+      "every variable it was given, handed on to the programs it starts"
+    ]
+  }
 }

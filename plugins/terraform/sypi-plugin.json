@@ -16,8 +16,7 @@
   "identity": {
     "origin": "local:sypi-terraform",
     "id": "terraform",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -1541,7 +1540,7 @@
       }
     }
   ],
-  "hostValues": ["dataDirectory"],
+  "hostValues": ["dataDirectory", "environmentPassthrough"],
   "loops": [],
   "providers": [],
   "hooks": [
@@ -1575,5 +1574,18 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["terraform or tofu"],
+    "network": ["your providers and state backend, through that program"],
+    "workspaceWrites": ["what terraform writes while planning and applying"],
+    "outsideWrites": ["plan files in its own data folder under SyPi"],
+    "environment": [
+      "PATH",
+      "HOME",
+      "TF_WORKSPACE",
+      "TF_DATA_DIR",
+      "every variable it was given, handed on to the programs it starts"
+    ]
   }
 }

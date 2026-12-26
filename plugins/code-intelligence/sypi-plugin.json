@@ -25,8 +25,7 @@
   "identity": {
     "origin": "local:sypi-code-intelligence",
     "id": "code-intelligence",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -2351,5 +2350,14 @@
       "max": 8000,
       "default": 1000
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": ["language servers, TypeScript and the checkers installed for your project", "git"],
+    "network": [
+      "registry.npmjs.org, github.com and cdn.jsdelivr.net, to download a language tool when you ask"
+    ],
+    "workspaceWrites": ["code changes from rename, fix and rewrite actions"],
+    "outsideWrites": ["downloaded tools and indexes in its own data folder under SyPi"],
+    "environment": ["PATH", "TS_API_TIMING_DIR"]
+  }
 }

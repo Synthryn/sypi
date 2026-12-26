@@ -55,18 +55,28 @@ export function findProgram(config: Configuration): Program {
   );
 }
 
-/** What the program runs with: PATH, HOME, the settings' variable prefixes, and automation switches. */
+/** The runtime variables the user chose to pass on (host value environmentPassthrough). */
+function passedEnvironment(): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(process.env["SYPI_PLUGIN_ENVIRONMENT"] ?? "{}");
+    return typeof value === "object" && value !== null ? { ...value } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** What the program runs with: PATH, HOME, the passed variables, and automation switches. */
 export function cliEnv(config: Configuration, workspace: string | undefined): NodeJS.ProcessEnv {
-  const passed = Object.entries(process.env).filter(
-    ([key]) =>
-      !key.startsWith("TF_CLI_ARGS") &&
-      key !== "TF_WORKSPACE" &&
-      config.passEnv.some((prefix) => key.startsWith(prefix)),
+  const passed = Object.entries(passedEnvironment()).filter(
+    (entry): entry is [string, string] =>
+      typeof entry[1] === "string" &&
+      !entry[0].startsWith("TF_CLI_ARGS") &&
+      entry[0] !== "TF_WORKSPACE",
   );
   return {
     ...Object.fromEntries(passed),
     PATH: searchPath(config).join(delimiter),
-    HOME: process.env["HOME"] ?? homedir(),
+    HOME: homedir(),
     LANG: "C.UTF-8",
     NO_COLOR: "1",
     TERM: "dumb",

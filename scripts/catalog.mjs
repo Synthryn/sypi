@@ -20,6 +20,7 @@ import {
   inlinedDrift,
   packEach,
   PinRefusal,
+  pinRefusal,
   report,
   unsendableStrings,
 } from "./catalog-drift.mjs";
@@ -31,11 +32,13 @@ let update = false;
 let stale = false;
 let repin = false;
 let selected;
+let pins = false;
 for (let index = 0; index < args.length; index++) {
   const arg = args[index];
   if (arg === "--update" && !update && !stale) update = true;
   else if (arg === "--repin" && !update && !stale) update = repin = true;
   else if (arg === "--stale" && !stale && !update) stale = true;
+  else if (arg === "--pins" && !pins && !stale && !update) pins = true;
   else if (
     arg === "--package" &&
     selected === undefined &&
@@ -44,7 +47,7 @@ for (let index = 0; index < args.length; index++) {
     selected = args[++index];
   else
     throw new Error(
-      "Usage: node scripts/catalog.mjs [--package <id>] [--update | --repin | --stale]",
+      "Usage: node scripts/catalog.mjs [--package <id>] [--update | --repin | --stale | --pins]",
     );
 }
 const indexPath = join(root, "catalog/packages.json");
@@ -65,6 +68,15 @@ const entries =
     : catalog.packages.filter((entry) => entry.id === selected);
 if (selected !== undefined && entries.length === 0)
   throw new Error(`Unknown catalog package: ${selected}`);
+// --pins only compares each plugin tree with its pinned commit: no install, no build.
+if (pins) {
+  const refused = await packEach(entries, (entry) => {
+    const refusal = pinRefusal(root, entry.id, pinnedRevision(entry));
+    if (refusal) throw refusal;
+  });
+  if (refused.length > 0) console.error(report(refused));
+  process.exit(refused.length > 0 ? 1 : 0);
+}
 // Plugins bundle SDK code from their installed copy of this package, so every archive must be
 // built against the archive `node scripts/build.mjs` packed from these sources.
 const { name, version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
@@ -146,16 +158,7 @@ async function pack(entry, artifact, log) {
   const build = await run("pnpm", ["run", "build"], cwd);
   log.push(build.stdout, build.stderr);
   if (build.status !== 0) throw new BuildFailure(`pnpm run build failed in plugins/${entry.id}`);
-  // The GitHub form, or a /commit/ URL not yet moved to it.
-  const revision = entry.source.startsWith(`${SOURCE_BASE}/`)
-    ? entry.source.slice(SOURCE_BASE.length).match(/^\/([a-f0-9]{40})\/plugins\/([a-z0-9-]+)$/u)
-    : new URL(entry.source).pathname.match(/\/commit\/([a-f0-9]{40})\/plugins\/([a-z0-9-]+)$/u);
-  if (entry.provenance !== "official" || !revision || revision[2] !== entry.id)
-    throw new PinRefusal(
-      "entry",
-      "not a pinned in-repository package",
-      "pin source to a commit of plugins/<id>",
-    );
+  const revision = pinnedRevision(entry);
   const manifest = JSON.parse(readFileSync(join(cwd, "sypi-plugin.json"), "utf8"));
   // The installer refuses a manifest the host validator rejects; never list one.
   const graph = validatePluginManifestGraph([manifest], [manifest.identity]);
@@ -172,29 +175,14 @@ async function pack(entry, artifact, log) {
       "declares strings longer than a host frame carries",
       `lower them: ${unsendable.join("; ")}`,
     );
-  let diff = await run(
-    "git",
-    ["diff", "--exit-code", revision[1], "--", `plugins/${entry.id}`],
-    root,
-  );
+  let refusal = pinRefusal(root, entry.id, revision);
   // --repin moves the source pin of a changed package to HEAD, which must hold its sources.
-  if (repin && diff.status !== 0) {
-    const head = await run("git", ["rev-parse", "HEAD"], root);
-    revision[1] = head.stdout.trim();
-    entry.source = `${SOURCE_BASE}/${revision[1]}/plugins/${entry.id}`;
-    diff = await run("git", ["diff", "--exit-code", "HEAD", "--", `plugins/${entry.id}`], root);
+  if (repin && refusal) {
+    const head = (await run("git", ["rev-parse", "HEAD"], root)).stdout.trim();
+    entry.source = `${SOURCE_BASE}/${head}/plugins/${entry.id}`;
+    refusal = pinRefusal(root, entry.id, head);
   }
-  const untracked = await run(
-    "git",
-    ["ls-files", "--others", "--exclude-standard", "--", `plugins/${entry.id}`],
-    root,
-  );
-  if (diff.status !== 0 || untracked.status !== 0 || untracked.stdout.trim())
-    throw new PinRefusal(
-      "source",
-      "sources differ from the catalog commit",
-      `plugins/${entry.id} changed after ${revision[1].slice(0, 9)}; commit it, point source at its latest commit and review manifestSha256`,
-    );
+  if (refusal) throw refusal;
   const digest = `sha256:${createHash("sha256").update(JSON.stringify(manifest)).digest("hex")}`;
   if (
     manifest.identity.id !== entry.id ||
@@ -246,6 +234,20 @@ async function pack(entry, artifact, log) {
     );
   entry.artifactSha256 = sha256;
   log.push(`${entry.id}@${entry.version}: ${sha256}\n`);
+}
+
+function pinnedRevision(entry) {
+  // The GitHub form, or a /commit/ URL not yet moved to it.
+  const revision = entry.source.startsWith(`${SOURCE_BASE}/`)
+    ? entry.source.slice(SOURCE_BASE.length).match(/^\/([a-f0-9]{40})\/plugins\/([a-z0-9-]+)$/u)
+    : new URL(entry.source).pathname.match(/\/commit\/([a-f0-9]{40})\/plugins\/([a-z0-9-]+)$/u);
+  if (entry.provenance !== "official" || !revision || revision[2] !== entry.id)
+    throw new PinRefusal(
+      "entry",
+      "not a pinned in-repository package",
+      "pin source to a commit of plugins/<id>",
+    );
+  return revision[1];
 }
 
 // Installs a package's dependencies unless they were installed against the current host archive.

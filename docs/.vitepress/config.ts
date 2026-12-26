@@ -91,6 +91,7 @@ const sidebar = [
     page("Slots", "slots"),
     page("Plugin bundles", "plugin-bundles"),
     page("Plugin SDK", "plugin-sdk"),
+    page("Plugin reference", "plugin-reference"),
     page("Embedding SyPi", "embedding"),
     page("Plugin lifecycle", "plugin-lifecycle"),
     page("Plugin installation", "plugin-installation"),

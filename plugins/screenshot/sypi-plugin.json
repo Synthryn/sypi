@@ -7,8 +7,7 @@
   "identity": {
     "origin": "local:sypi-screenshot",
     "id": "screenshot",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -142,7 +141,7 @@
     "schema": 0,
     "concurrentGenerationWrites": false
   },
-  "hostValues": ["dataDirectory"],
+  "hostValues": ["dataDirectory", "environmentPassthrough"],
   "requestedCapabilities": ["presentation.publish"],
   "impact": {
     "staticPrompt": [],
@@ -159,5 +158,11 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["screen capture tools (screencapture, sips, grim, scrot and others)"],
+    "reads": ["the screen and open windows"],
+    "outsideWrites": ["pictures in its own data folder under SyPi"],
+    "environment": ["PATH", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY"]
   }
 }

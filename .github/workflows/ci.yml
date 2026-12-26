@@ -188,6 +188,8 @@ jobs:
           if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, "```json\n" + text + "\n```\n");
           NODE
       - run: pnpm run check
+      - name: verify plugin trees match their catalog pins
+        run: node scripts/catalog.mjs --pins
       - name: lint test quality (blocking)
         run: timeout --signal=TERM 120s pnpm run lint:tests
       # --test-timeout is only a hang guard: on this Node it caps each whole test file, not just a test.

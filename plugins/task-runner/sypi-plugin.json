@@ -12,8 +12,7 @@
   "identity": {
     "origin": "local:sypi-task-runner",
     "id": "task-runner",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -754,5 +753,10 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["your project's tasks (package.json scripts, make, just and others)"],
+    "network": ["a local port, to see when a service is ready"],
+    "environment": ["PATH", "TMPDIR"]
   }
 }

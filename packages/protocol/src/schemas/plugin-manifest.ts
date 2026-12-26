@@ -4,7 +4,8 @@ export interface PluginManifestIdentity {
   readonly origin: string;
   readonly id: string;
   readonly version: string;
-  readonly digest: string;
+  /** A digest the author states for the package. SyPi verifies the archive's own digest, not this one. */
+  readonly digest?: string;
 }
 
 /** Passed as SYPI_PLUGIN_STATE_MIGRATION to the approved one-shot process entry. */
@@ -234,6 +235,23 @@ export interface PluginManifestClientSurfaces {
 export const PLUGIN_UI_MODES = ["full", "minimal", "zen"] as const;
 export type PluginUiMode = (typeof PLUGIN_UI_MODES)[number];
 
+/**
+ * What a package's own code does on this computer, outside SyPi's managed calls. Shown to the person
+ * before installing; it is information, never a grant, and nothing enforces it.
+ */
+export const PLUGIN_MACHINE_USE_KEYS = [
+  "programs",
+  "network",
+  "listen",
+  "workspaceWrites",
+  "outsideWrites",
+  "reads",
+  "environment",
+] as const;
+export type PluginMachineUse = {
+  readonly [Key in (typeof PLUGIN_MACHINE_USE_KEYS)[number]]?: readonly string[];
+};
+
 export interface PluginManifest {
   readonly manifestVersion: 1;
   readonly identity: PluginManifestIdentity;
@@ -285,6 +303,10 @@ export interface PluginManifest {
   readonly menus?: readonly PluginManifestMenu[];
   /** Pages and terminal surfaces the package adds to the client; absent means none. */
   readonly clientSurfaces?: PluginManifestClientSurfaces;
+  /** Direct use of the machine; absent means the package declares none. */
+  readonly machineUse?: PluginMachineUse;
+  /** Versions of SyPi the package works with; install refuses others. */
+  readonly engines?: { readonly sypi: string };
   /** Absent means the exact requestedCapabilities list; inheritance requires an empty list. */
   readonly permissionMode?: "inherit-profile";
   readonly impact: {

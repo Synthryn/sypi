@@ -60,6 +60,8 @@ type ButtonNode = {
    * draws the run as one segmented control and marks the `true` one.
    */
   readonly selected?: boolean;
+  /** The look the package asks for; without it the host picks one from the label's words. */
+  readonly emphasis?: "primary" | "danger";
 };
 type DiffNode = {
   readonly kind: "diff";
@@ -179,14 +181,21 @@ export const node: Schema<PublicNode> = (value) => {
         )(input);
         break;
       }
-      case "button":
+      case "button": {
+        const base = { kind: literal("button"), nodeId: id, label };
+        const emphasis = union(literal("primary"), literal("danger"));
         result = union(
-          object({ kind: literal("button"), nodeId: id, label }),
-          object({ kind: literal("button"), nodeId: id, label, icon }),
-          object({ kind: literal("button"), nodeId: id, label, selected: boolean }),
-          object({ kind: literal("button"), nodeId: id, label, icon, selected: boolean }),
+          object(base),
+          object({ ...base, icon }),
+          object({ ...base, selected: boolean }),
+          object({ ...base, icon, selected: boolean }),
+          object({ ...base, emphasis }),
+          object({ ...base, icon, emphasis }),
+          object({ ...base, selected: boolean, emphasis }),
+          object({ ...base, icon, selected: boolean, emphasis }),
         )(input);
         break;
+      }
       case "diff": {
         const base = { kind: literal("diff"), nodeId: id, label, text: content };
         result = union(

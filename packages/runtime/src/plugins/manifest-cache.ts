@@ -1,9 +1,9 @@
 import {
   MAX_CONTROL_FRAME_BYTES,
   type ControlValue,
-  parseControlFrame,
+  parseControlValue,
 } from "../../../protocol/src/session-contract.ts";
-import { reject } from "./manifest-values.ts";
+import { ManifestRejection, reject } from "./manifest-values.ts";
 import type { PluginManifest } from "../../../protocol/src/schemas/plugin-manifest.ts";
 import { createHash } from "node:crypto";
 import { parseManifest } from "./manifest-parse.ts";
@@ -35,9 +35,13 @@ export function parseCachedManifest(bytes: Uint8Array): PluginManifest {
   }
   let value: ControlValue;
   try {
-    value = parseControlFrame(controlFrame(bytes)).value;
+    value = parseControlValue(controlFrame(bytes), MAX_CONTROL_FRAME_BYTES, true);
   } catch {
-    reject("invalid-metadata");
+    throw new ManifestRejection(
+      "invalid-metadata",
+      undefined,
+      "not strict JSON (no comments, duplicate keys or unsafe numbers)",
+    );
   }
   const manifest = immutable(parseManifest(value));
   sealedManifests.set(manifest, { bytes: Buffer.byteLength(JSON.stringify(manifest)) });

@@ -10,5 +10,5 @@ export const PLUGIN_DIR_FLAG: FlagSpec = {
   path: "dir",
   repeatable: true,
   summary:
-    "Read plugin bundles from this folder for this run; a bundle is still listed disabled until you enable it.",
+    "Use this folder for this run: an SDK plugin is reviewed and asked about first; plugin bundles are listed disabled.",
 };

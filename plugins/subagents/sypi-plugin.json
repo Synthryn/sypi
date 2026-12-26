@@ -11,8 +11,7 @@
   "identity": {
     "origin": "local:sypi-subagents",
     "id": "subagents",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -546,5 +545,8 @@
       "label": "ACP agent command",
       "help": "Off when empty. A command line for an Agent Client Protocol adapter (for Codex or Claude Code); a spawn with backend:acp runs it as a child process outside SyPi's own grants, for one task. Permission requests from it are always cancelled."
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": ["the command line tools you set up as helpers"]
+  }
 }

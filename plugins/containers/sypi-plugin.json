@@ -15,8 +15,7 @@
   "identity": {
     "origin": "local:sypi-containers",
     "id": "containers",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -1122,5 +1121,11 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": ["docker, podman or nerdctl"],
+    "network": ["the container engine and registries, through that program"],
+    "reads": ["your container engine settings (~/.docker)"],
+    "environment": ["PATH", "every variable it was given, handed on to the programs it starts"]
   }
 }

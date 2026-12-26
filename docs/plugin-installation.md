@@ -18,10 +18,8 @@ claimed. Manifest identity digests remain metadata identity fields: the separate
 reviewed archive digest identifies the complete `.tgz` bytes (a manifest cannot
 contain the digest of its own enclosing archive).
 
-The shipped source manifests currently use an all-zero development
-`identity.digest`; it is not an artifact-integrity or publisher-authentication
-claim. Use the catalog's separate `manifestSha256` and `artifactSha256` pins,
-and the reviewed archive digest, for their respective byte identities.
+Use the catalog's `manifestSha256` and `artifactSha256` pins, and the reviewed
+archive digest, for their respective byte identities.
 Manifest `platforms` and runtime ranges declare admission compatibility, not
 passing host qualification. Process packages retain full user access even when
 `requestedCapabilities` is empty: that array limits managed SyPi effects,
@@ -75,6 +73,22 @@ model/account selection; no access-token bytes are persisted in this comparison.
 
 The native Plugins review remains affected by ScrollArea-in-Dialog clipping on
 the current SDK; its complete installation-impact presentation is not qualified.
+
+## Plugin folders
+
+Build the plugin first: SyPi packs the folder as it is and runs none of its scripts.
+
+- `sypi --plugin check <folder>` runs the checks an install makes and installs nothing.
+- `sypi --plugin install <folder>` packs the folder, shows the same review as an archive and asks.
+- `sypi --plugin-dir <folder>` reviews the plugin, asks, uses it for one run and removes it when the
+  run ends. It needs a terminal and refuses a plugin that is already installed. If SyPi is killed
+  during the run, the plugin stays installed: remove it with `sypi --plugin remove <id>`.
+
+Only the command line can name a plugin folder to run; settings cannot. A folder without a
+`sypi-plugin.json` is read as a plugin bundle instead and stays disabled until you enable it.
+
+The review lists what the manifest's `machineUse` section says the plugin does directly on your
+machine. Nothing enforces that list: it is the author's statement.
 
 ## Per-profile activation
 

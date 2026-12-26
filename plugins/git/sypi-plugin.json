@@ -13,8 +13,7 @@
   "identity": {
     "origin": "local:sypi-git",
     "id": "git",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -519,5 +518,10 @@
       "help": "Repositories the model may read with git.ref as @ref/<name>/<path>: name=/absolute/path, separated by ; (committed content only).",
       "maxLength": 1024
     }
-  ]
+  ],
+  "machineUse": {
+    "programs": ["git"],
+    "workspaceWrites": ["files and git history, when you stage, commit or resolve"],
+    "environment": ["every variable it was given, handed on to the programs it starts"]
+  }
 }

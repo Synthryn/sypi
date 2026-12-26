@@ -469,7 +469,7 @@ it("queued generation leases release on admission failure and resume against com
       packages: [
         {
           directory: workspaceRoot,
-          review: { sha256: manifest.identity.digest, manifest },
+          review: { sha256: `sha256:${"0".repeat(64)}`, manifest },
         },
       ],
     };

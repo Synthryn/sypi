@@ -19,8 +19,7 @@
   "identity": {
     "origin": "local:sypi-debugger",
     "id": "debugger",
-    "version": "0.1.0-alpha.1",
-    "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "version": "0.1.0-alpha.1"
   },
   "hostProtocol": "1.x",
   "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"],
@@ -1213,5 +1212,18 @@
       "status": "estimated",
       "value": 0
     }
+  },
+  "machineUse": {
+    "programs": [
+      "the program you debug",
+      "debug adapters (node, python, lldb-dap, gdb, dlv, rdbg)",
+      "xcrun"
+    ],
+    "network": ["a debugger port, on this computer or the host you name"],
+    "environment": [
+      "PATH",
+      "TMPDIR",
+      "every variable it was given, handed on to the programs it starts"
+    ]
   }
 }

@@ -139,11 +139,11 @@ function stageApp(root, sytuiSpec, commit) {
   for (const entry of readJson(join(ROOT, "catalog", "packages.json")).packages) {
     const name = `sypi-${entry.id}-${entry.version}.tgz`;
     const source = join(ROOT, ".cache", "catalog", name);
-    const digest = existsSync(source)
-      ? `sha256:${createHash("sha256").update(readFileSync(source)).digest("hex")}`
-      : "missing";
+    if (!existsSync(source))
+      throw new Error(`${name}: archive missing from .cache/catalog; run node scripts/catalog.mjs`);
+    const digest = `sha256:${createHash("sha256").update(readFileSync(source)).digest("hex")}`;
     if (digest !== entry.artifactSha256)
-      throw new Error(`${name} does not match its catalog pin; run node scripts/catalog.mjs`);
+      throw new Error(`${name}: wrong hash, not its catalog pin; run node scripts/catalog.mjs`);
     cpSync(source, join(archives, name));
   }
   publishSources(join(directory, "dist", "catalog", "packages.json"), commit);

@@ -3,7 +3,7 @@ export interface PluginIdentity {
   readonly namespace: string;
   readonly id: string;
   readonly version: string;
-  readonly digest: string;
+  readonly digest?: string;
 }
 
 type PluginContribution =
@@ -74,7 +74,7 @@ function validIdentity(value: unknown): value is PluginIdentity {
     validText(identity.namespace) &&
     validText(identity.id) &&
     validText(identity.version) &&
-    validText(identity.digest)
+    (identity.digest === undefined || validText(identity.digest))
   );
 }
 
@@ -103,7 +103,7 @@ function copyIdentity(identity: PluginIdentity): PluginIdentity {
     namespace: identity.namespace,
     id: identity.id,
     version: identity.version,
-    digest: identity.digest,
+    ...(identity.digest === undefined ? {} : { digest: identity.digest }),
   };
 }
 
