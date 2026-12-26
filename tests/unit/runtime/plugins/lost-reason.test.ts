@@ -9,3 +9,15 @@ it("ends with the plugin's error line, not a stack frame or Node's footer", () =
     "The plugin crashed; it starts again with the next command. Last error: TypeError: no config",
   );
 });
+
+it("masks a secret and writes out terminal codes in the plugin's error line", () => {
+  const token = `ghp_${"a1B2".repeat(9)}`;
+  const said = lostReason(
+    "plugin exited",
+    Buffer.from(`Error: login with ${token} failed \u001B]52;c;eA==\u0007\n`),
+  );
+  expect(said).toContain("Error: login with");
+  expect(said).not.toContain(token);
+  expect(said).not.toContain("\u001B");
+  expect(said).not.toContain("\u0007");
+});

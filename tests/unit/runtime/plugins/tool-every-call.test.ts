@@ -2,6 +2,8 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { setCommandSafety } from "../../../../packages/runtime/src/sessions/command-policy.ts";
+import { describeCommand } from "../../../../packages/runtime/src/plugins/backends/command.ts";
 import { createGrantService } from "../../../../packages/runtime/src/service/grants.ts";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
 import {
@@ -31,28 +33,34 @@ async function setup() {
   const asked: PluginConsentTarget[] = [];
   /** What the person picks for the next prompt. */
   let answer: "once" | "workspace" = "once";
-  const prepare = pluginConsentPreparation(grants.enforcement, async (target) => {
-    asked.push(target);
-    const offers = await grants.offers(target);
-    const offer = offers.offers.find((item) => item.scope.kind === "workspace");
-    await grants.decide(
-      target.approvalId,
-      target.target,
-      {
-        decision: answer === "once" ? "allow-once" : "always-workspace",
-        offerId: answer === "once" ? offers.defaultOfferId : (offer?.id ?? ""),
-        expectedEpoch: offers.epoch,
-        revision: offers.revision,
-        highRiskConfirmed: false,
-      },
-      () => true,
-    );
-    return true;
-  });
+  const prepare = pluginConsentPreparation(
+    grants.enforcement,
+    async (target) => {
+      asked.push(target);
+      const offers = await grants.offers(target);
+      const offer = offers.offers.find((item) => item.scope.kind === "workspace");
+      await grants.decide(
+        target.approvalId,
+        target.target,
+        {
+          decision: answer === "once" ? "allow-once" : "always-workspace",
+          offerId: answer === "once" ? offers.defaultOfferId : (offer?.id ?? ""),
+          expectedEpoch: offers.epoch,
+          revision: offers.revision,
+          highRiskConfirmed: false,
+        },
+        () => true,
+      );
+      return true;
+    },
+    undefined,
+    (effect) =>
+      effect.kind === "command.prepare" ? describeCommand(effect.argv, effect.cwd) : undefined,
+  );
   let serial = 0;
-  const call = async (everyCall: boolean, code = "print(1)") => {
+  const nextContext = (): EffectBackendContext => {
     serial += 1;
-    const context = {
+    return {
       occurrence,
       occurrenceId: `occ-${serial}`,
       actionId: `act-${serial}`,
@@ -61,6 +69,15 @@ async function setup() {
       deadline: performance.now() + 5000,
       assertCurrent() {},
     } as unknown as EffectBackendContext;
+  };
+  const command = async (argv: readonly string[]) =>
+    await prepare(
+      { kind: "command.prepare", argv, cwd: "." },
+      nextContext(),
+      (await grants.read("p")).epoch,
+    );
+  const call = async (everyCall: boolean, code = "print(1)") => {
+    const context = nextContext();
     const epoch = (await grants.read("p")).epoch;
     return await prepare(
       {
@@ -78,6 +95,7 @@ async function setup() {
   return {
     asked,
     call,
+    command,
     grants,
     pick: (choice: "once" | "workspace") => {
       answer = choice;
@@ -122,6 +140,34 @@ it("a grant saved for the same tool is not honoured once it asks on every call, 
     await t.call(true);
     expect(t.asked).toHaveLength(2);
   } finally {
+    await t.close();
+  }
+});
+
+it("a package's command that turns critical or matches an ask rule asks again despite a saved grant, and says so", async () => {
+  const t = await setup();
+  try {
+    t.pick("workspace");
+    await t.command(["npm", "test"]);
+    await t.command(["npm", "test"]);
+    expect(t.asked).toHaveLength(1);
+    expect(t.asked[0]?.target.operation).toBe("Run npm test in .");
+
+    setCommandSafety({ ask: ["npm test"] });
+    t.pick("once");
+    await t.command(["npm", "test"]);
+    await t.command(["npm", "test"]);
+    expect(t.asked).toHaveLength(3);
+    expect(JSON.parse(t.asked[2]?.target.operation ?? "")).toEqual({
+      kind: "command.prepare",
+      command: "Run npm test in .",
+      critical: 'matches the always-ask pattern "npm test"',
+      everyCall: true,
+    });
+    t.pick("workspace");
+    await expect(t.command(["rm", "-rf", "/"])).rejects.toThrow("asks every time");
+  } finally {
+    setCommandSafety({ ask: [] });
     await t.close();
   }
 });

@@ -1,3 +1,6 @@
+import { showHidden } from "../redaction/hidden-text.ts";
+import { Redactor } from "../redaction/redactor.ts";
+
 const ERROR_LINE = /^(?:Uncaught )?[\w.]*(?:Error|Exception)\b/u;
 /** Stack frames, the caret, closing braces and Node's version footer say nothing about the error. */
 const NOISE = /^(?:at |\^|\}|Node\.js v)/u;
@@ -17,5 +20,8 @@ export function lostReason(failure: string, stderr: Buffer): string {
     .filter(Boolean);
   const last =
     lines.findLast((line) => ERROR_LINE.test(line)) ?? lines.findLast((line) => !NOISE.test(line));
-  return last === undefined ? sentence : `${sentence} Last error: ${last.slice(0, 300)}`;
+  if (last === undefined) return sentence;
+  // Masked before it is cut, so half a secret is never what is left.
+  const readable = showHidden(new Redactor().text("log", last));
+  return `${sentence} Last error: ${readable.slice(0, 300)}`;
 }

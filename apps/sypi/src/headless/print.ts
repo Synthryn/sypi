@@ -27,8 +27,8 @@ type Outcome = { ok: boolean; error?: string; code?: FailureCode };
 function approvalRefusal(approval: Approval): string {
   const first = approval.arguments.split("\n", 1)[0] ?? "";
   // A command is never cut short: what is left out could be the part that matters.
-  const clipped =
-    first.length > 80 && approval.tool !== "command" ? `${first.slice(0, 77)}...` : first;
+  const command = approval.tool === "command" || approval.tool.endsWith(".command");
+  const clipped = first.length > 80 && !command ? `${first.slice(0, 77)}...` : first;
   const detail = first === "" ? "" : ` (${clipped})`;
   const allow = `--allow ${quoted(approval.tool)}`;
   if (approval.critical !== undefined)

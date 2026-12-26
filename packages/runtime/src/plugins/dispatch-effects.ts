@@ -146,18 +146,21 @@ export function pluginConsentPreparation(
               ? effect.expectedRevision
               : occurrence.instance.package.digest,
     };
+    // The person's `ask` rules and the critical-command rule outrank every remembered answer.
+    const critical =
+      effect.kind === "command.prepare"
+        ? commandSafety({
+            executable: effect.argv[0] ?? "",
+            argv: effect.argv.slice(1),
+            cwd: effect.cwd,
+          }).critical
+        : undefined;
     let claim =
       occurrence.permissionMode === "declared" &&
       effect.kind !== "tool.invoke" &&
       !consentEffect(effect)
         ? enforced.snapshotClaim(profileId, snapshot)
-        : (effect.kind === "tool.invoke" && effect.everyCall) ||
-            (effect.kind === "command.prepare" &&
-              commandSafety({
-                executable: effect.argv[0] ?? "",
-                argv: effect.argv.slice(1),
-                cwd: effect.cwd,
-              }).critical !== undefined)
+        : (effect.kind === "tool.invoke" && effect.everyCall) || critical !== undefined
           ? undefined
           : enforced.match(profileId, snapshot, selector);
     if (!claim) {
@@ -185,7 +188,11 @@ export function pluginConsentPreparation(
               persistentUnavailableReason:
                 "This tool asks for approval on every call; no session or saved grant can cover it.",
             }
-          : {}),
+          : critical !== undefined
+            ? {
+                persistentUnavailableReason: `This command ${critical}, so it asks every time; no session or saved grant can cover it.`,
+              }
+            : {}),
         ...(webUrl
           ? { networkDestination: `${webUrl.origin} (public web, GET, no credentials)` }
           : effect.kind === "network.request" && networkDestination
@@ -205,8 +212,16 @@ export function pluginConsentPreparation(
           actionRevision: context.actionRevision,
           operation: webUrl
             ? `Read ${webUrl.href}\nAllowing for the session or always covers every address on ${webUrl.origin}; the whole address is sent to that site.`
-            : (describe?.(effect, context) ??
-              JSON.stringify(said === undefined ? effect : { ...effect, preview: said })),
+            : critical !== undefined
+              ? // The client answers from its own memory unless the request says that it may not.
+                JSON.stringify({
+                  kind: effect.kind,
+                  command: describe?.(effect, context) ?? JSON.stringify(effect),
+                  critical,
+                  everyCall: true,
+                })
+              : (describe?.(effect, context) ??
+                JSON.stringify(said === undefined ? effect : { ...effect, preview: said })),
           selector,
         },
       };
