@@ -113,7 +113,7 @@ it("hands back a 302 as a failure and never follows it", async () => {
     response.end();
   });
   const sent = await customEndpointTransport.send(
-    { url: `${origin}/v1`, method: "POST", headers: new Headers(), body: "{}" },
+    { url: `${origin}/v1`, method: "POST", headers: new Headers(), body: "{}", signal: undefined },
     {
       fetcher: fetch,
       token: "k",
