@@ -13,6 +13,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A masked value shows its length, a value that runs a command is not masked, and a request with a
   masked or cut part must be opened with "Show all" before it can be allowed.
 
+### Changed
+
+- Workspace search can be limited to one folder, and a search cut short by its file or byte limit
+  says where to continue from. Folders and skipped files no longer count against the file limit,
+  and a binary file is left after its first 8 KiB.
+
 ## [0.1.0-alpha.1](https://github.com/Synthryn/sypi/releases/tag/v0.1.0-alpha.1) - 2026-12-23
 
 Initial public release.

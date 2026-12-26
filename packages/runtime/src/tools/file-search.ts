@@ -5,6 +5,8 @@ import { capLine } from "./line-cap.ts";
 
 export const MAX_FILE_SEARCH_QUERY_BYTES = 4 * 1024;
 export const MAX_FILE_SEARCH_RESULTS = 1_000;
+/** A NUL this early marks a binary file (git's own test): nothing past it is read. */
+const BINARY_PROBE_BYTES = 8 * 1024;
 
 interface FileSearchResult {
   readonly offset: number;
@@ -129,7 +131,8 @@ export async function searchFileRange(
   }
   while (remaining > 0) {
     signal?.throwIfAborted();
-    const requestedBytes = Math.min(remaining, MAX_FILE_READ_BYTES);
+    const probing = diagnoseEncoding && bytesRead === 0;
+    const requestedBytes = Math.min(remaining, probing ? BINARY_PROBE_BYTES : MAX_FILE_READ_BYTES);
     const chunk = (await readFileRange(fileHandle, { offset: cursor, length: requestedBytes }))
       .bytes;
     signal?.throwIfAborted();
@@ -142,6 +145,7 @@ export async function searchFileRange(
         diagnostic ??= "invalid-utf-8";
       }
     }
+    if (probing && diagnostic === "nul-byte") break;
 
     if (carry.length > 0 && chunk.length > 0 && queryBytes.length > 1) {
       const prefix = chunk.subarray(0, Math.min(queryBytes.length - 1, chunk.length));
@@ -245,7 +249,11 @@ export async function searchFileText(
   let bytesRead = 0;
   while (bytesRead < length) {
     signal?.throwIfAborted();
-    const requested = Math.min(length - bytesRead, MAX_FILE_READ_BYTES);
+    const probing = bytesRead === 0;
+    const requested = Math.min(
+      length - bytesRead,
+      probing ? BINARY_PROBE_BYTES : MAX_FILE_READ_BYTES,
+    );
     const { bytes } = await readFileRange(fileHandle, {
       offset: offset + bytesRead,
       length: requested,
@@ -253,7 +261,7 @@ export async function searchFileText(
     if (bytes.length === 0) break;
     chunks.push(bytes);
     bytesRead += bytes.length;
-    if (bytes.length < requested) break;
+    if (bytes.length < requested || (probing && bytes.includes(0))) break;
   }
   let bytes: Buffer = Buffer.concat(chunks);
   const atEnd = bytesRead < length;
