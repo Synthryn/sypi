@@ -19,6 +19,9 @@ import {
   type HostPlacement,
   processPlacement,
 } from "../../../../packages/runtime/src/plugins/placement.ts";
+import { PluginHostReservationModel } from "../../../../packages/runtime/src/plugins/host-reservations.ts";
+import { ProcessPluginHost } from "../../../../packages/runtime/src/plugins/process-host.ts";
+import { instanceStateKey } from "../../../../packages/runtime/src/plugins/reviewed-record.ts";
 import {
   runsSandboxed,
   sandboxPlacement,
@@ -126,7 +129,8 @@ async function attempts(placement: HostPlacement) {
     string,
     string
   > & { childPid?: number };
-  if (childPid !== undefined) strays.push(childPid);
+  // Inside the Linux sandbox the number belongs to its own namespace, so it names another process here.
+  if (childPid !== undefined && placement === processPlacement) strays.push(childPid);
   return result;
 }
 
@@ -181,6 +185,46 @@ describe("the plugin sandbox", () => {
         onStdout: () => {},
       }),
     ).toThrow("is a link");
+  });
+
+  it("does not start a plugin whose state folder was replaced by a link", async () => {
+    const instance = {
+      runtimeId: "runtime",
+      instanceId: "instance",
+      profileId: "profile",
+      generation: "generation",
+      configRevision: "config",
+      stateNamespace: "state",
+      package: {
+        id: "sample",
+        version: { major: 1, minor: 0, patch: 0 },
+        origin: "https://example.com",
+        digest: "a",
+      },
+    };
+    const stateRoot = join(root, "state");
+    symlinkSync(join(root, "private"), join(stateRoot, instanceStateKey(instance)));
+    const start = vi.fn<HostPlacement["start"]>();
+    await expect(
+      ProcessPluginHost.start({
+        executable: process.execPath,
+        argv: [],
+        cwd: join(root, "package"),
+        env: {},
+        stateRoot,
+        instance,
+        grants: { revision: "grants", actions: [] },
+        readiness: {
+          packageCompatible: true,
+          currentAuthority: true,
+          registrationValidators: true,
+        },
+        handlers: [],
+        ledger: new PluginHostReservationModel(),
+        placement: { start },
+      }),
+    ).rejects.toThrow("state folder is a link");
+    expect(start).not.toHaveBeenCalled();
   });
 
   it("covers only plugins that ask for nothing, and only when switched on", () => {

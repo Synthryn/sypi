@@ -502,6 +502,43 @@ it.runIf(available)(
 );
 
 it.runIf(available)(
+  "a worktree's .git file stays read-only after a command broke its repository",
+  async () => {
+    const main = repo();
+    const copy = join(fresh(), "wt");
+    try {
+      git(main, "worktree", "add", "-q", copy);
+      const real = realpathSync(copy);
+      const pointer = readFileSync(join(real, ".git"), "utf8");
+      const gitDir = join(realpathSync(main), ".git", "worktrees", "wt");
+      setSandbox("workspace");
+      expect((await sh(real, `mv ${gitDir}/HEAD ${gitDir}/gone`)).exitCode).toBe(0);
+      expect((await sh(real, "echo gitdir: /elsewhere > .git")).exitCode).not.toBe(0);
+      expect((await sh(real, "rm -f .git && mkdir .git")).exitCode).not.toBe(0);
+      expect(readFileSync(join(real, ".git"), "utf8")).toBe(pointer);
+    } finally {
+      rmSync(main, { recursive: true, force: true });
+      rmSync(join(copy, ".."), { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
+  "a commondir planted in a plain .git folder does not open the folder it names",
+  async () => {
+    const [root, outside] = [fresh(), fresh()];
+    try {
+      setSandbox("workspace");
+      expect((await sh(root, `mkdir .git && echo ${outside} > .git/commondir`)).exitCode).toBe(0);
+      expect((await sh(root, `echo x > ${outside}/planted`)).exitCode).not.toBe(0);
+      expect(existsSync(join(outside, "planted"))).toBe(false);
+    } finally {
+      for (const path of [root, outside]) rmSync(path, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)(
   "the git folder cannot be swapped for a copy, and a worktree's pointers are read-only",
   async () => {
     const main = repo();

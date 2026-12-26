@@ -303,16 +303,21 @@ function gitAccess(root: string, on: SandboxHost = host): GitAccess {
         let gitDir = dotGit;
         const linked = !statSync(dotGit).isDirectory();
         if (linked) {
+          // It says where git looks. This comes first: a command that breaks the repository
+          // (by renaming its HEAD) must not make the pointer writable for the next one.
+          readOnly.push(on.real(dotGit));
           const pointer = /^gitdir:\s*(.+?)\s*$/mu.exec(readFileSync(dotGit, "utf8"))?.[1];
           if (pointer === undefined) break;
           gitDir = resolve(dir, pointer);
         }
         let common = gitDir;
-        try {
-          common = resolve(gitDir, readFileSync(join(gitDir, "commondir"), "utf8").trim());
-        } catch {
-          // Not a linked worktree: the git directory is the common directory.
-        }
+        // Only a linked worktree has a `commondir`; one inside a plain `.git` folder was planted.
+        if (linked)
+          try {
+            common = resolve(gitDir, readFileSync(join(gitDir, "commondir"), "utf8").trim());
+          } catch {
+            // A submodule: the git directory is the common directory.
+          }
         const real = (one: string) => (on.exists(one) ? on.real(one) : undefined);
         // A planted pointer must not open a folder that is no repository.
         const isRepository = [
@@ -364,8 +369,6 @@ function gitAccess(root: string, on: SandboxHost = host): GitAccess {
           }
         }
         if (realGit !== undefined && realGit !== realCommon) protect(realGit);
-        // A linked worktree's `.git` file says where git looks: keep it from being repointed.
-        if (linked) readOnly.push(on.real(dotGit));
         // A hooks folder configured inside a writable area is run by git just like `.git/hooks`.
         const inside = [on.real(root), ...writable];
         const path = hooksPath(root, dir);
