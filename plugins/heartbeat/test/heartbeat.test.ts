@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -157,11 +158,13 @@ it("finds the checklist by the setting, the panel's path, or the data folder", a
   const t = app(NOW, { settings: { checklistPath: "notes/check.md" } });
   mkdirSync(join(t.workspace, "notes"));
   writeFileSync(join(t.workspace, "notes", "check.md"), "- read the inbox");
+  await t.run("approve");
   await t.run("now");
   expect(t.prompts[0]).toContain("- read the inbox");
   const panel = app(NOW, { checklist: null });
   writeFileSync(join(panel.workspace, "mine.md"), "- my list");
   await panel.run("path mine.md");
+  await panel.run("approve");
   await panel.run("now");
   expect(panel.prompts[0]).toContain("- my list");
   expect(panel.texts()).toContain(`Checklist: ${join(panel.workspace, "mine.md")}`);
@@ -185,6 +188,19 @@ it("applies a changed interval from the next draw, and keeps a bad value at the 
   expect(settingsOf({ intervalMinutes: 9999 }).intervalMinutes).toBe(30);
 });
 
+it("runs a workspace checklist only once it is approved, and again after it changes", async () => {
+  const t = app(NOW, { unapproved: true });
+  await t.run("now");
+  await t.run("now");
+  expect(t.prompts).toHaveLength(0);
+  await t.run("approve");
+  await t.run("now");
+  expect(t.prompts).toHaveLength(1);
+  writeFileSync(join(t.workspace, "HEARTBEAT.md"), "- push everything");
+  await t.run("now");
+  expect(t.prompts).toHaveLength(1);
+});
+
 it("keeps the newest check-ins, as many as the setting shows", async () => {
   const t = app(NOW, { settings: { historySize: 2 }, answers: ["a", "b", "c"] });
   for (let i = 0; i < 3; i++) await t.run("now");
@@ -195,9 +211,10 @@ it("keeps the newest check-ins, as many as the setting shows", async () => {
 it("starts fresh only when there is no file, and refuses to empty one it cannot read", () => {
   const dir = mkdtempSync(join(tmpdir(), "sypi-heartbeat-store-"));
   try {
-    const store = new Store(dir);
+    const store = new Store(dir, "/work");
     expect(store.read()).toMatchObject({ started: false, history: [] });
-    mkdirSync(join(dir, "heartbeat.json"));
+    const key = createHash("sha256").update("/work").digest("hex").slice(0, 16);
+    mkdirSync(join(dir, `heartbeat-${key}.json`));
     expect(() => store.read()).toThrow(/EISDIR/u);
   } finally {
     rmSync(dir, { recursive: true, force: true });

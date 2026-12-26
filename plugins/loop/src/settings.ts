@@ -1,6 +1,10 @@
+import { budgetOf } from "@synthryn/sypi/sdk/host";
+
 type Between = "continue" | "repeat" | "confirm";
 
 export interface Settings {
+  readonly usageBudget: number;
+  readonly maxCostUsd: number;
   readonly maxRuns: number;
   readonly maxMinutes: number;
   /** Seconds the check command may run before it counts as not passing. */
@@ -29,6 +33,7 @@ export function settingsOf(value: unknown): Settings {
   const c = value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
   const between = c["between"];
   return {
+    ...budgetOf(c),
     maxRuns: whole(c["maxRuns"], 1, 200, 10),
     maxMinutes: whole(c["maxMinutes"], 1, 720, 60),
     conditionTimeout: whole(c["conditionTimeout"], 1, 600, 60),

@@ -1,7 +1,8 @@
 import { button, text, type Node } from "./nodes.ts";
 import type { Settings } from "./settings.ts";
+import type { Checklist } from "./checklist.ts";
 import type { Data, Entry } from "./store.ts";
-import { oneLine, clip } from "@synthryn/sypi/sdk/host";
+import { oneLine, clip, spendText } from "@synthryn/sypi/sdk/host";
 
 export const COMMAND = "heartbeat";
 export const IDLE =
@@ -47,6 +48,7 @@ export interface Shown {
   readonly notice: string;
   readonly draft: string;
   readonly checklist: string;
+  readonly pending: Checklist["pending"];
 }
 
 function summary({ data, now }: Shown): string {
@@ -70,6 +72,22 @@ export function panelChildren(shown: Shown): Node[] {
     ),
     text("last", last === undefined ? "Last: no check-in yet." : `Last: ${line(last, now)}`),
     text("checklist", shown.checklist),
+    ...(shown.pending === undefined
+      ? []
+      : [
+          text("pending", clip(shown.pending.text, 1500)),
+          button(`approve:${shown.pending.hash}`, "Approve checklist", "jobs"),
+        ]),
+    ...(data.started
+      ? [
+          text(
+            "spent",
+            `Used ${spendText(data.spend)}.${
+              data.expires === null ? "" : ` Expires ${new Date(data.expires).toDateString()}.`
+            }`,
+          ),
+        ]
+      : []),
     data.paused
       ? button("resume", data.started ? "Resume" : "Start", "jobs")
       : button("pause", "Pause", "stop"),

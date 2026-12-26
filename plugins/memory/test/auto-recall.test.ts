@@ -161,6 +161,7 @@ it("a run of the package's own child gets no recalled memories and does not beco
   const reflection = scope("session", "reflection-run");
   const run = {
     kind: "child",
+    rootSessionId: "session",
     owner: { origin: "local:sypi-memory", packageId: "memory", contributionId: "reflect" },
   };
   await host.hook({
@@ -188,6 +189,7 @@ it("what a child run asks never replaces the user's query, and another package's
   await host.hook(message("Which port does the database listen on?"));
   const other = {
     kind: "child",
+    rootSessionId: "session",
     owner: { origin: "local:subagents", packageId: "subagents", contributionId: "scout" },
   };
   const child = scope("session", "child-run");

@@ -172,12 +172,14 @@ it("does not run again for a publication it already ran for, but takes the next 
   // Another change elsewhere re-reads the same, spent publication: no second run.
   fake.set({ records: [commandRecord("scheduler", "schedule")] });
   expect(clock.pending).toBe(0);
-  // The command published again, and a second schedule is due at the same time.
+  // The command published again, and a second schedule is due at the same time: it waits out the gap.
   fake.set({ deliveries: [panel(due, "d2")] });
   expect(clock.pending).toBe(1);
-  clock.advance(0);
+  clock.advance(4999);
+  expect(fake.runs).toHaveLength(1);
+  clock.advance(1);
   expect(fake.runs).toHaveLength(2);
-  fake.set({ deliveries: [panel(clock.now() + 5000, "d3")] });
+  fake.set({ deliveries: [panel(clock.now() + 9000, "d3")] });
   expect(clock.pending).toBe(1);
   fake.set({ deliveries: [panel(undefined, "d4")] });
   expect(clock.pending).toBe(0);
@@ -424,4 +426,34 @@ it("reports a wake command that fails to run", async () => {
   clock.advance(1000);
   await Promise.resolve();
   expect(problems).toEqual(["wake scheduler/schedule failed: no session"]);
+});
+
+it("spaces a view's runs by 5 seconds and holds it after five failures in a row", async () => {
+  const clock = fakeTimers();
+  const fake = fakeViews();
+  let serial = 0;
+  const held: string[] = [];
+  const times: number[] = [];
+  const publish = () => fake.set({ deliveries: [panel(clock.now(), `again-${++serial}`)] });
+  const stop = startWakeHost({
+    views: {
+      ...fake.views,
+      run: () => {
+        times.push(clock.now());
+        return Promise.reject(new Error("no session"));
+      },
+    },
+    timers: clock.timers,
+    onHeld: (_packageId, _command, reason) => held.push(reason),
+  });
+  fake.set({ records: [commandRecord("scheduler", "schedule")] });
+  for (let i = 0; i < 8; i++) {
+    publish();
+    clock.advance(5000);
+    await Promise.resolve();
+  }
+  stop();
+  expect(times).toHaveLength(5);
+  expect(times.slice(1).map((at, i) => at - (times[i] ?? 0))).toEqual([5000, 5000, 5000, 5000]);
+  expect(held[0]).toContain("5 times");
 });

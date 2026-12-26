@@ -360,7 +360,11 @@ const request = (phase: "model.before_request" | "message.before_request", run: 
     run:
       run === "root"
         ? { kind: "root" }
-        : { kind: "child", owner: { origin: "o", packageId: "p", contributionId: "c" } },
+        : {
+            kind: "child",
+            rootSessionId: "s",
+            owner: { origin: "o", packageId: "p", contributionId: "c" },
+          },
     requestId: "q",
     instructions: ["base"],
     messages: [

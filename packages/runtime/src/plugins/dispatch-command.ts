@@ -7,6 +7,7 @@ import type {
   PluginHostScope,
 } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ModelRole } from "../../../protocol/src/model-controls.ts";
+import type { SubmittedTurn } from "./turn-service.ts";
 import type { Delegation, ChildDelegationResult } from "./child-service.ts";
 import { EffectRefusal } from "./effects.ts";
 import { randomUUID } from "node:crypto";
@@ -23,7 +24,7 @@ export function invokeCommand(
     instance: PluginHostInstance,
     scope: PluginHostScope,
     role: ModelRole | undefined,
-  ) => Promise<string>,
+  ) => Promise<SubmittedTurn>,
   delegate?: (
     request: Delegation,
     signal: AbortSignal,

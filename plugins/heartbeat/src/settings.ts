@@ -1,3 +1,5 @@
+import { budgetOf, type Budget } from "@synthryn/sypi/sdk/host";
+
 export interface Window {
   /** Minutes after local midnight. */
   readonly from: number;
@@ -12,7 +14,7 @@ interface Destination {
   readonly url: string;
 }
 
-export interface Settings {
+export interface Settings extends Budget {
   readonly intervalMinutes: number;
   /** `null`: any time. */
   readonly window: Window | null;
@@ -98,6 +100,8 @@ export function settingsOf(value: unknown): Settings {
   const hours = parseHours(typeof config["activeHours"] === "string" ? config["activeHours"] : "");
   const notify = config["notify"];
   return {
+    // A check-in every half hour passes the other packages' 2,000,000 within days.
+    ...budgetOf({ usageBudget: 10_000_000, ...config }),
     intervalMinutes: clamp(config["intervalMinutes"], 5, 1440, 30),
     window: hours.window,
     hoursProblem: hours.problem,

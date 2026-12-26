@@ -1,8 +1,28 @@
-import { type PluginHostMethodMap, type PluginHostScope, clip } from "@synthryn/sypi/sdk/host";
+import {
+  addSpend,
+  budgetOf,
+  clip,
+  NO_SPEND,
+  overBudget,
+  spendText,
+  type Budget,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { noticeDelivery, panelDelivery } from "./delivery.ts";
 import type { Host } from "./host.ts";
 import { firstRun, nextRun, parseWhen, ScheduleError, whenText, inText } from "./rules.ts";
-import { MAX_JOBS, RESULT_CHARS, TEXT_CHARS, type Data, type Job, type Store } from "./store.ts";
+import {
+  expiry,
+  LIFE_MS,
+  MAX_FAILURES,
+  MAX_JOBS,
+  RESULT_CHARS,
+  TEXT_CHARS,
+  type Data,
+  type Job,
+  type Store,
+} from "./store.ts";
 import { DRAFT_BYTES, fallbackText, IDLE, panelChildren } from "./view.ts";
 import type { ContributionDelivery } from "@synthryn/sypi/sdk/contributions";
 
@@ -152,6 +172,10 @@ export class Scheduler {
   private change(word: string, id: number): Promise<string> {
     return this.store.update((data) => {
       const job = find(data, id);
+      if (word === "keep") {
+        job.expires = null;
+        return `#${id} no longer expires${job.paused ? `; /schedule resume ${id} starts it again` : ""}.`;
+      }
       if (word === "pause") {
         job.paused = true;
         return `Paused #${id}.`;
@@ -160,6 +184,10 @@ export class Scheduler {
         if (job.next === null) throw new ScheduleError(`#${id} was one-time and has fired.`);
         const now = this.clock();
         job.paused = false;
+        // Resuming is the person looking again: a fresh 30 days, failure count and budget.
+        if (job.expires !== null && expiry(job) !== undefined) job.expires = now + LIFE_MS;
+        job.failures = 0;
+        job.spend = NO_SPEND;
         // A schedule paused past its time fires from now on its pattern, not at once.
         if (job.next <= now) job.next = firstRun(job.rule, now);
         return `Resumed #${id}${job.next === null ? "" : `: next ${whenText(job.next, now)}`}.`;
@@ -170,9 +198,17 @@ export class Scheduler {
   }
 
   /** Marks one schedule as run now and moves it to its next time; the chosen ones are due or named. */
-  private take(id: number | undefined): Promise<Job[]> {
+  private take(id: number | undefined): Promise<{ chosen: Job[]; expired: Job[] }> {
     return this.store.update((data) => {
       const now = this.clock();
+      // A schedule past its expiry is paused instead of fired; being paused, it is told of once.
+      const expired =
+        id === undefined
+          ? data.jobs.filter(
+              (job) => !job.paused && job.next !== null && now >= (expiry(job) ?? Infinity),
+            )
+          : [];
+      for (const job of expired) job.paused = true;
       const taken =
         id === undefined
           ? data.jobs
@@ -187,40 +223,70 @@ export class Scheduler {
         if (job.next !== null && job.next <= now) job.next = nextRun(job.rule, now);
         else if (job.rule.kind === "once" || job.rule.kind === "reset") job.next = null;
       }
-      return structuredClone(chosen);
+      return structuredClone({ chosen, expired });
     });
   }
 
-  private record(id: number, last: NonNullable<Job["last"]>) {
+  /** Saves a run's result; answers why the schedule is now paused, if it is. */
+  private record(id: number, last: NonNullable<Job["last"]>, budget?: Budget, usage?: unknown) {
     return this.store.update((data) => {
       const job = data.jobs.find((item) => item.id === id);
-      if (job) job.last = last;
+      if (!job) return undefined;
+      job.last = last;
+      if (budget === undefined) return undefined;
+      job.spend = addSpend(job.spend ?? NO_SPEND, usage);
+      job.failures = last.ok ? 0 : (job.failures ?? 0) + 1;
+      const why =
+        job.failures >= MAX_FAILURES
+          ? `failed ${job.failures} times in a row`
+          : overBudget(job.spend, budget);
+      if (why === undefined || job.next === null || job.paused) return undefined;
+      job.paused = true;
+      return why;
     });
+  }
+
+  private notify(occurrenceId: string, scope: PluginHostScope, message: string) {
+    return this.publish(
+      occurrenceId,
+      scope,
+      this.registrations.notice,
+      noticeDelivery(this.host.instance, scope, message),
+    );
   }
 
   /** Runs what is due, or the named schedule now. Prompts need the person's command: only `invoke` calls this. */
   private async fire(occurrenceId: string, scope: PluginHostScope, id: number | undefined) {
-    const jobs = await this.take(id);
-    if (jobs.length === 0) return "Nothing is due.";
+    const { chosen, expired } = await this.take(id);
     const done: string[] = [];
-    for (const job of jobs) {
+    for (const job of expired) {
+      const notice = `Schedule #${job.id} expired after 30 days and is paused. /schedule resume ${job.id} renews it for 30 more; /schedule keep ${job.id} stops it expiring.`;
+      await this.notify(occurrenceId, scope, notice);
+      done.push(notice);
+    }
+    if (chosen.length === 0) return done.join(" ") || "Nothing is due.";
+    const budget = budgetOf(
+      ((await this.host.configuration(occurrenceId)) ?? {}) as Record<string, unknown>,
+    );
+    for (const job of chosen) {
       const at = this.clock();
       if (job.kind === "remind") {
-        await this.publish(
-          occurrenceId,
-          scope,
-          this.registrations.notice,
-          noticeDelivery(this.host.instance, scope, `Reminder: ${job.text}`),
-        );
+        await this.notify(occurrenceId, scope, `Reminder: ${job.text}`);
         await this.record(job.id, { at, ok: true, jobId: "", result: "" });
         done.push(`Reminded #${job.id}.`);
         continue;
       }
-      const result = await this.run(occurrenceId, job, at);
-      await this.record(job.id, result);
+      const { usage, ...result } = await this.run(occurrenceId, job, at);
+      const paused = await this.record(job.id, result, budget, usage);
+      const spent = spendText(addSpend(job.spend ?? NO_SPEND, usage));
       done.push(
-        `${result.ok ? "Ran" : "Failed"} #${job.id}${result.ok ? "" : `: ${clip(result.result, 120)}`}.`,
+        `${result.ok ? "Ran" : "Failed"} #${job.id}${result.ok ? "" : `: ${clip(result.result, 120)}`} (${spent} so far).`,
       );
+      if (paused !== undefined) {
+        const notice = `Schedule #${job.id} ${paused} and is paused. /schedule resume ${job.id} starts it again.`;
+        await this.notify(occurrenceId, scope, notice);
+        done.push(notice);
+      }
     }
     return done.join(" ");
   }
@@ -271,6 +337,7 @@ export class Scheduler {
         ok: true,
         jobId: registered ? jobId : "",
         result: clip(reply, RESULT_CHARS),
+        usage: value,
       };
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
@@ -280,12 +347,13 @@ export class Scheduler {
         ok: false,
         jobId: registered ? jobId : "",
         result: clip(why, RESULT_CHARS),
+        usage: undefined,
       };
     }
   }
 
   /**
-   * `/schedule`: with nothing or `list` the panel; `pause|resume|delete <n>`; `fire [<n>]` runs what
+   * `/schedule`: with nothing or `list` the panel; `pause|resume|keep|delete <n>`; `fire [<n>]` runs what
    * is due (or schedule n now); anything else is a new schedule such as `every weekday 9:00 run: …`.
    */
   async invoke(occurrenceId: string, scope: PluginHostScope, argument: string): Promise<string> {
@@ -296,7 +364,7 @@ export class Scheduler {
     const verb = word.toLowerCase();
     try {
       if (verb === "" || verb === "list") session.notice = "";
-      else if (verb === "pause" || verb === "resume")
+      else if (verb === "pause" || verb === "resume" || verb === "keep")
         session.notice = await this.change(verb, idOf(rest));
       else if (["delete", "remove", "rm", "cancel"].includes(verb))
         session.notice = await this.change("delete", idOf(rest));

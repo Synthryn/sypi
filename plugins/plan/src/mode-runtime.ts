@@ -195,11 +195,14 @@ export class PlanMode {
   async hook(occurrenceId: string, input: PluginTransformInput): Promise<Outcome> {
     try {
       if (input.phase === "message.before_request") return UNCHANGED;
-      const { sessionId } = input.scope;
+      // A child run has its own session; the mode is the one the person set on theirs.
+      const child = input.phase === "tool.before_effect" && input.run.kind === "child";
+      const sessionId = child ? input.run.rootSessionId : input.scope.sessionId;
       const mode = await this.store.load(occurrenceId, sessionId);
       if (input.phase === "tool.before_effect") {
         if (!holds(mode, input.tool)) return UNCHANGED;
-        this.held.set(sessionId, { runId: input.scope.runId, call: label(input.tool) });
+        // A child reads the refusal as its tool result; the reminder is for the person's own run.
+        if (!child) this.held.set(sessionId, { runId: input.scope.runId, call: label(input.tool) });
         return { status: "refused", reason: "policy", message: HOLD_MESSAGE };
       }
       const refused = this.held.get(sessionId);

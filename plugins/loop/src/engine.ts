@@ -1,4 +1,12 @@
-import { clip, type PluginHostScope } from "@synthryn/sypi/sdk/host";
+import {
+  addSpend,
+  clip,
+  NO_SPEND,
+  overBudget,
+  spendText,
+  type PluginHostScope,
+  type Spend,
+} from "@synthryn/sypi/sdk/host";
 import { argvOf, type Check } from "./check.ts";
 import type { Host } from "./host.ts";
 import { settingsOf, type Settings } from "./settings.ts";
@@ -104,6 +112,7 @@ export class Loop {
         runs: 0,
         elapsed: 0,
         lastReply: "",
+        spend: NO_SPEND,
         ...(parsed.interval === undefined
           ? {}
           : { interval: parsed.interval, delay: parsed.interval }),
@@ -137,8 +146,8 @@ export class Loop {
       typeof value === "object" &&
       "text" in value &&
       typeof value["text"] === "string"
-      ? value["text"]
-      : "";
+      ? { text: value["text"], value }
+      : { text: "", value };
   }
 
   private async run(
@@ -154,19 +163,25 @@ export class Loop {
     const argv = argvOf(settings.checkCommand);
     const began = this.clock();
     const spent = () => elapsed + this.clock() - began;
-    const ended = (why: string) => `Loop ended after ${runs} runs: ${why}.`;
+    let spend: Spend = start.spend ?? NO_SPEND;
+    const ended = (why: string) =>
+      `Loop ended after ${runs} runs: ${why}. Used ${spendText(spend)}.`;
     for (;;) {
       if (signal.aborted) return ended("interrupted");
       if (runs >= settings.maxRuns) return ended(`reached the limit of ${settings.maxRuns} runs`);
       if (spent() >= budget) return ended(`reached the ${settings.maxMinutes} minute limit`);
+      const over = overBudget(spend, settings);
+      if (over !== undefined) return ended(over);
       let reply: string;
       try {
-        reply = await this.submit(
+        const answer = await this.submit(
           occurrenceId,
           promptFor(start.prompt, runs + 1, settings.maxRuns, settings.between, lastReply),
           Math.min(MODEL_MS, budget - spent()),
           signal,
         );
+        reply = answer.text;
+        spend = addSpend(spend, answer.value);
       } catch (error) {
         if (signal.aborted) return ended("interrupted");
         runs++;
@@ -186,7 +201,8 @@ export class Loop {
         if (verdict.passed) return ended(`the check passed (${verdict.reason})`);
         if (signal.aborted) return ended("interrupted");
       }
-      const more = runs < settings.maxRuns && spent() < budget;
+      const more =
+        runs < settings.maxRuns && spent() < budget && overBudget(spend, settings) === undefined;
       if (settings.compactBetween && more) {
         // Best effort: a refused or unavailable compaction only means the next run sees the full chat.
         await this.host
@@ -199,9 +215,10 @@ export class Loop {
           runs,
           elapsed: spent(),
           lastReply,
+          spend,
           ...(start.interval === undefined ? {} : { interval: start.interval, delay }),
         });
-        return `Loop paused after ${runs} runs: /loop continue runs the next, /loop stop ends it.`;
+        return `Loop paused after ${runs} runs (${spendText(spend)}): /loop continue runs the next, /loop stop ends it.`;
       }
       if (start.interval !== undefined && delay !== undefined && more) {
         // Self-paced: an answer that did not change doubles the wait (up to the cap); a changed one restores the interval.

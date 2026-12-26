@@ -71,13 +71,20 @@ it("request hooks carry the run scope: the user's run, or a child with its ownin
   const owner = { origin: "local", packageId: "memory", contributionId: "reflect" };
   const model = { phase: "model.before_request", scope, requestId: "q", instructions: [] };
   expect(isPluginHookInput({ ...model, run: root })).toBe(true);
-  expect(isPluginHookInput({ ...model, run: { kind: "child", owner } })).toBe(true);
+  expect(
+    isPluginHookInput({ ...model, run: { kind: "child", rootSessionId: "root", owner } }),
+  ).toBe(true);
   expect(isPluginHookInput(model)).toBe(false);
-  expect(isPluginHookInput({ ...before(mcpTool()), run: { kind: "child", owner } })).toBe(true);
+  expect(
+    isPluginHookInput({
+      ...before(mcpTool()),
+      run: { kind: "child", rootSessionId: "root", owner },
+    }),
+  ).toBe(true);
   for (const run of [
     { kind: "child" },
-    { kind: "child", owner: { ...owner, packageId: "" } },
-    { kind: "child", owner: { ...owner, extra: "x" } },
+    { kind: "child", rootSessionId: "root", owner: { ...owner, packageId: "" } },
+    { kind: "child", rootSessionId: "root", owner: { ...owner, extra: "x" } },
     { kind: "root", owner },
     { kind: "grandchild", owner },
   ])

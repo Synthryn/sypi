@@ -315,7 +315,6 @@ export const FLAGS: readonly FlagSpec[] = [
     flag: "--max-cost",
     section: "output",
     value: "usd",
-    headless: true,
     summary: "Stop once the session has spent this much.",
   },
   {

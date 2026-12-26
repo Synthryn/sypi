@@ -461,17 +461,18 @@ it("autoApprove approves a submitted plan at once and lifts the hold; off, the p
   expect(await t.tool(t.edit)).toEqual({ status: "unchanged" });
 });
 
-it("plan mode holds a child run's edits too, since the hook ignores who runs", async () => {
+it("plan mode holds a child run's edits by the mode of the session that delegated", async () => {
   const t = app();
   await t.said("");
   const child = {
     kind: "child",
+    rootSessionId: "s",
     owner: { origin: "o", packageId: "p", contributionId: "c" },
   } as const;
   expect(
     await t.mode.hook("occ", {
       phase: "tool.before_effect",
-      scope: scope("child-run"),
+      scope: { ...scope("child-run"), sessionId: "child-session" },
       run: child,
       batchId: "b",
       tool: t.edit,

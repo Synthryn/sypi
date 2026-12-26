@@ -249,6 +249,15 @@
       "label": "Keep goals going in unattended runs",
       "help": "An active goal also continues between turns in headless and scheduled runs, where nobody is watching. Off: those runs stop at the end of each turn.",
       "default": false
+    },
+    {
+      "id": "defaultBudget",
+      "kind": "integer",
+      "label": "Default token budget",
+      "help": "Applies to a goal started without --budget (0: no budget).",
+      "min": 0,
+      "max": 1000000000,
+      "default": 2000000
     }
   ],
   "requestedCapabilities": ["presentation.publish", "state.read", "state.write", "run.continue"],

@@ -10,6 +10,7 @@ import { postNotice } from "../../state/notice.ts";
 import { LIBRARY_OPEN } from "../library/index.tsx";
 import { applyLaunchModel } from "../models/resolve.ts";
 import { addLaunchDirectories, forkRequested } from "./launch-extras.ts";
+import { watchMaxCost } from "./max-cost.ts";
 import { resumeLastSession, resumeRequested, startUnderProfile } from "./resume-last.ts";
 
 /**
@@ -48,6 +49,7 @@ export async function openLaunchSession(deps: {
             ? await startNew(control, real.sessionId, report)
             : await resumeLastSession(real, where, config, deps.diagnostics);
   adoptSession(client, opened, carry);
+  if (args.maxCost !== undefined) watchMaxCost(args.maxCost, client, real.control);
   await addLaunchDirectories(real.control, args.addDirs, where.workspace, report);
   if (args.resume?.kind === "pick") void deps.actions.run(LIBRARY_OPEN);
   if (args.model !== undefined || args.effort !== undefined) {

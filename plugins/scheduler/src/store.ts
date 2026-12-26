@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import type { Spend } from "@synthryn/sypi/sdk/host";
 import type { Rule } from "./rules.ts";
 
 /** What the last run left: the host job it was, whether it worked, and the text it produced. */
@@ -37,6 +38,22 @@ export interface Job {
   readonly created: number;
   runs: number;
   last?: Last;
+  /** When a repeating schedule stops: `null` never, absent `LIFE_MS` after it was added. */
+  expires?: number | null;
+  /** Failed runs in a row. */
+  failures?: number;
+  /** What its runs have used since it was added or last resumed. */
+  spend?: Spend;
+}
+
+export const LIFE_MS = 30 * 24 * 60 * 60_000;
+export const MAX_FAILURES = 5;
+
+/** When a repeating schedule expires; `undefined` for a one-time or permanent one. */
+export function expiry(job: Job): number | undefined {
+  if (job.rule.kind === "once" || job.rule.kind === "reset" || job.expires === null)
+    return undefined;
+  return job.expires ?? job.created + LIFE_MS;
 }
 
 export interface Data {

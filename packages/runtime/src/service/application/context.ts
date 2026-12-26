@@ -676,6 +676,8 @@ export interface RuntimeContext {
     {
       settle(): void;
       role?: ModelRole;
+      /** Summed over the turn's model calls; a call with no price makes `unpriced` true. */
+      usage: { tokens: number; costUsd: number; unpriced: boolean };
       owner: {
         execution: { profileId: string; runId: string; generation: string; configRevision: string };
         operationId: string;

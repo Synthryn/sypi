@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { NO_SPEND, type Spend } from "@synthryn/sypi/sdk/host";
+import { createHash, randomUUID } from "node:crypto";
 import {
   constants,
   copyFileSync,
@@ -33,7 +34,19 @@ export interface Data {
   path: string;
   /** Newest first, at most `KEPT`. */
   history: Entry[];
+  /** When check-ins stop unless renewed; `null` never. */
+  expires: number | null;
+  /** Failed check-ins in a row. */
+  failures: number;
+  /** What check-ins have used since the last start or resume. */
+  spend: Spend;
+  /** Hash of the workspace checklist the person approved, and of the one they were last told about. */
+  approved: string;
+  offered: string;
 }
+
+export const LIFE_MS = 30 * 24 * 60 * 60_000;
+export const MAX_FAILURES = 5;
 
 export const KEPT = 50;
 export const TEXT_CHARS = 1500;
@@ -51,19 +64,43 @@ const isEntry = (value: unknown): value is Entry => {
   );
 };
 
-const fresh = (): Data => ({ started: false, paused: true, next: null, path: "", history: [] });
+const fresh = (): Data => ({
+  started: false,
+  paused: true,
+  next: null,
+  path: "",
+  history: [],
+  expires: null,
+  failures: 0,
+  spend: NO_SPEND,
+  approved: "",
+  offered: "",
+});
+
+const count = (value: unknown) => (typeof value === "number" && value > 0 ? value : 0);
+function spendOf(value: unknown): Spend {
+  const spend = (value ?? {}) as Record<string, unknown>;
+  return {
+    tokens: count(spend["tokens"]),
+    costUsd: count(spend["costUsd"]),
+    unpriced: spend["unpriced"] === true,
+  };
+}
 
 /**
- * The state, kept in one JSON file in the package's data folder. Every change reads the file, applies
+ * The state of one workspace, kept in a JSON file in the package's data folder. Every change reads the file, applies
  * the change and writes it back through a temporary file; a file that does not parse is set aside as
  * `heartbeat.json.bad-<time>` rather than lost.
  */
 export class Store {
   private queue: Promise<unknown> = Promise.resolve();
-  constructor(readonly dir: string) {}
-
-  private get file() {
-    return join(this.dir, "heartbeat.json");
+  private readonly file: string;
+  constructor(
+    readonly dir: string,
+    workspace: string,
+  ) {
+    const key = createHash("sha256").update(workspace).digest("hex").slice(0, 16);
+    this.file = join(dir, `heartbeat-${key}.json`);
   }
 
   read(): Data {
@@ -81,12 +118,19 @@ export class Store {
       const next = field("next");
       const path = field("path");
       const history = field("history");
+      const approved = field("approved");
+      const offered = field("offered");
       return {
         started: field("started") === true,
         paused: field("paused") !== false,
         next: typeof next === "number" && Number.isFinite(next) ? next : null,
         path: typeof path === "string" ? path : "",
         history: Array.isArray(history) ? history.filter(isEntry).slice(0, KEPT) : [],
+        expires: typeof field("expires") === "number" ? (field("expires") as number) : null,
+        failures: count(field("failures")),
+        spend: spendOf(field("spend")),
+        approved: typeof approved === "string" ? approved : "",
+        offered: typeof offered === "string" ? offered : "",
       };
     } catch {
       setAside(this.file);

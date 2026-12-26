@@ -1,11 +1,27 @@
-import { type PluginHostMethodMap, type PluginHostScope, clip } from "@synthryn/sypi/sdk/host";
+import {
+  addSpend,
+  clip,
+  NO_SPEND,
+  overBudget,
+  spendText,
+  type PluginHostMethodMap,
+  type PluginHostScope,
+} from "@synthryn/sypi/sdk/host";
 import { raise } from "./alert.ts";
 import { loadChecklist } from "./checklist.ts";
 import { panelDelivery } from "./delivery.ts";
 import type { Host } from "./host.ts";
 import { Publisher, type Registration } from "./publisher.ts";
 import { inWindow, nextBeat, opening, settingsOf, type Settings } from "./settings.ts";
-import { KEPT, TEXT_CHARS, type Entry, type Store } from "./store.ts";
+import {
+  KEPT,
+  LIFE_MS,
+  MAX_FAILURES,
+  TEXT_CHARS,
+  type Data,
+  type Entry,
+  type Store,
+} from "./store.ts";
 import { fallbackText, panelChildren, PATH_BYTES, whenText } from "./view.ts";
 
 type Params = PluginHostMethodMap["plugin.view.action"]["params"];
@@ -16,6 +32,7 @@ interface Session {
 interface Finished {
   readonly entry: Entry;
   readonly message: string;
+  readonly usage?: unknown;
 }
 
 const FILLER = /[\s.,!:;*_`"'~-]/gu;
@@ -67,15 +84,20 @@ export class Heartbeat {
     });
   }
 
+  private checklist(data: Data, settings: Settings) {
+    return loadChecklist(
+      data.path || settings.checklistPath,
+      this.workspace,
+      this.store.dir,
+      data.approved,
+    );
+  }
+
   private async draw(occurrenceId: string, scope: PluginHostScope, settings: Settings) {
     await this.reconcile(settings);
     const session = this.session(scope);
     const data = this.store.read();
-    const checklist = loadChecklist(
-      data.path || settings.checklistPath,
-      this.workspace,
-      this.store.dir,
-    );
+    const checklist = this.checklist(data, settings);
     const shown = {
       data,
       settings,
@@ -83,6 +105,7 @@ export class Heartbeat {
       notice: session.notice,
       draft: session.draft,
       checklist: checklist.line,
+      pending: checklist.pending,
     };
     await this.publisher.publish(
       occurrenceId,
@@ -92,7 +115,10 @@ export class Heartbeat {
     );
   }
 
-  private async submit(occurrenceId: string, text: string): Promise<string> {
+  private async submit(
+    occurrenceId: string,
+    text: string,
+  ): Promise<{ readonly reply: string; readonly usage: unknown }> {
     const answer = await this.host.effect(
       occurrenceId,
       { kind: "model.submit", text, admission: "read-only" },
@@ -101,12 +127,14 @@ export class Heartbeat {
     if (answer.status !== "completed")
       throw new Error(`${answer.status}${answer.reason ? ` (${answer.reason})` : ""}`);
     const { value } = answer;
-    return value !== null &&
+    const reply =
+      value !== null &&
       typeof value === "object" &&
       "text" in value &&
       typeof value["text"] === "string"
-      ? value["text"]
-      : "";
+        ? value["text"]
+        : "";
+    return { reply, usage: value };
   }
 
   private async check(
@@ -122,19 +150,24 @@ export class Heartbeat {
     if (!manual && !inWindow(settings.window, at))
       return make("skipped", "Outside the active hours.");
     const data = this.store.read();
-    const checklist = loadChecklist(
-      data.path || settings.checklistPath,
-      this.workspace,
-      this.store.dir,
-    );
+    const checklist = this.checklist(data, settings);
+    // Asked once per version of the file; the panel keeps showing it until approved.
+    if (checklist.pending !== undefined && checklist.pending.hash !== data.offered) {
+      const { hash } = checklist.pending;
+      await this.store.update((saved) => void (saved.offered = hash));
+      return make("skipped", checklist.line, checklist.line);
+    }
     if (checklist.text === "") return make("skipped", checklist.line);
     try {
       // A turn that waits for an approval nobody is there to give ends at the deadline and is reported.
-      const reply = (
-        await this.submit(occurrenceId, prompt(checklist.text, settings.quiet))
-      ).trim();
-      if (isQuiet(reply, settings.quiet)) return make("quiet", "");
-      return make("alert", reply, reply === "" ? "The check-in returned no answer." : reply);
+      const answer = await this.submit(occurrenceId, prompt(checklist.text, settings.quiet));
+      const reply = answer.reply.trim();
+      const { usage } = answer;
+      if (isQuiet(reply, settings.quiet)) return { ...make("quiet", ""), usage };
+      return {
+        ...make("alert", reply, reply === "" ? "The check-in returned no answer." : reply),
+        usage,
+      };
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       return make("failed", why, `The check-in could not finish: ${why}`);
@@ -150,7 +183,7 @@ export class Heartbeat {
     if (this.running) return "A check-in is already running.";
     this.running = true;
     try {
-      const { entry, message } = await this.check(occurrenceId, settings, manual);
+      const { entry, message, usage } = await this.check(occurrenceId, settings, manual);
       let recorded = entry;
       if (message !== "") {
         const problems = await raise(
@@ -165,18 +198,46 @@ export class Heartbeat {
         if (problems.length > 0)
           recorded = { ...entry, text: clip(`${entry.text} (${problems.join("; ")})`, TEXT_CHARS) };
       }
-      await this.store.update((data) => {
+      const { why, spend } = await this.store.update((data) => {
         data.history.unshift(recorded);
         data.history.length = Math.min(data.history.length, KEPT);
-        if (!data.paused) data.next = nextBeat(settings, this.clock());
+        data.spend = addSpend(data.spend, usage);
+        if (recorded.outcome !== "skipped")
+          data.failures = recorded.outcome === "failed" ? data.failures + 1 : 0;
+        const stopped = data.paused
+          ? undefined
+          : data.failures >= MAX_FAILURES
+            ? `${data.failures} check-ins failed in a row`
+            : overBudget(data.spend, settings) === undefined
+              ? undefined
+              : `check-ins ${overBudget(data.spend, settings)}`;
+        if (stopped !== undefined) data.paused = true;
+        data.next = data.paused ? null : nextBeat(settings, this.clock());
+        return { why: stopped, spend: data.spend };
       });
+      const notice =
+        why === undefined
+          ? ""
+          : `Heartbeat paused: ${why}. Used ${spendText(spend)}. /heartbeat resume starts it again.`;
+      if (notice !== "")
+        await raise(
+          this.host,
+          this.publisher,
+          this.registrations.notice,
+          occurrenceId,
+          scope,
+          settings,
+          notice,
+        );
       const verdict = {
         quiet: "Quiet: nothing needs attention.",
         alert: `Needs attention: ${clip(recorded.text, 200)}`,
         failed: `Failed: ${clip(recorded.text, 200)}`,
         skipped: `Skipped: ${clip(recorded.text, 200)}`,
       };
-      return verdict[recorded.outcome];
+      return [verdict[recorded.outcome], `Used ${spendText(spend)} so far.`, notice]
+        .filter(Boolean)
+        .join(" ");
     } finally {
       this.running = false;
     }
@@ -194,10 +255,44 @@ export class Heartbeat {
     const next = await this.store.update((data) => {
       data.started = true;
       data.paused = false;
+      data.failures = 0;
+      data.spend = NO_SPEND;
+      if (data.expires !== null || !data.started) data.expires = this.clock() + LIFE_MS;
       data.next = nextBeat(settings, this.clock());
       return data.next;
     });
     return `Started: first check-in ${whenText(next, this.clock())}.`;
+  }
+
+  /** Stops check-ins nobody has renewed in 30 days. */
+  private async expire(
+    occurrenceId: string,
+    scope: PluginHostScope,
+    settings: Settings,
+  ): Promise<string> {
+    await this.pause();
+    const notice =
+      "Heartbeat expired after 30 days and is paused. /heartbeat resume renews it; /heartbeat keep stops it expiring.";
+    await raise(
+      this.host,
+      this.publisher,
+      this.registrations.notice,
+      occurrenceId,
+      scope,
+      settings,
+      notice,
+    );
+    return notice;
+  }
+
+  /** Allows the workspace checklist as it is now; `hash` is the version a button offered. */
+  private async approve(settings: Settings, hash?: string): Promise<string> {
+    const { pending } = this.checklist(this.store.read(), settings);
+    if (pending === undefined) return "No workspace checklist is waiting for approval.";
+    if (hash !== undefined && hash !== pending.hash)
+      return "The file changed since it was shown; read it again, then approve.";
+    await this.store.update((data) => void (data.approved = pending.hash));
+    return `Approved ${pending.path}.`;
   }
 
   private async setPath(path: string): Promise<string> {
@@ -224,11 +319,13 @@ export class Heartbeat {
         session.notice = await this.beat(occurrenceId, scope, settings, true);
         break;
       case "beat": {
-        const { paused, next } = this.store.read();
+        const { paused, next, expires } = this.store.read();
         session.notice =
           paused || next === null || next > this.clock()
             ? ""
-            : await this.beat(occurrenceId, scope, settings, false);
+            : expires !== null && this.clock() >= expires
+              ? await this.expire(occurrenceId, scope, settings)
+              : await this.beat(occurrenceId, scope, settings, false);
         break;
       }
       case "pause":
@@ -237,6 +334,13 @@ export class Heartbeat {
       case "resume":
       case "start":
         session.notice = await this.resume(settings);
+        break;
+      case "keep":
+        await this.store.update((data) => void (data.expires = null));
+        session.notice = "Check-ins no longer expire.";
+        break;
+      case "approve":
+        session.notice = await this.approve(settings);
         break;
       case "path":
         session.notice = await this.setPath(rest);
@@ -265,6 +369,8 @@ export class Heartbeat {
     } else if (value.kind === "press") {
       if (nodeId === "pause") session.notice = await this.pause();
       else if (nodeId === "resume") session.notice = await this.resume(settings);
+      else if (nodeId.startsWith("approve:"))
+        session.notice = await this.approve(settings, nodeId.slice("approve:".length));
       else if (nodeId === "savepath") {
         session.notice = await this.setPath(session.draft);
         session.draft = "";

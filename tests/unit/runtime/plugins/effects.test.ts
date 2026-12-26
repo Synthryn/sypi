@@ -68,7 +68,7 @@ it("model submission requires a user command binding and rejects a wider ceiling
   const submitted: string[] = [];
   const release = turns.bindSubmission("operation", async (text) => {
     submitted.push(text);
-    return "Final review";
+    return { text: "Final review", usage: { tokens: 0, costUsd: 0, unpriced: false } };
   });
   const ledger = new PluginEffectLedger(
     { current: () => ({ epoch: 0, allowed: true }) },
@@ -118,7 +118,7 @@ it("model submission requires a user command binding and rejects a wider ceiling
     ).toThrow("invalid plugin host frame");
   expect(await perform(occurrenceId)).toMatchObject({
     status: "completed",
-    value: { text: "Final review" },
+    value: { text: "Final review", usage: { tokens: 0, costUsd: 0, unpriced: false } },
   });
   release();
   expect(await perform(issue("invocation"))).toMatchObject({
@@ -184,7 +184,7 @@ it.each([false, true])(
         });
         await grantRead("later-read");
       }
-      return "Retained review";
+      return { text: "Retained review", usage: { tokens: 0, costUsd: 0, unpriced: false } };
     });
     // The clock is fixed, so the ledger's deadline timer must be too: journal work may be slow.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -221,7 +221,9 @@ it.each([false, true])(
       expect(result).toMatchObject({
         status: "completed",
         effects: "known",
-        value: revoke ? null : { text: "Retained review" },
+        value: revoke
+          ? null
+          : { text: "Retained review", usage: { tokens: 0, costUsd: 0, unpriced: false } },
         reason: revoke ? "not-authorized" : null,
       });
     } finally {

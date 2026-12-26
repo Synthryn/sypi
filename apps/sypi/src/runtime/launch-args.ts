@@ -30,6 +30,8 @@ export interface LaunchArguments extends Arguments {
   readonly resume: ResumeRequest | undefined;
   readonly model: string | undefined;
   readonly effort: string | undefined;
+  /** US dollars the session may spend before its runs are stopped. */
+  readonly maxCost?: number;
   /** Directories `--add-dir` adds to the workspace, resolved against the launch directory. */
   readonly addDirs: readonly string[];
   /** The session `--fork` starts a new session from. */
@@ -98,6 +100,10 @@ export function parseArguments(
       "--profile cannot be combined with --continue or --resume: a session keeps its own profile",
     );
   }
+  const cost = textOf(parsed, "--max-cost");
+  const maxCost = cost === undefined ? undefined : Number(cost);
+  if (maxCost !== undefined && !(maxCost > 0 && Number.isFinite(maxCost)))
+    throw new UsageError("--max-cost takes a positive number");
   const id = textOf(parsed, "--continue") ?? textOf(parsed, "--resume");
   const resume: ResumeRequest | undefined = has(parsed, "--continue")
     ? id === undefined || id === "last"
@@ -125,6 +131,7 @@ export function parseArguments(
     resume,
     addDirs: allOf(parsed, "--add-dir"),
     fork: textOf(parsed, "--fork"),
+    ...(maxCost === undefined ? {} : { maxCost }),
     model: textOf(parsed, "--model"),
     effort: textOf(parsed, "--effort"),
     overrides,

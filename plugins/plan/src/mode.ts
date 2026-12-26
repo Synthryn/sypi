@@ -161,9 +161,21 @@ export const cancel = (mode: Mode): Mode =>
 
 /** Tool kinds plan mode refuses: everything that changes the workspace or runs a program. */
 const HELD: readonly PluginHookTool["kind"][] = ["edit", "write", "command"];
+/**
+ * Delegating runs no edit of its own: a child's edits and commands meet this same hold. An external
+ * agent (`backend`) works outside these hooks, so it stays held, as does a call too large to read.
+ */
+const delegatesInside = (tool: Extract<PluginHookTool, { kind: "mcp-tool" }>): boolean => {
+  const input = tool.arguments;
+  if (tool.source !== "plugin" || tool.owner !== "subagents" || !isRecord(input)) return false;
+  if (!tool.alias.endsWith("delegate-tool")) return false;
+  const tasks = Array.isArray(input["tasks"]) ? input["tasks"] : [];
+  return [input, ...tasks].every((task) => isRecord(task) && task["backend"] === undefined);
+};
 /** MCP and package tools are held unless they declare themselves read-only. */
 export const holds = (mode: Mode, tool: PluginHookTool): boolean =>
-  active(mode) && (tool.kind === "mcp-tool" ? !tool.readOnly : HELD.includes(tool.kind));
+  active(mode) &&
+  (tool.kind === "mcp-tool" ? !tool.readOnly && !delegatesInside(tool) : HELD.includes(tool.kind));
 
 /** A tool call as the agent is told about it: the kind and what it aims at. */
 export function label(tool: PluginHookTool): string {

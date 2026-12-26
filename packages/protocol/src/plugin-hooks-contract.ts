@@ -205,6 +205,8 @@ export type PluginRunScope =
   | { readonly kind: "root" }
   | {
       readonly kind: "child";
+      /** The session the person works in; per-session state such as a mode is filed under it. */
+      readonly rootSessionId: PluginHostId;
       readonly owner: {
         readonly origin: string;
         readonly packageId: string;
@@ -495,7 +497,8 @@ function runScope(value: unknown): value is PluginRunScope {
   const owner = value["owner"];
   return (
     value["kind"] === "child" &&
-    keys(value, ["kind", "owner"]) &&
+    keys(value, ["kind", "rootSessionId", "owner"]) &&
+    text(value["rootSessionId"], true) &&
     object(owner) &&
     keys(owner, ["origin", "packageId", "contributionId"]) &&
     text(owner["origin"], true) &&

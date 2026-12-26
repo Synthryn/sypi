@@ -212,3 +212,20 @@ it("stored data round-trips and invalid data is refused, not repaired", () => {
   expect(() => parseMode({ ...review, phase: "done" })).toThrow("retained unchanged");
   expect(() => parseMode({ ...review, plan: null })).toThrow("retained unchanged");
 });
+
+it("lets delegation through, since a child's own edits are held, but not an external agent", () => {
+  const delegate = (args: Record<string, unknown> | null) =>
+    ({
+      ...tool("mcp-tool"),
+      source: "plugin",
+      owner: "subagents",
+      alias: "subagents__delegate-tool",
+      arguments: args,
+      readOnly: false,
+    }) as PluginHookTool;
+  const holding = byPhase.planning;
+  expect(holds(holding, delegate({ role: "scout", task: "read" }))).toBe(false);
+  expect(holds(holding, delegate({ backend: "acp", task: "fix" }))).toBe(true);
+  expect(holds(holding, delegate({ tasks: [{ task: "fix", backend: "acp" }] }))).toBe(true);
+  expect(holds(holding, delegate(null))).toBe(true);
+});

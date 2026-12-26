@@ -1,3 +1,4 @@
+import type { Spend } from "@synthryn/sypi/sdk/host";
 import {
   appendFileSync,
   mkdirSync,
@@ -21,6 +22,8 @@ export interface Result {
   readonly note: string;
 }
 export interface Meta {
+  /** What its model turns have used. */
+  readonly spend?: Spend;
   readonly name: string;
   readonly goal: string;
   readonly branch: string;

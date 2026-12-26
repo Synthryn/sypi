@@ -64,6 +64,7 @@ export function app(dir: string, start: number, behaviour: Behaviour = {}) {
       last = params["effect"] as Record<string, unknown>;
       return { actionId: "a", actionRevision: "r", remainingMs: params["remainingMs"] };
     }
+    if (method === "host.configuration.read") return { configuration: {} };
     if (method !== "host.effect.execute") throw new Error(`Unexpected host call ${method}`);
     effects.push(last);
     if (last["kind"] === "presentation.publish") {

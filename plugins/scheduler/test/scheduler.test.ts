@@ -97,7 +97,7 @@ it("runs a due prompt as a job in the tray and keeps the answer", async () => {
   const t = app(folder(), NOW, { answer: "Three PRs are open: #4, #7, #9." });
   await t.run("every weekday 9:00 run: summarize open PRs");
   t.at(at(2026, 12, 7, 9, 0));
-  expect(await t.run("fire")).toBe("Ran #1.");
+  expect(await t.run("fire")).toBe("Ran #1 (0 tokens, $0.0000 so far).");
   const kinds = t.effects.map((effect) => effect["kind"]);
   expect(kinds.filter((kind) => kind !== "presentation.publish")).toEqual([
     "job.register",
@@ -133,7 +133,9 @@ it("reports a failed run, and still runs when the tray refuses the job", async (
   const failing = app(folder(), NOW, { answer: new Error("queue is full") });
   await failing.run("in 1m run: a");
   failing.at(NOW + 60_000);
-  expect(await failing.run("fire")).toBe("Failed #1: failed (queue is full).");
+  expect(await failing.run("fire")).toBe(
+    "Failed #1: failed (queue is full) (0 tokens, $0.0000 so far).",
+  );
   expect(failing.reports).toMatchObject([
     { status: "failed", exitCode: 1, append: "failed (queue is full)" },
   ]);
@@ -142,7 +144,7 @@ it("reports a failed run, and still runs when the tray refuses the job", async (
   const noTray = app(folder(), NOW, { tray: false });
   await noTray.run("in 1m run: a");
   noTray.at(NOW + 60_000);
-  expect(await noTray.run("fire")).toBe("Ran #1.");
+  expect(await noTray.run("fire")).toBe("Ran #1 (0 tokens, $0.0000 so far).");
   expect(noTray.reports).toEqual([]);
   expect(noTray.texts().join("\n")).not.toContain("see /jobs");
 });
@@ -153,9 +155,9 @@ it("runs one prompt a call and leaves the next due one for the following wake", 
   await t.run("in 2m run: second");
   await t.run("in 3m remind me to third");
   t.at(NOW + 10 * 60_000);
-  expect(await t.run("fire")).toBe("Reminded #3. Ran #1.");
+  expect(await t.run("fire")).toBe("Reminded #3. Ran #1 (0 tokens, $0.0000 so far).");
   expect(t.wake()).toMatchObject({ nodeId: `wake:${NOW + 2 * 60_000}:schedule` });
-  expect(await t.run("fire")).toBe("Ran #2.");
+  expect(await t.run("fire")).toBe("Ran #2 (0 tokens, $0.0000 so far).");
   expect(t.wake()).toBeUndefined();
 });
 

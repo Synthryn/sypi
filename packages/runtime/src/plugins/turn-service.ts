@@ -28,6 +28,11 @@ export interface RuntimeTurnService {
   ): Promise<PluginTurnEffectValue>;
 }
 /** Only an admitted loop operation can reach its frozen model/tool bindings. */
+/** What a package's submitted turn answers: its text and what its model calls used. */
+export type SubmittedTurn = {
+  readonly text: string;
+  readonly usage: { readonly tokens: number; readonly costUsd: number; readonly unpriced: boolean };
+};
 export class PluginTurnBackend implements EffectBackend {
   readonly capMs = 120000;
   private readonly originals = new Map<
@@ -57,11 +62,15 @@ export class PluginTurnBackend implements EffectBackend {
   }
   private readonly submissions = new Map<
     string,
-    (text: string, signal: AbortSignal, role: ModelRole | undefined) => Promise<string>
+    (text: string, signal: AbortSignal, role: ModelRole | undefined) => Promise<SubmittedTurn>
   >();
   bindSubmission(
     operationId: string,
-    submit: (text: string, signal: AbortSignal, role: ModelRole | undefined) => Promise<string>,
+    submit: (
+      text: string,
+      signal: AbortSignal,
+      role: ModelRole | undefined,
+    ) => Promise<SubmittedTurn>,
   ): () => void {
     this.submissions.set(operationId, submit);
     return () => this.submissions.delete(operationId);
@@ -123,7 +132,7 @@ export class PluginTurnBackend implements EffectBackend {
       return {
         dispatch: async () => {
           context.assertCurrent();
-          return { text: await submit(effect.text, context.signal, effect.role) };
+          return await submit(effect.text, context.signal, effect.role);
         },
         release() {},
       };

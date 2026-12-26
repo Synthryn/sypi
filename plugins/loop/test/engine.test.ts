@@ -24,6 +24,8 @@ interface Behaviour {
   checks?: boolean[];
   /** Milliseconds each model run takes on the fake clock. */
   runMs?: number;
+  /** What each run reports it used. */
+  usage?: { tokens: number; costUsd: number; unpriced: boolean };
   /** Use the engine's own timer instead of the fake clock. */
   realWait?: boolean;
 }
@@ -67,7 +69,7 @@ function app(b: Behaviour = {}) {
     const answer = answers.shift() ?? "still going";
     return answer instanceof Error
       ? { status: "failed", effects: "none", reason: answer.message, value: null }
-      : { status: "completed", value: { text: answer } };
+      : { status: "completed", value: { text: answer, usage: b.usage } };
   }) as Request;
   const check: Check = async (argv) => {
     checked.push([...argv]);
@@ -269,4 +271,15 @@ it("an interrupt during the wait ends the loop", async () => {
   await eventually(() => expect(timers).toHaveBeenCalledWith(expect.any(Function), 60_000));
   controller.abort();
   expect(await done).toMatch(/after 1 runs: interrupted/);
+});
+
+it("stops at the token budget, summed over its own runs, and says what it used", async () => {
+  const t = app({
+    settings: { usageBudget: 100_000 },
+    usage: { tokens: 50_000, costUsd: 0.25, unpriced: false },
+  });
+  expect(await t.run("watch the build")).toBe(
+    "Loop ended after 2 runs: reached the budget of 100000 tokens. Used 100000 tokens, $0.5000.",
+  );
+  expect(t.prompts).toHaveLength(2);
 });

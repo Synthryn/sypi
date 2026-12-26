@@ -114,5 +114,6 @@ export function modelAgent(host: Host, occurrenceId: string, git: Worktrees): Ag
     const value = answer.value as { text?: unknown } | null;
     if (typeof value?.text !== "string") throw new Error("the model sent no text");
     applyReply(value.text, cwd);
+    return value;
   };
 }

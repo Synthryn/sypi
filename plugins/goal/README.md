@@ -15,7 +15,7 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 
 ## Use
 
-`/goal <objective> [--budget 200k]` starts a goal for the session and the agent begins at once. While the goal is active the agent keeps going after each turn instead of stopping, until it finishes, you pause it, or it needs you.
+`/goal <objective> [--budget 200k]` starts a goal for the session and the agent begins at once. Without `--budget` the goal gets the package setting `tokenBudget` (2,000,000 tokens; 0: no budget), and the start message says the budget and the turn limit. While the goal is active the agent keeps going after each turn instead of stopping, until it finishes, you pause it, or it needs you.
 
 | Command                         | Does                                                             |
 | ------------------------------- | ---------------------------------------------------------------- |
@@ -53,4 +53,4 @@ A word on its own is a command; `/goal pause the migration` is an objective. The
 
 `run.continue` to request the allowance above (you are asked each time), and `state.read`, `state.write` and `presentation.publish` for the package's own saved goal, panel and notifications (its hooks and controller may use exactly these three, nothing else), plus the `run.before_settle` controller, a `model.before_request` hook and four observers (`model.usage`, `tool.finished`, `run.stopped`, `run.settled`) that only count and save. `tool.invoke` is requested separately by each tool with per-tool consent. No network, desktop, credential, process or child-work permissions. Package processes are not a sandbox.
 
-Installation adds no static prompt. While a goal is active, each request carries one short instruction block and each continued turn adds a continuation message and a model request (disclosed as `afterInvocation: unknown`). Spend is the person's to bound with `--budget`.
+Installation adds no static prompt. While a goal is active, each request carries one short instruction block and each continued turn adds a continuation message and a model request (disclosed as `afterInvocation: unknown`). Spend is bounded by the token budget: `--budget`, or the `tokenBudget` setting. The panel shows the cost so far and what the whole budget would cost, where the model has a price.
