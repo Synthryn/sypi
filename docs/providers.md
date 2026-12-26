@@ -543,7 +543,7 @@ standard, where known), `chosenTier` (what a request uses) and `tierRefused` (wh
 used), so a picker can offer only valid tiers.
 
 The model page uses that data. Each model that takes tiers shows how many (`tiers: 3`; the words
-can list them with their price against standard, `auto/standard_only/fast 6x`), the tier a request uses (`tier fast`) and, said
+can list them with their price against standard, `auto/default/flex 0.5x/priority 2x`), the tier a request uses (`tier fast`) and, said
 calmly, `chosen tier not offered` when the tier you chose is not one it takes. While such a model
 is in use the page has a `Tier for <model>` entry: Enter steps through the tiers the model takes
 and then clears the choice, saving it in `models.modelTiers` (your profile, else global; the
