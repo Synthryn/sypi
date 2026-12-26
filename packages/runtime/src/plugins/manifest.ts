@@ -57,7 +57,7 @@ function pluginIdentity(identity: PluginManifestIdentity): PluginIdentity {
     namespace: identity.origin,
     id: identity.id,
     version: identity.version,
-    digest: identity.digest,
+    ...(identity.digest === undefined ? {} : { digest: identity.digest }),
   };
 }
 

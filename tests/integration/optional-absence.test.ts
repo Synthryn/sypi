@@ -249,7 +249,7 @@ it("optional declarations stay absent until explicit host registration and disap
       package: {
         origin: manifest.identity.origin,
         id: manifest.identity.id,
-        digest: manifest.identity.digest,
+        digest: `sha256:${"0".repeat(64)}`,
         version: { major: 1, minor: 0, patch: 0 },
       },
     };
