@@ -151,6 +151,36 @@ function commandSplitAnd(): boolean {
 }
 
 /**
+ * The grants that may answer for `action`: a "positions" grant is left out when a path it widens goes
+ * through a symlink or does not resolve, so the file read is not the one the pattern names.
+ */
+function grantsStayingInFolder(
+  authority: AuthoritySnapshot,
+  { argv, cwd }: CommandAction,
+): ReadonlySet<string> {
+  const plain = (path: string): boolean => {
+    try {
+      return realpathSync(resolve(cwd, path)) === resolve(realpathSync(cwd), path);
+    } catch {
+      return false;
+    }
+  };
+  return new Set(
+    authority.grants
+      .filter(
+        ({ selector }) =>
+          selector.family !== "command" ||
+          selector.mode !== "positions" ||
+          selector.argv.every(
+            (arg, i) =>
+              arg.kind !== "workspace-path" || (i < argv.length && plain(argv[i] as string)),
+          ),
+      )
+      .map((grant) => grant.id),
+  );
+}
+
+/**
  * The remembered grant a command stands on: its own, or, for `sh -c 'a && b'`, a grant for every
  * piece (any other piece asks).
  */
@@ -164,13 +194,18 @@ export function rememberedGrant(
   const matchOf = (candidate: CommandAction): GrantClaim | undefined => {
     const selector = commandConsentSelectors(candidate, workspaceRoot)[0];
     if (!selector || selector.family !== "command" || selector.mode !== "exact") return undefined;
-    return consent.match(execution.profileId, authority, {
-      family: "command",
-      executable: selector.executable,
-      cwd: selector.cwd.path,
-      environmentDigest: selector.environmentDigest,
-      argv: candidate.argv,
-    });
+    return consent.match(
+      execution.profileId,
+      authority,
+      {
+        family: "command",
+        executable: selector.executable,
+        cwd: selector.cwd.path,
+        environmentDigest: selector.environmentDigest,
+        argv: candidate.argv,
+      },
+      grantsStayingInFolder(authority, candidate),
+    );
   };
   return matchOf(action) ?? chainedGrant(action, workspaceRoot, matchOf);
 }
