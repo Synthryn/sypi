@@ -17,12 +17,11 @@ import { GraphicsProvider } from "./shell/graphics.tsx";
 import { bindSettings } from "./config/bind.ts";
 import { SETTINGS } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
-import { configFrom } from "./config/schema.ts";
 import { formatProblem } from "./config/settings.ts";
 import { beginEarlyLaunch, cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
 import { parseArguments, runtimeArguments } from "./runtime/launch-args.ts";
-import { openSettings } from "./cli/overrides.ts";
-import { confirmSettingsReadable } from "./cli/shared-io.ts";
+import { openLaunchSettings } from "./cli/launch-settings.ts";
+import { confirmFoldersTrusted } from "./config/trust.ts";
 import { loadStately } from "./ui/stately.ts";
 import { exitIfUsage } from "./cli/usage.ts";
 import { withWorkspaceSwitch } from "./runtime/workspace-switch.ts";
@@ -81,11 +80,7 @@ async function main(): Promise<void> {
   const workspace = realpathSync(args.workspace ?? env["INIT_CWD"] ?? process.cwd());
   if (!statSync(workspace).isDirectory()) throw new Error(`${workspace} is not a directory`);
   const home = sypiHome(env);
-  const settings = openSettings(args, { home, workspace }, (error) =>
-    diagnostics.report(String(error)),
-  );
-  await confirmSettingsReadable(settings);
-  const config = configFrom(settings, home);
+  const { settings, config } = await openLaunchSettings(args, home, workspace);
   const loadingThemes = loadUserThemes(config.theme.directory); // overlaps the runtime's start; a failure later cancels it
   const state = fixture === undefined ? stateDirectoryFor(args) : undefined;
   if (state !== undefined) {
@@ -149,6 +144,9 @@ async function main(): Promise<void> {
       initial: early.session,
       pending: ready,
       open,
+      // Refused, never asked.
+      admit: (to) =>
+        confirmFoldersTrusted(configStore.get().projectConfig.requireTrust, home, [to]),
       released: () => waitForRuntimeExit(stateDirectoryFor(args)),
     });
   } else {
