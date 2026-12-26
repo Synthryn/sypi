@@ -220,3 +220,35 @@ it("starts fresh only when there is no file, and refuses to empty one it cannot 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it("expires 30 days after the start or the last resume, and never once kept", async () => {
+  const day = 24 * 60 * MIN;
+  const t = app(NOW);
+  await t.run("start");
+  t.at(NOW + 20 * day);
+  await t.run("resume");
+  t.at(NOW + 31 * day);
+  await t.run("beat");
+  expect(t.prompts).toHaveLength(1);
+  t.at(NOW + 50 * day);
+  expect(await t.run("beat")).toContain("expired after 30 days");
+  expect(t.prompts).toHaveLength(1);
+  expect(t.wake()).toBeUndefined();
+  await t.run("keep");
+  await t.run("resume");
+  t.at(NOW + 100 * day);
+  await t.run("beat");
+  expect(t.prompts).toHaveLength(2);
+});
+
+it("gives a heartbeat saved before check-ins could expire its full 30 days", async () => {
+  const t = app(NOW);
+  await t.run("start");
+  await t.store.update((data) => void Reflect.deleteProperty(data, "expires"));
+  t.at(NOW + 30 * MIN);
+  await t.run("beat");
+  expect(t.prompts).toHaveLength(1);
+  t.at(NOW + 31 * 24 * 60 * MIN);
+  expect(await t.run("beat")).toContain("expired after 30 days");
+  expect(t.prompts).toHaveLength(1);
+});

@@ -187,7 +187,7 @@ export function label(tool: PluginHookTool): string {
         : "path" in tool
           ? tool.path
           : "";
-  return `${tool.kind} ${target}`.trim().slice(0, 160);
+  return `${tool.kind} ${target}`.replaceAll(/\s+/gu, " ").trim().slice(0, 160);
 }
 
 const listing = (plan: ModePlan): string =>
@@ -200,9 +200,14 @@ const listing = (plan: ModePlan): string =>
 
 /**
  * What the model is told on each request in this mode: the rules while planning and waiting, the
- * approved plan itself afterwards (so compaction cannot lose it). `held` explains a refused call once.
+ * approved plan itself afterwards (so compaction cannot lose it). `held` explains a refused call once;
+ * `below` are the calls refused in the agent's subagents, for the plan to cover.
  */
-export function instruction(mode: Mode, held?: string): string | undefined {
+export function instruction(
+  mode: Mode,
+  held?: string,
+  below: readonly string[] = [],
+): string | undefined {
   const parts: string[] = [];
   if (mode.phase === "planning") {
     parts.push(
@@ -216,6 +221,10 @@ export function instruction(mode: Mode, held?: string): string | undefined {
     if (mode.feedback)
       parts.push(
         `The user sent your plan back: ${mode.feedback}\nAddress it, then call plan__submit again.`,
+      );
+    if (below.length > 0)
+      parts.push(
+        `Plan mode held these calls of your subagents:\n${below.map((call) => `- ${call}`).join("\n")}\nPut the ones the task still needs into the plan as steps.`,
       );
   } else if (mode.phase === "review" && mode.plan) {
     parts.push(

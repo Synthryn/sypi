@@ -6,6 +6,7 @@ import {
   spendText,
   type PluginHostScope,
   type Spend,
+  TurnError,
 } from "@synthryn/sypi/sdk/host";
 import { argvOf, type Check } from "./check.ts";
 import type { Host } from "./host.ts";
@@ -139,8 +140,7 @@ export class Loop {
       ms,
       signal,
     );
-    if (answer.status !== "completed")
-      throw new Error(`${answer.status}${answer.reason ? ` (${answer.reason})` : ""}`);
+    if (answer.status !== "completed") throw new TurnError(answer);
     const { value } = answer;
     return value !== null &&
       typeof value === "object" &&
@@ -183,6 +183,7 @@ export class Loop {
         reply = answer.text;
         spend = addSpend(spend, answer.value);
       } catch (error) {
+        spend = addSpend(spend, error);
         if (signal.aborted) return ended("interrupted");
         runs++;
         return ended(`a run failed: ${error instanceof Error ? error.message : String(error)}`);

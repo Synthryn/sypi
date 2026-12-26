@@ -34,7 +34,7 @@ export interface Data {
   path: string;
   /** Newest first, at most `KEPT`. */
   history: Entry[];
-  /** When check-ins stop unless renewed; `null` never. */
+  /** When check-ins stop unless renewed; 0 not set yet, `null` never. */
   expires: number | null;
   /** Failed check-ins in a row. */
   failures: number;
@@ -70,7 +70,7 @@ const fresh = (): Data => ({
   next: null,
   path: "",
   history: [],
-  expires: null,
+  expires: 0,
   failures: 0,
   spend: NO_SPEND,
   approved: "",
@@ -126,7 +126,7 @@ export class Store {
         next: typeof next === "number" && Number.isFinite(next) ? next : null,
         path: typeof path === "string" ? path : "",
         history: Array.isArray(history) ? history.filter(isEntry).slice(0, KEPT) : [],
-        expires: typeof field("expires") === "number" ? (field("expires") as number) : null,
+        expires: field("expires") === null ? null : count(field("expires")),
         failures: count(field("failures")),
         spend: spendOf(field("spend")),
         approved: typeof approved === "string" ? approved : "",

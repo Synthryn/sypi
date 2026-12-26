@@ -150,6 +150,8 @@ export async function runExperiment(
       meta = { ...meta, spend: addSpend(meta.spend ?? NO_SPEND, used) };
       store.setMeta(meta);
     } catch (error) {
+      meta = { ...meta, spend: addSpend(meta.spend ?? NO_SPEND, error) };
+      store.setMeta(meta);
       await git.discard(worktree);
       if (signal.aborted) return finish("stopped");
       return finish(

@@ -6,6 +6,7 @@ import {
   spendText,
   type PluginHostMethodMap,
   type PluginHostScope,
+  TurnError,
 } from "@synthryn/sypi/sdk/host";
 import { raise } from "./alert.ts";
 import { loadChecklist } from "./checklist.ts";
@@ -124,8 +125,7 @@ export class Heartbeat {
       { kind: "model.submit", text, admission: "read-only" },
       MODEL_MS,
     );
-    if (answer.status !== "completed")
-      throw new Error(`${answer.status}${answer.reason ? ` (${answer.reason})` : ""}`);
+    if (answer.status !== "completed") throw new TurnError(answer);
     const { value } = answer;
     const reply =
       value !== null &&
@@ -170,7 +170,7 @@ export class Heartbeat {
       };
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
-      return make("failed", why, `The check-in could not finish: ${why}`);
+      return { ...make("failed", why, `The check-in could not finish: ${why}`), usage: error };
     }
   }
 
@@ -257,7 +257,7 @@ export class Heartbeat {
       data.paused = false;
       data.failures = 0;
       data.spend = NO_SPEND;
-      if (data.expires !== null || !data.started) data.expires = this.clock() + LIFE_MS;
+      if (data.expires !== null) data.expires = this.clock() + LIFE_MS;
       data.next = nextBeat(settings, this.clock());
       return data.next;
     });
@@ -320,10 +320,13 @@ export class Heartbeat {
         break;
       case "beat": {
         const { paused, next, expires } = this.store.read();
+        // Started before check-ins could expire: its 30 days begin now.
+        if (!paused && expires === 0)
+          await this.store.update((data) => void (data.expires = this.clock() + LIFE_MS));
         session.notice =
           paused || next === null || next > this.clock()
             ? ""
-            : expires !== null && this.clock() >= expires
+            : expires !== null && expires !== 0 && this.clock() >= expires
               ? await this.expire(occurrenceId, scope, settings)
               : await this.beat(occurrenceId, scope, settings, false);
         break;

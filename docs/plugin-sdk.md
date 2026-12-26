@@ -853,7 +853,8 @@ const effect = {
 The completed effect returns `{text, usage}`: the final assistant response and what the turn's model
 calls used, as `{tokens, costUsd, unpriced}` (`unpriced` when a call had no price, so `costUsd` is
 short). `addSpend`, `budgetOf`, `overBudget` and `spendText` from `@synthryn/sypi/sdk/host` keep a
-budget with it.
+budget with it. A turn that fails or times out after it started answers `{usage}` alone: throw
+`new TurnError(answer)` and pass the caught error to `addSpend` to count it.
 The admission field is mandatory and cannot widen the host's read-only ceiling:
 reads retain their ordinary consent, while edits, writes, commands, MCP and
 package tools are excluded. Observer callbacks, view actions, initialization,

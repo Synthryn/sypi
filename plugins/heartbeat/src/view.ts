@@ -83,7 +83,9 @@ export function panelChildren(shown: Shown): Node[] {
           text(
             "spent",
             `Used ${spendText(data.spend)}.${
-              data.expires === null ? "" : ` Expires ${new Date(data.expires).toDateString()}.`
+              data.expires === null || data.expires === 0
+                ? ""
+                : ` Expires ${new Date(data.expires).toDateString()}.`
             }`,
           ),
         ]

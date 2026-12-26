@@ -27,12 +27,11 @@ export interface RuntimeTurnService {
     signal: AbortSignal,
   ): Promise<PluginTurnEffectValue>;
 }
-/** Only an admitted loop operation can reach its frozen model/tool bindings. */
+/** Summed over a submitted turn's model calls; a call with no price makes `unpriced` true. */
+export type TurnUsage = { tokens: number; costUsd: number; unpriced: boolean };
 /** What a package's submitted turn answers: its text and what its model calls used. */
-export type SubmittedTurn = {
-  readonly text: string;
-  readonly usage: { readonly tokens: number; readonly costUsd: number; readonly unpriced: boolean };
-};
+export type SubmittedTurn = { readonly text: string; readonly usage: Readonly<TurnUsage> };
+/** Only an admitted loop operation can reach its frozen model/tool bindings. */
 export class PluginTurnBackend implements EffectBackend {
   readonly capMs = 120000;
   private readonly originals = new Map<
@@ -62,7 +61,12 @@ export class PluginTurnBackend implements EffectBackend {
   }
   private readonly submissions = new Map<
     string,
-    (text: string, signal: AbortSignal, role: ModelRole | undefined) => Promise<SubmittedTurn>
+    (
+      text: string,
+      signal: AbortSignal,
+      role: ModelRole | undefined,
+      usage: TurnUsage,
+    ) => Promise<SubmittedTurn>
   >();
   bindSubmission(
     operationId: string,
@@ -70,6 +74,8 @@ export class PluginTurnBackend implements EffectBackend {
       text: string,
       signal: AbortSignal,
       role: ModelRole | undefined,
+      /** The turn adds to this as it goes, so a turn that fails or times out is still counted. */
+      usage: TurnUsage,
     ) => Promise<SubmittedTurn>,
   ): () => void {
     this.submissions.set(operationId, submit);
@@ -129,11 +135,13 @@ export class PluginTurnBackend implements EffectBackend {
         effect.admission !== "read-only"
       )
         throw new EffectRefusal("not-authorized");
+      const usage: TurnUsage = { tokens: 0, costUsd: 0, unpriced: false };
       return {
         dispatch: async () => {
           context.assertCurrent();
-          return await submit(effect.text, context.signal, effect.role);
+          return await submit(effect.text, context.signal, effect.role, usage);
         },
+        partial: () => ({ usage: { ...usage } }),
         release() {},
       };
     }

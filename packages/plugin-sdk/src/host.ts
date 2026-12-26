@@ -81,6 +81,7 @@ export {
   NO_SPEND,
   overBudget,
   spendText,
+  TurnError,
 } from "./spend.ts";
 export type { Budget, Spend } from "./spend.ts";
 export type { PluginStateMigrationContext } from "../../protocol/src/schemas/plugin-manifest.ts";

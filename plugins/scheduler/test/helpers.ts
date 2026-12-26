@@ -47,6 +47,8 @@ export const at = (y: number, mo: number, d: number, h = 0, mi = 0) =>
 interface Behaviour {
   /** The answer to `model.submit`, or an Error to refuse it. */
   answer?: string | Error;
+  /** What the submitted turn used, also when it fails. */
+  usage?: { tokens: number; costUsd: number; unpriced: boolean };
   /** Whether the Jobs tray takes the registration. */
   tray?: boolean;
 }
@@ -87,8 +89,16 @@ export function app(dir: string, start: number, behaviour: Behaviour = {}) {
         : { status: "completed", value: { status: "registered" } };
     if (last["kind"] === "model.submit") {
       if (behaviour.answer instanceof Error)
-        return { status: "failed", effects: "none", reason: behaviour.answer.message };
-      return { status: "completed", value: { text: behaviour.answer ?? "Three PRs are open." } };
+        return {
+          status: "failed",
+          effects: "known",
+          reason: behaviour.answer.message,
+          value: { usage: behaviour.usage },
+        };
+      return {
+        status: "completed",
+        value: { text: behaviour.answer ?? "Three PRs are open.", usage: behaviour.usage },
+      };
     }
     throw new Error(`Unexpected effect ${String(last["kind"])}`);
   }) as Request;

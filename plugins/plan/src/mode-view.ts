@@ -89,18 +89,31 @@ function planNodes(mode: Mode): Node[] {
   ];
 }
 
-function modeNodes(mode: Mode, status: string, draft: string): Node[] {
+const heldNodes = (held: readonly string[]): Node[] =>
+  held.length === 0
+    ? []
+    : [
+        {
+          kind: "group",
+          nodeId: "held",
+          label: "Held subagent calls",
+          children: held.map((call, index) => text(`held-${index}`, `- ${call}`)),
+        },
+      ];
+
+function modeNodes(mode: Mode, status: string, draft: string, held: readonly string[]): Node[] {
   const objective = mode.objective ? [text("objective", `Objective: ${mode.objective}`)] : [];
   const head = [text("phase", phaseLine(mode)), text("status", status)];
   switch (mode.phase) {
     case "off":
       return head;
     case "planning":
-      return [...head, ...objective, button("cancel", "Cancel")];
+      return [...head, ...objective, ...heldNodes(held), button("cancel", "Cancel")];
     case "review":
       return [
         ...head,
         ...planNodes(mode),
+        ...heldNodes(held),
         {
           kind: "input",
           nodeId: "feedback",
@@ -135,9 +148,10 @@ export class ModePanel {
     mode: Mode,
     status: string,
     draft: string,
+    held: readonly string[],
   ): Promise<void> {
     const key = JSON.stringify([scope.operationId, scope.runId]);
-    const nodes = modeNodes(mode, status, draft);
+    const nodes = modeNodes(mode, status, draft, held);
     // A delivery lists exactly the kinds of node it draws; the registration lists all it may draw.
     const used = INTERACTIONS.filter(
       (kind) => kind === "group" || nodes.some((node) => usesKind(node, kind)),

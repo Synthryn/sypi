@@ -9,6 +9,7 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { TurnError } from "@synthryn/sypi/sdk/host";
 import type { Agent, Context } from "./engine.ts";
 import type { Host } from "./host.ts";
 import type { Worktrees } from "./git.ts";
@@ -110,10 +111,14 @@ export function modelAgent(host: Host, occurrenceId: string, git: Worktrees): Ag
       ms,
       signal,
     );
-    if (answer.status !== "completed") throw new Error(answer.status);
+    if (answer.status !== "completed") throw new TurnError(answer);
     const value = answer.value as { text?: unknown } | null;
-    if (typeof value?.text !== "string") throw new Error("the model sent no text");
-    applyReply(value.text, cwd);
+    if (typeof value?.text !== "string") throw new TurnError(answer, "the model sent no text");
+    try {
+      applyReply(value.text, cwd);
+    } catch (error) {
+      throw new TurnError(answer, error instanceof Error ? error.message : String(error));
+    }
     return value;
   };
 }

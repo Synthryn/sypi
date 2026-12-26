@@ -47,7 +47,7 @@ export function packageSubmitter({
 }: InvokeEnv): Parameters<Invoke>[3] {
   const { packageSubmissions, activeTurns, stopActiveTurn, queue, dispatchCore, views } = ctx;
   const { trustedSelection } = ctx;
-  return async (text, signal, instance, scope, role) => {
+  return async (text, signal, instance, scope, role, usage) => {
     if (
       signal.aborted ||
       ctx.windows.get(connectionId)?.session !== commandSession ||
@@ -60,7 +60,6 @@ export function packageSubmitter({
     const completed = new Promise<void>((finish) => {
       settled = finish;
     });
-    const usage = { tokens: 0, costUsd: 0, unpriced: false };
     packageSubmissions.set(submissionId, {
       usage,
       ...(role === undefined ? {} : { role }),

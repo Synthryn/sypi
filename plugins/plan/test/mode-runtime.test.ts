@@ -479,3 +479,28 @@ it("plan mode holds a child run's edits by the mode of the session that delegate
     }),
   ).toMatchObject({ status: "refused" });
 });
+
+it("lists a subagent's held calls to the agent until the mode ends", async () => {
+  const t = app();
+  await t.said("");
+  const run = {
+    kind: "child",
+    rootSessionId: "s",
+    owner: { origin: "o", packageId: "p", contributionId: "c" },
+  } as const;
+  const held = () =>
+    t.mode.hook("occ", {
+      phase: "tool.before_effect",
+      scope: { ...scope("child-run"), sessionId: "child-session" },
+      run,
+      batchId: "b",
+      tool: t.edit,
+    });
+  expect(await held()).toMatchObject({ status: "refused" });
+  await held();
+  const listed = added(await t.model());
+  expect(listed.split("- edit a.ts")).toHaveLength(2);
+  await t.said("off");
+  await t.said("");
+  expect(added(await t.model())).not.toContain("- edit a.ts");
+});

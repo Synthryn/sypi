@@ -248,3 +248,15 @@ it("starts empty only when there is no file, and refuses to empty one it cannot 
   mkdirSync(join(dir, "schedules.json"));
   expect(() => store.read()).toThrow(/EISDIR/u);
 });
+
+it("counts what a failed run used", async () => {
+  const t = app(folder(), NOW, {
+    answer: new Error("model stopped"),
+    usage: { tokens: 1200, costUsd: 0.25, unpriced: false },
+  });
+  await t.run("in 1m run: a");
+  t.at(NOW + 60_000);
+  expect(await t.run("fire")).toBe(
+    "Failed #1: failed (model stopped) (1200 tokens, $0.2500 so far).",
+  );
+});

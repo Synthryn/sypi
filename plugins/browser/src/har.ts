@@ -20,10 +20,10 @@ interface Entry {
   failure?: string;
 }
 const MASK = "[redacted]";
-/** Parameter names that carry a secret only in an address: a sign-in code, a signature. */
-const ADDRESS_SECRET = /^(?:code|sig)$/iu;
+/** Parameter names that carry a secret only in an address: a sign-in code, a session, a signature. */
+const ADDRESS_SECRET = /^(?:code|key|sid|sig|ticket)$/iu;
 const USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)[^/?#\s]*@/iu;
-const PARAMETER = /([?&#]([^=&#?\s]*)=)([^&#\s]+)/gu;
+const PARAMETER = /((?:^|[?&#])([^=&#?\s]*)=)([^&#\s]+)/gu;
 const redactor = new Redactor();
 const secretParameter = (raw: string): boolean => {
   const [name = ""] = new URLSearchParams(`${raw}=`).keys();
@@ -34,10 +34,20 @@ const clean = (value: string): string =>
   redactor.forExport(
     value
       .replace(USERINFO, `$1${MASK}@`)
-      .replace(PARAMETER, (match, prefix: string, name: string) =>
-        secretParameter(name) ? prefix + MASK : match,
+      .replace(
+        PARAMETER,
+        (_match, prefix: string, name: string, inner: string) =>
+          prefix + (secretParameter(name) ? MASK : cleanInner(inner)),
       ),
   );
+/** A parameter's value, which may itself be an address, encoded once or more. */
+function cleanInner(value: string): string {
+  // Unlike decodeURIComponent, this never throws on a broken escape.
+  const decoded = new URLSearchParams(`v=${value.replaceAll("+", "%2B")}`).get("v") ?? "";
+  if (decoded === value) return clean(value);
+  const cleaned = cleanInner(decoded);
+  return cleaned === decoded ? value : encodeURIComponent(cleaned);
+}
 const MAX_ENTRIES = 2000;
 const headers = (value: unknown) =>
   Object.entries((value ?? {}) as Record<string, unknown>).map(([name, v]) => ({

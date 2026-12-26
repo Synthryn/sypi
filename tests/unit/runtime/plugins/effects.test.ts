@@ -1326,3 +1326,35 @@ it("a denied approval reports the refusal", async () => {
     reason: "not-authorized",
   });
 });
+
+it("a submitted turn that fails still answers what it used", async () => {
+  const turns = new PluginTurnBackend();
+  turns.bindSubmission("operation", async (_text, _signal, _role, usage) => {
+    usage.tokens += 700;
+    usage.costUsd += 0.5;
+    throw new EffectFailure({ effects: "known", reason: "model stopped" });
+  });
+  const ledger = new PluginEffectLedger(
+    { current: () => ({ epoch: 0, allowed: true }) },
+    { "model.submit": turns },
+    () => 0,
+  );
+  const occurrenceId = ledger.issue({
+    ...input,
+    requestedCapabilities: ["model.submit"],
+    permissionCeiling: ["model.submit"],
+  });
+  const answer = await ledger.execute(
+    ledger.admit({
+      instanceId: "instance",
+      occurrenceId,
+      remainingMs: 1000,
+      effect: { kind: "model.submit", text: "Review", admission: "read-only" },
+    }),
+  );
+  expect(answer).toMatchObject({
+    status: "failed",
+    effects: "known",
+    value: { usage: { tokens: 700, costUsd: 0.5, unpriced: false } },
+  });
+});

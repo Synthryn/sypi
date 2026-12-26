@@ -68,7 +68,7 @@ function app(b: Behaviour = {}) {
     now += b.runMs ?? 1000;
     const answer = answers.shift() ?? "still going";
     return answer instanceof Error
-      ? { status: "failed", effects: "none", reason: answer.message, value: null }
+      ? { status: "failed", effects: "none", reason: answer.message, value: { usage: b.usage } }
       : { status: "completed", value: { text: answer, usage: b.usage } };
   }) as Request;
   const check: Check = async (argv) => {
@@ -282,4 +282,14 @@ it("stops at the token budget, summed over its own runs, and says what it used",
     "Loop ended after 2 runs: reached the budget of 100000 tokens. Used 100000 tokens, $0.5000.",
   );
   expect(t.prompts).toHaveLength(2);
+});
+
+it("counts what failed runs used toward the budget", async () => {
+  const t = app({
+    settings: { usageBudget: 50_000 },
+    answers: [new Error("model stopped")],
+    usage: { tokens: 50_000, costUsd: 0.25, unpriced: false },
+  });
+  expect(await t.run("watch the build")).toContain("Used 50000 tokens, $0.2500.");
+  expect(t.prompts).toHaveLength(1);
 });

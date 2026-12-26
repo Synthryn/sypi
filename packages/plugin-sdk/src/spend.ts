@@ -20,7 +20,19 @@ export const DEFAULT_MAX_TOKENS = 2_000_000;
 const amount = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 
-/** `spend` plus the `usage` of one `model.submit` answer. */
+/** A submitted turn that did not finish. `addSpend` counts what it used before it stopped. */
+export class TurnError extends Error {
+  readonly usage: unknown;
+  constructor(
+    answer: { readonly status: string; readonly reason?: string | null; readonly value: unknown },
+    message = `${answer.status}${answer.reason ? ` (${answer.reason})` : ""}`,
+  ) {
+    super(message);
+    this.usage = isRecord(answer.value) ? answer.value["usage"] : undefined;
+  }
+}
+
+/** `spend` plus the `usage` of one `model.submit` answer's value, or of a `TurnError`. */
 export function addSpend(spend: Spend, answer: unknown): Spend {
   const usage = isRecord(answer) && isRecord(answer["usage"]) ? answer["usage"] : {};
   return {

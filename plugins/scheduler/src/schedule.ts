@@ -8,6 +8,7 @@ import {
   type Budget,
   type PluginHostMethodMap,
   type PluginHostScope,
+  TurnError,
 } from "@synthryn/sypi/sdk/host";
 import { noticeDelivery, panelDelivery } from "./delivery.ts";
 import type { Host } from "./host.ts";
@@ -321,8 +322,7 @@ export class Scheduler {
         { kind: "model.submit", text: job.text, admission: "read-only" },
         120_000,
       );
-      if (answer.status !== "completed")
-        throw new Error(`${answer.status}${answer.reason ? ` (${answer.reason})` : ""}`);
+      if (answer.status !== "completed") throw new TurnError(answer);
       const { value } = answer;
       const reply =
         value !== null &&
@@ -347,7 +347,7 @@ export class Scheduler {
         ok: false,
         jobId: registered ? jobId : "",
         result: clip(why, RESULT_CHARS),
-        usage: undefined,
+        usage: error,
       };
     }
   }
