@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PrivateLocalConnection } from "../../../../packages/client/src/local-connection.ts";
-import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
@@ -15,7 +15,7 @@ import { record } from "./connect-shared.ts";
 /** What sending a prompt and running the user's own shell command need from the connection. */
 export interface PromptDeps {
   readonly connection: PrivateLocalConnection;
-  readonly peer: RemoteProfilePeer;
+  readonly peer: RemoteProfilePeerWithProviderBindings;
   /** The profile of the session served now; `undefined` before the first snapshot. */
   readonly profileId: () => string | undefined;
   /** The session messages go to: a sent message shows in it before the runtime has answered. */

@@ -18,6 +18,18 @@ const account = {
   optionsJson: "",
 };
 
+const summary = (model: string) => ({
+  id: model,
+  name: model,
+  model,
+  contextWindow: null,
+  maxOutputTokens: null,
+  tools: null,
+  vision: null,
+  reasoning: null,
+  pricing: null,
+});
+
 /** A runtime that stores accounts and binds the profile only when asked; `bound` starts the profile on a model. */
 function runtime(bound: boolean, listed: readonly string[] = []) {
   const accounts: { id: string; provider: string; accountId: string; model: string }[] = [];
@@ -38,7 +50,7 @@ function runtime(bound: boolean, listed: readonly string[] = []) {
       return Promise.resolve({
         providers: [],
         accounts: accounts.map((entry) => ({ ...entry, billing: "API billing" as const })),
-        ...(listed.length === 0 ? {} : { models: listed.map((model) => ({ model })) }),
+        ...(listed.length === 0 ? {} : { models: listed.map(summary) }),
       });
     },
     listProviderBindings: () =>
