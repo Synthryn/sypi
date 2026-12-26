@@ -2,12 +2,13 @@ import { wakeSession } from "./agent-wake.ts";
 import { CHILD_WAKE_PROMPT } from "./child-delivery.ts";
 import {
   appendAdmittedUserMessage,
+  closeUnknownOutcome,
   completeRefusedConversationIfSafe,
 } from "../../context/request-conversation.ts";
 import { debitContinuationAllowance } from "../../plugins/continuation-allowance.ts";
 import { takeRequestRefusal } from "../../plugins/request-transforms.ts";
-import type { ModelRole } from "../../../../protocol/src/model-controls.ts";
 import { resolveChildWork } from "../../profiles/child-work.ts";
+import { isDiskFull, onceSpaceReturns } from "../../storage/full-disk.ts";
 import { bindingForRole, isModelRole, turnRoleFor } from "../../profiles/model-roles.ts";
 import { userImages } from "../../sessions/image-parts.ts";
 import { describeRejection, describeTransportFailure } from "../provider-failure.ts";
@@ -826,7 +827,10 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
         await turnPeer.runAdmitted(admitted);
       }
       if (root) backgroundWoken = (await ctx.childWork.join(actualExecution.runId)) > 0;
-    } catch {
+    } catch (error) {
+      // The run ended because it could not be saved; the person reads why once there is space.
+      const full = isDiskFull(error) && (await closeUnknownOutcome(ctx.journal, admitted));
+      if (full) observed.detail = "the disk was full";
       outcome = {
         identity: current.identity,
         clientId: admitted.admission.scope.clientId,
@@ -837,7 +841,9 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
           ctx.packageDelegations.has(admitted.admission.scope.submissionId) &&
           activeTurn.controller.signal.aborted
             ? "stopped"
-            : "reconciliation-required",
+            : full
+              ? "provider-failed"
+              : "reconciliation-required",
       };
     } finally {
       releaseActivity?.();
@@ -956,15 +962,17 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     if (ctx.contextControl.state(current.identity.sessionId)?.reason === RECORD_LIMIT_BLOCKED)
       if (status === "context-unavailable")
         Object.assign(observed, { rejection: status, detail: RECORD_LIMIT_BLOCKED });
-    const saved = await storeView(
-      current,
-      admitted,
-      status,
-      status === "completed" || status === "stopped" ? text : undefined,
-      ctx.journal,
-      ctx.views,
-      observed.rejection,
-      observed.detail,
+    const saved = await onceSpaceReturns(ctx.journal, () =>
+      storeView(
+        current,
+        admitted,
+        status,
+        status === "completed" || status === "stopped" ? text : undefined,
+        ctx.journal,
+        ctx.views,
+        observed.rejection,
+        observed.detail,
+      ),
     );
     await ctx.refreshAssistantWindow(current);
     ctx.finishTurn(
@@ -983,16 +991,6 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       );
   }
 
-  const packageSubmissions = new Map<
-    string,
-    {
-      settle(): void;
-      role?: ModelRole;
-      owner: {
-        execution: { profileId: string; runId: string; generation: string; configRevision: string };
-        operationId: string;
-      };
-    }
-  >();
+  const packageSubmissions: RuntimeContext["packageSubmissions"] = new Map();
   ctx.packageSubmissions = packageSubmissions;
 }

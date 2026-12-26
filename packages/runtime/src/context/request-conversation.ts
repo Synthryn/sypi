@@ -7,6 +7,7 @@ import {
   ProviderRequestContextError,
 } from "./request-records.ts";
 import { settlePrepared } from "./async-compaction.ts";
+import { onceSpaceReturns } from "../storage/full-disk.ts";
 import { type NativeProviderFamily, providerIdFor } from "./request-provider-ids.ts";
 import type {
   ChatCompletionsService,
@@ -233,7 +234,9 @@ export async function closeStoppedConversation(
 ): Promise<boolean> {
   try {
     await settlePrepared(journal, scopeOf(admitted).identity.sessionId);
-    return await journal.conversation.completeSubmission(scopeOf(admitted), interruptedRequestId);
+    return await onceSpaceReturns(journal, () =>
+      journal.conversation.completeSubmission(scopeOf(admitted), interruptedRequestId),
+    );
   } catch {
     return false;
   }
@@ -249,7 +252,9 @@ export async function closeUnknownOutcome(
 ): Promise<boolean> {
   try {
     await settlePrepared(journal, scopeOf(admitted).identity.sessionId);
-    await journal.conversation.completeSubmission(scopeOf(admitted), undefined, true);
+    await onceSpaceReturns(journal, () =>
+      journal.conversation.completeSubmission(scopeOf(admitted), undefined, true),
+    );
     return true;
   } catch {
     return false;
@@ -284,7 +289,9 @@ export async function completeRefusedConversationIfSafe(
 ): Promise<boolean> {
   try {
     await settlePrepared(journal, scopeOf(admitted).identity.sessionId);
-    await journal.conversation.completeSubmission(scopeOf(admitted));
+    await onceSpaceReturns(journal, () =>
+      journal.conversation.completeSubmission(scopeOf(admitted)),
+    );
     return true;
   } catch {
     return false;

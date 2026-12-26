@@ -26,6 +26,7 @@ import { childInWindow } from "./child-scope.ts";
 import { folderPart, sessionFolder, type WholeQueue } from "./queue-folders.ts";
 import { admittedFolder } from "./folder-owners.ts";
 import type { RuntimeContext } from "./context.ts";
+import { onceSpaceReturns } from "../../storage/full-disk.ts";
 
 type QueueSnapshot = NonNullable<PrivateRuntimeSnapshot["queue"]>;
 
@@ -367,11 +368,13 @@ export function installQueue(ctx: RuntimeContext): void {
                   : "failed";
             if (!view || view.status === "reconciliation-required")
               ctx.pauseSession(head.receipt.scope.identity, "blocked");
-            head.receipt = await ctx.journal.transitionQueue({
-              scope: head.receipt.scope,
-              expectedVersion: head.receipt.version,
-              state,
-            });
+            head.receipt = await onceSpaceReturns(ctx.journal, () =>
+              ctx.journal.transitionQueue({
+                scope: head.receipt.scope,
+                expectedVersion: head.receipt.version,
+                state,
+              }),
+            );
             ctx.indexQueue(head.receipt);
             const stopKey =
               JSON.stringify(head.receipt.scope.identity) + head.receipt.scope.submissionId;

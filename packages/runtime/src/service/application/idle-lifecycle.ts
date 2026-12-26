@@ -1,3 +1,4 @@
+import { stopWaitingForSpace } from "../../storage/full-disk.ts";
 import { revokeContinuationAllowance } from "../../plugins/continuation-allowance.ts";
 import { todoSessionKey } from "../../tools/todo.ts";
 import type { PrivateLocalPrincipal } from "../local-service.ts";
@@ -132,6 +133,7 @@ export function installIdleLifecycle(ctx: RuntimeContext): void {
   };
   ctx.stopActiveTurn = stopActiveTurn;
   const stopAllWork = async () => {
+    stopWaitingForSpace(ctx.journal);
     for (const pending of ctx.pendingPluginApprovals.values()) pending.settle(false);
     for (const consent of ctx.consentPrompts.keys()) consent.abort();
     await ctx.serializeQueue(async () => {

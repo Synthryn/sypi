@@ -1,3 +1,4 @@
+import { stopWaitingForSpace } from "../storage/full-disk.ts";
 import { randomUUID } from "node:crypto";
 import { startPrivateLocalService, type PrivateLocalService } from "./local-service.ts";
 import type { PrivateRuntimeApplicationOptions } from "./application/types.ts";
@@ -151,6 +152,7 @@ export async function startPrivateRuntimeApplication(
     stopActiveWork: ctx.stopAllWork,
     async waitForActiveDispatches(): Promise<void> {
       ctx.closing = true;
+      stopWaitingForSpace(ctx.journal);
       ctx.cancelMcpConnectionRequests();
       ctx.updateIdle();
       for (const controller of ctx.modelCatalogueControllers) controller.abort();
@@ -165,6 +167,7 @@ export async function startPrivateRuntimeApplication(
       if (!ctx.service) return;
       const service = ctx.service;
       ctx.closing = true;
+      stopWaitingForSpace(ctx.journal);
       // Every step runs even when one before it fails: a skipped journal close leaves its worker
       // holding the process open with no socket, so the runtime would never exit.
       const errors: unknown[] = [];
