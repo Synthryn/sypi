@@ -34,7 +34,7 @@ export function project(files: Record<string, string>, tools: Record<string, str
 
 /** The knex project: three migrations, the first two applied. */
 export const KNEX_FILES = {
-  "knexfile.js": "module.exports = { client: 'pg' };\n",
+  "knexfile.js": "module.exports = { client: 'pg', connection: process.env.DATABASE_URL };\n",
   "migrations/20240101_create_users.js":
     "exports.up = (k) => k.schema.createTable('users', (t) => t.increments());\nexports.down = (k) => k.schema.dropTable('users');\n",
   "migrations/20240102_add_posts.js":
