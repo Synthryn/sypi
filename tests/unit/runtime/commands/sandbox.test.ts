@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { setDeniedPaths } from "../../../../packages/runtime/src/tools/denied-paths.ts";
 import { runOwnedCommand } from "../../../../packages/runtime/src/commands/process-runner.ts";
@@ -590,6 +590,48 @@ it.runIf(available)(
     }
   },
 );
+
+it.runIf(available)(
+  "a submodule's .git file, new hooks folder and linked worktrees cannot be repointed",
+  async () => {
+    const [root, source] = [repo(), repo()];
+    const copy = `${root}-lib-wt`;
+    try {
+      git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "lib");
+      git(join(root, "lib"), "worktree", "add", "-q", "--detach", copy);
+      const module = join(root, ".git/modules/lib");
+      rmSync(join(module, "hooks"), { recursive: true, force: true });
+      const linked = `${module}/worktrees/${basename(copy)}`;
+      setSandbox("workspace");
+      const pointer = readFileSync(join(root, "lib/.git"), "utf8");
+      expect((await sh(root, "echo 'gitdir: ../evil' > lib/.git")).exitCode).not.toBe(0);
+      expect((await sh(root, "mv lib old && mkdir lib")).exitCode).not.toBe(0);
+      expect(readFileSync(join(root, "lib/.git"), "utf8")).toBe(pointer);
+      const hook = `mkdir -p ${module}/hooks; echo x > ${module}/hooks/post-commit`;
+      expect((await sh(root, hook)).exitCode).not.toBe(0);
+      for (const name of ["commondir", "gitdir"])
+        expect((await sh(root, `echo /evil > ${linked}/${name}`)).exitCode).not.toBe(0);
+      const work = "cd lib && echo a > f && git add f && git commit -q -m c";
+      expect((await sh(root, work)).exitCode).toBe(0);
+    } finally {
+      for (const path of [root, source, copy]) rmSync(path, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(available)("a planted submodule config cannot open a folder outside", async () => {
+  const [root, outside] = [repo(), fresh()];
+  try {
+    const module = join(root, ".git/modules/x");
+    mkdirSync(module, { recursive: true });
+    writeFileSync(join(module, "config"), `[core]\n\tworktree = ${outside}\n`);
+    setSandbox("workspace");
+    const command = sandboxed({ executable: "/bin/sh", argv: ["-c", "true"], cwd: root }, root);
+    expect(command.argv.join("\n")).not.toContain(outside);
+  } finally {
+    for (const path of [root, outside]) rmSync(path, { recursive: true, force: true });
+  }
+});
 
 it.runIf(available)("a stopped rebase in a submodule can be aborted and finished", async () => {
   const [root, source] = [repo(), repo()];

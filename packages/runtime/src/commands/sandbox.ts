@@ -296,6 +296,22 @@ function submoduleNames(dir: string): string[] {
   );
 }
 
+/** The working folder a submodule's own config names; a sandboxed command cannot write that file. */
+function submoduleTree(module: string): string | undefined {
+  for (const name of [WORKTREE_CONFIG, "config"]) {
+    let text: string;
+    try {
+      text = readFileSync(join(module, name), "utf8");
+    } catch (error) {
+      if (hasCode(error, "ENOENT")) continue;
+      throw error;
+    }
+    const path = [...text.matchAll(/^\s*worktree\s*=\s*"?(.+?)"?\s*$/gimu)].at(-1)?.[1];
+    if (path !== undefined) return resolve(module, path);
+  }
+  return undefined;
+}
+
 /** A folder reached without following a link. */
 function isPlainFolder(path: string): boolean {
   try {
@@ -409,45 +425,51 @@ function gitAccess(root: string, on: SandboxHost = host): GitAccess {
           readOnly.push(...GIT_EXEC_VECTORS.map((name) => join(found, name)));
           pinned.push(found);
         };
+        // Git runs a linked worktree's git directory later, from the user's shell or the host's
+        // sweep: its `commondir`, `gitdir` and config must not be repointed.
+        const protectWorktrees = (repository: string) => {
+          const worktrees = join(repository, "worktrees");
+          if (!isDirectory(worktrees)) return;
+          pinned.push(worktrees);
+          for (const { name: id } of entriesOf(worktrees)) {
+            const folder = join(worktrees, id);
+            if (!isDirectory(folder)) continue;
+            // Fails for a folder made unreadable, whose files would look missing below.
+            entriesOf(folder);
+            pinned.push(folder);
+            readOnly.push(...["commondir", "gitdir", WORKTREE_CONFIG].map((n) => join(folder, n)));
+            // Beside a SyPi child's worktree: names the checkout its changes are applied to.
+            try {
+              const pointer = readFileSync(join(folder, "gitdir"), "utf8").trim();
+              readOnly.push(`${dirname(pointer)}.checkout`);
+            } catch {
+              // A worktree without a pointer has no folder to name.
+            }
+          }
+        };
         if (realCommon !== undefined) {
           // Without search permission everything below looks missing instead of failing.
           readdirSync(realCommon);
           accessSync(realCommon, constants.X_OK);
           protect(realCommon);
-          ensure.push(join(realCommon, "hooks"));
           const modules = submoduleGitDirs(realCommon);
+          ensure.push(...[realCommon, ...modules.dirs].map((one) => join(one, "hooks")));
           for (const parent of modules.parents) {
             writable.push(parent);
             pinned.push(parent);
           }
           for (const module of modules.dirs) protect(module);
-          const worktrees = join(realCommon, "worktrees");
-          if (realGit !== undefined && realGit !== realCommon) {
-            // Renaming the folder that holds a worktree's git directory would swap it just as well.
-            writable.push(worktrees);
+          for (const module of [realCommon, ...modules.dirs]) protectWorktrees(module);
+          for (const module of modules.dirs) {
+            const tree = submoduleTree(module);
+            // Outside the workspace it is not writable, and pinning it would make it so.
+            if (tree === undefined || !below(tree, on.real(root)) || !isPlainFolder(tree)) continue;
+            readOnly.push(join(tree, ".git"));
+            pinned.push(tree);
           }
-          // Every other linked worktree's git directory is run by git later, from the user's
-          // shell or the host's sweep: its `commondir`, `gitdir` and config must not be repointed.
-          if (isDirectory(worktrees)) {
-            pinned.push(worktrees);
-            for (const { name: id } of entriesOf(worktrees)) {
-              const folder = join(worktrees, id);
-              if (!isDirectory(folder)) continue;
-              // Fails for a folder made unreadable, whose files would look missing below.
-              entriesOf(folder);
-              pinned.push(folder);
-              readOnly.push(
-                ...["commondir", "gitdir", WORKTREE_CONFIG].map((n) => join(folder, n)),
-              );
-              // Beside a SyPi child's worktree: names the checkout its changes are applied to.
-              try {
-                const pointer = readFileSync(join(folder, "gitdir"), "utf8").trim();
-                readOnly.push(`${dirname(pointer)}.checkout`);
-              } catch {
-                // A worktree without a pointer has no folder to name.
-              }
-            }
-          }
+          // Renaming the folder that holds a worktree's git directory would swap it just as well.
+          if (realGit !== undefined && realGit !== realCommon)
+            writable.push(join(realCommon, "worktrees"));
         }
         if (realGit !== undefined && realGit !== realCommon) protect(realGit);
         // A hooks folder configured inside a writable area is run by git just like `.git/hooks`.

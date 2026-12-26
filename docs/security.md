@@ -41,6 +41,13 @@ lies under one of them, and a listed folder inside the workspace stays hidden.
   covered when SyPi was started inside it. Processes are not isolated (`ps` itself cannot run), deny-listed programs are
   stopped by the command check only, and with the network blocked Unix sockets may still work.
 
+In `workspace` mode the workspace's own repository keeps its hooks, configuration and `.git` pointer
+read-only, and so do the submodules that git keeps under `.git/modules` and their linked worktrees.
+Removing a submodule (`git rm`, `git submodule deinit`) therefore needs a command outside the
+sandbox. Other repositories nested in the workspace, including old submodules whose `.git` is a
+folder of its own, are ordinary files to the sandbox: a command can change their hooks and
+configuration, and git runs those when you use it there.
+
 The runtime is started without credential variables (names containing `KEY`, `TOKEN`, `SECRET`,
 `PASSW`, `CREDENTIAL`, `AUTH` or `COOKIE`, and URLs carrying a password) in its process environment,
 so `ps eww` and `/proc/<pid>/environ` do not show them; it receives them privately instead. The
