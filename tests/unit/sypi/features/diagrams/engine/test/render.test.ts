@@ -89,6 +89,22 @@ describe("built-in renderer", () => {
     expect(sequence.width).toBeGreaterThan(100);
   });
 
+  it("refuses a flow that would be shrunk too far to read", async () => {
+    const steps = Array.from({ length: 21 }, (_, i) => ` S${i}[Step ${i}] --> S${i + 1}`);
+    await expect(draw(["flowchart LR", ...steps].join("\n"))).rejects.toThrow(
+      /too large to read here/u,
+    );
+  });
+
+  it("refuses labels its font would draw as question marks, but not real ones", async () => {
+    await expect(draw("flowchart TD\n A[Привет] --> B[漢字]")).rejects.toThrow(
+      /Latin letters only.*П/u,
+    );
+    await expect(
+      draw("flowchart TD\n %% Привет\n A{Ready?} --> B[“quoted” …]"),
+    ).resolves.toBeTruthy();
+  });
+
   it("reads the line of a syntax problem back to the model", async () => {
     await expect(draw("flowchart TD\n A --> B\n C[broken")).rejects.toThrow(
       /Mermaid flowchart diagram: line 3/u,
