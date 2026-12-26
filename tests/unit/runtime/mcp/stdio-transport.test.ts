@@ -113,7 +113,7 @@ it("owned stdio refuses nonprotocol output and completes owned cleanup", async (
     launch: async (onStdout, signal) =>
       startOwnedSession({
         executable: node,
-        argv: ["-e", "process.stdout.write('not protocol\\n');process.stdin.resume()"],
+        argv: ["-e", "process.stdout.write('{}\\n');process.stdin.resume()"],
         cwd,
         env: {},
         signal,

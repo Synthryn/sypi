@@ -510,6 +510,7 @@ async function runBatchCalls(
             });
             const projectable =
               authorization === true &&
+              binding.catalogue.stale !== true &&
               binding.catalogue.entries?.includes(binding.entry) === true &&
               !signal?.aborted;
             const echoedCredential = (selectedMcpCredentials.get(binding) ?? []).some(

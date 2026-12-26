@@ -5,8 +5,6 @@ import {
   encodeRpcNotification,
   encodeRpcRequest,
   parseRpcEnvelope,
-  type RpcId,
-  type RpcResponseEnvelope,
 } from "../../../protocol/src/rpc-envelope.ts";
 import {
   MAX_CONTROL_FRAME_BYTES,
@@ -16,8 +14,9 @@ import {
   initializeCurrentMcp,
   type CurrentMcpTransport,
   type McpProtocolVersion,
+  MCP_SESSION_RESTARTED,
 } from "./current-lifecycle.ts";
-import { deferred, McpHttpConnectionError, type Deferred } from "./http-transport-shared.ts";
+import { deferred, isMcpNotice, McpHttpConnectionError } from "./http-transport-shared.ts";
 import type {
   CurrentMcpContextInvocation,
   CurrentMcpInvocationResult,
@@ -32,16 +31,30 @@ import {
   contextCallResult,
   toolCallResult,
 } from "./catalogue-validation.ts";
+import {
+  type PendingRequest,
+  type DiscoveryBudget,
+  type CatalogueState,
+  type ActiveCatalogue,
+  CatalogueInvalidatedError,
+  asError,
+  managedTransport,
+  validTimeout,
+  CATALOGUE_FAMILIES,
+  type CatalogueResponse,
+} from "./catalogue-state.ts";
 
-const DEFAULT_TIMEOUT_MS = 10_000;
-const MAX_TIMEOUT_MS = 30_000;
 const MAX_CATALOGUE_PAGES = 32;
 const MAX_CATALOGUE_ITEMS = 500;
 const MAX_CATALOGUE_BYTES = 4 * MAX_CONTROL_FRAME_BYTES;
 const MAX_DISCOVERY_FRAMES = 256;
+const MAX_LISTING_RETRIES = 3;
+const LIST_CHANGED_DELAY_MS = 250;
+const CANCEL_NOTICE_MS = 500;
+const MAX_CALL_TIMEOUT_MS = 10 * 60_000;
+/** Progress extends a call's time limit, up to this many times the limit. */
+const PROGRESS_CEILING = 10;
 const DISCOVERY_YIELD_INTERVAL = 16;
-
-type CatalogueResponse = Extract<RpcResponseEnvelope, { readonly kind: "response" }>;
 
 export type CurrentMcpCatalogueFamily = "tools" | "resources" | "resourceTemplates" | "prompts";
 export type CurrentMcpContextFamily = "resources" | "prompts";
@@ -75,6 +88,8 @@ export type CurrentMcpCatalogueEntry<
 
 export interface CurrentMcpCatalogueScope {
   readonly protocolVersion?: McpProtocolVersion;
+  /** The user chose the revision: a counter-offer is refused. */
+  readonly exactProtocolVersion?: boolean;
   readonly source: unknown;
   readonly context: unknown;
   readonly account: unknown;
@@ -89,127 +104,12 @@ export interface CurrentMcpCatalogueScope {
   readonly createTransport: (
     signal: AbortSignal,
   ) => CurrentMcpTransport | Promise<CurrentMcpTransport>;
+  /** The start-up and listing limit. */
   readonly timeoutMs?: number;
+  /** The limit for one call, restarted by each progress notice; the start-up limit when unset. */
+  readonly callTimeoutMs?: number;
   /** What this client offers the server and answers for it; without it the server is offered nothing. */
   readonly client?: McpClientHandlers;
-}
-
-interface PendingRequest {
-  readonly id: RpcId;
-  readonly result: Deferred<CatalogueResponse>;
-  readonly invocationFamily?: "tools" | "resources" | "prompts";
-  acceptedInvocationResult?: ControlObject;
-}
-
-interface DiscoveryBudget {
-  readonly method: string;
-  deadline: number;
-  frames: number;
-  bytes: number;
-}
-
-interface CatalogueState {
-  supported: boolean;
-  listChanged: boolean;
-  revision: number;
-  entries?: readonly CurrentMcpCatalogueEntry[];
-}
-interface ActiveCatalogue extends CatalogueState {
-  readonly scope: CurrentMcpCatalogueScope;
-  readonly controller: AbortController;
-  readonly timeoutMs: number;
-  readonly wait: ClientWait;
-  readonly provenance: CurrentMcpCatalogueProvenance;
-  ready: boolean;
-  instructions?: string;
-  subscribe: boolean;
-  readonly subscriptions: Set<string>;
-  transport?: CurrentMcpTransport;
-  closeTransport?: () => void;
-  abortListener?: () => void;
-  readonly catalogues: Partial<Record<CurrentMcpCatalogueFamily, CatalogueState>>;
-  pending?: PendingRequest;
-  refresh?: Promise<readonly CurrentMcpCatalogueEntry[]>;
-  refreshRevision?: number;
-  refreshFamily?: CurrentMcpCatalogueFamily;
-  discovery?: DiscoveryBudget;
-  invocation?: DiscoveryBudget;
-}
-
-const CATALOGUE_FAMILIES = {
-  tools: {
-    capability: "tools",
-    method: "tools/list",
-    resultField: "tools",
-    label: "tool",
-    listChanged: "notifications/tools/list_changed",
-  },
-  resources: {
-    capability: "resources",
-    method: "resources/list",
-    resultField: "resources",
-    label: "resource",
-    listChanged: "notifications/resources/list_changed",
-  },
-  resourceTemplates: {
-    capability: "resources",
-    method: "resources/templates/list",
-    resultField: "resourceTemplates",
-    label: "resource template",
-    listChanged: "notifications/resources/list_changed",
-  },
-  prompts: {
-    capability: "prompts",
-    method: "prompts/list",
-    resultField: "prompts",
-    label: "prompt",
-    listChanged: "notifications/prompts/list_changed",
-  },
-} satisfies Record<
-  CurrentMcpCatalogueFamily,
-  {
-    readonly capability: string;
-    readonly method: string;
-    readonly resultField: string;
-    readonly label: string;
-    readonly listChanged: string;
-  }
->;
-
-class CatalogueInvalidatedError extends Error {}
-
-function asError(value: unknown): Error {
-  return value instanceof Error ? value : new Error("MCP tool catalogue stopped");
-}
-
-function managedTransport(transport: CurrentMcpTransport): {
-  readonly transport: CurrentMcpTransport;
-  readonly close: () => void;
-} {
-  let closed = false;
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    transport.close();
-  };
-  return {
-    transport: {
-      send: (frame) =>
-        closed ? Promise.reject(new Error("MCP transport is closed")) : transport.send(frame),
-      receive: () => transport.receive(),
-      ...(transport.listen ? { listen: transport.listen.bind(transport) } : {}),
-      close,
-    },
-    close,
-  };
-}
-
-function validTimeout(value: number | undefined): number {
-  const timeout = value ?? DEFAULT_TIMEOUT_MS;
-  if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > MAX_TIMEOUT_MS) {
-    throw new RangeError(`MCP tool catalogue timeout must be between 1 and ${MAX_TIMEOUT_MS}ms`);
-  }
-  return timeout;
 }
 
 export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMcpCatalogueFamily> {
@@ -234,6 +134,11 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     this.#allowContextOnly = options.allowContextOnly === true;
     this.#onChange = options.onChange ?? (() => {});
     this.#onError = options.onError ?? (() => {});
+  }
+
+  /** The server changed its list and the new one is not in yet: old entries are not callable. */
+  get stale(): boolean {
+    return this.#active !== undefined && this.#state(this.#active, this.#family).stale === true;
   }
 
   get entries(): readonly CurrentMcpCatalogueEntry<F>[] | undefined {
@@ -322,6 +227,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       active !== undefined &&
       this.#isCurrent(active) &&
       this.#state(active, family).entries?.includes(input.entry) === true &&
+      !this.#state(active, family).stale &&
       !input.signal?.aborted;
     if (
       !active ||
@@ -346,26 +252,28 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       provenance.family === "resources"
         ? { uri: provenance.uri }
         : { name: provenance.name, arguments: input.arguments };
-    const frame = encodeRpcRequest(method, id, params);
+    const frame = encodeRpcRequest(method, id, { ...params, _meta: { progressToken: id } });
     const result = deferred<CatalogueResponse>();
-    const pending: PendingRequest = { id, result, invocationFamily: family };
-    const budget: DiscoveryBudget = {
-      method,
-      deadline: performance.now() + active.timeoutMs,
-      frames: 0,
-      bytes: 0,
+    const limit = active.callTimeoutMs;
+    const started = performance.now();
+    const budget: DiscoveryBudget = { method, deadline: started + limit, frames: 0, bytes: 0 };
+    const pending: PendingRequest = {
+      id,
+      result,
+      invocationFamily: family,
+      progress: () => {
+        budget.deadline = Math.min(performance.now() + limit, started + limit * PROGRESS_CEILING);
+      },
     };
     void result.promise.catch(() => {});
-    const abort = () => {
-      // Cancellation is best effort, never evidence that a remote effect rolled back.
-      void active.transport
-        ?.send(
-          encodeRpcNotification("notifications/cancelled", {
-            requestId: id,
-            reason: "User cancelled invocation",
-          }),
-        )
+    // Cancellation is best effort, never evidence that a remote effect rolled back.
+    const cancel = async (reason: string): Promise<void> => {
+      await active.transport
+        ?.send(encodeRpcNotification("notifications/cancelled", { requestId: id, reason }))
         .catch(() => {});
+    };
+    const abort = () => {
+      void cancel("User cancelled invocation");
       this.#stop(active, new Error("MCP invocation cancelled"));
     };
     input.signal?.addEventListener("abort", abort, { once: true });
@@ -391,7 +299,9 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       active.pending = pending;
       // No asynchronous boundary separates live authorization from the effect send.
       const send = active.transport.send(frame);
-      await this.#withTimeout(active, Promise.all([send, result.promise]), method);
+      await this.#withTimeout(active, Promise.all([send, result.promise]), budget, () =>
+        cancel("Invocation timed out"),
+      );
     } catch (error) {
       if (error instanceof McpHttpConnectionError) diagnostic = error.message;
       this.#stop(active, new Error("MCP invocation outcome is unknown"));
@@ -439,6 +349,10 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       scope: selectedScope,
       controller: new AbortController(),
       timeoutMs: validTimeout(selectedScope.timeoutMs),
+      callTimeoutMs: validTimeout(
+        selectedScope.callTimeoutMs ?? selectedScope.timeoutMs,
+        MAX_CALL_TIMEOUT_MS,
+      ),
       wait: new ClientWait(),
       provenance: Object.freeze({
         source: selectedScope.source,
@@ -489,6 +403,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       active.closeTransport = wrapped.close;
       this.#assertCurrent(active);
       const initialization = await initializeCurrentMcp(active.transport, {
+        ...(selectedScope.exactProtocolVersion ? { exactProtocolVersion: true } : {}),
         ...(selectedScope.protocolVersion === undefined
           ? {}
           : { protocolVersion: selectedScope.protocolVersion }),
@@ -497,6 +412,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         ...(selectedScope.client ? { clientCapabilities: selectedScope.client.capabilities } : {}),
       });
       this.#assertCurrent(active);
+      active.revisionName = initialization.protocolVersion;
       for (const family of Object.keys(CATALOGUE_FAMILIES) as CurrentMcpCatalogueFamily[]) {
         const state = this.#state(active, family);
         const capability = object(
@@ -537,7 +453,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     }
   }
 
-  /** Explicitly refreshes metadata; list-changed notifications never trigger this automatically. */
+  /** Refreshes metadata; a list-changed notice also does this for the primary family. */
   refresh(): Promise<readonly CurrentMcpCatalogueEntry<F>[]> {
     const active = this.#active;
     if (!active || !active.ready || !this.#isCurrent(active) || !active.transport) {
@@ -560,24 +476,18 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     if (active.refresh) {
       if (active.refreshFamily !== family)
         return Promise.reject(new Error("MCP catalogue discovery is busy"));
-      if (active.refreshRevision === state.revision) return active.refresh;
-      return active.refresh.catch(() => undefined).then(() => this.#refresh(active, family));
+      // It lists again itself when the list changes under it, so it is current for this caller too.
+      return active.refresh;
     }
 
     if (!state.supported) {
       state.entries = Object.freeze([]);
       return Promise.resolve(state.entries);
     }
-    const revision = state.revision;
-    const discovery: DiscoveryBudget = {
-      method: CATALOGUE_FAMILIES[family].method,
-      deadline: performance.now() + active.timeoutMs,
-      frames: 0,
-      bytes: 0,
-    };
-    active.discovery = discovery;
-    const work = this.#loadEntries(active, family, revision, discovery);
-    const request: Promise<readonly CurrentMcpCatalogueEntry[]> = this.#withTimeout(active, work)
+    const request: Promise<readonly CurrentMcpCatalogueEntry[]> = this.#listUntilSettled(
+      active,
+      family,
+    )
       .catch((error: unknown) => {
         if (!(error instanceof CatalogueInvalidatedError) && this.#active === active) {
           this.#fail(active, error);
@@ -587,15 +497,68 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
       .finally(() => {
         if (active.refresh === request) {
           delete active.refresh;
-          delete active.refreshRevision;
           delete active.refreshFamily;
         }
-        if (active.discovery === discovery) delete active.discovery;
       });
     active.refresh = request;
-    active.refreshRevision = revision;
     active.refreshFamily = family;
     return request;
+  }
+
+  /** Lists again, a bounded number of times, when the list changes while it is being read. */
+  async #listUntilSettled(
+    active: ActiveCatalogue,
+    family: CurrentMcpCatalogueFamily,
+  ): Promise<readonly CurrentMcpCatalogueEntry[]> {
+    for (let retry = 0; ; retry++) {
+      const revision = this.#state(active, family).revision;
+      const discovery: DiscoveryBudget = {
+        method: CATALOGUE_FAMILIES[family].method,
+        deadline: performance.now() + active.timeoutMs,
+        frames: 0,
+        bytes: 0,
+      };
+      active.discovery = discovery;
+      try {
+        return await this.#withTimeout(
+          active,
+          this.#loadEntries(active, family, revision, discovery),
+          discovery,
+        );
+      } catch (error) {
+        if (
+          !(error instanceof CatalogueInvalidatedError) ||
+          retry >= MAX_LISTING_RETRIES ||
+          this.#active !== active
+        )
+          throw error;
+      } finally {
+        if (active.discovery === discovery) delete active.discovery;
+      }
+    }
+  }
+
+  #scheduleRefresh(active: ActiveCatalogue): void {
+    clearTimeout(active.refreshTimer);
+    active.refreshTimer = setTimeout(() => {
+      if (this.#active !== active || !this.#isCurrent(active) || !active.stale) return;
+      if (active.refresh || active.invocation || active.pending)
+        return this.#scheduleRefresh(active);
+      // A failure has already stopped the catalogue and been reported.
+      this.#refresh(active).catch(() => {});
+    }, LIST_CHANGED_DELAY_MS);
+    active.refreshTimer.unref();
+  }
+
+  /** The server's list for a family changed, or may have: old entries must not be called. */
+  #invalidate(active: ActiveCatalogue, family: CurrentMcpCatalogueFamily): void {
+    const state = this.#state(active, family);
+    state.revision++;
+    // The tool list keeps its old entries until the new one is in.
+    if (family === "tools" && this.#family === "tools" && state.entries) {
+      state.stale = true;
+      this.#scheduleRefresh(active);
+    } else delete state.entries;
   }
 
   /** Detaches metadata before closing the caller-owned transport. */
@@ -642,7 +605,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         const { descriptor, identity, key } = catalogueDescriptor(family, value);
         if (
           family === "tools" &&
-          ["2024-11-05", "2025-03-26"].includes(active.scope.protocolVersion ?? "") &&
+          ["2024-11-05", "2025-03-26"].includes(active.revisionName ?? "") &&
           Object.hasOwn(descriptor, "outputSchema")
         )
           throw new TypeError("Structured MCP tool output requires revision 2025-06-18 or newer");
@@ -685,6 +648,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         `MCP ${CATALOGUE_FAMILIES[family].label} list changed during refresh`,
       );
     state.entries = Object.freeze(entries);
+    state.stale = false;
     if (family === "resources" && active.subscribe) {
       for (const entry of entries) {
         if (entry.provenance.family !== "resources") continue;
@@ -759,24 +723,36 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         const frame = await active.transport.receive();
         if (!this.#isCurrent(active)) return;
         const discovery = active.discovery ?? active.invocation;
-        if (discovery) this.#countDiscoveryFrame(discovery, frame);
+        const message = parseRpcEnvelope(frame);
+        // Log and progress notices are not part of a reply and use none of its allowance.
+        if (discovery && !isMcpNotice(message)) this.#countDiscoveryFrame(discovery, frame);
         // Idle peer traffic must also yield while a completion is being journaled.
         if (++receivedFrames % DISCOVERY_YIELD_INTERVAL === 0) {
           await yieldToEventLoop();
           if (!this.#isCurrent(active)) return;
           if (discovery) this.#checkDiscovery(discovery);
         }
-        const message = parseRpcEnvelope(frame);
         if (message.kind === "response") {
           const pending = active.pending;
           if (!pending) continue;
           if (message.id !== pending.id || typeof message.id !== typeof pending.id) {
             throw new TypeError("JSON-RPC response ID mismatch");
           }
-          if (pending.invocationFamily && !("error" in message)) {
+          if (pending.invocationFamily && "error" in message) {
+            // A refusal is an answer: the model gets the server's message, not an unknown outcome.
+            pending.acceptedInvocationResult = {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: `MCP error ${message.error.code}: ${message.error.message}`,
+                },
+              ],
+            };
+          } else if (pending.invocationFamily && "result" in message) {
             if (
               pending.invocationFamily === "tools" &&
-              ["2024-11-05", "2025-03-26"].includes(active.scope.protocolVersion ?? "") &&
+              ["2024-11-05", "2025-03-26"].includes(active.revisionName ?? "") &&
               object(message.result) &&
               Object.hasOwn(message.result as ControlObject, "structuredContent")
             )
@@ -809,22 +785,29 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
         if (message.kind === "notification") {
           let changed = false;
           const updatedUri = object(message.params)?.["uri"];
+          const restarted = message.method === MCP_SESSION_RESTARTED;
+          if (restarted) active.subscriptions.clear();
+          if (message.method === "notifications/progress") {
+            const token = object(message.params)?.["progressToken"];
+            if (active.pending && token === active.pending.id) active.pending.progress?.();
+            continue;
+          }
           if (
             message.method === "notifications/resources/updated" &&
             active.subscribe &&
             typeof updatedUri === "string" &&
             active.subscriptions.has(updatedUri)
           ) {
-            const state = this.#state(active, "resources");
-            state.revision++;
-            delete state.entries;
+            this.#invalidate(active, "resources");
             changed = true;
           }
           for (const family of Object.keys(CATALOGUE_FAMILIES) as CurrentMcpCatalogueFamily[]) {
             const state = this.#state(active, family);
-            if (message.method === CATALOGUE_FAMILIES[family].listChanged && state.listChanged) {
-              state.revision++;
-              delete state.entries;
+            if (
+              (restarted && state.supported) ||
+              (message.method === CATALOGUE_FAMILIES[family].listChanged && state.listChanged)
+            ) {
+              this.#invalidate(active, family);
               changed = true;
             }
           }
@@ -841,20 +824,33 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
   async #withTimeout<T>(
     active: ActiveCatalogue,
     work: Promise<T>,
-    method: string = CATALOGUE_FAMILIES[this.#family].method,
+    budget: DiscoveryBudget,
+    cancel?: () => Promise<void>,
   ): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
-      const arm = (): void => {
-        const seen = active.wait.epoch;
-        timer = setTimeout(() => {
-          if (active.wait.busy || active.wait.epoch !== seen) return arm();
-          const error = new Error(`MCP ${method} timed out`);
-          this.#fail(active, error);
-          reject(error);
-        }, active.timeoutMs);
+      const expire = (): void => {
+        const error = new Error(`MCP ${budget.method} timed out`);
+        this.#fail(active, error);
+        reject(error);
       };
-      arm();
+      const arm = (delay: number): void => {
+        const seen = active.wait.epoch;
+        const armed = budget.deadline;
+        timer = setTimeout(() => {
+          // Time spent waiting for the user, or a later deadline from progress, starts over.
+          if (active.wait.busy || active.wait.epoch !== seen) return arm(delay);
+          if (budget.deadline > armed) return arm(budget.deadline - performance.now());
+          if (!cancel) return expire();
+          // The notice gets a moment to leave before the transport is closed.
+          timer = setTimeout(expire, CANCEL_NOTICE_MS);
+          void cancel().finally(() => {
+            clearTimeout(timer);
+            expire();
+          });
+        }, delay);
+      };
+      arm(Math.max(1, budget.deadline - performance.now()));
     });
     try {
       return await Promise.race([work, timeout]);
@@ -923,6 +919,7 @@ export class CurrentMcpCatalogue<F extends CurrentMcpCatalogueFamily = CurrentMc
     this.#active = undefined;
     active.revision++;
     active.ready = false;
+    clearTimeout(active.refreshTimer);
     delete active.discovery;
     delete active.entries;
     if (active.abortListener)

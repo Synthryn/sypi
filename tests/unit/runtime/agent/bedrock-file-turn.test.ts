@@ -44,6 +44,9 @@ import {
   runAdmittedBedrockConverseFileLoop,
 } from "../../../../packages/runtime/src/agent/bedrock-file-turn.ts";
 
+// Every MCP call asks for progress under a fresh token.
+const anyMeta: unknown = expect.any(Object);
+
 const identity = { runtimeId: "runtime-bedrock", historyId: "history-bedrock" };
 const execution: ExecutionIdentity = {
   profileId: "profile-bedrock",
@@ -1379,7 +1382,11 @@ it("Bedrock Converse MCP calls preserve admitted binding without replay", async 
       expect(requests).toHaveLength(requestCountBeforeCached);
       expect(invocationAuthorizations).toHaveLength(authorizationCountBeforeCached);
       expect(invocationParameters).toEqual(
-        invocationParameters.map(() => ({ name: "echo", arguments: { text: "safe" } })),
+        invocationParameters.map(() => ({
+          name: "echo",
+          arguments: { text: "safe" },
+          _meta: anyMeta,
+        })),
       );
       expect(effects).toBe(expectedEffects);
     }

@@ -396,14 +396,6 @@ it("anonymous loopback HTTP transport rejects redirects, sessions and invalid re
     async () => new Response(null, { status: 302 }),
     "MCP HTTP request did not receive a 200 response",
   );
-  await rejectOne(async (_input, init) => {
-    const message = request(init);
-    if (message.kind !== "request") throw new Error("expected initialization");
-    return new Response(wireJson(encodeRpcResponse(message.id, { result: INIT_RESULT })), {
-      status: 200,
-      headers: { "content-type": "application/json", "mcp-session-id": "issued-session" },
-    });
-  }, "MCP HTTP server issued an unsupported session ID");
   await rejectOne(
     async () => new Response("{}", { status: 200, headers: { "content-type": "text/plain" } }),
     "MCP HTTP server returned an unsupported response media type",
@@ -1230,8 +1222,6 @@ it("modern HTTP bounds queued frames received bytes pending receives and active 
     [{ ...LIMITS, maxQueuedBytes: 1 }, /queued-frame budget/],
     [{ ...LIMITS, maxReceivedFrames: 1 }, /received-frame budget/],
     [{ ...LIMITS, maxReceivedBytes: 1 }, /received-frame budget/],
-    [{ ...LIMITS, maxSseLineBytes: 8 }, /line or event/],
-    [{ ...LIMITS, maxSseEventBytes: 8 }, /line or event/],
   ] as const) {
     let cancelled = 0;
     const cancellation = deferred<void>();
@@ -1242,8 +1232,9 @@ it("modern HTTP bounds queued frames received bytes pending receives and active 
             start(controller) {
               controller.enqueue(
                 encoder.encode(
-                  sse(encodeRpcNotification("notifications/message", { data: "bounded" })) +
-                    sse(encodeRpcResponse("owner", { result: {} })),
+                  sse(
+                    encodeRpcNotification("notifications/resources/updated", { uri: "bounded" }),
+                  ) + sse(encodeRpcResponse("owner", { result: {} })),
                 ),
               );
             },
@@ -1263,6 +1254,26 @@ it("modern HTTP bounds queued frames received bytes pending receives and active 
       expect(cancelled).toBe(1);
     } finally {
       real.close();
+    }
+  }
+
+  // An oversized reply fails only its own call, not the connection.
+  for (const limits of [
+    { ...LIMITS, maxSseLineBytes: 8 },
+    { ...LIMITS, maxSseEventBytes: 8 },
+  ]) {
+    const oversized = modernTransport(
+      async () =>
+        new Response(sse(encodeRpcResponse("owner", { result: {} })), {
+          headers: { "content-type": "text/event-stream" },
+        }),
+      { limits },
+    );
+    try {
+      await oversized.send(modernRequest("tools/list", "owner"));
+      expect(parseRpcEnvelope(await oversized.receive())).toMatchObject({ id: "owner", error: {} });
+    } finally {
+      oversized.close();
     }
   }
 

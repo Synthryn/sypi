@@ -172,7 +172,7 @@ it("current MCP initialization gates readiness and cancellation", async () => {
   };
 
   await refuse(
-    (id) => encodeRpcResponse(id, { result: { ...validResult, protocolVersion: "2025-03-26" } }),
+    (id) => encodeRpcResponse(id, { result: { ...validResult, protocolVersion: "1999-01-01" } }),
     "invalid or unsupported initialization result",
   );
   await refuse(
