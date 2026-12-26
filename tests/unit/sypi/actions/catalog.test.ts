@@ -9,6 +9,7 @@ import {
   defaultCatalog,
   defaultMeta,
   PARITY_EXCEPTIONS,
+  shippedCatalog,
 } from "../../../../apps/sypi/src/actions/defaults.ts";
 import {
   createActionRegistry,
@@ -263,6 +264,6 @@ describe("registry", () => {
 
 describe("parity", () => {
   it("the shipped actions are at parity", () => {
-    expect(checkParity(defaultMeta(config.keys), PARITY_EXCEPTIONS)).toEqual([]);
+    expect(checkParity(shippedCatalog(config).actions, PARITY_EXCEPTIONS)).toEqual([]);
   });
 });
