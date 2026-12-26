@@ -113,7 +113,7 @@ describe("sypi --config", () => {
       expect(await run(["set", "runtime.commandApproval", "approve-all"], io)).toBe(0);
       expect(io.asked.join("")).toContain("runtime.commandApproval");
       expect(io.asked.join("")).toContain("approve-all");
-      expect(io.stderr.join("")).toContain("delete or overwrite files");
+      expect(io.stderr.join("")).toContain("deleting or overwriting files");
       expect(readFileSync(settingsFile(io), "utf8")).toContain("approve-all");
     });
 

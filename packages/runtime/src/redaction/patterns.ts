@@ -58,6 +58,54 @@ export const BUILTIN_PATTERNS: readonly SecretPattern[] = [
   ),
   key("zai-key", "Z.AI API key (id.secret)", String.raw`\b[0-9a-f]{32}\.[A-Za-z0-9]{12,}\b`),
   key("sendgrid-key", "SendGrid API key", String.raw`\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}`),
+  key("age-key", "age secret key", String.raw`\bAGE-SECRET-KEY-1[0-9A-Z]{50,}`),
+  key(
+    "slack-webhook",
+    "Slack webhook address",
+    String.raw`\bhooks\.slack\.com/services/[A-Z0-9]+/[A-Z0-9]+/[A-Za-z0-9]{16,}`,
+  ),
+  key("stripe-webhook", "Stripe webhook secret", String.raw`\bwhsec_[A-Za-z0-9]{24,}`),
+  key("pypi-token", "PyPI token", String.raw`\bpypi-[A-Za-z0-9_-]{32,}`),
+  key("telegram-bot", "Telegram bot token", String.raw`\b\d{8,10}:AA[A-Za-z0-9_-]{32,}`),
+  key("digitalocean-token", "DigitalOcean token", String.raw`\bdo[opr]_v1_[a-f0-9]{64}`),
+  key("vault-token", "Vault token", String.raw`\bhv[sb]\.[A-Za-z0-9_-]{24,}`),
+  key("databricks-token", "Databricks token", String.raw`\bdapi[a-f0-9]{32}`),
+  key("linear-key", "Linear API key", String.raw`\blin_api_[A-Za-z0-9]{32,}`),
+  key("atlassian-token", "Atlassian API token", String.raw`\bATATT3[A-Za-z0-9_=-]{24,}`),
+  key("shopify-token", "Shopify token", String.raw`\bshp(?:at|ss|ca|pa)_[a-fA-F0-9]{32}`),
+  key("twilio-key", "Twilio API key", String.raw`\bSK[0-9a-fA-F]{32}\b`),
+  key("replicate-token", "Replicate token", String.raw`\br8_[A-Za-z0-9]{30,}`),
+  {
+    // The name may be joined (`clientSecret`, `DB_PASS`); the value needs a letter and a digit and
+    // must not read as a property path, so type annotations and code stay.
+    id: "named-value",
+    description: "A value under a name ending in secret, password, token, key or the like",
+    pattern: new RegExp(
+      String.raw`(?<pre>(?:secret|password|passwd|passphrase|pwd|token|api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key|account[_-]?key|client[_-]?key[_-]data|_pass|_pw|"auth)["']?[ \t]*[:=][ \t]*["']?)(?![A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+(?![\w+/=-]))(?=[A-Za-z_+/.!@#%^&*~=-]*\d)(?=[\d+/_.!@#%^&*~=-]*[A-Za-z])(?<secret>[A-Za-z0-9+/_.!@#%^&*~=-]{8,})(?=["']?(?:[\s,;}\]]|\\[nr]|$))`,
+      "gimu",
+    ),
+  },
+  {
+    id: "url-password",
+    description: "A password in a URL that names no user",
+    pattern: /(?<pre>\b[A-Za-z][A-Za-z0-9+.-]*:\/\/:)(?<secret>[^@\s/?#"'${]+)(?=@)/gu,
+  },
+  {
+    id: "curl-user",
+    description: "A password given to curl with -u",
+    pattern:
+      /(?<pre>\bcurl\b[^\n]{0,200}?[ \t](?:-u|--user)[ \t]+["']?[^\s:"'$]+:)(?<secret>[^\s"'$]+)/gu,
+  },
+  {
+    id: "cookie-header",
+    description: "A Cookie header line",
+    pattern: /(?<pre>^[ \t]*(?:[<>][ \t]*)?(?:set-)?cookie:[ \t]*)(?<secret>[^\s=;]+=[^\r\n]+)/gimu,
+  },
+  {
+    id: "netrc-password",
+    description: "A netrc password",
+    pattern: /(?<pre>\bmachine[ \t]+\S+\s+login[ \t]+\S+\s+password[ \t]+)(?<secret>\S+)/gu,
+  },
   {
     id: "env-assignment",
     description: ".env style line whose variable name mentions a key, token, secret or password",

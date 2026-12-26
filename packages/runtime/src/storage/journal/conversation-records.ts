@@ -237,7 +237,8 @@ export function isNoEffectRefusal(contentJson: string): boolean {
   if (content === null || typeof content !== "object" || Array.isArray(content)) return false;
   const result = content as Record<string, unknown>;
   if (result["status"] === "rejected") {
-    return Object.keys(result).length === 2 && typeof result["reason"] === "string";
+    const keys = result["forbidden"] === true ? 3 : 2;
+    return Object.keys(result).length === keys && typeof result["reason"] === "string";
   }
   if (result["status"] === "stale") {
     const revision = result["revision"];

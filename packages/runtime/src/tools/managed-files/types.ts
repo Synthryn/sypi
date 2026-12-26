@@ -270,7 +270,12 @@ type ManagedFileResult =
       /** A caution for the model that does not change the outcome (the file looks generated). */
       readonly notice?: string;
     }
-  | { readonly status: "rejected"; readonly reason: string }
+  | {
+      readonly status: "rejected";
+      readonly reason: string;
+      /** The person or one of their settings forbade it; absent when the call only did not fit the file. */
+      readonly forbidden?: true;
+    }
   | {
       readonly status: "completed";
       readonly operation: "write";

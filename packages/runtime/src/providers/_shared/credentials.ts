@@ -57,7 +57,9 @@ export interface CredentialRecord extends CredentialIdentity {
 interface StoredCredential extends CredentialIdentity {
   revision: string;
   secret?: CredentialSecret;
-  vault?: "os";
+  /** `env`: the secret came from the variable named `env` and lives only in this process. */
+  vault?: "os" | "env";
+  env?: string;
 }
 interface CredentialFile {
   version: 1;
@@ -195,8 +197,9 @@ function validate(record: unknown): asserts record is CredentialRecord {
 }
 function validateStored(record: unknown): asserts record is StoredCredential {
   if (!isRecord(record)) throw new Error("Invalid credential metadata");
-  if (record["vault"] === "os") {
-    if (record["secret"] !== undefined) throw new Error("Invalid credential storage");
+  if (record["vault"] === "os" || record["vault"] === "env") {
+    if (record["secret"] !== undefined || (record["vault"] === "env" && !text(record["env"], 256)))
+      throw new Error("Invalid credential storage");
     validateIdentity(record);
     if (!text(record["revision"], 64)) throw new Error("Invalid credential revision");
   } else if (record["vault"] === undefined) {
@@ -258,7 +261,10 @@ export class CredentialStore {
     };
   }
   records(): CredentialRecord[] {
-    return this.stored().map((record) => this.resolve(record));
+    // A variable this run has not read leaves its account unusable, not the whole list.
+    return this.stored().flatMap((record) =>
+      record.vault === "env" && !this.secrets.has(this.key(record)) ? [] : [this.resolve(record)],
+    );
   }
   /**
    * Records whose secret is already in this process: file-held ones, and OS-store ones this runtime
@@ -267,10 +273,10 @@ export class CredentialStore {
    */
   heldRecords(): CredentialRecord[] {
     return this.stored().flatMap((record) => {
-      if (record.vault !== "os") return [record as CredentialRecord];
-      const secret = this.secrets.get(`${record.id}:${record.revision}`);
+      if (record.vault === undefined) return [record as CredentialRecord];
+      const secret = this.secrets.get(this.key(record));
       if (secret === undefined) return [];
-      const { vault: _vault, ...identity } = record;
+      const { vault: _vault, env: _env, ...identity } = record;
       return [{ ...identity, secret }];
     });
   }
@@ -325,10 +331,16 @@ export class CredentialStore {
   private account(id: string, revision: string): string {
     return `${this.scope}/${id}/${revision}`;
   }
+  /** Where a secret that is not in the file is kept in memory. */
+  private key(record: StoredCredential): string {
+    return record.vault === "env" ? `env:${record.id}` : `${record.id}:${record.revision}`;
+  }
   private resolve(record: StoredCredential): CredentialRecord {
-    if (record.vault !== "os") return record as CredentialRecord;
-    const key = `${record.id}:${record.revision}`;
+    if (record.vault === undefined) return record as CredentialRecord;
+    const key = this.key(record);
     let secret = this.secrets.get(key);
+    if (secret === undefined && record.vault === "env")
+      throw new Error(`Set the environment variable ${record.env} to use this account`);
     if (secret === undefined) {
       const { backend } = this.storage;
       if (backend === undefined)
@@ -346,7 +358,7 @@ export class CredentialStore {
       this.secrets.set(key, secret);
       this.changed(undefined);
     }
-    const { vault: _vault, ...identity } = record;
+    const { vault: _vault, env: _env, ...identity } = record;
     return { ...identity, secret };
   }
   /** Move the secret into the OS store when one exists; otherwise keep it inline. */
@@ -363,13 +375,14 @@ export class CredentialStore {
     return { ...rest, vault: "os" };
   }
   private discard(record: StoredCredential | undefined): void {
+    if (record?.vault === "env") this.secrets.delete(this.key(record));
     if (record?.vault !== "os" || this.storage.backend === undefined) return;
-    this.secrets.delete(`${record.id}:${record.revision}`);
+    this.secrets.delete(this.key(record));
     this.storage.backend.remove(this.account(record.id, record.revision));
   }
   private migrate(): void {
     if (
-      !this.stored().some((record) => record.vault !== "os") ||
+      !this.stored().some((record) => record.vault === undefined) ||
       this.storage.backend === undefined
     )
       return;
@@ -377,7 +390,7 @@ export class CredentialStore {
       withPrivateFileLock(this.path, () => {
         const file = this.read();
         const next = file.credentials.map((record) =>
-          record.vault === "os" ? record : this.externalize(record as CredentialRecord),
+          record.vault !== undefined ? record : this.externalize(record as CredentialRecord),
         );
         this.publish(next, file.identities);
       });
@@ -458,6 +471,58 @@ export class CredentialStore {
         return record;
       }),
     );
+  }
+  /** Whether the account's secret comes from an environment variable and is never written. */
+  fromEnv(id: string): boolean {
+    return this.envOf(id) !== undefined;
+  }
+  /** The variable the secret of `id` is read from, when it comes from the environment. */
+  envOf(id: string): string | undefined {
+    const record = this.stored().find((one) => one.id === id);
+    return record?.vault === "env" ? record.env : undefined;
+  }
+  /**
+   * Uses a secret read from the variable `env`: it stays in memory, and the file gets only the
+   * account (replacing a secret an earlier version had written there).
+   */
+  hold(binding: CredentialBinding, secret: CredentialSecret, env: string): void {
+    const changed = withPrivateFileLock(this.path, () => {
+      const file = this.read();
+      const previous = file.credentials.find(
+        (record) =>
+          record.binding.provider === binding.provider &&
+          record.binding.accountId === binding.accountId,
+      );
+      const id = previous?.id ?? `credential-${randomUUID()}`;
+      const record: CredentialRecord = { id, revision: randomUUID(), binding, secret };
+      validate(record);
+      const kept =
+        previous?.vault === "env" &&
+        previous.env === env &&
+        JSON.stringify(previous.binding) === JSON.stringify(binding);
+      if (!kept) {
+        const identity = { id, binding };
+        // The latest choice goes last: the next start takes its model from there.
+        const known = file.identities.findIndex(
+          (entry) => JSON.stringify(entry) === JSON.stringify(identity),
+        );
+        if (known >= 0) file.identities.splice(known, 1);
+        file.identities.push(identity);
+        assertNoLeak(JSON.stringify(file.identities), secret);
+        const stored: StoredCredential = {
+          ...identity,
+          revision: record.revision,
+          vault: "env",
+          env,
+        };
+        const others = file.credentials.filter((entry) => entry.id !== id);
+        this.replace(file, [...others, stored], undefined, previous);
+      }
+      const first = !this.secrets.has(`env:${id}`);
+      this.secrets.set(`env:${id}`, secret);
+      return !kept || first;
+    });
+    if (changed) this.changed(undefined);
   }
   rotate(id: string, revision: string, secret: CredentialSecret): CredentialRecord {
     return this.changed(

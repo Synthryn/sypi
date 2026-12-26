@@ -1,4 +1,5 @@
 import { rowStart } from "../../ui/long-text.ts";
+import { showHidden } from "../../../../../packages/runtime/src/redaction/hidden-text.ts";
 import type { ToolKind } from "../../config/domains/tools.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import { maskForDisplay } from "../../redaction.ts";
@@ -81,24 +82,26 @@ export function callHeader(
   // A failed package tool says why in one line; its raw id and arguments sit behind a button.
   const failedPackage = tool !== undefined && call.status === "failed";
   const summary = rowStart(
-    maskForDisplay(
-      kind === "wait"
-        ? waitSummary(call.output, t)
-        : kind === "plugin"
-          ? pluginSummary
-          : failedPackage
-            ? (pluginText(call.output, t)
-                .text.split("\n")
-                .find((line) => line.trim() !== "") ?? "")
-            : summarize(kind, parsed, t.summaryKeys),
-      config,
+    showHidden(
+      maskForDisplay(
+        kind === "wait"
+          ? waitSummary(call.output, t)
+          : kind === "plugin"
+            ? pluginSummary
+            : failedPackage
+              ? (pluginText(call.output, t)
+                  .text.split("\n")
+                  .find((line) => line.trim() !== "") ?? "")
+              : summarize(kind, parsed, t.summaryKeys),
+        config,
+      ),
     ),
   );
   // The agent of a provider that acts by itself says so on the card of what it did.
   const agent = parsed.args["executedBy"];
   const ranBy = typeof agent === "string" && agent !== "" ? t.ranBy.replace("{agent}", agent) : "";
   return {
-    heading,
+    heading: showHidden(heading),
     summary,
     ranBy,
     batch,

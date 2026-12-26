@@ -134,6 +134,7 @@ export class RunTools {
     this.heartbeatMs = options.heartbeatMs ?? DEFAULT_TOOL_HEARTBEAT_MS;
     this.redactor = options.redactor ?? new Redactor();
     this.jobs = new JobManager(options.jobs);
+    this.jobs.redact = (text) => this.redactor.text("transcript", text);
     this.hars = new HarSources((text) => this.redactor.text("transcript", builtinRedact(text)));
     if (!Number.isSafeInteger(this.heartbeatMs) || this.heartbeatMs < 0)
       throw new RangeError("heartbeatMs must be a non-negative integer");
@@ -302,7 +303,11 @@ export function derivedIntent(call: IntentSubject): string {
   }
 }
 
-type ToolResultLike = { readonly status: string; readonly reason?: string };
+type ToolResultLike = {
+  readonly status: string;
+  readonly reason?: string;
+  readonly forbidden?: true;
+};
 
 const MISFITS: Readonly<Record<string, string>> = {
   exists: "A file is already there, so nothing was written.",
@@ -316,6 +321,7 @@ export function fileMisfit(result: ToolResultLike): string | undefined {
 
 function outcomeOf(result: ToolResultLike): ToolOutcome {
   if (result.status === "completed" || result.status === "started") return "completed";
+  if (result.forbidden) return "denied";
   if (fileMisfit(result) !== undefined) return "failed";
   if (result.status === "denied") return result.reason === "stopped" ? "stopped" : "denied";
   return "failed";
@@ -472,7 +478,12 @@ export class BatchActivity {
     if (!named) {
       if (misfit !== undefined) this.refuse(callId, undefined, misfit, "Refused");
       else if (outcome === "denied")
-        this.refuse(callId, undefined, deniedMessage(result.reason), "Denied");
+        this.refuse(
+          callId,
+          undefined,
+          result.forbidden && result.reason ? result.reason : deniedMessage(result.reason),
+          "Denied",
+        );
       else if (outcome === "stopped")
         this.refuse(callId, undefined, "You stopped the turn before this ran.", "Stopped");
       else if (!UNJOURNALED_KINDS.has(kind) && result.status === "stale")

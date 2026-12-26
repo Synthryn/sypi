@@ -56,8 +56,14 @@ class FakeControl implements RuntimeControl {
 
 export const EDIT: ApprovalDetail = {
   tool: "edit",
-  arguments: "path: src/app.ts\napi_key: sk-live-1234\nline three",
+  arguments: "path: src/app.ts\nline two\nline three",
   scope: "edits to src/app.ts",
+};
+
+/** A request that hides part of itself: it can only be allowed after "Show all". */
+export const SECRET_EDIT: ApprovalDetail = {
+  ...EDIT,
+  arguments: "path: src/app.ts\napi_key: sk-live-1234\nline three",
 };
 
 export const COMMAND: ApprovalDetail = {

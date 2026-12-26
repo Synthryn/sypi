@@ -282,7 +282,11 @@ export function createWriteOperations(ctx: ManagedFileContext) {
         if (generated) {
           notice = generated.notice;
           if (generated.block)
-            return cancelWrite(callId, { status: "rejected", reason: `refused: ${notice}` });
+            return cancelWrite(callId, {
+              status: "rejected",
+              reason: `refused: ${notice}`,
+              forbidden: true,
+            });
         }
 
         const approvalBinding = digest(

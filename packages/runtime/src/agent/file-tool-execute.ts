@@ -100,6 +100,7 @@ async function runOverlapping(
           status: "rejected",
           reason:
             "this profile withholds images (context.imageInput), so an image file is not read",
+          forbidden: true,
         };
       return admitted.tools.read({
         callId: call.callId,

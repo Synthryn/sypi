@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { testConfig } from "../../../../../apps/sypi/src/testing/settings.ts";
 import { maskForDisplay } from "../../../../../apps/sypi/src/redaction.ts";
 import type { ApprovalDetail } from "../../../../../apps/sypi/src/state/entities.ts";
-import { COMMAND, mount } from "./harness.tsx";
+import { COMMAND, mount, SECRET_EDIT } from "./harness.tsx";
 
 type Mounted = Awaited<ReturnType<typeof mount>>;
 /** Opens the menu that holds the answers beyond Allow once and Deny. */
@@ -15,10 +15,10 @@ const pickMore = async (t: Mounted, name: RegExp) => {
 
 describe("approval dock", () => {
   it("is absent until an approval waits, then shows the exact tool, redacted arguments and scope", async () => {
-    const t = await mount();
+    const t = await mount({}, 40);
     try {
       expect(t.view.frame()).not.toContain("Permission needed");
-      await t.ask("a1");
+      await t.ask("a1", SECRET_EDIT);
       const frame = t.view.frame();
       expect(frame).toContain("Permission needed");
       expect(frame).toContain("edit");
@@ -313,7 +313,7 @@ describe("secret masking in the panel", () => {
   it("shows the value when the surface is switched off", async () => {
     const t = await mount({ redaction: { display: false } });
     try {
-      await t.ask("a1");
+      await t.ask("a1", SECRET_EDIT);
       expect(t.view.frame()).toContain("api_key: sk-live-1234");
     } finally {
       await t.view.unmount();

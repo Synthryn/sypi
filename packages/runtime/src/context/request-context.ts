@@ -72,7 +72,7 @@ import {
   chatCompletionsHistory,
 } from "./request-native-history.ts";
 import { derivedContextItem, projectsSnapSource } from "./compaction.ts";
-import { dropOldImages, stopNote, timeNote } from "./request-notes.ts";
+import { dropOldImages, stopNote, timeNote, withSmuggledNote } from "./request-notes.ts";
 import { checkpointSource, derivedFramesItem } from "./snapcompact.ts";
 import { prunedRecords } from "./prune.ts";
 import { runToolsFor } from "../agent/run-tools.ts";
@@ -738,6 +738,7 @@ export async function captureProviderRequestContext(input: {
   let history: ControlValue[];
   try {
     // Inside the try: reading a record the provider cannot take refuses here, keeping the cut.
+    records = records.map(withSmuggledNote);
     const images = await imageDelivery(
       settings.imageInput,
       records.flatMap((record) => (record.kind === "user-message" ? [recordText(record)] : [])),

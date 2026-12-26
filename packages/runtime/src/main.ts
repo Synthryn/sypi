@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { silenceSqliteExperimentalWarning } from "./sqlite-warning.ts";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, mkdirSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MAX_LAST_USER_DETACH_GRACE_MS } from "./service/application/bootstrap.ts";
@@ -12,7 +12,10 @@ import type {
 } from "./service/application/types.ts";
 import type { ProfileDefinition } from "./profiles/resolve.ts";
 import { createHeadlessProviderBindings } from "./service/provider-launch.ts";
+import { sandboxNotice, setSandboxStateDirectory } from "./commands/sandbox.ts";
 import { installNetworkProxy } from "./network-proxy.ts";
+import { addStartupNotice } from "./storage/startup-notices.ts";
+import { receiveCredentials } from "./service/credential-handover.ts";
 import { Redactor } from "./redaction/redactor.ts";
 import type { CommandApprovalMode, RuntimeCommandPolicy } from "./sessions/command-execution.ts";
 import type { CommandRisk, CommandReviewerSelection } from "./commands/command-review.ts";
@@ -510,6 +513,12 @@ async function main(): Promise<void> {
   }
   installNetworkProxy(parsed.tuning?.networkProxy ?? "");
   if (parsed.tuning !== undefined) applyRuntimeTuning(parsed.tuning, parsed.workspaceDirectory);
+  setSandboxStateDirectory(parsed.stateDirectory);
+  const unsandboxed = sandboxNotice();
+  if (unsandboxed !== undefined) {
+    mkdirSync(parsed.stateDirectory, { recursive: true, mode: 0o700 });
+    addStartupNotice(parsed.stateDirectory, unsandboxed);
+  }
   const jobs = parsed.tuning === undefined ? undefined : tuningJobLimits(parsed.tuning);
   await runPrivateHeadlessRuntime({
     ...(jobs === undefined ? {} : { jobs }),
@@ -573,15 +582,17 @@ function isMainModule(): boolean {
 
 if (isMainModule()) {
   silenceSqliteExperimentalWarning();
-  void main().catch((error: unknown) => {
-    const message = new Redactor().text(
-      "log",
-      error instanceof Error ? error.message : String(error),
-    );
-    process.stderr.write(`${message}\n`);
-    process.exitCode = 1;
-    // A launching terminal discards this process's stderr; give it the reason instead.
-    if (process.send && process.connected)
-      process.send({ kind: "runtime-failed", message }, () => process.disconnect?.());
-  });
+  void receiveCredentials()
+    .then(main)
+    .catch((error: unknown) => {
+      const message = new Redactor().text(
+        "log",
+        error instanceof Error ? error.message : String(error),
+      );
+      process.stderr.write(`${message}\n`);
+      process.exitCode = 1;
+      // A launching terminal discards this process's stderr; give it the reason instead.
+      if (process.send && process.connected)
+        process.send({ kind: "runtime-failed", message }, () => process.disconnect?.());
+    });
 }

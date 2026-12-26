@@ -1,9 +1,11 @@
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
 import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { dropImages, userImages } from "../sessions/image-parts.ts";
+import { resultStrings } from "../plugins/request-results.ts";
+import { smuggledNote } from "../redaction/hidden-text.ts";
+import { recordText, type AdmittedSubmission } from "./request-records.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
 import type { OpenJournal } from "../storage/journal.ts";
-import type { AdmittedSubmission } from "./request-records.ts";
 import type { ContextSettings } from "../profiles/context-settings.ts";
 
 const recordBytes = (record: ConversationRecord): number =>
@@ -94,4 +96,25 @@ export async function timeNote(
         ? [plural(hours, "hour"), ...(minutes % 60 > 0 ? [plural(minutes % 60, "minute")] : [])]
         : [plural(minutes, "minute")];
   return `Time note: ${parts.join(" ")} passed since the previous message in this session.`;
+}
+
+/**
+ * The record as the model gets it when its text holds characters nobody can see: the same text,
+ * unchanged so an edit still matches the file, with a line beside it that says they are there.
+ */
+export function withSmuggledNote(record: ConversationRecord): ConversationRecord {
+  if (record.kind === "user-message") {
+    const text = recordText(record);
+    const note = smuggledNote(text);
+    if (note === undefined) return record;
+    return Object.freeze({
+      ...record,
+      content: Object.freeze({ ...(record.content as ControlObject), text: `${text}\n\n${note}` }),
+    });
+  }
+  if (record.kind !== "tool-result") return record;
+  const content = record.content as ControlObject;
+  const note = smuggledNote(resultStrings(content).join("\n"));
+  if (note === undefined) return record;
+  return Object.freeze({ ...record, content: Object.freeze({ ...content, unicodeNotice: note }) });
 }

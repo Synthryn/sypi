@@ -39,12 +39,18 @@ function matched(script: string): string[] {
     },
   };
   setCommandSafety({ splitAnd: true });
-  const claim = rememberedGrant(consent as never, {} as never, { profileId: "p" }, bin, {
-    executable: "/bin/sh",
-    argv: ["-c", script],
-    cwd: bin,
-    environment: { PATH: bin },
-  });
+  const claim = rememberedGrant(
+    consent as never,
+    { grants: [] } as never,
+    { profileId: "p" },
+    bin,
+    {
+      executable: "/bin/sh",
+      argv: ["-c", script],
+      cwd: bin,
+      environment: { PATH: bin },
+    },
+  );
   return claim === undefined ? [] : asked;
 }
 
@@ -78,14 +84,16 @@ it("does not let a grant for one program cover a workspace file the shell would 
       selector.executable === granted ? { current: () => true } : undefined,
   };
   setCommandSafety({ splitAnd: true });
-  const claim = () =>
-    rememberedGrant(consent as never, {} as never, { profileId: "p" }, workspace, {
+  const claim = (path = [links, bin].join(":")) =>
+    rememberedGrant(consent as never, { grants: [] } as never, { profileId: "p" }, workspace, {
       executable: "/bin/sh",
       argv: ["-c", "build one && build two"],
       cwd: workspace,
-      environment: { PATH: [links, bin].join(":") },
+      environment: { PATH: path },
     });
   expect(claim()).toBeDefined();
+  // The shell searches these in the workspace, before the granted program's folder.
+  for (const entry of ["", ".", "tools"]) expect(claim(`${entry}:${bin}`)).toBeUndefined();
   symlinkSync(join(workspace, "planted"), join(links, "build"));
   expect(claim()).toBeUndefined();
 });

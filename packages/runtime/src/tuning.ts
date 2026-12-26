@@ -71,6 +71,8 @@ export interface RuntimeTuning {
   readonly commandDirenv?: boolean;
   readonly sandboxMode?: SandboxMode;
   readonly sandboxNetwork?: SandboxNetwork;
+  readonly sandboxHiddenFolders?: readonly string[];
+  readonly sandboxGitOverSsh?: boolean;
   readonly gitGuard?: boolean;
   readonly gitGuardAllow?: readonly string[];
   readonly gitGuardDeny?: readonly string[];
@@ -177,6 +179,7 @@ const BOOLEANS = [
   "commandNonInteractive",
   "commandDirenv",
   "gitGuard",
+  "sandboxGitOverSsh",
   "loopGuard",
   "loopGuardReasoning",
   "toolLoopGuard",
@@ -195,6 +198,7 @@ const LISTS = [
   "gitGuardDeny",
   "searchExcludes",
   "deniedPaths",
+  "sandboxHiddenFolders",
   "withholdTools",
   "toolLoopExempt",
   "toolApproval",
@@ -312,7 +316,11 @@ export function applyRuntimeTuning(tuning: RuntimeTuning, workspace = process.cw
     nonInteractive: tuning.commandNonInteractive ?? true,
     direnv: tuning.commandDirenv ?? false,
   });
-  setSandbox(tuning.sandboxMode ?? "off", systemHost, tuning.sandboxNetwork ?? "allow");
+  setSandbox(tuning.sandboxMode ?? "off", systemHost, tuning.sandboxNetwork ?? "allow", {
+    deny: tuning.commandDeny ?? [],
+    gitOverSsh: tuning.sandboxGitOverSsh ?? false,
+    ...(tuning.sandboxHiddenFolders ? { hiddenFolders: tuning.sandboxHiddenFolders } : {}),
+  });
   setCommandWrap({
     idleSeconds: tuning.commandIdleSeconds ?? 0,
     prefix: tuning.commandPrefix ?? [],

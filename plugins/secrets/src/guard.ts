@@ -17,21 +17,14 @@ export type Outcome =
 const UNCHANGED: Outcome = { status: "unchanged" };
 /** Sessions whose secrets are remembered; the oldest is dropped past this. */
 const MAX_SESSIONS = 64;
-/** Fields that identify the call; a placeholder is never put back into these. */
-const KEEP = new Set([
-  "kind",
-  "callId",
-  "expectedRevision",
-  "mode",
-  "skillId",
-  "range",
-  "maxResults",
-]);
-
 /** Hides secrets in what goes to the model and puts the real values back before a tool runs. */
 export class Guard {
   private readonly vaults = new Map<string, Vault>();
-  constructor(private readonly host: Host) {}
+  private readonly warned = new WeakSet<Vault>();
+  constructor(
+    private readonly host: Host,
+    private readonly warn: (message: string) => void,
+  ) {}
 
   private vault(sessionId: string): Vault {
     let vault = this.vaults.get(sessionId);
@@ -57,26 +50,30 @@ export class Guard {
         id,
         text: vault.conceal(text, config),
       }));
+      if (vault.full && !this.warned.has(vault)) {
+        this.warned.add(vault);
+        this.warn(
+          "This session holds too many secrets: further ones are sent as «secret:withheld» and cannot be used in tool calls.",
+        );
+      }
       return results.every(({ text }, at) => text === input.results?.[at]?.text)
         ? UNCHANGED
         : { status: "replaced", value: { messages: [], results } };
     }
     if (input.phase !== "tool.before_effect") return UNCHANGED;
+    // Real values go back only where the call uses them on this machine: a command's arguments and
+    // the text written to a file. Never a path, a query or the reason an approval shows.
+    const call = input.tool;
     let changed = false;
-    const restore = (value: unknown, key?: string): unknown => {
-      if (typeof value === "string") {
-        const back = key !== undefined && KEEP.has(key) ? value : vault.reveal(value);
-        changed ||= back !== value;
-        return back;
-      }
-      if (Array.isArray(value)) return value.map((item) => restore(item, key));
-      if (value !== null && typeof value === "object")
-        return Object.fromEntries(
-          Object.entries(value).map(([name, item]) => [name, restore(item, name)]),
-        );
-      return value;
+    const reveal = (text: string): string => {
+      const back = vault.reveal(text);
+      changed ||= back !== text;
+      return back;
     };
-    let tool = restore(input.tool) as PluginHookTool;
+    let tool: PluginHookTool = call;
+    if (call.kind === "command") tool = { ...call, argv: call.argv.map(reveal) };
+    else if (call.kind === "edit") tool = { ...call, replacement: reveal(call.replacement) };
+    else if (call.kind === "write") tool = { ...call, content: reveal(call.content) };
     // The values reach the command's environment alone; reviews and records show only the names.
     if (tool.kind === "command" && Object.keys(config.environment).length > 0) {
       tool = { ...tool, secretEnvironment: { ...config.environment, ...tool.secretEnvironment } };
