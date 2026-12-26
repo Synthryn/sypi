@@ -17,10 +17,13 @@ const SECRET_FIX =
   "Revoke and rotate it, remove it from the code and git history, and load it from the environment or a secret manager.";
 
 /** The shapes SyPi already redacts from transcripts, so a leak the redactor would hide is also found. */
+/** Rules that go by a value's name, so a rule that knows the key's shape is the one reported. */
+const BY_NAME: readonly string[] = ["env-assignment", "named-value"];
+
 const shared: readonly PatternRule[] = BUILTIN_PATTERNS.map((entry) => ({
   id: entry.id,
   title: entry.description,
-  severity: entry.id === "env-assignment" ? "medium" : "critical",
+  severity: BY_NAME.includes(entry.id) ? "medium" : "critical",
   fix: SECRET_FIX,
   pattern: entry.pattern,
 }));

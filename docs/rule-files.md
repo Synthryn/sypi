@@ -13,6 +13,9 @@ guidance: they cannot grant tools or permissions.
 | `.cursorrules`, `.windsurfrules`  | the file                                                    |
 | `.github/copilot-instructions.md` | the file                                                    |
 | `.clinerules`                     | the file, or `*.md` / `*.txt` inside it when it is a folder |
+| `.claude/rules`                   | `*.md` inside it                                            |
+| `.github/instructions`            | `*.instructions.md` inside it                               |
+| `.windsurf/rules`                 | `*.md` inside it                                            |
 
 **Which are on.** Settings, Profiles, the profile's Context rows: one **Read <name>**
 toggle per name above (Enter flips it). Only `AGENTS.md` is on by default; the others
@@ -84,3 +87,9 @@ reason in brackets when it was cut, left out as a copy of another, or skipped
 "Workspace rule files". An open preview re-reads when a rule file changes (a file
 system notification, no polling, when SyPi runs on the same machine as the workspace);
 `r` re-reads at any time, and every new message reads the files again.
+
+A front-matter `paths:` (Claude Code) or `applyTo:` (Copilot) list limits a rule like `globs:`.
+
+With `AGENTS.md` on and `CLAUDE.md` off, a folder that has no `AGENTS.md` has its `CLAUDE.md` read
+instead. `/instructions` says so, and lists files of the sources that are off; press `u` there to
+turn them on for the profile in use.

@@ -117,7 +117,7 @@ describe("diagram blocks", () => {
     await t.settle();
     expect(t.view.frame()).toContain("digraph G { a -> b }");
     expect(t.view.frame()).not.toContain("drawing");
-    expect(t.view.frame()).not.toContain("not drawn");
+    expect(t.view.frame()).toContain("not drawn: this terminal view cannot show pictures");
     expect(dot.runs()).toBe(0);
   });
 

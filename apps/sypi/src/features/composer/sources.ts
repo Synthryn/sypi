@@ -24,6 +24,8 @@ export type { SkillInfo };
 export interface ComposerSources {
   /** Every workspace path, relative and `/`-separated; folders end with `/`. */
   paths(workspace: string, signal: AbortSignal): Promise<readonly string[]>;
+  /** Whether the last listing of `workspace` stopped before it had every file. */
+  cut?(workspace: string): boolean;
   skills(
     workspace: string,
     roots: readonly string[],
@@ -81,14 +83,15 @@ async function gitFiles(workspace: string): Promise<string[] | undefined> {
 }
 
 /** shortcut: outside git only `.git` and `node_modules` are skipped, no ignore file is read. */
-async function walk(workspace: string): Promise<string[]> {
+async function walk(workspace: string, cut: () => void): Promise<string[]> {
   const files: string[] = [];
   const visit = async (relative: string): Promise<void> => {
     const entries = await readdir(join(workspace, relative), { withFileTypes: true }).catch(
       () => [],
     );
     for (const entry of entries) {
-      if (files.length >= MAX_PATHS || SKIPPED.has(entry.name)) continue;
+      if (SKIPPED.has(entry.name)) continue;
+      if (files.length >= MAX_PATHS) return cut();
       const path = `${relative}${entry.name}`;
       if (entry.isDirectory()) await visit(`${path}/`);
       else files.push(path);
@@ -138,6 +141,11 @@ export function localSources(
     string,
     { at: number; paths: Promise<readonly string[]>; done?: readonly string[] }
   >();
+  const cutShort = new Set<string>();
+  const onDisk = (workspace: string): Promise<string[]> => {
+    cutShort.delete(workspace);
+    return walk(workspace, () => cutShort.add(workspace));
+  };
   const listed = (workspace: string, signal: AbortSignal): Promise<readonly string[]> => {
     let cached = cache.get(workspace);
     if (cached === undefined || Date.now() - cached.at >= PATHS_TTL_MS) {
@@ -146,7 +154,7 @@ export function localSources(
         at: Date.now(),
         paths: (async () =>
           withFolders(
-            (useGit() ? await gitFiles(workspace) : undefined) ?? (await walk(workspace)),
+            (useGit() ? await gitFiles(workspace) : undefined) ?? (await onDisk(workspace)),
           ))(),
       };
       void fresh.paths.then((paths) => (fresh.done = paths)).catch(() => cache.delete(workspace));
@@ -163,6 +171,7 @@ export function localSources(
     return Promise.race([cached.paths, aborted]);
   };
   return {
+    cut: (workspace) => cutShort.has(workspace),
     async paths(workspace, signal) {
       const own = await listed(workspace, signal);
       const roots = addedRoots();

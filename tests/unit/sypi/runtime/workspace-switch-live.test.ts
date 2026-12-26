@@ -137,7 +137,10 @@ describe("/cd between two real runtimes", () => {
 
     const before = first.session.sessionId;
     if (before === undefined) throw new Error("no session opened");
-    expect(await switched.control.send("hello one")).toEqual({ ok: true });
+    expect(await switched.control.send("hello one")).toEqual({
+      ok: true,
+      submissionId: expect.any(String),
+    });
     await eventually(() => expect(textsOf(client, before)).toContain("first 1"));
     // The reply's text lands before the run's end; a session is left only once its run is over.
     await eventually(() => expect(runsOf(client, before)).toEqual(["done"]));
@@ -149,7 +152,10 @@ describe("/cd between two real runtimes", () => {
     if (after === undefined) throw new Error("no session after the move");
 
     // Sends go to the second runtime.
-    expect(await switched.control.send("hello two")).toEqual({ ok: true });
+    expect(await switched.control.send("hello two")).toEqual({
+      ok: true,
+      submissionId: expect.any(String),
+    });
     await eventually(() => expect(textsOf(client, after)).toContain("second 1"));
     await eventually(() => expect(runsOf(client, after)).toEqual(["done"]));
     expect(first.requests).toHaveLength(1);

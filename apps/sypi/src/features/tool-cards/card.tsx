@@ -165,13 +165,8 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
   const compactDensity = config.chat.toolDensity === "compact";
   const closedGlyph = ascii && t.closedGlyph === "\u25b8" ? ">" : t.closedGlyph;
   const openGlyph = ascii && t.openGlyph === "\u25be" ? "v" : t.openGlyph;
-  const { heading, summary, ranBy, batch, labels, packaged, failedPackage, stats } = callHeader(
-    call,
-    kind,
-    parsed,
-    names,
-    config,
-  );
+  const { heading, summary, ranBy, batch, labels, tasks, packaged, failedPackage, stats } =
+    callHeader(call, kind, parsed, names, config);
   const flat = kind === "edit" && !waiting;
   const editorLabel = config.panes.openInEditorLabel;
   const editable =
@@ -255,7 +250,13 @@ export function ToolCard({ client, toolCallId, kind: fixed }: CardProps): ReactE
           </div>
           {(kind === "plugin" || packaged) && batch !== undefined && (
             <div className={padX}>
-              <AgentStrip callId={toolCallId} count={batch} running={running} labels={labels} />
+              <AgentStrip
+                callId={toolCallId}
+                count={batch}
+                running={running}
+                labels={labels}
+                tasks={tasks}
+              />
             </div>
           )}
           <Collapse open={open}>

@@ -125,7 +125,10 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
     request.method === "host.effect.cancel" ||
     request.method === "host.events.unsubscribe" ||
     request.method === "host.keepAlive.release";
-  const admitted = host.model.admitPeerRequest(request.id, control);
+  const awaits =
+    request.method === "host.effect.execute" &&
+    host.input.effects?.awaitsChild(request.params) === true;
+  const admitted = host.model.admitPeerRequest(request.id, control, awaits);
   try {
     if (!admitted) throw new EffectRefusal("limit-exceeded");
     // A worker told to park may still be making its startup subscriptions; those are kept.
@@ -269,6 +272,6 @@ export async function answerHostRequest(host: HostCore, request: PluginHostReque
         request.method,
       );
   } finally {
-    if (admitted) host.model.settlePeerRequest(control);
+    if (admitted) host.model.settlePeerRequest(control, awaits);
   }
 }

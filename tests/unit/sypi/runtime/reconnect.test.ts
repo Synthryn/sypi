@@ -69,7 +69,10 @@ it("joins a new runtime after the old one is gone, and sends a message it may ho
     await second?.app.close();
   });
   const sessionId = first.session.sessionId ?? "";
-  expect(await switched.control.send("hello")).toEqual({ ok: true });
+  expect(await switched.control.send("hello")).toEqual({
+    ok: true,
+    submissionId: expect.any(String),
+  });
   await eventually(() => expect(textsOf(client, sessionId)).toContain("reply 1"));
 
   await first.app.waitForActiveDispatches();
@@ -77,7 +80,10 @@ it("joins a new runtime after the old one is gone, and sends a message it may ho
   await gone;
   await eventually(() => expect(textsOf(client, sessionId).join("\n")).toContain("Reconnected"));
 
-  expect(await switched.control.send("again")).toEqual({ ok: true });
+  expect(await switched.control.send("again")).toEqual({
+    ok: true,
+    submissionId: expect.any(String),
+  });
   await eventually(() => expect(textsOf(client, sessionId)).toContain("reply 2"));
   expect(requests).toBe(2);
 });

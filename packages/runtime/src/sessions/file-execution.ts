@@ -169,6 +169,7 @@ export class RuntimeFileExecutionOwner {
                 selectedSkillIds: selection.selectedSkillIds,
                 policy: this.#ctx.policy,
                 owner: this.#ctx.owner,
+                requireAll: this.#ctx.selectedSkillIds !== undefined,
                 ...(this.#ctx.grants && authority
                   ? {
                       canRead: (path: string) =>

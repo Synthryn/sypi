@@ -87,18 +87,6 @@ it("lets a spawn narrow a role's tools but never widen them", async () => {
   expect(JSON.stringify(starts(effects)[0]?.["context"])).toContain("Use only these tools: read");
 });
 
-it("refuses a spawn past the depth cap, counting a child's own spawns one deeper", async () => {
-  const { host, effects } = fakeHost(["depth-1", "depth-2"]);
-  expect(await run(host, "root-b", { role: "general", task: "t" })).toContain("done depth-1");
-  expect(await run(host, "depth-1", { role: "general", task: "t" })).toContain("done depth-2");
-  const refused = await run(host, "depth-2", { role: "general", task: "t" });
-  expect(refused).toContain("nested 2 levels deep");
-  expect(starts(effects)).toHaveLength(2);
-  expect(await run(host, "depth-1", { role: "general", task: "t" }, { maxDepth: 1 })).toContain(
-    "nested 1 level deep",
-  );
-});
-
 it("refuses a disabled role and names the ones still usable", async () => {
   const { host, effects } = fakeHost([]);
   const text = await run(
@@ -135,7 +123,6 @@ it.each([
 it("validates settings", () => {
   expect(configuration(undefined)).toEqual({
     disabledRoles: [],
-    maxDepth: 2,
     pendingJobs: "handoff",
     autoParallel: false,
     completionProbe: true,
@@ -148,6 +135,7 @@ it("validates settings", () => {
   });
   expect(configuration({ autoParallel: true }).autoParallel).toBe(true);
   expect(() => configuration({ autoParallel: "yes" })).toThrow("autoParallel");
-  expect(() => configuration({ maxDepth: 9 })).toThrow("maxDepth");
+  // A profile saved before the setting was removed still loads.
+  expect(configuration({ maxDepth: 2 })).toEqual(configuration({}));
   expect(() => configuration({ pendingJobs: "x" })).toThrow("pendingJobs");
 });

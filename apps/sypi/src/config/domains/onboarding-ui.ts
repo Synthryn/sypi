@@ -41,6 +41,24 @@ const cli = labelSettings("onboarding", "Onboarding in Minimal", {
   ],
 });
 
+const done = labelSettings("onboarding", "Onboarding", {
+  doneNoProviderTitle: [
+    "Done title without a provider",
+    "Connect a provider to start",
+    "Heading of the last step while no provider is connected.",
+  ],
+  doneNoProviderBody: [
+    "Done text without a provider",
+    "Nothing can answer yet. Type /login to sign in; Ctrl+K lists every command.",
+    "Body of the last step while no provider is connected.",
+  ],
+  tourButton: [
+    "Tour button",
+    "Take the tour (t)",
+    "Button on the last step that starts the guided tour.",
+  ],
+});
+
 export const onboardingCardWidth = intSetting({
   id: "onboarding.cardWidth",
   default: 69,
@@ -82,6 +100,7 @@ export const onboardingFoundRows = intSetting({
 export const ONBOARDING_UI_SETTINGS = [
   ...labels.list,
   ...cli.list,
+  ...done.list,
   onboardingCardWidth,
   onboardingCardRows,
   onboardingIntroMs,
@@ -91,5 +110,6 @@ export const ONBOARDING_UI_SETTINGS = [
 export const onboardingUiText = (get: ReadSetting) => ({
   ...labels.read(get),
   ...cli.read(get),
+  ...done.read(get),
   ...bundleText(get),
 });

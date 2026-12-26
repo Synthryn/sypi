@@ -23,8 +23,8 @@ A prompt file that cannot be read is skipped with a notice.
 Prompts saved in `.claude/commands`, `.codex/prompts`, `.opencode/commands` or
 `.agents/commands` also become commands, read in the workspace (as project prompts) and in your
 home folder (as global ones). `commands.foreignDirs` switches each folder on or off, edited as
-`{".codex/prompts": false}` (all four are on by default; other names are refused). Only the `*.md`
-files directly inside are read, as plain text with the same `description`, `arguments` and
+`{".codex/prompts": false}` (all four are on by default; other names are refused). The `*.md`
+files inside are read, as plain text with the same `description`, `arguments` and
 `$ARGUMENTS` placeholders; anything else in their front matter is ignored. The folders come after
 your own, so a prompt of yours wins a name clash. They are read-only: the manager tags their
 prompts `from <folder>`, offers no Delete for them, and **Edit** opens a copy that **Save** writes
@@ -60,7 +60,9 @@ prompts run their commands at once; a **project** prompt shows each command and 
 a repository could put anything there. Declining runs nothing and inserts nothing.
 
 Placeholders: `$1`, `$2`... one argument each; `$ARGUMENTS` or `$@` all of them; `${@:2}` from the
-second on. Quotes group words (`/review "my file.ts"`). A prompt without placeholders gets the
+second on; `$ARGUMENTS[0]` is the first argument, counted from 0 as Claude Code does. Command folders
+are read three sub-folders deep; a command is named by its file, the shallower file winning, and
+links are not followed. Quotes group words (`/review "my file.ts"`). A prompt without placeholders gets the
 arguments appended after a blank line.
 
 ## Use

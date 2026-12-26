@@ -35,7 +35,7 @@ export interface SubmitDeps {
   readonly workspace: string;
   readonly cursor: { current: number };
   readonly setDraft: (value: string, target?: string) => void;
-  readonly setNotice: (notice: string | undefined) => void;
+  readonly setNotice: (notice: string | undefined, fix?: string) => void;
   readonly runShell: (line: ShellLine) => Promise<ActionResult>;
 }
 
@@ -100,14 +100,14 @@ export async function submitDraft(deps: SubmitDeps): Promise<void> {
   }
   // A taken message stays in the stand-in: the screen leaves it for the session that has it.
   const withdraw = held ? holdMessage(client, text) : undefined;
-  const refuse = (reason: string): void => {
+  const refuse = (reason: string, fix?: string): void => {
     withdraw?.();
     const shown = shownSession(client, sessionId);
     if (held && selectDraft(client.get(), shown) === "") {
       setDraft(sent, shown);
       cursor.current = sent.length;
     }
-    setNotice(reason);
+    setNotice(reason, fix);
   };
   let said: string | undefined;
   try {
@@ -120,7 +120,7 @@ export async function submitDraft(deps: SubmitDeps): Promise<void> {
               invoked?.text ?? text,
             )
           : await actions.run(command.id, slash?.argument === "" ? undefined : slash?.argument);
-    if (!result.ok) return refuse(result.reason);
+    if (!result.ok) return refuse(result.reason, result.fix);
     said = result.message;
     if (invoked?.ok === true) {
       sources.skillsUsed?.(deps.appStore.get().runtime?.profile ?? "Default", invoked.used);

@@ -55,6 +55,8 @@ interface AskUi {
   readonly text: string;
   readonly sending: boolean;
   readonly failure: string | undefined;
+  /** The person started on a timed question, so the runtime stopped its countdown. */
+  readonly held: boolean;
 }
 
 const BLANK: AskUi = {
@@ -64,6 +66,7 @@ const BLANK: AskUi = {
   text: "",
   sending: false,
   failure: undefined,
+  held: false,
 };
 
 /** The options the model recommends start ticked, and the first of them is highlighted. */
@@ -109,7 +112,7 @@ export function createAsks(deps: {
   const sync = (): void => {
     const ask = current();
     if (ask?.id === ui.get().askId) return;
-    ui.set(ask === undefined ? BLANK : initialUi(ask));
+    ui.set(ask === undefined ? BLANK : { ...initialUi(ask), held: stopped.has(ask.id) });
     // A change this client's registry refuses is declined for the person, with the reason, so the agent is not left waiting.
     // A client with no way to apply changes stays silent: another window may show the card and answer it.
     if (ask?.change !== undefined && changes !== undefined) {
@@ -121,10 +124,27 @@ export function createAsks(deps: {
   const stop = client.subscribe(sync);
   sync();
 
+  // Questions this window stopped; kept because the card starts over when another session is shown.
+  const stopped = new Set<string>();
+  const stopCountdown = async (askId: string, sent: Promise<ControlResult>): Promise<void> => {
+    if (!(await sent).ok) return void stopped.delete(askId);
+    ui.set((state) => (state.askId === askId ? { ...state, held: true } : state));
+  };
+
+  // The first touch of a timed question stops its countdown, so it never answers over the person.
+  const hold = (): void => {
+    const ask = current();
+    if (ask === undefined || ask.deadline === null || ask.timeoutAnswersNothing === true) return;
+    if (stopped.has(ask.id) || control.holdAsk === undefined) return;
+    stopped.add(ask.id);
+    void stopCountdown(ask.id, control.holdAsk(ask.id));
+  };
+
   const pick = (index: number): void => {
     const ask = current();
     if (ask === undefined || ask.mode === "text" || index < 0 || index >= ask.options.length)
       return;
+    hold();
     ui.set((state) => {
       const ticked = state.chosen.includes(index);
       const chosen =
@@ -164,12 +184,16 @@ export function createAsks(deps: {
     move(delta) {
       const ask = current();
       if (ask === undefined || ask.options.length === 0) return;
+      hold();
       const count = ask.options.length;
       const next = (((ui.get().cursor + delta) % count) + count) % count;
       if (ask.mode === "single") pick(next);
       else ui.set((state) => ({ ...state, cursor: next }));
     },
-    setText: (text) => ui.set((state) => ({ ...state, text, failure: undefined })),
+    setText(text) {
+      hold();
+      ui.set((state) => ({ ...state, text, failure: undefined }));
+    },
     submit() {
       const ask = current();
       if (ask === undefined)
@@ -189,7 +213,7 @@ export function createAsks(deps: {
       if (ask === undefined) return { ok: false, reason: "no question is waiting" };
       if (ask.change !== undefined && label !== SETTING_CHANGE_CHOICES.decline) {
         // An ask whose time ran out is already answered for the agent: applying now would change what it was told did not change.
-        if (ask.deadline !== null && Date.now() >= ask.deadline) {
+        if (!ui.get().held && ask.deadline !== null && Date.now() >= ask.deadline) {
           const reason = config.get().ask.settingExpired;
           ui.set((state) => ({ ...state, failure: reason }));
           return { ok: false, reason };

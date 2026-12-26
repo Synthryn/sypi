@@ -100,6 +100,8 @@ export interface ChildWorkSnapshot {
   readonly result: null | { readonly revision: string; readonly text: string };
   readonly handoffs?: readonly ChildHandoffReceipt[];
   readonly served?: ChildServedModel;
+  /** The first line of the task it was started with. */
+  readonly task?: string;
 }
 /** What a child's provider calls reported so far, summed; whole numbers only. Input includes cached input. */
 export interface ChildUsage {
@@ -123,7 +125,7 @@ export interface ChildProgress {
 }
 export interface ChildWorkStatus extends Pick<
   ChildWorkSnapshot,
-  "child" | "parent" | "lifecycle" | "outcome" | "retirement" | "served"
+  "child" | "parent" | "lifecycle" | "outcome" | "retirement" | "served" | "task"
 > {
   readonly roleLabel: string;
   /** The role's own model reference, so a client can name the model before anything served. */
@@ -448,6 +450,13 @@ function isChildWorkRef(candidate: unknown): candidate is ChildWorkRef {
   );
 }
 
+/** What a task is shown as: its first line, cut to a row's length. */
+export const taskLine = (task: string): string =>
+  (task.trim().split("\n", 1)[0] ?? "").trim().slice(0, TASK_LINE);
+const TASK_LINE = 200;
+const isTaskLine = (value: unknown): boolean =>
+  typeof value === "string" && value.length <= TASK_LINE;
+
 export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
   return (
     isRecord(value) &&
@@ -466,6 +475,7 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
         "isolated",
         "model",
         "served",
+        "task",
         "resultText",
         "intent",
         "usage",
@@ -485,6 +495,7 @@ export function isChildWorkStatus(value: unknown): value is ChildWorkStatus {
     (value["resultText"] === undefined ||
       (typeof value["resultText"] === "string" && value["resultText"].length <= 65536)) &&
     (value["served"] === undefined || isServedModel(value["served"])) &&
+    (value["task"] === undefined || isTaskLine(value["task"])) &&
     isChildWorkRef(value["child"]) &&
     isChildWorkRef(value["parent"]) &&
     typeof value["roleLabel"] === "string" &&
@@ -544,8 +555,9 @@ export function isChildWorkSnapshot(value: unknown): value is ChildWorkSnapshot 
     keys(
       value,
       ["child", "parent", "role", "version", "lifecycle", "outcome", "retirement", "result"],
-      ["handoffs", "served"],
+      ["handoffs", "served", "task"],
     ) &&
+    (value["task"] === undefined || isTaskLine(value["task"])) &&
     isChildWorkRef(value["child"]) &&
     isChildWorkRef(value["parent"]) &&
     isChildRoleBinding(value["role"]) &&

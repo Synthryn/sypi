@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type {
-  ChildWorkEffect,
-  ChildWorkRef,
-  ChildWorkSnapshot,
+import {
+  taskLine,
+  type ChildWorkEffect,
+  type ChildWorkRef,
+  type ChildWorkSnapshot,
 } from "../../../protocol/src/child-work-contract.ts";
 import { ALL_TIERS } from "../../../protocol/src/model-controls.ts";
 import { EffectRefusal } from "../plugins/effects.ts";
@@ -135,6 +136,7 @@ export async function startChild(
     outcome: null,
     retirement: "active",
     result: null,
+    task: taskLine(effect.task),
   };
   assertCurrent();
   let tree: ChildWorktree | undefined;

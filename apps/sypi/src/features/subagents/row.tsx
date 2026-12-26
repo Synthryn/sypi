@@ -23,6 +23,7 @@ export function AgentRow({
   const settings = config.subagents;
   const elapsed = elapsedOf(agent, now);
   const notes = [
+    agent.task ?? "",
     isActive(agent) ? "" : (settings.outcomes[agent.state as keyof typeof settings.outcomes] ?? ""),
     briefUsage(agent.usage, config.stats) ?? "",
     settings.showModel && agent.model !== "" ? agent.model : "",

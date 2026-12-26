@@ -218,6 +218,11 @@ export class PluginEffectLedger {
       throw new EffectRefusal("stale-instance");
     return record;
   }
+  /** Whether an execute request only waits for a child to finish. */
+  awaitsChild(params: Execute["params"]): boolean {
+    const action = this.occurrences.get(params.occurrenceId)?.actions.get(params.actionId);
+    return action?.effect.kind === "child.await";
+  }
   readConfiguration(
     params: PluginHostMethodMap["host.configuration.read"]["params"],
   ): PluginHostMethodMap["host.configuration.read"]["result"] {

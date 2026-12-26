@@ -65,8 +65,8 @@ name (see [composer](composer.md#command-arguments)). `composer.slashPrefix` cha
 | `/find`                    | `find.open`            | Find in the conversation: highlights every match, Enter steps, Esc closes (`find.*` settings, Ctrl+F)                                              |
 | `/continue-queue`          | `queue.continue`       | Resume the paused queue of this session                                                                                                            |
 | `/quit-settings`           | `quit.settings`        | What quitting does with work still running                                                                                                         |
-| `/resume-subscription`     | `subscription.resume`  | Resume a paused subscription now                                                                                                                   |
-| `/cancel-subscription`     | `subscription.cancel`  | Cancel the requests waiting on a paused subscription                                                                                               |
+| `/resume-waiting`          | `subscription.resume`  | Resume a paused subscription now                                                                                                                   |
+| `/stop-waiting`            | `subscription.cancel`  | Cancel the requests waiting on a paused subscription                                                                                               |
 | `/onboarding`              | `onboarding.run`       | Run the first-run flow again                                                                                                                       |
 | `/goal ...`                | `goal.run`             | Set, resume, stop or show the session goal (needs the goal package)                                                                                |
 

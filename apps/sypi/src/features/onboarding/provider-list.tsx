@@ -1,9 +1,11 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement, type RefObject } from "react";
+import type { DirectHandle } from "@synthryn/sytui";
 import type { ModelsSource, ProviderEntry } from "../../runtime/models.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { SearchField } from "../../ui/index.ts";
 import { gap } from "../../ui/space.ts";
 import { methodLabel } from "../models/login-sources.ts";
+import { signInId } from "../models/model.ts";
 import type { OnboardingPage } from "./page.ts";
 import { Accordion } from "./accordion.tsx";
 import { FitScroll } from "./fit-scroll.tsx";
@@ -22,6 +24,7 @@ export function ProviderList({
   phone,
   primary,
   button,
+  searchRef,
 }: {
   readonly page: OnboardingPage;
   readonly action: string;
@@ -29,6 +32,7 @@ export function ProviderList({
   readonly primary: boolean;
   /** Draw the Sign in button under the rows. */
   readonly button: boolean;
+  readonly searchRef: RefObject<DirectHandle | null>;
 }): ReactElement {
   const { config } = useEnvironment();
   const text = config.onboarding.text;
@@ -49,7 +53,8 @@ export function ProviderList({
           `${entry.label} ${entry.id}`.toLowerCase().includes(query.trim().toLowerCase()),
         )
         .map((entry) => {
-          const key = `${entry.id}-${entry.method ?? ""}`;
+          // Unique per way of signing in: rows sharing a key outlive the filter that drops them.
+          const key = signInId(entry);
           return (
             <Accordion
               key={key}
@@ -77,6 +82,16 @@ export function ProviderList({
         placeholder="Search providers"
         value={query}
         onChange={setQuery}
+        fieldRef={searchRef}
+        onSubmit={() => void page.next()}
+        onKeyDown={(event) => {
+          // With nothing typed there is no caret to move: the arrows walk the steps, as elsewhere.
+          if (query !== "" || event.modifiers.length > 0) return;
+          if (event.key === "ArrowRight") void page.next();
+          else if (event.key === "ArrowLeft") page.back();
+          else return;
+          event.preventDefault();
+        }}
       />
       {button ? list : <FitScroll>{list}</FitScroll>}
       {button && (

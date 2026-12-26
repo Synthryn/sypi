@@ -88,6 +88,7 @@ it("rule files reach the preview and the next request, follow the setting, and a
     ).toEqual(first["sources"]);
     expect(first["sources"]).toEqual([
       { kind: "profile-instructions", id: profileId },
+      { kind: "rule-file-skipped", id: "CLAUDE.md (present, not turned on)" },
       { kind: "rule-file", id: "AGENTS.md" },
     ]);
 

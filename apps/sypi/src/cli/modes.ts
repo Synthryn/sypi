@@ -136,6 +136,17 @@ export const MODES = {
     globals: STATE_FLAGS,
     load: () => import("./pack.ts").then((module) => ({ run: module.runUnpack })),
   },
+  "import-history": {
+    usage: [
+      "sypi --import-history [--profile <id>] <claude-code|codex|opencode|omp|dsh> <session-file>",
+      `Also: ${WHERE}, --state-directory <dir>`,
+    ],
+    flags: [
+      { flag: "--profile", value: "id", summary: "The profile that may read the imported copy." },
+    ],
+    globals: STATE_FLAGS,
+    load: () => import("./import-history.ts"),
+  },
   models: {
     usage: ["sypi --models [search]", `Also: ${WHERE}, --state-directory <dir>`],
     globals: STATE_FLAGS,

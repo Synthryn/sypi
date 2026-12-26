@@ -45,12 +45,14 @@ export function sandbox(files: Record<string, string> = {}) {
       checkpoints.settle("session", config, id);
       checkpoints.record("session", { id: run, label, prompt: label }, path, id, config);
       put(path, text);
+      checkpoints.finished("session", id, config);
     },
     agentDeletes(run: string, path: string, config = settings()) {
       const id = `batch-${++batch}`;
       checkpoints.settle("session", config, id);
       checkpoints.record("session", { id: run, label: "" }, path, id, config);
       rmSync(join(workspace, path));
+      checkpoints.finished("session", id, config);
     },
     settle: (config = settings()) => checkpoints.settle("session", config),
   };

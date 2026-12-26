@@ -86,7 +86,7 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[], labe
     throw new TypeError(`${label} contains an unsupported field`);
 }
 
-function projectIdentity(value: string): string {
+export function projectIdentity(value: string): string {
   if (!isAbsolute(value) || value.includes("\0") || resolve(value) !== value)
     throw new TypeError("Skill project identity must be a canonical absolute path");
   return value;

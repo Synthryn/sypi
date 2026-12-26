@@ -9,9 +9,9 @@ import { postNotice } from "../../state/notice.ts";
 import { selectDraft } from "../../state/selectors.ts";
 import { CHANGES_REVIEW_OPEN } from "../changes-review/index.tsx";
 import { sameChanges, selectChanges, type FileChange } from "../changes/model.ts";
-import { foldersAbove, repoStatus } from "./git.ts";
+import { foldersAbove, repoStatus, type Repo } from "./git.ts";
 import { addedRows, insideRoots } from "./roots.ts";
-import { searchRows, treeRows, type Row } from "./tree.ts";
+import { listFiles, searchRows, treeRows, type Listing, type Row } from "./tree.ts";
 import { fill } from "../../text/template.ts";
 
 export const EXPLORER_OPEN = "explorer.open";
@@ -33,6 +33,10 @@ export interface ExplorerState {
   readonly marks: ReadonlyMap<string, string>;
   readonly dirty: ReadonlySet<string>;
   readonly inRepo: boolean;
+  /** A repository whose `git status` gave no answer: no markers. */
+  readonly noStatus: boolean;
+  /** The typed filter has no rows yet: those shown answer an earlier one. */
+  readonly pending: boolean;
   /** Files the agent edited, workspace-relative, with the path as the agent wrote it. */
   readonly agent: ReadonlyMap<string, string>;
   readonly agentDirs: ReadonlySet<string>;
@@ -50,6 +54,8 @@ const EMPTY: ExplorerState = {
   marks: new Map(),
   dirty: new Set(),
   inRepo: false,
+  noStatus: false,
+  pending: false,
   agent: new Map(),
   agentDirs: new Set(),
 };
@@ -98,6 +104,8 @@ export interface Explorer {
   /** A view is on screen: it keeps the tree fresh until the returned function runs. */
   watch(): () => void;
   setFilter(filter: string): void;
+  /** Puts the cursor on the row at `index`. */
+  move(index: number): void;
   /** Opens or closes a folder, or selects a file. */
   activate(index: number): void;
   /** Handles a navigation key (arrows, Enter, Home, End); false when the key is not one. */
@@ -135,6 +143,10 @@ export function createExplorer(deps: {
   let roots = NO_ROOTS;
   let lastChanges: readonly FileChange[] = [];
   let lastRuns: unknown;
+  // What one filter box session searches: typing more letters asks neither git nor the disk again.
+  let kept: { folder: string; repo: Repo | undefined; listing: Listing } | undefined;
+  let generation = 0;
+  let shownFilter = "";
 
   const here = (): string => app.get().runtime?.workspace ?? process.cwd();
   const words = () => config.get().explorer;
@@ -149,25 +161,33 @@ export function createExplorer(deps: {
     }
     workspace = folder;
     const filter = state.get().filter;
+    const read = generation;
+    const reuse = filter !== "" && kept?.folder === folder ? kept : undefined;
     const git = config.get().git.enabled && (ui.markers || ui.respectGitignore);
-    const repo = git ? await repoStatus(folder) : undefined;
+    const repo = reuse ? reuse.repo : git ? await repoStatus(folder) : undefined;
     const inRepo = repo !== undefined;
-    const main =
-      filter === ""
-        ? await treeRows(folder, open, ui, inRepo)
-        : await searchRows(folder, filter, ui, inRepo);
+    let main;
+    if (filter === "") main = await treeRows(folder, open, ui, inRepo);
+    else {
+      const listing = reuse?.listing ?? (await listFiles(folder, ui, inRepo));
+      if (read === generation) kept = { folder, repo, listing };
+      main = await searchRows(folder, filter, ui, inRepo, listing);
+    }
     // The session's added directories follow the workspace's tree; a filter searches the workspace only.
     roots = app.get().directories ?? NO_ROOTS;
     const extra = filter === "" && roots.length > 0 ? await addedRows(roots, open, ui) : undefined;
     const tree = extra
       ? { rows: [...main.rows, ...extra.rows], capped: main.capped || extra.capped }
       : main;
+    // Typed on since: the next pass answers, so old rows are never shown for new words.
+    if (state.get().filter !== filter) return;
     const changes = selectChanges(client.get());
     lastChanges = changes;
     const agent = agentFiles(changes, folder);
     const before = state.get();
     // The cursor stays on the same row when it is still listed.
-    const was = before.rows[before.cursor]?.id;
+    const was = shownFilter === filter ? before.rows[before.cursor]?.id : undefined;
+    shownFilter = filter;
     const found = was === undefined ? -1 : tree.rows.findIndex((row) => row.id === was);
     state.set({
       ...before,
@@ -178,12 +198,21 @@ export function createExplorer(deps: {
       marks: repo?.marks ?? EMPTY.marks,
       dirty: repo?.dirty ?? EMPTY.dirty,
       inRepo,
+      noStatus: repo?.unknown === true,
+      pending: false,
       agent,
       agentDirs: foldersAbove(agent.keys()),
     });
   }
 
+  /** Reads everything again, the kept file list included. */
   function refresh(): void {
+    generation += 1;
+    kept = undefined;
+    update();
+  }
+
+  function update(): void {
     if (running) {
       again = true;
       return;
@@ -299,9 +328,11 @@ export function createExplorer(deps: {
       return () => void (watching -= 1);
     },
     setFilter(filter) {
-      state.set({ ...state.get(), filter, cursor: 0 });
-      refresh();
+      state.set({ ...state.get(), filter, cursor: 0, pending: filter !== "" });
+      if (filter === "") refresh();
+      else update();
     },
+    move,
     activate,
     key,
     collapseAll() {

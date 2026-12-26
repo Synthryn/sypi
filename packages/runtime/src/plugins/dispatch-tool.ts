@@ -23,6 +23,8 @@ export async function invokeTool(
   signal?: AbortSignal,
   /** The model's id for this call; nested tool calls run under it. */
   parentCallId?: string,
+  /** Runs once the call is past approval and on its way to the plugin. */
+  onDispatched?: () => void,
 ): Promise<PluginInvocationResult> {
   const owner = structuredClone(ownerInput);
   const record = d.toolRecord(owner, runId, reference);
@@ -143,6 +145,7 @@ export async function invokeTool(
     });
     d.loopSettlements.set(operationId, { done, settle: finish, cancel: abort });
     dispatched = true;
+    onDispatched?.();
     const result = await binding.host.invoke(invocationId, scope, descriptor.handler, args, callMs);
     settled = true;
     current();

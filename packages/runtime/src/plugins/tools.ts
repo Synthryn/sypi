@@ -30,6 +30,7 @@ export interface SelectedPluginTool {
     arguments_: ControlObject,
     signal?: AbortSignal,
     callId?: string,
+    onDispatched?: () => void,
   ): Promise<PluginInvocationResult>;
   /** Keeps the call and its result as the effect's original so the saved transcript can show the card. */
   retain(effect: JournalEffect, operation: ControlObject, value: ControlValue): Promise<void>;
@@ -122,6 +123,7 @@ export function selectPluginTools(input: {
           arguments_: ControlObject,
           signal?: AbortSignal,
           callId?: string,
+          onDispatched?: () => void,
         ): Promise<PluginInvocationResult> => {
           try {
             return await input.dispatcher.invokeTool(
@@ -134,6 +136,7 @@ export function selectPluginTools(input: {
               input.scope.runId,
               signal,
               callId,
+              onDispatched,
             );
           } catch (error) {
             if (error instanceof EffectRefusal) {

@@ -25,7 +25,6 @@ Optional fallback chains: `pluginConfiguration.local.hostChildWork.fallbacks` ma
 
 ## Package settings
 
-- **Nesting depth** (`maxDepth`, default 2, 1 to 4): how many levels of delegation one request may reach; a spawn past it is refused.
 - **Disabled roles** (`disabledRoles`): comma-separated role ids that are refused even when the profile binds them.
 - **Child's unfinished jobs** (`pendingJobs`, default `handoff`): when a child finishes while its own background jobs still run, report them (`handoff`), wait for them (`wait`) or stop them (`cancel`).
 - **Auto-parallel items** (`autoParallel`, default off): lets `delegate` take `role` plus `items` (`{task, files?, after?}`). Items that share a file, or list an earlier item in `after`, stay with one helper and run in order there; every other group is its own parallel helper through the same pool, bounded by the host's active limit. More groups than the host's active plus queued limit is refused before anything starts; one helper failing does not stop the others, and results come back per group. Shared facts go in `context` (gathered once by the parent) and the parent does the integration and summary. With the setting off, `items` is refused.
