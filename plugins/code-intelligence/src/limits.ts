@@ -78,7 +78,7 @@ export const DEFAULT_LIMITS: Limits = {
   languages: [...STRUCTURAL_DEFAULT],
   serverPresets: [],
   serverPrompt: true,
-  localBinaries: true,
+  localBinaries: false,
   projectServers: true,
   diagnosticsPushWaitMs: 2000,
   syntaxRepair: false,
