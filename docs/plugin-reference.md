@@ -246,8 +246,8 @@ What differs in a thread:
 - **Views** have at most 128 nodes and at most 32 children a group. The 16-deep frame limit counts the
   envelope too: at most five groups fit around text or a button, four around a table, choice or badges.
 - **Effects.** At most 128 admitted effects (256 KiB in all) are held at once, and they are freed
-  when the call that admitted them ends. A panel update that replaces an earlier one still counts,
-  so one long call cannot redraw more than 128 times.
+  when the call that admitted them ends. A finished panel update that a newer
+  one replaced stops counting after a minute, so a long call can redraw its panel once a second.
 
 ## Test-only language peers
 

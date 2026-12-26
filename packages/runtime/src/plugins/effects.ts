@@ -166,8 +166,12 @@ interface Action {
   state: "admitted" | "waiting" | "dispatched" | "terminal";
   claim?: { epoch: number; current(): boolean; revalidate?(): Promise<boolean> };
   running?: boolean;
+  settledAt?: number;
   result?: Execute["result"];
 }
+
+/** A replaced panel update counts this long, so a flood still reaches the limit. */
+const REPLACED_UPDATE_MS = 60_000;
 
 type EffectSettlementSink = (owner: EffectOccurrenceInput, outcome: Execute["result"]) => void;
 
@@ -562,7 +566,27 @@ export class PluginEffectLedger {
     clearTimeout(timer);
     action.state = "terminal";
     if (!action.result) this.recordSettlement(record, action, settled);
+    action.settledAt = this.now();
+    this.forgetReplaced(record, action);
     return settled;
+  }
+  /** Old panel updates stop counting once a newer one settles; a forgotten id cannot run again. */
+  private forgetReplaced(record: Occurrence, latest: Action): void {
+    if (latest.effect.kind !== "presentation.publish" || latest.running || record.closed) return;
+    for (const [id, action] of record.actions) {
+      if (
+        action === latest ||
+        action.running ||
+        action.settledAt === undefined ||
+        this.now() - action.settledAt < REPLACED_UPDATE_MS ||
+        action.effect.kind !== "presentation.publish" ||
+        action.effect.registrationId !== latest.effect.registrationId
+      )
+        continue;
+      this.actionCount--;
+      this.actionBytes -= action.bytes;
+      record.actions.delete(id);
+    }
   }
   cancel(params: Cancel["params"]): Cancel["result"] {
     const { record, action } = this.action(params);

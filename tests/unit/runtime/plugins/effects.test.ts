@@ -851,6 +851,88 @@ it("terminal tombstones exhaust admission rather than evicting executable identi
   expect(s.port.submitted).toEqual([desktop]);
 });
 
+const panelUpdate: PluginHostEffectSpec = {
+  kind: "presentation.publish",
+  registrationId: "registered",
+  expectedRevision: "view-v1",
+  delivery: {
+    kind: "panel",
+    view: {
+      target: {
+        identity: { runtimeId: "runtime", historyId: "history", sessionId: "session" },
+        operationId: "operation",
+      },
+      execution: { profileId: "original", runId: "run", generation: "g1", configRevision: "c1" },
+      scope: {
+        pluginId: "example",
+        pluginGeneration: "g1",
+        viewId: "view",
+        viewRevision: "view-v1",
+      },
+      requiredInteractions: ["text"],
+      fallback: { kind: "text", text: "Status" },
+      root: { kind: "text", nodeId: "status", text: "Status" },
+    },
+  },
+};
+
+it("a panel can redraw once a second for five minutes, but a flood still reaches the limit", async () => {
+  let now = 0;
+  let delivered = 0;
+  const ledger = new PluginEffectLedger(
+    { current: () => ({ epoch: 0, allowed: true }) },
+    {
+      "presentation.publish": {
+        capMs: 1000,
+        async prepare() {
+          return {
+            async dispatch() {
+              delivered++;
+              return { deliveryId: "host-delivery", status: "accepted" };
+            },
+            release() {},
+          };
+        },
+      },
+    },
+    () => now,
+    {
+      protocol: { major: 1, minor: 1 },
+      features: ["contribution.registry.v1", "contribution.portable.v1"],
+      interactions: [],
+      limits: { frameBytes: 65536, nesting: 16, collectionEntries: 128, queueEvents: 32 },
+    },
+  );
+  const issue = () =>
+    ledger.issue({
+      ...input,
+      deadline: 1_000_000,
+      requestedCapabilities: ["presentation.publish"],
+      permissionCeiling: ["presentation.publish"],
+    });
+  const admit = (occurrenceId: string) =>
+    ledger.admit({
+      instanceId: "instance",
+      occurrenceId,
+      effect: panelUpdate,
+      remainingMs: 1000,
+    });
+  const steady = issue();
+  const first = admit(steady);
+  await ledger.execute(first);
+  for (let second = 1; second < 300; second++) {
+    now = second * 1000;
+    expect(await ledger.execute(admit(steady))).toMatchObject({ status: "completed" });
+  }
+  await expect(ledger.execute(first)).rejects.toThrow("stale-scope");
+  expect(delivered).toBe(300);
+  ledger.close(steady);
+  const flood = issue();
+  for (let index = 0; index < 128; index++) await ledger.execute(admit(flood));
+  expect(() => admit(flood)).toThrow("limit-exceeded");
+  expect(delivered).toBe(428);
+});
+
 it("generic presentation and network ports retain exact destinations and refuse credential overrides", async () => {
   const published: PluginHostEffectSpec[] = [];
   const posted: PluginHostEffectSpec[] = [];
