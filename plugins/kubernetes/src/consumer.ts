@@ -44,6 +44,9 @@ const TOOLS: Record<string, (call: Call, input: unknown) => Promise<Card>> = {
 };
 /** Longest a production question waits for its answer. */
 const DIALOG_MS = 120_000;
+/** The most of a diff an approval card shows; the host drops a longer preview whole. */
+const SHOWN_DIFF = 3000;
+
 export const USAGE =
   "Use /k8s, /k8s <pods|deployments|services|events|nodes|namespaces> or /k8s diff <manifest path>";
 
@@ -177,7 +180,22 @@ export class Consumer {
       const call = { ...this.call(config, signal), diffed: new Set<string>() };
       const { card } = await diffOf(call, asked);
       const same = card.meta.some((fact) => fact.key === "digest" && fact.value === digest);
-      return `${same ? "" : "The manifest or target differs from the digest named; the apply will refuse.\n"}${card.summary}\n${card.text.slice(0, 3000)}`;
+      const target = card.meta
+        .filter((fact) => fact.key !== "digest")
+        .map((fact) => `${fact.key} ${fact.value}`)
+        .join(", ");
+      return [
+        ...(same
+          ? []
+          : ["The manifest or target differs from the digest named; the apply will refuse."]),
+        `${card.summary} (${target})`,
+        ...(card.text.length > SHOWN_DIFF
+          ? [
+              `Only the start of the diff is shown: ${SHOWN_DIFF} of ${card.text.length} characters.`,
+            ]
+          : []),
+        card.text.slice(0, SHOWN_DIFF),
+      ].join("\n");
     }
     const run = TOOLS[tool];
     if (!run) throw new Error("Unknown handler");

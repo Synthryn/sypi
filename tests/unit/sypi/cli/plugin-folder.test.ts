@@ -1,12 +1,13 @@
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { run } from "../../../../apps/sypi/src/cli/plugin.ts";
 import { installForRun } from "../../../../apps/sypi/src/cli/plugin-run.ts";
 import { archiveOf } from "../../../../apps/sypi/src/runtime/extensions-artifact.ts";
 import {
   inMemoryExtensions,
   type ExtensionDetails,
+  type ExtensionsSource,
 } from "../../../../apps/sypi/src/runtime/extensions.ts";
 import { parseArguments } from "../../../../apps/sypi/src/runtime/launch-args.ts";
 import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
@@ -50,6 +51,13 @@ it("refuses a folder that could not run here", async () => {
       return h.stderr.join("");
     };
     expect(await refusal(shipped, [])).toContain("entry file: dist/main.js");
+    const node = (args: string[]) => ({
+      ...shipped,
+      entry: { kind: "process", command: "node", args },
+    });
+    expect(await refusal(node(["dist"]))).toContain("entry file: dist");
+    expect(await refusal(node([]))).toContain("entry.args");
+    expect(await refusal(node(["--inspect", "dist/main.js"]))).toContain("entry.args");
     expect(await refusal({ ...shipped, platforms: ["plan9-mips"] })).toContain("platform");
     expect(await refusal({ ...shipped, hostProtocol: "9.x" })).toContain("host-compatibility");
     expect(
@@ -180,6 +188,65 @@ it("removes the folder's own package, not the person's plugin with the same id",
     await installForRun(["/demo"], connect, io("y"))
   )();
   expect(removals).toEqual([["demo", { origin: "local:folder" }]]);
+});
+
+it("refuses a folder whose id another plugin has, whatever origin that one has", async () => {
+  const base = inMemoryExtensions({ "/demo": details, "/other": details });
+  const first = await base.review({ kind: "path", path: "/other" });
+  if (!first.ok) throw new Error(first.reason);
+  await base.install(first.review.token);
+  const source: ExtensionsSource = {
+    ...base,
+    // The runtime reports an installed version only for the same origin.
+    review: async (target) => {
+      const reviewed = await base.review(target);
+      if (!reviewed.ok) return reviewed;
+      return { ...reviewed, review: { ...reviewed.review, installedVersion: undefined } };
+    },
+  };
+  const connect = () => Promise.resolve({ extensions: source, close: () => Promise.resolve() });
+  await expect(installForRun(["/demo"], connect, io("y"))).rejects.toThrow("already installed");
+  const listing = await base.list();
+  expect(listing.ok && listing.installed.map((item) => item.id)).toEqual(["demo"]);
+});
+
+it("removes a plugin whose install failed after it was stored", async () => {
+  const base = inMemoryExtensions({ "/demo": details });
+  const source: ExtensionsSource = {
+    ...base,
+    install: async (token) => {
+      await base.install(token);
+      return { ok: false, reason: "refresh failed" };
+    },
+  };
+  const connect = () => Promise.resolve({ extensions: source, close: () => Promise.resolve() });
+  await expect(installForRun(["/demo"], connect, io("y"))).rejects.toThrow("refresh failed");
+  const listing = await base.list();
+  expect(listing.ok && listing.installed).toEqual([]);
+});
+
+it("a runtime that stopped answering does not hold the end of the run", async () => {
+  const source = inMemoryExtensions({ "/demo": details });
+  let frozen = false;
+  const connect = () =>
+    frozen
+      ? new Promise<never>(() => {})
+      : Promise.resolve({ extensions: source, close: () => Promise.resolve() });
+  const errors: string[] = [];
+  const drop = await installForRun(["/demo"], connect, {
+    ...io("y"),
+    err: (text: string) => void errors.push(text),
+  });
+  frozen = true;
+  vi.useFakeTimers();
+  try {
+    const ended = drop();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await ended;
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(errors.join("")).toContain("demo may still be installed");
 });
 
 it("takes a --plugin-dir SDK folder as a plugin, not as a bundle", async () => {

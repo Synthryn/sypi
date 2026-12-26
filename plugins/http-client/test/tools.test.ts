@@ -372,6 +372,21 @@ it("the run approval card names the address and environment really used, never a
   expect(await t.call("http.run.preview", { name: "thing", vars: ["part=users"] })).toBe(
     "Sends DELETE https://api.test/users?k={{secret.key}} (saved request thing in default, environment dev).",
   );
+  await t.call("http.saved.save", {
+    name: "to-secret",
+    method: "POST",
+    url: "{{secret.host}}/x",
+    headers: ["x-kind: a"],
+    body: "hello",
+  });
+  expect(
+    await t.call("http.run.preview", {
+      name: "to-secret",
+      vars: ["secret.host=https://safe.test"],
+    }),
+  ).toBe(
+    "Sends POST {{secret.host}}/x with headers x-kind and a body of 5 characters (saved request to-secret in default, environment dev).",
+  );
   expect(await t.call("http.run.preview", { name: "gone" })).toBeNull();
   expect(t.admitted).toEqual([]);
 });

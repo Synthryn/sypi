@@ -278,6 +278,8 @@ describe("the apply approval card", () => {
     const shown = await h.preview("k8s.apply", { path, digest });
     expect(shown).toContain("+  replicas: 3");
     expect(shown).not.toContain("the apply will refuse");
+    expect(shown).not.toContain("Only the start");
+    expect(shown?.split("\n")[0]).toMatch(/context \S+/u);
     expect(await h.preview("k8s.apply", { path, digest: "0".repeat(32) })).toContain(
       "the apply will refuse",
     );

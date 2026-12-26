@@ -146,7 +146,13 @@ export function packFolder(folder: string): {
         : entry.command === "node"
           ? entry.args[0]
           : entry.command;
-    if (program !== undefined && !existsSync(join(content, program))) {
+    if (entry.kind === "process" && (program === undefined || program.startsWith("-"))) {
+      throw new Error('the first of "entry.args" must be the plugin\'s entry file');
+    }
+    if (
+      program !== undefined &&
+      !statSync(join(content, program), { throwIfNoEntry: false })?.isFile()
+    ) {
       throw new Error(`package.json "files" does not ship the plugin's entry file: ${program}`);
     }
     writeFileSync(

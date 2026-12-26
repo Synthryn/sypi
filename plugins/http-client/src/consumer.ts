@@ -59,9 +59,19 @@ export class Consumer {
         const saved = this.store.collection(collection).requests[name];
         if (saved === undefined) return null;
         const { env, values } = this.store.variables(collection, text(args, "env") || undefined);
-        // A secret has no value here, so its reference is shown as written.
-        const url = expand(saved.url, { ...values, ...overrides(args) }, new Set());
-        return `Sends ${saved.method} ${url} (saved request ${name} in ${collection}, ${env === "" ? "no environment" : `environment ${env}`}).`;
+        // The send takes a secret from its store only, so its reference is shown as written.
+        const known = Object.fromEntries(
+          Object.entries({ ...values, ...overrides(args) }).filter(
+            ([key]) => !key.startsWith("secret."),
+          ),
+        );
+        const headers = Object.keys(saved.headers);
+        const parts = [
+          ...(headers.length === 0 ? [] : [`headers ${headers.join(", ")}`]),
+          ...(saved.body === "" ? [] : [`a body of ${saved.body.length} characters`]),
+        ];
+        const extra = parts.length === 0 ? "" : ` with ${parts.join(" and ")}`;
+        return `Sends ${saved.method} ${expand(saved.url, known, new Set())}${extra} (saved request ${name} in ${collection}, ${env === "" ? "no environment" : `environment ${env}`}).`;
       }
       case "http.request":
       case "http.get":
