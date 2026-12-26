@@ -1,5 +1,9 @@
 import { watch, type FSWatcher } from "node:fs";
 import { join } from "node:path";
+import {
+  RULE_FILE_SOURCES,
+  SOURCE_OFF,
+} from "../../../../../packages/runtime/src/context/rule-files.ts";
 import type { InstructionPreview, InstructionPreviewControl } from "../../runtime/instructions.ts";
 import type { AppStore } from "../../state/app-state.ts";
 import { createStore, type Store } from "../../state/create-store.ts";
@@ -10,12 +14,34 @@ export interface InstructionsState {
   readonly preview: Extract<InstructionPreview, { status: "ready" }> | undefined;
   /** First displayed row of the composed text. */
   readonly scroll: number;
+  /** Why the last switch did not happen. */
+  readonly problem?: string | undefined;
+}
+
+/** The sources with a file in the preview that are turned off. */
+export function unreadSources(
+  preview: Extract<InstructionPreview, { status: "ready" }> | undefined,
+): readonly string[] {
+  const suffix = ` (${SOURCE_OFF})`;
+  const names = (preview?.sources ?? []).flatMap(({ id }) => {
+    if (!id.endsWith(suffix)) return [];
+    const path = id.slice(0, -suffix.length);
+    return RULE_FILE_SOURCES.filter((name) => path === name || path.endsWith(`/${name}`));
+  });
+  return [...new Set(names)];
 }
 
 /** Top-level names rule files live under; their change re-reads an open preview. */
 const RULE_NAME =
-  /^(AGENTS|CLAUDE|GEMINI|copilot-instructions)\.md$|^\.(cursorrules|windsurfrules|clinerules|cursor|github)$/u;
-const RULE_FOLDERS = [".cursor/rules", ".github", ".clinerules"];
+  /^(AGENTS|CLAUDE|GEMINI|copilot-instructions)\.md$|^\.(cursorrules|windsurfrules|clinerules|cursor|github|claude|windsurf)$/u;
+const RULE_FOLDERS = [
+  ".claude/rules",
+  ".cursor/rules",
+  ".github",
+  ".github/instructions",
+  ".windsurf/rules",
+  ".clinerules",
+];
 const SETTLE_MS = 150;
 
 const CLOSED: InstructionsState = { open: false, read: "loading", preview: undefined, scroll: 0 };
@@ -30,6 +56,8 @@ export interface Instructions {
   /** Starts or stops following the rule files after `reload.auto` changed. */
   rewatch(): void;
   close(): void;
+  /** Turns on every source that has a file here but is off, in the profile in use. */
+  useUnread(): Promise<void>;
   scroll(delta: number, max: number): void;
 }
 
@@ -42,6 +70,8 @@ export function createInstructions(deps: {
   readonly app: AppStore;
   /** Whether a change on disk re-reads an open preview (`reload.auto`). */
   readonly auto: () => boolean;
+  /** Saves the sources as on in the profile in use; the reason it could not, else `undefined`. */
+  readonly enable: (sources: readonly string[]) => Promise<string | undefined>;
 }): Instructions {
   const state = createStore<InstructionsState>(CLOSED);
   let epoch = 0;
@@ -114,6 +144,13 @@ export function createInstructions(deps: {
             ? { ...s, read: "ready", preview: result }
             : { ...s, read: "unavailable" },
       );
+    },
+    async useUnread() {
+      const names = unreadSources(state.get().preview);
+      if (names.length === 0) return;
+      const problem = await deps.enable(names);
+      if (problem === undefined) await self.refresh(true);
+      state.set((s) => ({ ...s, problem }));
     },
     rewatch() {
       if (state.get().open) follow();

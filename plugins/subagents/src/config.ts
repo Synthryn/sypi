@@ -4,8 +4,6 @@ import { parseOverrides, type AccountPool, type RoleOverride } from "./overrides
 export interface Configuration {
   /** Roles that cannot be started, even when the profile binds them (a comma-separated setting). */
   readonly disabledRoles: readonly string[];
-  /** How many levels of delegation one request may reach; a child's own spawn counts one deeper. */
-  readonly maxDepth: number;
   /**
    * What happens to a finished child's own children that still run: `handoff` reports them,
    * `wait` waits for them first, `cancel` stops them.
@@ -31,7 +29,6 @@ export interface Configuration {
 
 const DEFAULTS: Configuration = {
   disabledRoles: [],
-  maxDepth: 2,
   pendingJobs: "handoff",
   autoParallel: false,
   completionProbe: true,
@@ -44,7 +41,8 @@ const DEFAULTS: Configuration = {
 };
 
 const fail = (why: string) => new Error(`Invalid subagents configuration: ${why}`);
-const KNOWN = new Set(Object.keys(DEFAULTS));
+// `maxDepth` is gone (children cannot delegate); saved profiles may still hold it.
+const KNOWN = new Set([...Object.keys(DEFAULTS), "maxDepth"]);
 
 export function configuration(value: unknown): Configuration {
   if (value === null || value === undefined) return DEFAULTS;
@@ -53,7 +51,6 @@ export function configuration(value: unknown): Configuration {
   for (const key of Object.keys(input)) if (!KNOWN.has(key)) throw fail(`unknown ${key}`);
   const {
     disabledRoles,
-    maxDepth,
     pendingJobs,
     autoParallel,
     completionProbe,
@@ -87,16 +84,6 @@ export function configuration(value: unknown): Configuration {
   if (disabledRoles !== undefined && typeof disabledRoles !== "string")
     throw fail("disabledRoles must be comma-separated role ids");
   if (
-    maxDepth !== undefined &&
-    !(
-      typeof maxDepth === "number" &&
-      Number.isSafeInteger(maxDepth) &&
-      maxDepth >= 1 &&
-      maxDepth <= 4
-    )
-  )
-    throw fail("maxDepth must be a whole number from 1 to 4");
-  if (
     pendingJobs !== undefined &&
     pendingJobs !== "handoff" &&
     pendingJobs !== "wait" &&
@@ -126,7 +113,6 @@ export function configuration(value: unknown): Configuration {
             .split(",")
             .map((role) => role.trim())
             .filter(Boolean),
-    maxDepth: maxDepth ?? DEFAULTS.maxDepth,
     pendingJobs: pendingJobs ?? DEFAULTS.pendingJobs,
     autoParallel: autoParallel ?? DEFAULTS.autoParallel,
     completionProbe: completionProbe ?? DEFAULTS.completionProbe,

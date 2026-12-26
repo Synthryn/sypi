@@ -10,6 +10,11 @@ const SESSION = "s1";
 
 class FakeControl implements RuntimeControl {
   readonly answers: [string, { selected: readonly string[]; text: string } | null][] = [];
+  readonly held: string[] = [];
+  holdAsk(askId: string): Promise<ControlResult> {
+    this.held.push(askId);
+    return Promise.resolve(this.result);
+  }
   result: ControlResult = { ok: true };
   send(): Promise<ControlResult> {
     return Promise.resolve({ ok: true });

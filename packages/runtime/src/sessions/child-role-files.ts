@@ -4,6 +4,7 @@ import { basename, join, sep } from "node:path";
 import type { ChildRoleBinding } from "../../../protocol/src/child-work-contract.ts";
 import { isDeniedPath } from "../tools/denied-paths.ts";
 import { isDeepStrictEqual } from "node:util";
+import { frontmatterList, frontmatterText, parseFrontmatter } from "../skills/frontmatter.ts";
 
 const MAX_FILES = 32;
 const MAX_BYTES = 16 * 1024;
@@ -22,29 +23,28 @@ interface RoleFile {
   readonly skills?: readonly string[];
 }
 
-/** `---` frontmatter of `key: value` lines, then the instructions; `undefined` when the file is not a role. */
+/** Front matter, then the instructions; `undefined` when the file is not a role. */
 export function parseRoleFile(file: string, source: string): RoleFile | undefined {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n([\s\S]*))?$/u.exec(source);
-  if (!match) return undefined;
-  const fields = new Map<string, string>();
-  for (const line of (match[1] ?? "").split(/\r?\n/u)) {
-    const pair = /^([A-Za-z]+):\s*(.*?)\s*$/u.exec(line);
-    if (pair?.[1] !== undefined && pair[2] !== undefined) fields.set(pair[1], pair[2]);
-  }
-  const name = fields.get("name") || basename(file).replace(/\.md$/u, "");
-  const instructions = (match[2] ?? "").trim();
+  const parsed = parseFrontmatter(source);
+  if (!parsed) return undefined;
+  const { fields, body } = parsed;
+  const name = frontmatterText(fields.get("name")) || basename(file).replace(/\.md$/u, "");
+  const instructions = body.trim();
   if (!NAME.test(name) || instructions === "") return undefined;
   const tools = fields.get("tools");
-  const model = fields.get("model");
-  const skills = [...new Set([fields.get("skills"), fields.get("autoloadSkills")].flatMap(list))];
+  const model = frontmatterText(fields.get("model"));
+  const skills = [
+    ...new Set([fields.get("skills"), fields.get("autoloadSkills")].flatMap(frontmatterList)),
+  ];
   return {
     name,
-    label: fields.get("label") || fields.get("description") || name,
+    label:
+      frontmatterText(fields.get("label")) || frontmatterText(fields.get("description")) || name,
     instructions,
     ...(tools === undefined
       ? {}
       : {
-          tools: list(tools),
+          tools: frontmatterList(tools),
         }),
     ...(model && model !== "inherit" ? { model } : {}),
     ...(skills.length === 0 ? {} : { skills }),
@@ -52,14 +52,6 @@ export function parseRoleFile(file: string, source: string): RoleFile | undefine
 }
 
 const SKILL_BYTES = 8 * 1024;
-
-/** Comma or `[a, b]` list of a frontmatter value; `undefined` is an empty list. */
-const list = (value: string | undefined): string[] =>
-  (value ?? "")
-    .replace(/^\[|\]$/gu, "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
 
 /**
  * The role with each named skill's SKILL.md (frontmatter dropped) appended to its instructions.
@@ -76,7 +68,8 @@ function withSkills(role: RoleFile, dir: string): RoleFile {
       if (!path.startsWith(root + sep) || isDeniedPath(path)) return [];
       const info = statSync(path);
       if (!info.isFile() || info.size > SKILL_BYTES) return [];
-      const body = readFileSync(path, "utf8").replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/u, "");
+      const text = readFileSync(path, "utf8");
+      const body = parseFrontmatter(text)?.body ?? text;
       return [`Skill ${skill}:\n${body.trim()}`];
     } catch {
       return [];
@@ -116,6 +109,40 @@ export function readRoleFiles(dirs: readonly string[]): readonly RoleFile[] {
   return [...found.values()];
 }
 
+/** What other tools call the core tools. A limited grant such as `Bash(git:*)` is not one of them. */
+const TOOL_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  bash: ["command"],
+  shell: ["command"],
+  grep: ["search", "workspace_search"],
+  ls: ["glob"],
+  multiedit: ["edit"],
+};
+const CORE_TOOLS = new Set([
+  "read",
+  "search",
+  "workspace_search",
+  "glob",
+  "edit",
+  "write",
+  "command",
+  "ask",
+  "todo",
+  "wait",
+]);
+
+/** The core tool ids a role file asks for, and the names that are none. */
+function askedTools(names: readonly string[]) {
+  const ids = new Set<string>();
+  const unknown: string[] = [];
+  for (const name of names) {
+    const low = name.toLowerCase();
+    const mapped = TOOL_ALIASES[low] ?? (CORE_TOOLS.has(low) ? [low] : undefined);
+    if (mapped === undefined) unknown.push(name);
+    else for (const id of mapped) ids.add(id);
+  }
+  return { ids, unknown };
+}
+
 /**
  * Role bindings for the files, one per contribution that offers a base role. A file never adds
  * authority: it keeps the base role's credential, grants and a subset of its tools; a model comes
@@ -144,19 +171,22 @@ export function bindRoleFiles(
           ? undefined
           : approved.find((entry) => entry.modelReference === file.model);
       // A model off the approved list (a Claude alias such as `sonnet`) is ignored, never added.
+      const asked = file.tools === undefined ? undefined : askedTools(file.tools);
       const tools =
-        file.tools === undefined
+        asked === undefined
           ? root.tools
           : root.tools.filter(
-              (tool) =>
-                tool.kind === "core" &&
-                file.tools?.some((id) => id.toLowerCase() === tool.id.toLowerCase()),
+              (tool) => tool.kind === "core" && asked.ids.has(tool.id.toLowerCase()),
             );
       const binding = {
         ...root,
         ...model,
         roleId: file.name,
-        label: file.label,
+        // The label is what a person and the model see of the role, so the warning goes there.
+        label:
+          asked === undefined || asked.unknown.length === 0
+            ? file.label
+            : `${file.label} (unknown tools ignored: ${asked.unknown.join(", ")})`,
         instructions: file.instructions,
         effort: model === undefined ? root.effort : null,
         tools,

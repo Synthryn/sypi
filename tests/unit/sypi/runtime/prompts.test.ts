@@ -64,13 +64,13 @@ const binding = (
 
 async function open(
   root: string,
-  provider: PrivateRuntimeProvider,
+  provider: PrivateRuntimeProvider | undefined,
   more: PrivateRuntimeProvider[],
 ) {
   const application = await startPrivateRuntimeApplication({
     stateDirectory: join(root, "state"),
     workspaceDirectory: join(root, "workspace"),
-    provider,
+    ...(provider === undefined ? {} : { provider }),
     additionalProviders: more,
   });
   const connection = await connectPrivateLocalService({
@@ -130,7 +130,7 @@ it("a session with its own model sends after its profile's default model went aw
   const sent = control.send("Reply with exactly the word pong.");
   // On screen before the runtime has answered.
   expect(shown).toEqual([expect.stringMatching(/^\+.+:Reply with exactly the word pong\.$/u)]);
-  expect(await sent).toEqual({ ok: true });
+  expect(await sent).toEqual({ ok: true, submissionId: expect.any(String) });
   await done;
   expect(requests).toEqual(["kept"]);
   expect(shown).toHaveLength(1);
@@ -217,7 +217,7 @@ it("sends a long paste and a 500 KB diff, and refuses a longer prompt with both 
   });
   const answered = async (text: string) => {
     const done = notification(app.connection, "runtime.session.terminal");
-    expect(await control.send(text)).toEqual({ ok: true });
+    expect(await control.send(text)).toEqual({ ok: true, submissionId: expect.any(String) });
     await done;
   };
   await answered("p".repeat(5_000));
@@ -228,6 +228,34 @@ it("sends a long paste and a 500 KB diff, and refuses a longer prompt with both 
   });
   await answered(`+ const a = "b";\n`.repeat(30_000));
   expect(requests).toEqual(["model", "model"]);
+});
+
+it.each([
+  { connected: true, fix: "model.pick" },
+  { connected: false, fix: "provider.login" },
+])("a refused send offers $fix when a provider is connected: $connected", async (row) => {
+  const root = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "sypi-prompts-")));
+  mkdirSync(join(root, "workspace"));
+  mkdirSync(join(root, "state"), { mode: 0o700 });
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const app = await open(root, row.connected ? binding("a", "model", []) : undefined, []);
+  cleanups.push(app.close);
+  await app.peer.openWorkspace();
+  // A profile nobody gave a default model.
+  const created = await app.peer.createProfile("Review");
+  if (created.status !== "created") throw new Error(created.error);
+  await app.peer.selectProfile(created.profile.id);
+  await app.peer.loadDraft(created.profile.id);
+  const control = promptControl({
+    connection: app.connection,
+    peer: app.peer,
+    profileId: () => created.profile.id,
+    sessionId: () => "s",
+    live: () => {},
+    client: { withdraw: () => {} },
+    reread: async () => {},
+  });
+  expect(await control.send("hello")).toMatchObject({ ok: false, fix: row.fix });
 });
 
 it("a message whose reply was lost is sent again under the same ID and runs once", async () => {
@@ -264,14 +292,14 @@ it("a message whose reply was lost is sent again under the same ID and runs once
   });
   expect((await control.send("once")).ok).toBe(false);
   await done;
-  expect(await control.send("once")).toEqual({ ok: true });
+  expect(await control.send("once")).toEqual({ ok: true, submissionId: expect.any(String) });
   // Runs are served in order, so a second copy of "once" would reach the model before "next".
   const next = notification(
     app.connection,
     "runtime.session.terminal",
     (notice) => (notice.params as { submissionId?: string }).submissionId === sent[2],
   );
-  expect(await control.send("next")).toEqual({ ok: true });
+  expect(await control.send("next")).toEqual({ ok: true, submissionId: expect.any(String) });
   await next;
   expect(requests).toHaveLength(2);
 });

@@ -91,6 +91,11 @@ const REVIEW_TEXT = textTable("changesReview", UI, {
     "Revert stale notice",
     "Shown after the confirming press when the file is no longer what the first press saw; follows the file's name.",
   ],
+  revertNote: [
+    "I reverted this change: the file no longer contains it. Do not make it again unless asked.",
+    "Revert note",
+    "The note the next prompt carries after a revert, so the agent knows (needs annotate.enabled).",
+  ],
   disabled: [
     "{action} is turned off in settings.",
     "Action off notice",

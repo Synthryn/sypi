@@ -64,7 +64,8 @@ describe("text from outside", () => {
       },
     };
     await DRIVERS.tmux.title(ctx, "a#(touch /tmp/x);", "tab");
-    expect(calls[0]).toEqual(["rename-window", "a##(touch /tmp/x)\\;"]);
+    const carrying = calls.filter((args) => args.some((arg) => arg.includes("touch")));
+    expect(carrying).toEqual([["rename-window", "--", "a##(touch /tmp/x)\\;"]]);
   });
 
   it("is refused as a tool path when it could forge lines of an approval", () => {

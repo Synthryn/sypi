@@ -1,4 +1,6 @@
 import { onboardingDone, themeId } from "../../config/definitions.ts";
+import { keyGroups, type KeyGroup } from "./key-groups.ts";
+import { TOUR_RUN } from "../tour/model.ts";
 import type { SettingDefinition } from "../../config/registry.ts";
 import type { SypiConfig } from "../../config/schema.ts";
 import type { Settings } from "../../config/settings.ts";
@@ -21,15 +23,7 @@ import {
   DEFAULT_MODEL_SOURCES,
   RECOMMENDED_MODEL_SOURCES,
 } from "../../../../../packages/runtime/src/providers/_catalogs/types.ts";
-import { buildCatalog, type ResolvedAction } from "../../actions/catalog.ts";
 
-/** A titled group on the key basics step: its actions with their current keys. */
-interface KeyGroup {
-  readonly title: string;
-  readonly actions: readonly ResolvedAction[];
-}
-
-/** A theme the theme step offers; the step lists dark and light ones in two columns. */
 export interface ThemeChoice {
   readonly id: string;
   readonly name: string;
@@ -40,6 +34,10 @@ interface PageState {
   readonly open: boolean;
   /** Index into the steps taken when the flow opened. */
   readonly step: number;
+  /** Steps the person passed with Skip; the rail does not tick them. */
+  readonly skipped: readonly string[];
+  /** Whether a provider account exists, read on reaching the last step. */
+  readonly connected?: boolean | undefined;
   readonly steps: readonly string[];
   /** The theme in use when the flow opened; skipping restores it. */
   readonly original: string;
@@ -68,6 +66,7 @@ export interface OnboardingPage {
   back(): void;
   /** Leave this step's choice undone (a previewed theme goes back) and go on. */
   skipStep(): void;
+  tour(): void;
   skipAll(): void;
   /** Moves up or down the theme's column, previewing each theme live. */
   moveTheme(delta: number): void;
@@ -118,6 +117,7 @@ export function createOnboardingPage(deps: {
   const state = createStore<PageState>({
     open: false,
     step: 0,
+    skipped: [],
     steps: [],
     original: "",
     notice: undefined,
@@ -168,7 +168,7 @@ export function createOnboardingPage(deps: {
     // A skipped preview goes back first, so the page never closes onto a theme that was not kept.
     if (!keepTheme && chosen !== original) showTheme(original);
     bundles.clear();
-    patch({ open: false, step: 0, notice: undefined, flow: START_FLOW, busy: false });
+    patch({ open: false, step: 0, skipped: [], notice: undefined, flow: START_FLOW, busy: false });
     // Each save rewrites the settings file and reloads every layer (tens of milliseconds); held
     // back a turn, the page closes on the next frame instead of after them.
     setTimeout(() => {
@@ -232,6 +232,10 @@ export function createOnboardingPage(deps: {
     }
     if (steps[to] === "import") void flow.scan();
     if (steps[to] === "bundles") void bundles.load();
+    if (steps[to] === "done")
+      void signInProviders(deps.models).then((entries) =>
+        patch({ connected: entries.some((entry) => entry.accounts.length > 0) }),
+      );
   };
 
   const advance = async (): Promise<void> => {
@@ -261,17 +265,7 @@ export function createOnboardingPage(deps: {
     bundles,
     tools,
     themeColumns,
-    keyGroups() {
-      const config = deps.config();
-      const catalog = buildCatalog(actions.list(), config.actions);
-      const titles = (config.onboarding.text["keyGroups"] ?? "").split(";");
-      return config.onboarding.keyActions.flatMap((ids, at) => {
-        const listed = ids.flatMap(
-          (id) => catalog.actions.find((action) => action.id === id) ?? [],
-        );
-        return listed.length === 0 ? [] : [{ title: titles[at]?.trim() ?? "", actions: listed }];
-      });
-    },
+    keyGroups: () => keyGroups(deps.config(), actions),
     open() {
       const steps = deps.config().onboarding.steps;
       generation += 1;
@@ -281,6 +275,8 @@ export function createOnboardingPage(deps: {
         open: steps.length > 0,
         step: 0,
         steps,
+        skipped: [],
+        connected: undefined,
         original: app.get().themeId,
         notice: undefined,
         firstRun: !deps.config().onboarding.done,
@@ -305,6 +301,8 @@ export function createOnboardingPage(deps: {
       go(index);
     },
     next() {
+      const at = state.get();
+      patch({ skipped: at.skipped.filter((id) => id !== at.steps[at.step]) });
       // Typed-ahead Nexts go one after another: each starts from the step the one before reached.
       const run = queued.then(advance);
       queued = run.catch(() => undefined);
@@ -322,7 +320,12 @@ export function createOnboardingPage(deps: {
       if (s.steps[s.step] === "starter" && s.flow.created === undefined)
         patch({ flow: { ...s.flow, choice: 0 } });
       if (s.steps[s.step] === "bundles") bundles.clear();
+      patch({ skipped: [...new Set([...s.skipped, s.steps[s.step] ?? ""])] });
       go(s.step + 1);
+    },
+    tour() {
+      close(true);
+      if (actions.get(TOUR_RUN) !== undefined) void actions.run(TOUR_RUN);
     },
     reloadBundles() {
       const { open, steps, step } = state.get();

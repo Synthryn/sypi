@@ -219,6 +219,7 @@ export function parsePortableCoreProfile(
         "use one .md, .mdc or .txt file name inside SyPi's home folder, or leave it empty",
       includeModel: "choose off or on",
       environmentLine: "choose off or on",
+      skillList: "choose on or off",
       workspaceTree: "choose off, shallow or full",
       autoPrune: "choose off or on",
       autoPruneKeepLast: "use a whole number from 1 to 10000",

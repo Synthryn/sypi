@@ -47,8 +47,8 @@
       "icon": "redo"
     },
     {
-      "id": "changes",
-      "name": "changes",
+      "id": "checkpoints",
+      "name": "checkpoints",
       "description": "List the files the agent changed in its last turn, with +/- line counts",
       "icon": "status"
     }
@@ -190,6 +190,10 @@
     },
     {
       "event": "run.settled",
+      "activation": "on-demand"
+    },
+    {
+      "event": "tool.finished",
       "activation": "on-demand"
     }
   ],

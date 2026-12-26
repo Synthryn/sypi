@@ -14,7 +14,7 @@ import {
   type HeaderLine,
   type PageKey,
 } from "../page-shell.tsx";
-import type { Instructions, InstructionsState } from "./model.ts";
+import { unreadSources, type Instructions, type InstructionsState } from "./model.ts";
 import { fill } from "../../text/template.ts";
 
 const noteOf = (ui: InstructionsConfig, read: InstructionsState["read"]): string | undefined =>
@@ -43,6 +43,15 @@ function header(ui: InstructionsConfig, state: InstructionsState): HeaderLine[] 
             tone: "text-subtle",
           },
           { text: ui.status, tone: "text-subtle" },
+          ...(unreadSources(preview).length === 0
+            ? []
+            : [
+                {
+                  text: fill(ui.unreadLine, { sources: unreadSources(preview).join(", ") }),
+                  tone: "text-accent",
+                },
+              ]),
+          ...(state.problem === undefined ? [] : [{ text: state.problem, tone: "text-accent" }]),
           ...(!ui.showSources
             ? []
             : [
@@ -86,6 +95,7 @@ export function InstructionsView({ page }: { readonly page: Instructions }): Rea
     const is = (chord: string): boolean => chord !== "" && matchesChord(event, chord);
     if (event.modifiers.length === 0 && event.key === "Escape") page.close();
     else if (is(ui.keyRefresh)) void page.refresh();
+    else if (is(ui.keyUseUnread)) void page.useUnread();
     else if (is(ui.keyDown)) page.scroll(1, max);
     else if (is(ui.keyUp)) page.scroll(-1, max);
     else if (is(ui.keyPageDown)) page.scroll(fit, max);

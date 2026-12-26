@@ -209,7 +209,15 @@ export function profileFlow({ admin, text, starters, page, get, set }: Deps) {
           created: undefined,
           grants: undefined,
         },
-        fill(t("importDone"), { name: made.value.profile.name }),
+        [
+          fill(t("importDone"), { name: made.value.profile.name }),
+          ...(made.value.skills.added.length === 0
+            ? []
+            : [fill(t("importSkillsAdded"), { skills: made.value.skills.added.join(", ") })]),
+          ...(made.value.skills.kept.length === 0
+            ? []
+            : [fill(t("importSkillsKept"), { skills: made.value.skills.kept.join(", ") })]),
+        ].join(" "),
       );
     },
     cancelImport: () => set({ preview: undefined }, t("importCancelled")),

@@ -294,6 +294,7 @@ export function LibraryView({
             <Button
               testId="library-import"
               icon="plus"
+              iconOnly={false}
               tabStop={false}
               label={ui.importLabel}
               onPress={() => {
@@ -384,7 +385,7 @@ export function LibraryView({
         {notice === undefined ? (
           <HintLine hints={footer} align="text-left" onNarrow />
         ) : (
-          <Notice tone="danger">{footer}</Notice>
+          <Notice tone={notice === state.succeeded ? "success" : "danger"}>{footer}</Notice>
         )}
       </div>
       {deleting !== undefined && <DeleteConfirm {...{ library, state, ui, refocus }} />}

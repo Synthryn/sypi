@@ -148,6 +148,7 @@ const USER_ONLY = new Set([
   "client.side.cancel",
   "client.handoff.summarize",
   "client.ask.answer",
+  "client.ask.hold",
   "client.hosttools.set",
   "client.hosttools.result",
   "client.hosttools.update",

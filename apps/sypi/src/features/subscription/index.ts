@@ -76,13 +76,13 @@ export function subscriptionFeature(deps: {
         actions.provide({
           id: SUBSCRIPTION_ACTIONS.resume,
           title: "Resume paused subscription now",
-          slash: ["resume-subscription"],
+          slash: ["resume-waiting", "resume-subscription"],
           run: control.resume,
         }),
         actions.provide({
           id: SUBSCRIPTION_ACTIONS.cancel,
           title: "Cancel paused subscription requests",
-          slash: ["cancel-subscription"],
+          slash: ["stop-waiting", "cancel-subscription"],
           run: control.cancel,
         }),
       ];

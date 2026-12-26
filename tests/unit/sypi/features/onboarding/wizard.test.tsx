@@ -124,7 +124,7 @@ describe("onboarding wizard", () => {
       await m.keys("{Enter}".repeat(8));
       await eventually(async () => {
         await m.settle();
-        expect(m.frame()).toContain("You are all set");
+        expect(m.frame()).toContain("Connect a provider to start");
       });
     };
     await finishSteps();
@@ -132,7 +132,7 @@ describe("onboarding wizard", () => {
     await m.actions.run("onboarding.run");
     await m.settle();
     expect(m.frame()).toContain("Welcome to SyPi");
-    expect(m.frame()).not.toContain("You are all set");
+    expect(m.frame()).not.toContain("Connect a provider to start");
 
     await finishSteps();
     await m.keys("{Enter}");
@@ -141,7 +141,7 @@ describe("onboarding wizard", () => {
     await m.actions.run("onboarding.run");
     await m.settle();
     expect(m.frame()).toContain("Welcome to SyPi");
-    expect(m.frame()).not.toContain("You are all set");
+    expect(m.frame()).not.toContain("Connect a provider to start");
   });
 
   it("theme step shows a live preview and a theme search", async () => {

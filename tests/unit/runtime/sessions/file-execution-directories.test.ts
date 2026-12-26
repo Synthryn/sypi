@@ -99,7 +99,7 @@ it("a run keeps the roots it was admitted with; removal reaches the next run", a
     expect(second.directories).toEqual([]);
     await expect(
       second.tools.read({ callId: "second-read", path: join(added, "a.txt") }),
-    ).resolves.toEqual({ status: "denied", reason: "policy" });
+    ).resolves.toMatchObject({ status: "denied", reason: "policy" });
     // The run admitted before the removal keeps the snapshot it started with.
     await expect(
       first.tools.read({ callId: "first-again", path: join(added, "a.txt") }),

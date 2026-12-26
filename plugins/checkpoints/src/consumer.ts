@@ -192,11 +192,11 @@ export class Consumer {
     return { status: notice === "" ? "shown" : notice.slice(0, 256) };
   }
 
-  /** `/rewind` shows the panel; `/undo` and `/redo` act on the last turn, then show it; `/changes` shows the last turn's card. */
+  /** `/rewind` shows the panel; `/undo` and `/redo` act on the last turn, then show it; `/checkpoints` shows the last turn's card. */
   async command(
     occurrenceId: string,
     scope: PluginHostScope,
-    which: "rewind" | "undo" | "redo" | "changes",
+    which: "rewind" | "undo" | "redo" | "checkpoints",
   ) {
     if (scope.profileId !== this.instance.profileId) throw new Error("Profile mismatch");
     const config = await this.settings(occurrenceId, scope);
@@ -216,7 +216,7 @@ export class Consumer {
           )}`
         : "Nothing to undo.";
       if (turn && config.editPromptOnUndo) this.freed.set(scope.sessionId, turn);
-    } else if (which === "changes") {
+    } else if (which === "checkpoints") {
       const turn = turns.at(-1);
       notice = turn
         ? cardText(this.checkpoints.store, turn)
@@ -226,6 +226,13 @@ export class Consumer {
     const shown = await this.show(occurrenceId, scope, notice);
     await this.count(occurrenceId, scope, config);
     return shown;
+  }
+
+  /** A tool call ended: reads what it wrote before anyone else can edit the file. */
+  async finished(occurrenceId: string, scope: PluginHostScope, callId: string) {
+    if (!this.checkpoints.awaits(scope.sessionId, callId)) return;
+    const config = await this.settings(occurrenceId, scope);
+    this.checkpoints.finished(scope.sessionId, callId, config);
   }
 
   /** A run ended: shows the files its turn changed as a notification and refreshes the status line count. */

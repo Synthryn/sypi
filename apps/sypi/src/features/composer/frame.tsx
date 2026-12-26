@@ -27,6 +27,8 @@ export interface FrameProps {
     readonly expand: () => void;
   }[];
   readonly notice: string | undefined;
+  /** What resolves the notice, offered beside it. */
+  readonly noticeFix?: { readonly label: string; readonly run: () => void } | undefined;
   /** The keys of an unfinished vim normal-mode command (`d`, `2d`); empty when none waits. */
   readonly vimPending?: string | undefined;
   /** The word the last typed word completes to (Tab accepts); drawn as the quiet hint line. */
@@ -230,11 +232,21 @@ export function ComposerFrame(props: FrameProps): ReactElement {
         </div>
       </div>
       {note === undefined && completion === undefined ? null : (
-        <span
-          className={`${px(2)} ${note === undefined ? "text-subtle text-sm" : "text-danger text-sm"}`}
-        >
-          {note ?? `Tab: ${completion}`}
-        </span>
+        <div className={`flex flex-row items-center ${gap(1)} ${px(2)}`}>
+          <span className={note === undefined ? "text-subtle text-sm" : "text-danger text-sm"}>
+            {note ?? `Tab: ${completion}`}
+          </span>
+          {note === undefined || props.noticeFix === undefined ? null : (
+            <Button
+              size="compact"
+              variant="secondary"
+              iconOnly={false}
+              label={props.noticeFix.label}
+              testId="composer-notice-fix"
+              onPress={props.noticeFix.run}
+            />
+          )}
+        </div>
       )}
     </div>
   );

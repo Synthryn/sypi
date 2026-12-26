@@ -4,7 +4,12 @@ export type ActionOwner = "core" | `plugin:${string}`;
 
 export type ActionResult =
   | { readonly ok: true; readonly message?: string }
-  | { readonly ok: false; readonly reason: string };
+  | {
+      readonly ok: false;
+      readonly reason: string;
+      /** An action that resolves the refusal; the composer keeps the message and offers it. */
+      readonly fix?: string;
+    };
 
 export interface ActionContext {
   readonly activeSessionId?: string | undefined;

@@ -25,7 +25,7 @@ describe("captureCommands", () => {
   it("catches files a command changed, created and deleted, and undo puts them back", () => {
     const box = repo({ "keep.txt": "kept\n", "gone.txt": "bye\n", "edit.txt": "old\n" });
     const config = settings({ captureCommands: true });
-    box.checkpoints.beforeCommand("session", turn, "b1");
+    box.checkpoints.beforeCommand("session", turn, "b1", 1 << 26);
     box.put("edit.txt", "new\n");
     box.put("made.txt", "fresh\n");
     rmSync(join(box.workspace, "gone.txt"));
@@ -59,7 +59,7 @@ describe("captureCommands", () => {
     const box = repo({ "a.txt": "one\n" });
     const config = settings({ captureCommands: true });
     box.agentWrites("run-1", "a.txt", "two\n", config, "x");
-    box.checkpoints.beforeCommand("session", turn, "b9");
+    box.checkpoints.beforeCommand("session", turn, "b9", 1 << 26);
     box.put("a.txt", "three\n");
     box.checkpoints.settle("session", config);
     const file = fileAt(turnAt(box, 0), 0);
@@ -70,13 +70,13 @@ describe("captureCommands", () => {
   it("records nothing outside a git repository or when no file changed", () => {
     const plain = sandbox({ "a.txt": "x\n" });
     boxes.push(plain);
-    plain.checkpoints.beforeCommand("session", turn, "b1");
+    plain.checkpoints.beforeCommand("session", turn, "b1", 1 << 26);
     plain.put("a.txt", "y\n");
     plain.checkpoints.settle("session", settings({ captureCommands: true }));
     expect(plain.checkpoints.turns("session")).toEqual([]);
 
     const box = repo({ "a.txt": "x\n" });
-    box.checkpoints.beforeCommand("session", turn, "b1");
+    box.checkpoints.beforeCommand("session", turn, "b1", 1 << 26);
     box.checkpoints.settle("session", settings({ captureCommands: true }));
     expect(box.checkpoints.turns("session")).toEqual([]);
   });

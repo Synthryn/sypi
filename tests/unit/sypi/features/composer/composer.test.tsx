@@ -365,4 +365,28 @@ describe("composer slash completion", () => {
       await view.unmount();
     }
   });
+
+  it("keeps a refusal that offers a fix until the person takes it", async () => {
+    const m = await mount({ toasts: { durationMs: 1 } });
+    try {
+      let fixed = 0;
+      m.actions.provide({ id: "fix.it", title: "Sign in now", run: () => void (fixed += 1) });
+      m.actions.provide({
+        id: "refused.command",
+        title: "Refused",
+        slash: ["refused"],
+        run: () => ({ ok: false, reason: "no provider is connected", fix: "fix.it" }),
+      });
+      await m.view.user.keyboard("/refused now{Enter}");
+      // Well past the time a plain notice stays.
+      await new Promise((done) => setTimeout(done, 100));
+      await m.view.user.keyboard("");
+      expect(m.view.frame()).toContain("no provider is connected");
+      await m.view.user.press(m.view.getByText(/Sign in now/u));
+      expect(fixed).toBe(1);
+      expect(m.view.frame()).not.toContain("no provider is connected");
+    } finally {
+      await m.view.unmount();
+    }
+  });
 });

@@ -1,6 +1,7 @@
 import { useEffect, type ReactElement } from "react";
 import { useStore } from "../../state/store.ts";
 import { fill } from "../../text/template.ts";
+import { drawn } from "../library/order.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import {
   Button,
@@ -180,13 +181,25 @@ function Tree({
   useEffect(() => explorer.watch(), [explorer]);
   const rowRows = metrics.touch ? metrics.buttonRows : 1;
   const searching = state.filter !== "";
+  const searched = state.pending
+    ? ui.searching
+    : fill(ui.matches, { n: `${state.rows.length}${state.capped ? "+" : ""}` });
+  // Only the rows around the cursor are drawn: a few thousand of them grew memory with the tree.
+  const [first, end] = drawn(state.cursor, state.rows.length);
+  const hidden = (text: string, n: number, to: number): ReactElement | null =>
+    n > 0 ? (
+      <Button
+        size="compact"
+        tabStop={false}
+        label={fill(text, { n })}
+        onPress={() => explorer.move(to)}
+      />
+    ) : null;
   const summary = [
-    searching
-      ? fill(ui.matches, {
-          n: `${state.rows.length}${state.capped ? "+" : ""}`,
-        })
-      : fill(ui.summary, { root: state.root }),
-    ...(ui.markers && state.inRepo
+    searching ? searched : fill(ui.summary, { root: state.root }),
+    ...(state.noStatus && ui.markers ? [ui.noStatus] : []),
+    ...(!searching && state.capped ? [ui.cut] : []),
+    ...(ui.markers && state.inRepo && !state.noStatus
       ? [state.marks.size === 0 ? ui.clean : fill(ui.changed, { n: state.marks.size })]
       : []),
   ].join(ascii ? "  -  " : "  \u00b7  ");
@@ -231,15 +244,17 @@ function Tree({
         className="flex flex-col shrink min-h-0 overflow-y-auto"
         style={Number.isFinite(fit) ? { maxHeight: `${fit * rowRows}rem` } : undefined}
       >
-        {state.rows.length === 0 && (
+        {state.rows.length === 0 && !state.pending && (
           <EmptyState
             icon="workspace"
             title={searching ? fill(ui.noMatch, { filter: state.filter }) : ui.empty}
           />
         )}
-        {state.rows.map((row, at) => (
-          <TreeRow key={row.id} row={row} index={at} state={state} explorer={explorer} />
+        {hidden(ui.rowsAbove, first, first - 1)}
+        {state.rows.slice(first, end).map((row, at) => (
+          <TreeRow key={row.id} row={row} index={first + at} state={state} explorer={explorer} />
         ))}
+        {hidden(ui.rowsBelow, state.rows.length - end, end)}
       </div>
     </div>
   );

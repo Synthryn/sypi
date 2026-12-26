@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PrivateLocalConnection } from "../../../../packages/client/src/local-connection.ts";
-import type { RemoteProfilePeer } from "../../../../packages/client/src/remote-profile-peer.ts";
+import type { RemoteProfilePeerWithProviderBindings } from "../../../../packages/client/src/remote-profile-peer.ts";
 import {
   encodeRpcRequest,
   parseRpcEnvelope,
@@ -15,7 +15,7 @@ import { record } from "./connect-shared.ts";
 /** What sending a prompt and running the user's own shell command need from the connection. */
 export interface PromptDeps {
   readonly connection: PrivateLocalConnection;
-  readonly peer: RemoteProfilePeer;
+  readonly peer: RemoteProfilePeerWithProviderBindings;
   /** The profile of the session served now; `undefined` before the first snapshot. */
   readonly profileId: () => string | undefined;
   /** The session messages go to: a sent message shows in it before the runtime has answered. */
@@ -78,17 +78,29 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
       const profileId = deps.profileId();
       const selectionRevision =
         profileId === undefined ? undefined : peer.getSelectionRevision?.(profileId);
+      // Which fix a refusal offers: choosing a model when a provider is connected, else signing in.
+      const unbound = async (reason: string): Promise<ControlResult> => {
+        try {
+          return (await peer.listProviderBindings()).length === 0
+            ? {
+                ok: false,
+                reason: "no provider is connected; sign in with /login",
+                fix: "provider.login",
+              }
+            : { ok: false, reason, fix: "model.pick" };
+        } catch (error) {
+          return failure(error);
+        }
+      };
       if (profileId === undefined || selectionRevision === undefined) {
-        return { ok: false, reason: "no profile with a provider is selected" };
+        return unbound("no profile with a provider is selected");
       }
       // Admitted with no model bound, a message would wait in the queue and never run. The session's
       // own model counts: a profile whose default went stale still sends through it.
       if (peer.sessionDestination()?.status === "unavailable") {
-        return {
-          ok: false,
-          reason:
-            "no model is selected for this session; choose one with /model, or --model for a headless run",
-        };
+        return unbound(
+          "no model is selected for this session; choose one with /model, or --model for a headless run",
+        );
       }
       // The bubble paints on the frame of the key press, not after the runtime's round trip; a
       // message the runtime then does not take is withdrawn again.

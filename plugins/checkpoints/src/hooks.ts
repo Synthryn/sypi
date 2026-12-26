@@ -78,9 +78,21 @@ export class Hooks {
           ...(said?.prompt ? { prompt: said.prompt } : {}),
         };
         if (tool.kind === "command" && config.captureCommands)
-          this.checkpoints.beforeCommand(scope.sessionId, turn, input.batchId);
+          this.checkpoints.beforeCommand(
+            scope.sessionId,
+            turn,
+            input.batchId,
+            config.maxTotalBytes,
+          );
         if (tool.kind === "edit" || tool.kind === "write")
-          this.checkpoints.record(scope.sessionId, turn, tool.path, input.batchId, config);
+          this.checkpoints.record(
+            scope.sessionId,
+            turn,
+            tool.path,
+            input.batchId,
+            config,
+            tool.callId,
+          );
       }
     } catch (error) {
       const why = String(error).slice(0, 300);

@@ -615,6 +615,10 @@ export async function handleProfileEditRequest(
               kind: "skill-instructions",
               id: skill.skillId,
             })),
+            ...(skills.skipped ?? []).map(({ skillId, reason }) => ({
+              kind: "skill-skipped",
+              id: `${skillId} (${reason})`,
+            })),
           ],
           skillCount: skills.skills.length,
           instructions,

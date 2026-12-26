@@ -168,7 +168,7 @@ const labels = labelSettings("onboarding", "Onboarding profile steps", {
   grantsEffective: ["Effective heading", "Allowed now", "Heading over the permissions in effect."],
   grantsNoStarter: [
     "No preset offered text",
-    "No starter was chosen, so nothing is allowed. Presets live in Profiles.",
+    "Nothing runs without asking yet. The sandbox switch keeps commands from writing outside your project.",
     "Shown when no starter was chosen.",
   ],
   grantsShowDetails: [
@@ -201,7 +201,7 @@ const labels = labelSettings("onboarding", "Onboarding profile steps", {
   importTitle: ["Import title", "Bring your settings", "Heading of the import step."],
   importBody: [
     "Import text",
-    "Optional. Pick what other tools left on this computer. You see what it would create before anything is written, and MCP servers arrive switched off.",
+    "Optional. Pick what other tools left on this computer. You see what it would create before anything is written, and MCP servers arrive switched off. Past conversations come in later, from the session library: its Import button takes a session file.",
     "Body of the import step.",
   ],
   importEverything: [
@@ -296,10 +296,20 @@ const labels = labelSettings("onboarding", "Onboarding profile steps", {
   ],
   importDone: [
     "Imported text",
-    "Imported into the profile “{name}”. Its MCP servers stay disabled until you enable them.",
+    "Imported into the profile “{name}”, which is now active. Its MCP servers stay disabled until you enable them.",
     "Shown after an import; {name} is the profile.",
   ],
   importCancelled: ["Import cancelled text", "Import cancelled", "Shown after dropping a preview."],
+  importSkillsAdded: [
+    "Imported skills",
+    "Skills added: {skills}. Type $ and a skill's name to use one.",
+    "Shown after an import that brought skills; {skills} are their names.",
+  ],
+  importSkillsKept: [
+    "Skills already there",
+    "Not replaced, you already have them: {skills}.",
+    "Shown after an import; {skills} already existed and were left as they were.",
+  ],
   importName: ["Imported profile name", "Imported", "Name of the profile an import creates."],
 });
 

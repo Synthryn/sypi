@@ -39,7 +39,9 @@ export function StepRail({
   steps,
   current,
   onSelect,
+  skipped = [],
 }: {
+  readonly skipped?: readonly string[];
   readonly steps: readonly string[];
   readonly current: number;
   readonly onSelect: (index: number) => void;
@@ -61,8 +63,11 @@ export function StepRail({
       {steps.map((stepId, index) => {
         const isCurrent = index === current;
         const isDone = index < current;
+        const isSkipped = isDone && skipped.includes(stepId);
         const label = stepRailLabel(stepId, text);
-        const badge = isDone ? (
+        const badge = isSkipped ? (
+          <span className="text-subtle"> {ascii ? "-" : "–"} </span>
+        ) : isDone ? (
           <span className={`bg-accent text-on-accent ${circle}`}> {doneGlyph} </span>
         ) : isCurrent ? (
           <span className={`text-accent bg-accent/25 ${circle}`}>{`(${index + 1})`}</span>
@@ -82,7 +87,7 @@ export function StepRail({
             {...(isDone
               ? {
                   role: "button",
-                  "aria-label": `Go to step ${index + 1}: ${label}`,
+                  "aria-label": `Go to step ${index + 1}: ${label}${isSkipped ? " (skipped)" : ""}`,
                   onPointerDown: () => {
                     onSelect(index);
                     refocus();

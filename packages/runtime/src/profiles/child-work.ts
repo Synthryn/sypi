@@ -119,6 +119,12 @@ export function resolveFallbacks(value: unknown): HostChildWork["fallbacks"] {
   return Object.freeze(chains);
 }
 
+let startParallel: number | undefined;
+export const setStartChildParallel = (parallel: number | undefined): void => {
+  startParallel = parallel;
+};
+export const startChildParallel = (): number | undefined => startParallel;
+
 /** Requests one run may have in flight: no saved profile or user setting ever lowers another's share. */
 export const providerSlots = (
   hostChildWork: unknown,

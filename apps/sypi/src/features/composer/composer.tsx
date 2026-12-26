@@ -79,7 +79,7 @@ export function Composer(props: ComposerProps): ReactElement {
   const [width, setWidth] = useState(0);
   const [picked, setPicked] = useState(0);
   const [dismissedFor, setDismissedFor] = useState<string | undefined>(undefined);
-  const [notice, setNotice] = useToastedNotice(app.toasts.durationMs);
+  const [notice, setNotice, noticeFix] = useToastedNotice(app.toasts.durationMs, actions);
   const cursor = useRef(0);
   const [vimPending, setVimPending] = useState("");
   const vimRegister = useRef<VimRegister>({ text: "", linewise: false });
@@ -301,17 +301,22 @@ export function Composer(props: ComposerProps): ReactElement {
             onHover={attach.hover}
           />
         ) : open ? (
-          <CompletionList
-            matches={matches}
-            first={first}
-            selected={selected}
-            rows={completionRows}
-            onPick={(index) => {
-              // A tap moved the focus to the row; the keys belong in the composer.
-              input.current?.focus();
-              accept(index);
-            }}
-          />
+          <>
+            <CompletionList
+              matches={matches}
+              first={first}
+              selected={selected}
+              rows={completionRows}
+              onPick={(index) => {
+                // A tap moved the focus to the row; the keys belong in the composer.
+                input.current?.focus();
+                accept(index);
+              }}
+            />
+            {trigger?.kind === "file" && remote?.cut === true && (
+              <CompletionEmpty text={config.cutFilesLabel} />
+            )}
+          </>
         ) : empty ? (
           <CompletionEmpty
             text={trigger?.kind === "file" ? config.noFilesLabel : config.noSkillsLabel}
@@ -320,6 +325,7 @@ export function Composer(props: ComposerProps): ReactElement {
       }
       pastes={pasteMenu.chips}
       notice={notice}
+      noticeFix={noticeFix}
       vimPending={app.keyPresets.pendingHint ? vimPending : undefined}
       completion={open || pasteMenu.open ? undefined : ghost.word}
       running={running}

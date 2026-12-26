@@ -161,7 +161,12 @@ it("instruction preview is unavailable while a source holds a secret or cannot b
   expect(result(await preview())).toEqual({ status: "unavailable" });
   await rpc(user, "client.profile.instructions.set", { profileId, text: "Profile guidance." });
   await rpc(user, "client.profile.skills.set", { profileId, selectedSkillIds: ["missing"] });
-  expect(result(await preview())).toEqual({ status: "unavailable" });
+  // A skill that cannot load is named, and the preview still answers without it.
+  expect(result(await preview())).toMatchObject({
+    status: "ready",
+    skillCount: 0,
+    sources: expect.arrayContaining([{ kind: "skill-skipped", id: "missing (not found)" }]),
+  });
   await rpc(user, "client.profile.skills.set", { profileId, selectedSkillIds: ["reader"] });
 });
 

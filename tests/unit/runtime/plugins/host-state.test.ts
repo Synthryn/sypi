@@ -614,3 +614,10 @@ it("the handshake offers no feature the state model does not implement", () => {
   expect(result).toMatchObject({ result: { features: ["host.supervision.v1"] } });
   expect(model.decodeContext.features).toEqual(["host.supervision.v1"]);
 });
+
+it("waits on children do not use up the six open requests", () => {
+  const model = active();
+  for (let i = 0; i < 10; i++) expect(model.admitPeerRequest(`await-${i}`, false, true)).toBe(true);
+  for (let i = 0; i < 6; i++) expect(model.admitPeerRequest(`work-${i}`, false)).toBe(true);
+  expect(model.admitPeerRequest("work-6", false)).toBe(false);
+});
