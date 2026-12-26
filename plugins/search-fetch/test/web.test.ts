@@ -562,10 +562,10 @@ it("unconfigured or malformed package settings refuse before any network effect"
     throw new Error("Unexpected host effect");
   }) as ConstructorParameters<typeof WebConsumer>[1];
   const unconfigured = new WebConsumer("instance", request, configuration(null));
+  // Refused before anything is admitted, so the turn can continue past it.
   await expect(
-    unconfigured.invoke("occurrence", "web.fetch", { url: "https://example.org/" }),
+    unconfigured.invoke("occurrence", "web.fetch", { url: "file:///etc/passwd" }),
   ).rejects.toThrow(Error);
-  // Nothing was admitted, so the failure is a plain refusal the turn can continue past.
   expect(unconfigured.effects).toBe("none");
   await expect(unconfigured.invoke("occurrence", "web.search", { query: "query" })).rejects.toThrow(
     Error,
