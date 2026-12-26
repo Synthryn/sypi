@@ -335,6 +335,8 @@ export function applyEvents(entities: Entities, events: readonly UiEvent[]): Ent
         if (tables.runs[event.runId] === undefined) {
           add("runs", { id: event.runId, sessionId: event.sessionId, status: "running" });
           append(session, "runIds", event.runId);
+        } else {
+          (edit("runs", event.runId) ?? { status: "" }).status = "running";
         }
         if (tables.activity[event.sessionId] !== undefined) {
           (edit("activity", event.sessionId) ?? { intent: "" }).intent = "";

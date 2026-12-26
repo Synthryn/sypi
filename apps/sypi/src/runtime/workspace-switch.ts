@@ -1,5 +1,7 @@
 import { type ControlResult, type PluginOpenFile, type RuntimeControl } from "./control.ts";
 import type { DirectoryResult } from "./directory-result.ts";
+import type { ClientStore } from "../state/client-store.ts";
+import { postNoticeWhenOpen } from "./pending.ts";
 import type { RuntimeSession } from "./connect.ts";
 import type { ProfileEditorSource } from "./profile-editor.ts";
 import type { PluginFailure, PluginPermissionAnswer } from "./plugin-outcomes.ts";
@@ -52,6 +54,8 @@ export function withWorkspaceSwitch(options: {
    * would. A rejection is the caller's to report: the stand-in stays.
    */
   readonly pending?: Promise<RuntimeSession>;
+  /** The transcript a lost connection is reported in. */
+  readonly notices?: ClientStore;
 }): RuntimeSession {
   let current = options.initial;
   let moving = false;
@@ -153,6 +157,32 @@ export function withWorkspaceSwitch(options: {
     };
   // Each runtime counts its own sessions, so a move to another runtime is a new session too.
   let runtimes = 0;
+  let closed = false;
+  let quitting = false;
+  const say = (text: string): void => {
+    if (options.notices !== undefined) postNoticeWhenOpen(options.notices, text);
+  };
+  /** A runtime that died is replaced (or one a second window started is joined); what was typed stays. */
+  const reconnect = async (): Promise<void> => {
+    if (closed || quitting || moving) return;
+    moving = true;
+    const { workspace } = current.status;
+    say("[SyPi warning] Lost the connection to the runtime; reconnecting.");
+    try {
+      void current.close().catch(() => undefined);
+      attach(await options.open(workspace));
+      say(
+        "[SyPi] Reconnected. A turn that was running may have been cut off; check it before you send it again.",
+      );
+    } catch (error) {
+      say(
+        `[SyPi warning] Could not reconnect: ${message(error)}. What you typed is kept; restart SyPi.`,
+      );
+    } finally {
+      moving = false;
+    }
+  };
+  let unsubscribeLost = current.onLost?.(() => void reconnect());
   let unsubscribeViews = current.pluginViews?.subscribe(() => fireAll(viewListeners));
   const attach = (next: RuntimeSession): void => {
     unsubscribe?.();
@@ -163,6 +193,7 @@ export function withWorkspaceSwitch(options: {
     unsubscribeHandoff?.();
     unsubscribePermission?.();
     unsubscribeExtensions?.();
+    unsubscribeLost?.();
     current = next;
     runtimes++;
     mirror(next);
@@ -174,6 +205,7 @@ export function withWorkspaceSwitch(options: {
     unsubscribePermission = next.control.onPluginPermission?.(firePermission);
     unsubscribeExtensions = next.extensions.onChanged?.(() => fireAll(extensionListeners));
     unsubscribeViews = next.pluginViews?.subscribe(() => fireAll(viewListeners));
+    unsubscribeLost = next.onLost?.(() => void reconnect());
     // The new runtime holds nothing sent to the last, so whoever sent it sends it again.
     fireAll(attachListeners);
     // What the sources list belongs to the new runtime: whoever shows it reads again.
@@ -181,7 +213,6 @@ export function withWorkspaceSwitch(options: {
     fireAll(extensionListeners);
     fireAll(viewListeners);
   };
-  let closed = false;
   void options.pending?.then(
     (real) => (closed ? undefined : attach(real)),
     () => undefined,
@@ -280,7 +311,18 @@ export function withWorkspaceSwitch(options: {
     leftovers,
     subagents,
     queue,
-    exit: follow(() => current.exit),
+    exit: follow(() => current.exit, {
+      // Stopping the runtime on the way out drops the connection: that one is meant.
+      quit: async (behavior) => {
+        quitting = true;
+        try {
+          await current.exit.quit(behavior);
+        } catch (error) {
+          quitting = false;
+          throw error;
+        }
+      },
+    }),
     memory: follow(() => current.memory),
     mcp: follow(() => current.mcp),
     extensions: follow(() => current.extensions, {
@@ -328,6 +370,7 @@ export function withWorkspaceSwitch(options: {
     detach: (): Promise<ControlResult> => current.detach(),
     close: () => {
       closed = true;
+      unsubscribeLost?.();
       unsubscribe?.();
       unsubscribeFailures?.();
       unsubscribeOpenFile?.();

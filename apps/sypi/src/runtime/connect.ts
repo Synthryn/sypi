@@ -48,6 +48,7 @@ import { wireExtensions } from "./extensions-wire.ts";
 import { createSubagentSource } from "./subagents.ts";
 import { peerQueue } from "./queue-peer.ts";
 import { peerQuit } from "./quit.ts";
+import { endRuns } from "./connection-lost.ts";
 import { activeRunTarget, stopAgentRun } from "./stop-run.ts";
 import { childEntries, followQueue } from "./queue-follow.ts";
 import { failure, type ContextView, type ControlResult, type RuntimeControl } from "./control.ts";
@@ -221,7 +222,12 @@ export async function connectRuntime(
       hostTool: hostTools.receive,
       plugin: (method, params) => opens.receive(method, params),
     });
-    const stopOnDisconnect = connection.onDisconnect?.(() => session.setConnection("disconnected"));
+    const lostListeners = new Set<() => void>();
+    const stopOnDisconnect = connection.onDisconnect?.(() => {
+      session.setConnection("disconnected");
+      endRuns(client);
+      for (const listener of lostListeners) listener();
+    });
     const snapshot = session.snapshot;
     const pluginClient = createPluginClient(connection, portableContributionMode);
     const plugins =
@@ -334,6 +340,10 @@ export async function connectRuntime(
       subagents,
       queue,
       exit: peerQuit(createExitPeer(connection)),
+      onLost: (listener) => {
+        lostListeners.add(listener);
+        return () => void lostListeners.delete(listener);
+      },
       memory: plugins?.memory ?? unavailableMemory(),
       ...profilePeers(
         adoptingSelection(exclusiveSelection(peer, exclusive), adopt, client),

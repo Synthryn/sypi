@@ -305,7 +305,7 @@ function writeBounded(socket: Socket, frame: Uint8Array): boolean {
   if (socket.destroyed || !socket.writable) return false;
   const params = envelope.kind === "notification" ? envelope.params : undefined;
   const submission =
-    params !== undefined && !Array.isArray(params) ? params["submissionId"] : undefined;
+    params !== undefined && "submissionId" in params ? params["submissionId"] : undefined;
   if (typeof submission === "string" && envelope.kind === "notification") {
     if (envelope.method === "runtime.session.progress") {
       let held = heldProgress.get(socket);

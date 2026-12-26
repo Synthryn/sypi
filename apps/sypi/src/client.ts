@@ -132,9 +132,8 @@ async function main(): Promise<void> {
       extensionOptions(configStore),
       (entry) => systemEntryText(configStore.get().session, entry),
     );
-  // The screen is drawn at once on a stand-in session; the runtime's attach finishes behind it.
-  // The connection (its code, the handshake, the first snapshot) starts once the first frame is
-  // painted: its work would otherwise compete with drawing the screen.
+  // The screen is drawn at once on a stand-in session. The attach (its code, the handshake, the
+  // first snapshot) starts once the first frame is painted, so it does not compete with drawing.
   const [drawn, startConnecting] = signal();
   const [committed, firstCommit] = signal();
   setTimeout(startConnecting, 1000).unref(); // never wait on a frame that does not come
@@ -150,6 +149,7 @@ async function main(): Promise<void> {
       pending: ready,
       open,
       released: () => waitForRuntimeExit(stateDirectoryFor(args)),
+      notices: client,
     });
   } else {
     // Not a static import: only a fixture run needs the scripted runtime.
