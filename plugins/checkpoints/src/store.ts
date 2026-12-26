@@ -18,8 +18,12 @@ export interface FileChange {
   before: string | null | undefined;
   /** The bytes after its last change; undefined until the change has settled. */
   after: string | null | undefined;
-  /** Set between the hook that saw the change and the next request, when `after` is read. */
+  /** Set from the hook that saw the change until `after` is read. */
   pending?: string;
+  /** The tool call of the latest pending change; its end is when `after` is read. */
+  call?: string;
+  /** Someone else changed the file between two of the agent's changes, so `before` does not hold it. */
+  mixed?: true;
   skipped?: "too-large" | "unreadable";
   /** Permission bits of the file before the change, put back when it is restored. */
   mode?: number;

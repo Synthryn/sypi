@@ -9,7 +9,7 @@ const ACTION = {
   inputContract: "json-v1",
   outputContract: "json-v1",
 };
-export const COMMANDS = ["rewind", "undo", "redo", "changes"] as const;
+export const COMMANDS = ["rewind", "undo", "redo", "checkpoints"] as const;
 export const NOTICE = "checkpoints-notice";
 export const STATUS = "checkpoints-status";
 const OBSERVER = {
@@ -17,6 +17,7 @@ const OBSERVER = {
   inputContract: "observer-v1",
   outputContract: "observed-v1",
 };
+const FINISHED = { ...OBSERVER, id: "checkpoints-tool-finished" };
 export const TOOLS = ["context-checkpoint", "context-rewind", "new-context"] as const;
 export const HOOKS = ["checkpoints-message", "checkpoints-model", "checkpoints-tool"];
 export const root = {
@@ -33,7 +34,7 @@ const describe: Record<(typeof COMMANDS)[number], string> = {
   rewind: "See what the agent changed turn by turn; restore a whole turn or single files",
   undo: "Revert the files the agent changed in its last turn",
   redo: "Bring back the turn that /undo reverted",
-  changes: "List the files the agent changed in its last turn, with +/- line counts",
+  checkpoints: "List the files the agent changed in its last turn, with +/- line counts",
 };
 const hook = (id: string, phase: PluginTransformInput["phase"]): ContributionDescriptor => ({
   kind: "transforming-hook",
@@ -103,6 +104,7 @@ export const declarations: readonly ContributionDescriptor[] = [
   hook(HOOKS[1] as string, "model.before_request"),
   hook(HOOKS[2] as string, "tool.before_effect"),
   { kind: "observer", contributionId: OBSERVER.id, phase: "run.settled", handler: OBSERVER },
+  { kind: "observer", contributionId: FINISHED.id, phase: "tool.finished", handler: FINISHED },
   {
     kind: "notification",
     contributionId: NOTICE,

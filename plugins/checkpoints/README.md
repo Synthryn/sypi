@@ -3,8 +3,8 @@
 Keeps the bytes of every file the agent is about to edit or write, grouped per turn, so you can look at what a turn changed and put it back. Nothing leaves the machine; snapshots live in the package's private data folder, not in your workspace, and need no git.
 
 - **`/rewind`** opens a panel: turns newest first, each with its files, a diff per file, and buttons to **Restore this turn**, **Restore this file**, **Redo** what was restored, and **Rewind to before this turn** (that turn and every later one, newest first).
-- **`/undo`** reverts the files the agent changed in its last turn that is not already reverted. **`/redo`** brings back the turn reverted last.
-- **`/changes`** lists the files the agent changed in its last turn with +/- line counts. The same "Files changed" card appears after every turn that changed files (`changesCard`), and the status line shows the session's total as `+N -M` (`statusCount`; pressing it opens `/rewind`).
+- **`/undo`** reverts the files the agent changed in its last turn that is not already reverted. **`/redo`** brings back the turn reverted last. A file that holds your own later edits is reported as a conflict and nothing is written until you agree.
+- **`/checkpoints`** lists the files the agent changed in its last turn with +/- line counts. The same "Files changed" card appears after every turn that changed files (`changesCard`), and the status line shows the session's total as `+N -M` (`statusCount`; pressing it opens `/rewind`).
 - **Prompts come back.** Rewinding to before a turn offers a button that puts that turn's prompt back in the message box to edit; the panel also has an **Edit this prompt** button per turn. With `editPromptOnUndo`, `/undo` offers the same.
 - **Never a silent overwrite.** Each file is compared with what the agent left. If you (or a command, or another tool) changed it since, nothing is written: the panel names the files and offers **Overwrite anyway** or **Keep my files**. A file you overwrote this way is itself kept, so a redo brings your version back.
 - **Inside a git repository** the panel also points at `git diff` and `git restore -- <path>` (setting `gitHint`); checkpoints are independent of git and cover changes since the agent started editing.
@@ -41,7 +41,7 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 
 ## Limits
 
-Only the agent's own edit and write calls are checkpointed. Files changed by a command it runs (a formatter, a build, `rm`) are not tracked unless `captureCommands` is on and the workspace is a git repository: then the working tree is hashed through a private temporary git index around each command (your index and refs are untouched, ignored files are skipped) and the differences join the turn, so `/undo` restores them. Without git, use git for those. Symlinks and anything that is not a regular file are not snapshotted, and a restore never writes through a folder that links out of the workspace. Snapshots are kept per workspace and session; a new session starts with an empty list.
+Only the agent's own edit and write calls are checkpointed. Files changed by a command it runs (a formatter, a build, `rm`) are not tracked unless `captureCommands` is on and the workspace is a git repository: then the working tree is hashed through a private temporary git index and object folder around each command (your repository, its index and its objects included, is untouched; ignored files are skipped; a command is not tracked while the changed and untracked files exceed `maxTotalBytes`) and the differences join the turn, so `/undo` restores them. Without git, use git for those. Symlinks and anything that is not a regular file are not snapshotted, and a restore never writes through a folder that links out of the workspace. Snapshots are kept per workspace and session; a new session starts with an empty list.
 
 ## Context checkpoints (model tools)
 
