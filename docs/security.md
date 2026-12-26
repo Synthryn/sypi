@@ -48,6 +48,18 @@ client you start still has them in its own environment, which a command running 
 If the sandbox cannot start, `auto` runs commands without it and says so when the runtime starts;
 with the network blocked, commands are refused instead.
 
+## Plugins in a sandbox
+
+Plugins run with your user's access. `plugins.sandbox` (off by default) puts the ones that request no
+capabilities (nor the profile's, with `inherit-profile`) and declare no direct use of your computer in an operating-system sandbox:
+sandbox-exec on macOS, bubblewrap on Linux. Such a plugin has no network, reads only system files
+and its own package, writes only its own state, data and themes folders, and leaves no process
+behind. If the sandbox cannot start, the plugin does not start either. Its data migrations run
+in the same sandbox.
+
+Every other plugin still runs with your full rights, whatever this setting says. A sandboxed plugin
+can still see file names and sizes outside its folders on macOS, though not what is in the files.
+
 ## Redaction
 
 Secrets are masked in three places, each with its own switch (all on by default):

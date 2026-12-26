@@ -148,6 +148,16 @@ function unusable(on: SandboxHost, net: SandboxNetwork): string | undefined {
   return failure === undefined ? undefined : `cannot start ${name} here (${failure})`;
 }
 
+/** The platform's sandbox program, for a caller that builds its own rules; throws when it cannot run. */
+export function platformSandbox(what: string): { name: "sandbox-exec" | "bwrap"; tool: string } {
+  const problem = unusable(host, "block");
+  const name = toolName(host);
+  const tool = name && host.tool(name);
+  if (problem !== undefined || name === undefined || tool === undefined)
+    throw new Error(`${what} ${problem ?? "is missing"}. ${remedy(host)}`);
+  return { name, tool };
+}
+
 const remedy = (on: SandboxHost) =>
   on.platform === "linux"
     ? "Install bubblewrap (for example `apt install bubblewrap`) and allow user namespaces"
@@ -412,7 +422,7 @@ function parentsOf(path: string): string[] {
   return [...found, sep];
 }
 
-const quoted = (path: string) => `"${path.replace(/[\\"]/gu, "\\$&")}"`;
+export const quoted = (path: string) => `"${path.replace(/[\\"]/gu, "\\$&")}"`;
 const subpaths = (paths: readonly string[]) =>
   paths.map((path) => `(subpath ${quoted(path)})`).join(" ");
 

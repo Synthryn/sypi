@@ -22,6 +22,7 @@ import { managedRuntimeEnvironment } from "../provisioning/catalog.ts";
 import { hostValueEnvironment } from "./host-values.ts";
 import { admittedPackageConfiguration } from "../profiles/plugin-packages.ts";
 import { reviewedKey } from "./reviewed-record.ts";
+import { runsSandboxed, sandboxPlacement } from "./sandbox-placement.ts";
 import { portableContributionMode } from "../../../protocol/src/plugin-contribution-contract.ts";
 
 // A process that died on its own is started again; one that keeps dying stops being restarted
@@ -225,7 +226,8 @@ export function createHostSupervisor(
         import("./host-reservations.ts"),
         import("./thread-placement.ts"),
       ]);
-    // Each Node plugin runs in a thread of the runtime; any other entry keeps a process of its own.
+    // Each Node plugin runs in a thread of the runtime; any other entry, and one the sandbox
+    // covers, keeps a process of its own.
     const placement = threadPlacement();
     // Candidate readiness overlaps the selected graph; cleanup retains its real reservations.
     ctx.state.ledger ??= new PluginHostReservationModel();
@@ -454,7 +456,7 @@ export function createHostSupervisor(
               }),
             },
             stateRoot: input.stateDirectory,
-            placement,
+            placement: runsSandboxed(manifest) ? sandboxPlacement : placement,
             instance: binding.instance,
             ledger: ctx.state.ledger,
             grants: { revision: randomUUID(), actions: ["handler.invoke", "operation.cancel-own"] },

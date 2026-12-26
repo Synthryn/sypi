@@ -218,6 +218,11 @@ it reads frames from stdin and writes them to stdout, `process.argv[1]` is its e
 `process.cwd()` is its directory, SIGTERM handlers run when SyPi stops it, and `process.exit`
 ends only that plugin. Permissions apply the same way in both.
 
+With [`plugins.sandbox`](security.md#plugins-in-a-sandbox) on, a plugin with no `requestedCapabilities`,
+no `inherit-profile` and no `machineUse` runs in a sandboxed process of its own instead: no network, no child processes on
+macOS, and no files but its package and the folders the host gives it. Declare what you use, or the
+plugin fails for people who switch this on.
+
 What differs in a thread:
 
 - `process.chdir` is unavailable, and raw relative `fs` paths and an explicit relative `cwd` given
