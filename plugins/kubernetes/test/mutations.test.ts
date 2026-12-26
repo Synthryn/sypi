@@ -312,7 +312,8 @@ describe("the apply approval card", () => {
     );
     expect(() => process.kill(pid, 0)).not.toThrow();
     controller.abort();
-    await shown;
+    // Not its own time limit, which would stop it as well, 30 s later.
+    expect(await shown).toContain("kubectl was cancelled");
     expect(() => process.kill(pid, 0)).toThrow("ESRCH");
   });
 });
