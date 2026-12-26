@@ -1,6 +1,13 @@
-import { existsSync, renameSync, rmSync } from "node:fs";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { PURGED_EVENTS_KEY } from "./purge-markers.ts";
+import { JOURNAL_SCHEMA_VERSION } from "./schema.ts";
+
+const CORE_TABLES: ReadonlySet<string> = new Set([
+  "journal_effects",
+  "journal_events",
+  "journal_meta",
+  "journal_submissions",
+]);
 
 /** SQLITE_CORRUPT or SQLITE_NOTADB: the bytes are bad. Busy, full and I/O errors are not. */
 export function isDamaged(error: unknown): boolean {
@@ -8,40 +15,47 @@ export function isDamaged(error: unknown): boolean {
   return typeof code === "number" && ((code & 0xff) === 11 || (code & 0xff) === 26);
 }
 
-/** The new journal could not be written: a full disk, a lock or a read-only file, not bad bytes. */
-export function isUnwritable(error: unknown): boolean {
+/** The disk, a lock, memory or permissions failed, so nothing is known about the rows. */
+function isUnavailable(error: unknown): boolean {
   const code: unknown = error instanceof Error ? Reflect.get(error, "errcode") : undefined;
-  return typeof code === "number" && [5, 6, 8, 13, 14].includes(code & 0xff);
+  return typeof code === "number" && [3, 5, 6, 7, 8, 10, 13, 14].includes(code & 0xff);
 }
 
-/** Undoes `setJournalAside`, so the next start can try again. */
-export function restoreJournal(file: string, aside: string): void {
-  for (const suffix of ["", "-wal", "-shm"]) rmSync(file + suffix, { force: true });
-  // A crash in between leaves the WAL without a journal beside it, never the other way round.
-  if (existsSync(`${aside}-wal`)) renameSync(`${aside}-wal`, `${file}-wal`);
-  renameSync(aside, file);
-  // Reading the set-aside journal made this one; SQLite rebuilds it.
-  rmSync(`${aside}-shm`, { force: true });
+function formatOf(database: DatabaseSync): string | undefined {
+  try {
+    const row = database.prepare("SELECT value FROM journal_meta WHERE key = 'format'").get();
+    return typeof row?.["value"] === "string" ? row["value"] : undefined;
+  } catch (error) {
+    if (isUnavailable(error)) throw error;
+    return undefined;
+  }
 }
 
-/** Moves a journal and its WAL to matching `.bad-<time>` names, so SQLite still reads them together. */
-export function setJournalAside(file: string): string {
-  let aside = `${file}.bad-${Date.now()}`;
-  for (let n = 1; existsSync(aside); n++) aside = `${file}.bad-${Date.now()}-${n}`;
-  // The WAL goes first: a crash in between must not leave it beside a new, empty journal.
-  if (existsSync(`${file}-wal`)) renameSync(`${file}-wal`, `${aside}-wal`);
-  rmSync(`${file}-shm`, { force: true });
-  renameSync(file, aside);
-  return aside;
+/** A newer SyPi's journal is refused, damaged or not: this one would drop what it does not know. */
+export function refuseNewerFormat(source: DatabaseSync): void {
+  const format = formatOf(source);
+  const version = Number(/^journal-candidate-v(\d+)/u.exec(format ?? "")?.[1] ?? 0);
+  if (version > JOURNAL_SCHEMA_VERSION)
+    throw Object.assign(
+      new Error(
+        `the session journal is damaged and was written by a newer SyPi (${format}); it was left as it is. Start the newer version to recover it`,
+      ),
+      { code: "ERR_JOURNAL_NEWER" },
+    );
 }
 
 /**
  * Copies every row that can still be read from `source` into the fresh journal `target`, reading each
  * table from both ends so one bad page does not lose what lies past it. Rows left without the row
- * they belong to are dropped. Returns whether anything could not be read.
+ * they belong to are dropped. Returns whether anything was lost and whether any turn was kept.
  */
-export function salvage(source: DatabaseSync, target: DatabaseSync): boolean {
+export function salvage(
+  source: DatabaseSync,
+  target: DatabaseSync,
+): { readonly lost: boolean; readonly kept: boolean } {
   let lost = false;
+  const format = formatOf(source);
+  const older = format !== undefined && format !== formatOf(target);
   const tables = target
     .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
     .all() as { readonly name: string }[];
@@ -74,15 +88,15 @@ export function salvage(source: DatabaseSync, target: DatabaseSync): boolean {
               )
               .run(...keys.map((key) => row[key] ?? null));
           } catch (error) {
-            if (isUnwritable(error)) throw error;
+            if (isUnavailable(error)) throw error;
             lost = true;
           }
         }
         break;
       } catch (error) {
-        if (isUnwritable(error)) throw error;
-        // A table an older journal never had is not a loss.
-        if (!/no such table/u.test(String(error))) lost = true;
+        if (isUnavailable(error)) throw error;
+        // Only an older journal may lack a table, and never one of the first ones.
+        if (!older || CORE_TABLES.has(name) || !/no such table/u.test(String(error))) lost = true;
       }
     }
   }
@@ -108,5 +122,6 @@ export function salvage(source: DatabaseSync, target: DatabaseSync): boolean {
   set.run(PURGED_EVENTS_KEY, newest.sequence);
   target.exec("COMMIT");
   target.exec("PRAGMA foreign_keys = ON");
-  return lost;
+  const kept = target.prepare("SELECT 1 FROM journal_submissions LIMIT 1").get() !== undefined;
+  return { lost, kept };
 }

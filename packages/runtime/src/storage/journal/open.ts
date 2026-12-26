@@ -1,4 +1,3 @@
-import { rmSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { SESSION_HOME_SCHEMA_OBJECTS } from "../session-home.ts";
 import { SESSION_CATALOG_SCHEMA_OBJECTS, sessionCatalogRevision } from "../session-catalog.ts";
@@ -29,9 +28,9 @@ import { transaction } from "./events.ts";
 import { backUpBeforeRepair } from "./repair-backup.ts";
 import { closeInterruptedTurns, hasInterruptedTurns, suspendQueuedAdmissions } from "./queue.ts";
 import { validSequenceCut } from "./validators.ts";
-import { isDamaged, isUnwritable, restoreJournal, salvage, setJournalAside } from "./salvage.ts";
+import { finishRecovery, recoverJournal } from "./recovery.ts";
+import { isDamaged } from "./salvage.ts";
 import { pinRuntimeId } from "../runtime-id.ts";
-import { addStartupNotice } from "../startup-notices.ts";
 
 /**
  * A runtime opens the journal only while it holds the state directory, so two runtimes never open one
@@ -41,61 +40,31 @@ import { addStartupNotice } from "../startup-notices.ts";
 export async function openDatabase(
   databasePath: string,
 ): Promise<{ database: Database; build: JournalBuild }> {
-  let opened: Awaited<ReturnType<typeof openDatabaseOnce>>;
+  finishRecovery(databasePath);
   for (let attempt = 1; ; attempt++) {
     try {
-      opened = await openDatabaseOnce(databasePath);
-      break;
+      return await openPinned(databasePath);
     } catch (error) {
       if (isDamaged(error)) {
-        opened = await openRecovered(databasePath);
-        break;
+        await recoverJournal(databasePath, openDatabaseOnce);
+        return openPinned(databasePath);
       }
       const raced = error instanceof Error && /already exists|locked|busy/iu.test(error.message);
       if (!raced || attempt >= 6) throw error;
       await new Promise((resolve) => setTimeout(resolve, 25 * attempt));
     }
   }
-  if (basename(databasePath) === "journal.sqlite")
-    pinRuntimeId(opened.database, dirname(databasePath));
-  return opened;
 }
 
-/** Sets a damaged journal aside, starts a fresh one holding what could be read, and says where both are. */
-async function openRecovered(databasePath: string) {
-  const { DatabaseSync } = await import("node:sqlite");
-  const aside = setJournalAside(databasePath);
-  let saved = "What could be read was saved to";
-  let opened: Awaited<ReturnType<typeof openDatabaseOnce>>;
+async function openPinned(databasePath: string): ReturnType<typeof openDatabaseOnce> {
+  const opened = await openDatabaseOnce(databasePath);
   try {
-    const fresh = await openDatabaseOnce(databasePath);
-    try {
-      const source = new DatabaseSync(aside, { readOnly: true, defensive: false });
-      try {
-        // Lets SQLite read a file shorter than its header says, which is what truncation leaves.
-        source.exec("PRAGMA writable_schema = ON");
-        if (salvage(source, fresh.database)) saved = "Some of it was lost; the rest is in";
-      } finally {
-        source.close();
-      }
-    } finally {
-      fresh.database.close();
-    }
-    opened = await openDatabaseOnce(databasePath);
+    if (basename(databasePath) === "journal.sqlite")
+      pinRuntimeId(opened.database, dirname(databasePath));
   } catch (error) {
-    if (isUnwritable(error)) {
-      restoreJournal(databasePath, aside);
-      throw error;
-    }
-    // Too damaged to carry over: an empty journal still starts, and the old file is untouched.
-    for (const suffix of ["", "-wal", "-shm"]) rmSync(databasePath + suffix, { force: true });
-    opened = await openDatabaseOnce(databasePath);
-    saved = "Nothing could be read from it. A new, empty journal is at";
+    opened.database.close();
+    throw error;
   }
-  addStartupNotice(
-    dirname(databasePath),
-    `The session journal was damaged. It was set aside as ${aside}. ${saved} ${databasePath}.`,
-  );
   return opened;
 }
 

@@ -1,4 +1,5 @@
 import { closeSync, existsSync, openSync, renameSync, rmSync } from "node:fs";
+import { isDamaged } from "./salvage.ts";
 import type { Database } from "./types.ts";
 
 /** The journal as it was before SyPi first closed interrupted turns in it. */
@@ -20,12 +21,14 @@ export function backUpBeforeRepair(database: Database, databasePath: string): bo
     database.prepare("VACUUM INTO ?").run(partial);
     renameSync(partial, target);
     return true;
-  } catch {
+  } catch (error) {
     try {
       rmSync(partial, { force: true });
     } catch {
       // A leftover copy must not keep the journal from opening.
     }
+    // Bad bytes never copy, however often it is tried: the journal needs recovery instead.
+    if (isDamaged(error)) throw error;
     return false;
   }
 }
