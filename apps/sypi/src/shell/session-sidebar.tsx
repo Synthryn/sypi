@@ -9,7 +9,7 @@ import {
   ChromeButton,
   Disclosure,
   ListHeading,
-  ListItem,
+  ListRow,
   MoreBelow,
   Muted,
   formatChord,
@@ -215,13 +215,13 @@ export function SessionSidebar({
           const age = formatRelativeAge(entry.updatedAt, referenceNow);
           return (
             <div key={entry.id} className="flex flex-col">
-              <ListItem
-                inset
+              <ListRow
+                plain="inset"
                 className="px-col-1 min-h-[2rem]"
                 selected={isSelected}
                 title={entry.title}
                 testId={`sidebar-session-${entry.id}`}
-                {...(age === "" ? {} : { end: <Muted size="xs">{age}</Muted> })}
+                {...(age === "" ? {} : { accessory: <Muted size="xs">{age}</Muted> })}
                 onPress={() => handleSelectSession(entry.id)}
               />
             </div>

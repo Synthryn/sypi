@@ -11,7 +11,7 @@ import {
   EmptyState,
   ErrorState,
   List,
-  ListItem,
+  ListRow,
   Loading,
   Notice,
   Refocus,
@@ -113,7 +113,8 @@ function RequestList({
           const index = first + at;
           const selected = index === state.selected;
           return (
-            <ListItem
+            <ListRow
+              plain="flush"
               key={request.submissionId}
               testId={`usage-request-${request.submissionId}`}
               selected={selected}
@@ -122,7 +123,9 @@ function RequestList({
                 id: request.submissionId,
                 state: stateText(ui, request.state),
               })}
-              end={<Badge tone={stateTone(request.state)}>{stateText(ui, request.state)}</Badge>}
+              accessory={
+                <Badge tone={stateTone(request.state)}>{stateText(ui, request.state)}</Badge>
+              }
               onPress={() => {
                 page.select(index - state.selected);
                 void page.openReceipt();

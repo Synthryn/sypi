@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { useEnvironment } from "../../theme/context.tsx";
-import { EmptyState, ErrorState, List, ListItem, Loading, Skeleton } from "../../ui/index.ts";
+import { EmptyState, ErrorState, List, ListRow, Loading, Skeleton } from "../../ui/index.ts";
 import type { SavedView } from "./recorded.ts";
 
 /** Rows under the list that the metadata preview takes: its lines plus a rule. */
@@ -47,7 +47,7 @@ export function SavedList({
           {shown.map((item, at) => {
             const selected = first + at === view.selected;
             return (
-              <ListItem
+              <ListRow
                 key={item.key}
                 title={item.line}
                 selected={selected}

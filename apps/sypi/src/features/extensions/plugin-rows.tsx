@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, type ReactElement } from "react";
 import { useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import type { ExtensionOffer, InstalledExtension } from "../../runtime/extensions.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { Badge, Button, Card, List, ListItem, Reveal, gap, gapY } from "../../ui/index.ts";
+import { Badge, Button, Card, List, ListRow, Reveal, gap, gapY } from "../../ui/index.ts";
 import type { CapabilityLabels } from "../../config/domains/extension-capabilities.ts";
 import { describeCapabilities } from "./capabilities.ts";
 import type { Extensions } from "./model.ts";
@@ -93,10 +93,11 @@ export function InstalledPluginRow({
     <div ref={node} data-testid={`plugin-row-${extension.id}`} className="flex flex-col">
       <div className={`flex flex-row items-center min-w-0 ${gap(1)}`}>
         <div className="flex-1 min-w-0">
-          <ListItem
+          <ListRow
+            plain="flush"
             testId={`plugin-inspect-${extension.id}`}
             title={extension.name}
-            sub={extension.description}
+            subtitle={extension.description}
             onPress={onInspect}
           />
         </div>
@@ -188,10 +189,11 @@ export function AvailablePluginRow({
       className={`flex flex-row items-center min-w-0 ${gap(1)}`}
     >
       <div className="flex-1 min-w-0">
-        <ListItem
+        <ListRow
+          plain="flush"
           testId={`plugin-inspect-${offer.id}`}
           title={offer.id}
-          sub={offer.description}
+          subtitle={offer.description}
           onPress={onInspect}
         />
       </div>

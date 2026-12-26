@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { filesChangedBy } from "../features/transcript/checkpoint-card.tsx";
 import type { ClientState, ClientStore } from "../state/client-store.ts";
 import { selectBlock, selectMessage, selectMessageIds } from "../state/selectors.ts";
-import { Disclosure, ListItem, Muted, px } from "../ui/index.ts";
+import { Disclosure, ListRow, Muted, px } from "../ui/index.ts";
 import { getCheckpointLoader, useClientSlice } from "./shell-client.ts";
 import type { AppStore } from "../state/app-state.ts";
 import type { SidebarCheckpoint } from "./workspace-checkpoints.ts";
@@ -101,12 +101,12 @@ export function CheckpointsGroup({
           </div>
         )}
         {checkpoints.slice(0, SIDEBAR_CHECKPOINT_ROWS).map((item) => (
-          <ListItem
+          <ListRow
             key={`${item.session}:${item.turn}`}
-            inset
+            plain="inset"
             title={`Turn ${item.turn}${item.title === "" ? "" : ` \u00b7 ${item.title}`}`}
             testId={`sidebar-checkpoint-${item.turn}`}
-            end={<Muted size="xs">{`${item.files}f`}</Muted>}
+            accessory={<Muted size="xs">{`${item.files}f`}</Muted>}
           />
         ))}
       </div>

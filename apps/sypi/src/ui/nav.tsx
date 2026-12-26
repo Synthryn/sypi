@@ -4,7 +4,7 @@ import { useEnvironment } from "../theme/context.tsx";
 import { Chevron, Collapse } from "./collapse.tsx";
 import { gap, px, py, type Cols } from "./space.ts";
 
-export { List, ListHeading, ListItem } from "./list-item.tsx";
+export { List, ListHeading } from "./list-item.tsx";
 
 export interface TabItem {
   readonly id: string;

@@ -8,7 +8,7 @@ import {
   Button,
   Kbd,
   ListHeading,
-  ListItem,
+  ListRow,
   Notice,
   Refocus,
   gap as gapOf,
@@ -234,15 +234,15 @@ export function Sidebar({
               const selected = name === tab;
               return (
                 <div key={name} {...(selected ? { ref: activeRef } : {})} className="flex flex-col">
-                  <ListItem
+                  <ListRow
                     testId={`settings-tab-${slug(name)}`}
                     title={name}
                     selected={selected}
-                    inset={!fullWidth}
+                    plain={fullWidth ? "flush" : "inset"}
                     {...(fullWidth
                       ? {}
                       : { className: `pl-col-1 ${padded ? `min-h-[${NAV_ROW_ROWS}rem]` : ""}` })}
-                    end={
+                    accessory={
                       hits !== undefined && hits > 0 ? (
                         <Badge tone="muted" testId={`settings-tab-count-${slug(name)}`}>
                           {hits}

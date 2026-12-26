@@ -2,7 +2,8 @@ import { useState, type ReactElement } from "react";
 import { useRenderContext } from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { useEnvironment } from "../../theme/context.tsx";
-import { List, ListItem } from "../../ui/list-item.tsx";
+import { List } from "../../ui/list-item.tsx";
+import { ListRow } from "../../ui/list.tsx";
 import { SearchSheet } from "../../ui/search-sheet.tsx";
 import { sections, type Section } from "./model.ts";
 
@@ -13,9 +14,9 @@ function Group({ section }: { readonly section: Section }): ReactElement {
       <span className={theme.typography.footnote}>{section.title}</span>
       <List box divided>
         {section.entries.map((entry) => (
-          <ListItem
+          <ListRow
             key={entry.id}
-            inset
+            plain="inset"
             title={entry.title}
             shortcut={entry.keys.length === 0 ? config.cheatsheet.unbound : entry.keys.join(" / ")}
           />
