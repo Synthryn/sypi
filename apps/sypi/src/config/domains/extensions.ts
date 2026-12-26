@@ -180,6 +180,11 @@ const labels = labelSettings("extensions", "Plugin manager", {
     "Trust",
     "Heading over the runtime's warning about trusting a package.",
   ],
+  machineUseLabel: [
+    "Machine use heading",
+    "Uses this computer",
+    "Heading over what a package says it does on this computer directly.",
+  ],
   sourceLabel: [
     "Source heading",
     "Read from",

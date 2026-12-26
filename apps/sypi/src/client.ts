@@ -18,8 +18,8 @@ import { bindSettings } from "./config/bind.ts";
 import { SETTINGS } from "./config/definitions.ts";
 import { sypiHome } from "./config/home.ts";
 import { formatProblem } from "./config/settings.ts";
-import { beginEarlyLaunch, cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
-import { parseArguments, runtimeArguments } from "./runtime/launch-args.ts";
+import { cancelEarlyLaunch, waitForRuntimeExit } from "./runtime/attach.ts";
+import { parseArguments } from "./runtime/launch-args.ts";
 import { openLaunchSettings } from "./cli/launch-settings.ts";
 import { confirmFoldersTrusted } from "./config/trust.ts";
 import { loadStately } from "./ui/stately.ts";
@@ -71,7 +71,13 @@ import { builtinThemes } from "./theme/themes/builtin.ts";
 import { diagnostics } from "./diagnostics.ts";
 import { inspectWriter } from "./inspect.ts";
 import { installSubagentsLater } from "./runtime/fixture-scenario.ts";
-import { connectRuntimeFor, fixtureName, showRuntime, stateDirectoryFor } from "./runtime/open.ts";
+import {
+  beginRuntime,
+  connectRuntimeFor,
+  fixtureName,
+  showRuntime,
+  stateDirectoryFor,
+} from "./runtime/open.ts";
 
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2));
@@ -85,18 +91,7 @@ async function main(): Promise<void> {
   const state = fixture === undefined ? stateDirectoryFor(args) : undefined;
   if (state !== undefined) {
     publishThemesDirectory(state, config.theme.directory); // the runtime hands it to plugins that draw in a user theme
-    beginEarlyLaunch(
-      state,
-      workspace,
-      runtimeArguments(
-        state,
-        workspace,
-        config.runtime.toolHeartbeatMs,
-        args.fixtureProvider,
-        config.runtime.access,
-        args.fixtureScenario,
-      ),
-    );
+    beginRuntime(args, state, workspace, config.runtime);
   }
   const user = await loadingThemes;
   const initial = buildCatalog(builtinThemes(), user.specs, user.problems);
@@ -127,6 +122,12 @@ async function main(): Promise<void> {
       extensionOptions(configStore),
       (entry) => systemEntryText(configStore.get().session, entry),
     );
+  const dropRunPlugins =
+    fixture !== undefined || args.pluginFolders.length === 0
+      ? undefined
+      : await (
+          await import("./cli/plugin-run.ts")
+        ).installForRun(args.pluginFolders, () => open(workspace));
   // The screen is drawn at once on a stand-in session. The attach (its code, the handshake, the
   // first snapshot) starts once the first frame is painted, so it does not compete with drawing.
   const [drawn, startConnecting] = signal();
@@ -382,6 +383,7 @@ async function main(): Promise<void> {
   } finally {
     diagnostics.release();
     settings.close();
+    await dropRunPlugins?.();
     // A frozen runtime must not hold the exit: closing only detaches this client, and the process exits next.
     await Promise.race([session.close(), new Promise((done) => setTimeout(done, CLOSE_GRACE_MS))]);
   }

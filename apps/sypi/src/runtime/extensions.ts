@@ -43,6 +43,8 @@ export interface ExtensionDetails {
   readonly settings?: readonly PluginSettingField[];
   /** `program` is the command line the package runs with the user's full access; absent when it runs none. */
   readonly program: string | undefined;
+  /** What the package says it does on this computer directly, in plain words; nothing enforces it. */
+  readonly machineUse?: readonly string[];
   /** Every file the install would copy, relative to the package. */
   readonly files: readonly string[];
   readonly commands: readonly {

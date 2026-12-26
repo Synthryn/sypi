@@ -149,6 +149,9 @@ function ProgramAndTrust({ details }: { readonly details: ExtensionDetails }): R
       {details.trust !== undefined && (
         <Listed heading={labels.trustLabel} items={[details.trust]} />
       )}
+      {details.machineUse !== undefined && (
+        <Listed heading={labels.machineUseLabel} items={details.machineUse} />
+      )}
     </>
   );
 }

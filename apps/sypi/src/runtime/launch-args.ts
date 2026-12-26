@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { allOf, has, parse, textOf } from "../cli/parse.ts";
 import { UsageError } from "../cli/usage.ts";
 
@@ -36,6 +36,8 @@ export interface LaunchArguments extends Arguments {
   readonly addDirs: readonly string[];
   /** The session `--fork` starts a new session from. */
   readonly fork: string | undefined;
+  /** SDK plugin folders `--plugin-dir` names: reviewed, installed for this run and removed after. */
+  readonly pluginFolders: readonly string[];
   /** Settings for this run only, in the order given: `--set` and the flags that alias a setting. */
   readonly overrides: readonly { readonly id: string; readonly raw: string }[];
   /** The words after the flags: the first message of the session. */
@@ -75,12 +77,16 @@ export function parseArguments(
   }
   const overrides: { id: string; raw: string }[] = [];
   const bundleFolders: string[] = [];
+  const pluginFolders: string[] = [];
   for (const { spec, value } of parsed.given) {
     if (spec.headless === true) {
       throw new UsageError(`${spec.flag} belongs to a headless run: add --print or --mode`);
     }
     if (spec.flag === "--plugin-dir") {
-      bundleFolders.push(resolve(String(value)));
+      const folder = resolve(String(value));
+      // A folder with a plugin manifest is an SDK plugin; any other is a plugin bundle.
+      if (existsSync(join(folder, "sypi-plugin.json"))) pluginFolders.push(folder);
+      else bundleFolders.push(folder);
     } else {
       const override = settingOverride(spec, value);
       if (override !== undefined) overrides.push(override);
@@ -146,6 +152,7 @@ export function parseArguments(
     model: textOf(parsed, "--model"),
     effort: textOf(parsed, "--effort"),
     overrides,
+    pluginFolders,
     prompt: parsed.prompt,
   };
 }

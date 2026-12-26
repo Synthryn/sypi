@@ -1,3 +1,6 @@
+import { rmSync } from "node:fs";
+import { dirname } from "node:path";
+import { machineUseLines } from "../../../../packages/runtime/src/plugins/manifest-machine-use.ts";
 import type { PluginManagementPeer } from "../../../../packages/client/src/plugins.ts";
 import type { PublicClientNode } from "../../../../packages/protocol/src/public-session-nodes.ts";
 import type { ContributionRecord } from "../../../../packages/protocol/src/plugin-contribution-snapshot.ts";
@@ -82,6 +85,7 @@ function detailsOf(manifest: PluginManifest, description: string): ExtensionDeta
     hostValues: manifest.hostValues ?? [],
     ...(manifest.secretSettings === undefined ? {} : { secretSettings: manifest.secretSettings }),
     ...(manifest.settings === undefined ? {} : { settings: manifest.settings }),
+    machineUse: machineUseLines(manifest),
     program: entry.kind === "process" ? [entry.command, ...entry.args].join(" ") : undefined,
     files: [],
     commands: manifest.commands.map(({ name, description: about, icon, aliases }) => ({
@@ -220,7 +224,11 @@ export function peerExtensions(
       try {
         const archive = archiveOf(target, checkout);
         read = archive.path;
-        const reviewed = await plugins.reviewPlugin(archive.path, archive.sha256);
+        // The runtime stages its own copy at review, so a freshly packed folder is done with here.
+        const reviewed = await plugins.reviewPlugin(archive.path, archive.sha256).finally(() => {
+          if (archive.packedFrom !== undefined)
+            rmSync(dirname(archive.path), { recursive: true, force: true });
+        });
         const { manifest } = reviewed.binding;
         if (archive.entry !== undefined && !catalogManifestMatches(archive.entry, manifest)) {
           return {
@@ -257,7 +265,7 @@ export function peerExtensions(
               }
             : {}),
           fetch: {
-            from: archive.path,
+            from: archive.packedFrom ?? archive.path,
             sha256: archive.sha256,
             ...(archive.entry === undefined ? {} : { pinned: archive.entry.artifactSha256 }),
             ...(downloads.length === 0 ? {} : { downloads }),

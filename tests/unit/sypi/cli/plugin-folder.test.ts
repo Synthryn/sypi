@@ -1,0 +1,122 @@
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { expect, it } from "vitest";
+import { run } from "../../../../apps/sypi/src/cli/plugin.ts";
+import { installForRun } from "../../../../apps/sypi/src/cli/plugin-run.ts";
+import { archiveOf } from "../../../../apps/sypi/src/runtime/extensions-artifact.ts";
+import {
+  inMemoryExtensions,
+  type ExtensionDetails,
+} from "../../../../apps/sypi/src/runtime/extensions.ts";
+import { parseArguments } from "../../../../apps/sypi/src/runtime/launch-args.ts";
+import { connectPrivateLocalService } from "../../../../packages/client/src/local-connection.ts";
+import { createPluginClient } from "../../../../packages/client/src/plugin-client.ts";
+import { portableContributionMode } from "../../../../packages/protocol/src/plugin-contribution-contract.ts";
+import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
+import { withShortStateDirectory } from "../../../helpers/plugin-activation.ts";
+import { harness } from "./support.ts";
+
+const shipped = JSON.parse(
+  readFileSync(new URL("../../../../plugins/keep-awake/sypi-plugin.json", import.meta.url), "utf8"),
+) as Record<string, unknown>;
+
+/** A built plugin folder as an author has it: an indented manifest and no archive. */
+function pluginFolder(root: string, manifest: Record<string, unknown> = shipped): string {
+  const folder = join(root, "plugin");
+  mkdirSync(join(folder, "dist"), { recursive: true });
+  writeFileSync(join(folder, "sypi-plugin.json"), JSON.stringify(manifest, null, 2));
+  writeFileSync(join(folder, "package.json"), JSON.stringify({ files: ["dist/main.js"] }));
+  writeFileSync(join(folder, "dist/main.js"), "export {};\n");
+  return folder;
+}
+
+it("checks a folder, listing its machine use, and names a bad field", async () => {
+  await withShortStateDirectory("sypi-check-", async (root) => {
+    const h = harness();
+    expect(await run(["check", pluginFolder(root)], h)).toBe(0);
+    expect(h.text()).toContain("Starts programs: /usr/bin/caffeinate on macOS");
+    expect(await run(["check", pluginFolder(root, { ...shipped, displayName: 3 })], h)).toBe(1);
+    expect(h.stderr.join("")).toContain('"displayName"');
+  });
+});
+
+it("the runtime reviews a packed folder, and refuses one that asks for a later SyPi", async () => {
+  await withShortStateDirectory("sypi-pack-test-", async (root) => {
+    const workspace = join(root, "workspace");
+    mkdirSync(workspace);
+    mkdirSync(join(root, "state"), { mode: 0o700 });
+    const app = await startPrivateRuntimeApplication({
+      stateDirectory: join(root, "state"),
+      workspaceDirectory: workspace,
+    });
+    const connection = await connectPrivateLocalService({
+      socketPath: app.socketPath,
+      credentialPath: app.credentialPaths.user,
+      clientInstanceId: "pack-test",
+    });
+    const plugins = createPluginClient(connection, portableContributionMode);
+    const review = async (manifest?: Record<string, unknown>) => {
+      const archive = archiveOf({ kind: "path", path: pluginFolder(root, manifest) }, undefined);
+      try {
+        return await plugins.reviewPlugin(archive.path, archive.sha256);
+      } finally {
+        rmSync(dirname(archive.path), { recursive: true, force: true });
+      }
+    };
+    try {
+      expect((await review()).binding.manifest.identity.id).toBe("keep-awake");
+      await expect(review({ ...shipped, engines: { sypi: ">=99.0.0" } })).rejects.toThrow(
+        /needs SyPi >=99\.0\.0 .*this is SyPi \d/u,
+      );
+    } finally {
+      await connection.close();
+      await app.close();
+    }
+  });
+});
+
+const details: ExtensionDetails = {
+  id: "demo",
+  name: "Demo",
+  version: "1.0.0",
+  description: "A demo",
+  permissions: { mode: "required", capabilities: [] },
+  program: undefined,
+  files: [],
+  commands: [],
+  tools: [],
+  surfaces: { statusSegments: [], actions: [] },
+};
+
+const io = (answer: string) => ({
+  out: () => {},
+  err: () => {},
+  ask: () => Promise.resolve(answer),
+  interactive: true,
+});
+
+it("runs a --plugin-dir folder only when approved, and removes it afterwards", async () => {
+  const source = inMemoryExtensions({ "/demo": details });
+  const connect = () => Promise.resolve({ extensions: source, close: () => Promise.resolve() });
+  const installed = async () => {
+    const listing = await source.list();
+    return listing.ok ? listing.installed.map((item) => item.id) : [];
+  };
+  await expect(installForRun(["/demo"], connect, io(""))).rejects.toThrow("not approved");
+  expect(await installed()).toEqual([]);
+  const remove = await installForRun(["/demo"], connect, io("y"));
+  expect(await installed()).toEqual(["demo"]);
+  await expect(installForRun(["/demo"], connect, io("y"))).rejects.toThrow("already installed");
+  expect(await installed()).toEqual(["demo"]);
+  await remove();
+  expect(await installed()).toEqual([]);
+});
+
+it("takes a --plugin-dir SDK folder as a plugin, not as a bundle", async () => {
+  await withShortStateDirectory("sypi-dir-", async (root) => {
+    const folder = pluginFolder(root);
+    const args = parseArguments(["--plugin-dir", folder]);
+    expect(args.pluginFolders).toEqual([folder]);
+    expect(args.overrides).toEqual([]);
+  });
+});
