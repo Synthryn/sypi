@@ -94,8 +94,8 @@ const subscriptionResuming = text(
 );
 const subscriptionBannerText = text(
   "bannerText",
-  "{provider} {window} limit reached. Resuming in {countdown}.",
-  "Banner while paused; {window}, {provider}, {plan} and {countdown} are filled in.",
+  "{provider} account {account}: {window} limit reached. Resuming in {countdown}.",
+  "Banner while paused; {window}, {provider}, {account}, {plan} and {countdown} are filled in.",
   "Banner text",
 );
 const subscriptionResumeLabel = text(

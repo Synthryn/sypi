@@ -64,10 +64,12 @@ export function nextPause(
   return { view: best, remainingMs, resuming: remainingMs <= 0 };
 }
 
-/** `template` with `{window}`, `{provider}`, `{plan}` and `{countdown}` filled in. */
+/** `template` with `{window}`, `{provider}`, `{account}`, `{plan}` and `{countdown}` filled in. */
 function fillPause(template: string, summary: PauseSummary, config: SubscriptionConfig): string {
   const values: Record<string, string> = {
-    window: summary.view.window,
+    // A rate limit that names no usage window is just that.
+    window: summary.view.window === "unknown" ? "rate" : summary.view.window,
+    account: summary.view.accountId,
     provider: summary.view.provider,
     plan: summary.view.plan ?? "",
     countdown: formatCountdown(summary.remainingMs, config.countdownFormat),

@@ -349,7 +349,7 @@ client mirrors the wait:
 
 - the status line `subscription` segment shows `paused {window} · {countdown}`
   (`subscription.segment`), then `resuming…` once the reset time passed;
-- a banner above the composer says `{provider} {window} limit reached. Resuming in {countdown}.`
+- a banner above the composer says `{provider} account {account}: {window} limit reached. Resuming in {countdown}.`
   (`subscription.bannerText`, `subscription.banner`);
 - `/resume-subscription` resumes now and `/cancel-subscription` cancels the waiting requests.
 
