@@ -1,7 +1,8 @@
+import { LongCode } from "../../ui/long-text-view.tsx";
 import { realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import { createContext, useContext, useEffect, useState, type ReactElement } from "react";
-import { CodeBlock, useRenderContext } from "@synthryn/sytui";
+import { useRenderContext } from "@synthryn/sytui";
 import type { PublicClientNode } from "../../../../../packages/protocol/src/public-session-nodes.ts";
 import { FileImage } from "../images/results.tsx";
 import { DiffBody } from "../tool-cards/diff-body.tsx";
@@ -59,7 +60,7 @@ function TableNode({ node }: { readonly node: Of<"table"> }): ReactElement {
 
 function CodeNode({ node }: { readonly node: Of<"code"> }): ReactElement {
   return (
-    <CodeBlock code={node.text} {...(node.language === "" ? {} : { language: node.language })} />
+    <LongCode code={node.text} {...(node.language === "" ? {} : { language: node.language })} />
   );
 }
 

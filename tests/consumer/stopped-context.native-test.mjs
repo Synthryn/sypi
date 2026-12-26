@@ -36,7 +36,7 @@ async function fixture(t, afterResult = async () => {}) {
     compiled(runtimeRoot, "profiles/drafts.js"),
     compiled(runtimeRoot, "sessions/file-execution.js"),
     compiled(runtimeRoot, "sessions/client-submit.js"),
-    compiled(runtimeRoot, "agent/file-turn.js"),
+    compiled(runtimeRoot, "agent/file-turn-loop.js"),
     compiled(protocolRoot, "rpc-envelope.js"),
   ]);
   const temporary = mkdtempSync(join(realpathSync(tmpdir()), "sypi-stopped-context-"));
@@ -69,6 +69,7 @@ async function fixture(t, afterResult = async () => {}) {
     readSubmission: (scope) => journal.readSubmission(scope),
     discoverSubmissions: (identity, clientId) => journal.discoverSubmissions(identity, clientId),
     lastSequence: () => journal.lastSequence(),
+    stampProviderRequest: (identity, nowMs) => journal.stampProviderRequest(identity, nowMs),
     close: () => journal.close(),
   };
   const profiles = new ProfileDraftCatalog({
@@ -232,6 +233,8 @@ function bodyOf(url, init) {
   assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${selection.apiKey}`);
   const body = JSON.parse(init.body);
   assert.equal(body.model, selection.model);
+  // Every request ends with a note about the environment; the tests assert the conversation before it.
+  assert.match(body.input.pop().content, /^\[Context for this request/);
   return body;
 }
 

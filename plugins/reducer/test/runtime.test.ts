@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { version } from "../../../packages/runtime/src/package-version.ts";
 import { readBundledPackageCatalog } from "../../../packages/runtime/src/plugins/catalog.ts";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
@@ -71,7 +72,7 @@ it("installed original reader preserves 8192 bytes and command provenance within
   });
   let release: (() => void) | undefined;
   try {
-    const artifact = resolve(`.cache/catalog/sypi-reducer-${version()}.tgz`);
+    const artifact = builtArtifact(resolve(`.cache/catalog/sypi-reducer-${version()}.tgz`));
     const entry = readBundledPackageCatalog().packages.find(
       (candidate) => candidate.id === "reducer",
     );

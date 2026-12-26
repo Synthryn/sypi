@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -76,7 +77,7 @@ it("delivers a note larger than one host string in pages that rebuild it, instea
     host: runtime.host,
   });
   try {
-    const artifact = join(packageRoot, `sypi-vault-${version()}.tgz`);
+    const artifact = builtArtifact(join(packageRoot, `sypi-vault-${version()}.tgz`));
     const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
     const reviewed = await management.review("user", artifact, digest);
     await management.approve("user", reviewed.reviewId, "profile");

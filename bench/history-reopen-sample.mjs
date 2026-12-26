@@ -6,7 +6,6 @@ import { join, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const SUBMISSIONS = 16;
-const CLIENT_ID = "private-user";
 const SEED = 377;
 const SOURCE_BYTES = 2048;
 const USER_BYTES = 1024;
@@ -79,14 +78,14 @@ function providerResponse(index, round, answer = "History read complete.") {
   return new Response(body, { headers: { "content-type": "text/event-stream" } });
 }
 
-function exactScope(identity, submissionId) {
+function exactScope(identity, clientId, submissionId) {
   return {
     identity: {
       runtimeId: identity.runtimeId,
       historyId: identity.historyId,
       sessionId: identity.sessionId,
     },
-    clientId: CLIENT_ID,
+    clientId,
     submissionId,
   };
 }
@@ -121,7 +120,7 @@ async function capture(journal, createOriginalStore, stateDirectory, scopes) {
     const [{ effect, original }] = retained;
     assert.equal(original.operation.kind, "managed-file-read");
     assert.equal(original.operation.path, "allowed/history.txt");
-    assert.equal(original.operation.grantId, "history-reopen-read");
+    assert.match(original.operation.grantId, /^consent:sha256:[a-f0-9]{64}$/u);
     assert.equal(original.operation.journalRuntimeId, scope.identity.runtimeId);
     assert.equal(original.operation.journalHistoryId, scope.identity.historyId);
     assert.equal(original.operation.journalSessionId, scope.identity.sessionId);
@@ -203,6 +202,7 @@ export async function runSample({ root, directory }) {
     const [
       { startPrivateRuntimeApplication },
       { connectPrivateLocalService },
+      { createRemoteProfilePeer },
       { encodeRpcRequest, parseRpcEnvelope },
       { parseControlFrame },
       { openJournal },
@@ -210,6 +210,7 @@ export async function runSample({ root, directory }) {
     ] = await Promise.all([
       load("runtime/src/service/application.js"),
       load("client/src/local-connection.js"),
+      load("client/src/remote-profile-peer.js"),
       load("protocol/src/rpc-envelope.js"),
       load("protocol/src/session-contract.js"),
       load("runtime/src/storage/journal.js"),
@@ -247,7 +248,15 @@ export async function runSample({ root, directory }) {
             assert.ok(round < 2, "unexpected provider replay");
             const inputs = body.input;
             assert.ok(Array.isArray(inputs));
-            const users = inputs.filter((item) => item.role === "user");
+            // The runtime closes each request with one context message (date, cwd); it is not user history.
+            const users = inputs.filter(
+              (item) =>
+                item.role === "user" &&
+                !(
+                  typeof item.content === "string" &&
+                  item.content.startsWith("[Context for this request")
+                ),
+            );
             assert.equal(users.length, activeIndex + 1, "provider lost accumulated user history");
             for (const [index, item] of users.entries()) {
               const content =
@@ -267,7 +276,9 @@ export async function runSample({ root, directory }) {
               const readResult = JSON.parse(output.output);
               assert.equal(readResult.status, "completed");
               assert.equal(readResult.operation, "read");
-              assert.equal(readResult.text, note);
+              // Only the newest read of a file is sent in full; older ones carry a short notice.
+              if (index === outputs.length - 1) assert.equal(readResult.text, note);
+              else assert.equal(readResult.projection.transform, "context-superseded-v1");
             }
             providerRequests++;
             report.providerRequests.push({
@@ -310,8 +321,14 @@ export async function runSample({ root, directory }) {
     const identity = initial.identity;
     assert.ok(identity?.runtimeId && identity?.historyId && identity?.sessionId);
     const waiters = new Map();
+    const peer = createRemoteProfilePeer(connection);
     detach = connection.onFrame((frame) => {
       const envelope = parseRpcEnvelope(frame);
+      // A read asks the person unless the profile holds a grant; answer as the sample's user.
+      if (envelope.kind === "notification" && envelope.method === "runtime.approval.pending") {
+        assert.equal(envelope.params.operation, "read");
+        void peer.decideApproval(envelope.params, "allow-once");
+      }
       if (envelope.kind !== "notification" || envelope.method !== "runtime.session.terminal")
         return;
       const terminal = envelope.params;
@@ -351,8 +368,13 @@ export async function runSample({ root, directory }) {
     detach?.();
     detach = undefined;
 
+    // A connection that decides approvals has its own client id, so take it from the journal view.
+    const clientId = (await projection()).state.submissions.find(
+      (entry) => entry.submissionId === "history-reopen-1",
+    )?.clientId;
+    assert.ok(clientId, "client id of the first submission is unavailable");
     const scopes = Array.from({ length: SUBMISSIONS }, (_, index) =>
-      exactScope(identity, `history-reopen-${index + 1}`),
+      exactScope(identity, clientId, `history-reopen-${index + 1}`),
     );
     let openedAt = process.hrtime.bigint();
     baselineJournal = await openJournal(join(stateDirectory, "journal.sqlite"));

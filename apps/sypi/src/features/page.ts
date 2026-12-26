@@ -1,4 +1,5 @@
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
+import { Contained } from "../ui/contained.tsx";
 import type { SlotRegistry } from "../slots/registry.ts";
 import type { Store } from "../state/create-store.ts";
 
@@ -15,6 +16,17 @@ export function hideForPage(slots: SlotRegistry, owner: string, priority: number
         : { slot, owner, op: { kind: "remove" }, priority },
     ),
   );
+}
+
+/** A full-screen page whose failure draws a card with a way out: the composer is not there to take the keys. */
+export function pageContained(
+  owner: string,
+  close: () => void,
+  render: () => ReactElement,
+): () => ReactElement {
+  const Page = (): ReactElement => render();
+  return () =>
+    createElement(Contained, { what: owner, shape: "page", onClose: close }, createElement(Page));
 }
 
 /** What each registry's open pages do to close themselves, by owner. */
@@ -46,6 +58,7 @@ export function bindPage(
   const owners = closers.get(slots) ?? new Map<string, () => void>();
   owners.set(owner, close);
   closers.set(slots, owners);
+  const contained = pageContained(owner, close, render);
   let shown: (() => void) | undefined;
   const sync = (): void => {
     const open = page.get().open;
@@ -56,7 +69,7 @@ export function bindPage(
           owner,
           op: { kind: "replace" },
           priority: 1000,
-          render,
+          render: contained,
         }),
         ...hideForPage(slots, owner, 1000),
       ];

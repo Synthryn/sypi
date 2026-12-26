@@ -13,7 +13,7 @@ import { LivePreview, VISUAL_PREVIEW_PARTS } from "./panels/chat-preview.tsx";
 import { createPanels, PanelButtons } from "./panels/index.tsx";
 import { THEME } from "./panels/preview.ts";
 import { createSettingsPage } from "./state.ts";
-import { hideForPage } from "../page.ts";
+import { hideForPage, pageContained } from "../page.ts";
 import { SettingsView } from "./view.tsx";
 
 export const SETTINGS_OPEN = "settings.open";
@@ -83,12 +83,16 @@ export function settingsFeature(deps: {
             op: { kind: "replace" },
             priority: 1000,
             // The page's own field keeps the focus: nothing mounted inside it grabs it.
-            render: () =>
-              createElement(
-                FocusHeld.Provider,
-                { value: true },
-                createElement(SettingsView, { page, panels }),
-              ),
+            render: pageContained(
+              OWNER,
+              () => page.close(),
+              () =>
+                createElement(
+                  FocusHeld.Provider,
+                  { value: true },
+                  createElement(SettingsView, { page, panels }),
+                ),
+            ),
           }),
           ...hideForPage(slotsOf, OWNER, 1000),
         ];

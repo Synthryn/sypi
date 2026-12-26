@@ -10,6 +10,7 @@ import {
   packEach,
   PinRefusal,
   report,
+  unsendableStrings,
 } from "../../../scripts/catalog-drift.mjs";
 
 const PIN = "sha256:aaaa";
@@ -165,4 +166,25 @@ test("a digest pinned again later is checked against its newest pin", (t) => {
     },
   );
   assert.equal(inlinedDrift(root, join(root, "plugins/p"), [], "sha256:cccc").pinned, undefined);
+});
+
+const text = (maxLength) => ({
+  type: "object",
+  properties: { text: { type: "string", maxLength } },
+});
+
+test("names each tool string declared longer than a host frame carries", () => {
+  const tool = (contributionId, input, output) => ({
+    contributionId,
+    inputSchema: text(input),
+    outputSchema: text(output),
+  });
+  assert.deepEqual(
+    unsendableStrings({ tools: [tool("fits", 16_384, 65_000), tool("long", 16_385, 65_001)] }),
+    [
+      "long.inputSchema.properties.text.maxLength is 16385; at most 16384 fits",
+      "long.outputSchema.properties.text.maxLength is 65001; at most 65000 fits",
+    ],
+  );
+  assert.deepEqual(unsendableStrings({}), []);
 });

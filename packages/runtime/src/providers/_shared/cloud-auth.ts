@@ -342,7 +342,7 @@ export class CloudCredentials {
     try {
       const response = await this.#host.fetcher(grant.url, {
         method: "POST",
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(30_000),
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams(form).toString(),

@@ -6,11 +6,12 @@ import {
 } from "../../../../protocol/src/session-contract.ts";
 import { hasControl, isObject, oneLineJson } from "../_shared/wire-values.ts";
 
-export const MAX_STREAM_BYTES = 4 * 1_048_576;
+/** A frame per token at the largest output limits (128k tokens) must fit, with room to spare. */
+export const MAX_STREAM_BYTES = 128 * 1_048_576;
 export const MAX_HEADER_BYTES = 64 * 1_024;
 export const MAX_PAYLOAD_BYTES = MAX_CONTROL_FRAME_BYTES - 1;
 export const MAX_FRAME_BYTES = MAX_HEADER_BYTES + MAX_PAYLOAD_BYTES + 16;
-export const MAX_EVENTS = 4_096;
+export const MAX_EVENTS = 524_288;
 export const MAX_CONTENT_BLOCKS = 256;
 export const MAX_TEXT_BYTES = 1_048_576;
 export const MAX_TOOL_INPUT_BYTES = MAX_CONTROL_FRAME_BYTES - 1;

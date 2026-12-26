@@ -1,5 +1,5 @@
+import { LongMarkdown } from "../../ui/long-text-view.tsx";
 import { useEffect, type ReactElement } from "react";
-import { Markdown } from "@synthryn/sytui";
 import type { ActionRegistry } from "../../actions/registry.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
@@ -147,6 +147,7 @@ function CompactPanel({ commands, actions }: Props): ReactElement | null {
   const labels = config.session.compact;
   const handoff = config.handoff.compactLabel;
   const { gap } = theme.spacing[config.density];
+  useReturnFocus(actions, compact.phase === "awaiting");
   switch (compact.phase) {
     case "idle":
       return null;
@@ -230,7 +231,7 @@ function SidePanel({ commands, actions }: Props): ReactElement | null {
       <span className="text-subtle">{side.question}</span>
       {side.phase === "asking" && <span className="text-subtle">{settings.asking}</span>}
       {side.phase === "answered" && (
-        <Markdown source={cut ? `${shown}\n\u2026` : shown} streaming={false} />
+        <LongMarkdown source={cut ? `${shown}\n\u2026` : shown} streaming={false} />
       )}
       {receipt !== "" && <span className="text-subtle">{receipt}</span>}
       {side.phase === "failed" && (

@@ -241,7 +241,7 @@ describe("settings layers", () => {
     });
   });
 
-  it("keeps the last valid contents of an invalid file and reports file, key and line", () => {
+  it("drops only a refused key, and keeps the last contents of a file that stops parsing", () => {
     const { write, open, dirs } = layout();
     write("global", "a.toml", "[labels]\ntitle = 'Good'\n");
     const settings = open();
@@ -249,8 +249,8 @@ describe("settings layers", () => {
 
     write("global", "a.toml", "[labels]\ntitle = 'Changed'\n\n[gem]\nrows = 99\n");
     const changes = settings.reload();
-    expect(settings.get(labelTitle)).toBe("Good");
-    expect(changes.changed).toEqual([]);
+    expect(settings.get(labelTitle)).toBe("Changed");
+    expect(changes.changed).toEqual(["labels.title"]);
     expect(changes.problems).toHaveLength(1);
     expect(changes.problems[0]).toMatchObject({
       file: join(dirs.global, "a.toml"),
@@ -260,8 +260,8 @@ describe("settings layers", () => {
     expect(formatProblem(changes.problems[0] as never)).toContain("a.toml:5 [gem.rows]");
 
     write("global", "a.toml", "[labels\ntitle = 1");
-    expect(settings.reload().problems[0]).toMatchObject({ key: "", line: 1 });
-    expect(settings.get(labelTitle)).toBe("Good");
+    expect(settings.reload().problems[0]).toMatchObject({ key: "", line: 1, unreadable: true });
+    expect(settings.get(labelTitle)).toBe("Changed");
 
     write("global", "a.toml", "[labels]\ntitle = 'Fixed'\nbogus = 1\n");
     expect(settings.reload().problems[0]).toMatchObject({ key: "labels.bogus", line: 3 });
@@ -358,9 +358,9 @@ describe("settings layers", () => {
     waiting = next();
     write("global", "a.toml", "[theme]\nid = 'broken'\n[gem]\nrows = 'tall'\n");
     const rejected = await waiting;
-    expect(rejected.changed).toEqual([]);
+    expect(rejected.changed.toSorted()).toEqual(["labels.title", "theme.id"]);
     expect(rejected.problems[0]).toMatchObject({ key: "gem.rows", line: 4 });
-    expect(app.get().themeId).toBe("paper");
+    expect(app.get().themeId).toBe("broken");
     settings.close();
   });
 

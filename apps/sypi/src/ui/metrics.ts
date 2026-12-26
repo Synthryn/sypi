@@ -19,16 +19,23 @@ interface Metrics {
   readonly markRows: number;
   /** Columns of padding at each side of a page. */
   readonly page: Cols;
+  /** The window is too short for rows that are only air. */
+  readonly tight: boolean;
 }
 
 /** Rows of an icon or text control that is as small as a control may be anywhere. */
 const FLOOR_ROWS = 1;
 const FLOOR_COLUMNS = 3;
+/** Below this height a narrow window keeps one-row controls: tall ones would push the message box out. */
+const TOUCH_MIN_ROWS = 18;
+/** Below this height the message box drops the rows that are only air. */
+const AIRY_MIN_ROWS = 16;
 
 export function metricsFor(config: SypiConfig, columns: number, rows: number): Metrics {
   const { ui, responsive } = config;
   const narrow = columns < responsive.narrowColumns;
-  const touch = ui.minTarget === "always" || (ui.minTarget === "auto" && narrow);
+  const touch =
+    ui.minTarget === "always" || (ui.minTarget === "auto" && narrow && rows >= TOUCH_MIN_ROWS);
   const wanted = ui.buttonSize === "regular" ? 3 : FLOOR_ROWS;
   const buttonRows = touch ? Math.max(wanted, ui.minTargetRows) : wanted;
   const compactHeader =
@@ -41,6 +48,7 @@ export function metricsFor(config: SypiConfig, columns: number, rows: number): M
     headerRows: compactHeader || config.gem.mark === "none" ? FLOOR_ROWS : config.gem.rows,
     markRows: FLOOR_ROWS,
     page: narrow ? 1 : 2,
+    tight: rows < AIRY_MIN_ROWS,
   };
 }
 

@@ -5,6 +5,7 @@ import {
   encodeRpcRequest,
   parseRpcEnvelope,
 } from "../../../../packages/protocol/src/rpc-envelope.ts";
+import { promptTooLong } from "../../../../packages/protocol/src/prompt-limit.ts";
 import type { ModelRole } from "../../../../packages/protocol/src/model-controls.ts";
 import { failure, type ControlResult, type RuntimeControl } from "./control.ts";
 import type { ClientStore } from "../state/client-store.ts";
@@ -68,6 +69,8 @@ export function promptControl(deps: PromptDeps): Pick<RuntimeControl, "send" | "
   };
   return {
     async send(text, attachments, images, role): Promise<ControlResult> {
+      const tooLong = promptTooLong(text);
+      if (tooLong !== undefined) return { ok: false, reason: tooLong };
       // The peer holds the freshest token: opening the profile draft re-issues it.
       const profileId = deps.profileId();
       const selectionRevision =

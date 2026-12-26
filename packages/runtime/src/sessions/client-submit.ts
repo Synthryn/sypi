@@ -1,6 +1,7 @@
 import type { SessionModel } from "./session-state.ts";
 import { createHash } from "node:crypto";
 import type { EventHistoryIdentity } from "../../../protocol/src/event-contract.ts";
+import { promptTooLong } from "../../../protocol/src/prompt-limit.ts";
 import {
   encodeRpcResponse,
   parseRpcEnvelope,
@@ -20,7 +21,6 @@ import type {
 } from "./file-execution.ts";
 
 const METHOD = "client.session.submit";
-const MAX_TEXT_LENGTH = 4_096;
 
 export interface TrustedClientSubmitContext {
   readonly identity: EventHistoryIdentity;
@@ -144,6 +144,9 @@ function parseSubmission(params: RpcParams | undefined): SubmissionParseResult {
     : undefined;
   const images = isRecord(payload) ? parsePromptImages(payload["images"] ?? []) : undefined;
   if (images?.ok === false) return { status: "invalid", reason: images.reason };
+  const text = isRecord(payload) ? payload["text"] : undefined;
+  const tooLong = typeof text === "string" ? promptTooLong(text) : undefined;
+  if (tooLong !== undefined) return { status: "invalid", reason: tooLong };
   if (
     !identifier(sequenceId) ||
     !identifier(selectionRevision) ||
@@ -159,7 +162,6 @@ function parseSubmission(params: RpcParams | undefined): SubmissionParseResult {
     (Object.hasOwn(payload, "role") && !isModelRole(payload["role"])) ||
     typeof payload["text"] !== "string" ||
     payload["text"].length === 0 ||
-    payload["text"].length > MAX_TEXT_LENGTH ||
     payload["text"].trim().length === 0
   ) {
     return { status: "invalid" };

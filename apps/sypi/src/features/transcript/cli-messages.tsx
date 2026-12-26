@@ -1,5 +1,5 @@
+import { LongMarkdown, LongText } from "../../ui/long-text-view.tsx";
 import type { ReactElement } from "react";
-import { Markdown } from "@synthryn/sytui";
 import type { SlotRegistry } from "../../slots/registry.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import {
@@ -44,7 +44,7 @@ function cliUserMessage(
     return (
       <CliFrame role="user" turn={{ metas, id: messageId, live: false }}>
         {found === undefined ? (
-          <p className="break-words text-ink">{text}</p>
+          <LongText className="break-words text-ink" text={text} />
         ) : (
           <MarkedText text={text} found={found} />
         )}
@@ -169,7 +169,7 @@ function cliThinkingBlock(client: ClientStore): (props: ThinkingProps) => ReactE
         </button>
         {open && (
           <div className="italic text-subtle">
-            <Markdown source={block.text} streaming={false} />
+            <LongMarkdown source={block.text} streaming={false} />
           </div>
         )}
       </div>

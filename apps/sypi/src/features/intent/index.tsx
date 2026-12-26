@@ -3,9 +3,9 @@ import { IntentLine } from "./view.tsx";
 
 export const intent: Feature = {
   id: "intent",
-  install({ slots, client }) {
-    slots.declare("intent", () => <IntentLine client={client} />);
-    slots.declare("intent", () => <IntentLine client={client} zen />, "minimal");
+  install({ slots, client, app }) {
+    slots.declare("intent", () => <IntentLine client={client} app={app} />);
+    slots.declare("intent", () => <IntentLine client={client} app={app} zen />, "minimal");
     return () => undefined;
   },
 };

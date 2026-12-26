@@ -52,7 +52,7 @@
           "body": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 60000,
+            "maxLength": 16384,
             "description": "Markdown instructions that follow the SKILL.md header"
           },
           "files": {
@@ -68,7 +68,7 @@
                   "maxLength": 200,
                   "description": "Path relative to the skill folder, no '..'"
                 },
-                "content": { "type": "string", "maxLength": 60000 }
+                "content": { "type": "string", "maxLength": 16384 }
               },
               "required": ["path", "content"],
               "additionalProperties": false
@@ -115,7 +115,7 @@
           "body": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 60000,
+            "maxLength": 16384,
             "description": "Markdown instructions that follow the SKILL.md header"
           },
           "files": {
@@ -133,7 +133,7 @@
                 },
                 "content": {
                   "type": "string",
-                  "maxLength": 60000
+                  "maxLength": 16384
                 }
               },
               "required": ["path", "content"],

@@ -5,7 +5,8 @@ import { SETTINGS, profilesActive } from "../config/definitions.ts";
 import { headlessHostTools } from "../config/domains/headless.ts";
 import { sypiHome } from "../config/home.ts";
 import { configFrom } from "../config/schema.ts";
-import { Settings } from "../config/settings.ts";
+import { confirmSettingsReadable } from "../cli/shared-io.ts";
+import { formatProblem, Settings } from "../config/settings.ts";
 import { beginEarlyLaunch } from "../runtime/attach.ts";
 import type { RuntimeSession } from "../runtime/connect-shared.ts";
 import { connectRuntimeFor, stateDirectoryFor } from "../runtime/open.ts";
@@ -58,6 +59,11 @@ export async function openRuntime(
       : { overrides: new Map([["context.basePrompt", options.basePrompt]]) }),
   });
   settings.useProfile(settings.get(profilesActive) || undefined);
+  // An unreadable file is named by the error that stops the run.
+  for (const problem of settings.problems.filter((entry) => entry.unreadable !== true))
+    process.stderr.write(`sypi: ${formatProblem(problem)}\n`);
+  // Nobody can be asked here, so an unreadable file stops the run.
+  await confirmSettingsReadable(settings, { interactive: false, ask: async () => "" });
   const { runtime, extensions, handoff } = configFrom(settings, home);
   const hostToolsEnabled = settings.get(headlessHostTools);
   settings.close();

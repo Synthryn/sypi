@@ -1,5 +1,6 @@
+import { LongCode, LongMarkdown } from "../../ui/long-text-view.tsx";
 import { useMemo, useState, type ReactElement } from "react";
-import { Chart, CodeBlock, Markdown, useRenderContext } from "@synthryn/sytui";
+import { Chart, useRenderContext } from "@synthryn/sytui";
 import { Button } from "../../ui/button.tsx";
 import { useEnvironment } from "../../theme/context.tsx";
 import { codeBlockProps, markdownClasses, markdownGap, showLinkUrls } from "./chat-look.ts";
@@ -109,7 +110,7 @@ function Fenced({
           </div>
         </div>
       )}
-      <CodeBlock
+      <LongCode
         code={block.code}
         language={block.language}
         {...codeBlockProps(config.chat, config.transcript.codeLineNumbers)}
@@ -136,7 +137,7 @@ function Part({
   // redrawn per token (it is drawn once, when the fence closes).
   if (unclosed)
     return (
-      <CodeBlock
+      <LongCode
         code={block.code}
         language={block.language}
         {...codeBlockProps(config.chat, config.transcript.codeLineNumbers)}
@@ -201,7 +202,7 @@ export function MessageMarkdown({
                 width={Math.min(60, Math.max(20, columns - 8))}
               />
             ) : (
-              <Markdown
+              <LongMarkdown
                 key={`${at}.${sub}`}
                 source={showLinkUrls(
                   links

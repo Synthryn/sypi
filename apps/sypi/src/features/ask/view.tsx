@@ -17,6 +17,7 @@ import { PermissionCard } from "./permission.tsx";
 import { SettingChangeCard } from "./setting-card.tsx";
 import { fill } from "../../text/template.ts";
 import { useNarrow } from "../../shell/responsive.ts";
+import { cardIsShort } from "../../shell/shell-classes.ts";
 import {
   isDialog,
   cardLimit,
@@ -125,6 +126,7 @@ function AskCard({
   // The card never takes more than its share of the screen: the options scroll inside it.
   const { rows: screenRows } = useRenderContext().viewport;
   const limit = cardLimit(settings, screenRows);
+  const short = cardIsShort(screenRows);
   const list = useRef<DirectHandle>(null);
   const metrics = useMetrics();
   const narrow = useNarrow();
@@ -240,24 +242,29 @@ function AskCard({
         )}
         {asksAgain && !narrow && <Chip text={settings.asksAgain} />}
       </DockHeader>
-      {/* A phone has no room beside the title: the note keeps its whole sentence on lines of its own. */}
-      {asksAgain && narrow && (
-        <span className="text-subtle break-words shrink-0">{settings.asksAgain}</span>
-      )}
-      {ask.origin !== undefined && (
-        <div className="flex flex-col shrink-0" data-testid="ask-origin">
-          <span className="text-subtle break-words">{ask.origin.id}</span>
-          <span className="text-subtle break-words">{ask.origin.origin}</span>
-        </div>
-      )}
-      <span className={`${theme.typography.strong} text-ink break-words shrink-0`}>
-        {ask.question}
-      </span>
+      {/* A long question scrolls on a short window, so the options and answers stay on the card. */}
+      <div
+        className={`flex flex-col ${short ? "shrink min-h-[1rem] overflow-y-auto" : "shrink-0"}`}
+      >
+        {/* A phone has no room beside the title: the note keeps its whole sentence on lines of its own. */}
+        {asksAgain && narrow && (
+          <span className="text-subtle break-words shrink-0">{settings.asksAgain}</span>
+        )}
+        {ask.origin !== undefined && (
+          <div className="flex flex-col shrink-0" data-testid="ask-origin">
+            <span className="text-subtle break-words">{ask.origin.id}</span>
+            <span className="text-subtle break-words">{ask.origin.origin}</span>
+          </div>
+        )}
+        <span className={`${theme.typography.strong} text-ink break-words shrink-0`}>
+          {ask.question}
+        </span>
+      </div>
       {!text && (
-        <div className="flex flex-col min-h-[3rem] shrink">
+        <div className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink`}>
           <div
             ref={list}
-            className="flex flex-col min-h-[3rem] shrink overflow-y-auto"
+            className={`flex flex-col ${short ? "min-h-[2rem]" : "min-h-[3rem]"} shrink overflow-y-auto`}
             onScroll={more.track.onScroll}
             // The first layout is when the card learns its size, so the highlighted option is brought into view then too.
             onLayoutChange={(event) => {
@@ -314,10 +321,10 @@ function AskCard({
       {typing && mentions.list}
       {typing && (
         <FieldFrame
-          bordered
+          bordered={!short}
           fill="bg-raised"
           className="flex flex-col shrink-0"
-          style={{ height: text ? "5rem" : "3rem" }}
+          style={{ height: short ? (text ? "2rem" : "1rem") : text ? "5rem" : "3rem" }}
         >
           <TextArea
             data-testid={"ask-answer"}
@@ -330,7 +337,7 @@ function AskCard({
           />
         </FieldFrame>
       )}
-      {settings.showKeys && <KeyHints hints={hints} inset={8} />}
+      {settings.showKeys && !short && <KeyHints hints={hints} inset={8} />}
       {ui.sending && <span className="text-subtle">{settings.sending}</span>}
       {ui.failure !== undefined && (
         <span className="text-danger">{`${settings.failed}: ${ui.failure}`}</span>

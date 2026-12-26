@@ -1,5 +1,5 @@
+import { LongCode } from "../../ui/long-text-view.tsx";
 import type { ReactElement } from "react";
-import { CodeBlock } from "@synthryn/sytui";
 import { useEnvironment } from "../../theme/context.tsx";
 import { PluginDetails } from "../tool-cards/plugin-body.tsx";
 import { pluginText } from "../tool-cards/plugin-text.ts";
@@ -12,7 +12,7 @@ export function TextNode({ text }: { readonly text: string }): ReactElement {
     <div className="flex flex-col">
       {blocksOf(text).map((block, at) =>
         block.code ? (
-          <CodeBlock
+          <LongCode
             key={at}
             code={block.text}
             language={block.language}

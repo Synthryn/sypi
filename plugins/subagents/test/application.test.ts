@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { version } from "../../../packages/runtime/src/package-version.ts";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
@@ -80,7 +81,7 @@ function reply(block: ControlObject) {
     { headers: { "content-type": "text/event-stream" } },
   );
 }
-const artifact = resolve(import.meta.dirname, `../sypi-subagents-${version()}.tgz`);
+const artifact = builtArtifact(resolve(import.meta.dirname, `../sypi-subagents-${version()}.tgz`));
 
 /** The subagents package under another id, so it installs beside the original. */
 function renamedPackage(directory: string, id: string): [string, string] {
@@ -488,8 +489,8 @@ async function fixture({
       if (!destination) throw new Error("Missing notification destination");
       await detach?.();
       detach = undefined;
-      const notificationArtifact = resolve(
-        `plugins/notifications/sypi-notifications-${version()}.tgz`,
+      const notificationArtifact = builtArtifact(
+        resolve(`plugins/notifications/sypi-notifications-${version()}.tgz`),
       );
       const notificationReview = await peer.reviewPlugin(
         notificationArtifact,
@@ -1023,7 +1024,9 @@ it("disabling during delegate waits for the admitted child before switching", as
 it("packed core omits subagents code and package dependencies", () => {
   const entries: string[] = [];
   listSync({
-    file: resolve(import.meta.dirname, `../../../.cache/package/synthryn-sypi-${version()}.tgz`),
+    file: builtArtifact(
+      resolve(import.meta.dirname, `../../../.cache/package/synthryn-sypi-${version()}.tgz`),
+    ),
     onEntry: (entry) => {
       entries.push(entry.path);
     },

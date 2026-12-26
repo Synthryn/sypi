@@ -365,7 +365,7 @@ export class Settings {
     const previous = this.#files.get(scope) ?? new Map<string, Map<string, Entry>>();
     const next = new Map<string, Map<string, Entry>>();
     for (const file of layerFiles(this.#places(), scope)) {
-      const entries = readSettingsFile(this.#registry, scope, file, problems);
+      const entries = readSettingsFile(this.#registry, scope, file, problems, previous.get(file));
       next.set(file, entries ?? previous.get(file) ?? new Map());
     }
     this.#files.set(scope, next);

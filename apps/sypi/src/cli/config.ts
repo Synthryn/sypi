@@ -1,7 +1,9 @@
 import { SETTINGS } from "../config/definitions.ts";
+import { sypiHome } from "../config/home.ts";
+import { configFrom } from "../config/schema.ts";
 import type { SettingDefinition } from "../config/registry.ts";
 import { Redactor } from "../../../../packages/runtime/src/redaction/redactor.ts";
-import type { Effective, Provenance } from "../config/settings.ts";
+import { formatProblem, type Effective, type Provenance } from "../config/settings.ts";
 import { APPROVE_ALL_WARNING } from "./overrides.ts";
 import {
   openSettings,
@@ -53,6 +55,21 @@ function unknownKey(key: string): string {
   return ranked.length === 0
     ? `unknown setting "${key}"; \`sypi --config list\` shows every setting`
     : `unknown setting "${key}"; closest: ${ranked.map((item) => item.id).join(", ")}`;
+}
+
+/** Why `id` names no theme that loads, or `undefined` when it does. */
+async function unknownTheme(directory: string, id: string): Promise<string | undefined> {
+  // Not static imports: only setting a theme needs the theme code.
+  const [{ loadUserThemes }, { buildCatalog }, { builtinThemes }] = await Promise.all([
+    import("../theme/spec.ts"),
+    import("../theme/registry.ts"),
+    import("../theme/themes/builtin.ts"),
+  ]);
+  const user = await loadUserThemes(directory);
+  const catalog = buildCatalog(builtinThemes(), user.specs, user.problems);
+  if (catalog.get(id) !== undefined) return undefined;
+  const available = catalog.themes.map((theme) => theme.id).join(", ");
+  return [`unknown theme "${id}"; available: ${available}`, ...user.problems].join("\n");
 }
 
 function parseValue(definition: SettingDefinition, raw: string): unknown {
@@ -109,6 +126,7 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
     io.err(`sypi --config: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
   }
+  for (const problem of settings.problems) io.err(`sypi --config: ${formatProblem(problem)}\n`);
   try {
     if (verb === "list") {
       const prefix = key ?? "";
@@ -144,6 +162,11 @@ export async function run(args: readonly string[], io: Io = processIo()): Promis
       }
       if (value === undefined || extra.length > 0)
         throw new UsageError("set needs a key and one value");
+      if (definition.id === "theme.id") {
+        const { directory } = configFrom(settings, sypiHome(io.env)).theme;
+        const problem = await unknownTheme(directory, value);
+        if (problem !== undefined) throw new UsageError(problem, false);
+      }
       const scope = parsed.values.get("--scope") ?? "global";
       if (scope !== "global" && scope !== "project" && scope !== "profile")
         throw new UsageError("--scope must be global, project or profile");

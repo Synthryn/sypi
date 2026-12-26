@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
@@ -79,7 +80,7 @@ it("installs, previews and, only after approval, writes redacted Markdown and HT
       [],
     ),
   ).toEqual([]);
-  const artifact = join(packageRoot, `sypi-export-${version()}.tgz`);
+  const artifact = builtArtifact(join(packageRoot, `sypi-export-${version()}.tgz`));
   const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
   const calls = vi.spyOn(ProcessPluginHost.prototype, "invoke");
   let app: PrivateRuntimeApplication | undefined;

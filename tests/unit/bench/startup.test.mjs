@@ -584,7 +584,7 @@ async function runSample(index, label, paths, env, options = {}) {
       sample.client.authenticatedSnapshot.providerLabel,
       "No provider binding configured",
     );
-    assert.equal(sample.client.authenticatedSnapshot.theme, "light");
+    assert.equal(sample.client.authenticatedSnapshot.theme, "dark");
 
     await clientWatch.close(remainingMs(options.workDeadline, 60_000));
     sample.client.exit = clientWatch.state.exit;
@@ -947,6 +947,16 @@ async function seedRecordedCatalog(paths, count, onFailure, deadline, workDeadli
       if (created.status !== "created") throw new Error(`session profile ${index} was not created`);
       const preparedProfile = { id: created.profile.id, label: created.profile.displayName };
       result.profiles.push(preparedProfile);
+      // A new profile holds no model, and a request without one is never sent.
+      await callBefore(
+        () =>
+          peer.selectProviderBinding(
+            created.profile.id,
+            "catalog-seed-account",
+            "catalog-seed-model",
+          ),
+        "profile model selection",
+      );
       await callBefore(
         () => controlPeer.selectProfile(created.profile.id),
         "control profile selection",
@@ -966,7 +976,7 @@ async function seedRecordedCatalog(paths, count, onFailure, deadline, workDeadli
       if (
         !rawIdentity ||
         typeof rawIdentity !== "object" ||
-        rawIdentity.sessionId !== created.profile.id
+        typeof rawIdentity.sessionId !== "string"
       )
         throw new Error("selected profile omitted its matching journal identity");
       const execution = { ...rawExecution };

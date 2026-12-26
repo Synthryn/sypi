@@ -35,7 +35,7 @@ async function request(
 ): Promise<unknown> {
   const response = await env.fetcher(url, {
     method: body === undefined ? "GET" : "POST",
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.any([env.signal, AbortSignal.timeout(30_000)]),
     headers: {
       accept: "application/json",

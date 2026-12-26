@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, readFileSync, writeFileSync } from "node:fs";
@@ -24,14 +25,16 @@ import { replayEventProjection } from "../../../packages/protocol/src/event-proj
 import { PluginCommandDispatcher } from "../../../packages/runtime/src/plugins/dispatch.ts";
 
 const packageRoot = resolve(import.meta.dirname, "..");
-const artifactPath = join(packageRoot, `sypi-memory-${version()}.tgz`);
+const artifactPath = builtArtifact(join(packageRoot, `sypi-memory-${version()}.tgz`));
 const digest = (path: string) =>
   `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
 
 it("packed core excludes optional memory code, schemas and dependencies", () => {
   const names: string[] = [];
   listSync({
-    file: resolve(packageRoot, `../../.cache/package/synthryn-sypi-${version()}.tgz`),
+    file: builtArtifact(
+      resolve(packageRoot, `../../.cache/package/synthryn-sypi-${version()}.tgz`),
+    ),
     onEntry: (entry) => {
       names.push(entry.path);
     },

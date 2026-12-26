@@ -72,7 +72,7 @@ export async function probeJson(
   try {
     response = await fetcher(url, {
       method: "GET",
-      redirect: "error",
+      redirect: "manual",
       headers: options.headers,
       signal,
     });

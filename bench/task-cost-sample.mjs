@@ -113,7 +113,7 @@ export async function runSample({ packedRoot, directory, summarizeTaskCosts }) {
       load("sessions/file-execution.js"),
       load("sessions/client-submit.js"),
       load("storage/journal.js"),
-      load("agent/file-turn.js"),
+      load("agent/file-turn-loop.js"),
       import(pathToFileURL(join(root, "dist/packages/protocol/src/rpc-envelope.js")).href),
     ]);
     assert.equal(controller.signal.aborted, false);

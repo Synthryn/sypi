@@ -22,9 +22,17 @@ export function queueFeature(deps: { readonly source: QueueSource }): {
   const control = createQueueControl(deps.source);
   const feature: Feature = {
     id: "queue",
-    install: ({ slots, actions, client }) => {
+    install: ({ slots, actions, client, app }) => {
       control.bind(client);
       const scoped = sessionQueue(deps.source, client);
+      const count = (): void => {
+        const waiting = scoped.view.get().rows.filter((row) => row.state === "queued").length;
+        app.set((state) =>
+          state.queuedPrompts === waiting ? state : { ...state, queuedPrompts: waiting },
+        );
+      };
+      count();
+      const stopCounting = scoped.view.subscribe(count);
       const panel = slots.register({
         slot: "stop",
         owner: "queue",
@@ -45,6 +53,7 @@ export function queueFeature(deps: { readonly source: QueueSource }): {
       ];
       return () => {
         for (const step of undo.toReversed()) step();
+        stopCounting();
         scoped.dispose();
         if (panel.ok) panel.registration.dispose();
       };

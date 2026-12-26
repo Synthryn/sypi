@@ -108,7 +108,10 @@ describe("applying a theme installed while the app runs", () => {
     const store = createAppStore({ themeId: "aurora", runtime: undefined });
     const actions = createActionRegistry();
     registerDefaultActions(actions, { store, catalog: live.catalog, exit: () => undefined });
-    expect(() => actions.run("theme.set", "aurora")).toThrow("unknown theme");
+    expect(await actions.run("theme.set", "aurora")).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("unknown theme"),
+    });
     const slots = createSlotRegistry();
     slots.declare("transcript", () => <NameProbe />);
     const first = buildCatalog(builtinThemes()).themes[0];

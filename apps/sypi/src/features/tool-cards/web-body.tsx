@@ -1,5 +1,5 @@
+import { LongMarkdown } from "../../ui/long-text-view.tsx";
 import { useState, type ReactElement } from "react";
-import { Markdown } from "@synthryn/sytui";
 import type { ClientStore } from "../../state/client-store.ts";
 import { selectSessionUi } from "../../state/selectors.ts";
 import { useStore } from "../../state/store.ts";
@@ -126,7 +126,7 @@ function FetchBody({ client, sessionId, cardId, call, output }: WebBodyProps): R
           .join(" | ")}
       </span>
       {s.fetchMarkdown ? (
-        <Markdown source={preview} streaming={false} />
+        <LongMarkdown source={preview} streaming={false} />
       ) : (
         <p className="text-ink break-words">{preview}</p>
       )}

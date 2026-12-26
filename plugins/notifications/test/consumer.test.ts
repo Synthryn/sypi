@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import {
@@ -187,7 +188,7 @@ async function fixture(
   const manifest = JSON.parse(
     readFileSync(join(packageRoot, "sypi-plugin.json"), "utf8"),
   ) as PluginManifest;
-  const artifactPath = join(packageRoot, `sypi-notifications-${version()}.tgz`);
+  const artifactPath = builtArtifact(join(packageRoot, `sypi-notifications-${version()}.tgz`));
   const sha256 = `sha256:${createHash("sha256").update(readFileSync(artifactPath)).digest("hex")}`;
   const instance = {
     runtimeId: originalScope.runtimeId,
@@ -686,7 +687,9 @@ it("contribution notices outlive the authenticated subscription request", async 
 it("core packed archive contains no notifications code", () => {
   const entries: string[] = [];
   listSync({
-    file: resolve(packageRoot, `../../.cache/package/synthryn-sypi-${version()}.tgz`),
+    file: builtArtifact(
+      resolve(packageRoot, `../../.cache/package/synthryn-sypi-${version()}.tgz`),
+    ),
     onEntry: (entry) => {
       entries.push(entry.path);
     },

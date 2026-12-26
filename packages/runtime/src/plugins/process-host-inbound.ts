@@ -1,5 +1,6 @@
 import type { HostCore } from "./process-host-state.ts";
 import { parseControlFrame } from "../../../protocol/src/session-contract.ts";
+import { decodePluginHostFrame } from "../../../protocol/src/plugin-host-codec.ts";
 import { answerHostRequest } from "./process-host-requests.ts";
 import type { PluginHostRequest } from "../../../protocol/src/plugin-host-contract.ts";
 import type { ChannelFrame } from "./channels.ts";
@@ -15,11 +16,12 @@ export function receiveFrames(host: HostCore, bytes: Uint8Array): void {
         throw new Error("plugin frame exceeded limit");
       host.partial.push(byte);
       if (byte !== 10) continue;
-      const raw = Uint8Array.from(host.partial);
+      let raw = Uint8Array.from(host.partial);
       host.partial = [];
       // The framer needs the correlated result schema; inspect only a bounded strict frame first.
       const value = parseControlFrame(raw).value as { id?: string };
       const method = value?.id ? host.correlations.get(value.id) : undefined;
+      if (method === "plugin.invoke") raw = failInvalidOutput(host, raw, value);
       if (host.contributionMode && judgeView(host, value, host.contributionMode)) {
         host.lastTraffic = host.clock.now();
         continue;
@@ -138,6 +140,39 @@ export function receiveFrames(host: HostCore, bytes: Uint8Array): void {
     }
   } catch (error) {
     host.ops.fail(error);
+  }
+}
+
+/** A completed call whose output breaks the contract fails alone; the package keeps running. */
+function failInvalidOutput(
+  host: HostCore,
+  raw: Uint8Array<ArrayBuffer>,
+  frame: { id?: string; result?: unknown },
+): Uint8Array<ArrayBuffer> {
+  const result = frame.result as Record<string, unknown> | undefined;
+  if (result?.["status"] !== "completed" || !("output" in result)) return raw;
+  try {
+    decodePluginHostFrame(raw, {
+      direction: "plugin-to-host",
+      responseMethod: "plugin.invoke",
+      limits: host.limits,
+      ...host.model.decodeContext,
+    });
+    return raw;
+  } catch {
+    // Only the output is replaced: a frame that is wrong elsewhere still fails the package.
+    const { output: _output, ...rest } = result;
+    const failed = {
+      ...frame,
+      result: {
+        ...rest,
+        status: "failed",
+        effects: "known",
+        reason: "The tool ran, but its output broke the plugin host contract and was not delivered",
+        outputLost: true,
+      },
+    };
+    return Uint8Array.from(Buffer.from(`${JSON.stringify(failed)}\n`));
   }
 }
 

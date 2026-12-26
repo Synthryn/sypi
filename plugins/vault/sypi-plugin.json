@@ -60,7 +60,7 @@
         "properties": {
           "text": {
             "type": "string",
-            "maxLength": 262144
+            "maxLength": 65000
           }
         },
         "required": ["text"],
@@ -154,7 +154,7 @@
           },
           "content": {
             "type": "string",
-            "maxLength": 1048576
+            "maxLength": 16384
           }
         },
         "required": ["path", "query", "content"],
@@ -165,7 +165,7 @@
         "properties": {
           "text": {
             "type": "string",
-            "maxLength": 262144
+            "maxLength": 65000
           }
         },
         "required": ["text"],

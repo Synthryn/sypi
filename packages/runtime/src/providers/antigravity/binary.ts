@@ -233,7 +233,7 @@ async function download(
   const hash = createHash("sha256");
   const file = createWriteStream(to, { mode: 0o600 });
   try {
-    const response = await fetcher(url, { redirect: "error", signal: controller.signal });
+    const response = await fetcher(url, { redirect: "manual", signal: controller.signal });
     if (!response.ok || !response.body) throw new Error(`the download answered ${response.status}`);
     let total = 0;
     for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {

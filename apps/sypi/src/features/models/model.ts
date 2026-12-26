@@ -153,7 +153,8 @@ export function badgesOf(
 const SIGN_IN_MORE = "more";
 
 /** The sign-in entries' ids carry the provider and the way in, since one host can offer two. */
-export const signInId = (provider: ProviderEntry): string => `${provider.id}:${provider.flow}`;
+export const signInId = (provider: ProviderEntry): string =>
+  `${provider.id}:${provider.flow}${provider.method === undefined ? "" : `/${provider.method}`}`;
 
 export const takesReasoning = (entry: ModelEntry): boolean =>
   entry.efforts.length > 0 || entry.thinking.length > 0;

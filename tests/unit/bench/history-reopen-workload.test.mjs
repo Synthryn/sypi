@@ -21,7 +21,9 @@ const sourceRoot = realpathSync(fileURLToPath(new URL("../../../", import.meta.u
 const checkoutRoot = sourceRoot.includes(`${sep}.worktrees${sep}`)
   ? sourceRoot.split(`${sep}.worktrees${sep}`)[0]
   : sourceRoot;
-const sampleSource = fileURLToPath(new URL("history-reopen-sample.mjs", import.meta.url));
+const sampleSource = fileURLToPath(
+  new URL("../../../bench/history-reopen-sample.mjs", import.meta.url),
+);
 const testSource = fileURLToPath(import.meta.url);
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const unknown = (reason) => ({ status: "unknown", reason });

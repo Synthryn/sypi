@@ -49,6 +49,10 @@ export interface AppState {
   readonly subscription?: readonly SubscriptionPauseView[];
   /** Absent until the runtime has measured a request. */
   readonly context?: ContextUsage | undefined;
+  /** The session whose compaction question is open; kept by the session-commands feature, read by the activity line. */
+  readonly compactionAsked?: string | undefined;
+  /** Prompts waiting behind the running one; kept by the queue feature, read by the activity line. */
+  readonly queuedPrompts?: number | undefined;
   /** The confirmation of the latest provider sign-in, for screens that opened the sheet. */
   readonly signedIn?: string;
   /** The name of the model the person chose from the picker, for screens that opened it. */

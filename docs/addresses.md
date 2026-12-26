@@ -216,7 +216,7 @@ for artifacts, and `>` redirects in a command), do exactly these things to its o
   approval for the `exec` tier applies and shows the exact text; a job that takes no input says so.
 
 - `@<package>/...`: only a package that declares an `address-write` tool (see the plugin SDK page):
-  the write goes to that tool through the package's own consent, up to 1 MiB, and the package may
+  the write goes to that tool through the package's own consent, up to 16 KiB, and the package may
   still refuse. `@ssh-hosts/<host>/<path>` and `@merge-conflicts/<n>` are the bundled ones.
 
 Other profiles' sessions and finished subagents, and package kinds without an `address-write` tool,

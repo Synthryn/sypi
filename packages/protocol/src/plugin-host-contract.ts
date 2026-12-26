@@ -591,6 +591,8 @@ export interface PluginHostMethodMap {
           readonly status: "failed";
           readonly effects: "none" | "known" | "unknown";
           readonly reason: string;
+          /** The handler finished and only its output was dropped, so nothing is left to reconcile. */
+          readonly outputLost?: true;
         };
   };
   "plugin.cancel": {

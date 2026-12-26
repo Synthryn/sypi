@@ -133,7 +133,11 @@ export async function invokeTool(
     current();
     if (!claim.current()) throw new EffectRefusal("not-authorized");
     if (result.status === "completed" && !matchesToolSchema(descriptor.outputSchema, result.output))
-      return { status: "failed" };
+      return {
+        status: "failed",
+        effects: "known",
+        reason: "The tool ran, but its output does not match its declared schema",
+      };
     return result;
   } catch (error) {
     if (error instanceof EffectRefusal) return { status: dispatched ? "unknown" : "cancelled" };

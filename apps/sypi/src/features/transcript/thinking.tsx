@@ -1,4 +1,5 @@
-import { Markdown } from "@synthryn/sytui";
+import { rowStart } from "../../ui/long-text.ts";
+import { isVeryLong, LongMarkdown } from "../../ui/long-text-view.tsx";
 import { Chevron, Collapse } from "../../ui/collapse.tsx";
 import { PRESSED } from "../../ui/surfaces.tsx";
 import type { ReactElement } from "react";
@@ -13,10 +14,12 @@ import type { TurnMetas } from "./turn-meta.ts";
 
 /** First non-empty line of a thinking block: the collapsed summary. */
 export const summaryOf = (text: string): string =>
-  text
-    .split("\n")
-    .find((line) => line.trim() !== "")
-    ?.trim() ?? "";
+  rowStart(
+    text
+      .split("\n")
+      .find((line) => line.trim() !== "")
+      ?.trim() ?? "",
+  );
 
 const NO_METAS: Store<TurnMetas> = createStore<TurnMetas>({});
 
@@ -64,6 +67,8 @@ export function thinkingBlock(
     const closedGlyph = ascii && t.thinkingClosedGlyph === "\u25b8" ? ">" : t.thinkingClosedGlyph;
     const openGlyph = ascii && t.thinkingOpenGlyph === "\u25be" ? "v" : t.thinkingOpenGlyph;
     const summary = summaryOf(block.text);
+    // SyTUI paints a side border as one text of all its rows, which may not pass 64 KiB.
+    const side = isVeryLong(block.text) ? "" : "border-l border-hair";
     return (
       <div className="flex flex-col text-subtle">
         <button
@@ -78,9 +83,9 @@ export function thinkingBlock(
         </button>
         <Collapse open={open}>
           <div
-            className={`ml-col-1 border-l border-hair pl-col-2 italic text-subtle ${theme.typography.footnote}`}
+            className={`ml-col-1 ${side} pl-col-2 italic text-subtle ${theme.typography.footnote}`}
           >
-            <Markdown source={block.text} streaming={false} />
+            <LongMarkdown source={block.text} streaming={false} />
           </div>
         </Collapse>
       </div>

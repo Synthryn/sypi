@@ -3934,3 +3934,15 @@ it("selected local response modes preserve bounded streaming and cancellation", 
     error: { kind: "cancelled", phase: "stream" },
   });
 });
+
+it("a reply of 10,000 stream events completes", async () => {
+  const wire = [
+    event(chunk({ index: 0, delta: { content: "a " }, finish_reason: null })).repeat(10_000),
+    event(chunk({ index: 0, delta: {}, finish_reason: "stop" })),
+    "data: [DONE]\r\n\r\n",
+  ].join("");
+  const result = await requestChatCompletions({ selection, body: requestBody }, async () =>
+    streamResponse(wire, 65_536),
+  );
+  expect(result).toMatchObject({ status: "completed", text: "a ".repeat(10_000) });
+});
