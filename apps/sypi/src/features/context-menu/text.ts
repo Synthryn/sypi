@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ClientState } from "../../state/client-store.ts";
+import { proseAndCode } from "../transcript/code-blocks.ts";
 import { selectBlock, selectMessage } from "../../state/selectors.ts";
 
 /** The text blocks of the messages (a bubble can hold several), as the markdown they were written in. */
@@ -12,18 +13,35 @@ export function messageMarkdown(state: ClientState, ids: readonly string[]): str
     .join("\n\n");
 }
 
-/** Markdown as plain text: markers dropped, link text kept, code kept as written. */
-export function plainText(markdown: string): string {
-  return markdown
-    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n?/gmu, "")
+/** Stands in for inline code while markers are dropped; Unicode reserves it, so no text holds it. */
+const HELD = "\uFDD0";
+const INLINE_CODE = /(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[\s\S])*?[^`])\1(?!`)/gu;
+
+function plainProse(prose: string): string {
+  const kept: string[] = [];
+  return prose
+    .replaceAll(HELD, "")
+    .replace(INLINE_CODE, (_, _ticks, code: string) => {
+      // One space each side only keeps a backtick off the marker: it is not part of the code.
+      kept.push(/^ .*\S.* $/su.test(code) ? code.slice(1, -1) : code);
+      return `${HELD}${kept.length - 1}${HELD}`;
+    })
     .replace(/^ {0,3}#{1,6}\s+/gmu, "")
     .replace(/^ {0,3}>\s?/gmu, "")
     .replace(/!\[([^\]]*)\]\([^)]*\)/gu, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/gu, "$1")
-    .replace(/(\*\*|__)(.+?)\1/gu, "$2")
+    .replace(/(?<![\w*])\*\*(?=\S)(.+?)(?<=\S)\*\*(?![\w*])/gu, "$1")
+    .replace(/(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)/gu, "$1")
     .replace(/(?<![\w*])([*_])(?=\S)(.+?)(?<=\S)\1(?![\w*])/gu, "$2")
-    .replace(/`([^`\n]+)`/gu, "$1")
-    .trim();
+    .replace(/\uFDD0(\d+)\uFDD0/gu, (_, at: string) => kept[Number(at)] ?? "");
+}
+
+/** Markdown as plain text: markers dropped, link text kept, fenced and inline code kept as written. */
+export function plainText(markdown: string): string {
+  return proseAndCode(markdown)
+    .map(({ code, text }) => (code ? text : plainProse(text)))
+    .join("\n")
+    .replace(/^(?:[ \t]*\n)+|\n+$/gu, "");
 }
 
 /** The text without its fenced blocks: links and paths inside code are code, not references. */

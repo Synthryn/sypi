@@ -1922,7 +1922,8 @@ See [configuration](configuration.md) for the files and layers. A key `group.nam
 
 - `slashCommands.copyNone` (string, default `"There is no assistant reply to copy yet."`): Said when /copy finds no assistant reply in the session.
 - `slashCommands.copyNoPrompt` (string, default `"There is no message of yours to copy yet."`): Said when Copy last prompt finds no message from you in the session.
-- `slashCommands.copyNoBlock` (string, default `"The last reply has no code block {n}."`): Said when /copy names a code block the last assistant reply does not have. {n} is the number asked for.
+- `slashCommands.copyNoCode` (string, default `"The last reply has no code block."`): Said when /copy code finds no code block in the last assistant reply.
+- `slashCommands.copyNoBlock` (string, default `"There is no code block {n}; the last reply has {count}."`): Said when /copy names a code block the last assistant reply does not have. {n} is the number asked for, {count} how many blocks there are.
 - `slashCommands.copyNoReply` (string, default `"There is no reply {n}; this session has {count}."`): Said when /copy names a reply number the session does not have. {n} is the number asked for, {count} how many replies there are.
 - `slashCommands.copyTitle` (string, default `"Copy a reply"`): Heading of the /copy sheet that lists the replies.
 - `slashCommands.copyReply` (string, default `"Reply {n}"`): Title of a row of the /copy sheet. {n} is the reply's number, counted from the first reply of the session.
