@@ -46,6 +46,7 @@ async function launch(
     peer: RemoteProfilePeerWithProviderBindings,
     profileId: string,
     say: () => Promise<string>,
+    stopWhen: (sent: Promise<unknown>) => Promise<void>,
   ) => Promise<void>,
 ) {
   const application = await startPrivateRuntimeApplication({
@@ -94,7 +95,17 @@ async function launch(
       const transcript = (await peer.openWorkspace()).runtime.transcript;
       return transcript.filter((entry) => entry.kind === "assistant").at(-1)?.content ?? "";
     };
-    await action(peer, profileId, say);
+    /** Presses Stop on the running turn once \`sent\` says the provider has the request. */
+    const stopWhen = async (sent: Promise<unknown>): Promise<void> => {
+      const active = notification(client, "runtime.session.stop.state", (notice) =>
+        Boolean(((notice.params as ControlObject)["snapshot"] as ControlObject)["activeStop"]),
+      );
+      await sent;
+      const snapshot = ((await active).params as ControlObject)["snapshot"] as ControlObject;
+      const { status: _, ...target } = snapshot["activeStop"] as ControlObject;
+      await client.sendFrame(encodeRpcRequest("client.session.stop", "stop-rpc", target));
+    };
+    await action(peer, profileId, say, stopWhen);
   } finally {
     await client.close();
     await application.close();
@@ -222,6 +233,31 @@ describe("a failed provider turn", () => {
         expect(failed?.status).toBe("failed");
         expect(failed?.reason).toContain(why);
         expect(failed?.reason).not.toContain("outcome unknown");
+      },
+    );
+  });
+
+  it("tells the model that the stopped message got no reply", async () => {
+    const bodies: string[] = [];
+    let asked: () => void;
+    const reached = new Promise<void>((resolve) => (asked = resolve));
+    await launch(
+      directories(),
+      async (_url, init) => {
+        bodies.push(init?.body as string);
+        if (bodies.length > 1) return answer();
+        asked();
+        return new Promise<Response>((_resolve, reject) =>
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason as Error)),
+        );
+      },
+      async (peer, profileId, say, stopWhen) => {
+        await peer.selectProviderBinding(profileId, "fixture-credential", "fixture-model");
+        await peer.loadDraft(profileId);
+        await Promise.all([say(), stopWhen(reached)]);
+        expect(await say()).toBe("Recovered.");
+        expect(bodies.at(-1)).toContain("the user stopped the previous message");
+        expect(bodies[0]).not.toContain("the user stopped the previous message");
       },
     );
   });

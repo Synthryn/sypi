@@ -3,6 +3,7 @@ import type { ControlObject } from "../../../protocol/src/session-contract.ts";
 import { dropImages, userImages } from "../sessions/image-parts.ts";
 import type { ConversationRecord } from "../storage/conversation.ts";
 import type { OpenJournal } from "../storage/journal.ts";
+import type { AdmittedSubmission } from "./request-records.ts";
 import type { ContextSettings } from "../profiles/context-settings.ts";
 
 const recordBytes = (record: ConversationRecord): number =>
@@ -40,6 +41,24 @@ export function dropOldImages(
   }
   return { records: out, changed };
 }
+
+const STOPPED_NOTE =
+  "Note: the user stopped the previous message before its reply was finished. Do not continue that task unless the user asks for it again.";
+const afterStop = new WeakSet<object>();
+
+/** Remembers, for this turn, that the user stopped the turn before it. `views` are oldest first. */
+export function noteStop(
+  admitted: AdmittedSubmission,
+  views: readonly { readonly submissionId: string; readonly status: string }[],
+): void {
+  const own = admitted.admission.scope.submissionId;
+  if (views.findLast((view) => view.submissionId !== own)?.status === "stopped")
+    afterStop.add(admitted);
+}
+
+/** The line for the turn that follows a stopped one. */
+export const stopNote = (admitted: AdmittedSubmission): string | undefined =>
+  afterStop.has(admitted) ? STOPPED_NOTE : undefined;
 
 const textOf = (content: unknown): string | undefined =>
   typeof content === "object" && content !== null && "text" in content

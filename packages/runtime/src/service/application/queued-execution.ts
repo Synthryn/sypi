@@ -16,6 +16,7 @@ import {
   describeStreamFailure,
   describeTransportFailure,
 } from "../provider-failure.ts";
+import { noteStop } from "../../context/request-notes.ts";
 import { RECORD_LIMIT_BLOCKED } from "../../context/compaction-text.ts";
 import { contextSettings, requestBudget } from "../../profiles/context-settings.ts";
 import { handoffTool } from "../../plugins/handoff.ts";
@@ -84,9 +85,7 @@ import { accountRouting, modelChain } from "./account-routing.ts";
 import { promotionOffer, resendCause, resendNotice } from "./resend-decision.ts";
 import type { RuntimeContext } from "./context.ts";
 import { approveCommandsIn, ownersOfAdmitted, runGrants, runHostScope } from "./folder-owners.ts";
-
 export type Admitted = NonNullable<ClientSubmitResult["admitted"]>;
-
 export function installQueuedExecution(ctx: RuntimeContext): void {
   ctx.executeQueued = executeQueued;
   ctx.modelFallback = newFallbackState();
@@ -650,6 +649,7 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       admitted,
       on: policy.on,
     });
+    noteStop(admitted, ctx.views.loadSessionView(admitted.admission.scope.identity));
     const offer = resent ? undefined : promotionOffer(ctx, resendInput(), selectedProvider, policy);
     const releaseUnattended = listed
       ? registerUnattendedRun(actualExecution.runId, listed)
