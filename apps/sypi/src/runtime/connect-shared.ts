@@ -190,6 +190,7 @@ export interface RuntimePolicy {
   readonly ask: {
     readonly enabled: boolean;
     readonly timeoutSeconds: number;
+    readonly maxTimeoutSeconds: number;
     readonly unattendedMinutes: number;
   };
 }

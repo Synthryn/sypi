@@ -95,7 +95,9 @@ multiple choice, or free text. The question appears as a card above the composer
   answer, Esc skips. Several questions queue; the card shows how many wait.
 - The model may recommend an option and set a timeout. With `ask.timeoutSeconds` above 0 a
   question that sets none answers itself with the recommendation after that long (`0`, the default,
-  waits for you). A countdown shows while it runs (`ask.showCountdown`).
+  waits for you). A countdown shows while it runs (`ask.showCountdown`); your first key on the
+  question stops it. `ask.maxTimeoutSeconds` (default 3600) lowers any longer limit, and `0` turns
+  time limits off. Time the machine spent asleep counts.
 - With no window attached, a question that never times out is skipped after
   `ask.unattendedMinutes` (default 10; `0` waits until a window returns), so an unattended run does
   not hang.

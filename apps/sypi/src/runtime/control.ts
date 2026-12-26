@@ -110,6 +110,8 @@ export interface RuntimeControl
     askId: string,
     answer: { readonly selected: readonly string[]; readonly text: string } | null,
   ): Promise<ControlResult>;
+  /** Stops the time limit of the question `askId`, which the person has started on. */
+  holdAsk?(askId: string): Promise<ControlResult>;
   readonly hostTools?: HostToolControl;
   /** Stop the background command `jobId`; refuses when it is no longer running. */
   cancelJob?(jobId: string): Promise<ControlResult>;

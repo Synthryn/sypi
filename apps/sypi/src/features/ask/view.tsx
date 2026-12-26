@@ -120,7 +120,10 @@ function AskCard({
   const field = useRef<DirectHandle>(null);
   // A timeout that answers nothing is not counted down: there is no answer to wait for.
   const counting =
-    ask.deadline !== null && ask.timeoutAnswersNothing !== true && settings.showCountdown;
+    !ui.held &&
+    ask.deadline !== null &&
+    ask.timeoutAnswersNothing !== true &&
+    settings.showCountdown;
   const now = useNow(counting);
   const { gap } = theme.spacing[config.density];
   // The card never takes more than its share of the screen: the options scroll inside it.
@@ -240,6 +243,7 @@ function AskCard({
             text={fill(settings.countdown, { time: timeLeft(ask.deadline, now) })}
           />
         )}
+        {ui.held && <Chip text={settings.countdownStopped} />}
         {asksAgain && !narrow && <Chip text={settings.asksAgain} />}
       </DockHeader>
       {/* A long question scrolls on a short window, so the options and answers stay on the card. */}
