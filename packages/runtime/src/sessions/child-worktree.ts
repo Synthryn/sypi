@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { changedPaths, CowError, ovnfs } from "./child-cow.ts";
 
@@ -13,6 +14,8 @@ export interface ChildWorktree {
   readonly repository: string;
   /** Set for a copy-on-write checkout: its name in `ovnfs`; `branch` then names it too and `repository` is the workspace. */
   readonly cow?: string;
+  /** Why Apply is refused: the checkout the child worked for cannot be told or is gone. */
+  readonly blocked?: string;
 }
 
 interface ChildWorktreeDiff {
@@ -26,7 +29,9 @@ export interface ChildWorktreeLeftover {
   readonly id: string;
   readonly path: string;
   readonly branch: string;
+  /** The checkout the child worked for, where Apply writes. */
   readonly repository: string;
+  readonly blocked?: string;
   /** The commit the child branched from; changes are everything since. */
   readonly base: string;
   readonly files: readonly string[];
@@ -96,6 +101,12 @@ async function checked(cwd: string, args: readonly string[], input?: string): Pr
 /** The file in a worktree's git directory (never its files) naming the process that created it. */
 const OWNER = "sypi-owner";
 
+/**
+ * The file beside a worktree naming the checkout it was made for. Outside the child's writable
+ * folders (the sandbox also keeps it read-only), unlike the worktree's git directory.
+ */
+const checkoutRecord = (path: string) => `${path}.checkout`;
+
 function processAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -145,6 +156,7 @@ export class ChildWorktrees {
     const branch = `${this.branchPrefix}${id.slice(0, 8)}`;
     this.live.add(path);
     await checked(top, ["worktree", "add", "--quiet", "-b", branch, path, "HEAD"]);
+    await writeFile(checkoutRecord(path), `${top}\n`);
     const gitDirectory = (await checked(path, ["rev-parse", "--absolute-git-dir"])).trim();
     await writeFile(join(gitDirectory, OWNER), `${process.pid}\n`);
     return { root: join(path, prefix).replace(/\/$/u, ""), path, branch, repository: top };
@@ -189,6 +201,9 @@ export class ChildWorktrees {
   }
   /** Applies the child's changes to the workspace's files, leaving them uncommitted; refuses on a conflict. */
   async apply(worktree: ChildWorktree, base = "HEAD"): Promise<ChildWorktreeDiff> {
+    if (worktree.blocked !== undefined) throw new WorktreeError(worktree.blocked);
+    if (!existsSync(worktree.repository))
+      throw new WorktreeError(`${worktree.repository} is gone; the worktree is kept`);
     if (worktree.cow !== undefined) {
       const diff = await this.diff(worktree);
       if (diff.files.length === 0) return diff;
@@ -229,6 +244,7 @@ export class ChildWorktrees {
     await git(worktree.repository, ["worktree", "remove", "--force", worktree.path]);
     await git(worktree.repository, ["branch", "-D", worktree.branch]);
     await git(worktree.repository, ["worktree", "prune"]);
+    await rm(checkoutRecord(worktree.path), { force: true });
     this.live.delete(worktree.path);
   }
   /**
@@ -243,8 +259,10 @@ export class ChildWorktrees {
     if (directory === undefined) return [];
     const listed = await git(workspace, ["worktree", "list", "--porcelain"]);
     if (listed.code !== 0) return [];
+    const blocks = listed.out.split("\n\n");
+    const checkouts = blocks.flatMap((block) => /^worktree (.+)$/mu.exec(block)?.[1] ?? []);
     const leftovers: ChildWorktreeLeftover[] = [];
-    for (const block of listed.out.split("\n\n")) {
+    for (const block of blocks) {
       const lines = block.split("\n");
       const field = (name: string) =>
         lines.find((line) => line.startsWith(`${name} `))?.slice(name.length + 1);
@@ -263,6 +281,7 @@ export class ChildWorktrees {
         path,
         branch,
         workspace,
+        checkouts,
       ).catch(() => undefined);
       if (found === undefined) continue;
       const { ahead, ...leftover } = found;
@@ -287,18 +306,56 @@ export class ChildWorktrees {
     );
     return Number.isInteger(pid) && pid > 0 && (pid === process.pid || !processAlive(pid));
   }
-  private async inspect(id: string, path: string, branch: string, workspace: string) {
+  /**
+   * The checkout a left-over applies to: the recorded one, only while `git worktree list` names
+   * it. `checkouts` is that list, main checkout first.
+   */
+  private async target(
+    path: string,
+    common: string,
+    workspace: string,
+    checkouts: readonly string[],
+  ): Promise<{ readonly repository: string; readonly blocked?: string }> {
+    const record = (await readFile(checkoutRecord(path), "utf8").catch(() => "")).replace(
+      /\n$/u,
+      "",
+    );
+    const refused = (why: string) => ({
+      repository: workspace,
+      blocked: `${why}, so the child's changes are not applied; the worktree is kept at ${path}`,
+    });
+    if (record === "") {
+      // Made before the checkout was recorded: only a repository with one checkout leaves no doubt.
+      const own = checkouts.filter((one) => dirname(one) !== dirname(path));
+      return own.length === 1 && own[0] !== undefined && existsSync(own[0])
+        ? { repository: own[0] }
+        : refused("which checkout the child worked for was not recorded");
+    }
+    if (existsSync(record)) {
+      if (checkouts.includes(record)) return { repository: record };
+      // A submodule's or separate git directory's main checkout is listed as the git directory.
+      const own = await git(record, ["rev-parse", "--absolute-git-dir"]);
+      if (checkouts[0] === common && own.out.trim() === common) return { repository: record };
+    }
+    return refused(`the checkout the child worked for (${record}) is gone`);
+  }
+  private async inspect(
+    id: string,
+    path: string,
+    branch: string,
+    workspace: string,
+    checkouts: readonly string[],
+  ) {
     await this.sharesRepository({ path, repository: workspace });
     const common = (
       await checked(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
     ).trim();
-    const repository = dirname(common);
+    const { repository, blocked } = await this.target(path, common, workspace, checkouts);
     // The branch's oldest reflog entry is where it started; without one, where it left the parent's HEAD.
-    const reflog = (await git(repository, ["reflog", "show", "--format=%H", branch])).out
+    const reflog = (await git(path, ["reflog", "show", "--format=%H", branch])).out
       .trim()
       .split("\n");
-    const base =
-      reflog.at(-1) || (await checked(repository, ["merge-base", branch, "HEAD"])).trim();
+    const base = reflog.at(-1) || (await checked(workspace, ["merge-base", branch, "HEAD"])).trim();
     const ahead = Number((await checked(path, ["rev-list", "--count", `${base}..HEAD`])).trim());
     // Read-only: the child's index stays as it left it; Apply and Discard stage on the user's say.
     const flags = ["--no-ext-diff", "--no-textconv", "--no-color"];
@@ -308,6 +365,7 @@ export class ChildWorktrees {
       checked(path, ["diff", ...flags, "--stat", base]),
     ]);
     const files = [...changed.split("\n"), ...untracked.split("\n")].filter(Boolean);
-    return { id, path, branch, repository, base, files, stat: stat.trim(), ahead };
+    const found = { id, path, branch, repository, base, files, stat: stat.trim(), ahead };
+    return blocked === undefined ? found : { ...found, blocked };
   }
 }
