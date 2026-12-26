@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -107,7 +108,7 @@ it("installs through review and approval, then reads archive, SQLite and JSON in
     const manifest = JSON.parse(
       readFileSync(join(packageRoot, "sypi-plugin.json"), "utf8"),
     ) as PluginManifest;
-    const artifact = join(packageRoot, `sypi-reader-formats-${version()}.tgz`);
+    const artifact = builtArtifact(join(packageRoot, `sypi-reader-formats-${version()}.tgz`));
     const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
     const reviewed = await management.review("user", artifact, digest);
     await management.approve("user", reviewed.reviewId, "profile");

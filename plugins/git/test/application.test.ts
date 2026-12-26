@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import {
@@ -124,7 +125,7 @@ it("installs, lets the model read the repo, stages a checklist, previews and com
       [],
     ),
   ).toEqual([]);
-  const artifact = join(packageRoot, `sypi-git-${version()}.tgz`);
+  const artifact = builtArtifact(join(packageRoot, `sypi-git-${version()}.tgz`));
   const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
   const calls = vi.spyOn(ProcessPluginHost.prototype, "invoke");
   const requests: string[] = [];

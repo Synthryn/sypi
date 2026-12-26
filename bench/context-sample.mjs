@@ -54,6 +54,10 @@ const event = (type, fields) => `event: ${type}\ndata: ${JSON.stringify({ type, 
 const messageText = (item) =>
   typeof item.content === "string" ? item.content : item.content.map((part) => part.text).join("");
 
+/** The runtime closes each request with one context message (date, cwd); it is not conversation. */
+export const isRequestContext = (item) =>
+  item.role === "user" && messageText(item).startsWith("[Context for this request");
+
 function response(round, fixture, answer = fixture.answer) {
   const item =
     round === 1
@@ -194,7 +198,6 @@ async function run() {
       stateDirectory,
       workspaceDirectory,
       grants: [{ id: "context-read-grant", directory: "allowed", operations: ["read"] }],
-      selectedSkillIds: ["reader"],
       provider: {
         kind: "responses",
         label: "Synthetic context transport",
@@ -226,7 +229,7 @@ async function run() {
           assert.equal(body.model, "context-model");
           assert.ok(body.tools.some((tool) => tool.name === "read"));
           if (fixture.prior) {
-            const messages = body.input.filter((item) => "role" in item);
+            const messages = body.input.filter((item) => "role" in item && !isRequestContext(item));
             const expected = fixture.prior
               .slice(0, priorIndex < 0 ? 3 : priorIndex)
               .flatMap((user, index) => [
@@ -275,8 +278,23 @@ async function run() {
       assert.equal("error" in value, false, JSON.stringify(value));
       return value.result;
     };
+    // A selected Skill is readable only through a profile grant, so take the starter read consent.
+    const peer = createRemoteProfilePeer(connection);
+    const created = await peer.createProfile("Context sample", "Review");
+    assert.equal(created.status, "created");
+    await peer.selectProfile(created.profile.id);
+    await peer.selectProviderBinding(
+      created.profile.id,
+      "context-credential",
+      "context-model-reference",
+    );
+    await peer.confirmStarter(await peer.getStarterOffer(created.profile.id));
+    await peer.openDraft(created.profile.id);
+    await peer.setSkillsSelection(created.profile.id, ["reader"]);
+    assert.equal((await peer.saveDraft(created.profile.id)).status, "saved");
     const opened = await rpc("client.runtime.open", {});
     const profileId = opened.profile.id;
+    assert.equal(profileId, created.profile.id);
     const projection = parseControlFrame(new TextEncoder().encode(opened.frame)).value;
     const initialExecution = projection.state.submissions.at(-1).execution;
     await rpc("client.profile.instructions.set", { profileId, text: fixture.instruction });
@@ -337,8 +355,8 @@ async function run() {
     report.terminal = await submit(submissionId, fixture.user);
     assert.equal(report.terminal.text, fixture.answer);
     assert.equal(report.requests.length, fixture.prior ? 5 : 2);
-    report.contributors = await createRemoteProfilePeer(connection).getSessionContributors(
-      profileId,
+    report.contributors = await peer.getSessionContributors(
+      report.terminal.identity.sessionId,
       submissionId,
     );
     assert.equal(report.contributors.status, "available");

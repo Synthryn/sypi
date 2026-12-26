@@ -20,7 +20,7 @@
 // Official catalog archives (`node scripts/catalog.mjs`) are an input of the optional-workflow
 // tests; a missing one stops the run with the command that builds it.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,12 +82,32 @@ function nodeTestFiles() {
   return tracked.filter((path) => !nodeTestsNeedingPreparedInputs.has(path)).toSorted();
 }
 
+// A run that leaves test files out says which and why, so a pass is not read as covering them.
+function listSkipped(withNodeTests) {
+  const unitRoot = join(root, "tests/unit");
+  const perf = existsSync(unitRoot)
+    ? readdirSync(unitRoot, { recursive: true })
+        .filter((path) => /\.perf\.test\.tsx?$/u.test(path))
+        .map((path) => [
+          `tests/unit/${path.replaceAll("\\", "/")}`,
+          "timing budget; run alone with pnpm run test:perf",
+        ])
+    : [];
+  const skipped = [...(withNodeTests ? nodeTestsNeedingPreparedInputs : []), ...perf.toSorted()];
+  if (skipped.length > 0)
+    console.error(
+      `test-unit: ${skipped.length} test files are not run here:\n` +
+        skipped.map(([path, why]) => `  ${path}: ${why}`).join("\n"),
+    );
+}
+
 if (process.argv[2] === "--node") {
   const files = nodeTestFiles();
   if (process.argv.includes("--list")) {
     console.log(files.join("\n"));
     process.exit(0);
   }
+  listSkipped(true);
   const result = spawnSync(
     process.execPath,
     [
@@ -108,11 +128,7 @@ const missing = catalog.packages
   .map((entry) => `.cache/catalog/sypi-${entry.id}-${entry.version}.tgz`)
   .filter((path) => !existsSync(join(root, path)));
 if (missing.length > 0) {
-  console.error(
-    `test-unit: missing ${missing.join(", ")}\n` +
-      "Install each plugin's dependencies (pnpm --dir plugins/<id> install --ignore-workspace --ignore-scripts --lockfile=false) " +
-      "after `pnpm run build`, then run `node scripts/catalog.mjs`.",
-  );
+  console.error(`test-unit: missing ${missing.join(", ")}\nRun \`pnpm run prepare:plugin-tests\`.`);
   process.exit(2);
 }
 // The plugin tests install the package-local archive next to each plugin, not the catalog copy.
@@ -121,8 +137,7 @@ const unpacked = catalog.packages
   .filter((path) => !existsSync(join(root, path)));
 if (unpacked.length > 0) {
   console.error(
-    `test-unit: missing ${unpacked.join(", ")}\n` +
-      "Run `pnpm --dir plugins/<id> run pack` for each (the catalog build leaves dist/ in place).",
+    `test-unit: missing ${unpacked.join(", ")}\nRun \`pnpm run prepare:plugin-tests\`.`,
   );
   process.exit(2);
 }

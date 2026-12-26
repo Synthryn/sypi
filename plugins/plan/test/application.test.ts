@@ -1,3 +1,4 @@
+import { builtArtifact } from "../../../tests/helpers/built-artifact.ts";
 import { version } from "../../../packages/runtime/src/package-version.ts";
 import { createHash } from "node:crypto";
 import {
@@ -71,7 +72,7 @@ it.each(["allow-once", "always-workspace"] as const)(
     let reviewToolNames: string[] = [];
     let readText = "";
     let coreRead: unknown;
-    const artifact = join(packageRoot, `sypi-plan-${version()}.tgz`);
+    const artifact = builtArtifact(join(packageRoot, `sypi-plan-${version()}.tgz`));
     const digest = `sha256:${createHash("sha256").update(readFileSync(artifact)).digest("hex")}`;
     let app: PrivateRuntimeApplication | undefined;
     let connection: PrivateLocalConnection | undefined;
@@ -542,7 +543,9 @@ it.each(["allow-once", "always-workspace"] as const)(
 it("packed core excludes the optional plan package", () => {
   const entries: string[] = [];
   listSync({
-    file: resolve(packageRoot, `../../.cache/package/synthryn-sypi-${version()}.tgz`),
+    file: builtArtifact(
+      resolve(packageRoot, `../../.cache/package/synthryn-sypi-${version()}.tgz`),
+    ),
     onEntry: (entry) => {
       entries.push(entry.path);
     },
