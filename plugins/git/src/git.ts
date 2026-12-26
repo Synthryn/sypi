@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { safeGit } from "@synthryn/sypi/sdk/process";
 import { parseReferences, settings } from "./config.ts";
 
 /** A refusal or git failure; `effects` says whether the repository may already have changed. */
@@ -16,24 +17,16 @@ export interface Ran {
   readonly stderr: string;
   /** Output hit the byte cap and git was stopped. */
   readonly truncated: boolean;
+  /** Filter drivers that were not run. */
+  readonly skipped: readonly string[];
 }
 export interface RunOptions {
   readonly input?: string;
   readonly timeoutMs?: number;
   readonly maxBytes?: number;
-  /** Skip the read-only hardening flags; used for the commit itself so repository hooks run. */
+  /** Let the repository's hooks run; only for the commit the user approved. */
   readonly trusted?: boolean;
 }
-
-// A repository's own config can name programs (fsmonitor, textconv, external diff, pager); none may run for reads.
-const SAFE = [
-  "--no-pager",
-  "--no-optional-locks",
-  "-c",
-  "core.fsmonitor=false",
-  "-c",
-  "core.quotepath=false",
-];
 
 /** Inherited GIT_* variables (GIT_DIR, GIT_EXTERNAL_DIFF, ...) would redirect or hijack the command. */
 function environment(): NodeJS.ProcessEnv {
@@ -50,17 +43,27 @@ function environment(): NodeJS.ProcessEnv {
 }
 
 /** Runs one git subcommand with an argv array (never a shell) in the workspace. */
-export function run(cwd: string, args: readonly string[], options: RunOptions = {}): Promise<Ran> {
+export async function run(
+  cwd: string,
+  args: readonly string[],
+  options: RunOptions = {},
+): Promise<Ran> {
   const {
     input,
     timeoutMs = settings().timeoutSeconds * 1000,
     maxBytes = settings().maxOutputBytes,
     trusted = false,
   } = options;
+  const safe = await safeGit(cwd, ["-c", "core.quotepath=false", ...args], {
+    env: environment(),
+    hooks: trusted,
+  }).catch((error: Error) => {
+    throw new GitError(`Cannot run git: ${error.message}`);
+  });
   return new Promise((resolve, reject) => {
-    const child = spawn("git", trusted ? [...args] : [...SAFE, ...args], {
+    const child = spawn("git", safe.args, {
       cwd,
-      env: environment(),
+      env: safe.env,
       stdio: ["pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [];
@@ -95,6 +98,7 @@ export function run(cwd: string, args: readonly string[], options: RunOptions = 
         stdout: Buffer.concat(out).toString("utf8"),
         stderr: Buffer.concat(err).toString("utf8"),
         truncated,
+        skipped: safe.skipped,
       });
     });
     child.stdin.on("error", () => {});

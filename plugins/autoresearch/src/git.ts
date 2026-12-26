@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { childEnv } from "./bench.ts";
+import { safeGit } from "@synthryn/sypi/sdk/process";
 
 const run = promisify(execFile);
 const PREFIX = "autoresearch/";
@@ -13,9 +14,10 @@ const nameError = (name: string): string | undefined =>
   NAME.test(name) ? undefined : "An experiment name is 1-40 characters: a-z, 0-9, - and _.";
 
 async function git(cwd: string, args: readonly string[]): Promise<string> {
-  const { stdout } = await run("git", [...args], {
+  const safe = await safeGit(cwd, args, { env: childEnv() });
+  const { stdout } = await run("git", safe.args, {
     cwd,
-    env: { ...childEnv(), GIT_TERMINAL_PROMPT: "0" },
+    env: safe.env,
     maxBuffer: 16 * 1024 * 1024,
   });
   return stdout.trim();
@@ -33,28 +35,16 @@ export class Worktrees {
   /** What `create` recorded for each worktree: its real top folder and git dir. Nothing else is trusted later. */
   private readonly made = new Map<string, { top: string; gitDir: string }>();
 
-  /** The flags every worktree command runs with: fixed locations, no hooks, no fsmonitor. */
+  /** The flags every worktree command runs with: fixed locations. */
   private scoped(cwd: string, args: readonly string[]): string[] {
     const rec = this.made.get(realpathSync(cwd));
     if (!rec) throw new Error("Refused: this folder was not created as an autoresearch worktree.");
-    return [
-      `--git-dir=${rec.gitDir}`,
-      `--work-tree=${rec.top}`,
-      "-c",
-      "core.hooksPath=/dev/null",
-      "-c",
-      "core.fsmonitor=false",
-      ...args,
-    ];
+    return [`--git-dir=${rec.gitDir}`, `--work-tree=${rec.top}`, ...args];
   }
 
   /** Throws unless `cwd` is the linked worktree `create` made, still pointing at its own git dir, on an `autoresearch/*` branch. */
   async assertWorktree(cwd: string): Promise<void> {
     const dir = await git(cwd, [
-      "-c",
-      "core.hooksPath=/dev/null",
-      "-c",
-      "core.fsmonitor=false",
       "rev-parse",
       "--path-format=absolute",
       "--git-dir",

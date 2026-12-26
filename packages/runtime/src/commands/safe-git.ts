@@ -1,0 +1,339 @@
+/**
+ * Git inside a user's folder. The folder's `.git/config` can name programs (monitor, hooks,
+ * filters, drivers, signers, ssh, ...): every git SyPi starts there goes through this, so that
+ * opening a folder runs none of them.
+ */
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
+import { existsSync } from "node:fs";
+import { resolve as resolvePath } from "node:path";
+
+export interface SafeGit {
+  /** The complete argument list for `git`. */
+  readonly args: string[];
+  readonly env: NodeJS.ProcessEnv;
+  /** Filter drivers of the repository that were not run; files they cover show unfiltered. */
+  readonly skipped: readonly string[];
+}
+
+export interface SafeGitOptions {
+  /** The environment to extend; defaults to this process's. */
+  readonly env?: NodeJS.ProcessEnv;
+  /** Keep the repository's hooks: only for a write the user approved that depends on them (push). */
+  readonly hooks?: boolean;
+  /**
+   * Take and give back files byte for byte. Without it a command that writes content fails
+   * where it would need a filter, instead of storing or checking out unfiltered content.
+   */
+  readonly raw?: boolean;
+}
+
+const exec = promisify(execFile);
+const CONFIG_LIMITS = { encoding: "utf8", timeout: 10_000, maxBuffer: 4 * 1024 * 1024 } as const;
+const FIXED = [
+  "core.fsmonitor=false",
+  "core.pager=cat",
+  "log.showSignature=false",
+  // A second git inside a nested repository would read that repository's own config.
+  "diff.ignoreSubmodules=dirty",
+  "submodule.recurse=false",
+  "fetch.recurseSubmodules=false",
+  "push.recurseSubmodules=no",
+  "status.submoduleSummary=false",
+  "protocol.ext.allow=never",
+  "gc.auto=0",
+  "maintenance.auto=false",
+];
+/** Commands that may start a second git inside a nested repository, which reads its config. */
+const NESTING = new Set([
+  "add",
+  "apply",
+  "checkout",
+  "cherry-pick",
+  "commit",
+  "merge",
+  "mv",
+  "pull",
+  "rebase",
+  "reset",
+  "restore",
+  "revert",
+  "rm",
+  "stash",
+  "switch",
+  "worktree",
+]);
+const DIFFS = new Set(["diff", "diff-files", "diff-index", "diff-tree", "log", "show"]);
+const READS = new Set([...DIFFS, "blame", "grep", "ls-files", "status"]);
+/** The filter `git lfs install` writes: the program comes from the PATH, so it stays on. */
+const LFS = new Map([
+  ["clean", "git-lfs clean -- %f"],
+  ["smudge", "git-lfs smudge -- %f"],
+  ["process", "git-lfs filter-process"],
+]);
+/** Program settings git needs a value for: the repository's is replaced by the user's, or this. */
+const RESTORED: Readonly<Record<string, string>> = {
+  "core.alternaterefscommand": "true",
+  "core.askpass": "",
+  "core.editor": "false",
+  "diff.external": "",
+  "core.sshcommand": "ssh",
+  "gpg.openpgp.program": "gpg",
+  "gpg.program": "gpg",
+  "gpg.ssh.defaultkeycommand": "",
+  "gpg.ssh.program": "ssh-keygen",
+  "gpg.x509.program": "gpgsm",
+  "sequence.editor": "false",
+};
+/** Lists: emptied, then filled again with the user's own entries. */
+const LISTS = /^(?:core\.gitproxy|credential\.(?:.*\.)?helper)$/su;
+const DRIVER = /^(filter|diff|merge|hook)\.(.+)\.([a-z]+)$/su;
+
+interface Entry {
+  readonly repository: boolean;
+  readonly key: string;
+  readonly value: string;
+}
+
+function entries(listed: string): Entry[] {
+  const fields = listed.split("\0");
+  const found: Entry[] = [];
+  for (let at = 0; at + 1 < fields.length; at += 2) {
+    const scope = fields[at] ?? "";
+    const pair = fields[at + 1] ?? "";
+    const end = pair.indexOf("\n");
+    found.push({
+      repository: scope === "local" || scope === "worktree",
+      key: end === -1 ? pair : pair.slice(0, end),
+      value: end === -1 ? "true" : pair.slice(end + 1),
+    });
+  }
+  return found;
+}
+
+/** The settings that switch off every program `listed` (`git config --list`) names. */
+function overrides(all: readonly Entry[], raw: boolean, write: boolean) {
+  const set: [key: string, value: string][] = [];
+  const skipped = new Set<string>();
+  // git-lfs itself runs programs these name, so a repository that sets one loses the exemption.
+  const lfsRewired = all.some(
+    (entry) => entry.repository && /^lfs\.(?:customtransfer|extension)\./u.test(entry.key),
+  );
+  const drivers = new Map<string, { kind: string; name: string; entries: Entry[] }>();
+  const restore = new Set<string>();
+  for (const entry of all) {
+    const driver = DRIVER.exec(entry.key);
+    if (driver) {
+      const [, kind = "", name = ""] = driver;
+      const id = `${kind}.${name}`;
+      const found = drivers.get(id) ?? { kind, name, entries: [] };
+      found.entries.push(entry);
+      drivers.set(id, found);
+    } else if (entry.repository) {
+      const remote = /^remote\.(.+)\.(url|pushurl|uploadpack|receivepack)$/su.exec(entry.key);
+      if (remote) {
+        const [, name, kind] = remote;
+        if (kind === "uploadpack") set.push([entry.key, "git-upload-pack"]);
+        else if (kind === "receivepack") set.push([entry.key, "git-receive-pack"]);
+        // Pushing to a folder runs that folder's hooks: the receiving side has them off too.
+        else if (/^(?:file:\/\/|[/.~]|[A-Za-z]:[\\/])|^[^:]*$/u.test(entry.value))
+          set.push([`remote.${name}.receivepack`, "git -c core.hooksPath=/dev/null receive-pack"]);
+      } else if (entry.key in RESTORED || LISTS.test(entry.key)) restore.add(entry.key);
+    }
+  }
+  for (const key of restore) {
+    const own = all.filter((entry) => !entry.repository && entry.key === key);
+    if (LISTS.test(key)) {
+      set.push([key, ""]);
+      for (const entry of own) set.push([key, entry.value]);
+    } else set.push([key, own.at(-1)?.value ?? RESTORED[key] ?? ""]);
+  }
+  for (const [id, { kind, name, entries: found }] of drivers) {
+    const has = (variable: string) => found.some((entry) => entry.key === `${id}.${variable}`);
+    if (kind === "filter") {
+      const stock =
+        name === "lfs" &&
+        !lfsRewired &&
+        found.every(
+          (entry) =>
+            !["clean", "smudge", "process"].includes(entry.key.slice(id.length + 1)) ||
+            LFS.get(entry.key.slice(id.length + 1)) === entry.value,
+        );
+      if (stock || !(has("clean") || has("smudge") || has("process"))) continue;
+      set.push(
+        [`${id}.clean`, ""],
+        [`${id}.smudge`, ""],
+        [`${id}.process`, ""],
+        [`${id}.required`, write && !raw ? "true" : "false"],
+      );
+      if (found.some((entry) => entry.repository)) skipped.add(name);
+    } else if (kind === "diff") {
+      if (has("command")) set.push([`${id}.command`, ""]);
+      if (has("textconv")) set.push([`${id}.textconv`, ""]);
+    } else if (kind === "merge") {
+      // An empty driver would "succeed" and keep one side; a failing one reports a conflict.
+      if (has("driver")) set.push([`${id}.driver`, "false"]);
+    } else set.push([`${id}.enabled`, "false"]);
+  }
+  return { set, skipped: [...skipped] };
+}
+
+/** Splits `args` at the subcommand: global options before it decide which repository is read. */
+function split(args: readonly string[]) {
+  let at = 0;
+  while (at < args.length && args[at]?.startsWith("-"))
+    at += args[at] === "-c" || args[at] === "-C" ? 2 : 1;
+  return { global: args.slice(0, at), command: args[at] ?? "", rest: args.slice(at + 1) };
+}
+
+function environment(options: SafeGitOptions, read: boolean): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...(options.env ?? process.env),
+    GIT_OPTIONAL_LOCKS: "0",
+    GIT_PAGER: "cat",
+    GIT_TERMINAL_PROMPT: "0",
+  };
+  delete env["GIT_EXTERNAL_DIFF"];
+  // A partial clone would otherwise fetch, through whatever its remote names, to answer a read.
+  if (read) env["GIT_NO_LAZY_FETCH"] = "1";
+  return env;
+}
+
+const listing = (global: readonly string[]) => [
+  ...global,
+  "-c",
+  "core.fsmonitor=false",
+  "config",
+  "--list",
+  "--show-scope",
+  "--null",
+];
+
+const gitlinks = (global: readonly string[]) => [
+  ...global.filter((option) => option !== "--literal-pathspecs"),
+  "-c",
+  "core.fsmonitor=false",
+  "ls-files",
+  "--stage",
+  "-z",
+  "--",
+  ":/",
+];
+const LINKS_LIMITS = { ...CONFIG_LIMITS, maxBuffer: 256 * 1024 * 1024 } as const;
+function prepare(args: readonly string[], options: SafeGitOptions, found: Entry[]): SafeGit {
+  const { global, command, rest } = split(args);
+  const read = READS.has(command);
+  const { set, skipped } = overrides(found, options.raw === true, !read);
+  const env = environment(options, read);
+  // `--config-env` splits at the last `=`, so a driver name cannot smuggle a value in; a git
+  // too old to know it fails instead of running unprotected.
+  const dynamic = set.map(([key, value], index) => {
+    env[`SYPI_GIT_CONFIG_${index}`] = value;
+    return `--config-env=${key}=SYPI_GIT_CONFIG_${index}`;
+  });
+  const flags = [
+    ...(DIFFS.has(command) ? ["--no-ext-diff", "--no-textconv"] : []),
+    ...(command === "blame" ? ["--no-textconv"] : []),
+    // A repository's per-submodule setting outranks the one above; only the flag beats it.
+    ...(command === "fetch" || command === "pull" ? ["--no-recurse-submodules"] : []),
+    ...(DIFFS.has(command) || command === "status" ? ["--ignore-submodules=dirty"] : []),
+  ];
+  return {
+    args: [
+      "--no-pager",
+      "--no-optional-locks",
+      ...[...FIXED, ...(options.hooks ? [] : ["core.hooksPath=/dev/null"])].flatMap((setting) => [
+        "-c",
+        setting,
+      ]),
+      ...global,
+      ...dynamic,
+      command,
+      ...flags,
+      ...rest,
+    ],
+    env,
+    skipped,
+  };
+}
+
+/** One git call that only reads settings or the index, and its output limit. */
+type Query = readonly [argv: string[], limits: typeof CONFIG_LIMITS | typeof LINKS_LIMITS];
+
+/** The reads `safeGit` needs, answered by the caller; a failed read is thrown back in. */
+function* discover(
+  cwd: string,
+  args: readonly string[],
+  options: SafeGitOptions,
+): Generator<Query, SafeGit, string> {
+  const { global, command } = split(args);
+  const found = entries(yield [listing(global), CONFIG_LIMITS]);
+  // A nested repository's filters are the only programs of its own that a second git would run.
+  if (NESTING.has(command)) {
+    // `--git-dir` and `--work-tree` would keep every nested read on the outer repository.
+    const moves = global.filter((_, at) => global[at] === "-C" || global[at - 1] === "-C");
+    const pending = [{ links: global, at: moves }];
+    for (const { links, at } of pending) {
+      let listed: string;
+      try {
+        listed = yield [gitlinks(links), LINKS_LIMITS];
+      } catch {
+        // Outside a repository there is nothing nested, and the command reports that itself.
+        continue;
+      }
+      for (const line of listed.split("\0")) {
+        if (!line.startsWith("160000 ")) continue;
+        const inner = [...at, "-C", line.slice(line.indexOf("\t") + 1)];
+        // Only a checked-out repository has settings of its own for git to enter.
+        if (!existsSync(resolvePath(cwd, ...inner.filter((_, i) => i % 2 === 1), ".git"))) continue;
+        const config = entries(yield [listing(inner), CONFIG_LIMITS]);
+        found.push(
+          ...config.filter((entry) => entry.repository && entry.key.startsWith("filter.")),
+        );
+        pending.push({ links: inner, at: inner });
+      }
+    }
+  }
+  return prepare(args, options, found);
+}
+
+/** How to run `git <args>` in `cwd` without running a program its settings name. */
+export async function safeGit(
+  cwd: string,
+  args: readonly string[],
+  options: SafeGitOptions = {},
+): Promise<SafeGit> {
+  const env = environment(options, true);
+  const steps = discover(cwd, args, options);
+  let step = steps.next();
+  while (!step.done) {
+    const [argv, limits] = step.value;
+    try {
+      step = steps.next((await exec("git", argv, { ...limits, cwd, env })).stdout);
+    } catch (error) {
+      step = steps.throw(error);
+    }
+  }
+  return step.value;
+}
+
+export function safeGitSync(
+  cwd: string,
+  args: readonly string[],
+  options: SafeGitOptions = {},
+): SafeGit {
+  const env = environment(options, true);
+  const steps = discover(cwd, args, options);
+  let step = steps.next();
+  while (!step.done) {
+    const [argv, limits] = step.value;
+    try {
+      step = steps.next(
+        execFileSync("git", argv, { ...limits, cwd, env, stdio: ["ignore", "pipe", "ignore"] }),
+      );
+    } catch (error) {
+      step = steps.throw(error);
+    }
+  }
+  return step.value;
+}

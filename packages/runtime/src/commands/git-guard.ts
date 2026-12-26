@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { matchesArgvPrefix } from "./command-deny.ts";
 import { foldCase, gitArguments } from "./compound-command.ts";
+import { safeGitSync } from "./safe-git.ts";
 
 export interface GitGuardConfig {
   readonly enabled: boolean;
@@ -15,13 +16,19 @@ export interface GitGuardConfig {
 const PROBE_MS = 5000;
 
 function git(cwd: string, args: readonly string[]): string | undefined {
-  const run = spawnSync("git", [...args], {
-    cwd,
-    encoding: "utf8",
-    timeout: PROBE_MS,
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
-  });
-  return run.status === 0 ? run.stdout : undefined;
+  try {
+    const safe = safeGitSync(cwd, args);
+    const run = spawnSync("git", safe.args, {
+      cwd,
+      encoding: "utf8",
+      timeout: PROBE_MS,
+      env: safe.env,
+    });
+    return run.status === 0 ? run.stdout : undefined;
+  } catch {
+    // git or the folder is missing: the same answer as a probe that failed.
+    return undefined;
+  }
 }
 
 /** `cwd`'s checkout: undefined outside a repository, else whether it is a linked worktree. */

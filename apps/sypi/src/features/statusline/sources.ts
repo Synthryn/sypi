@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { safeGit } from "../../../../../packages/runtime/src/commands/safe-git.ts";
 
 export interface Git {
   readonly branch: string;
@@ -41,6 +42,16 @@ const exec = promisify(execFile);
 async function run(file: string, args: string[], cwd?: string): Promise<string | null> {
   try {
     return (await exec(file, args, { cwd, timeout: 1500, maxBuffer: 1 << 20 })).stdout;
+  } catch {
+    return null;
+  }
+}
+
+async function git(args: string[], cwd: string): Promise<string | null> {
+  try {
+    const safe = await safeGit(cwd, args);
+    return (await exec("git", safe.args, { cwd, env: safe.env, timeout: 1500, maxBuffer: 1 << 20 }))
+      .stdout;
   } catch {
     return null;
   }
@@ -118,11 +129,11 @@ export const realSources: Sources = {
   async git(workspace) {
     // One probe: the diff counts ride along with the status read; a repository without commits has no HEAD to diff.
     const [out, numstat] = await Promise.all([
-      run("git", ["status", "--porcelain=v1", "--branch"], workspace),
-      run("git", ["diff", "--numstat", "HEAD"], workspace),
+      git(["status", "--porcelain=v1", "--branch"], workspace),
+      git(["diff", "--numstat", "HEAD"], workspace),
     ]);
-    const git = out === null ? null : parseGit(out);
-    return git === null ? null : { ...git, ...parseNumstat(numstat ?? "") };
+    const state = out === null ? null : parseGit(out);
+    return state === null ? null : { ...state, ...parseNumstat(numstat ?? "") };
   },
   async battery() {
     if (process.platform === "darwin") {

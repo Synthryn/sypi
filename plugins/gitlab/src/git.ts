@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { PATH } from "./config.ts";
+import { safeGit } from "@synthryn/sypi/sdk/process";
 
 /** HEAD of this worktree and the config shared by every worktree of the checkout at `workspace`; reads `.git` directly, no git process. */
 function locate(workspace: string): { head: string; config: string } | undefined {
@@ -52,16 +53,22 @@ export function originProject(workspace: string, baseUrl: string): string | unde
 }
 
 /** Runs git with an argv array (never a shell) in the workspace; `text` is git's own words. */
-export function runGit(
+export async function runGit(
   argv: readonly string[],
   workspace: string,
   timeoutMs: number,
 ): Promise<{ ok: boolean; text: string }> {
+  // The push the user approved runs the repository's own pre-push hook.
+  const safe = await safeGit(workspace, argv, {
+    env: { ...process.env, GIT_EDITOR: "true" },
+    hooks: argv[0] === "push",
+  }).catch((error: Error) => error);
+  if (safe instanceof Error) return { ok: false, text: safe.message.slice(0, 500) };
   return new Promise((done, reject) => {
-    const child = spawn("git", [...argv], {
+    const child = spawn("git", safe.args, {
       cwd: workspace,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true" },
+      env: safe.env,
     });
     let said = "";
     const collect = (chunk: Buffer) => {

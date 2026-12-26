@@ -5,6 +5,7 @@ import { parseActivity } from "../features/home/activity.ts";
 import { parseProjects } from "../features/projects/model.ts";
 import { target } from "./completions/install.ts";
 import { SHELLS } from "./modes.ts";
+import { safeGit } from "../../../../packages/runtime/src/commands/safe-git.ts";
 
 /** Direct children of the temp folder that SyPi and its plugins create: exact names, or prefixes ending in `-`. */
 const TEMP_NAMES = [
@@ -132,21 +133,19 @@ interface Ran {
   readonly out: string;
 }
 
-/** Git without hooks or a filesystem monitor, as the runtime runs it on children's worktrees. */
-export function git(cwd: string, args: readonly string[]): Promise<Ran> {
+/** Git that runs no program the repository names, as the runtime runs it on children's worktrees. */
+export async function git(cwd: string, args: readonly string[]): Promise<Ran> {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
   );
+  const safe = await safeGit(cwd, args, { env }).catch(() => undefined);
+  if (safe === undefined) return { code: 1, out: "" };
   return new Promise((done) => {
-    execFile(
-      "git",
-      ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args],
-      { cwd, env: { ...env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" } },
-      (error, stdout) =>
-        done({
-          code: error === null ? 0 : typeof error.code === "number" ? error.code : 1,
-          out: stdout,
-        }),
+    execFile("git", safe.args, { cwd, env: safe.env }, (error, stdout) =>
+      done({
+        code: error === null ? 0 : typeof error.code === "number" ? error.code : 1,
+        out: stdout,
+      }),
     );
   });
 }

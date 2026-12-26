@@ -1,27 +1,18 @@
 import { spawn } from "node:child_process";
+import { safeGit } from "@synthryn/sypi/sdk/process";
 
-// A repository's own config can name programs (fsmonitor, external diff, textconv, pager); none may run.
-const SAFE = [
-  "--no-pager",
-  "--no-optional-locks",
-  "-c",
-  "core.fsmonitor=false",
-  "-c",
-  "core.quotepath=false",
-  "diff",
-  "--no-ext-diff",
-  "--no-textconv",
-  "--no-color",
-];
-
-function git(cwd: string, args: readonly string[], bytes: number): Promise<string> {
+async function git(cwd: string, args: readonly string[], bytes: number): Promise<string> {
   const { promise, resolve } = Promise.withResolvers<string>();
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env))
     if (!key.startsWith("GIT_")) env[key] = value;
-  const child = spawn("git", [...SAFE, ...args], {
+  const safe = await safeGit(cwd, ["-c", "core.quotepath=false", "diff", "--no-color", ...args], {
+    env: { ...env, LC_ALL: "C.UTF-8" },
+  }).catch(() => undefined);
+  if (safe === undefined) return "";
+  const child = spawn("git", safe.args, {
     cwd,
-    env: { ...env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C.UTF-8" },
+    env: safe.env,
     stdio: ["ignore", "pipe", "ignore"],
   });
   const out: Buffer[] = [];

@@ -1,0 +1,219 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { afterEach, expect, it } from "vitest";
+import { join } from "node:path";
+import { safeGit, safeGitSync } from "../../../packages/runtime/src/commands/safe-git.ts";
+
+const made: string[] = [];
+afterEach(() => {
+  for (const path of made.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+/** The user's git settings for these tests: none but what each one writes. */
+function setup() {
+  const base = mkdtempSync(join(tmpdir(), "sypi-safe-git-"));
+  made.push(base);
+  const marks = join(base, "ran.log");
+  const mark = join(base, "mark.sh");
+  writeFileSync(mark, `#!/bin/sh\necho "$1" >> '${marks}'\ncat 2>/dev/null\nexit 0\n`);
+  chmodSync(mark, 0o755);
+  const global = join(base, "user.gitconfig");
+  writeFileSync(global, "[user]\n\tname = t\n\temail = t@example.invalid\n");
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env["PATH"],
+    HOME: base,
+    GIT_CONFIG_GLOBAL: global,
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+  const plain = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] }).toString();
+  const repository = (name: string) => {
+    const dir = join(base, name);
+    mkdirSync(dir);
+    plain(dir, "init", "-q", "-b", "main");
+    writeFileSync(join(dir, "a.txt"), "one\n");
+    writeFileSync(join(dir, ".gitattributes"), "*.txt filter=x diff=x merge=x\n*.p filter=p=q\n");
+    writeFileSync(join(dir, "b.p"), "one\n");
+    plain(dir, "add", "-A");
+    plain(dir, "commit", "-qm", "one");
+    return dir;
+  };
+  /** Every setting of a repository's own config that names a program. */
+  const poison = (dir: string) => {
+    const set = (key: string, value = `${mark} ${key}`) => plain(dir, "config", key, value);
+    set("core.fsmonitor", `${mark} fsmonitor`);
+    set("core.pager");
+    set("diff.external");
+    set("diff.x.command");
+    set("diff.x.textconv");
+    set("filter.x.clean");
+    set("filter.x.smudge");
+    set("filter.p=q.clean", `${mark} equals-clean`);
+    set("merge.x.driver");
+    set("gpg.program", mark);
+    set("gpg.ssh.program", mark);
+    set("core.sshCommand");
+    set("core.askPass", mark);
+    set("credential.helper", `!${mark} credential`);
+    set("log.showSignature", "true");
+    set("hook.h.command", `${mark} config-hook`);
+    set("hook.h.event", "post-index-change");
+    mkdirSync(join(dir, "hooks"), { recursive: true });
+    for (const hook of ["post-index-change", "pre-commit", "post-checkout", "post-commit"]) {
+      writeFileSync(join(dir, "hooks", hook), `#!/bin/sh\n${mark} hook-${hook}\n`);
+      chmodSync(join(dir, "hooks", hook), 0o755);
+    }
+    set("core.hooksPath", join(dir, "hooks"));
+    // Stale stat data makes status and diff read the file again, which is what runs a filter.
+    appendFileSync(join(dir, "a.txt"), "two\n");
+    const later = new Date(Date.now() + 5000);
+    utimesSync(join(dir, "b.p"), later, later);
+    rmSync(marks, { force: true });
+  };
+  const run = async (cwd: string, args: string[], options = {}) => {
+    const git = await safeGit(cwd, args, { env, ...options });
+    const ran = spawnSync("git", git.args, { cwd, env: git.env, encoding: "utf8" });
+    return { code: ran.status, out: ran.stdout, err: ran.stderr, skipped: git.skipped };
+  };
+  const ran = () => (existsSync(marks) ? readFileSync(marks, "utf8") : "");
+  return { base, env, mark, marks, global, plain, repository, poison, run, ran };
+}
+
+const READ_PATHS = [
+  ["status", "--porcelain=v1", "--branch"],
+  ["diff", "HEAD"],
+  ["diff", "--numstat", "HEAD"],
+  ["-c", "core.quotepath=off", "diff", "--cached"],
+  ["log", "-p", "-n1"],
+  ["log", "--format=%G? %s", "-n1"],
+  ["show", "--stat", "--patch", "HEAD"],
+  ["blame", "--", "a.txt"],
+  ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+  ["check-ignore", "-q", "--", "a.txt"],
+  ["rev-parse", "--short", "HEAD"],
+  ["for-each-ref"],
+  ["branch", "-a"],
+  ["worktree", "list", "--porcelain"],
+];
+
+it("runs none of the programs a repository names, on any read", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  lab.poison(dir);
+  // The hostile settings do run programs under plain git: the check below is not vacuous.
+  spawnSync("git", ["status"], { cwd: dir, env: lab.env });
+  spawnSync("git", ["diff", "HEAD"], { cwd: dir, env: lab.env });
+  expect(lab.ran()).not.toBe("");
+  rmSync(lab.marks);
+
+  for (const args of READ_PATHS) {
+    const result = await lab.run(dir, args);
+    // `check-ignore` exits 1 for a path nothing ignores.
+    const code = args[0] === "check-ignore" ? 1 : 0;
+    expect(result.code, `${args.join(" ")}: ${result.err}`).toBe(code);
+  }
+  expect(lab.ran()).toBe("");
+  expect((await lab.run(dir, ["status", "-s"])).skipped.toSorted()).toEqual(["p=q", "x"]);
+  const sync = safeGitSync(dir, ["status"], { env: lab.env });
+  spawnSync("git", sync.args, { cwd: dir, env: sync.env });
+  expect(lab.ran()).toBe("");
+});
+
+it("also covers settings reached through include.path and a linked worktree's own config", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  writeFileSync(join(dir, ".git", "extra"), `[filter "x"]\n\tclean = ${lab.mark} included\n`);
+  lab.plain(dir, "config", "include.path", "extra");
+  lab.plain(dir, "config", "extensions.worktreeConfig", "true");
+  lab.plain(dir, "config", "--worktree", "core.fsmonitor", `${lab.mark} worktree`);
+  appendFileSync(join(dir, "a.txt"), "two\n");
+  rmSync(lab.marks, { force: true });
+  await lab.run(dir, ["status"]);
+  await lab.run(dir, ["diff"]);
+  expect(lab.ran()).toBe("");
+});
+
+it("starts no second git in a nested repository", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  const nested = lab.repository("repo/nested");
+  lab.plain(dir, "-c", "advice.addEmbeddedRepo=false", "add", "nested");
+  writeFileSync(
+    join(dir, ".gitmodules"),
+    '[submodule "n"]\n\tpath = nested\n\turl = ./nested\n\tignore = none\n',
+  );
+  lab.plain(dir, "add", ".gitmodules");
+  lab.plain(dir, "commit", "-qm", "nested");
+  lab.poison(nested);
+  for (const args of READ_PATHS) await lab.run(dir, args);
+  writeFileSync(join(dir, "c"), "c\n");
+  await lab.run(dir, ["add", "-A"]);
+  await lab.run(dir, ["commit", "-qm", "two"]);
+  await lab.run(dir, ["stash", "push", "--include-untracked"]);
+  expect(lab.ran()).toBe("");
+});
+
+it("refuses to store unfiltered content, unless the caller wants raw bytes", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  lab.poison(dir);
+  const refused = await lab.run(dir, ["add", "-A"]);
+  expect(refused.code).not.toBe(0);
+  expect(refused.err).toContain("filter");
+  expect((await lab.run(dir, ["add", "-A"], { raw: true })).code).toBe(0);
+  expect(lab.plain(dir, "-c", "core.fsmonitor=false", "cat-file", "-p", ":a.txt")).toContain("two");
+  expect(lab.ran()).toBe("");
+});
+
+it("does not merge through a repository's driver, and reports the conflict", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  writeFileSync(join(dir, ".gitattributes"), "*.txt merge=x\n");
+  lab.plain(dir, "commit", "-qam", "attributes");
+  lab.plain(dir, "checkout", "-qb", "other");
+  writeFileSync(join(dir, "a.txt"), "theirs\n");
+  lab.plain(dir, "commit", "-qam", "theirs");
+  lab.plain(dir, "checkout", "-q", "main");
+  writeFileSync(join(dir, "a.txt"), "ours\n");
+  lab.plain(dir, "commit", "-qam", "ours");
+  lab.plain(dir, "config", "merge.x.driver", `${lab.mark} merge`);
+  const merged = await lab.run(dir, ["merge", "--no-edit", "other"]);
+  expect(merged.code).not.toBe(0);
+  expect((await lab.run(dir, ["status", "--porcelain"])).out).toContain("UU a.txt");
+  expect(lab.ran()).toBe("");
+});
+
+it("keeps the user's own settings where the repository overrides them", async () => {
+  const lab = setup();
+  appendFileSync(lab.global, `[core]\n\tsshCommand = mine\n[credential]\n\thelper = own\n`);
+  const dir = lab.repository("repo");
+  lab.plain(dir, "config", "core.sshCommand", "theirs");
+  lab.plain(dir, "config", "credential.helper", "theirs");
+  const read = async (...args: string[]) => (await lab.run(dir, ["config", ...args])).out.trim();
+  expect(await read("--get", "core.sshCommand")).toBe("mine");
+  expect((await read("--get-all", "credential.helper")).split("\n").slice(-2)).toEqual(["", "own"]);
+});
+
+it("keeps the stock git-lfs filter, but not one the repository rewired", async () => {
+  const lab = setup();
+  appendFileSync(
+    lab.global,
+    '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tprocess = git-lfs filter-process\n',
+  );
+  const dir = lab.repository("repo");
+  const filter = async () => (await lab.run(dir, ["config", "--get", "filter.lfs.clean"])).out;
+  expect(await filter()).toContain("git-lfs clean");
+  lab.plain(dir, "config", "lfs.customtransfer.a.path", lab.mark);
+  expect((await filter()).trim()).toBe("");
+});

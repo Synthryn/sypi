@@ -107,6 +107,8 @@ const fakeGit = (state: string, log: string) => `#!${process.execPath}
 const fs = require("fs");
 const state = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, "utf8"));
 const args = process.argv.slice(2);
+// Global options come first and harden every call; tests read the command after them.
+while (args[0].startsWith("-")) args.splice(0, args[0] === "-c" ? 2 : 1);
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: args, cwd: process.cwd() }) + "\\n");
 const reply = (state.gitReplies || {})[args.join(" ")];
 if (reply) { process.stderr.write(reply.err || ""); process.stdout.write(reply.out || ""); process.exit(reply.code || 0); }

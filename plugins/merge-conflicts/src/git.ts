@@ -2,20 +2,10 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { safeGit } from "@synthryn/sypi/sdk/process";
 
-/**
- * The repository's own config can name programs (fsmonitor, textconv, pager); none may run.
- * Paths are literal: a conflicted file named `*` or `:(top)` must stage only itself.
- */
-const SAFE = [
-  "--no-pager",
-  "--literal-pathspecs",
-  "--no-optional-locks",
-  "-c",
-  "core.fsmonitor=false",
-  "-c",
-  "core.quotepath=false",
-];
+// Paths are literal: a conflicted file named `*` or `:(top)` must stage only itself.
+const GLOBAL = ["--literal-pathspecs", "-c", "core.quotepath=false"];
 
 /** Inherited GIT_* variables (GIT_DIR, GIT_EXTERNAL_DIFF, ...) would redirect or hijack the command. */
 function environment(): NodeJS.ProcessEnv {
@@ -36,9 +26,10 @@ const exec = promisify(execFile);
 /** Runs one git subcommand with an argv array (never a shell) in `cwd`; resolves its stdout. */
 async function git(cwd: string, args: readonly string[]): Promise<string> {
   try {
-    const { stdout } = await exec("git", [...SAFE, ...args], {
+    const safe = await safeGit(cwd, [...GLOBAL, ...args], { env: environment() });
+    const { stdout } = await exec("git", safe.args, {
       cwd,
-      env: environment(),
+      env: safe.env,
       encoding: "utf8",
       timeout: 15_000,
       maxBuffer: 4_000_000,
