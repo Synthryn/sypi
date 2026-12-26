@@ -89,6 +89,17 @@ const RESTORED: Readonly<Record<string, string>> = {
 const LISTS = /^(?:core\.gitproxy|credential\.(?:.*\.)?helper)$/su;
 const DRIVER = /^(filter|diff|merge|hook)\.(.+)\.([a-z]+)$/su;
 
+/** Git is not started at all where its programs cannot be switched off. */
+function refuse(reason: string): never {
+  throw new Error(`SyPi does not run git here: ${reason}`);
+}
+
+/** Refuses text that lost bytes when it was read: handed back to git it would name something else. */
+function exact(text: string): string {
+  if (text.includes("\uFFFD")) refuse(`a git setting or path is not valid UTF-8 (${text})`);
+  return text;
+}
+
 interface Entry {
   readonly repository: boolean;
   readonly key: string;
@@ -228,8 +239,8 @@ function prepare(args: readonly string[], options: SafeGitOptions, found: Entry[
   // `--config-env` splits at the last `=`, so a driver name cannot smuggle a value in; a git
   // too old to know it fails instead of running unprotected.
   const dynamic = set.map(([key, value], index) => {
-    env[`SYPI_GIT_CONFIG_${index}`] = value;
-    return `--config-env=${key}=SYPI_GIT_CONFIG_${index}`;
+    env[`SYPI_GIT_CONFIG_${index}`] = exact(value);
+    return `--config-env=${exact(key)}=SYPI_GIT_CONFIG_${index}`;
   });
   const flags = [
     ...(DIFFS.has(command) ? ["--no-ext-diff", "--no-textconv"] : []),
@@ -283,7 +294,7 @@ function* discover(
       }
       for (const line of listed.split("\0")) {
         if (!line.startsWith("160000 ")) continue;
-        const inner = [...at, "-C", line.slice(line.indexOf("\t") + 1)];
+        const inner = [...at, "-C", exact(line.slice(line.indexOf("\t") + 1))];
         // Only a checked-out repository has settings of its own for git to enter.
         if (!existsSync(resolvePath(cwd, ...inner.filter((_, i) => i % 2 === 1), ".git"))) continue;
         const config = entries(yield [listing(inner), CONFIG_LIMITS]);

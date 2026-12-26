@@ -87,7 +87,20 @@ function setup() {
     return { code: ran.status, out: ran.stdout, err: ran.stderr, skipped: git.skipped };
   };
   const ran = () => (existsSync(marks) ? readFileSync(marks, "utf8") : "");
-  return { base, env, mark, marks, global, plain, repository, poison, run, ran };
+  /** Runs `args` if `safeGit` allows it; returns why it did not. */
+  const attempt = async (cwd: string, args: string[], oldGit = false) => {
+    let git;
+    try {
+      git = await safeGit(cwd, args, { env });
+    } catch (error) {
+      return String(error);
+    }
+    // Git before 2.45 does not know this variable.
+    if (oldGit) delete git.env["GIT_NO_LAZY_FETCH"];
+    spawnSync("git", git.args, { cwd, env: git.env });
+    return "";
+  };
+  return { base, env, mark, marks, global, plain, repository, poison, run, ran, attempt };
 }
 
 const READ_PATHS = [
@@ -216,4 +229,31 @@ it("keeps the stock git-lfs filter, but not one the repository rewired", async (
   expect(await filter()).toContain("git-lfs clean");
   lab.plain(dir, "config", "lfs.customtransfer.a.path", lab.mark);
   expect((await filter()).trim()).toBe("");
+});
+
+it("refuses a repository whose program settings are not valid UTF-8", async () => {
+  const lab = setup();
+  // Bytes that are not UTF-8 are no reason to refuse where no program hangs on them.
+  appendFileSync(lab.global, Buffer.from("[user]\n\tname = Jos\xe9\n", "latin1"));
+  const dir = lab.repository("repo");
+  expect(await lab.attempt(dir, ["status"])).toBe("");
+  const driver = `[filter "\xff"]\n\tclean = ${lab.mark} raw-name\n`;
+  appendFileSync(join(dir, ".git", "config"), Buffer.from(driver, "latin1"));
+  writeFileSync(join(dir, ".gitattributes"), Buffer.from("*.txt filter=\xff\n", "latin1"));
+  appendFileSync(join(dir, "a.txt"), "two\n");
+  const refused = await lab.attempt(dir, ["status"]);
+  expect(lab.ran()).toBe("");
+  expect(refused).toContain("UTF-8");
+});
+
+it("refuses to write beside a nested repository whose path is not valid UTF-8", async () => {
+  const lab = setup();
+  const dir = lab.repository("repo");
+  const head = lab.plain(dir, "rev-parse", "HEAD").trim();
+  execFileSync("git", ["update-index", "--index-info"], {
+    cwd: dir,
+    env: lab.env,
+    input: Buffer.from(`160000 ${head}\tn\xff\n`, "latin1"),
+  });
+  expect(await lab.attempt(dir, ["add", "-A"])).toContain("UTF-8");
 });
