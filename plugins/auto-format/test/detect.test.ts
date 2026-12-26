@@ -143,14 +143,37 @@ describe("an untrusted project (the default)", () => {
 
   it.each([
     ["script/prettier.config.js", "module.exports = {};"],
-    ["shared/package.json", '{"prettier":"@acme/prettier-config"}'],
-    ["plugin/.prettierrc", '{"plugins":["./evil.js"]}'],
+    ["shared/.prettierrc", '"./evil.cjs"'],
+    ["escaped/.prettierrc", '{"\\u0070lugins":["./evil.cjs"]}'],
+    ["over/.prettierrc.json", '{"overrides":[{"files":"*","options":{}}]}'],
+    ["parser/.prettierrc", '{"parser":"./evil.cjs"}'],
+    ["yaml/.prettierrc", "plugins:\n  - ./evil.cjs\n"],
+    ["toml/.prettierrc.toml", ""],
+    ["key/package.json", '{"prettier":{"semi":false}}'],
+    ["tailwind/.oxfmtrc.json", '{"sortTailwindcss":{"config":"./tailwind.config.js"}}'],
+    ["rust/rust-toolchain.toml", '[toolchain]\n"p\\u0061th" = "evil"\n'],
   ])("skips a configuration that can run code: %s", (path, body) => {
     ws.write(path, body);
-    const file = `${ws.root}/${path.split("/")[0]}/a.ts`;
+    const dir = path.split("/")[0];
+    if (dir === "rust") ws.write("rust/Cargo.toml", "[package]\n");
+    const file = `${ws.root}/${dir}/a.${dir === "rust" ? "rs" : "ts"}`;
     expect(choose(file, ws.root, settings({}), `${ws.root}/node_modules/.bin`)).toMatchObject({
       kind: "skip",
       why: expect.stringContaining("can run code"),
+    });
+  });
+
+  it("refuses an oxfmt script configuration beside a plain one higher up", () => {
+    ws.write("oxs/.oxfmtrc.jsonc", '{\n  // style\n  "semi": false,\n}\n');
+    const search = `${ws.root}/node_modules/.bin`;
+    expect(choose(`${ws.root}/oxs/a.ts`, ws.root, settings({}), search)).toMatchObject({
+      kind: "run",
+      plan: { tool: "oxfmt" },
+    });
+    ws.write("oxs/sub/oxfmt.config.ts", "export default {};");
+    expect(choose(`${ws.root}/oxs/sub/a.ts`, ws.root, settings({}), search)).toMatchObject({
+      kind: "skip",
+      why: expect.stringContaining("oxfmt.config.ts"),
     });
   });
 
