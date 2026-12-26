@@ -25,7 +25,7 @@ const PNG = Buffer.from(
   "base64",
 );
 const revisionOf = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
-const DENIED = { status: "rejected", reason: DENIED_PATH_REASON };
+const DENIED = { status: "rejected", reason: DENIED_PATH_REASON, forbidden: true };
 
 const patch = (second: string) =>
   [
@@ -268,6 +268,7 @@ describe("file tools", () => {
     expect(await call("secret/new.txt")).toMatchObject({
       status: "rejected",
       reason: `secret/new.txt: ${DENIED_PATH_REASON}`,
+      forbidden: true,
     });
     expect(await call("open/other.txt")).toMatchObject({ status: "denied", reason: "approval" });
   });

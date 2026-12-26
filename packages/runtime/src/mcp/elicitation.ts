@@ -1,3 +1,4 @@
+import { showHidden } from "../redaction/hidden-text.ts";
 import type { ControlValue } from "../../../protocol/src/session-contract.ts";
 import type {
   PluginHostDialogAsk,
@@ -24,17 +25,10 @@ interface Field {
   readonly max?: number;
 }
 
-/** Text from a server, shown to a person: no control characters, bounded. */
+/** Text from a server, shown to a person: hidden characters written out, bounded. */
 function shown(value: unknown, max: number): string {
   if (typeof value !== "string") return "";
-  return value
-    .split("")
-    .filter((char) => {
-      const code = char.charCodeAt(0);
-      return code === 10 || (code >= 32 && code !== 127);
-    })
-    .join("")
-    .slice(0, max);
+  return showHidden(value.replaceAll("\r\n", "\n"), "\n").slice(0, max);
 }
 
 const bound = (value: unknown): number | undefined =>

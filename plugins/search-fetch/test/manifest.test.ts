@@ -31,6 +31,14 @@ it("the Settings form's keys resolve a connected destination into fetch and sear
       engines: { searxng: { destinationId: "api-b-get", destinationRevision: "r2" } },
     },
   });
-  expect(configuration({ destinations, preferLlmsTxt: false })).toEqual({});
+  // No destination chosen: the public web, and nothing to search with.
+  expect(configuration({ destinations })).toEqual({
+    fetch: {
+      destinationId: "host:public-web",
+      destinationRevision: "1",
+      pageBytes: 12000,
+      preferLlmsTxt: false,
+    },
+  });
   expect(() => configuration({ destinations, fetchDestination: "gone" })).toThrow(/not among/);
 });

@@ -31,7 +31,7 @@
     {
       "kind": "tool",
       "contributionId": "web.fetch",
-      "description": "Fetch a web page from a consented URL as clean Markdown (main content only); plain text and JSON pass through. When the page or site offers llms.txt or a Markdown alternate on the same site, that is used instead of converting the HTML. Long documents come in pages: pass the returned nextOffset as offset. No browser or redirects.",
+      "description": "Fetch a public web page (the user approves each site) as clean Markdown (main content only); plain text and JSON pass through. When the page or site offers llms.txt or a Markdown alternate on the same site, that is used instead of converting the HTML. Long documents come in pages: pass the returned nextOffset as offset. No browser; a redirect to another site needs its own approval.",
       "handler": {
         "id": "web.fetch",
         "inputContract": "web-fetch-input-v3",
@@ -317,7 +317,7 @@
       "id": "fetchDestination",
       "kind": "text",
       "label": "Fetch destination",
-      "help": "Id of a connected GET destination for web.fetch, from the palette action “Connect an HTTP API” (e.g. api-mysite-get). Blank: fetch is off.",
+      "help": "Id of a connected GET destination for web.fetch, from the palette action “Connect an HTTP API” (e.g. api-mysite-get). Blank: any public https page; SyPi asks before each new site.",
       "maxLength": 128
     },
     {

@@ -209,7 +209,7 @@ it("two clients resolve one exact approval and cannot grant for another profile"
     });
     await expect(a.revokeProfileGrant(authority, grant)).rejects.toThrow(/consent|grant/u);
     const selectors = commandConsentSelectors(
-      { executable: "/usr/bin/tool", argv: ["src/input.ts"], cwd: root, environment: {} },
+      { executable: "/usr/bin/grep", argv: ["src/input.ts"], cwd: root, environment: {} },
       root,
     );
     const command = {

@@ -30,14 +30,19 @@ const request: Request = <M extends PluginHostMethod>(
   params: PluginHostMethodMap[M]["params"],
 ) => pending.call(`p:secrets-${++serial}`, method, params, 10000);
 const tracker = trackEffects(request);
-const diagnostic = (error: unknown) => {
+const diagnostic = (error: unknown, severity: "warning" | "error" = "error") => {
   const message = String(error).slice(0, 1024);
   process.stderr.write(`${message}\n`);
   if (instanceId)
     send({
       jsonrpc: "2.0",
       method: "plugin.diagnostic",
-      params: { instanceId, severity: "error", code: "secrets-failed", message },
+      params: {
+        instanceId,
+        severity,
+        code: severity === "error" ? "secrets-failed" : "secrets-limit",
+        message,
+      },
     });
 };
 let guard: Guard;
@@ -129,7 +134,7 @@ process.stdin.on("data", (bytes: Buffer) => {
         });
       } else if (frame.method === "plugin.invoke" && HOOKS.includes(frame.params.handler.id))
         // Not queued: the agent's own requests call these hooks, so they run beside each other.
-        void handle(frame).catch(diagnostic);
+        void handle(frame).catch((error: unknown) => diagnostic(error));
     }
   } catch (error) {
     diagnostic(error);
@@ -177,7 +182,9 @@ initialized = (async () => {
     mutations: declarations.map((descriptor) => ({ kind: "add", descriptor })),
   });
   if (described.status !== "described") throw new Error(described.reason);
-  guard = new Guard(new Host(handshake.instance, tracker.request));
+  guard = new Guard(new Host(handshake.instance, tracker.request), (message) =>
+    diagnostic(message, "warning"),
+  );
 })();
 void initialized.catch((error) => {
   diagnostic(error);

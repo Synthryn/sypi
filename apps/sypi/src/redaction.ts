@@ -12,6 +12,11 @@ export function maskForDisplay(text: string, config: SypiConfig): string {
   return redactorFor(config).text("display", text);
 }
 
+/** The same for what a person approves: masks state their length and never cover a substitution. */
+export function maskForApproval(text: string, config: SypiConfig): string {
+  return redactorFor(config).approval(text);
+}
+
 /** A file's text for display: in a secret-file glob every value is masked, whatever it looks like. */
 export function maskFileForDisplay(text: string, path: string, config: SypiConfig): string {
   return redactorFor(config).file("display", path, text);

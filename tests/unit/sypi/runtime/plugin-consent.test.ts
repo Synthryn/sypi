@@ -80,6 +80,14 @@ function setup(highRisk = false) {
 }
 
 describe("package consent requests", () => {
+  it("writes out hidden characters in what a tool is called with", () => {
+    const { consent, ask } = setup();
+    ask(approval("h1", "delegate-tool", false, { task: "safe\u202Etxt.exe" }));
+    const shown = consent.waiting()["h1"]?.arguments ?? "";
+    expect(shown).toContain("task: safe");
+    expect(shown).not.toContain("\u202E");
+  });
+
   it("says a plain tool run still asks about its changes, but not when the card shows the change", () => {
     const { consent, ask } = setup();
     ask(approval("t1"));
@@ -323,4 +331,16 @@ it("says in one line what each task of a parallel call will do, keeping the full
     "task 2: planner: Plan the rename",
   ]);
   expect(lines.join("\n")).toContain("then read every caller");
+});
+
+it("writes out characters a task line would hide", () => {
+  const { consent, ask } = setup();
+  ask(
+    approval("t2", "delegate-tool", false, {
+      tasks: [{ role: "scout", task: "Read the notes\u{E0041}\u202E" }],
+    }),
+  );
+  const first = consent.waiting()["t2"]?.arguments.split("\n")[0] ?? "";
+  expect(first).toContain("task 1: scout: Read the notes");
+  expect(first).not.toMatch(/[\u{E0041}\u202E]/u);
 });

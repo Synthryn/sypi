@@ -71,10 +71,29 @@ describe("isEnvFile", () => {
       "prod.env.example",
       "env.txt",
       "environment",
-      ".envrc",
+      "id_rsa.pub",
+      "config.json",
+      "docker/config.json",
+      "keys.ts",
       "dotenv.md",
     ])
       expect(isEnvFile(`/w/${name}`), name).toBe(false);
+  });
+
+  it("names credential and key files", () => {
+    for (const name of [
+      ".envrc",
+      ".netrc",
+      ".npmrc",
+      ".pypirc",
+      ".docker/config.json",
+      ".kube/config",
+      "kubeconfig",
+      "id_ed25519",
+      "tls/server.key",
+      "cert.PEM",
+    ])
+      expect(isEnvFile(`/w/${name}`), name).toBe(true);
   });
 });
 

@@ -1,3 +1,4 @@
+import { showForApproval } from "../../../../packages/runtime/src/redaction/hidden-text.ts";
 import type {
   createRemoteProfilePeer,
   PluginApproval,
@@ -81,7 +82,7 @@ function taskLines(tasks: unknown): string[] {
 /** The lines of what an effect asks to do: a tool call's arguments, else its flat fields. */
 function operationLines(operation: string): string[] {
   const effect = parseEffect(operation);
-  if (!isRecord(effect)) return [operation];
+  if (!isRecord(effect)) return [showForApproval(operation, "\n\t")];
   const args = isRecord(effect["arguments"]) ? effect["arguments"] : {};
   const fields = Object.entries(effect).filter(
     ([key]) =>
@@ -94,7 +95,7 @@ function operationLines(operation: string): string[] {
   return [
     ...taskLines(args["tasks"]),
     ...[...Object.entries(args), ...fields].map(([key, value]) => `${key}: ${show(value)}`),
-  ];
+  ].map((line) => showForApproval(line, "\n\t"));
 }
 
 /** Arguments that say which text a change is about, not what it changes. */
@@ -127,7 +128,7 @@ function changeOf(approval: PluginApproval): ApprovalDiff | undefined {
   const label = [typeof path === "string" ? path : approval.selector.targetId, ...where].join(
     " · ",
   );
-  return changePreview(label, oldText ?? "", newText ?? "");
+  return changePreview(showForApproval(label), oldText ?? "", newText ?? "");
 }
 
 /** What a package's request asks for, in the words the approval dock shows. */

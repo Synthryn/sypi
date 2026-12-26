@@ -1,3 +1,4 @@
+import { chmodSync, closeSync, openSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { SESSION_HOME_SCHEMA_OBJECTS } from "../session-home.ts";
 import { SESSION_CATALOG_SCHEMA_OBJECTS, sessionCatalogRevision } from "../session-catalog.ts";
@@ -68,15 +69,34 @@ async function openPinned(databasePath: string): ReturnType<typeof openDatabaseO
   return opened;
 }
 
+const unless = (code: string, action: () => void): void => {
+  try {
+    action();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== code) throw error;
+  }
+};
+
+/** Conversations are private. SQLite gives a new -wal and -shm the database file's mode. */
+function keepPrivate(databasePath: string): void {
+  // Only ever creates: closing a descriptor of an open database would drop this process's locks.
+  unless("EEXIST", () => closeSync(openSync(databasePath, "wx", 0o600)));
+  for (const suffix of ["", "-wal", "-shm"])
+    unless("ENOENT", () => chmodSync(`${databasePath}${suffix}`, 0o600));
+}
+
 async function openDatabaseOnce(
   databasePath: string,
 ): Promise<{ database: Database; build: JournalBuild }> {
   const { DatabaseSync } = await import("node:sqlite");
+  keepPrivate(databasePath);
   const database = new DatabaseSync(databasePath, {
     timeout: 1000,
     enableForeignKeyConstraints: true,
   });
   try {
+    // Deleted text is overwritten, so an erased session cannot be read back from free pages.
+    database.exec("PRAGMA secure_delete = ON");
     const actual = database
       .prepare("SELECT sqlite_version() AS version, sqlite_source_id() AS source_id")
       .get() as { readonly version: string; readonly source_id: string } | undefined;
