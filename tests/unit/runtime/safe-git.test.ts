@@ -97,7 +97,8 @@ function setup() {
     }
     // Git before 2.45 does not know this variable.
     if (oldGit) delete git.env["GIT_NO_LAZY_FETCH"];
-    spawnSync("git", git.args, { cwd, env: git.env });
+    // A marker standing in for a transport never answers: git would wait on it forever.
+    spawnSync("git", git.args, { cwd, env: git.env, timeout: 3000 });
     return "";
   };
   return { base, env, mark, marks, global, plain, repository, poison, run, ran, attempt };

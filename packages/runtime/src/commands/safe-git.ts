@@ -161,7 +161,7 @@ function overrides(all: readonly Entry[], options: SafeGitOptions, write: boolea
       if (FIRST_WINS.test(entry.key)) refuse(`the repository sets ${entry.key}`);
       const remote = /^remote\.(.+)\.(?:url|pushurl)$/su.exec(entry.key);
       // Pushing to a folder runs git there: its programs are switched off too.
-      if (remote && /^(?:file:\/\/|[/.~]|[A-Za-z]:[\\/])|^[^:]*$/u.test(entry.value))
+      if (remote && LOCAL.test(entry.value))
         set.push([`remote.${remote[1]}.receivepack`, SAFE_RECEIVE]);
       else if (entry.key in RESTORED || LISTS.test(entry.key)) restore.add(entry.key);
     }
