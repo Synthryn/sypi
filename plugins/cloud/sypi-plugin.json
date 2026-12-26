@@ -617,8 +617,7 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke",
-        "readOnly": true
+        "capability": "tool.invoke"
       }
     },
     {

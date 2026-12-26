@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "../src/command.ts";
 
@@ -43,4 +44,18 @@ describe("commands the cloud plugin never runs", () => {
   ])("still parses %s", (line) => {
     expect(() => parse(line)).not.toThrow();
   });
+});
+
+it("does not call the model-written command read-only, so it needs consent", () => {
+  const manifest = readFileSync(new URL("../sypi-plugin.json", import.meta.url), "utf8");
+  const readOnly: string[] = [];
+  JSON.parse(
+    manifest,
+    (_key, value: { contributionId?: string; consent?: { readOnly?: boolean } } | null) => {
+      if (value?.consent?.readOnly && value.contributionId) readOnly.push(value.contributionId);
+      return value;
+    },
+  );
+  expect(readOnly).toContain("cloud.list");
+  expect(readOnly).not.toContain("cloud.query");
 });

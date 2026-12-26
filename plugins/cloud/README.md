@@ -26,7 +26,7 @@ itself: tools and commands ask for consent. Enable, disable or remove the plugin
 | `/cloud`            | A panel: provider, account and region as badges (danger tone on production), choices for provider, account and resource kind, the resources as a table, a describe box and a recent-logs box. Read-only. `/cloud aws functions` jumps straight there.                                                   |
 | status line segment | The account the next call would act as (`aws prod-main`), in the danger tone on a production account. Refreshed whenever a message is committed; AWS needs no client call for it, gcloud and az are asked at most once per `identitySeconds`. No timers run at idle.                                    |
 
-`cloud.whoami`, `cloud.list`, `cloud.describe`, `cloud.logs` and `cloud.query` are marked read-only: plan mode lets them run.
+`cloud.whoami`, `cloud.list`, `cloud.describe` and `cloud.logs` are marked read-only: plan mode lets them run. `cloud.query` is not, because the model writes its command: it asks for consent and plan mode blocks it.
 
 ## Commands are not shell lines
 
