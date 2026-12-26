@@ -74,7 +74,8 @@ export async function startPrivateRuntimeApplication(
     installRequestDispatch(ctx);
     await ctx.serializeQueue(async () => {
       await ctx.restoreQueue();
-      for (const { receipt } of ctx.queue.values())
+      const restored = [...ctx.queue.values()].map((entry) => entry.receipt);
+      for (const receipt of new Set([...restored, ...ctx.recentTerminal.values()]))
         for (const approval of await ctx.journal.readApprovals(receipt.scope))
           ctx.committedApprovals.set(approval.approvalId, approval);
       await ctx.originalCollector.collect();

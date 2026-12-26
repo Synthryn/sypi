@@ -311,6 +311,10 @@ export class RuntimeFileExecutionOwner {
     }
   }
 
+  forget(scope: JournalScope): void {
+    this.#admission.forget(scope);
+  }
+
   admitChild(input: Parameters<typeof admitChild>[1]): ReturnType<typeof admitChild> {
     return admitChild(this.#ctx, input);
   }
