@@ -309,6 +309,9 @@ export async function storeView(
   const unavailable = status === "context-unavailable" || status === "context-overflow";
   const savedStatus = unavailable ? "provider-failed" : status;
   const savedFailure = failure ?? (unavailable ? "context-unavailable" : undefined);
+  const explained =
+    savedStatus === "provider-failed" ||
+    (savedStatus === "reconciliation-required" && savedFailure === "internal-error");
   return (
     viewStore.saveSessionView({
       identity: current.identity,
@@ -318,10 +321,8 @@ export async function storeView(
       sequence: admitted.admission.sequence,
       status: savedStatus,
       ...(text === undefined ? {} : { text }),
-      ...(savedFailure === undefined || savedStatus !== "provider-failed"
-        ? {}
-        : { failure: savedFailure }),
-      ...(detail === undefined || savedStatus !== "provider-failed" ? {} : { detail }),
+      ...(savedFailure === undefined || !explained ? {} : { failure: savedFailure }),
+      ...(detail === undefined || !explained ? {} : { detail }),
       journal: journalEntry,
     }) === "saved"
   );
