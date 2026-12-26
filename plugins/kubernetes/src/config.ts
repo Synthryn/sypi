@@ -44,7 +44,7 @@ export const DEFAULTS: Configuration = {
   kubeconfig: "",
   context: "",
   namespace: "",
-  protectedContexts: "(^|[^a-z])(prod|prd|production|live)([^a-z]|$)",
+  protectedContexts: "prod|(^|[^a-z])(prd|live)([^a-z]|$)",
   protectedMutations: "call",
   timeoutSeconds: 30,
   rolloutSeconds: 60,

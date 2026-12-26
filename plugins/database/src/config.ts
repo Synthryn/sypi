@@ -5,7 +5,7 @@ type SslMode = (typeof SSL_MODES)[number];
 
 /** One database the model may look at: a SQLite file, or a Postgres/MySQL server reached through its command-line client. */
 /** A name, host or database matching this is production (the same text as in the other plugins). */
-export const PRODUCTION = /(^|[^a-z])(prod|prd|production|live)([^a-z]|$)/iu;
+export const PRODUCTION = /prod|(^|[^a-z])(prd|live)([^a-z]|$)/iu;
 
 export interface Connection {
   readonly id: string;

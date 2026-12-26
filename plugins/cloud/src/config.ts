@@ -66,7 +66,7 @@ export const DEFAULTS: Configuration = {
   gcloudRegion: "",
   gcloudConfiguration: "",
   azureSubscription: "",
-  productionPattern: "(^|[^a-z])(prod|prd|production|live)([^a-z]|$)",
+  productionPattern: "prod|prd|live",
   productionMutations: "call",
   allowCommands: [],
   readCommands: [],

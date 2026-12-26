@@ -84,7 +84,8 @@ describe("production guard", () => {
     expect(reason("postgres://u:p@localhost/qa", { productionPatterns: ["qa"] })).toContain('"qa"');
     for (const name of ["live-eu", "prd-eu-1", "eu-prod"])
       expect(reason(`postgres://u:p@localhost/${name}`)).not.toBe("");
-    expect(reason("postgres://u:p@localhost/nonprod-dev")).toBe("");
+    // The floor: the first defaults matched "prod" anywhere.
+    expect(reason("postgres://u:p@localhost/nonprod-dev")).not.toBe("");
     expect(reason("postgres://u:p@db.internal/app")).toContain("not this machine");
   });
 });

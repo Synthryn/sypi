@@ -61,7 +61,7 @@ export const DEFAULTS: Configuration = {
   path: [],
   dir: ".",
   protectedDirs: "(^|[^a-z])(prod|prd|production|live)([^a-z]|$)",
-  protectedWorkspaces: "(^|[^a-z])(prod|prd|production|live)([^a-z]|$)",
+  protectedWorkspaces: "^(prod|live)|(^|[^a-z])(prod|prd|production|live)([^a-z]|$)",
   protectedApply: "call",
   planTimeoutSeconds: 300,
   readTimeoutSeconds: 60,
