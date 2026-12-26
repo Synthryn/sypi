@@ -42,7 +42,10 @@ export const diffSegment: SegmentRender = ({ readings: { git }, config }) =>
 export const costSegment: SegmentRender = ({ readings: { cost } }) => {
   if (cost === undefined) return null;
   if (cost.usd !== null)
-    return { text: `$${cost.usd.toFixed(cost.usd < 10 ? 2 : 1)}`, tone: "neutral" };
+    return {
+      text: `${cost.estimated ? "~" : ""}$${cost.usd.toFixed(cost.usd < 10 ? 2 : 1)}`,
+      tone: "neutral",
+    };
   return cost.tokens === 0
     ? { text: "", tone: "neutral" }
     : { text: `${compact(cost.tokens)} tok`, tone: "neutral" };

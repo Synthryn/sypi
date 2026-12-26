@@ -35,6 +35,8 @@ export interface ReceiptCall {
   readonly status: "available" | "unknown" | "unavailable";
   readonly sequence: string | null;
   readonly costUsd: number | null;
+  /** `costUsd` was worked out from listed prices, not reported. */
+  readonly costEstimated?: boolean;
   /** When the call finished, epoch ms; `null` for receipts saved before the runtime recorded it. */
   readonly finishedAt: number | null;
   /** When the request was sent and when its first answer text arrived, epoch ms; `null` when not timed. */
@@ -136,7 +138,9 @@ export function receiptOf(readback: UsageReadback): Receipt {
         outcome: entry.outcome,
         status: entry.usageStatus,
         sequence: entry.resultSequence,
-        costUsd: entry.call.costUsd ?? null,
+        costUsd: entry.call.costUsd ?? entry.call.estimatedCostUsd ?? null,
+        costEstimated:
+          typeof entry.call.costUsd !== "number" && entry.call.estimatedCostUsd !== undefined,
         finishedAt: entry.call.finishedAtMs ?? null,
         startedAt: entry.call.startedAtMs ?? null,
         firstTokenAt: entry.call.firstTokenAtMs ?? null,

@@ -51,6 +51,8 @@ export type ClientTurnUsageCall = (
     }
 ) & {
   readonly costUsd?: number | null;
+  /** What the request costs at listed prices, when the provider states none and bills per token. */
+  readonly estimatedCostUsd?: number;
   /** Wall-clock finish of the provider call, epoch ms; absent on receipts saved before it was recorded. */
   readonly finishedAtMs?: number;
   /** When the request was sent, epoch ms; absent where the caller did not time it. */
@@ -253,7 +255,7 @@ export function neutralUsage(call: ClientTurnUsageCall) {
   return {
     provider: call.provider,
     ...neutralCounts(call),
-    costUsd: typeof call.costUsd === "number" ? call.costUsd : null,
+    costUsd: typeof call.costUsd === "number" ? call.costUsd : (call.estimatedCostUsd ?? null),
     finishedAtMs: call.finishedAtMs ?? null,
   };
 }
@@ -311,6 +313,7 @@ export function parseReportedUsage(value: unknown): ClientTurnUsageCall | undefi
   )
     keys.push("cacheWritePromptTokens");
   if (Object.hasOwn(value, "costUsd")) keys.push("costUsd");
+  if (Object.hasOwn(value, "estimatedCostUsd")) keys.push("estimatedCostUsd");
   for (const key of TIMING_KEYS) if (Object.hasOwn(value, key)) keys.push(key);
   if (Object.keys(value).length !== keys.length || keys.some((key) => !Object.hasOwn(value, key)))
     return undefined;
@@ -322,7 +325,7 @@ export function parseReportedUsage(value: unknown): ClientTurnUsageCall | undefi
         ((TIMING_KEYS as readonly string[]).includes(key)
           ? reportedCount(value[key]) === null
           : value[key] !== null &&
-            (key === "costUsd"
+            (key === "costUsd" || key === "estimatedCostUsd"
               ? typeof value[key] !== "number" || !Number.isFinite(value[key]) || value[key] < 0
               : reportedCount(value[key]) === null)),
     )

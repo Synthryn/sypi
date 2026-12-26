@@ -160,18 +160,21 @@ another gateway is an `anthropic-compatible` entry with your own `url` and
 }
 ```
 
-| Field    | Meaning                                                                                                                                                                 |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`     | Lowercase letters, digits and dashes. Never a built-in provider id (that is refused, not shadowed) and unique in the file                                               |
-| `label`  | Name shown in the pickers; defaults to the id                                                                                                                           |
-| `kind`   | `openai-compatible` (Chat Completions), `anthropic-compatible` (Messages) or `responses-compatible` (Responses)                                                         |
-| `url`    | The full route, e.g. `.../v1/chat/completions`, `.../v1/messages` or `.../v1/responses`                                                                                 |
-| `key`    | A reference, never the key: `{"env": "NAME"}` or `{"credential": "<provider>/<account>"}`. Omit it for a keyless local server                                           |
-| `models` | 1 to 256 models: `id`, and optionally `name`, `contextWindow`, `maxOutputTokens`, `vision`, `pricing` (USD per million tokens: `input`, `output`, optional `cacheRead`) |
+| Field    | Meaning                                                                                                                                                                                                                                                                    |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`     | Lowercase letters, digits and dashes. Never a built-in provider id (that is refused, not shadowed) and unique in the file                                                                                                                                                  |
+| `label`  | Name shown in the pickers; defaults to the id                                                                                                                                                                                                                              |
+| `kind`   | `openai-compatible` (Chat Completions), `anthropic-compatible` (Messages) or `responses-compatible` (Responses)                                                                                                                                                            |
+| `url`    | The full route, e.g. `.../v1/chat/completions`, `.../v1/messages` or `.../v1/responses`                                                                                                                                                                                    |
+| `key`    | A reference, never the key: `{"env": "NAME"}` or `{"credential": "<provider>/<account>"}`. Omit it for a keyless local server                                                                                                                                              |
+| `models` | 1 to 256 models: `id`, and optionally `name`, `contextWindow`, `maxOutputTokens`, `vision`, `pricing` (USD per million tokens: `input`, `output`, optional `cacheRead`, `cacheWrite`, `cacheWrite1h` and `above`: `{"tokens", "input", "output", ...}` for longer prompts) |
 
 The models are the ones the file lists; SyPi does not ask the host for a list. The address follows
 the same rule as every other provider: `https`, or plain `http` only on loopback with a port. The
 file is yours, so naming a host in it is the confirmation the sign-in sheet would otherwise ask for.
+
+Where a provider states no cost, one billed per token is shown a cost estimated from these or the
+model catalogue's prices, marked as estimated. Plan and sign-in accounts show none.
 Requests go only to that exact address, a redirect is an error, and the key goes nowhere else.
 `anthropic-compatible` and `responses-compatible` endpoints need a key reference.
 

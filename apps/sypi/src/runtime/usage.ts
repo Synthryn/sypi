@@ -7,6 +7,8 @@ import type { Measured, SessionUsage } from "./control.ts";
 
 const inputOf = (call: ClientTurnUsageCall): number | null => neutralUsage(call).inputTokens;
 const outputOf = (call: ClientTurnUsageCall): number | null => neutralUsage(call).outputTokens;
+const estimated = (call: ClientTurnUsageCall | undefined): boolean =>
+  call !== undefined && neutralUsage(call).costUsd !== null && typeof call.costUsd !== "number";
 /** Tokens the provider says it read from its cache; `null` where the call states none. */
 const cacheReadOf = (call: ClientTurnUsageCall): number | null =>
   neutralUsage(call).cachedInputTokens;
@@ -30,6 +32,21 @@ function total(values: readonly (number | null)[], what: string, truncated: bool
     certainty: "estimated",
     source: `at least: reported for ${reported.length} of ${values.length} calls${older}`,
   };
+}
+
+/** Reported cost, with listed prices filling in for calls whose provider states none. */
+function costTotal(
+  calls: readonly (ClientTurnUsageCall | undefined)[],
+  truncated: boolean,
+): Measured {
+  const sum = total(
+    calls.map((call) => (call === undefined ? null : neutralUsage(call).costUsd)),
+    "a cost",
+    truncated,
+  );
+  return sum.value === null || !calls.some(estimated)
+    ? sum
+    : { ...sum, certainty: "estimated", source: `estimated from listed prices; ${sum.source}` };
 }
 
 /** The session totals of the runtime's per-request usage readbacks. */
@@ -57,11 +74,7 @@ export function summarizeUsage(
       "output tokens",
       truncated,
     ),
-    cost: total(
-      calls.map((call) => call?.costUsd ?? null),
-      "a cost",
-      truncated,
-    ),
+    cost: costTotal(calls, truncated),
     cacheRead: total(
       calls.map((call) => (call === undefined ? null : cacheReadOf(call))),
       "cache reads",

@@ -24,16 +24,23 @@ export function callLines(ui: ReceiptsConfig, receipt: Receipt, index: number): 
       status: call.status === "available" ? call.status : ui.unknown,
       sequence: call.sequence ?? ui.unknown,
     }),
-    fill(ui.spend, { value: value(call.costUsd) }),
+    fill(ui.spend, {
+      value: call.costEstimated
+        ? fill(ui.spendEstimate, { value: value(call.costUsd) })
+        : value(call.costUsd),
+    }),
     ...call.counts.map((count) =>
       fill(ui.field, { label: ui.fields[count.field] ?? count.field, value: value(count.value) }),
     ),
   ];
   const priced = receipt.calls.filter((entry) => entry.costUsd !== null);
   const total = priced.reduce((sum, entry) => sum + (entry.costUsd ?? 0), 0);
+  const estimate = priced.some((entry) => entry.costEstimated)
+    ? ` · ${ui.spendIncludesEstimate}`
+    : "";
   const partial = priced.length < receipt.calls.length ? ` · ${ui.spendPartial}` : "";
   lines.push(
-    `${fill(ui.spendTotal, { value: priced.length === 0 ? ui.unknown : String(total) })}${partial}`,
+    `${fill(ui.spendTotal, { value: priced.length === 0 ? ui.unknown : String(total) })}${partial}${partial}${estimate}`,
   );
   return lines;
 }

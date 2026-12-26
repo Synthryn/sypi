@@ -20,6 +20,8 @@ export interface TurnMeta {
   readonly cacheRead?: number;
   /** What the provider billed for the reply, in USD; absent where it reports no cost. */
   readonly cost?: number;
+  /** `cost` includes an estimate from listed prices. */
+  readonly costEstimated?: boolean;
   /** Milliseconds from sending the request to its first answer text. */
   readonly ttftMs?: number;
   /** Output tokens per second over the generation window. */
@@ -72,6 +74,8 @@ export function cacheOf(receipt: Receipt): { input?: number; cacheRead?: number 
 /** Cost, time to first word and generation speed of a reply, each only where the receipt carries what it needs. */
 export function speedOf(receipt: Receipt): {
   readonly cost?: number;
+  /** `cost` includes an estimate from listed prices. */
+  readonly costEstimated?: boolean;
   readonly ttftMs?: number;
   readonly tokensPerSecond?: number;
 } {
@@ -90,6 +94,7 @@ export function speedOf(receipt: Receipt): {
   const rate = tokensPerSecond(output, generating);
   return {
     ...(costs.length === 0 ? {} : { cost: costs.reduce((a, b) => a + b, 0) }),
+    ...(calls.some((call) => call.costEstimated) ? { costEstimated: true } : {}),
     ...(first === undefined
       ? {}
       : { ttftMs: Math.max(0, (first.firstTokenAt ?? 0) - (first.startedAt ?? 0)) }),

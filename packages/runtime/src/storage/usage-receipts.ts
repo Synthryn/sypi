@@ -62,7 +62,13 @@ function validObservation(value: UsageObservation): boolean {
 }
 // A repeated record of one result may carry a later clock reading; the usage itself must match.
 function withoutFinish(call: UsageObservation["call"]): Record<string, unknown> {
-  const { finishedAtMs: _finished, startedAtMs: _started, firstTokenAtMs: _first, ...rest } = call;
+  const {
+    finishedAtMs: _f,
+    startedAtMs: _s,
+    firstTokenAtMs: _t,
+    estimatedCostUsd: _e,
+    ...rest
+  } = call;
   return rest;
 }
 function equalCalls(left: UsageObservation["call"], right: UsageObservation["call"]): boolean {

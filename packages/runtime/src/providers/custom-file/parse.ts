@@ -80,6 +80,22 @@ function number(value: unknown, name: string, positive: boolean): number | undef
   return value;
 }
 
+function prices(raw: Record<string, unknown>, where: string, more: string[]) {
+  const optional = ["cacheRead", "cacheWrite", "cacheWrite1h"] as const;
+  only(raw, ["input", "output", ...optional, ...more], where);
+  const read = (key: string) => number(raw[key], `${where.slice(0, -1)}.${key}"`, false);
+  const input = read("input");
+  const output = read("output");
+  if (input === undefined || output === undefined)
+    throw new Error(`${where} needs "input" and "output" (USD per million tokens)`);
+  const cache: { cacheRead?: number; cacheWrite?: number; cacheWrite1h?: number } = {};
+  for (const key of optional) {
+    const rate = read(key);
+    if (rate !== undefined) cache[key] = rate;
+  }
+  return { input, output, ...cache };
+}
+
 function model(value: unknown, at: number): ProviderModelInfo {
   const where = `model ${at}`;
   if (!isRecord(value)) throw new Error(`${where} must be an object`);
@@ -96,15 +112,15 @@ function model(value: unknown, at: number): ProviderModelInfo {
   let price: ProviderModelInfo["pricing"] = null;
   if (pricing !== undefined) {
     if (!isRecord(pricing)) throw new Error(`model "${id}": "pricing" must be an object`);
-    only(pricing, ["input", "output", "cacheRead"], `model "${id}": "pricing"`);
-    const input = number(pricing["input"], `model "${id}": "pricing.input"`, false);
-    const out = number(pricing["output"], `model "${id}": "pricing.output"`, false);
-    if (input === undefined || out === undefined)
-      throw new Error(
-        `model "${id}": "pricing" needs "input" and "output" (USD per million tokens)`,
-      );
-    const cacheRead = number(pricing["cacheRead"], `model "${id}": "pricing.cacheRead"`, false);
-    price = { input, output: out, ...(cacheRead === undefined ? {} : { cacheRead }) };
+    const { above, ...base } = pricing;
+    price = prices(base, `model "${id}": "pricing"`, []);
+    if (above !== undefined) {
+      if (!isRecord(above)) throw new Error(`model "${id}": "pricing.above" must be an object`);
+      const step = `model "${id}": "pricing.above"`;
+      const size = number(above["tokens"], `${step}.tokens`, true);
+      if (size === undefined) throw new Error(`${step} needs "tokens"`);
+      price = { ...price, above: { ...prices(above, step, ["tokens"]), tokens: size } };
+    }
   }
   return {
     id,
