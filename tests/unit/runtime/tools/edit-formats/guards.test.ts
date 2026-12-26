@@ -203,7 +203,10 @@ describe("generated files", () => {
       { "package-lock.json": lock, "plain.ts": "const a = 1;\n" },
       { generatedBlock: "both" },
     );
-    expect(await ctx.edit("package-lock.json", lock, "{}\n")).toMatchObject({ status: "rejected" });
+    expect(await ctx.edit("package-lock.json", lock, "{}\n")).toMatchObject({
+      status: "rejected",
+      forbidden: true,
+    });
     expect(ctx.asked.edits).toBe(0);
     expect(ctx.file("package-lock.json")).toBe(lock);
     const plain = await ctx.edit("plain.ts", "const a = 1;\n", "const a = 2;\n");
@@ -221,7 +224,7 @@ describe("generated files", () => {
         expectedRevision: null,
         content: "x\n",
       }),
-    ).toMatchObject({ status: "rejected" });
+    ).toMatchObject({ status: "rejected", forbidden: true });
     expect(blocked.exists("yarn.lock")).toBe(false);
     const off = await setup("whole", { "notes.txt": NOTES });
     expect(
@@ -354,6 +357,7 @@ describe("the patchset format", () => {
       status: "rejected",
       reason: expect.stringContaining("notes.txt"),
     });
+    expect(result).not.toHaveProperty("forbidden");
     expect(ctx.exists("made/new.txt")).toBe(false);
     expect(ctx.asked).toEqual({ edits: 0, writes: 0 });
   });
