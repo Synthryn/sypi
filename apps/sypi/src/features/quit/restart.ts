@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { CONNECTING_SESSION } from "../../runtime/pending.ts";
 import type { ClientStore } from "../../state/client-store.ts";
 import type { LaunchArguments } from "../../runtime/launch-args.ts";
+import { resumeTokenEnv } from "../terminal-status/resume-token.ts";
 
 /** The arguments that reopen `sessionId` in the same workspace with the same state, config and overrides. */
 function restartArguments(
@@ -23,6 +24,7 @@ function restartArguments(
 export function relaunch(argv: readonly string[]): Promise<number> {
   const next = spawn(process.execPath, [...process.execArgv, process.argv[1] ?? "", ...argv], {
     stdio: "inherit",
+    env: { ...process.env, ...resumeTokenEnv() },
   });
   return new Promise((done) => next.on("exit", (code) => done(code ?? 1)));
 }

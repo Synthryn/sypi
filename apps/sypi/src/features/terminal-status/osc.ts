@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { openSync, writeSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { clipLine } from "../../../../../packages/plugin-sdk/src/text.ts";
 
 /** What OSC 7501 reports about the agent. */
@@ -12,8 +14,8 @@ export const PROGRESS_CLEAR = "\x1b]9;4;0;\x07";
 export const STATUS_CLEAR = `\x1b]7501;state=clear${ST}`;
 
 /** Terminals known to read OSC 7501 and 7577: Rex sets `REX_BLOCK`, and a token means a host that reads resume records. */
-export const supportsStatusProtocol = (env: NodeJS.ProcessEnv): boolean =>
-  env["REX_BLOCK"] !== undefined || (env["OSC7577_TOKEN"] ?? "") !== "";
+export const supportsStatusProtocol = (env: NodeJS.ProcessEnv, token?: string): boolean =>
+  env["REX_BLOCK"] !== undefined || token !== undefined;
 
 /** Makes a value safe as a record field: no control bytes, and `%`, `:`, `=`, `;` percent-encoded so fields split cleanly. */
 export function escapeField(value: string): string {
@@ -53,13 +55,42 @@ export function statusRecord(fields: StatusFields): string {
 export const childClear = (id: string): string =>
   `\x1b]7501;state=clear:id=${escapeField(id)}${ST}`;
 
-/** The resume record OSC 7577: the command that continues the session, under the host's token. */
-export const resumeRecord = (token: string, sessionId: string, cwd: string): string =>
-  `\x1b]7577;token=${escapeField(token)}:app=sypi:cmd=${escapeField(`sypi --resume ${sessionId}`)}:cwd=${escapeField(cwd)}${ST}`;
+/** The longest OSC 7577 record a terminal accepts. */
+const RECORD_LIMIT = 2048;
+const base64 = (value: string) => Buffer.from(value, "utf8").toString("base64");
+
+/** One OSC 7577 record (revision 0.6): the token only signs it and is never written. */
+function signed(token: string, keys: string, pid: number, time: number): string {
+  const body = `pid=${pid}:time=${time}:${keys}`;
+  const mac = createHash("sha256").update(`${body}:${token}`).digest("hex");
+  return `\x1b]7577;${body}:mac=${mac}${ST}`;
+}
+
+const now = () => Math.floor(Date.now() / 1000);
 
 /** Drops the resume record: sent on a deliberate quit. */
-export const resumeClear = (token: string): string =>
-  `\x1b]7577;token=${escapeField(token)}:clear=1${ST}`;
+export const resumeClear = (token: string, pid = process.pid, time = now()): string =>
+  signed(token, "clear=1", pid, time);
+
+/**
+ * The command that continues the session. A folder the record cannot carry (control characters, or
+ * too long) clears the record instead, so an older session is not offered back.
+ */
+export function resumeRecord(
+  token: string,
+  sessionId: string,
+  cwd: string,
+  pid = process.pid,
+  time = now(),
+): string {
+  const argv = ["sypi", `--resume=${sessionId}`];
+  if (isAbsolute(cwd) && ![...argv, cwd].some((value) => /\p{Cc}/u.test(value))) {
+    const keys = `argv=${argv.map(base64).join(",")}:cwd=${base64(cwd)}`;
+    const record = signed(token, keys, pid, time);
+    if (Buffer.byteLength(record) <= RECORD_LIMIT) return record;
+  }
+  return resumeClear(token, pid, time);
+}
 
 /** tmux forwards a sequence only inside its DCS passthrough, with every ESC doubled. */
 export const forMultiplexer = (sequence: string, env: NodeJS.ProcessEnv = process.env): string =>
