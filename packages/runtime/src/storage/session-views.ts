@@ -46,7 +46,9 @@ export type SessionViewFailure =
   | "provider-rate-limited"
   | "provider-unreachable"
   | "context-unavailable"
-  | "request-refused";
+  | "request-refused"
+  /** SyPi's own error ended the turn: the only failure a reconciliation view carries. */
+  | "internal-error";
 const FAILURES = new Set<string>([
   "no-model-bound",
   "role-unavailable",
@@ -55,6 +57,7 @@ const FAILURES = new Set<string>([
   "provider-unreachable",
   "context-unavailable",
   "request-refused",
+  "internal-error",
 ]);
 
 interface SessionViewInput {
@@ -287,12 +290,14 @@ function makeSavedView(input: SessionViewInput): SavedSessionView {
   }
   if (
     input.failure !== undefined &&
-    (input.status !== "provider-failed" || !FAILURES.has(input.failure))
+    (input.status !==
+      (input.failure === "internal-error" ? "reconciliation-required" : "provider-failed") ||
+      !FAILURES.has(input.failure))
   )
     throw new TypeError("saved session view failure is invalid");
   if (
     input.detail !== undefined &&
-    (input.status !== "provider-failed" ||
+    ((input.status !== "provider-failed" && input.failure !== "internal-error") ||
       typeof input.detail !== "string" ||
       input.detail.length === 0 ||
       input.detail.length > MAX_FAILURE_DETAIL)

@@ -119,7 +119,7 @@ const commandEnvPass = list(
   "a comma-separated list of at most 64 variable names that do not look like credentials",
   "Commands",
   "Variables commands inherit",
-  "Names of SyPi's own environment variables (such as PATH or HOME) that commands the agent runs start with; commands otherwise start with none. Names containing KEY, TOKEN, SECRET, PASSWORD, CREDENTIAL, AUTH or COOKIE are refused. The variables are not part of what an approval shows.",
+  "Names of SyPi's own environment variables (such as HOME) that commands the agent runs start with, besides PATH; PATH leaves out directories inside the workspace unless you list it here. Names containing KEY, TOKEN, SECRET, PASSWORD, CREDENTIAL, AUTH or COOKIE are refused. The variables are not part of what an approval shows.",
 );
 const backgroundCommands = sensitive(
   toggle(

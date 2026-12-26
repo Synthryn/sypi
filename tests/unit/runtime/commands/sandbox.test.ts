@@ -303,6 +303,10 @@ it.runIf(available)(
         expect((await sh(real, `echo /x > ${file}`)).exitCode).not.toBe(0);
         expect(readFileSync(file, "utf8")).toBe(before);
       }
+      // The checkout record beside a worktree, here inside the writable workspace.
+      git(main, "worktree", "add", "-q", join(main, "kid"));
+      writeFileSync(join(main, "kid.checkout"), "kept\n");
+      expect((await sh(main, "echo /x > kid.checkout")).exitCode).not.toBe(0);
       const moved = `mv ${common}/worktrees ${common}/w2`;
       expect((await sh(real, moved)).exitCode).not.toBe(0);
       expect((await sh(real, `echo x > ${common}/worktrees/wt/free`)).exitCode).toBe(0);

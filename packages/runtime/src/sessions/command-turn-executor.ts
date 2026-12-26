@@ -160,7 +160,7 @@ export function createCommandTurnExecutor(
       const state = claims.get(call.callId);
       if (
         !state ||
-        (state.claim ? !state.claim.current() : !consent.current(execution.profileId, authority))
+        (state.claim ? !state.claim.unrevoked() : !consent.current(execution.profileId, authority))
       )
         return { status: "denied", reason: "revoked" };
     }
@@ -259,7 +259,7 @@ export function createCommandTurnExecutor(
       return { status: "reconcile", operation: "command", reason: "prior-effect" };
     }
     const stored = await originalStore.read(prior);
-    if (consent && !claims.get(call.callId)?.claim?.current())
+    if (consent && !claims.get(call.callId)?.claim?.unrevoked())
       return { status: "denied", reason: "revoked" };
     if (!isRecord(stored) || !isRecord(stored["operation"]) || !isRecord(stored["result"])) {
       return { status: "reconcile", operation: "command", reason: "result-unavailable" };
@@ -312,7 +312,7 @@ export function createCommandTurnExecutor(
     readonly signal?: AbortSignal;
   }): Promise<ExecutionOutcome> => {
     const initial = authorize(inputCommand);
-    if (consent && !claims.get(inputCommand.callId)?.claim?.current())
+    if (consent && !claims.get(inputCommand.callId)?.claim?.unrevoked())
       return { kind: "command-result", value: { status: "denied", reason: "revoked" } };
     const approvedGrantId = inputCommand.authorization.evidence.find(
       (entry) => entry.label === "Command grant",
@@ -408,7 +408,7 @@ export function createCommandTurnExecutor(
     try {
       // Recheck on the effect owner's turn after the journal await; spawn follows synchronously.
       const atSpawn = authorize(inputCommand, true);
-      if (consent && !claims.get(inputCommand.callId)?.claim?.current()) {
+      if (consent && !claims.get(inputCommand.callId)?.claim?.unrevoked()) {
         await input.journal.recordResult(scope, inputCommand.callId, "cancelled");
         return { kind: "command-result", value: { status: "denied", reason: "revoked" } };
       }
@@ -456,7 +456,7 @@ export function createCommandTurnExecutor(
             input.agentEnvironment,
             signal,
           )),
-          ...passedCommandEnvironment(),
+          ...passedCommandEnvironment(owner.workspaceRoot),
           ...atSpawn.authorization.action.environment,
           ...secrets.get(inputCommand.callId),
         },
@@ -546,7 +546,7 @@ export function createCommandTurnExecutor(
       }
       if (
         owner.revoked.has(grantId) ||
-        (consent && !claims.get(inputCommand.callId)?.claim?.current())
+        (consent && !claims.get(inputCommand.callId)?.claim?.unrevoked())
       ) {
         return {
           kind: "command-result",
@@ -853,7 +853,7 @@ export function createCommandTurnExecutor(
     const boundary = createCommandApprovalBoundary<CommandToolResult | Allowed>({
       hasPersistentConsent: (current) =>
         claims.get(current.callId)?.remembered === true &&
-        claims.get(current.callId)?.claim?.current() === true,
+        claims.get(current.callId)?.claim?.unrevoked() === true,
       resolveSettings: (identity) => (sameExecution(execution, identity) ? settings : undefined),
       currentAuthorization: (current) => {
         const resolved = authorize(current);
@@ -882,6 +882,8 @@ export function createCommandTurnExecutor(
       requestUserApproval: async (approval) => {
         // Nobody is there to answer: a command outside the pre-approved grants is refused.
         if (consent?.unattended) return { status: "denied", binding: approval.bindings.decision };
+        // Read before asking: grants saved earlier in this turn must not void this answer.
+        const asked = await consent?.capture(execution.profileId);
         const response = await input.requestUserApproval(
           {
             ...approval,
@@ -903,7 +905,8 @@ export function createCommandTurnExecutor(
           !isRecord(response) ||
           response["status"] !== "approved" ||
           typeof response["approvalId"] !== "string" ||
-          !authority
+          !authority ||
+          !asked
         )
           return {
             status: "denied",
@@ -911,7 +914,7 @@ export function createCommandTurnExecutor(
           };
         const claim = await consent.approved(
           execution.profileId,
-          authority,
+          asked,
           response["approvalId"],
           execution,
           approval.bindings.decision,

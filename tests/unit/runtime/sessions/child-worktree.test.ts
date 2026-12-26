@@ -234,3 +234,60 @@ test("diff refuses a worktree repointed at another repository's config, and runs
   await expect(worktrees.diff(tree)).rejects.toThrow(WorktreeError);
   expect(existsSync(proof)).toBe(false);
 });
+
+/** A second checkout of the repository, standing for a user working in a linked worktree. */
+function linked() {
+  const { workspace } = repository();
+  const feature = join(workspace, "..", "feature");
+  git(workspace, "worktree", "add", "-q", "-b", "feature", feature);
+  const managed = join(workspace, "..", "managed");
+  const open = (at: string) => new ChildWorktrees(at, managed);
+  return { main: workspace, feature: realpathSync(feature), open };
+}
+
+test("a left-over from a linked checkout is applied there, not to the main checkout", async () => {
+  const { main, feature, open } = linked();
+  const tree = await open(feature).create("cccccccc-l3");
+  expect(tree.repository).toBe(feature);
+  writeFileSync(join(tree.root, "new.txt"), "from the child\n");
+  const next = open(feature);
+  const [left] = await next.sweep();
+  if (left === undefined) throw new Error("leftover missing");
+  expect(left.repository).toBe(feature);
+  await next.apply(asTree(left), left.base);
+  expect(existsSync(join(feature, "new.txt"))).toBe(true);
+  expect(existsSync(join(main, "new.txt"))).toBe(false);
+});
+
+test("a left-over whose checkout was removed is still offered and Apply says why not", async () => {
+  const { main, feature, open } = linked();
+  const tree = await open(feature).create("eeeeeeee-v1");
+  writeFileSync(join(tree.root, "new.txt"), "n\n");
+  git(main, "worktree", "remove", "--force", feature);
+  const next = open(main);
+  const [left] = await next.sweep();
+  if (left === undefined) throw new Error("leftover missing");
+  expect(left.files).toEqual(["new.txt"]);
+  await expect(next.apply({ ...left, root: left.path }, left.base)).rejects.toThrow("is gone");
+  expect(existsSync(join(main, "new.txt"))).toBe(false);
+  expect(existsSync(join(tree.root, "new.txt"))).toBe(true);
+});
+
+test("a child that rewrites its marker or record cannot send Apply to an unlisted folder", async () => {
+  const { main, feature, open } = linked();
+  const tree = await open(main).create("ffffffff-v2");
+  writeFileSync(join(tree.root, "new.txt"), "n\n");
+  const gitDirectory = git(tree.path, "rev-parse", "--absolute-git-dir").trim();
+  writeFileSync(join(gitDirectory, "sypi-owner"), `${process.pid}\n${feature}\n`);
+  const rewritten = await open(main).sweep();
+  expect(rewritten.map((left) => left.repository)).not.toContain(feature);
+  writeFileSync(join(gitDirectory, "sypi-owner"), `${process.pid}\n`);
+  // Even a rewritten record only counts when git lists the folder as a checkout.
+  writeFileSync(`${tree.path}.checkout`, `${join(main, "pkg")}\n`);
+  const next = open(main);
+  const [again] = await next.sweep();
+  if (again === undefined) throw new Error("leftover missing");
+  await expect(next.apply(asTree(again), again.base)).rejects.toThrow(WorktreeError);
+  expect(existsSync(join(main, "pkg", "new.txt"))).toBe(false);
+  expect(existsSync(join(feature, "new.txt"))).toBe(false);
+});

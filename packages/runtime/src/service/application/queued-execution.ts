@@ -484,7 +484,9 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
       },
       journal: ctx.journal,
       workspaceDirectory: folder.workspace.directory,
-      reportFailure: (failure: SessionViewFailure, detail: string) => {
+      reportFailure: (failure: SessionViewFailure, detail: string, trace?: string) => {
+        if (failure === "internal-error")
+          ctx.reportFailure("a turn ended on an internal error", trace ?? detail);
         observed.rejection = failure;
         observed.detail = ctx.redactor.text("transcript", detail).slice(0, 400);
       },
@@ -833,6 +835,8 @@ export function installQueuedExecution(ctx: RuntimeContext): void {
     } catch (error) {
       // The run ended because it could not be saved; the person reads why once there is space.
       const full = isDiskFull(error) && (await closeUnknownOutcome(ctx.journal, admitted));
+      if (!activeTurn.controller.signal.aborted)
+        ctx.reportFailure("a turn ended on an internal error", error);
       if (full) observed.detail = "the disk was full";
       outcome = {
         identity: current.identity,

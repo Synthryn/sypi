@@ -124,11 +124,13 @@ export async function createManagedFileContext(options: ManagedFileToolsInput) {
     }
     // Nobody is there to answer: what is not pre-approved is refused, not queued.
     if (consent.enforcement.unattended) return undefined;
+    // Read before asking: grants saved earlier in this turn must not void this answer.
+    const asked = await consent.enforcement.capture(execution.profileId);
     const response = await request();
     if (!response) return undefined;
     const claim = await consent.enforcement.approved(
       execution.profileId,
-      consent.authority,
+      asked,
       response.approvalId,
       execution,
       binding,

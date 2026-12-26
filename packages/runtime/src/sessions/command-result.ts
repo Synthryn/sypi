@@ -61,8 +61,18 @@ export function actionForCall(call: CommandToolCall, workspaceRoot: string): Cal
       ? call.executable
       : call.executable.includes("/")
         ? undefined
-        : resolveProgram(call.executable, { ...passedCommandEnvironment(), ...call.environment });
-    if (named === undefined) return REFUSED;
+        : resolveProgram(
+            call.executable,
+            { ...passedCommandEnvironment(workspaceRoot), ...call.environment },
+            workspaceRoot,
+          );
+    if (named === undefined)
+      return {
+        status: "refused",
+        detail: call.executable.includes("/")
+          ? "Give a program name or an absolute path, not a relative path."
+          : `The program "${call.executable.slice(0, 200)}" was not found on PATH (directories inside the workspace are not searched). Give its absolute path.`,
+      };
     const executable = canonicalExecutable(named);
     if (typeof executable !== "string")
       return { status: "refused", detail: `The executable ${executable.why}.` };

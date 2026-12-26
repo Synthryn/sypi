@@ -1,7 +1,7 @@
 import { isRecord } from "../../../protocol/src/value-guards.ts";
 import { DENIED_PATH_REASON, isDeniedPath } from "../tools/denied-paths.ts";
 import { accessSync, constants as fsConstants, realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { delimiter, isAbsolute, relative, resolve, sep } from "node:path";
 import { matchedDenyPattern } from "../commands/command-deny.ts";
 import {
   commandPieces,
@@ -83,11 +83,40 @@ export function setCommandEnvironmentPass(names: readonly string[]): void {
   passedVariables = Object.freeze([...new Set(names)]);
 }
 
-/** The listed host variables that are set now; read as each command starts, so the host's current values apply. */
+function realDirectory(directory: string): string | undefined {
+  try {
+    return realpathSync.native(directory);
+  } catch {
+    return undefined;
+  }
+}
+
+/** `path` without its relative entries and those inside the workspace: a repository must not choose which program a name runs. */
+function searchPath(path: string, workspaceRoot: string | undefined): string {
+  const root = workspaceRoot === undefined ? undefined : realDirectory(workspaceRoot);
+  return path
+    .split(delimiter)
+    .filter((entry) => {
+      const directory = isAbsolute(entry) ? realDirectory(entry) : undefined;
+      if (directory === undefined) return false;
+      if (root === undefined) return true;
+      const inside = relative(root, directory);
+      return inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside);
+    })
+    .join(delimiter);
+}
+
+/**
+ * SyPi's own PATH without workspace directories, then the listed host variables that are set now (a
+ * listed PATH is taken as it is); read as each command starts, so the host's current values apply.
+ */
 export function passedCommandEnvironment(
+  workspaceRoot?: string,
   host: Readonly<Record<string, string | undefined>> = process.env,
 ): Record<string, string> {
   const passed: Record<string, string> = {};
+  const path = searchPath(host["PATH"] ?? "", workspaceRoot);
+  if (path !== "") passed["PATH"] = path;
   for (const name of passedVariables) {
     const value = host[name];
     if (value !== undefined && !value.includes("\0")) passed[name] = value;
@@ -142,7 +171,7 @@ export function rememberedGrant(
       argv: candidate.argv,
     });
   };
-  return matchOf(action) ?? chainedGrant(action, matchOf);
+  return matchOf(action) ?? chainedGrant(action, workspaceRoot, matchOf);
 }
 
 /** Shell words that change the directory or environment later pieces run in, so a chain with one cannot be matched piece by piece. */
@@ -150,16 +179,17 @@ const STATE_CHANGING = ["cd", "pushd", "popd", "export", "source", ".", "alias",
 
 function chainedGrant(
   action: CommandAction,
+  workspaceRoot: string,
   matchOf: (candidate: CommandAction) => GrantClaim | undefined,
 ): GrantClaim | undefined {
   const script = commandSplitAnd() ? shellScript(action.executable, action.argv) : undefined;
   const pieces = script === undefined ? undefined : splitAndChain(script);
-  const env = { ...passedCommandEnvironment(), ...action.environment };
+  const env = { ...passedCommandEnvironment(workspaceRoot), ...action.environment };
   if (pieces?.some(([name]) => name !== undefined && STATE_CHANGING.includes(name)))
     return undefined;
   let first: GrantClaim | undefined;
   for (const [name, ...args] of pieces ?? []) {
-    const executable = name === undefined ? undefined : resolveProgram(name, env);
+    const executable = name === undefined ? undefined : resolveProgram(name, env, workspaceRoot);
     const claim =
       executable === undefined ? undefined : matchOf({ ...action, executable, argv: args });
     if (!claim) return undefined;

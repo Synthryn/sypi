@@ -1,8 +1,19 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { CommandToolCall } from "../../../../packages/runtime/src/agent/file-tool-prepare.ts";
-import { setCommandEnvironmentPass } from "../../../../packages/runtime/src/sessions/command-policy.ts";
+import {
+  passedCommandEnvironment,
+  setCommandEnvironmentPass,
+} from "../../../../packages/runtime/src/sessions/command-policy.ts";
 import { actionForCall } from "../../../../packages/runtime/src/sessions/command-result.ts";
 import { retainedCall } from "../../../../packages/runtime/src/sessions/retained-call.ts";
 
@@ -50,9 +61,43 @@ it("refuses a bare name PATH does not find, a non-executable file and a relative
   expect(actionForCall(call("bin/tool"), root).status).toBe("refused");
 });
 
-it("finds nothing by bare name when PATH is not passed to commands", () => {
+it("finds a program on SyPi's own PATH, never one planted in the workspace", () => {
   setCommandEnvironmentPass([]);
-  expect(actionForCall(call("tool"), root).status).toBe("refused");
+  const workspace = join(root, "workspace");
+  const planted = join(workspace, "node_modules", ".bin");
+  mkdirSync(planted, { recursive: true });
+  writeFileSync(join(planted, "tool"), "#!/bin/sh\n");
+  chmodSync(join(planted, "tool"), 0o755);
+  process.env["PATH"] = [planted, "node_modules/.bin", ".", bin].join(":");
+  expect(actionForCall(call("tool"), workspace)).toMatchObject({
+    status: "ready",
+    action: { executable: join(bin, "tool") },
+  });
+  expect(passedCommandEnvironment(workspace)["PATH"]).toBe(bin);
+});
+
+it("passes over a PATH link that leads to a file in the workspace", () => {
+  const workspace = join(root, "workspace");
+  const links = join(root, "links");
+  mkdirSync(workspace);
+  mkdirSync(links);
+  writeFileSync(join(workspace, "planted"), "#!/bin/sh\n");
+  chmodSync(join(workspace, "planted"), 0o755);
+  symlinkSync(join(workspace, "planted"), join(links, "tool"));
+  symlinkSync(join(workspace, "planted"), join(links, "linked"));
+  process.env["PATH"] = [links, bin].join(":");
+  expect(actionForCall(call("linked"), workspace).status).toBe("refused");
+  expect(actionForCall(call("tool"), workspace)).toMatchObject({
+    status: "ready",
+    action: { executable: join(bin, "tool") },
+  });
+});
+
+it("names a program it cannot find", () => {
+  expect(actionForCall(call("missing"), root)).toMatchObject({
+    status: "refused",
+    detail: expect.stringContaining('"missing" was not found'),
+  });
 });
 
 it("shows a program PATH finds by its bare name, and any other by its path", () => {
@@ -61,7 +106,14 @@ it("shows a program PATH finds by its bare name, and any other by its path", () 
       {
         retainedOriginal: () => ({ operation: { action: { executable, argv: [], cwd: root } } }),
       } as never,
-      { value: {}, effect: {}, scope: {}, profileId: "p", root, policy: {} } as never,
+      {
+        value: {},
+        effect: {},
+        scope: {},
+        profileId: "p",
+        root: `${root}/other`,
+        policy: {},
+      } as never,
     )?.input;
   expect(show(join(bin, "tool"))).toMatchObject({ executable: "tool" });
   expect(show("/usr/bin/other")).toMatchObject({ executable: "/usr/bin/other" });
