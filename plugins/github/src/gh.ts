@@ -15,21 +15,12 @@ interface Ran {
 }
 
 export const DEFAULT_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/snap/bin";
-const PASSED = [
-  "GH_TOKEN",
-  "GITHUB_TOKEN",
-  "GH_ENTERPRISE_TOKEN",
-  "GITHUB_ENTERPRISE_TOKEN",
-  "GH_CONFIG_DIR",
-  "XDG_CONFIG_HOME",
-];
 /**
- * Plugin processes get no inherited environment: `gh` needs a PATH to be found, HOME to find its
- * login, and any token or config variable the user did set.
+ * Plugin processes get no inherited environment (so no token variable either): `gh` needs a PATH
+ * to be found and HOME to find its login.
  */
 export function ghEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return {
-    ...Object.fromEntries(PASSED.flatMap((name) => (source[name] ? [[name, source[name]]] : []))),
     PATH: [source["PATH"], DEFAULT_PATH].filter(Boolean).join(delimiter),
     HOME: homedir(),
     GH_PROMPT_DISABLED: "1",

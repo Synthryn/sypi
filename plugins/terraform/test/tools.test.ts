@@ -11,10 +11,13 @@ const manifest = JSON.parse(
   tools: { contributionId: string; consent: { readOnly?: boolean; everyCall?: boolean } }[];
 };
 
-it("only apply asks on every call; the read tools are read-only and plan runs the usual approval", () => {
+it("plan, teardown plan and apply ask on every call; only the tools that start no provider are read-only", () => {
   const expected: Record<string, object> = {
     "tf.apply": { everyCall: true },
-    "tf.plan": {},
+    "tf.plan": { everyCall: true },
+    "tf.plan.destroy": { everyCall: true },
+    "tf.validate": {},
+    "tf.state.show": {},
     "tf.workspace.select": {},
   };
   expect(manifest.tools.length).toBeGreaterThan(0);
@@ -100,9 +103,12 @@ it("a plan with no changes saves nothing and says so; a failing plan says why", 
   expect(failed.text).toContain("no configuration files");
 });
 
-it("destroy and refresh arguments reach the plan command", async () => {
+it("only tf.plan.destroy destroys; no argument of tf.plan does", async () => {
   const box = project();
-  await app(box).call("tf.plan", { destroy: true, refresh: false });
+  const on = app(box);
+  expect(await on.call("tf.plan", { destroy: true })).toMatchObject({ refused: true });
+  expect(box.calls()).toEqual([]);
+  await on.call("tf.plan.destroy", { refresh: false });
   expect(box.calls()[0]).toContain("|-destroy|-refresh=false|");
 });
 

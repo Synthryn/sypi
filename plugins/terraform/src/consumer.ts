@@ -18,7 +18,16 @@ import type { Review } from "./review.ts";
 import type { Plans } from "./store.ts";
 import { askApply, confirm, type Session } from "./session.ts";
 import { currentWorkspace, hasConfiguration, place, targetOf, type Ctx } from "./target.ts";
-import { fmt, plan, planSummary, stateList, stateShow, validate, type Tool } from "./tools.ts";
+import {
+  fmt,
+  plan,
+  planDestroy,
+  planSummary,
+  stateList,
+  stateShow,
+  validate,
+  type Tool,
+} from "./tools.ts";
 import { workspaceList, workspaceSelect } from "./workspaces.ts";
 import { resolve } from "node:path";
 
@@ -29,6 +38,7 @@ export const IDLE =
 
 const TOOLS: Readonly<Record<string, Tool>> = {
   "tf.plan": plan,
+  "tf.plan.destroy": planDestroy,
   "tf.validate": validate,
   "tf.fmt": fmt,
   "tf.state.list": stateList,

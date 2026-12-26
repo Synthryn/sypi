@@ -38,7 +38,7 @@
     {
       "kind": "tool",
       "contributionId": "migrations.status",
-      "description": "Detect the migration tool of the workspace from its files (Prisma, Drizzle Kit, Knex, TypeORM, Sequelize, Alembic, Django, Rails, Diesel, SQLx, Flyway, goose, golang-migrate) and list the migrations in the order they run with their state (applied, pending, failed or unknown), using the tool's own status command. Reads only; it does not change the database. refresh scans again instead of reusing a result of the last seconds. notes say what was missing or failed; the summary says when the database looks like production.",
+      "description": "Detect the migration tool of the workspace from its files (Prisma, Drizzle Kit, Knex, TypeORM, Sequelize, Alembic, Django, Rails, Diesel, SQLx, Flyway, goose, golang-migrate) and list the migrations in the order they run with their state (applied, pending, failed or unknown), using the tool's own status command. Reads only; it does not change the database. refresh scans again instead of reusing a result of the last seconds. notes say what was missing or failed; the summary says when the database looks like production. It runs the project's own migration tool, which is project code.",
       "handler": {
         "id": "migrations.status",
         "inputContract": "json-v1",
@@ -128,8 +128,7 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke",
-        "readOnly": true
+        "capability": "tool.invoke"
       }
     },
     {
@@ -229,7 +228,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "everyCall": true
       }
     }
   ],

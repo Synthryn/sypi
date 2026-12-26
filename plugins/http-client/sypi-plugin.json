@@ -753,7 +753,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "everyCall": true
       }
     },
     {
@@ -894,7 +895,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "everyCall": true
       }
     },
     {
@@ -967,7 +969,8 @@
       },
       "consent": {
         "family": "plugin",
-        "capability": "tool.invoke"
+        "capability": "tool.invoke",
+        "everyCall": true
       }
     },
     {
@@ -1117,7 +1120,11 @@
   "hostValues": ["dataDirectory"],
   "requestedCapabilities": ["network.request", "presentation.publish", "secret.read"],
   "secretSettings": [
-    { "id": "variable", "label": "Environment secret (name = environment.NAME)", "keyed": true }
+    {
+      "id": "variable",
+      "label": "Environment secret (name = environment.NAME)",
+      "keyed": true
+    }
   ],
   "guidedSetup": "http-api",
   "impact": {

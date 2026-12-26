@@ -16,7 +16,10 @@ interface Manifest {
     readonly name: string;
     readonly aliases?: readonly string[];
   }[];
-  readonly tools: readonly { readonly contributionId: string }[];
+  readonly tools: readonly {
+    readonly contributionId: string;
+    readonly consent?: { readonly readOnly?: boolean; readonly everyCall?: boolean };
+  }[];
   readonly hooks?: readonly {
     readonly event: string;
     readonly includeText?: boolean;
@@ -36,6 +39,65 @@ interface Declared {
   readonly phase?: string;
   readonly includeText?: true;
   readonly includeResults?: true;
+}
+
+/**
+ * Tools that run commands, write, or change what a later run sends: each call is asked on its own,
+ * because a saved grant covers a tool with any arguments.
+ */
+const EVERY_CALL: Readonly<Record<string, readonly string[]>> = {
+  "ssh-hosts": ["ssh.exec", "ssh.upload", "ssh.download", "address-write"],
+  "task-runner": ["tasks.run", "tasks.service"],
+  "test-runner": ["tests.run"],
+  terraform: ["tf.plan", "tf.plan.destroy", "tf.apply"],
+  github: [
+    "github.issue.create",
+    "github.issue.comment",
+    "github.pr.comment",
+    "github.pr.create",
+    "github.pr.update",
+    "github.pr.merge",
+    "github.pr.checkout",
+    "github.pr.review",
+  ],
+  "db-migrations": ["migrations.apply"],
+  "dep-updates": ["deps.upgrade"],
+  "http-client": ["http.request", "http.run", "http.saved.save", "http.env.set", "http.import"],
+  kubernetes: ["k8s.rollout", "k8s.scale", "k8s.delete_pod", "k8s.apply"],
+};
+
+/**
+ * In the packages above, every other tool is `readOnly` or listed here with the reason one grant
+ * may cover later calls. No plugin tool declares a held-write view yet, so none is excused that way.
+ */
+const GRANTABLE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "task-runner": { "tasks.stop": "only stops a task this session started" },
+  terraform: {
+    "tf.validate": "starts the providers `terraform init` installed; git-tracked ones are refused",
+    "tf.state.show":
+      "starts the providers `terraform init` installed; git-tracked ones are refused",
+    "tf.workspace.select": "changes only the selected workspace; apply asks and names it",
+  },
+  "db-migrations": {
+    "migrations.status": "runs the project's own migration tool to read, and applies nothing",
+  },
+  "http-client": { "http.saved.delete": "removes a saved request; nothing is sent" },
+};
+
+/** A listed tool must keep `everyCall`; a new tool that is not read-only must pick a side. */
+export function checkConsent(manifest: Pick<Manifest, "identity" | "tools">): void {
+  const required = EVERY_CALL[manifest.identity.id];
+  if (required === undefined) return;
+  const tools = new Map(manifest.tools.map((tool) => [tool.contributionId, tool.consent]));
+  for (const id of required)
+    expect(tools.get(id)?.everyCall, `${id} must ask on every call`).toBe(true);
+  for (const [id, consent] of tools)
+    expect(
+      consent?.readOnly === true ||
+        consent?.everyCall === true ||
+        Object.hasOwn(GRANTABLE[manifest.identity.id] ?? {}, id),
+      `${id} is not readOnly: set everyCall, or list why one grant may cover later calls`,
+    ).toBe(true);
 }
 
 /** Slash names the host already answers to, and every sibling package's commands and aliases. */
@@ -70,6 +132,7 @@ export function checkManifest(manifest: Manifest, declarations?: readonly Declar
   const graph = validatePluginManifestGraph([manifest as never], [manifest.identity as never]);
   expect(graph).toMatchObject({ status: "disclosed" });
   if (declarations) checkDeclarations(manifest, declarations);
+  checkConsent(manifest);
   const taken = claimed(manifest.identity.id);
   for (const { name, aliases } of manifest.commands ?? [])
     for (const slash of [name, ...(aliases ?? [])])
