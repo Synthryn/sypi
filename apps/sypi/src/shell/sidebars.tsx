@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore, type ReactElement } from "react";
-import { useRenderContext } from "@synthryn/sytui";
+import { useAction, useRenderContext } from "@synthryn/sytui";
 import { regionProps } from "./region-focus.ts";
 import type { Feature } from "../features/feature.ts";
 import { useSlots } from "../slots/slot.tsx";
@@ -123,6 +123,12 @@ export function PanelsButton({
   );
 }
 
+/** The root's chords stop at a modal sheet, so the one that opened the drawer is bound again inside it. */
+function CloseChord({ id, close }: { readonly id: string; readonly close: () => void }): null {
+  useAction(id, close);
+  return null;
+}
+
 /**
  * A sidebar drawn over the conversation when the terminal is too narrow (or collapsed).
  * Left uses a slide-over `Sheet` over `bg-scrim`; right opens the tabbed `RightRail` drawer.
@@ -148,8 +154,9 @@ export function Drawer({
         width={config.layout.leftSidebarWidth}
         onClose={close}
         testId="sidebar-left-drawer"
-        className="p-0 bg-surface"
+        className="p-0 bg-surface border-r-0"
       >
+        <CloseChord id={SIDEBAR_TOGGLE.left} close={close} />
         <div {...regionProps("sidebarLeft")} className="flex flex-col flex-1 min-h-0 w-full">
           <SessionSidebar app={app} onClose={close} hasPanels={leftDrawn} />
         </div>
