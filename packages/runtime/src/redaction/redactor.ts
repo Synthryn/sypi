@@ -41,6 +41,27 @@ const PLACEHOLDER = /\[redacted:(\d+)\]/gu;
 /** Shorter held secrets are not replaced on their own: a short string would match ordinary text. */
 export const HELD_SECRET_MIN_LENGTH = 8;
 
+/** A value that runs something: masking it in an approval would hide what runs. */
+export const SUBSTITUTION = /\$[({]|`|[<>]\(/u;
+/** A private key header and the key text after it, up to where ordinary words or commands begin. */
+const KEY_TEXT =
+  /^-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:\s|\\[nr]|[\w-]+: [^\n\\]*(?=[\n\\])|[A-Za-z0-9+/=]{40,}|[A-Za-z0-9+/=]+(?=\s*-----END)|[A-Za-z0-9+/=]{16,}$)*/u;
+
+export const maskedLength = (secret: string, mask = DEFAULT_MASK): string =>
+  `${mask}(${secret.length}-chars)`;
+
+/** What a person who approves something sees in place of `secret`: its length, never a program. */
+export function approvalMask(secret: string, mask = DEFAULT_MASK): string {
+  // Already masked: a second pass must keep the length the first one stated.
+  if (secret.replace(/^["']|["']$/gu, "").replace(/\(\d+-chars\)$/u, "") === mask) return secret;
+  const key = KEY_TEXT.exec(secret)?.[0];
+  if (key === undefined) return SUBSTITUTION.test(secret) ? secret : maskedLength(secret, mask);
+  const rest = secret.slice(key.length);
+  return /^-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/u.test(rest)
+    ? maskedLength(secret, mask)
+    : `${maskedLength(key, mask)}${rest}`;
+}
+
 export class Redactor {
   #surfaces: Record<RedactionSurface, boolean> = { transcript: true, log: true, display: true };
   #mask = DEFAULT_MASK;
@@ -140,6 +161,12 @@ export class Redactor {
       return hidden;
     });
     return this.#maskStored(this.#held.maskHeld(masked, this.#mask));
+  }
+
+  /** Display masking for something a person approves: {@link approvalMask}. */
+  approval(value: string): string {
+    if (!this.#surfaces.display) return value;
+    return this.#maskStored(this.run(value, (secret) => approvalMask(secret, this.#mask)));
   }
 
   /**

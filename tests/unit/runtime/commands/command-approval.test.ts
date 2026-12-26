@@ -652,7 +652,7 @@ describe("command approval modes preserve hard gates and independent review", ()
       expect(result).toMatchObject({ status: "executed", decision: { source: "user" } });
       expect(humanApprovals.at(-1)?.action["argv"]).toEqual([
         "--user",
-        "[redacted]",
+        `[redacted](${credential.length}-chars)`,
         "https://example.test",
       ]);
       expect(approved.effects[0]?.action.argv).toEqual(original.argv);

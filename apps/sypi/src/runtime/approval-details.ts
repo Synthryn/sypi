@@ -10,6 +10,7 @@ import {
 } from "../../../../packages/runtime/src/commands/compound-command.ts";
 import { criticalCommandReason } from "../../../../packages/runtime/src/commands/critical-command.ts";
 import { Redactor } from "../../../../packages/runtime/src/redaction/redactor.ts";
+import { showForApproval } from "../../../../packages/runtime/src/redaction/hidden-text.ts";
 import type { ApprovalDetail } from "../state/entities.ts";
 import { noOffers, type CommandOffered } from "./approval-patterns.ts";
 
@@ -18,14 +19,14 @@ export function describeApproval(approval: PrivateRuntimeApproval): ApprovalDeta
   return {
     tool: approval.operation ?? "file",
     arguments: [
-      `path: ${approval.path}`,
+      `path: ${showForApproval(approval.path)}`,
       ...(approval.operation === undefined ? [] : [`operation: ${approval.operation}`]),
       // A read changes nothing; only a change has replacement text worth stating.
       ...(approval.operation === "read"
         ? []
         : [`replacement: ${approval.replacement.length} characters`]),
     ].join("\n"),
-    scope: approval.resourcePath,
+    scope: showForApproval(approval.resourcePath),
     ...(approval.preview === undefined ? {} : { diff: approval.preview }),
   };
 }
@@ -56,18 +57,21 @@ export function describeCommandApproval(
   const critical = approval.personMustDecide ?? criticalCommandReason(commandPieces(path, args));
   const base = {
     tool: "command",
-    arguments: [`command: ${line}`, `directory: ${String(cwd)}`].join("\n"),
+    arguments: [`command: ${line}`, `directory: ${String(cwd)}`]
+      .map((text) => showForApproval(text))
+      .join("\n"),
     scope: "this exact command",
   };
   // The dock masks the joined line, which can hide words that no single argument gave away.
   if (
     approval.action["redacted"] ||
     approval.action["truncated"] ||
-    secrets.text("display", base.arguments) !== base.arguments
+    secrets.approval(base.arguments) !== base.arguments
   )
     return {
       ...base,
       everyCall: true,
+      hidden: true,
       unavailable: HIDDEN_PART,
       ...(critical === undefined ? {} : { critical }),
     };
