@@ -146,6 +146,9 @@ export function createApprovals(deps: {
     () => {
       const { current } = selectApprovalQueue(client.get());
       if (current === undefined) return { ok: false, reason: "no approval is waiting" };
+      // A key must not allow what the card cannot name yet; the card's menu still can, on purpose.
+      if (choice !== "deny" && current.detail === undefined)
+        return { ok: false, reason: "the request's details are still loading" };
       return decide(current.id, choice);
     };
 

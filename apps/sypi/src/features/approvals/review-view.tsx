@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactElement } from "react";
 import { TextArea, useRenderContext, type DirectHandle } from "@synthryn/sytui";
 import { FieldFrame } from "../../ui/text-box.tsx";
 import type { ShownHunk } from "../../../../../packages/runtime/src/service/approval-hunks.ts";
+import { cardIsShort } from "../../shell/shell-classes.ts";
 import { useStore } from "../../state/store.ts";
 import { useEnvironment } from "../../theme/context.tsx";
 import { KeyHints } from "../key-hints.tsx";
@@ -179,6 +180,7 @@ export function ReviewKeys({
   const { review } = approvals;
   const state = useStore(review.state, (value) => value);
   const keys = useRef<DirectHandle>(null);
+  const short = cardIsShort(useRenderContext().viewport.rows);
 
   useEffect(() => {
     return () => {
@@ -226,10 +228,13 @@ export function ReviewKeys({
     reset: settings.reviewKeyReset,
   });
   return (
-    <div className="flex flex-col shrink-0">
-      <KeyHints hints={hints} inset={2} />
-      {/* Out of the flow: the key catcher is not a row of the dock. */}
-      <div style={{ width: "1rem", height: "1rem" }}>
+    <div className={`flex flex-col shrink-0 ${short ? "relative h-0" : ""}`}>
+      {!short && <KeyHints hints={hints} inset={2} />}
+      {/* On a short window the key catcher lies over the empty start of the answers row, not on a row of its own. */}
+      <div
+        className={short ? "absolute top-0 left-0" : ""}
+        style={{ width: "1rem", height: "1rem" }}
+      >
         <TextArea
           data-testid={"approval-review-keys"}
           ref={keys}

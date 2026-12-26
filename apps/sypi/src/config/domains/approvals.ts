@@ -176,6 +176,12 @@ const approvalsExpand = text(
   "Button that shows the whole of a long command.",
   "Show all",
 );
+const approvalsLoading = text(
+  "loading",
+  "Loading details",
+  "Shown in place of the allow button until the card can say what it asks for.",
+  "Loading details",
+);
 const approvalsCollapse = text(
   "collapse",
   "Show less",
@@ -282,6 +288,7 @@ export const APPROVALS_SETTINGS = [
   approvalsQueue,
   approvalsOverflow,
   approvalsExpand,
+  approvalsLoading,
   approvalsCollapse,
   approvalsSending,
   approvalsFailed,
@@ -321,6 +328,7 @@ export interface ApprovalsConfig extends ApprovalReviewConfig {
   readonly commandTitle: string;
   readonly fullCommandTitle: string;
   readonly expand: string;
+  readonly loading: string;
   readonly collapse: string;
   readonly sending: string;
   readonly moreLabel: string;
@@ -362,6 +370,7 @@ export function approvalsConfig(get: ReadSetting): ApprovalsConfig {
     queue: get(approvalsQueue),
     overflow: get(approvalsOverflow),
     expand: get(approvalsExpand),
+    loading: get(approvalsLoading),
     collapse: get(approvalsCollapse),
     sending: get(approvalsSending),
     moreLabel: get(approvalsMore),
