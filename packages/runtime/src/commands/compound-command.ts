@@ -749,8 +749,10 @@ export function resolveProgram(
       if (!statSync(real).isFile()) continue;
       // A workspace folder that is gone holds no file a link could lead to.
       if (workspaceRoot !== undefined && !isAbsolute(name) && existsSync(workspaceRoot)) {
-        const root = realpathSync(workspaceRoot);
-        if (isWithin(root, real) && !isWithin(root, realpathSync(dirname(candidate)))) continue;
+        // `native` gives the letter case on disk, so a path written in another case still compares.
+        const root = realpathSync.native(workspaceRoot);
+        const folder = realpathSync.native(dirname(candidate));
+        if (isWithin(root, realpathSync.native(candidate)) && !isWithin(root, folder)) continue;
       }
       accessSync(real, constants.X_OK);
       return real;

@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { type EditOutcome, joinLines, payloadLines, refuse, splitLines } from "./lines.ts";
+import {
+  type EditOutcome,
+  joinLines,
+  payloadLines,
+  quoteLine,
+  refuse,
+  splitLines,
+} from "./lines.ts";
 
 const HASH_LENGTH = 3;
 
@@ -59,7 +66,7 @@ function parse(payload: string): { ops: Operation[]; anchors: Anchor[] } | strin
     if (raw.trim() === "") continue;
     close();
     const header = HEADER.exec(raw.trim());
-    if (!header) return `unrecognised edit line: ${raw.slice(0, 60)}`;
+    if (!header) return `unrecognised edit line: ${quoteLine(raw)}`;
     const verb = header[1] as Verb;
     const whole = verb === "append" || verb === "prepend";
     if (whole !== (header[2] === undefined)) {

@@ -55,13 +55,17 @@ export const asksToRun = (
     "tool_calls",
   );
 
-export const toolCall = (name: string, args: Record<string, unknown>): Response =>
+export const toolCall = (
+  name: string,
+  args: Record<string, unknown>,
+  id = `call-${name}`,
+): Response =>
   sse(
     {
       tool_calls: [
         {
           index: 0,
-          id: `call-${name}`,
+          id,
           type: "function",
           function: { name, arguments: JSON.stringify(args) },
         },

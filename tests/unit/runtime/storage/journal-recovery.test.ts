@@ -113,6 +113,50 @@ it("leaves a damaged journal in place when SQLite itself runs out of space", asy
   expect(leftovers()).toEqual([]);
 });
 
+it("leaves a damaged journal in place when the new one cannot be completed", async () => {
+  await fill();
+  cutTail();
+  const damaged = readFileSync(file);
+  // Keeps the saved rows out of the new journal's main file, as a disk that fills then does.
+  let reader: DatabaseSync | undefined;
+  faults.during = () => {
+    reader = new DatabaseSync(`${file}.recovering`);
+    reader.exec("BEGIN");
+    reader.prepare("SELECT count(*) FROM journal_submissions").get();
+  };
+  try {
+    await expect(openDatabase(file)).rejects.toThrow("could not be completed");
+  } finally {
+    reader?.close();
+  }
+  expect(readFileSync(file)).toEqual(damaged);
+  expect(leftovers()).toEqual([]);
+
+  faults.during = undefined;
+  expect(await turnsAfterStart()).toBeGreaterThan(500);
+});
+
+it("keeps the damaged journal when another SyPi made a new one halfway through the swap", async () => {
+  await fill();
+  cutTail();
+  const damaged = readFileSync(file);
+  // Dies with the damaged journal aside and the new one not yet in place.
+  // The renames before that: the new journal, then the damaged one's WAL, then the damaged one.
+  faults.renames = 3;
+  await expect(openDatabase(file)).rejects.toThrow("killed");
+  faults.renames = Number.POSITIVE_INFINITY;
+  expect(readdirSync(root)).not.toContain("journal.sqlite");
+  writeFileSync(file, "made meanwhile");
+
+  expect(await turnsAfterStart()).toBeGreaterThan(500);
+  const aside = leftovers()
+    .filter((name) => !name.endsWith("-wal"))
+    .map((name) => readFileSync(join(root, name)));
+  expect(aside).toHaveLength(2);
+  expect(aside).toContainEqual(damaged);
+  expect(aside).toContainEqual(Buffer.from("made meanwhile"));
+});
+
 it("recovers on the next start when it was killed while saving", async () => {
   await fill();
   cutTail();

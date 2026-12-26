@@ -248,11 +248,14 @@ export async function installTranscriptWindow(ctx: RuntimeContext): Promise<void
         kind: "tool",
         status: "failed",
         tool: refused.tool,
-        refused: true,
+        // An edit that did not fit the file is a failed call the model can correct: nobody refused it.
+        ...(refused.headline === "Refused" ? {} : { refused: true as const }),
         title:
-          refused.packageId === undefined
-            ? `${refused.headline ?? "Denied"} · ${refused.what}`
-            : `${refused.packageId} · Refused: ${refused.what}`,
+          refused.headline === "Refused"
+            ? refused.what
+            : refused.packageId === undefined
+              ? `${refused.headline ?? "Denied"} · ${refused.what}`
+              : `${refused.packageId} · Refused: ${refused.what}`,
         content: refused.message,
       };
       const journaled = results.findIndex((entry) => entry.title === refused.callId);

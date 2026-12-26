@@ -189,7 +189,8 @@ function chainedGrant(
     return undefined;
   let first: GrantClaim | undefined;
   for (const [name, ...args] of pieces ?? []) {
-    const executable = name === undefined ? undefined : resolveProgram(name, env, workspaceRoot);
+    // Without the workspace root: the shell takes the first program on PATH, so that one is matched.
+    const executable = name === undefined ? undefined : resolveProgram(name, env);
     const claim =
       executable === undefined ? undefined : matchOf({ ...action, executable, argv: args });
     if (!claim) return undefined;
