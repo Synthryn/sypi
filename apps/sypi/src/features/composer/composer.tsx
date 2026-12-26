@@ -301,17 +301,22 @@ export function Composer(props: ComposerProps): ReactElement {
             onHover={attach.hover}
           />
         ) : open ? (
-          <CompletionList
-            matches={matches}
-            first={first}
-            selected={selected}
-            rows={completionRows}
-            onPick={(index) => {
-              // A tap moved the focus to the row; the keys belong in the composer.
-              input.current?.focus();
-              accept(index);
-            }}
-          />
+          <>
+            <CompletionList
+              matches={matches}
+              first={first}
+              selected={selected}
+              rows={completionRows}
+              onPick={(index) => {
+                // A tap moved the focus to the row; the keys belong in the composer.
+                input.current?.focus();
+                accept(index);
+              }}
+            />
+            {trigger?.kind === "file" && remote?.cut === true && (
+              <CompletionEmpty text={config.cutFilesLabel} />
+            )}
+          </>
         ) : empty ? (
           <CompletionEmpty
             text={trigger?.kind === "file" ? config.noFilesLabel : config.noSkillsLabel}
