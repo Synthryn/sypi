@@ -86,7 +86,10 @@ export async function mountFeature(
         <SlotsProvider value={slots}>
           <UiModeProvider value={current.ui.mode}>
             <EnvironmentProvider value={environment}>
-              <div className="flex flex-col h-full w-full bg-canvas text-ink">
+              <div
+                data-route={options.graphics === true ? "pixel" : "cell"}
+                className="flex flex-col h-full w-full bg-canvas text-ink"
+              >
                 {options.shellRows === true && <span>HEADER</span>}
                 {slotIds.map((id) => (
                   <Slot key={id} id={id} />

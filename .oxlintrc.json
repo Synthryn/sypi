@@ -166,6 +166,35 @@
       }
     },
     {
+      // Class-string route differences use the `cell:` and `pixel:` variants; only layout math and
+      // drawing code in the files excluded here may ask which route is painting.
+      "files": ["**/apps/sypi/src/**"],
+      "excludeFiles": [
+        "**/apps/sypi/src/app.tsx",
+        "**/apps/sypi/src/ui/{bar-rule,icon,list,rounded,sheet,spinner}.{ts,tsx}",
+        "**/apps/sypi/src/shell/pixel-text.ts",
+        "**/apps/sypi/src/features/{images/view,library/row-view,onboarding/accordion,transcript/message}.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)sytui(?:/[^/]+)*/(?:_private|_internal|src|dist)(?:/|$)",
+                "message": "Clients must use public SyTUI package exports, not private or built-file paths."
+              },
+              {
+                "regex": "/graphics\\.tsx$",
+                "importNames": ["useGraphics"],
+                "message": "Use the cell: and pixel: class variants."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       // Ratchet against god files in packages and plugins: nothing may pass 1000 lines.
       "files": [
         "**/packages/*/src/**/*.ts",

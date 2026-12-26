@@ -4,7 +4,6 @@ import { useEnvironment } from "../theme/context.tsx";
 import { Icon, IconSlot } from "./icon.tsx";
 import type { IconId } from "../theme/tokens.ts";
 import { Kbd } from "./kbd.tsx";
-import { useGraphics } from "../shell/graphics.tsx";
 import { gap, px } from "./space.ts";
 
 interface ChromeButtonProps {
@@ -24,10 +23,9 @@ interface ChromeButtonProps {
 /** The chrome's secondary button (header Commands, sidebar New session). */
 export function ChromeButton(props: ChromeButtonProps): ReactElement {
   const { theme } = useEnvironment();
-  const cells = !useGraphics();
   const size =
     props.block === true
-      ? `w-full justify-center ${cells ? "min-h-[3rem]" : "min-h-[2rem]"}`
+      ? "w-full justify-center cell:min-h-[3rem] pixel:min-h-[2rem]"
       : "shrink-0";
   return (
     <Pressable

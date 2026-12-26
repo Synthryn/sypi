@@ -68,7 +68,7 @@ function Root({ configStore, slots, actions, graphics }: RootProps) {
       <SlotsProvider value={slots}>
         <UiModeProvider value={config.ui.mode}>
           <EnvironmentProvider value={{ theme, config, actions, graphics }}>
-            <div className="flex flex-col h-full w-full bg-canvas text-ink">
+            <div data-route="cell" className="flex flex-col h-full w-full bg-canvas text-ink">
               <div className="flex-1" />
               <Slot id="composer" />
             </div>
