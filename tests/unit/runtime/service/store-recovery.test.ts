@@ -1,9 +1,11 @@
+import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   truncateSync,
@@ -12,6 +14,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import type { PluginManifest } from "../../../../packages/protocol/src/schemas/plugin-manifest.ts";
+import {
+  InstallReceiptStore,
+  stagedPackageKey,
+} from "../../../../packages/runtime/src/plugins/install-receipts.ts";
 import { startPrivateRuntimeApplication } from "../../../../packages/runtime/src/service/application.ts";
 import { sessionIdentity } from "../../../../packages/runtime/src/service/application/session-state.ts";
 import { openJournal } from "../../../../packages/runtime/src/storage/journal.ts";
@@ -83,4 +90,59 @@ it.each([
   expect(notices.join("\n")).toContain(kept);
   expect(notices.join("\n")).toContain(file());
   expect(await admitted("turn-0")).toBe(readable);
+});
+
+it("a home copied to another path keeps its sessions despite leftover tokens", async () => {
+  await fill(1);
+  await start();
+  // What a runtime that was killed leaves behind.
+  writeFileSync(join(stateDirectory, "runtime-user.token"), "stale\n", { mode: 0o600 });
+  const identity = sessionIdentity(stateDirectory, "session");
+  const moved = join(root, "moved");
+  execFileSync("cp", ["-Rp", stateDirectory, moved]);
+  renameSync(stateDirectory, join(root, "gone"));
+
+  await start(moved);
+
+  expect(sessionIdentity(moved, "session")).toEqual(identity);
+});
+
+it("a journal from before the pinned id keeps the id its rows carry after a move", async () => {
+  await fill(1);
+  const identity = sessionIdentity(stateDirectory, "session");
+  rmSync(join(stateDirectory, "runtime-id"), { force: true });
+  const moved = join(root, "moved");
+  renameSync(stateDirectory, moved);
+
+  await start(moved);
+
+  expect(sessionIdentity(moved, "session")).toEqual(identity);
+});
+
+it("installed plugin receipts follow a moved home", () => {
+  const template = JSON.parse(
+    readFileSync(
+      new URL("../../../../plugins/notifications/sypi-plugin.json", import.meta.url),
+      "utf8",
+    ),
+  ) as PluginManifest;
+  const review = { sha256: `sha256:${"a".repeat(64)}`, manifest: template };
+  const store = new InstallReceiptStore({ stateDirectory, workspaceDirectory });
+  store.approve(review, "user");
+  const transaction = store.prepare("initial", {
+    revision: "installed",
+    packages: [
+      { review, directory: join(store.stagingDirectory, stagedPackageKey(review), "package") },
+    ],
+  });
+  store.commit(transaction);
+  store.acknowledge(transaction);
+  const moved = join(root, "moved");
+  renameSync(stateDirectory, moved);
+
+  const after = new InstallReceiptStore({ stateDirectory: moved, workspaceDirectory });
+
+  expect(after.recover().graph.packages.map((item) => item.directory)).toEqual([
+    join(after.stagingDirectory, stagedPackageKey(review), "package"),
+  ]);
 });

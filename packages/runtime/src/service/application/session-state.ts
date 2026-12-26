@@ -1,3 +1,4 @@
+import { runtimeIdFor } from "../../storage/runtime-id.ts";
 import { withSessionModel } from "../../sessions/session-state.ts";
 import type { ExecutionIdentity } from "../../../../protocol/src/handshake-contract.ts";
 import type { UsageProvider } from "../../usage/reported.ts";
@@ -11,7 +12,6 @@ import { LOOP_REQUEST_PREFIX as GENERATE_REQUEST_PREFIX } from "../../agent/gene
 import { LOOP_REQUEST_PREFIX as BEDROCK_REQUEST_PREFIX } from "../../agent/bedrock-file-turn.ts";
 import { LOOP_REQUEST_PREFIX as CHAT_REQUEST_PREFIX } from "../../agent/chat-completions-file-turn.ts";
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { replayEventProjection } from "../../../../protocol/src/event-projection.ts";
 import {
   type EventHistoryIdentity,
@@ -61,10 +61,10 @@ export function classifyUsageRequest(
   return undefined;
 }
 
-/** `sessionId` is a legacy session's profile id or a minted one; only the runtime and history ids come from the state directory. */
+/** `sessionId` is a legacy session's profile id or a minted one; only the runtime and history ids belong to the state directory. */
 export function sessionIdentity(stateDirectory: string, sessionId: string): EventHistoryIdentity {
   return Object.freeze({
-    runtimeId: `private-${digest(realpathSync(stateDirectory)).slice(0, 32)}`,
+    runtimeId: runtimeIdFor(stateDirectory),
     historyId: HISTORY_ID,
     sessionId,
   });

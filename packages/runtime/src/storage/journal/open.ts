@@ -1,5 +1,5 @@
 import { rmSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { SESSION_HOME_SCHEMA_OBJECTS } from "../session-home.ts";
 import { SESSION_CATALOG_SCHEMA_OBJECTS, sessionCatalogRevision } from "../session-catalog.ts";
 import { recoverChildren, CHILD_SCHEMA_OBJECTS } from "../child-work.ts";
@@ -30,6 +30,7 @@ import { backUpBeforeRepair } from "./repair-backup.ts";
 import { closeInterruptedTurns, hasInterruptedTurns, suspendQueuedAdmissions } from "./queue.ts";
 import { validSequenceCut } from "./validators.ts";
 import { isDamaged, salvage, setJournalAside } from "./salvage.ts";
+import { pinRuntimeId } from "../runtime-id.ts";
 import { addStartupNotice } from "../startup-notices.ts";
 
 /**
@@ -55,6 +56,8 @@ export async function openDatabase(
       await new Promise((resolve) => setTimeout(resolve, 25 * attempt));
     }
   }
+  if (basename(databasePath) === "journal.sqlite")
+    pinRuntimeId(opened.database, dirname(databasePath));
   return opened;
 }
 
