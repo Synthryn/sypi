@@ -176,8 +176,8 @@ header: there is no range request.
 ### Public web
 
 With no fetch destination set, `web.fetch` reads any public `https` page (an `http` address is sent as
-`https`). SyPi asks before each new site (scheme, host and port): once, for this workspace, or for all
-workspaces. A redirect is a new request, asked for the same way; at most 5 are followed. Addresses that
+`https`). SyPi asks before each new site (scheme, host and port): once, for this session, or always in this
+workspace. A redirect is a new request, asked for the same way; at most 5 are followed. Addresses that
 are not on the public internet (loopback, private, link-local and the like) are refused, also when a
 public name resolves to one, and the address checked is the one connected to. Only `GET` is sent, with
 no cookies or credentials. A page is read up to 256 KiB and as much of it as one host message holds
